@@ -123,13 +123,19 @@ class NamedDefinition:
             (:attr:`~._rules.RuleView.placeable`).  ``None`` where
             it states no category, and where no row of it may be placed: it
             has a rule of its own, or is not offered any more.
+        account_id: The account a row of it placed in the line's paycheck
+            would go on (:meth:`~._offerable.Placeable.account_in`), or
+            ``None`` where none may be placed or the line has no paycheck.
     """
 
     template_id: int
     name: str
     category_id: "int | None"
+    account_id: "int | None"
 
-    def is_the_envelope(self, wanted: NewEnvelope) -> bool:
+    def is_the_envelope(
+        self, wanted: NewEnvelope, accounts: PassAccounts,
+    ) -> bool:
         """Return whether a row of this is the envelope *wanted* would create.
 
         :meth:`~._creations.PurchaseDestination.is_the_envelope`'s question,
@@ -137,11 +143,15 @@ class NamedDefinition:
 
         Args:
             wanted: The envelope asked for.
+            accounts: The pass's accounts, for where a new one goes.
 
         Returns:
-            Whether both are one name under one category.
+            Whether both are one name under one category on one account.
         """
-        return (self.name, self.category_id) == envelope_answer_key(wanted)
+        return (
+            (self.name, self.category_id) == envelope_answer_key(wanted)
+            and self.account_id == accounts.new_envelope_id
+        )
 
 
 @dataclass(frozen=True)
@@ -445,6 +455,10 @@ def _template_placement(
         template_id=rule.template_id,
         name=view.label_for(rule.template_id),
         category_id=None if placeable is None else placeable.category_id,
+        account_id=(
+            None if placeable is None or period is None
+            else placeable.account_in(period)
+        ),
     )
     if len(matches) == 1:
         return Placement(
@@ -487,6 +501,7 @@ def _new_envelope_placement(
     rule: StandingRule,
     offered: "list[PurchaseDestination]",
     view: RuleView,
+    accounts: PassAccounts,
 ) -> Placement:
     """Resolve the NEW-ENVELOPE answer against one line's own period.
 
@@ -517,15 +532,11 @@ def _new_envelope_placement(
     **A RECURRING definition's row is NOT converged on**: naming a template
     is a DIFFERENT answer with its own resolution beside this one, and an
     owner who means the recurring envelope has that answer available and did
-    not pick it.  The convergence key is "no cadence made it"
-    (``PurchaseDestination.names_no_cadence``), which is ``is_placed`` --
-    the same predicate the FLIP is keyed on
-    (:func:`~._naming.name_the_filed_definition`).  Until the family's
-    cutover (plan step ``balance:X-bi-7d-2``) the key also admitted a LEGACY
-    link-less row (33 of the developer's 256 offerable destinations on
-    2026-08-30), which had no definition for the answer to name, so the
-    name compare lasted while the flip could not happen; the cutover minted
-    each of those a definition and the two predicates coincide.
+    not pick it.  Nor is one on an account a new one would not go on
+    (step#5116, a recorded Decision): one of that name on Savings and one on
+    Checking are one candidate for a card Checking pays, and one on Savings
+    alone is none.  The FLIP is keyed on both of these too
+    (:func:`~._naming.name_the_filed_definition`).
 
     Args:
         rule: The stated answer, whose ``answer`` is ``NEW_ENVELOPE``.  It
@@ -534,6 +545,7 @@ def _new_envelope_placement(
         offered: The destinations open to THIS line -- already narrowed to its
             own pay period and to what no match has claimed.
         view: What the owner has said and what it can resolve against.
+        accounts: The pass's accounts, for where a new envelope goes.
 
     Returns:
         The :class:`Placement`.
@@ -552,7 +564,7 @@ def _new_envelope_placement(
         )
     named = [
         destination for destination in offered
-        if destination.is_the_envelope(wanted)
+        if destination.is_the_envelope(wanted, accounts)
     ]
     if len(named) == 1:
         return Placement(
@@ -615,6 +627,7 @@ def placements_for(
     view: RuleView,
     offered: "list[PurchaseDestination]",
     *,
+    accounts: PassAccounts,
     period: "DerivedPeriod | None" = None,
 ) -> "Placement | None":
     """Return what the owner's rule comes to for ONE creatable line.
@@ -629,6 +642,7 @@ def placements_for(
         view: What the owner has said and what it can resolve against
             (:class:`RuleView`).
         offered: The destinations open to this line, in its own pay period.
+        accounts: The pass's accounts, for where a new envelope goes.
         period: The line's own paycheck, which the PLACE arm needs to ask
             whether the definition takes a new row there; ``None`` for a line
             before the books opened, which no arm places into.  Keyword-only and
@@ -662,7 +676,7 @@ def placements_for(
     if rule.answer is RuleAnswer.TEMPLATE:
         return _template_placement(rule, offered, view, period)
     if rule.answer is RuleAnswer.NEW_ENVELOPE:
-        return _new_envelope_placement(rule, offered, view)
+        return _new_envelope_placement(rule, offered, view, accounts)
     if rule.answer is RuleAnswer.CARD_ITEM:
         return _card_item_placement(rule, view)
     return None
@@ -697,12 +711,14 @@ def placement_for_line(
         The :class:`Placement`, or ``None`` where :func:`placements_for` places
         nothing.
     """
-    placement = placements_for(line.merchant_id, view, offered, period=period)
+    placement = placements_for(
+        line.merchant_id, view, offered, accounts=accounts, period=period,
+    )
     if placement is None or not (placement.creates or placement.places):
         return placement
     refusal = accounts.envelope_refusal(
         accounts.new_envelope_id if placement.creates
-        else view.placeable[placement.definition_id].account_in(period),
+        else placement.definition.account_id,
         line.posted_on,
     )
     if refusal is None:

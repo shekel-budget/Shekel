@@ -99,7 +99,7 @@ from app.services.card_cash_back import RedeemedUnder, redeemed_under
 from app.services.status_seam import day_is_in_the_future
 
 from ._bars import CreationBars, MerchantAnswers, BarredLine
-from ._creations import NewEnvelope, PurchaseDestination, envelope_answer_key
+from ._creations import PurchaseDestination, envelope_answer_key
 from ._offers import BankLine
 from ._placement import (
     InflowPlacement,
@@ -107,7 +107,7 @@ from ._placement import (
     inflow_placement_for,
     placement_for_line,
 )
-from ._rules import LinePipeline, RuleView, is_inflow
+from ._rules import LinePipeline, RuleView, StandingRule, is_inflow
 from ._scope import ReviewScope, impossible_days_refusal, no_period_refusal
 from ._section import MerchantSection, merchant_section
 
@@ -506,7 +506,7 @@ def _creatable_lines(
             line, scope, by_period, answers.view,
         ))
     return _SplitLines(
-        creatable=_marked_joining(creatable),
+        creatable=_marked_joining(creatable, answers.view.rules),
         parked=tuple(parked),
         add_shut=tuple(add_shut),
     )
@@ -628,7 +628,7 @@ def _one_inflow(
 
 
 def _marked_joining(
-    creatable: "list[CreatableLine]",
+    creatable: "list[CreatableLine]", rules: "dict[int, StandingRule]",
 ) -> "tuple[CreatableLine, ...]":
     """Flag each line that would JOIN an envelope an earlier line creates.
 
@@ -654,6 +654,7 @@ def _marked_joining(
 
     Args:
         creatable: The pass's offerable outflows, in order.
+        rules: What the owner has answered, by merchant id.
 
     Returns:
         The same lines, with :attr:`~._placement.Placement.joins_new` set on
@@ -684,20 +685,17 @@ def _marked_joining(
                     line, placement=replace(placement, joins_new=True),
                 )
             creating.add(key)
-        elif placement.records_in and placement.destination.is_placed:
+        elif placement.records_in:
             # A NEW-ENVELOPE answer's first firing CONVERGED on a placed
             # envelope of its name: the door then names that definition and
             # the registry learns it (``CreatedPurchase.answer_named``), so
             # a later line of the same answer joins it -- said here as the
-            # door will do it.  Seeded under the DESTINATION's name and
-            # category, which the door's flip compares the stored answer
-            # against, so the two cannot describe different envelopes.
-            creating.add(
-                envelope_answer_key(NewEnvelope(
-                    name=placement.destination.name,
-                    category_id=placement.destination.category_id,
-                )),
-            )
+            # door will do it.  **The ANSWER is asked, not the envelope's own
+            # name**: a line another answer files into an envelope called
+            # Vacation teaches the registry nothing of a new one called that.
+            converged = rules[line.line.merchant_id].new_envelope
+            if converged is not None:
+                creating.add(envelope_answer_key(converged))
         marked.append(line)
     return tuple(marked)
 

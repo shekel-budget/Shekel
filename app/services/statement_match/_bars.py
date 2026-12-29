@@ -667,11 +667,14 @@ class MerchantAnswers:
     module already imports ``_rules``, so putting it there would close a cycle.
 
     Attributes:
+        accounts: Whose statement they were given on, and whose envelopes they
+            may name.
         view: The stated answers (:class:`~._rules.RuleView`).
         bars: Which merchants may not become purchases, and why
             (:class:`CreationBars`, ruling **R-GJ**).
     """
 
+    accounts: PassAccounts
     view: RuleView
     bars: CreationBars
 
@@ -692,6 +695,7 @@ class MerchantAnswers:
         """
         view = RuleView.build(accounts)
         return cls(
+            accounts=accounts,
             view=view,
             bars=CreationBars.build(
                 accounts.owner_id, accounts.statement_id, view.rules, filed,

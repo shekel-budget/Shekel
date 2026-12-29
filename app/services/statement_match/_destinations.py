@@ -9,8 +9,8 @@ answers *what has this account recorded that a statement could be showing*
 could a statement line BECOME a purchase against*
 (:func:`destinations_for`), which is ruling **R-FS**'s third shape.  Nothing
 changed on the way across except one field the step's first leaf added
-(``PurchaseDestination.recurs``) and its third leaf re-keyed
-(``is_placed``, ruling **R-BAL24**).
+(``PurchaseDestination.recurs``) and its third leaf re-keyed (ruling
+**R-BAL24**; ``placed_on`` since step#5116).
 
 **One scope, shared by the screen that offers and the door that writes**: a
 row this does not return cannot be reached by crafting a request, and a row
@@ -208,12 +208,12 @@ def destinations_for(
             # The row's identity ACROSS periods, which is what a merchant
             # rule names (plan step X-f6a-3d) -- for a placed row of a
             # rule-less definition as much as for a generated one since leaf
-            # 7b-3 of balance:X-bi-7b (ruling R-BAL24) -- and whether it IS
+            # 7b-3 of balance:X-bi-7b (ruling R-BAL24) -- and the account of
             # such a placed row, which a new-envelope answer's first firing
             # converges on by name.  The rule rides on the template's joined
             # load above, so this costs no query per row.
             template_id=txn.template_id,
-            is_placed=txn.is_placed,
+            placed_on=txn.account_id if txn.is_placed else None,
         )
         for txn in rows
         if takes_a_purchase(txn)

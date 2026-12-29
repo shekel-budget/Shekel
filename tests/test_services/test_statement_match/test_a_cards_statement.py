@@ -140,9 +140,9 @@ def _stated(seed_user, account, envelope):
     return recorded
 
 
-def _balance(seed_user, account):
-    """Return what the books say *account* holds two days after the charge."""
-    day = _day(seed_user, 7)
+def _balance(seed_user, account, day=None):
+    """Return what the books say *account* holds on *day*, or two days after the charge."""
+    day = day or _day(seed_user, 7)
     return balance_at.balance_at(
         account,
         BalanceContext(
@@ -544,6 +544,40 @@ class TestCheckingOpensItsBooksAfterTheCharge:
             for note in drawn.panel.notes
         ] == ([True] if placed is PlacementKind.UNRESOLVED else EMPTY_LIST)
 
+    @pytest.mark.parametrize(("opens_late", "refused"), [
+        ("Rainy Day", True), ("Checking", False),
+    ])
+    def test_one_kept_on_savings_is_asked_of_savings_books(
+        self, seed_user, card, savings, opens_late, refused,
+    ):
+        """Not of Checking's, which pays the card: the row goes on Savings.
+
+        Savings open too late, the page and the door name it.  Checking open too late, the
+        page offers the envelope and the door files the $40.00 in it.
+        """
+        one_off = a_one_off_envelope(seed_user, name="Weekly Shop", account=savings)
+        later = a_later_period(seed_user).start_date + timedelta(days=2)
+        a_rule(
+            seed_user, "Corner Market", template_id=one_off.template_id, account=card,
+        )
+        line = _charge(seed_user, card, posted_on=later)
+        restate_account_opening(
+            db.session, savings if refused else seed_user["account"], later,
+        )
+        db.session.commit()
+
+        drawn, placement = self._drawn(seed_user, card)
+
+        assert drawn.offers_ok is placement.places is not refused
+        if refused:
+            told = self._refused(seed_user, card, line, template_id=one_off.template_id)
+            assert f"would go on {opens_late}, whose books open on {later}" in told
+            assert drawn.panel.notes[0].endswith(told.removesuffix("  Nothing was changed."))
+        else:
+            created = _file(seed_user, card, line, template_id=one_off.template_id)
+            assert _planned_on(event(created.entry_id)) == savings.id
+            assert _balance(seed_user, card, later) == Decimal("-540.00")
+
     def test_an_answer_naming_an_envelope_checking_already_has_still_files(
         self, seed_user, card, line,
     ):
@@ -569,6 +603,105 @@ class TestCheckingOpensItsBooksAfterTheCharge:
 
         assert _left_in(envelope.id) == Decimal("160.00")
         assert _balance(seed_user, card) == Decimal("-540.00")
+
+
+class TestANewEnvelopeAnswerJoinsOneWhereANewOneWouldGo:
+    """*A new envelope called Vacation*, answered for a card Checking pays (step#5116).
+
+    A recorded Decision of 2026-12-29.  Such an answer joins an envelope of that name and
+    category already in the paycheck, so one is not made beside it.  Savings' own Vacation is
+    another plan: it is offered for the owner to pick, and the answer passes it by.  Until
+    then it joined Savings' and came to name it, for every later statement.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _answered(self, seed_user, card):
+        """The merchant of every charge here is answered *a new envelope called Vacation*."""
+        a_rule(
+            seed_user, "Corner Market", envelope_name="Vacation",
+            category_id=seed_user["categories"]["Groceries"].id, account=card,
+        )
+
+    @staticmethod
+    def _placed(seed_user, card, line):
+        """What the answer comes to for *line* on the card's page."""
+        return review_set(a_scope(seed_user, card)).creatable_line(line.id).placement
+
+    @staticmethod
+    def _answer():
+        """The stored answer, as ``(the definition it names, the name it would make)``."""
+        rule = db.session.query(MerchantRule).one()
+        return rule.template_id, rule.envelope_name
+
+    def test_with_one_on_savings_alone_it_makes_one_on_checking(self, seed_user, card, savings):
+        """The $40.00 is in the new one, which the answer names from then on."""
+        on_savings = a_one_off_envelope(seed_user, name="Vacation", account=savings)
+        line = _charge(seed_user, card)
+
+        placement = self._placed(seed_user, card, line)
+        assert placement.creates
+        created = _file(seed_user, card, line, new_envelope=placement.new_envelope)
+
+        assert _planned_on(event(created.entry_id)) == seed_user["account"].id
+        assert purchases_of(on_savings) == EMPTY_TUPLE
+        assert self._answer() == (created.template_id, None)
+        assert created.template_id != on_savings.template_id
+
+    def test_with_one_on_each_it_joins_the_one_on_checking(self, seed_user, card, savings):
+        """One candidate and no guess: *already holds 2 of them* was what it said."""
+        a_one_off_envelope(seed_user, name="Vacation", account=savings)
+        on_checking = a_one_off_envelope(seed_user, name="Vacation")
+        line = _charge(seed_user, card)
+
+        placement = self._placed(seed_user, card, line)
+        assert placement.records_in
+        assert placement.destination.transaction_id == on_checking.id
+        _file(seed_user, card, line, transaction_id=on_checking.id)
+
+        assert self._answer() == (on_checking.template_id, None)
+
+    def test_savings_own_picked_once_by_hand_is_that_line_alone(self, seed_user, card, savings):
+        """The pick is filed, the answer stands, and the next charge makes Checking's."""
+        on_savings = a_one_off_envelope(seed_user, name="Vacation", account=savings)
+
+        _file(seed_user, card, _charge(seed_user, card), transaction_id=on_savings.id)
+        following = _charge(seed_user, card, posted_on=_day(seed_user, 6))
+
+        assert [one.side.account_id for one in purchases_of(on_savings)] == [card.id]
+        assert self._answer() == (None, "Vacation")
+        assert self._placed(seed_user, card, following).creates
+
+    def test_the_next_paychecks_charge_joins_what_this_one_does(self, seed_user, card):
+        """The first joins Checking's Vacation, which settles where the answer goes."""
+        a_one_off_envelope(seed_user, name="Vacation")
+        first = _charge(seed_user, card)
+        following = _charge(
+            seed_user, card, posted_on=a_later_period(seed_user).start_date,
+        )
+
+        assert self._placed(seed_user, card, first).records_in
+        placement = self._placed(seed_user, card, following)
+        assert (placement.creates, placement.joins_new) == (True, True)
+
+    def test_another_merchants_charge_in_savings_own_is_none_to_join(
+        self, seed_user, card, savings,
+    ):
+        """It makes none on Checking, so the charge after it is the one that does."""
+        a_rule(
+            seed_user, "Harbor Inn", account=card,
+            template_id=a_one_off_envelope(
+                seed_user, name="Vacation", account=savings,
+            ).template_id,
+        )
+        other = a_bank_line(
+            seed_user, an_import(seed_user, card), amount="-75.00",
+            posted_on=_day(seed_user), description="Harbor Inn", merchant="Harbor Inn",
+        )
+        following = _charge(seed_user, card, posted_on=_day(seed_user, 6))
+
+        assert self._placed(seed_user, card, other).records_in
+        placement = self._placed(seed_user, card, following)
+        assert (placement.creates, placement.joins_new) == (True, False)
 
 
 class TestAnArchivedCardsStatementAddsNothing:

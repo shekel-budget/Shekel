@@ -638,7 +638,7 @@ def creatable_card(
         The :class:`LineCard`.
     """
     if refused is not None:
-        refused = aimed_again(refused, creatable)
+        refused = aimed_again(refused, creatable, review.answers.accounts)
     placement = creatable.placement
     names_a_home = placement is not None and placement.names_a_home
     withheld_by_rule = (

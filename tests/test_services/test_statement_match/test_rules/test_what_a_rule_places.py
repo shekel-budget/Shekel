@@ -22,7 +22,7 @@ from tests._ledger_rows import a_transaction
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_merchant, a_rule, an_import
 from tests._test_helpers import a_later_period, generate_row_of, moved_by_the_owner
-from tests.test_services.test_statement_match._builders import the_accounts
+from tests.test_services.test_statement_match._builders import no_accounts, the_accounts
 
 from ._helpers import _MERCHANT, _view, _destination
 
@@ -49,6 +49,7 @@ class TestWhatARuleResolvesTo:
             _MERCHANT,
             _view(rule, templates={envelope.template_id: "Groceries"}),
             [_destination(envelope)],
+            accounts=the_accounts(seed_user),
         )
 
         assert placement.kind is PlacementKind.RECORD_IN
@@ -76,6 +77,7 @@ class TestWhatARuleResolvesTo:
         placement = placements_for(
             _MERCHANT,
             _view(rule, templates={envelope.template_id: "Groceries"}), [],
+            accounts=the_accounts(seed_user),
         )
 
         assert placement.kind is PlacementKind.UNRESOLVED
@@ -95,7 +97,7 @@ class TestWhatARuleResolvesTo:
         view = RuleView.build(the_accounts(seed_user))
         (merchant_id,) = view.rules
 
-        placement = placements_for(merchant_id, view, [])
+        placement = placements_for(merchant_id, view, [], accounts=the_accounts(seed_user))
 
         assert placement.kind is PlacementKind.UNRESOLVED
         assert placement.unresolved_reason.startswith("You file Amazon in Groceries,")
@@ -133,6 +135,7 @@ class TestWhatARuleResolvesTo:
         placement = placements_for(
             _MERCHANT, _view(rule, templates={first.template_id: "Groceries"}),
             [_destination(first), _destination(second)],
+            accounts=the_accounts(seed_user),
         )
 
         assert placement.kind is PlacementKind.UNRESOLVED
@@ -158,6 +161,7 @@ class TestWhatARuleResolvesTo:
 
         placement = placements_for(
             _MERCHANT, _view(rule, categories=frozenset({category.id})), [],
+            accounts=the_accounts(seed_user),
         )
 
         assert placement.kind is PlacementKind.CREATE_NEW
@@ -186,6 +190,7 @@ class TestWhatARuleResolvesTo:
 
         placement = placements_for(
             _MERCHANT, _view(rule, categories=frozenset()), [],
+            accounts=the_accounts(seed_user),
         )
 
         assert placement.kind is PlacementKind.UNRESOLVED
@@ -237,6 +242,7 @@ class TestWhatARuleResolvesTo:
 
         assert placements_for(
             _MERCHANT, _view(rule), [],
+            accounts=no_accounts(),
         ) is None
 
     def test_a_stored_never_does_not_fall_through_to_a_template_placement(self, seed_user):
@@ -258,6 +264,7 @@ class TestWhatARuleResolvesTo:
 
         assert placements_for(
             _MERCHANT, _view(rule), [_destination(envelope)],
+            accounts=the_accounts(seed_user),
         ) is None
 
     @pytest.mark.usefixtures("seed_user")
@@ -275,7 +282,7 @@ class TestWhatARuleResolvesTo:
             answer=RuleAnswer.NEVER,
         )
 
-        assert placements_for(None, _view(rule), []) is None
+        assert placements_for(None, _view(rule), [], accounts=no_accounts()) is None
 
 
 class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
@@ -300,7 +307,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         The envelope a previous statement created before plan step
         balance:X-bi-7b carries no definition, and until the family's cutover
         mints it one it is what the answer's first firing converges on
-        (``PurchaseDestination.names_no_cadence``) -- a first build of leaf
+        (``PurchaseDestination.placed_on``) -- a first build of leaf
         7b-3 keyed the convergence on ``is_placed`` and minted a second
         "Home Improvement" beside every legacy one (found by 7b-3's
         adversarial review; finding N-327's fragmentation back).  What such a
@@ -321,6 +328,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
 
         placement = placements_for(
             _MERCHANT, _view(rule, categories={category.id}), [_destination(existing)],
+            accounts=the_accounts(seed_user),
         )
 
         assert placement.kind is PlacementKind.RECORD_IN
@@ -357,6 +365,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
 
         placement = placements_for(
             _MERCHANT, _view(rule, categories={category.id}), offered,
+            accounts=the_accounts(seed_user),
         )
 
         assert placement.kind is PlacementKind.RECORD_IN
@@ -382,6 +391,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
 
         placement = placements_for(
             _MERCHANT, _view(rule, categories={category.id}), [_destination(other)],
+            accounts=the_accounts(seed_user),
         )
 
         assert placement.kind is PlacementKind.CREATE_NEW
@@ -412,6 +422,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         placement = placements_for(
             _MERCHANT, _view(rule, categories={category.id}),
             [_destination(one), _destination(two)],
+            accounts=the_accounts(seed_user),
         )
 
         assert placement.kind is PlacementKind.UNRESOLVED
@@ -447,6 +458,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
             _MERCHANT,
             _view(rule, categories={answered.id, other.id}),
             [_destination(existing)],
+            accounts=the_accounts(seed_user),
         )
 
         assert placement.kind is PlacementKind.CREATE_NEW
@@ -477,6 +489,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         placement = placements_for(
             _MERCHANT, _view(rule, categories={category.id}),
             [_destination(generated)],
+            accounts=the_accounts(seed_user),
         )
 
         assert placement.kind is PlacementKind.CREATE_NEW
@@ -508,6 +521,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
                 categories={category.id},
             ),
             [offered],
+            accounts=the_accounts(seed_user),
         )
 
         assert placement.kind is PlacementKind.RECORD_IN
@@ -533,6 +547,7 @@ class TestANewEnvelopeAnswerReusesOneOfThatNameHere:
         placement = placements_for(
             _MERCHANT, _view(rule, categories=frozenset()),
             [_destination(existing)],
+            accounts=the_accounts(seed_user),
         )
 
         assert placement.kind is PlacementKind.UNRESOLVED
@@ -649,4 +664,4 @@ class TestAlwaysAskPlacesNothing:
         db.session.flush()
         view = RuleView.build(the_accounts(seed_user))
 
-        assert placements_for(merchant.id, view, []) is None
+        assert placements_for(merchant.id, view, [], accounts=the_accounts(seed_user)) is None

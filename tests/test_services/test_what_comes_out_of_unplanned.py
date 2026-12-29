@@ -19,6 +19,7 @@ from app.services import carry_forward_service, status_seam
 from app.services.balance_at import BalanceContext, balance_at
 from app.services.cash_ledger import (
     carried_on,
+    comes_out_of_set_aside,
     derived_amount_basis,
     money_by_key,
     whole_amounts_by_key,
@@ -55,6 +56,15 @@ def _taken_and_left(row):
     db.session.expire_all()
     money = money_of(db.session.get(Transaction, row.id))
     return money.taken, money.left
+
+
+def _comes_out(row):
+    """What *row* itself is said to do, for a page that lists each expense, read afresh."""
+    db.session.expire_all()
+    return comes_out_of_set_aside(
+        db.session.get(Transaction, row.id),
+        BalanceContext.build(row.user_id).amounts(),
+    )
 
 
 def _checking_after(seed_user, period):
@@ -152,31 +162,38 @@ class TestWhichComeOutOfIt:
     ])
     def test_one_that_says_it_does_not_takes_nothing(self, seed_user, unplanned, answer):
         """$80.00 on top of it."""
-        bought_once(seed_user, unplanned.pay_period, "Hotel", "80.00", answer=answer)
+        hotel = bought_once(
+            seed_user, unplanned.pay_period, "Hotel", "80.00", answer=answer,
+        )
 
         assert _taken_and_left(unplanned) == _ALL_OF_IT
+        assert _comes_out(hotel) is False
 
     def test_one_filed_on_a_card_does(self, seed_user, unplanned):
         """$80.00 on the card, which checking pays later."""
-        bought_once(
+        order = bought_once(
             seed_user, unplanned.pay_period, "Order", "80.00", account=add_card(seed_user),
         )
 
         assert _taken_and_left(unplanned) == (Decimal("80.00"), Decimal("270.00"))
+        assert _comes_out(order) is True
+        assert _comes_out(unplanned) is False
 
     def test_one_filed_on_savings_does_not(self, seed_user, unplanned):
         """$80.00 that Savings paid is no money of checking's."""
-        bought_once(
+        order = bought_once(
             seed_user, unplanned.pay_period, "Order", "80.00", account=add_savings(seed_user),
         )
 
         assert _taken_and_left(unplanned) == _ALL_OF_IT
+        assert _comes_out(order) is False
 
     def test_one_in_another_paycheck_does_not(self, seed_user, seed_periods_today, unplanned):
         """The paycheck before it."""
-        bought_once(seed_user, seed_periods_today[3], "Order", "80.00")
+        order = bought_once(seed_user, seed_periods_today[3], "Order", "80.00")
 
         assert _taken_and_left(unplanned) == _ALL_OF_IT
+        assert _comes_out(order) is False
 
     def test_one_given_a_schedule_since_does_not(self, seed_user, unplanned):
         """The dentist, made to repeat: it is planned for by itself now."""

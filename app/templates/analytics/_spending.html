@@ -280,14 +280,14 @@
               <span class="font-mono {{ 'trend-up' if s.delta > 0 else 'trend-down' }}">{{ fmt_change(s.delta) }}</span>
             </div>
             <div class="spend-surprise__sub text-muted small">
-              {{ s.group_name }}: {{ s.item_name }} &middot; est {{ money(s.estimated) }} &rarr; {{ money(s.actual) }}
+              {% if s.payday %}{{ s.payday.strftime('%b %-d') }} paycheck{% else %}{{ s.group_name }}: {{ s.item_name }}{% endif %} &middot; est {{ money(s.estimated) }} &rarr; {{ money(s.actual) }}
             </div>
           </li>
           {% endfor %}
         </ul>
         {% else %}
         <div class="p-3 text-muted small">
-          No estimate surprises this window; everything paid or closed matched its estimate.
+          No estimate surprises this window{% if report.surprises.all_matched %}; everything paid or closed matched its estimate{% endif %}.
         </div>
         {% endif %}
       </div>

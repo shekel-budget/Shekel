@@ -147,6 +147,25 @@ def _spent_from(filed_on: Account, standing: list[Transaction]) -> list[Transact
     return [row for row in standing if is_spent_from(filed_on, row.account_id)]
 
 
+def _comes_out(row: Transaction, held: TakenOut) -> bool:
+    """Return whether *row* is one of the expenses that take from a row set aside for them.
+
+    Those :func:`_taken_from` asks, so one that came to nothing is among them: it was to
+    come out of that money, and took none.
+
+    Args:
+        row: Any plan row.
+        held: What the pass has read already.
+    """
+    paycheck_id = paycheck_of(row)
+    standing = _set_aside_in(
+        paycheck_id, held, user_id=row.user_id, scenario_id=row.scenario_id,
+    )
+    return row in held.expenses.get(paycheck_id, []) and bool(
+        _spent_from(row.account, standing),
+    )
+
+
 def _read(
     user_id: int, scenario_id: int,
 ) -> tuple[dict[int, list[Transaction]], dict[int, list[Transaction]]]:

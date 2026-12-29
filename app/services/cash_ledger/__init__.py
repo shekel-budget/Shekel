@@ -249,6 +249,7 @@ from ._definition_cash import (
 from ._amount_source import (
     amounts_by_key,
     amounts_by_key_or_none,
+    comes_out_of_set_aside,
     money_by_key,
     set_aside_for,
     taken_by,
@@ -343,6 +344,7 @@ __all__ = [
     "carried_on",
     "carries_by_key",
     "cash_anchor_facts",
+    "comes_out_of_set_aside",
     "coverage_for",
     "contributed_amount",
     "contributions_by_key",

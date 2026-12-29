@@ -192,7 +192,7 @@ from ._carry import _carries_into
 from ._input_graph import PRICING, SETTLEMENT
 from ._inputs import _first_refusal_raised, _priced_each, _refusals_as_none
 from ._rule_answers import _RULE_ANSWERS, _TRANSFER_RULE_ANSWERS
-from ._set_aside import Taken, _set_aside_in, _spent_from, _taken_from
+from ._set_aside import Taken, _comes_out, _set_aside_in, _spent_from, _taken_from
 
 
 def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
@@ -777,6 +777,20 @@ def set_aside_for(
         paycheck_id, basis.set_aside,
         user_id=basis.user_id, scenario_id=basis.scenario_id,
     ))
+
+
+def comes_out_of_set_aside(row: Transaction, basis: AmountBasis) -> bool:
+    """Return whether *row* is a one-time expense that comes out of money set aside for them.
+
+    What it comes to is then in the
+    :attr:`~app.services.planned_and_spent.PlannedAndSpent.taken` of the row it comes out
+    of, so a page that measures that row does not measure it a second time (step#6129).
+
+    Args:
+        row: Any plan row, its account loaded.
+        basis: The read pass's :class:`AmountBasis`, which keeps what it has read.
+    """
+    return _comes_out(row, basis.set_aside)
 
 
 def _resolve_transfer_amount(xfer, basis: AmountBasis) -> Decimal:

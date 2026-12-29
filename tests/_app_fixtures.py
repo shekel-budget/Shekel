@@ -4,29 +4,12 @@
 finds every fixture here by its own name, scope and autouse.
 """
 
-import os
-# ``datetime.time`` is aliased, NOT imported under its own name, so the bare
-# name ``time`` can only ever be the stdlib MODULE.  ``tests/conftest.py`` held
-# this import beside ``import time`` until task#3565 split it, and its profile
-# harness (now ``tests/_fixture_profile.py``) calls ``time.perf_counter()``: an
-# unaliased ``from datetime import time`` shadowed it two lines after it was
-# imported, which is exactly what happened between 2026-07-26 (commit d3489728)
-# and this line: every test errored with
-# ``AttributeError: type object 'datetime.time' has no attribute
-# 'perf_counter'`` the moment ``SHEKEL_TEST_FIXTURE_PROFILE=1`` was set, so the
-# one instrument this project has for diagnosing test performance was dead for
-# three weeks and nothing reported it (``tests/`` is outside the pylint scope
-# that would have flagged the reimport).
-from datetime import date, datetime, time as dt_time
-
 import bcrypt
 import pytest
-import time_machine
 from flask import Flask
 
 from app import create_app, tax_law as app_tax_law
 from app.extensions import db
-from app.utils.dates import DISPLAY_TIMEZONE
 from tests._fixture_profile import (
     _profile_new_timings,
     _profile_step,
@@ -72,56 +55,6 @@ def fast_bcrypt():
     bcrypt.gensalt = _fast_gensalt
     yield
     bcrypt.gensalt = _original_gensalt
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _calendar_sweep():
-    """Run the whole session as if today were ``SHEKEL_FAKE_TODAY``.
-
-    **Opt-in, and a no-op unless the variable is set**, so an ordinary run is
-    byte-identical to one without this fixture.
-
-    Four separate defects in this suite had exactly one trigger: the day of the
-    month the suite happened to run on (findings N-131, N-132, R8, and the two
-    loan cross-surface tests that failed on 2026-08-01).  Each was found by a
-    merge gate rather than by a test, because nothing here could ask "does this
-    still pass on the 1st?".  This is that instrument::
-
-        SHEKEL_FAKE_TODAY=2026-09-01 ./scripts/test.sh
-
-    ``tick=True`` keeps the clock RUNNING from the faked instant rather than
-    freezing it, because a frozen clock makes every ``created_at`` in a session
-    identical and the fold's assertion ordering (ruling R-DH: two assertions
-    sharing a civil day apply in recording order) then has no order to read.
-
-    **What it can and cannot move, stated because the gap decides how to read a
-    failure.**  It moves the PYTHON clock -- ``date.today()``,
-    ``datetime.now()`` and therefore :func:`app.utils.dates.display_today`.  It
-    does NOT move POSTGRES: ``created_at`` / ``updated_at`` are
-    ``server_default=func.now()`` (``app/models/columns.py``),
-    evaluated in the database.  (The settle day was a fourth such reach until
-    plan step X-f1; the seam stamps ``display_today()`` into a ``DATE`` column
-    now, which this instrument DOES move.)  So under a fake date every
-    server-stamped row
-    carries the REAL instant, and a test comparing a fixture-built date against
-    a server-stamped one fails by the offset between them.  That failure is an
-    artifact of this instrument, not a defect in the test -- see
-    ``docs/testing-standards.md`` for how to tell the two apart.
-
-    The instant is built in ``DISPLAY_TIMEZONE`` at midday, so the faked civil
-    day is unambiguous in the user's zone and cannot straddle midnight in either
-    direction.
-    """
-    fake = os.environ.get("SHEKEL_FAKE_TODAY")
-    if not fake:
-        yield
-        return
-
-    target = datetime.combine(
-        date.fromisoformat(fake), dt_time(12, 0), tzinfo=DISPLAY_TIMEZONE,
-    )
-    with time_machine.travel(target, tick=True):
-        yield
 
 
 @pytest.fixture(scope="session", autouse=True)

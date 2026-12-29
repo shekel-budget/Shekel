@@ -101,9 +101,9 @@ def _apr_days():
 
     ``past`` is well inside the past and ``future`` well ahead, so "in effect
     today" holds on every day the suite runs -- read when the test RUNS, never
-    at import, so a clock moved before the test body (the calendar sweep's
-    session-scoped one, or an autouse freeze) moves them too.  A
-    function-scoped freeze requested AFTER ``apr_days`` would not.
+    at import, so a clock stopped before the test body (an autouse freeze)
+    moves them too.  A function-scoped freeze requested AFTER ``apr_days``
+    would not.
     """
     today = display_today()
     past = today - timedelta(days=60)

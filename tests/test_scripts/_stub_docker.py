@@ -110,7 +110,9 @@ class Stub:
             f"    open(os.path.join(box, {MADE!r}), 'w').write(\n"
             "        option('--name') + chr(10) + option('--label'))\n"
             "    for mount in [args[i + 1] for i, a in enumerate(args) if a == '-v']:\n"
-            "        host = mount.rsplit(':', 1)[0]\n"
+            "        host, _, at = mount.rpartition(':')\n"
+            "        if at != '/sockets':\n"
+            "            continue\n"
             "        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n"
             # Bound and deliberately NOT unlinked: the file must outlive the stub.
             f"{bind}\n"

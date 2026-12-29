@@ -125,7 +125,6 @@ class TestPreAnchorAbsorption:
 class TestTwoSameDayTrueUps:
     """Two same-UTC-day true-ups book a line each, landing on the later value."""
 
-    @pytest.mark.server_clock
     def test_two_same_day_trueups_reconcile(self, app, seed_user):
         """$600 then $550 on one future UTC day book +100.00 and -50.00.
 
@@ -169,7 +168,6 @@ class TestTwoSameDayTrueUps:
 class TestNegativelyAnchoredLiability:
     """A non-loan liability anchor posts ledger-native, with no sign branch."""
 
-    @pytest.mark.server_clock
     def test_credit_card_negative_anchor_reconciles(self, app, seed_user):
         """A Credit Card anchored -500.00, then a $120 charge, reconciles absolutely.
 

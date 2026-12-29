@@ -26,7 +26,7 @@ from app.services.balance_at import (
     cash_outstanding_difference,
 )
 from app.utils.dates import display_today
-from tests._events import bought, entered_at, in_balance, payment_of, purchases_of, shown
+from tests._events import bought, in_balance, payment_of, purchases_of, shown
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
@@ -68,8 +68,6 @@ def _closed_then_retyped(auth_client, seed_user, periods, typed):
     save["settled_amount"] = str(_FORTY)
     assert auth_client.patch(f"/transactions/{envelope.id}", data=save).status_code == 200
     shown(payment_of(_fresh(envelope.id)), -_FORTY, day + timedelta(days=2))
-    # Typed today by the app's clock, which the calendar sweep moves; the database's it cannot.
-    entered_at(payment_of(_fresh(envelope.id)), settle_instant_on(display_today()))
     db.session.commit()
     return payment_of(_fresh(envelope.id))
 

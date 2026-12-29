@@ -226,7 +226,6 @@ def _build_asset_and_liability_books(seed_user) -> tuple:
 class TestPerAccountReconciliation:
     """Each account's ledger sum equals its settled transfer-shadow effect."""
 
-    @pytest.mark.server_clock
     def test_asset_and_liability_legs_reconcile_three_ways(self, app, seed_user):
         """Checking/Savings/Mortgage reconcile by hand, query, and helper.
 
@@ -310,7 +309,6 @@ class TestPerAccountReconciliation:
                 ) == Decimal("0.00")
             _assert_full_reconciliation(scenario_id)
 
-    @pytest.mark.server_clock
     def test_divergent_actual_amount_reconciles_on_effective(self, app, seed_user):
         """A settled actual that differs from the estimate reconciles on actual.
 
@@ -447,7 +445,6 @@ class TestTrialBalance:
 class TestMultiScenarioIsolation:
     """Postings in one scenario never reconcile against another scenario."""
 
-    @pytest.mark.server_clock
     def test_postings_are_isolated_per_scenario(self, app, seed_user):
         """A $100 baseline and a $70 what-if transfer never bleed together.
 
@@ -513,7 +510,6 @@ class TestMultiScenarioIsolation:
 class TestOwnerIsolation:
     """Owners never cross-contaminate."""
 
-    @pytest.mark.server_clock
     def test_two_owners_reconcile_independently(self, app, seed_user, seed_second_user):
         """Two independent owners settle transfers; neither sees the other's.
 

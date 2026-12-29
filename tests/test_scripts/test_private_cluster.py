@@ -161,7 +161,14 @@ def test_client_names_a_docker_it_cannot_run_and_exits_2(tmp_path, monkeypatch):
         f"[private_cluster] docker cannot be run: Permission denied: {tmp_path}/docker\n"))
 
 
-def test_the_run_is_the_one_the_suite_reads_argument_for_argument(docker, runtime):
+@pytest.mark.parametrize(("options", "loaded"), [
+    ([], []),
+    (["--preload", "/a/clock.so"],
+     ["--mount", "type=bind,source=/a/clock.so,target=/preload.so,readonly",
+      "-e", "LD_PRELOAD=/preload.so"]),
+], ids=["as it is", "with a library loaded first"])
+def test_the_run_is_the_one_the_suite_reads_argument_for_argument(docker, runtime, options,
+                                                                  loaded):
     """The whole ``docker run``, as one literal: detached, removed when postgres exits, the
     name, the token's label given to the create itself, no network and no published port,
     the baked image's user, password and database, the token's socket directory mounted at
@@ -169,15 +176,16 @@ def test_the_run_is_the_one_the_suite_reads_argument_for_argument(docker, runtim
     of the container's own that ``sh`` fills from the baked cluster before it becomes the
     image's entrypoint (ruling#4659), and every ``-c`` setting the suite relies on, the
     non-durable three among them.  Split on whitespace, so the ``sh -c`` script is checked by
-    its words."""
+    its words.  A library to load first is mounted where nothing writes to it and named to
+    every program of the container, and is in no other run."""
     stub = docker()
-    private_cluster.start(_NAME, _TOKEN, _IMAGE)
+    assert private_cluster.main(["start", *options, _NAME, _TOKEN, _IMAGE]) == 0
     assert stub.calls()[1].split() == [
         "run", "-d", "--rm", "--name", _NAME, "--label", _LABEL, "--network=none",
         "-e", "POSTGRES_USER=shekel_user", "-e", "POSTGRES_PASSWORD=shekel_pass",
         "-e", "POSTGRES_DB=postgres", "-e", "PGDATA=/pgdata",
         "--mount", "type=tmpfs,destination=/pgdata,tmpfs-size=2147483648",
-        "--entrypoint", "sh", "-v", f"{runtime / _DIRECTORY}:/sockets", _IMAGE,
+        "--entrypoint", "sh", "-v", f"{runtime / _DIRECTORY}:/sockets", *loaded, _IMAGE,
         "-c", "cp", "-a", "/pgdata-baked/.", "/pgdata/", "&&", "exec", "docker-entrypoint.sh",
         "postgres", '"$@"', "sh",
         "-c", "lock_timeout=10000", "-c", "statement_timeout=30000",

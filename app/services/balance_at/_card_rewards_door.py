@@ -16,6 +16,7 @@ the seam's face re-exports the doors.
 from typing import TYPE_CHECKING
 
 from app.models.account import Account
+from app.services.unpaid_item import ItemKey
 
 from ._card_rewards import CardRewards
 from ._cash_fold import assembled_fold
@@ -65,8 +66,8 @@ def card_rewards(account: Account, ctx: "BalanceContext") -> CardRewards | None:
 
 def payments_lowered_on(
     card: Account, ctx: "BalanceContext",
-) -> "dict[int, LoweredPayment]":
-    """Return the planned payments *card*'s automatic redemptions lower, by transfer id.
+) -> "dict[ItemKey, LoweredPayment]":
+    """Return the planned payments *card*'s automatic redemptions lower, by which item each is.
 
     What the grid marks a payment's cell from (ruling#5805): how much less it
     asks than it would if the card redeemed nothing by itself, and which

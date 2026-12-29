@@ -46,6 +46,7 @@ from app.services.card_terms import load_card_term_versions
 from app.services.pay_calendar import DerivedPeriod
 from app.services.payoff_row import repeats_on_paydays
 from app.services.transfer_legs import PlanItem, TransferLeg
+from app.services.unpaid_item import ItemKey
 from app.utils.plan_landing import landing_day
 
 from ._card_credits import _Credit
@@ -155,7 +156,7 @@ class _Payment:
         on_paydays: Whether it repeats on paydays, so that its date is only its
             paycheck's (:func:`~app.services.payoff_row.repeats_on_paydays`).
         counts_to: The latest date money can carry and still shrink it.
-        transfer_id: Its row, whose own money is never a credit against it;
+        item_key: Which transfer it is, whose own money is never a credit against it;
             ``None`` for one asked of a due date, which has no money of its own.
         by_arrival: Whether a payment counts from the day it arrived
             (:meth:`~._card_credits._Credit.as_arrived`) and not the day it is
@@ -168,7 +169,7 @@ class _Payment:
     lands_on: date
     on_paydays: bool
     counts_to: date
-    transfer_id: "int | None"
+    item_key: ItemKey | None
     by_arrival: bool
 
 
@@ -236,7 +237,7 @@ def _payment_of(
     *,
     dated_on: date,
     lands_on: date,
-    transfer_id: "int | None",
+    item_key: ItemKey,
 ) -> _Payment:
     """Return the payment one of *definition*'s rows or occurrences is, as the rule reads it.
 
@@ -252,8 +253,7 @@ def _payment_of(
         filed_at: Its paycheck, and its place in the payment's line.
         dated_on: Its dated day.
         lands_on: The day it joins the card's running total.
-        transfer_id: Its row's id; ``None`` for an occurrence, which has no
-            money of its own.
+        item_key: Which transfer it is.
 
     Returns:
         The :class:`_Payment`.  The latest date money can carry and still
@@ -278,7 +278,7 @@ def _payment_of(
         counts_to=(
             max(filed_at.paycheck.end_date, dated_on) if on_paydays else dated_on
         ),
-        transfer_id=transfer_id,
+        item_key=item_key,
         by_arrival=False,
     )
 
@@ -375,7 +375,7 @@ def _asked_of(
     return {
         mode: _Payment(
             mode=mode, dated_on=due_on, lands_on=lands_on,
-            on_paydays=False, counts_to=due_on, transfer_id=None,
+            on_paydays=False, counts_to=due_on, item_key=None,
             by_arrival=by_arrival,
         )
         for mode in CardPaymentModeEnum

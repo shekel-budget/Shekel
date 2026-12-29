@@ -58,6 +58,7 @@ from decimal import Decimal
 
 from app.services.cash_ledger import CashLedgerWalk
 from app.services.liability_sign import owed
+from app.services.unpaid_item import ItemKey
 from app.utils.money import ZERO
 
 from ._assertions import CardLine, CashAnchorCorrection, day_held
@@ -325,7 +326,7 @@ class _CardOwed:
 
     def owed_without(
         self,
-        own: "int | None",
+        own: ItemKey | None,
         day: date,
         priced: "list[_Credit]",
     ) -> Decimal:
@@ -336,7 +337,7 @@ class _CardOwed:
         close it is for, less what is left off (:attr:`without`).
 
         Args:
-            own: The payment's :attr:`~._card_payment_rule._Payment.transfer_id`, whose recorded
+            own: The payment's :attr:`~._card_payment_rule._Payment.item_key`, whose recorded
                 money is taken back out.
             day: The day.
             priced: The worked-out rows already priced.
@@ -375,12 +376,12 @@ class _CardOwed:
         return owed(held) + own_money_inside + charged
 
     def others_than(
-        self, own: "int | None", priced: "list[_Credit]",
+        self, own: ItemKey | None, priced: "list[_Credit]",
     ) -> "list[_Credit]":
         """Return every credit a payment may count: all but its own money.
 
         Args:
-            own: The payment's :attr:`~._card_payment_rule._Payment.transfer_id`.
+            own: The payment's :attr:`~._card_payment_rule._Payment.item_key`.
             priced: The worked-out rows already priced.
 
         Returns:
@@ -393,7 +394,7 @@ class _CardOwed:
 
     def owed_by_date(
         self,
-        own: "int | None",
+        own: ItemKey | None,
         day: date,
         others: "list[_Credit]",
         priced: "list[_Credit]",
@@ -404,7 +405,7 @@ class _CardOwed:
         dated by then that it does not hold yet (:mod:`._card_payment`'s A).
 
         Args:
-            own: The payment's :attr:`~._card_payment_rule._Payment.transfer_id`.
+            own: The payment's :attr:`~._card_payment_rule._Payment.item_key`.
             day: The rule's day.
             others: The credits the payment may count (:meth:`others_than`).
             priced: The worked-out rows already priced.

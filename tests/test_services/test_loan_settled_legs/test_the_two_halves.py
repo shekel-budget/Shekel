@@ -6,6 +6,7 @@ until plan step balance:X-bi-6-4d-2 made the state unstorable; task#3093 deleted
 the probe.
 """
 
+from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
@@ -22,10 +23,10 @@ from tests._empty import EMPTY_LIST
 from tests._events import Plan, event_of, events_of, side_on
 from tests._ledger_reads import budgeted_lines
 from tests._test_helpers import (
-    basis_for,
     create_savings_account,
     create_settled_transfer,
     create_transfer,
+    read_pass,
     refused_by_database_rule,
     settle_day_columns,
 )
@@ -365,7 +366,7 @@ class TestTheContributionFeedCountsADriftOnce:
             db.session.commit()
 
             recorded = recorded_transfers_in(
-                savings.id, basis_for(savings, seed_user["scenario"]),
+                savings.id, read_pass(savings, seed_user["scenario"], date(2026, 1, 2)),
             )
             assert [
                 (entry.amount, entry.is_settled) for entry in recorded

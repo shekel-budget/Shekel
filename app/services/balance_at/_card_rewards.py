@@ -115,7 +115,7 @@ from ._assertions import CardLine
 from ._card_credits import _Credit
 from ._card_payment_rule import _CardTerms
 from ._cash_estimate import EstimatedCashTier
-from ._cash_plan import _CashPlan, dated_on_a_card, plan_of
+from ._cash_plan import _CashPlan, dated_on_a_card, is_a_transfers_side
 
 _ONE_DAY = timedelta(days=1)
 
@@ -182,7 +182,7 @@ class AutomaticRedemption:
         """
         return _Credit(
             dated_on=self.on, held_from=self.on, amount=self.amount,
-            transfer_id=None, is_payment=False, recorded=False,
+            item_key=None, is_payment=False, recorded=False,
         )
 
     def as_line(self) -> CardLine:
@@ -673,14 +673,14 @@ def _planned(
     held.extend((item, day) for day, landing in plan.by_day.items() for item in landing)
     for item, day in held:
         net = plan.deltas[item]
-        row = plan_of(item)
-        if isinstance(row, TransferLeg) or net == ZERO:
-            continue
         in_flight = isinstance(item, Share)
-        kind = items.get(row.id) if in_flight else None
+        spent_under = item.plan if in_flight else item
+        if is_a_transfers_side(spent_under) or net == ZERO:
+            continue
+        kind = items.get(spent_under.id) if in_flight else None
         if kind is CardItemKindEnum.CASH_BACK:
             yield _redemption_step(day, net)
-        elif kind is None and not row.is_income:
+        elif kind is None and not spent_under.is_income:
             yield _Step(
                 landing_day(day, as_of) if in_flight else day,
                 _earned(versions, dated_on_a_card(item, calendar), -net),

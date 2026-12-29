@@ -21,19 +21,24 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.services.amount_ownership import state_own_amount
-from app.services.balance_at import BalanceContext, unpaid
-from app.services.balance_at._unpaid import with_no_row
-from app.services.unpaid_item import ItemKey
+from app.services.balance_at import BalanceContext, cash_balance_at, unpaid
+from app.services.balance_at._plan import loan_plan
+from app.services.balance_at._unpaid import transfers_into, with_no_row
+from app.services.cash_ledger import planned_deltas
+from app.services.transfer_legs import leg_of
+from app.services.unpaid_item import ItemKey, key_of
 from tests._cards import add_card
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import paid
 from tests._test_helpers import (
     cancelled_by_hand,
     capture_sql_statements,
+    create_loan_account,
     create_savings_account,
     create_transfer,
     generate_row_of,
     generate_transfer_of,
+    LoanSpec,
     make_expense_template,
     make_income_template,
     make_transfer_template,
@@ -169,6 +174,37 @@ class TestWhatAnItemSays:
 
         assert (item.name, item.category_id) == ("Rent, January", row.category_id)
 
+    def test_only_a_bill_kept_as_an_envelope_takes_purchases(self, seed_user, seed_periods):
+        """Of an envelope, a plain bill and a transfer, the envelope alone does."""
+        for name, is_envelope in (("Groceries", True), ("Rent", False)):
+            generate_row_of(
+                make_expense_template(
+                    db.session, seed_user, name=name, is_envelope=is_envelope,
+                ),
+                seed_periods[0],
+            )
+        generate_transfer_of(
+            make_transfer_template(db.session, seed_user, _savings(seed_user)), seed_periods[0],
+        )
+
+        items = unpaid(_pass(seed_user)).items
+
+        assert [(item.is_transfer, item.tracks_purchases) for item in items] == [
+            (False, True), (False, False), (True, False),
+        ]
+
+    def test_a_row_its_owner_deleted_is_not_the_one_that_took_its_place(
+        self, seed_user, seed_periods,
+    ):
+        """The first paycheck's bill is known by its place, and once deleted by its own row."""
+        row = generate_row_of(make_expense_template(db.session, seed_user), seed_periods[0])
+        place = ItemKey("transactions", row.template_id, 1, None)
+        assert key_of(row) == place
+
+        row.is_deleted = True
+
+        assert key_of(row) == ItemKey("transactions", row.template_id, None, row.id)
+
 
 class TestWhatOneAccountSees:
     """A bill has one side, and a transfer two."""
@@ -183,6 +219,10 @@ class TestWhatOneAccountSees:
 
         assert (leaves.is_income, arrives.is_income) == (False, True)
         assert leaves.item is arrives.item
+        assert (leaves.name, arrives.name) == (
+            leg_of(moved, moved.from_account_id).name, leg_of(moved, savings.id).name,
+        )
+        assert leaves.name != arrives.name
         assert (leaves.plan.cell_key, arrives.plan.cell_key) == (
             (moved.id, moved.from_account_id), (moved.id, savings.id),
         )
@@ -201,6 +241,18 @@ class TestWhatOneAccountSees:
         assert [(side.plan, side.is_income) for side in sides] == [
             (rows[0], False), (rows[1], True),
         ]
+
+    def test_the_transfers_into_an_account_come_by_payday(self, seed_user, seed_periods):
+        """Two into savings, the later one saved first, and one out of it: the two, by payday."""
+        savings = _savings(seed_user)
+        later = create_transfer(seed_user, seed_user["account"], savings, seed_periods[3])
+        sooner = create_transfer(seed_user, seed_user["account"], savings, seed_periods[1])
+        create_transfer(seed_user, savings, seed_user["account"], seed_periods[2])
+
+        found = transfers_into(savings.id, _pass(seed_user))
+
+        assert [side.item.record for side in found] == [sooner, later]
+        assert later.id < sooner.id
 
     @pytest.mark.usefixtures("seed_periods")
     def test_an_account_with_nothing_unpaid(self, seed_user):
@@ -230,13 +282,44 @@ class TestAPlaceNoRowAnswers:
         assert len(unpaid(ctx).items) == 1
 
     def test_it_has_no_row_to_act_on(self, seed_user, seed_periods):
-        """Asked for its row, it refuses by name rather than answering none."""
+        """Asked for its row, or for the plan's price of it, it refuses by name."""
         rent = make_expense_template(db.session, seed_user)
         generate_row_of(rent, seed_periods[0])
-        (side,) = with_no_row(_pass(seed_user))[0].sides()
+        ctx = _pass(seed_user)
+        (side,) = with_no_row(ctx)[0].sides()
 
         with pytest.raises(ValueError, match="has no saved row"):
             _ = side.plan
+        with pytest.raises(ValueError, match="has no saved row"):
+            planned_deltas([side], ctx.amounts())
+
+    def test_a_loans_plan_counts_it_and_the_account_paying_it_does_not(
+        self, seed_user, seed_periods,
+    ):
+        """$200.00 to a loan each paycheck, with an unpaid row in each from 03-13 on but 03-27's.
+
+        Read on 03-01, so five paychecks are left with four rows: checking goes down by
+        4 x 200.00 = $800.00 by 05-08, and the loan's plan pays it on all five.  Which of the
+        two is right is step#5221's to settle, in one place (a Decision on step#5219).
+        """
+        loan = create_loan_account(seed_user, db.session, LoanSpec(
+            name="Car", principal=Decimal("50000.00"), rate=Decimal("0.05000"), term=60,
+            origination_date=date(2026, 2, 1), payment_day=1,
+        ))
+        payment = make_transfer_template(db.session, seed_user, loan)
+        for period in [*seed_periods[3:6], *seed_periods[7:]]:
+            row = generate_transfer_of(payment, period)
+            if period.start_date < _AS_OF:
+                row.is_deleted = True
+        ctx = _pass(seed_user)
+
+        assert cash_balance_at(seed_user["account"], ctx, _AS_OF) - cash_balance_at(
+            seed_user["account"], ctx, _PAYDAYS[9],
+        ) == Decimal("800.00")
+        assert [
+            (paid_in.due_date, paid_in.cash, paid_in.is_estimated)
+            for paid_in in loan_plan(loan, ctx).payments if paid_in.due_date <= _PAYDAYS[9]
+        ] == [(day, Decimal("200.00"), day == _PAYDAYS[6]) for day in _PAYDAYS[5:]]
 
 
 def test_a_second_account_and_more_items_run_no_more_statements(seed_user, seed_periods):

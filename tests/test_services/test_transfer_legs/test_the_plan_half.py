@@ -247,8 +247,7 @@ class TestTheCashFoldReadsTheParent:
             )
 
             assert len([
-                item for item in folded.plan.rows
-                if isinstance(item, TransferLeg)
+                side for side in folded.plan.rows if side.item.is_transfer
             ]) == 3, "the plan came back short -- a count over nothing"
             reads = [
                 statement for statement, _ in statements
@@ -313,24 +312,24 @@ class TestThePlanDoorOverLegs:
             ) == {leg: Decimal("0.00")}
 
 
-def _recorded(basis, account):
+def _recorded(ctx, account):
     """Return the balance seam's recorded contributions, per payday, as stored.
 
     With no lever set nothing is replaced and nothing settled early, so the
     second half of the producer's answer is empty whatever day it reads from.
     """
     totals, settled_early = _recorded_contributions(
-        recorded_transfers_in(account.id, basis),
+        recorded_transfers_in(account.id, ctx),
         LeversInForce(levers=ProjectionLevers(), now=_AS_OF),
     )
     assert settled_early == EMPTY_DICT
     return totals
 
 
-def _linked(basis, account, period):
+def _linked(ctx, account, period):
     """Return which of *account* a transfer filed under *period* pays into."""
     return transfer_linked_account_ids(
-        basis.scenario_id, [account.id], [period.id],
+        ctx.scenario_id, [account.id], [period.id],
     )
 
 
@@ -351,14 +350,14 @@ class TestTheContributionFeedsReadTheParent:
                 amount=_AMOUNT,
             )
             db.session.commit()
-            basis = basis_for(account, seed_user["scenario"])
+            ctx = read_pass(account, seed_user["scenario"], _AS_OF)
 
             assert [
-                (r.transfer.to_account_id, r.payday, r.amount, r.is_settled)
-                for r in recorded_transfers_in(account.id, basis)
-            ] == [(account.id, period.start_date, _AMOUNT, False)]
-            assert _linked(basis, account, period) == frozenset({account.id})
-            assert _recorded(basis, account) == {period.start_date: _AMOUNT}
+                (r.definition, r.payday, r.amount, r.is_settled)
+                for r in recorded_transfers_in(account.id, ctx)
+            ] == [(None, period.start_date, _AMOUNT, False)]
+            assert _linked(ctx, account, period) == frozenset({account.id})
+            assert _recorded(ctx, account) == {period.start_date: _AMOUNT}
 
     def test_a_cancelled_contribution_links_the_account_and_counts_nothing(
         self, app, seed_user, seed_periods,
@@ -371,11 +370,11 @@ class TestTheContributionFeedsReadTheParent:
             )
             _cancelled_transfer(seed_user, seed_user["account"], account, period)
             db.session.commit()
-            basis = basis_for(account, seed_user["scenario"])
+            ctx = read_pass(account, seed_user["scenario"], _AS_OF)
 
-            assert recorded_transfers_in(account.id, basis) == EMPTY_TUPLE
-            assert _linked(basis, account, period) == frozenset({account.id})
-            assert _recorded(basis, account) == EMPTY_DICT
+            assert recorded_transfers_in(account.id, ctx) == EMPTY_TUPLE
+            assert _linked(ctx, account, period) == frozenset({account.id})
+            assert _recorded(ctx, account) == EMPTY_DICT
 
     @pytest.mark.parametrize("moved", [Decimal("240.00"), Decimal("260.00")])
     def test_a_settled_contribution_is_its_record_confirmed(
@@ -397,13 +396,13 @@ class TestTheContributionFeedsReadTheParent:
                 amount=_AMOUNT, settled_amount=moved,
             )
             db.session.commit()
-            basis = basis_for(account, seed_user["scenario"])
+            ctx = read_pass(account, seed_user["scenario"], _AS_OF)
 
             assert [
                 (r.amount, r.is_settled)
-                for r in recorded_transfers_in(account.id, basis)
+                for r in recorded_transfers_in(account.id, ctx)
             ] == [(moved, True)]
-            assert _recorded(basis, account) == {period.start_date: moved}
+            assert _recorded(ctx, account) == {period.start_date: moved}
 
 
 class TestATransferClosedAtZeroIsCountedByNeitherHalf:

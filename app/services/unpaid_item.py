@@ -59,8 +59,9 @@ class ItemKey(NamedTuple):
         place: Its place in the definition's line, which one live row of a scenario holds at
             most (``idx_transactions_template_scenario_place`` and its transfer twin); ``None``
             where it has none.
-        record_id: Its row, where it has no place to be known by: a one-time item, and the
-            money Carry Forward put in a paycheck its definition's line does not name.
+        record_id: Its row, where it has no place to be known by: a one-time item, the money
+            Carry Forward put in a paycheck its definition's line does not name, and a row its
+            owner deleted, whose place another can take (:func:`key_of`).
     """
 
     table: str
@@ -119,6 +120,22 @@ class UnpaidItem:
         return self.definition if self.record is None else self.record
 
     @property
+    def is_transfer(self) -> bool:
+        """Whether it moves money between two of the owner's accounts."""
+        return self.accounts.account_id is None
+
+    @property
+    def tracks_purchases(self) -> bool:
+        """Whether it is an envelope in its paycheck, by what its definition says there.
+
+        What its row answers (:attr:`~app.models.transaction.Transaction.tracks_purchases`),
+        read off the definition, which holds the setting.  A transfer is none.
+        """
+        return not self.is_transfer and self.definition.leftover_setting.is_envelope_on(
+            self.period.start_date,
+        )
+
+    @property
     def name(self) -> str | None:
         """What it is called.  A transfer's two sides are shown under names of their own."""
         return self._names_it.name
@@ -135,12 +152,12 @@ class UnpaidItem:
 
     def sides(self) -> tuple[UnpaidSide, ...]:
         """Return each account's view of it: a bill's one, or a transfer's payer then payee."""
-        if self.accounts.account_id is not None:
-            return (UnpaidSide(self, self.accounts.account_id, self._names_it.is_income),)
-        return (
-            UnpaidSide(self, self.accounts.from_account_id, False),
-            UnpaidSide(self, self.accounts.to_account_id, True),
-        )
+        if self.is_transfer:
+            return (
+                UnpaidSide(self, self.accounts.from_account_id, False),
+                UnpaidSide(self, self.accounts.to_account_id, True),
+            )
+        return (UnpaidSide(self, self.accounts.account_id, self._names_it.is_income),)
 
 
 @dataclass(frozen=True)
@@ -156,6 +173,11 @@ class UnpaidSide:
     item: UnpaidItem
     account_id: int
     is_income: bool
+
+    @property
+    def name(self) -> str:
+        """What it is shown as on this account: a transfer's side names the other account."""
+        return self.plan.name if self.item.is_transfer else self.item.name
 
     @property
     def plan(self) -> PlanItem:
@@ -183,6 +205,30 @@ def table_of(definition: Definition) -> str:
     return model.__tablename__
 
 
+def key_of(record: Record) -> ItemKey:
+    """Return which item *record* is of, whatever has become of it.
+
+    Args:
+        record: A row, paid or not.  One its owner deleted is known by its own id: the place
+            it left can be another row's, and money recorded on it is not that row's.
+
+    Returns:
+        The :class:`ItemKey`.
+    """
+    is_transfer = isinstance(record, Transfer)
+    definition_id = record.transfer_template_id if is_transfer else record.template_id
+    has_a_place = (
+        definition_id is not None and record.place_in_line is not None
+        and not record.is_deleted
+    )
+    return ItemKey(
+        table=type(record).__tablename__,
+        definition_id=definition_id,
+        place=record.place_in_line if has_a_place else None,
+        record_id=None if has_a_place else record.id,
+    )
+
+
 def unpaid_on(record: Record, period: DerivedPeriod) -> UnpaidItem:
     """Return the item *record* is saved for.
 
@@ -193,16 +239,8 @@ def unpaid_on(record: Record, period: DerivedPeriod) -> UnpaidItem:
     Returns:
         The :class:`UnpaidItem`, every answer the row's own.
     """
-    is_transfer = isinstance(record, Transfer)
-    definition_id = record.transfer_template_id if is_transfer else record.template_id
-    has_a_place = definition_id is not None and record.place_in_line is not None
     return UnpaidItem(
-        key=ItemKey(
-            table=type(record).__tablename__,
-            definition_id=definition_id,
-            place=record.place_in_line if has_a_place else None,
-            record_id=None if has_a_place else record.id,
-        ),
+        key=key_of(record),
         definition=record.template,
         days=ItemDays(record.occurs_on, record.due_date, record.priced_on),
         period=period,
@@ -219,6 +257,7 @@ __all__ = [
     "Record",
     "UnpaidItem",
     "UnpaidSide",
+    "key_of",
     "table_of",
     "unpaid_on",
 ]

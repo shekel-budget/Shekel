@@ -137,11 +137,11 @@ from typing import TYPE_CHECKING
 from app.models.account import Account
 from app.models.transfer_template import TransferTemplate
 from app.services.cash_ledger import (
-    AmountBasis,
     CashLedgerWalk,
     walk_cash_ledger,
 )
 from app.services.pay_calendar import PayCalendar, PeriodWindow
+from app.services.unpaid_item import ItemKey
 
 from ._assertions import CardLine, CashAnchorCorrection, assertion_corrections
 from ._card_charges import planned_charges, recorded_charges
@@ -350,8 +350,8 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
     rewards: RewardsWalk = field(repr=False, compare=False)
 
     @cached_property
-    def lowered_payments(self) -> "dict[int, LoweredPayment]":
-        """The payments the card's automatic redemptions lower, by transfer id (task#5809).
+    def lowered_payments(self) -> "dict[ItemKey, LoweredPayment]":
+        """The payments the card's automatic redemptions lower, by which item each is (task#5809).
 
         Held here so a pass prices them the second time once
         (:mod:`._lowered_payments`), and only for a card with a redemption in its
@@ -404,7 +404,7 @@ class AssembledCashFold:  # pylint: disable=too-many-instance-attributes
             AmountUnresolvable: When a definition states no price for a
                 projected transfer.
         """
-        return recorded_transfers_in(self.account_id, self.plan.basis)
+        return recorded_transfers_in(self.account_id, self.estimate.ctx)
 
     def through(self, last_day: date) -> "FoldThrough":
         """Return the running total's steps covering every day through *last_day*.
@@ -600,12 +600,7 @@ def assembled_fold(
     cache = ctx._cash_folds  # pylint: disable=protected-access
     return _memoize_once(
         ctx, cache, account,
-        lambda: _assemble(
-            account, ctx.amounts(), ctx.as_of, ctx.calendar(),
-            EstimatedCashTier(
-                account, ctx, partial(_card_payments_past_the_plan, ctx=ctx),
-            ),
-        ),
+        lambda: _assemble(account, ctx),
     )
 
 
@@ -638,19 +633,11 @@ def _card_payments_past_the_plan(
     )
 
 
-def _assemble(
-    account: Account,
-    basis: AmountBasis,
-    as_of: date,
-    calendar: PayCalendar,
-    estimate: EstimatedCashTier,
-) -> AssembledCashFold:
+def _assemble(account: Account, ctx: "BalanceContext") -> AssembledCashFold:
     """Walk the account's facts and load its plan -- ONCE, for every reader.
 
     Private since plan step X-i4: :func:`assembled_fold` above is its only
-    caller, so the ``(account, basis, as_of, calendar)`` tuple is taken out of
-    one pass, and no other seam module can spell it.  The fold of what it
-    loads is :func:`_fold_walk`, which the what-if read
+    caller.  The fold of what it loads is :func:`_fold_walk`, which the what-if read
     (:func:`~._cash_fold_what_if.fold_without_movement`, task#3095) also runs, on the
     same plan and a walk less one movement.
 
@@ -658,47 +645,32 @@ def _assemble(
         account: The account to value.  Its ``id`` scopes the walk and the plan;
             its KIND is asked only the two things the module docstring names.
             Must be attached to ``db.session``.
-        basis: The read pass's
-            :class:`~app.services.cash_ledger.AmountBasis`
-            (:meth:`~app.services.balance_at.BalanceContext.amounts`).  It
-            carries the SCENARIO whose rows are folded -- assertions are
-            per-ACCOUNT and replay in every scenario; only the transaction rows
-            are scenario-scoped -- so the scenario and the pricing it resolves
-            under are one argument rather than two a caller could disagree
-            about (plan step X-au-c2b).
-        as_of: The reader's NOW, and since plan step X-c2c1 deleted the
-            reservation's entry window it does exactly ONE job: it is the floor
-            a still-Projected row's effective date is clamped up to (ruling
-            R-G).  It decides WHEN a row lands, never what it is worth.
-        calendar: The OWNER's pay calendar
-            (:meth:`~._context.BalanceContext.calendar`), which
-            :func:`~._cash_plan._cash_plan` clamps each planned row against.  **A calendar
-            rather than the pass, and REQUIRED** (pay-calendar plan step
-            C4-a-1): it is the shape ruling **R-PC19** ("How the CONTRIBUTION
-            tier learns its periods") already gave
-            :func:`~._asset_fold.resolve` one module over, and a calendar
-            carries neither a scenario nor a clock, so passing one alongside
-            *basis* and *as_of* reintroduces nothing they could disagree
-            about.
-        estimate: The account's ESTIMATED tier, bound to the same pass
-            (plan step ``pay_calendar:C9``).  Nothing of it is worked out
-            here: it has no end until a reader names one
-            (:meth:`AssembledCashFold.through`).
+        ctx: The read pass.  **One value, so nothing it holds can disagree**: the
+            scenario folded and the prices are its basis's, the paychecks its
+            calendar's, and its day is the floor a row not yet paid lands at or after
+            (ruling R-G), which says WHEN one lands and never what it is worth.  The
+            ESTIMATED tier is bound to it here and works nothing out until a reader
+            names an end (:meth:`AssembledCashFold.through`).
 
     Returns:
         The :class:`AssembledCashFold`.
 
     Raises:
-        RuntimeError: A planned row names a pay period *calendar* does not
-            hold (:meth:`~app.services.pay_calendar.PayCalendar.require_period`).
+        RuntimeError: One of the owner's unpaid rows names a pay period the pass's
+            calendar does not hold
+            (:meth:`~app.services.pay_calendar.PayCalendar.require_period`).
     """
-    walk = walk_cash_ledger(account, basis.scenario_id)
+    walk = walk_cash_ledger(account, ctx.amounts().scenario_id)
     # No row's WORTH reads the walk since plan step X-f3b (ruling **R-FM**): a
     # purchase carrying a posting day is a movement in the walk itself, so the
     # reservation reads the purchase and the clearing rule is only ever asked
     # where the money is replayed.  A card's plan reads two of its DATES.
-    plan = _cash_plan(account, basis, as_of, calendar, walk)
-    return _fold_walk(account, walk, plan, calendar, estimate)
+    return _fold_walk(
+        account, walk, _cash_plan(account, ctx, walk), ctx.calendar(),
+        EstimatedCashTier(
+            account, ctx, partial(_card_payments_past_the_plan, ctx=ctx),
+        ),
+    )
 
 
 def _fold_walk(
@@ -822,7 +794,7 @@ def _pricing_over(
                 charge for charge in bought if charge.interest_for is not None
             ),
         ),
-        payments=planned_payments(plan, calendar),
+        payments=planned_payments(plan),
         bought=bought,
     )
 

@@ -63,6 +63,7 @@ from app.services.transfer_service._could_hold import (
     has_an_amount_of_its_own,
     unanswered_payments,
 )
+from app.services.unpaid_item import key_of
 from app.utils.money import ZERO
 
 
@@ -179,7 +180,7 @@ def open_drops(
             continue
         if has_an_amount_of_its_own(transfer):
             counts_from.add(first[transfer.id])
-        elif drop.asked_before.get(transfer.id, ZERO) > ZERO:
+        elif drop.asked_before.get(key_of(transfer), ZERO) > ZERO:
             by_payment[transfer.id] = drop
             counts_from.add(first[transfer.id])
     return OpenDrops(
@@ -261,7 +262,7 @@ def drop_asked_of(
         return None
     return DropAsked(
         lower_by=drop.by, carried=drop.carried,
-        set_to_pay=drop.asked_before.get(transfer.id, ZERO),
+        set_to_pay=drop.asked_before.get(key_of(transfer), ZERO),
         counted=already_counted(card, ctx.scenario_id, drop.balances),
     )
 

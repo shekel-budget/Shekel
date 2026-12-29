@@ -139,11 +139,11 @@ def item_cash(
         add(item, figure)
     deltas = folded.plan.assembled_deltas
     for item in folded.plan.rows:
-        if not isinstance(item, Share) and item.pay_period_id in period_ids:
+        if not isinstance(item, Share) and item.item.period.period_id in period_ids:
             # Signed as the walk signs a movement, so an expense is negated to
             # read the right way up, as :func:`_recorded` reads a share.
             delta = deltas[item]
-            add(item, delta if item.is_income else -delta)
+            add(item.plan, delta if item.is_income else -delta)
     return found
 
 

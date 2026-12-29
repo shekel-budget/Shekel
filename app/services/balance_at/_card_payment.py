@@ -240,6 +240,7 @@ from app.models.transfer import Transfer
 from app.services.card_statement import due_date_for
 from app.services.card_terms import due_dates_of
 from app.services.transfer_legs import transfer_side_leg
+from app.services.unpaid_item import ItemKey, key_of
 from app.utils.money import ZERO
 from app.utils.plan_landing import landing_day
 
@@ -307,8 +308,8 @@ class CardPayments:
         return self.pricing.owed.charges
 
     @cached_property
-    def raised(self) -> "dict[int, RaisedPayment]":
-        """The plan's worked-out rows the card's interest raises, by transfer id.
+    def raised(self) -> "dict[ItemKey, RaisedPayment]":
+        """The plan's worked-out rows the card's interest raises, by which item each is.
 
         :mod:`._raised_payments`, worked out on first ask: a second pricing of the rows
         for a card with interest in its books, and nothing for any other account.
@@ -316,9 +317,9 @@ class CardPayments:
         return payments_raised_by_interest(self.pricing, self.priced_rows)
 
     @cached_property
-    def _priced(self) -> "dict[int, _Credit]":
-        """Each worked-out row as the credit its price makes, by transfer id."""
-        return {row.credit.transfer_id: row.credit for row in self.priced_rows}
+    def _priced(self) -> "dict[ItemKey, _Credit]":
+        """Each worked-out row as the credit its price makes, by which item it is."""
+        return {row.credit.item_key: row.credit for row in self.priced_rows}
 
     def statements_to_fall_due(
         self, on: date, estimated_after: "Callable[[date], list[_Credit]]",
@@ -577,7 +578,7 @@ class CardPayments:
         """
         planned = [_Credit(
             dated_on=asked.dated_on, held_from=asked.lands_on, amount=amount,
-            transfer_id=None, is_payment=True, recorded=False,
+            item_key=None, is_payment=True, recorded=False,
         )]
         priced = self.pricing.in_date_order(
             self.pricing.payments_dated_by(asked.dated_on), planned,
@@ -617,8 +618,9 @@ class CardPayments:
             RuntimeError: A row outside the plan names a pay period the
                 calendar does not hold.
         """
-        if xfer.id in self._priced:
-            return self._priced[xfer.id].amount
+        planned = self._priced.get(key_of(xfer))
+        if planned is not None:
+            return planned.amount
         dated_on = dated_on_a_card(
             transfer_side_leg(xfer, is_income=True), self.pricing.calendar,
         )

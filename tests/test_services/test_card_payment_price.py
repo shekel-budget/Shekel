@@ -597,6 +597,30 @@ class TestARowOutsideThePlanStillAnswers:
         assert _price(template, date(2026, 1, 16)) == Decimal("500.00")
         assert _price(template, date(2026, 1, 30)) == Decimal("500.00")
 
+    def test_a_deleted_row_is_not_the_payment_that_took_its_place(
+        self, seed_user, seed_periods,
+    ):
+        """Jan 16's row deleted and another in its place: that one pays $500, the deleted $0.
+
+        A row outside the plan counts every planned payment dated by its day, so the $500
+        the new row pays that day leaves it nothing.  Read by its place alone, the deleted
+        row would answer the new one's $500.
+        """
+        card = _card(seed_user)
+        _spend(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
+        template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        deleted, taker = _row(template, date(2026, 1, 16)), _row(template, date(2026, 1, 30))
+        place = deleted.place_in_line
+        deleted.is_deleted = True
+        db.session.flush()
+        taker.place_in_line, taker.pay_period_id = place, seed_periods[1].id
+        taker.stated_due_date = date(2026, 1, 16)
+        db.session.commit()
+        ctx = BalanceContext.build(template.user_id, as_of=_JAN_1)
+
+        assert priced_alone(amounts_by_key, taker, ctx.amounts()) == Decimal("500.00")
+        assert priced_alone(amounts_by_key, deleted, ctx.amounts()) == _ZERO
+
     def test_a_settled_rows_own_money_comes_out_of_its_price(
         self, seed_user, seed_periods,
     ):

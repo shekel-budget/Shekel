@@ -547,7 +547,7 @@ class CardEstimate:
                 template, _FiledAt(unwritten.period, unwritten.place_in_line),
                 dated_on=_dated_on(unwritten),
                 lands_on=landing_day(_dated_on(unwritten), ctx.as_of),
-                transfer_id=None,
+                item_key=unwritten.key,
             )
             for template, unwritten in placed
         ]
@@ -651,7 +651,10 @@ def _the_rest(
                 dated_on=flow.priced.unwritten.days.due_date,
                 held_from=lands_on,
                 amount=flow.signed,
-                transfer_id=None,
+                item_key=(
+                    flow.priced.unwritten.key
+                    if isinstance(flow.template, TransferTemplate) else None
+                ),
                 is_payment=isinstance(flow.template, TransferTemplate),
                 recorded=False,
             ))

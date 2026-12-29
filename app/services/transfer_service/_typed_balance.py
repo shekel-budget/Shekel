@@ -120,6 +120,7 @@ from app.services.transfer_service._paying_balance import (
     said_the_same,
 )
 from app.services.transfer_service._update import settle_transfer
+from app.services.unpaid_item import key_of
 from app.utils.balance_predicates import is_projected
 from app.utils.money import ZERO
 
@@ -413,7 +414,7 @@ def _asked_of(
         for leg in legs:
             its = drops.by_payment.get(leg.transfer.id)
             if its is not None:
-                set_to_pay = its.asked_before[leg.transfer.id]
+                set_to_pay = its.asked_before[key_of(leg.transfer)]
                 asked.append((leg, set_to_pay, min(its.by, set_to_pay)))
     return PaymentsAsked(
         since[0].observed_on.civil, _as_asked(since[0], asked, ctx),

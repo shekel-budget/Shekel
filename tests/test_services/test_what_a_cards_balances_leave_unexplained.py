@@ -26,6 +26,7 @@ from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.services import cash_ledger
 from app.services.balance_at import BalanceContext, unexplained_drop
+from app.services.unpaid_item import key_of
 from tests._cards import tick_the_purchases
 from tests._test_helpers import add_txn
 from tests.test_routes.test_card_repeating_row_moved import _row_of
@@ -107,7 +108,7 @@ def _typed_for(account, day):
 
 def _asked_before(drop, payoff, *days):
     """What the payoff of each of *days* asked with the drop's balances left out."""
-    return [drop.asked_before[_row_of(payoff, day).id] for day in days]
+    return [drop.asked_before[key_of(_row_of(payoff, day))] for day in days]
 
 
 @pytest.fixture(name="bought")
@@ -385,7 +386,7 @@ class TestInterestTheBalanceItselfBringsAbout:
             assert drop is None
         else:
             assert drop.by == Decimal(by)
-            assert drop.asked_before[_row(template, _JAN_27).id] == Decimal("800.00")
+            assert drop.asked_before[key_of(_row(template, _JAN_27))] == Decimal("800.00")
 
     def test_what_the_records_hold_without_it_counts(self, seed_user, card, template):
         """Jan 27's payment cancelled: $819.94 shown, $800.00 typed, $19.94 unexplained."""
@@ -395,7 +396,7 @@ class TestInterestTheBalanceItselfBringsAbout:
         drop = _left(seed_user, card, as_of=_FEB_10)
 
         assert drop.by == Decimal("19.94")
-        assert drop.asked_before[_row(template, _FEB_27).id] == Decimal("819.94")
+        assert drop.asked_before[key_of(_row(template, _FEB_27))] == Decimal("819.94")
 
     def test_a_balance_explained_is_evidence_for_the_next(self, seed_user, card, template):
         """$800.00 typed Feb 10 is explained, and says Jan 27's payment was not made by then.

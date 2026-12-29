@@ -55,17 +55,14 @@ def settle_prices(
     its movement the price.  The movement is the candidate now
     (``_valuation.recorded_rows`` takes its figure from the one reader), so a
     settled item has no price here and this function is not asked for one:
-    ``_candidates.planned_rows`` scopes on ``Projected``, a leg's
-    loader on its transfer being Projected
-    (``transfer_legs.offerable_transfer_legs``), and the re-price declines an
+    the offers are taken from the list of what is unpaid
+    (:func:`app.services.balance_at.unpaid`), and the re-price declines an
     item that has since settled.
 
     **The settle composition cannot REFUSE an item this module's scope
     admits** (``ValidationError``), and that is why there is no guard against
-    one here.  It refuses exactly a soft-deleted parent;
-    ``_candidates.planned_rows`` excludes a
-    deleted row through ``balance_contributing_clause``, and the leg loaders
-    offer live transfers only.  A ``try`` around it would be a guard nothing
+    one here.  It refuses exactly a soft-deleted parent, and none is
+    unpaid.  A ``try`` around it would be a guard nothing
     could ever observe, which this project has twice measured as worse than
     none; one arriving here is a defect to surface, not a row to count.
 
@@ -87,8 +84,7 @@ def settle_prices(
     statements an offered row, and more with each distinct definition.
 
     Args:
-        items: The Projected rows or the still-planned legs
-            (``_leg_valuation.offered_legs``) to price.
+        items: The unpaid rows or the unpaid transfers' legs to price.
         basis: The PASS's
             :class:`~app.services.cash_ledger.AmountBasis`, built once by
             :meth:`~._scope.ReviewScope.build` and threaded (plan step

@@ -24,20 +24,12 @@ from datetime import date
 from sqlalchemy import or_
 
 from app.extensions import db
-from app.models.pay_period import PayPeriod
-from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services.balance_at import BalanceContext
-from app.services.definition_accounts import (
-    accounts_of,
-    moves_money_in,
-    row_account_columns,
-)
+from app.services.balance_at import BalanceContext, unpaid
+from app.services.definition_accounts import accounts_of, moves_money_in
 from app.services.recurrence import projected_occurrence_placements, stored_cadence
 from app.services.recurring_definition import resolved_definition
-from app.utils.balance_predicates import is_projected_clause
 
 
 def bills_using(
@@ -102,7 +94,7 @@ def _using(
 def _with_one_unpaid_on(
     model: type, account_id: int, ctx: BalanceContext, today: date,
 ) -> frozenset[int]:
-    """Return which *model* items have an unpaid row on *account_id* in a paycheck not ended.
+    """Return which *model* items have one unpaid on *account_id* in a paycheck not ended.
 
     Args:
         model: ``TransactionTemplate`` or ``TransferTemplate``.
@@ -113,21 +105,12 @@ def _with_one_unpaid_on(
     Returns:
         Their ids.
     """
-    row, item = (
-        (Transaction, Transaction.template_id) if model is TransactionTemplate
-        else (Transfer, Transfer.transfer_template_id)
-    )
     current = ctx.calendar().span_containing(today)
-    return frozenset(db.session.scalars(
-        db.select(item)
-        .join(PayPeriod, PayPeriod.id == row.pay_period_id)
-        .where(
-            PayPeriod.user_id == ctx.user_id,
-            PayPeriod.start_date >= (today if current is None else current.start_date),
-            or_(*(column == account_id for column in row_account_columns(row))),
-            item.isnot(None), row.is_deleted.is_(False), is_projected_clause(row),
-        )
-    ))
+    since = today if current is None else current.start_date
+    return frozenset(
+        side.item.definition.id for side in unpaid(ctx).on(account_id)
+        if isinstance(side.item.definition, model) and side.item.period.start_date >= since
+    )
 
 
 def is_on_it_from_now(

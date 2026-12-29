@@ -38,6 +38,7 @@ from tests._card_charges import groceries_envelope, swipe_card
 from tests._card_payments import one_off_payment, payday_payoff
 from tests._card_terms import a_visa
 from tests._cards import tick_the_purchases
+from tests._empty import EMPTY_LIST
 from tests._events import transferred
 from tests._held_clock import held_at
 from tests._recurring_items import row_answering
@@ -225,6 +226,27 @@ def test_a_yes_takes_it_back(card, lower):
     assert went_down(
         card, _JAN_5, BalanceContext.build(card.user_id),
     ).by == Decimal("350.00")
+
+
+def test_a_no_about_an_extra_payment_leaves_the_rest_unexplained(
+    seed_user, seed_periods, card, lower,
+):
+    """$600.00 lower, Jan 30's payment cancelled unasked, and $50.00 typed for Jan 30 beside it.
+
+    The $50.00 is not in the balance.  That says nothing of the $600.00, which only an answer
+    about a payment the card works out does, so no answer is kept.
+    """
+    _cancel(lower)
+    extra = one_off_payment(seed_user, card, seed_periods[2], "50.00", _JAN_30)
+    last = cash_ledger.cash_anchor_facts(card.id)[-1]
+
+    transfer_service.update_transfer(
+        extra.id, extra.user_id, balance_answer=BalanceAnswer(last.anchor_id, already_in=False),
+    )
+    db.session.commit()
+
+    assert extra.after_balance_id == last.anchor_id
+    assert _kept(card) == EMPTY_LIST
 
 
 def test_a_no_about_an_extra_payment_keeps_nothing(seed_user, seed_periods, card, payoff):

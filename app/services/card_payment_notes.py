@@ -34,6 +34,7 @@ from app.services.balance_at import (
 )
 from app.services.cash_ledger import is_card_payment_definition
 from app.services.transfer_legs import PlanItem, TransferLeg, cell_key
+from app.services.unpaid_item import key_of
 from app.utils.dates import day_in_words
 from app.utils.money import ZERO, money_text
 
@@ -126,9 +127,9 @@ def _notes_of(payment: TransferLeg, ctx: BalanceContext) -> "tuple[PaymentNote, 
     Returns:
         The notes, interest's before cash back's.
     """
-    card, transfer_id = payment.transfer.to_account, payment.transfer.id
-    raised = payments_raised_on(card, ctx).get(transfer_id)
-    lowered = payments_lowered_on(card, ctx).get(transfer_id)
+    card, item_key = payment.transfer.to_account, key_of(payment.transfer)
+    raised = payments_raised_on(card, ctx).get(item_key)
+    lowered = payments_lowered_on(card, ctx).get(item_key)
     notes = []
     if raised is not None:
         notes.append(PaymentNote(raises=True, sentence=raised_in_words(raised, ctx.as_of)))

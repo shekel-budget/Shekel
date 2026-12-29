@@ -39,10 +39,10 @@ from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.services import (
     account_service,
-    pay_calendar,
     statement_match,
     transfer_service,
 )
+from app.services.balance_at import BalanceContext
 from app.services.money_moved import explained
 from app.services.statement_match import (
     CandidateRow,
@@ -61,7 +61,7 @@ from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import event_of, events_of, payment_of, side_on
 from tests._ledger_rows import a_transaction
 from tests._match_submission import a_submission
-from tests._review_pass import a_basis, a_scope
+from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     a_later_period,
@@ -114,11 +114,7 @@ def _side_records(transfer, account_id):
 
 def _offered(seed_user, account_id):
     """Return *account_id*'s whole offer set, as the review pass derives it."""
-    return candidates_for(
-        account_id,
-        pay_calendar.calendar_for(seed_user["user"].id),
-        a_basis(seed_user),
-    )
+    return candidates_for(account_id, BalanceContext.build(seed_user["user"].id))
 
 
 def _of_transfer(rows, transfer):
@@ -535,8 +531,8 @@ class TestASettledTransferHoldingNoRecordOffersNothing:
         which stores no record on either side (rulings **R-BAL82**,
         **R-BAL141**), so there is no movement to offer.  Two guards keep
         each side's LEG off the screen, and either one alone holds it: the
-        offer loader admits no transfer that is not Projected
-        (``transfer_legs.offerable_transfer_legs``), and a leg worth
+        list of what is unpaid holds no transfer that is not Projected
+        (``balance_at.unpaid``), and a leg worth
         nothing is dropped (``_leg_valuation.leg_candidate``), which a
         ``$0.00`` close's leg is.  Until plan step ``balance:X-bi-6-4d-2``'s
         vacuous-residue checkpoint the case wrote the status Done around the

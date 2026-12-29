@@ -12,13 +12,12 @@ supports companion access via ``_get_accessible_transaction``.
 
 Rendering pipeline (mobile-first v3 plan Commit 13):
 
-  * ``companion_service.get_visible_transactions`` returns everything one
-    render needs off the linked owner's ONE derived pay calendar: the
-    visibility-filtered transactions, the period itself as a
-    ``DerivedPeriod``, and the paychecks either side of it for the
-    navigation header (plan step **C2-f2b**).  ``_period_neighbours`` lived
-    here until that step and asked the last two itself, which meant loading
-    the owner's whole calendar a second time.
+  * ``_owners_pass`` opens the page's ONE read of the linked owner's money,
+    which every list and every amount below comes from (step#5219).
+  * ``companion_service.get_visible_transactions`` returns what the page
+    shows off it: the visibility-filtered transactions, the period itself as
+    a ``DerivedPeriod``, and the paychecks either side of it for the
+    navigation header.
   * ``grid_view_service.build_row_keys`` collapses those into
     one row per (category, template) for income + expense
     sections; ``grid_view_service.build_matched_by_row_period``
@@ -47,12 +46,9 @@ from app.enums import RoleEnum
 from app.extensions import db
 from app.models.category import Category
 from app.services import companion_service, grid_view_service, transaction_service
+from app.services.balance_at import BalanceContext
 from app.services.movement_account import owner_accounts
-from app.services.cash_ledger import (
-    baseline_amount_basis,
-    amounts_by_key,
-    settled_amounts_by_key,
-)
+from app.services.cash_ledger import amounts_by_key, settled_amounts_by_key
 from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
 from app.utils.dates import display_today
 from app.exceptions import NotFoundError
@@ -79,8 +75,18 @@ def _companion_or_redirect():
     return None
 
 
+def _owners_pass() -> BalanceContext:
+    """Open the page's one read pass, for the owner the signed-in companion may see.
+
+    Raises:
+        NotFoundError: The user is not a companion, or has no linked owner
+            (:func:`~app.services.companion_service.owner_shown_to`).
+    """
+    return BalanceContext.build(companion_service.owner_shown_to(current_user.id))
+
+
 def _build_partial_context(
-    view: companion_service.CompanionPageRead,
+    view: companion_service.CompanionPageRead, ctx: BalanceContext,
 ) -> dict:
     """Assemble the ``companion/_paycheck.html`` context for one paycheck.
 
@@ -93,13 +99,14 @@ def _build_partial_context(
 
     Args:
         view: The page's :class:`~app.services.companion_service.CompanionPageRead`.
+        ctx: The read pass it was read off, which prices its rows.
 
     Returns:
         Dict with the keys the partial reads, ready to unpack into
         ``render_template``, and ``is_current`` for the buttons above it.
     """
     transactions = view.transactions
-    owner_id = current_user.data_owner_id
+    owner_id = ctx.user_id
     all_categories = (
         db.session.query(Category)
         .filter_by(user_id=owner_id)
@@ -115,22 +122,11 @@ def _build_partial_context(
     matched_by_row_period = grid_view_service.build_matched_by_row_period(
         income_row_keys, expense_row_keys, [view.period], transactions,
     )
-    # The read pass's OWN basis, built for the LINKED OWNER: the companion is
-    # looking at their schedule, so the salary profiles and loans that price
-    # these rows are the owner's (plan step X-au-c2b).  One basis for the whole
-    # page, and both builders below read the same map, so a card's amount and
+    # The LINKED OWNER's own pricing, off the pass that listed the rows: the
+    # salary profiles and loans that price them are the owner's (plan step
+    # X-au-c2b).  Both builders below read the same map, so a card's amount and
     # its progress numerator cannot come from two derivations.
-    #
-    # It resolves the SAME scenario ``get_visible_transactions`` scoped its
-    # query to -- the owner's baseline -- which is what makes the pins right
-    # rather than merely present.  Both go through
-    # ``cash_ledger.baseline_amount_basis``, which resolves the pin and RAISES
-    # on a missing baseline, so an owner without one meets the application's
-    # ONE designed answer (ruling R-BW) instead of two surfaces disagreeing
-    # about whether they can price anything.
-    budgets = amounts_by_key(
-        transactions, baseline_amount_basis(owner_id),
-    )
+    budgets = amounts_by_key(transactions, ctx.amounts())
     # What each row's money DID, beside what its amount IS (plan step X-au-c3).
     # The card macro reads BOTH maps -- a settled row shows the figure it
     # RECORDED and an unsettled one shows its plan -- so the companion, which
@@ -152,16 +148,8 @@ def _build_partial_context(
     # (mobile-first v3 plan Commit 13), so it needs the same context shape.
     #
     # **The span map holds exactly ONE paycheck** (pay-calendar plan step
-    # C4-a-3), and that is a property of the query rather than of this page's
-    # size: ``get_visible_transactions`` filters
-    # ``Transaction.pay_period_id == period.period_id``, so every row here is
-    # in the period the page is titled with.  Building the map from the period
-    # the read already answered is what keeps this route off a SECOND
-    # ``calendar_for`` derivation -- ``companion_service`` derives one to
-    # answer the three questions on this record and deliberately does not hand
-    # it out (the design review of plan step C2-f2b), so asking for a whole
-    # calendar here to look up a period we are already holding would be a
-    # redundant read for no new answer.
+    # C4-a-3): ``get_visible_transactions`` answers one paycheck's rows, so
+    # every row here is in the period the page is titled with.
     entry_lists = build_entry_lists_dict(
         transactions, budgets, {view.period.period_id: view.period},
         accounts,
@@ -213,7 +201,8 @@ def index():
         return redir
 
     try:
-        view = companion_service.get_visible_transactions(current_user.id)
+        ctx = _owners_pass()
+        view = companion_service.get_visible_transactions(ctx)
     except NotFoundError:
         # No current period or misconfigured companion -- show empty view.
         return render_template(
@@ -230,7 +219,7 @@ def index():
         period=view.period,
         prev_period=view.previous,
         next_period=view.next_period,
-        **_build_partial_context(view),
+        **_build_partial_context(view, ctx),
     )
 
 
@@ -251,10 +240,8 @@ def period_view(period_id):
         return redir
 
     try:
-        view = companion_service.get_visible_transactions(
-            current_user.id,
-            period_id=period_id,
-        )
+        ctx = _owners_pass()
+        view = companion_service.get_visible_transactions(ctx, period_id=period_id)
     except NotFoundError:
         return "Not found", 404
 
@@ -264,7 +251,7 @@ def period_view(period_id):
         period=view.period,
         prev_period=view.previous,
         next_period=view.next_period,
-        **_build_partial_context(view),
+        **_build_partial_context(view, ctx),
     )
 
 
@@ -282,18 +269,18 @@ def coming_up():
         return redir
 
     try:
-        ahead = companion_service.get_coming_up(current_user.id)
+        ctx = _owners_pass()
+        ahead = companion_service.get_coming_up(ctx)
     except NotFoundError:
         # No current period or misconfigured companion, as on the landing page.
         return render_template("companion/coming_up.html", soon=None, later=None)
 
-    owner_id = current_user.data_owner_id
     rows = [txn for paycheck in ahead for txn in paycheck.rows]
-    budgets = amounts_by_key(rows, baseline_amount_basis(owner_id))
+    budgets = amounts_by_key(rows, ctx.amounts())
     return render_template(
         "companion/coming_up.html",
         soon=ahead[:_PAYCHECKS_SHOWN],
         later=ahead[_PAYCHECKS_SHOWN:],
         budgets=budgets,
-        entry_sums=build_entry_sums_dict(rows, budgets, owner_accounts(owner_id)),
+        entry_sums=build_entry_sums_dict(rows, budgets, owner_accounts(ctx.user_id)),
     )

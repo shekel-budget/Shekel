@@ -16,10 +16,12 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import inspect
 from werkzeug.datastructures import MultiDict
 
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
+from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext
 from app.services.obligations_aggregator import committed_monthly
 from tests._definition_edits import delete_by_its_popover, edit_door, post_edit, save_edit
@@ -46,7 +48,9 @@ _FEB_28 = date(2026, 2, 28)
 _MAR_10 = date(2026, 3, 10)
 _MAR_25 = date(2026, 3, 25)
 _MAR_26 = date(2026, 3, 26)
+_APR_3 = date(2026, 4, 3)
 _APR_20 = date(2026, 4, 20)
+_APR_25 = date(2026, 4, 25)
 
 #: The Recurring page's row by its name: its monthly figure, then its Next date.
 _ROW = r'data-sort-name="{}".*?data-sort-monthly="([^"]*)"\s*data-sort-next="([^"]*)"'
@@ -105,6 +109,17 @@ def _says(client, definition, today):
         date.fromisoformat(following) if following else None,
         Decimal(monthly) if monthly else None,
     )
+
+
+def _kept_past_feb_28(client, definition, *days):
+    """Type $80.00 on the one due each of *days*, end the schedule Feb 28, and keep them."""
+    for day in days:
+        _repriced(row_answering(definition, day), Decimal("80.00"))
+    asked = post_edit(client, definition, **_ends(_FEB_28)).data.decode()
+    kept = client.post(
+        edit_door(definition), data=MultiDict(form_fields(asked, edit_door(definition))),
+    )
+    assert kept.status_code == 302
 
 
 _HUNDRED = Decimal("100.00")
@@ -185,20 +200,23 @@ class TestABillOnAnotherDayOfItsOwn:
         The monthly figure is the bill's own $100.00, as for any bill with one amount typed.
         """
         with signed_in_on(auth_client, _FEB_16):
-            _repriced(row_answering(bill, _MAR_25), Decimal("80.00"))
-            asked = post_edit(auth_client, bill, **_ends(_FEB_28)).data.decode()
-            kept = auth_client.post(
-                edit_door(bill), data=MultiDict(form_fields(asked, edit_door(bill))),
-            )
-            assert kept.status_code == 302
+            _kept_past_feb_28(auth_client, bill, _MAR_25)
             assert [day for day, _amount in _to_pay(bill, _FEB_16)] == [_FEB_25, _MAR_25]
 
         assert _says(auth_client, bill, today) == said
 
+    def test_two_kept_past_the_end_come_in_turn(self, auth_client, bill):
+        """Mar 25's and Apr 25's, both typed as $80.00 and kept: March's is next, then April's."""
+        with signed_in_on(auth_client, _FEB_16):
+            _kept_past_feb_28(auth_client, bill, _MAR_25, _APR_25)
+
+        assert _says(auth_client, bill, _FEB_26) == (_MAR_25, _HUNDRED)
+        assert _says(auth_client, bill, _MAR_26) == (_APR_25, _HUNDRED)
+
 
 @pytest.mark.usefixtures("paydays")
 class TestWhatIsLeftOut:
-    """Two bills on a day of their own that these answers do not speak of."""
+    """Bills on a day of their own that these answers do not speak of."""
 
     def test_one_of_an_older_way_of_repeating(self, auth_client, seed_user, kind):
         """$50.00 a week made $200.00 a month from Mar 25: Next and $200.00 are the month's.
@@ -225,10 +243,32 @@ class TestWhatIsLeftOut:
             save_edit(auth_client, bill, **_NEVER)
         assert _says(auth_client, bill, _MAR_10) == (_MAR_25, Decimal("200.00"))
 
-    def test_one_its_owner_moved_by_hand(self, auth_client, bill):
-        """Feb 25's put on Mar 2 by hand reads by the schedule's dates (step#6604's question)."""
-        row = row_answering(bill, _FEB_25)
-        row.stated_due_date = date(2026, 3, 2)
+    def test_one_of_an_older_way_kept_past_its_end(self, auth_client, bill):
+        """Mar 25's $80.00 kept past "ends Feb 28", then $50.00 a week from Apr 3.
+
+        Mar 25's is an older way's, so Next is the first week's.  $50.00 a week is
+        50 x 52 / 12 = $216.67 a month.
+        """
+        with signed_in_on(auth_client, _FEB_16):
+            _kept_past_feb_28(auth_client, bill, _MAR_25)
+            save_edit(
+                auth_client, bill, amount="50.00", starts_on="2026-04-03",
+                **_repeats(RecurrenceUnitEnum.WEEK), **_NEVER,
+            )
+            assert _MAR_25 in [day for day, _amount in _to_pay(bill, _FEB_16)]
+
+        assert _says(auth_client, bill, _FEB_26) == (_APR_3, Decimal("216.67"))
+
+    @pytest.mark.parametrize("day, put_on", [
+        # Its date has passed, and the day it was put on has not.
+        (_FEB_25, date(2026, 3, 2)),
+        # Its date is the next to come.
+        (_MAR_25, date(2026, 3, 20)),
+    ])
+    def test_one_its_owner_moved_by_hand(self, auth_client, bill, day, put_on):
+        """It reads by the schedule's dates, whichever it answers (step#6604's question)."""
+        row = row_answering(bill, day)
+        row.stated_due_date = put_on
         row.is_override = True
         db.session.commit()
 
@@ -245,6 +285,11 @@ class TestTheLoansPage:
         with held_at(date(2026, 3, 20)):
             yield
 
+    @staticmethod
+    def _page(client, loan):
+        """The loan's page, its spacing as a reader sees it."""
+        return " ".join(client.get(f"/accounts/{loan.id}/loan").data.decode().split())
+
     def test_a_payment_day_moved_past_the_one_due(self, auth_client, seed_user):
         """Due the 25th, moved to the 10th on Mar 20: March's is still Mar 25's.
 
@@ -260,5 +305,20 @@ class TestTheLoansPage:
         assert [day for day, _amount in _to_pay(own, date(2026, 3, 20))][:2] == [
             _MAR_25, date(2026, 4, 10),
         ]
-        page = " ".join(auth_client.get(f"/accounts/{loan.id}/loan").data.decode().split())
-        assert "next payment, Mar 25" in page
+        assert "next payment, Mar 25" in self._page(auth_client, loan)
+
+    def test_one_beside_a_hidden_copy_of_itself(self, auth_client, seed_user):
+        """The same, and an archive once hid another row for March: Mar 25's is still to pay."""
+        loan = _loan(seed_user, date(2025, 12, 10), 25)
+        own = _own_payment(seed_user, loan)
+        for day in (date(2026, 1, 25), _FEB_25):
+            _pay(auth_client, row_answering(own, day))
+        _set_payment_day(auth_client, loan, 10)
+        march = row_answering(own, _MAR_25)
+        db.session.add(Transfer(**{
+            column.key: getattr(march, column.key)
+            for column in inspect(Transfer).column_attrs if column.key != "id"
+        } | {"is_deleted": True}))
+        db.session.commit()
+
+        assert "next payment, Mar 25" in self._page(auth_client, loan)

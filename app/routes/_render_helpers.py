@@ -142,8 +142,7 @@ def fragment_amounts(item: PlanItem) -> RenderAmounts:
     ``leg_fragment_amounts`` was this function spelled again for a leg until
     that ruling.  **The pass's scenario is the owner's baseline**, so a row of
     another refuses (``resolve_transaction_amount``), as the pages that draw
-    these cells load no other; nothing writes such a row in Phase 1
-    (``cash_ledger.baseline_amount_basis``).
+    these cells load no other; nothing writes such a row in Phase 1.
 
     Args:
         item: The row or transfer side the fragment renders.

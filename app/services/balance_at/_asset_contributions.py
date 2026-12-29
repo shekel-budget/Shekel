@@ -318,7 +318,7 @@ def _recorded_contributions(
     totals: dict[date, Decimal] = {}
     settled_early: dict[date, Decimal] = {}
     for entry in recorded:
-        if levers.replaces(entry.transfer, entry.payday):
+        if levers.replaces(entry.definition, entry.payday):
             if not entry.is_settled:
                 continue
             settled_early[entry.payday] = (

@@ -26,15 +26,24 @@ from psycopg import sql
 from tests.figures.names import reading_text
 
 _MOVEMENTS = "budget.transaction_entries"
-#: Every column that names a movement by its id, and its table, as the database's own keys say.
-_NAME_ONE = """
-SELECT DISTINCT n.nspname, r.relname, a.attname
-FROM pg_constraint c
-CROSS JOIN LATERAL unnest(c.conkey, c.confkey) AS k(naming, named)
-JOIN pg_class r ON r.oid = c.conrelid JOIN pg_namespace n ON n.oid = r.relnamespace
-JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.naming
-JOIN pg_attribute b ON b.attrelid = c.confrelid AND b.attnum = k.named AND b.attname = 'id'
-WHERE c.contype = 'f' AND c.confrelid = %s::regclass
+#: Every column that holds a movement's id, and its table: the id itself, what the database's own
+#: keys say names it, and what names one of those.  A match names the record that takes the rest
+#: of its line by a key to its own list of members.
+_HOLD_ONE = """
+WITH RECURSIVE holds (relation, number) AS (
+    SELECT attrelid, attnum FROM pg_attribute
+    WHERE attrelid = %s::regclass AND attname = 'id'
+    UNION
+    SELECT c.conrelid, k.naming
+    FROM holds
+    JOIN pg_constraint c ON c.contype = 'f' AND c.confrelid = holds.relation
+    CROSS JOIN LATERAL unnest(c.conkey, c.confkey) AS k (naming, named)
+    WHERE k.named = holds.number
+)
+SELECT n.nspname, r.relname, a.attname
+FROM holds
+JOIN pg_class r ON r.oid = holds.relation JOIN pg_namespace n ON n.oid = r.relnamespace
+JOIN pg_attribute a ON a.attrelid = holds.relation AND a.attnum = holds.number
 """
 
 
@@ -60,8 +69,7 @@ def renumber(records: psycopg.Connection) -> None:
     """
     records.execute("SET LOCAL session_replication_role = replica")
     (last,), = records.execute(f"SELECT max(id) FROM {_MOVEMENTS}")
-    named = records.execute(_NAME_ONE, (_MOVEMENTS,)).fetchall()
-    for schema, table, column in (*named, (*_MOVEMENTS.split("."), "id")):
+    for schema, table, column in records.execute(_HOLD_ONE, (_MOVEMENTS,)).fetchall():
         records.execute(sql.SQL("UPDATE {table} SET {column} = {column} + %s").format(
             table=sql.Identifier(schema, table), column=sql.Identifier(column),
         ), (last,))

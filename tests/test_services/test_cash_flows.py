@@ -65,7 +65,7 @@ from app.extensions import db
 from app.services import transaction_service
 from app.services.cash_ledger import planned_deltas
 from app.services.money_moved import on_its_way
-from app.services.transfer_legs import planned_transfer_legs
+from app.services.transfer_legs import leg_of
 from tests._cards import add_card
 from tests._events import bought, planted
 from tests._test_helpers import (
@@ -125,9 +125,9 @@ class TestOnlyProjectedRowsContribute:
 
     The door filters through
     :func:`app.utils.balance_predicates.is_projected`, the same definition the
-    plan LOADER narrows on in SQL
-    (:func:`~app.services.cash_ledger.planned_cash_rows`) and the entries-aware
-    reservation re-applies -- so the loader and the door cannot disagree
+    list of what is unpaid narrows on in SQL
+    (:func:`~app.services.balance_at.unpaid`) and the entries-aware
+    reservation re-applies -- so the list and the door cannot disagree
     about which rows are in the plan.  A row that has settled or been
     cancelled is money that is no longer a
     RESERVATION: either it already moved (and the walk counts it) or it never
@@ -376,10 +376,10 @@ class TestEachItemIsPricedByItsOwnRule:
     ):
         """A transfer's leaving side is worth its amount, not a reservation rule.
 
-        The side is the transfer's from-side LEG, loaded as the plan loads it
-        (``planned_transfer_legs``).  The door prices a leg as its parent:
-        gated on the parent transfer's status, worth the transfer's resolved
-        amount (``_resolve_amount``), and directed by its side, here leaving.
+        The side is the transfer's from-side LEG, as the plan holds it.  The door
+        prices a leg as its parent: gated on the parent transfer's status, worth
+        the transfer's resolved amount (``_resolve_amount``), and directed by its
+        side, here leaving.
         Groceries: est=500, uncleared_debit=300, credit=0 ->
         max(500 - 0 - 0, 300) = 500: the reservation max(500 - 300, 0) = 200
         (-200.00) plus the debit in flight (-300.00).  Leg: -200.00.
@@ -406,10 +406,8 @@ class TestEachItemIsPricedByItsOwnRule:
                 period=seed_periods[1], amount=Decimal("200.00"),
             )
             db.session.commit()
-            [leg] = planned_transfer_legs(
-                seed_user["account"].id, seed_user["scenario"].id, options=(),
-            )
-            assert (leg.transfer.id, leg.is_income) == (transfer.id, False)
+            leg = leg_of(transfer, seed_user["account"].id)
+            assert leg.is_income is False
             [grocery_debit] = self._in_flight(seed_user)
 
             deltas = planned_deltas(

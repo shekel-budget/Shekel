@@ -30,6 +30,7 @@ from app.services.balance_at import (
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.balance_at._cash_periods import period_view_of
 from app.services.cash_ledger import _flows, walk_cash_ledger
+from app.services.unpaid_item import UnpaidSide
 from tests._card_charges import groceries_envelope, plan_charge, post_charge, swipe_card
 from tests._card_payments import one_off_payment, payday_payoff
 from tests._card_terms import a_visa
@@ -226,7 +227,7 @@ class TestAnItemIsPricedOnce:
         value = _flows._planned_delta
 
         def counted(item, basis):
-            valued.append(getattr(item, "transfer", item))
+            valued.append(item.item.record if isinstance(item, UnpaidSide) else item)
             return value(item, basis)
 
         monkeypatch.setattr(_flows, "_planned_delta", counted)

@@ -56,7 +56,6 @@ Projected.
 from ._configured import loan_dispatch, when_configured_loan
 from ._legs import (
     SettledPayment,
-    projected_income_legs,
     scenarios_with_loan_payments,
     settled_payments,
 )
@@ -93,7 +92,6 @@ __all__ = [
     "load_standing_loan_assertions",
     "loan_dispatch",
     "loan_payment_due_date",
-    "projected_income_legs",
     "rate_change_records",
     "scenarios_with_loan_payments",
     "settled_payments",

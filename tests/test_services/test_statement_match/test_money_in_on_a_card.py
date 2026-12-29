@@ -40,7 +40,6 @@ from app.services.statement_match import (
     Verb,
 )
 from app.services.statement_match._card_sections import to_explain_sections
-from app.services.pay_calendar import calendar_for
 from app.services.statement_match._verbs import TRANSFER_SHUT_PAYMENT_RETURNED
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import all_events, event
@@ -380,15 +379,14 @@ class TestAPaymentIsItsTransfer:
         """
         line = _money_in(seed_user, card, _PAYMENT, "800.00")
         owner = seed_user["user"].id
-        calendar = calendar_for(owner)
 
-        assert awaiting_review_count(card.id, calendar) == 1
+        assert awaiting_review_count(card.id, BalanceContext.build(owner)) == 1
         assert _one_card(seed_user, card).panel.offer_for(Verb.SKIP).is_open
 
         skip_line(line.id, owner, card.id)
         db.session.commit()
 
-        assert awaiting_review_count(card.id, calendar) == 0
+        assert awaiting_review_count(card.id, BalanceContext.build(owner)) == 0
 
     @pytest.mark.parametrize("name,is_payment", (
         ("CAPITAL ONE ONLINE PYMT", True),

@@ -11,6 +11,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.services import pay_calendar
+from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import derived_amount_basis
 from app.services.statement_match import accept_match, candidates_for
 from app.services.statement_match import RowKind, _valuation
@@ -41,10 +42,7 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
         :attr:`~app.services.statement_match.CandidateRow.transaction_id`
         names the row under both kinds.
         """
-        rows = candidates_for(
-            account_id, pay_calendar.calendar_for(seed_user["user"].id),
-            derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id),
-        ).rows
+        rows = candidates_for(account_id, BalanceContext.build(seed_user["user"].id)).rows
         return [row for row in rows if row.transaction_id == txn.id]
 
     def test_the_payment_is_on_the_account_it_moved_through_alone(

@@ -42,7 +42,7 @@ tracing -- because three of them are SUBSETS of another:
      step X-au-c3 records what MOVED in its own columns and writes no plan
      column at all, so a settled row's plan keeps whatever ownership it had.
   2. **SALARY** -- a paycheck, priced by the salary profile driving its
-     template (``salary_row_pricing.salary_net_for`` over the pass's
+     template (``salary_row_pricing.salary_net_on`` over the pass's
      ``SalaryPricing``).  A SUBSET of rule 3: ``SalaryProfile.template_id``
      names an ordinary transaction template.
   3. **TEMPLATE** -- an ordinary recurring row, priced by its definition's

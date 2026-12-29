@@ -361,7 +361,7 @@ def preview_carry_forward(
     transfer_dates = _transfer_dates(ctx)
     for item in transfer_items:
         put_off = transfer_service.payoff_moves(
-            item.transfer, (ctx.target_period,),
+            item.transfer, (ctx.target_period,), balance_ctx,
         ).get(ctx.target_period.period_id)
         plans.append(
             _build_transfer_plan(
@@ -673,7 +673,7 @@ def _target_bases(
         state where the two rules could part, and both refuse there:
         ``stated_prices`` refuses a definition that does not own its amount
         (``AmountUnresolvable``), and rule 2 refuses an EXPENSE row
-        (``salary_row_pricing.salary_net_for``), which an envelope's row is
+        (``salary_row_pricing.salary_net_on``), which an envelope's row is
         because every door refuses an envelope to an income definition.
         Asked of the amount model's definition door
         (``cash_ledger.stated_prices``, ruling#4162), which loads what it

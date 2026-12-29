@@ -97,16 +97,21 @@ since leaf ``X-bi-6-1b``.  **The ROW spelling of the rule --
 fence with no reader is deleted, not kept.
 
 **A screen states its scope ONCE** (**step#2130**): it fills in a
-:class:`PlanScope` -- the set, the scenario, a :class:`Paychecks`,
+:class:`PlanScope` -- the set, the read pass, a :class:`Paychecks`,
 :class:`AttributionSpan` or :class:`DrawnSpan` window, a :class:`PlanBand`,
 expenses only, and whether a row filed outside the set joins it for the money it
 moved on the balance account -- and
-:func:`load_plan_items` turns every part into a clause for both parent tables
+:func:`load_plan_items` applies every part to both parent tables
 in one place and answers one list, the rows by id then the sides.
+
+**What is still unpaid is the read pass's one answer**
+(:func:`~app.services.balance_at.unpaid`, step#5219), of which the loader takes
+what the scope holds; a query answers what is paid or cancelled, and what holds
+money.  Until that step one query answered them all, by status.
 
 Services boundary (``CLAUDE.md``): no Flask symbol.  The clauses are built,
 never executed, here; the queries this module DOES run are
-:func:`load_plan_items`'s two (with the record pre-load a screen that reads
+:func:`load_plan_items`'s (with the record pre-load a screen that reads
 records asks for).
 """
 
@@ -114,20 +119,19 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
-from typing import TYPE_CHECKING, TypeVar
+from typing import TypeVar
 
-from sqlalchemy import or_
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import Query
 from sqlalchemy.orm.interfaces import LoaderOption
 from sqlalchemy.sql.expression import ColumnElement
 
-from app import ref_cache
-from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services.balance_at import BalanceContext, EstimatedFlow, unpaid
 from app.services.definition_accounts import MoneyAccounts, accounts_on
 from app.services.money_moved import holds_money, rows_moving_money_on
 from app.services.transfer_legs import (
@@ -138,17 +142,13 @@ from app.services.transfer_legs import (
     grid_transfer_legs,
     preload_side_records,
 )
+from app.services.unpaid_item import UnpaidItem
+from app.services.unpaid_rows import saved_rows
 from app.utils.balance_predicates import (
     balance_contributing_clause,
     is_projected_clause,
     settled_status_ids,
 )
-
-if TYPE_CHECKING:
-    # Type-only: :meth:`CashFlowSet.is_on_balance_account` names the seam's
-    # estimated occurrence in an annotation alone, and a runtime import would
-    # load the whole balance seam into this module for a name no line here calls.
-    from app.services.balance_at import EstimatedFlow
 
 
 @dataclass(frozen=True)
@@ -473,7 +473,7 @@ class PlanBand(Enum):
 
     * :attr:`EVERY` -- no status filter: the grid draws every row and side,
       cancelled included, and its cells decide what they show.
-    * :attr:`PROJECTED` -- still planned: the dashboard's unpaid bills.
+    * :attr:`PROJECTED` -- still unpaid: the dashboard's unpaid bills.
     * :attr:`SETTLED` -- paid or received: the Spending report's Estimate Surprises.
     * :attr:`HOLDS_MONEY` -- money is recorded for it, whatever its state: what the
       Spending report adds up, an open envelope's purchases included (ruling#6876).
@@ -487,6 +487,13 @@ class PlanBand(Enum):
     SETTLED = "settled"
     HOLDS_MONEY = "holds_money"
     BALANCE_CONTRIBUTING = "balance_contributing"
+
+    @property
+    def takes_unpaid(self) -> bool:
+        """Whether it holds what is still unpaid, which the read pass answers and no query."""
+        return self in (
+            PlanBand.EVERY, PlanBand.PROJECTED, PlanBand.BALANCE_CONTRIBUTING,
+        )
 
     def clauses(self, model: type[PlanParent]) -> tuple[ColumnElement[bool], ...]:
         """Return the band's filters over *model*.
@@ -542,6 +549,10 @@ class Paychecks:
         """
         return query.filter(model.pay_period_id.in_(self.period_ids))
 
+    def holds(self, item: UnpaidItem) -> bool:
+        """Return whether unpaid *item* is in one of the paychecks."""
+        return item.period.period_id in self.period_ids
+
 
 @dataclass(frozen=True)
 class AttributionSpan:
@@ -595,6 +606,12 @@ class AttributionSpan:
             )
         )
 
+    def holds(self, item: UnpaidItem) -> bool:
+        """Return whether unpaid *item*'s day, by the same rule, is in the span."""
+        due_date = item.days.due_date
+        attribution_day = item.period.start_date if due_date is None else due_date
+        return self.first_day <= attribution_day <= self.last_day
+
 
 @dataclass(frozen=True)
 class DrawnSpan:
@@ -642,6 +659,13 @@ class DrawnSpan:
             model.due_date.between(self.first_day, self.last_day),
         ))
 
+    def holds(self, item: UnpaidItem) -> bool:
+        """Return whether unpaid *item* is filed in, or dated in, the span."""
+        due_date = item.days.due_date
+        return item.period.period_id in self.period_ids or (
+            due_date is not None and self.first_day <= due_date <= self.last_day
+        )
+
 
 @dataclass(frozen=True)
 class PlanScope:
@@ -650,7 +674,7 @@ class PlanScope:
     The one value a reader of the set's plan items fills in
     (**step#2130**, **ruling#2131**): the grid, the dashboard's bills, the
     calendar and the Spending report each state their scope here and call
-    :func:`load_plan_items`, which turns every part into a clause for each
+    :func:`load_plan_items`, which applies every part to each
     parent table in one place.  Until that step each wrote two queries, one
     over ``budget.transactions`` and one over ``budget.transfers``, and
     spelled every part twice -- five times over.
@@ -660,7 +684,8 @@ class PlanScope:
             (:func:`own_rows_clause`) and the legs of every transfer it
             touches (:func:`touched_transfers_clause`), drawn from the side
             :func:`leg_accounts_shown` names.
-        scenario_id: The budget scenario the items live in.
+        ctx: The screen's read pass: the set's owner, the scenario the items live
+            in, and what is still unpaid.
         window: :class:`Paychecks`, :class:`AttributionSpan` or
             :class:`DrawnSpan`.
         band: The :class:`PlanBand` the items are drawn from.
@@ -677,7 +702,7 @@ class PlanScope:
     """
 
     cash_flow: CashFlowSet
-    scenario_id: int
+    ctx: BalanceContext
     window: Paychecks | AttributionSpan | DrawnSpan
     band: PlanBand
     expenses_only: bool
@@ -693,17 +718,16 @@ def load_plan_items(
 ) -> list[PlanItem]:
     """Load the plan items *scope* selects: bill rows, then transfer sides.
 
-    **The ONE loader of a screen's plan items** (**step#2130**).
-    Each part of the scope becomes a clause on both parent tables here --
-    the scenario, the window, live (not deleted) and the band through
-    :func:`_scoped`; the set through :func:`own_rows_clause` and
+    **The ONE loader of a screen's plan items** (**step#2130**), in two halves
+    (step#5219).  **What is still unpaid** is the read pass's one answer
+    (:func:`_unpaid_in`), taken where the band holds it.  **Everything else** is
+    asked of the saved rows (:func:`_saved_in`), each part of the scope a clause
+    on both parent tables: the scenario, the window, live (not deleted) and the
+    band through :func:`_scoped`; the set through :func:`own_rows_clause` and
     :func:`touched_transfers_clause`, and the rows outside it with money on the
-    balance account where the scope asks for them; expenses only as the rows'
-    ``transaction_type_id`` and the sides' :func:`~app.services.transfer_legs
-    .expense_legs` -- so a screen's rows and its transfers cannot disagree on
-    scope.  Were every bill a transfer, the row query would go, and with it
-    each screen's *row_loads*, the one argument a screen passes that is a
-    row's alone; no screen's :class:`PlanScope` would change.
+    balance account where the scope asks for them.  Expenses only is then asked of
+    every row and side alike, so a screen's rows and its transfers cannot disagree
+    on scope.
 
     **Each table's loads are the screen's, and only for a read of its own**
     (task#4569, ruling#4121 and ruling#4123).  What pricing reads is
@@ -722,8 +746,10 @@ def load_plan_items(
     rows drew them in whatever order the planner returned, which two copies of
     one state showed reversed (the X-bi-6-5 kit, 2026-10-29).
 
-    One statement for the rows and one for the transfers, each with what its
-    loader options select in; none at all for a window that
+    One statement a table for each half, each with what its loader options select
+    in: none for the saved half of a screen that draws only what is unpaid, none
+    for an unpaid half with nothing in it or, already loaded by the pass, with no
+    loads asked of it; none at all for a window that
     :attr:`~Paychecks.selects_nothing`; one more for *side_records*.
 
     Args:
@@ -747,36 +773,99 @@ def load_plan_items(
     """
     if scope.window.selects_nothing:
         return []
-    filed_where = (
-        _rows_with_money_too if scope.money_on_balance else own_rows_clause
-    )(scope.cash_flow)
-    rows = _scoped(scope, Transaction).options(*row_loads).filter(filed_where)
-    if scope.expenses_only:
-        rows = rows.filter(
-            Transaction.transaction_type_id
-            == ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        )
-    transfers = (
-        _scoped(scope, Transfer)
-        .options(*transfer_loads)
-        .filter(touched_transfers_clause(scope.cash_flow))
+    own_rows = own_rows_clause(scope.cash_flow)
+    touched = touched_transfers_clause(scope.cash_flow)
+    rows = _by_id(
+        _unpaid_in(scope, Transaction, row_loads),
+        _saved_in(
+            scope, Transaction, row_loads, on_the_set=own_rows,
+            drawn=(
+                _rows_with_money_too(scope.cash_flow)
+                if scope.money_on_balance else own_rows
+            ),
+        ),
     )
-    loaded_rows = rows.order_by(Transaction.id).all()
-    sides = set_transfer_legs(
-        scope.cash_flow, transfers.order_by(Transfer.id).all(),
-    )
+    sides = set_transfer_legs(scope.cash_flow, _by_id(
+        _unpaid_in(scope, Transfer, transfer_loads),
+        _saved_in(scope, Transfer, transfer_loads, on_the_set=touched, drawn=touched),
+    ))
     if scope.expenses_only:
+        rows = [row for row in rows if not row.is_income]
         sides = expense_legs(sides)
     if side_records:
         preload_side_records(side.transfer for side in sides)
-    return [*loaded_rows, *sides]
+    return [*rows, *sides]
+
+
+def _by_id(*halves: list[_Parent]) -> list[_Parent]:
+    """Return the halves of one table's rows as one list, by id."""
+    return sorted((record for half in halves for record in half), key=lambda one: one.id)
+
+
+def _unpaid_in(
+    scope: PlanScope, model: type[_Parent], loads: tuple[LoaderOption, ...],
+) -> list[_Parent]:
+    """Return *model*'s rows of what is still unpaid on the set, in the scope's window.
+
+    The read pass's one answer (:func:`~app.services.balance_at.unpaid`), each item once
+    however many members it is on.
+
+    Args:
+        scope: The screen's :class:`PlanScope`.
+        model: ``Transaction`` or ``Transfer``.
+        loads: What the screen reads off each.
+
+    Returns:
+        The saved rows, *loads* on them; empty where the band holds nothing unpaid.
+    """
+    if not scope.band.takes_unpaid:
+        return []
+    return saved_rows(
+        (
+            side for member_id in scope.cash_flow.member_ids
+            for side in unpaid(scope.ctx).on(member_id) if scope.window.holds(side.item)
+        ),
+        model, loads,
+    )
+
+
+def _saved_in(
+    scope: PlanScope,
+    model: type[_Parent],
+    loads: tuple[LoaderOption, ...],
+    *,
+    on_the_set: ColumnElement[bool],
+    drawn: ColumnElement[bool],
+) -> list[_Parent]:
+    """Return *model*'s rows the scope holds that :func:`_unpaid_in` does not answer.
+
+    Those paid or cancelled, and any off the set drawn for the money it holds on the
+    balance account, paid or not: that money is always saved.
+
+    Args:
+        scope: The screen's :class:`PlanScope`.
+        model: ``Transaction`` or ``Transfer``.
+        loads: What the screen reads off each.
+        on_the_set: The clause selecting those the set holds.
+        drawn: The clause selecting those the screen draws.
+
+    Returns:
+        The rows, in no order; none, with no statement, for a screen of the set's unpaid
+        items alone.
+    """
+    if scope.band is PlanBand.PROJECTED and not scope.money_on_balance:
+        return []
+    query = _scoped(scope, model).options(*loads).filter(drawn)
+    if scope.band.takes_unpaid:
+        query = query.filter(~and_(on_the_set, is_projected_clause(model)))
+    return query.all()
 
 
 def _scoped(scope: PlanScope, model: type[_Parent]) -> Query[_Parent]:
     """Return the query of *model*'s live rows in *scope*'s scenario, window and band.
 
-    The parts of a scope both tables state alike, stated once; the set and
-    expenses only differ by table and :func:`load_plan_items` adds them.
+    The parts of a scope both tables state alike, stated once; the set only
+    differs by table and :func:`load_plan_items` adds it.
 
     Args:
         scope: The screen's :class:`PlanScope`.
@@ -786,7 +875,7 @@ def _scoped(scope: PlanScope, model: type[_Parent]) -> Query[_Parent]:
         A query rooted at *model* -- built, not executed.
     """
     return scope.window.narrow(db.session.query(model), model).filter(
-        model.scenario_id == scope.scenario_id,
+        model.scenario_id == scope.ctx.scenario_id,
         model.is_deleted.is_(False),
         *scope.band.clauses(model),
     )

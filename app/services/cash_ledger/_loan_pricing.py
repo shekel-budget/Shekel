@@ -28,8 +28,7 @@ from ._loan_installment import _installment_cash
 
 def derive_cash(
     basis: AmountBasis,
-    due_date: date | None,
-    period_start: date,
+    due_date: date,
     loan_account_id: int,
     extra_principal: Decimal,
 ) -> Decimal | None:
@@ -37,14 +36,14 @@ def derive_cash(
 
     It reads no status, not ``is_projected``, not ``is_override``, not ``is_deleted``:
     those say whether a row COUNTS and who last touched it, never what prices it (finding
-    **N-262**).  It takes the payment's dating values rather than its row, so a written
+    **N-262**).  It takes the payment's due date rather than its row, so a written
     transfer and an occurrence nobody has written are priced alike (ruling **R-BAL10**).
 
     Args:
         basis: The read pass's basis.
-        due_date: The payment's own stored due date, or ``None``.
-        period_start: The first day of the payment's pay period: the installment
-            fallback for a payment carrying no due date.
+        due_date: The day the payment is due.  Every one priced here has one: only a
+            transfer with no definition can lack it, and that one carries its own figure
+            (``ck_transfers_adhoc_owns_amount``).
         loan_account_id: The destination loan.
         extra_principal: The recurring payment's standing extra principal (``0.00`` when
             none), from
@@ -59,6 +58,6 @@ def derive_cash(
     if calendar is None:
         return None
     return _installment_cash(
-        calendar, due_date, period_start, extra_principal,
+        calendar, due_date, extra_principal,
         lambda: basis.loans.recorded_stream_of(loan_account_id, basis.scenario_id),
     )

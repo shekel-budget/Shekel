@@ -29,6 +29,7 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import match_withdrawal, transfer_legs
+from app.services.balance_at import BalanceContext
 from app.services.match_withdrawal import MatchWithdrawal
 from app.services.money_moved import (
     movement_figure_for,
@@ -189,12 +190,13 @@ def row_undo(txn: Transaction, budget: Decimal) -> RowUndo | None:
     )
 
 
-def transfer_undo(xfer: Transfer) -> TransferUndo | None:
+def transfer_undo(xfer: Transfer, ctx: BalanceContext) -> TransferUndo | None:
     """Return what *xfer*'s page says of undoing it, or ``None`` when it is not paid.
 
     Args:
         xfer: The transfer the page is drawn for, its sides' records
             pre-loaded (``transfer_legs.preload_side_records``).
+        ctx: The page's read pass.
 
     Returns:
         The :class:`TransferUndo`, or ``None``.
@@ -219,5 +221,5 @@ def transfer_undo(xfer: Transfer) -> TransferUndo | None:
             left_on=days[xfer.from_account_id],
             reached_on=days[xfer.to_account_id],
         ) if days else None,
-        leaves_it=what_an_undo_leaves(xfer),
+        leaves_it=what_an_undo_leaves(xfer, ctx),
     )

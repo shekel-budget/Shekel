@@ -57,6 +57,7 @@ from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from app.models.account import Account
+from app.services.unpaid_item import ItemKey
 from app.utils.money import ZERO, round_money
 
 from ._assertions import purchases_waiting_when_typed
@@ -80,7 +81,7 @@ class UnexplainedDrop:
             its records by another figure, and the ones before it make up the rest.
         balances: The balances it stands on, by id, from the one it began at to the last.
         asked_before: What each unpaid payment the card works out asked with the balances
-            since the drop began left out, by transfer id: the most that payment can
+            since the drop began left out, by which item it is: the most that payment can
             explain of it.  ``0.00`` for one that had nothing to send.
     """
 
@@ -88,7 +89,7 @@ class UnexplainedDrop:
     by: Decimal
     carried: bool
     balances: "tuple[int, ...]"
-    asked_before: dict[int, Decimal]
+    asked_before: dict[ItemKey, Decimal]
 
 
 def unexplained_drop(
@@ -136,7 +137,7 @@ def unexplained_drop(
                 carried=lower_by[-1] != by,
                 balances=balances,
                 asked_before={
-                    row.credit.transfer_id: row.credit.amount
+                    row.credit.item_key: row.credit.amount
                     for row in before.card_payments.priced_rows
                 },
             )

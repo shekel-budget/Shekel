@@ -11,6 +11,7 @@ Paydays are every second Friday from Jan 2, 2026, and today is Jan 22.
 """
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -28,6 +29,7 @@ from tests._test_helpers import (
     make_salary_profile,
     month_brought_back,
     resolved_amount,
+    state_template_price,
 )
 from tests._typed_balances import true_up_card
 from tests.test_routes.test_a_loans_start_keeps_each_place import _loan
@@ -41,6 +43,9 @@ from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
     _set_up,
 )
 from tests.test_routes.test_the_deleted_months_list import _list_on, _listed
+
+#: The day the card's balance is typed for, and the new price starts.
+_JAN_20 = date(2026, 1, 20)
 
 
 @pytest.fixture(name="on_jan_22", autouse=True)
@@ -135,3 +140,30 @@ def test_a_bill_on_a_card_since(auth_client, seed_user):
     )
     db.session.expire_all()
     assert row_answering(bill, _JAN_16).due_date == _JAN_28
+
+
+def test_a_bill_on_a_card_since_with_a_new_price(auth_client, seed_user):
+    """Offered at its own day's price, which is what its row costs once back.
+
+    $100.00 due Jan 16 on checking, deleted, and the item $120.00 from Jan 20.  Its item is on
+    a card whose balance is typed for Jan 20, so on Jan 28 it comes back due that day.  A card
+    dates a bill later without changing what it costs (a Decision on step#5218), so the row is
+    Jan 16's $100.00, and the page offers it at that.
+    """
+    card = a_visa(seed_user)
+    db.session.commit()
+    true_up_card(card, "0.00", _JAN_20)
+    bill = _set_up(auth_client, seed_user, seed_user["account"], _EVERY_PAYCHECK)
+    delete_by_its_popover(auth_client, row_answering(bill, _JAN_16))
+    state_template_price(bill, Decimal("120.00"), effective_on=_JAN_20)
+    db.session.commit()
+    _edit(auth_client, bill, account_id=str(card.id))
+    with signed_in_on(auth_client, _JAN_28):
+        (line,) = _listed(auth_client, bill).lines
+        offered = line.amount
+        assert auth_client.post(line.door).status_code == 200
+
+    db.session.expire_all()
+    row = row_answering(bill, _JAN_16)
+    assert row.due_date == _JAN_28
+    assert (offered, resolved_amount(row)) == ("$100.00", Decimal("100.00"))

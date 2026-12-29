@@ -84,6 +84,7 @@ from typing import NamedTuple
 from app.models.transfer_template import TransferTemplate
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import ResolvedRecurrence, occurrences
+from app.services.unpaid_item import UnpaidItem
 from app.utils.dates import CALENDAR_DATE_MAX
 from app.utils.money import ZERO
 from app.utils.plan_landing import landing_day
@@ -101,7 +102,6 @@ from ._cash_estimate import (
     PricedOccurrence,
     past_the_last_saved_paycheck,
 )
-from ._definition_walk import UnwrittenOccurrence
 from ._owner_definitions import owed_past_the_schedule
 
 _ONE_DAY = timedelta(days=1)
@@ -124,7 +124,7 @@ class _EstimatedPayment(NamedTuple):
     """
 
     template: TransferTemplate
-    unwritten: UnwrittenOccurrence
+    unwritten: UnpaidItem
     credit: _Credit
     counts_to: date
 
@@ -283,7 +283,7 @@ class CardEstimate:
             PricedOccurrence(payment.unwritten, payment.credit.amount)
             for payment in self._walked(through).payments
             if payment.template.id == template_id
-            and payment.unwritten.occurrence <= through
+            and payment.unwritten.days.occurrence <= through
         ]
 
     def payments_after(self, day: date) -> "list[_Credit]":
@@ -547,7 +547,7 @@ class CardEstimate:
                 template, _FiledAt(unwritten.period, unwritten.place_in_line),
                 dated_on=_dated_on(unwritten),
                 lands_on=landing_day(_dated_on(unwritten), ctx.as_of),
-                transfer_id=None,
+                item_key=unwritten.key,
             )
             for template, unwritten in placed
         ]
@@ -606,7 +606,7 @@ def _first_occurrence_after(
     return None if first is None else first.day
 
 
-def _dated_on(unwritten: UnwrittenOccurrence) -> date:
+def _dated_on(unwritten: UnpaidItem) -> date:
     """Return the day an occurrence's row would be dated: the due date it would carry.
 
     The day a saved row of the card's is dated by, its own date
@@ -619,7 +619,7 @@ def _dated_on(unwritten: UnwrittenOccurrence) -> date:
     that day too.  It read that clamp until task#4588, the saved row's
     old dating, which never moved one.
     """
-    return unwritten.due_date
+    return unwritten.days.due_date
 
 
 def _the_rest(
@@ -648,10 +648,13 @@ def _the_rest(
         lands_on = flow.lands_on(as_of)
         if flow.signed > ZERO:
             money_in.append(_Credit(
-                dated_on=flow.priced.unwritten.due_date,
+                dated_on=flow.priced.unwritten.days.due_date,
                 held_from=lands_on,
                 amount=flow.signed,
-                transfer_id=None,
+                item_key=(
+                    flow.priced.unwritten.key
+                    if isinstance(flow.template, TransferTemplate) else None
+                ),
                 is_payment=isinstance(flow.template, TransferTemplate),
                 recorded=False,
             ))

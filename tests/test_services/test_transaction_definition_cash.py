@@ -3,9 +3,8 @@
 Plan step ``pay_calendar:C9``, task#3940 (ruling#3930: past the last
 saved paycheck, money comes from the recurring items, priced the way their
 real rows would be).
-:func:`app.services.cash_ledger.transaction_definition_cash_by_row` prices
-each occurrence no row answers yet by the arms a written transaction takes
-(a set door since step#4093, ruling#4162): rule 2,
+:func:`app.services.cash_ledger.definition_cash_by_row` prices
+each occurrence no row answers yet by the rules a written transaction takes: rule 2,
 a paycheck, through the salary profile on the paycheck the row would live in,
 saved or projected; rule 3, any other definition, through its price series on
 the row's due date.  Each case grades two things: the figure an occurrence
@@ -35,9 +34,9 @@ from app.services.balance_at._definition_walk import (
     unwritten_occurrences_each,
 )
 from app.services.cash_ledger import (
-    TransactionDefinitionRow,
+    DefinitionRow,
     amounts_by_key,
-    transaction_definition_cash_by_row,
+    definition_cash_by_row,
 )
 from app.services.recurrence import price_series_at
 from tests._salary_profiles import job_paying, one_time_raise, paycheck_of
@@ -69,17 +68,12 @@ def _priced_projected_occurrences(template):
     """
     ctx = BalanceContext.build(template.user_id, _AS_OF)
     rows = {
-        TransactionDefinitionRow(
-            template=template,
-            due_date=unwritten.due_date,
-            period=unwritten.period,
-            series_number=unwritten.series_number,
-        ): f"occurrence {unwritten.occurrence.isoformat()}"
+        DefinitionRow.of_item(unwritten): f"occurrence {unwritten.days.occurrence.isoformat()}"
         for unwritten in unwritten_occurrences_each(
             [template], ctx, through=_THROUGH, paychecks=WalkedPaychecks.PROJECTED,
         )[0]
     }
-    prices = transaction_definition_cash_by_row(rows, ctx.amounts)
+    prices = definition_cash_by_row(rows, ctx.amounts)
     return [(row.due_date, prices[row]) for row in rows]
 
 
@@ -95,13 +89,16 @@ def _estimate_and_row(template, saved_period):
     row = generate_row_of(template, saved_period)
     db.session.commit()
     ctx = BalanceContext.build(template.user_id, _AS_OF)
-    occurrence = TransactionDefinitionRow(
+    occurrence = DefinitionRow(
         template=template,
+        priced_on=row.due_date,
         due_date=row.due_date,
-        period=ctx.calendar().period_by_id(saved_period.id),
+        to_account_id=None,
         series_number=price_series_at(template.recurrence_rule, row.place_in_line),
+        is_income=template.is_income,
+        period=ctx.calendar().period_by_id(saved_period.id),
     )
-    estimate = transaction_definition_cash_by_row(
+    estimate = definition_cash_by_row(
         {occurrence: "the saved occurrence"}, ctx.amounts,
     )[occurrence]
     return estimate, priced_alone(amounts_by_key, row, ctx.amounts())
@@ -188,9 +185,8 @@ class TestAPaycheckIsPricedOnItsOwnPaycheck:
         """The 01-16 paycheck's estimate and its written row both net $4,000.00.
 
         The raise lands 2026-04-01, after this paycheck, so it nets the
-        unraised $4,000.00: the written row through the row's door
-        (``salary_row_pricing.salary_net_for``), the estimate through the
-        occurrence's (``salary_net_on``), both ending in one net.
+        unraised $4,000.00: the written row by the paycheck it names, the
+        estimate by the one its occurrence is placed on.
         """
         tax_law(NO_TAX_LAW)
         profile = job_paying(

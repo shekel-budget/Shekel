@@ -14,7 +14,6 @@ from app.models.account import Account
 from app.models.pay_period import PayPeriod
 from app.services import spending_analysis
 from app.services.cash_flow_set import AttributionSpan, CashFlowSet, Paychecks, PlanBand
-from app.services.pay_calendar import PayCalendar
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import (
     Comparison,
@@ -30,7 +29,7 @@ from app.services.spending_report_service._window import (
 )
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
-    eras_of,
+    read_pass_over_paydays,
     freeze_today,
     last_covered_day,
     pay_periods_hydrated,
@@ -213,16 +212,14 @@ def _calendar_scope(paydays, cadence_days=14, user_id=1):
     ``_series_windows`` reads the scope's CALENDAR and nothing else, so the
     three window arms are exercised over hand-written paydays rather than
     through a fixture -- which is what lets the cases below name an exact
-    expected id list per slot.  The cash-flow set and the scenario id are
+    expected id list per slot: the first payday's period is id 1 and each
+    after it the next.  The cash-flow set and the pass's scenario are
     never read on this path: the set is one unsaved account row, the
     placeholder ``account_id=1`` was until plan step CC-4-3.
     """
     return _ScopeIds(
         cash_flow=CashFlowSet.single(Account(id=1)),
-        scenario_id=1,
-        calendar=PayCalendar.from_paydays(
-            paydays, eras_of(paydays, cadence_days), user_id, history_opens_on=None,
-        ),
+        ctx=read_pass_over_paydays(paydays, cadence_days, as_of=paydays[0], user_id=user_id),
     )
 
 
@@ -244,7 +241,7 @@ class TestSeriesWindows:
 
     def test_year_series_is_twelve_descending_years(self):
         """A year window's series is 2015..2026, the chosen year last."""
-        scope = _calendar_scope([(1, date(2026, 1, 2))])
+        scope = _calendar_scope([date(2026, 1, 2)])
         chosen = SpendingWindow(window_type="year", year=2026)
 
         windows = _series_windows(scope, chosen)
@@ -256,7 +253,7 @@ class TestSeriesWindows:
 
     def test_month_series_rolls_the_year(self):
         """March 2026 trails back to April 2025, twelve slots inclusive."""
-        scope = _calendar_scope([(1, date(2026, 1, 2))])
+        scope = _calendar_scope([date(2026, 1, 2)])
         chosen = SpendingWindow(window_type="month", month=3, year=2026)
 
         windows = _series_windows(scope, chosen)
@@ -277,7 +274,7 @@ class TestSeriesWindows:
         2..13, which are ids 3..14.
         """
         paydays = [
-            (n + 1, date(2026, 1, 2) + timedelta(days=14 * n))
+            date(2026, 1, 2) + timedelta(days=14 * n)
             for n in range(20)
         ]
         chosen = SpendingWindow(window_type="pay_period", period_id=14)
@@ -298,7 +295,7 @@ class TestSeriesWindows:
         prior window for every owner.
         """
         paydays = [
-            (n + 1, date(2026, 1, 2) + timedelta(days=14 * n))
+            date(2026, 1, 2) + timedelta(days=14 * n)
             for n in range(4)
         ]
         chosen = SpendingWindow(window_type="pay_period", period_id=3)
@@ -312,7 +309,7 @@ class TestSeriesWindows:
     def test_pay_period_series_of_the_first_paycheck_has_no_prior(self):
         """The earliest paycheck fills one slot; the other eleven are blank."""
         paydays = [
-            (n + 1, date(2026, 1, 2) + timedelta(days=14 * n))
+            date(2026, 1, 2) + timedelta(days=14 * n)
             for n in range(4)
         ]
         chosen = SpendingWindow(window_type="pay_period", period_id=1)
@@ -334,7 +331,7 @@ class TestSeriesWindows:
         which is where the money is.
         """
         paydays = [
-            (n + 1, date(2026, 1, 2) + timedelta(days=14 * n))
+            date(2026, 1, 2) + timedelta(days=14 * n)
             for n in range(4)
         ]
         chosen = SpendingWindow(window_type="pay_period", period_id=9999)
@@ -351,7 +348,7 @@ class TestSeriesWindows:
         spending beside the window the user asked for.
         """
         paydays = [
-            (n + 1, date(2026, 1, 2) + timedelta(days=14 * n))
+            date(2026, 1, 2) + timedelta(days=14 * n)
             for n in range(20)
         ]
         scope = _calendar_scope(paydays)
@@ -555,13 +552,14 @@ class TestTheChartReadsTheDerivedOrdinal:
             # The set of one account is the old single-account filter, byte
             # for byte (plan step CC-4-3); the assertion is about the loader.
             cash_flow = CashFlowSet.single(seed_user["account"])
+            ctx = BalanceContext.build(seed_user["user"].id)
             with pay_periods_hydrated() as hydrated:
                 by_period = spending_analysis.query_expenses(
-                    cash_flow, seed_user["scenario"].id,
+                    cash_flow, ctx,
                     Paychecks((seed_periods[0].id, seed_periods[1].id)), band,
                 )
                 by_span = spending_analysis.query_expenses(
-                    cash_flow, seed_user["scenario"].id,
+                    cash_flow, ctx,
                     AttributionSpan(
                         seed_periods[0].start_date,
                         last_covered_day(seed_periods[1]),

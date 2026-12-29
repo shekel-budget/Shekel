@@ -240,15 +240,14 @@ class TestTheLineStopsBeingUnexplained:
         review screen could move this number for an inflow.
         """
         line = _a_deposit(seed_user)
-        calendar = a_scope(seed_user).calendar
         before = statement_match.awaiting_review_count(
-            seed_user["account"].id, calendar,
+            seed_user["account"].id, a_scope(seed_user).ctx,
         )
 
         _record(seed_user, line)
 
         after = statement_match.awaiting_review_count(
-            seed_user["account"].id, calendar,
+            seed_user["account"].id, a_scope(seed_user).ctx,
         )
         assert (before, after) == (1, 0)
 

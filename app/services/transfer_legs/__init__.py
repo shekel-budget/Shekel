@@ -7,9 +7,10 @@ transfer's two legs are not rows in ``budget.transactions``.  A still-projected 
 ONE economic event, and what each account it touches will see is a
 PROJECTION of the parent row -- the from-side an expense, the to-side an
 income, each worth exactly what the parent resolves to.  This module states
-that projection ONCE, as a value (:class:`TransferLeg`) and the loader
-that produces it (:func:`planned_transfer_legs`), so every reader of an
-account's plan derives the same pair from the same parent.
+that projection ONCE, as a value (:class:`TransferLeg`), so every reader of an
+account's plan derives the same pair from the same parent.  Which transfers are
+still planned is the read pass's to say (:func:`app.services.balance_at.unpaid`,
+step#5219).
 
 **What it replaces.**  Until this step every balance reader loaded the two
 SHADOW rows the transfer service wrote beside each parent -- an expense
@@ -66,36 +67,8 @@ transfer is settled, and setting the transfer back to Projected removes it.
 That movement hangs off
 the transfer by its side link since plan step ``balance:X-bi-6-4d-2`` (off
 the transfer's shadow row on that account until then), and
-:func:`preload_side_records` reaches it through ONE join -- the join
-:func:`planned_transfer_legs` used to decide which relation a leg is in,
-until plan step ``balance:X-bi-6-5``'s third leaf left it the status alone
--- which that step moved once.
-
-**One fold PREDICATE did change at 6-1, and it was pinned rather than
-denied**: sharing the join gave :func:`planned_transfer_legs`' ``dated_leg``
-test (deleted at plan step ``balance:X-bi-6-5``'s third leaf) the term
-``the shadow is live`` (``Transaction.is_deleted IS FALSE``) that it did
-not carry before -- the term the settled half's
-``balance_contributing_clause`` applied to the same movement.  On every
-door-written state the two predicates agreed (no door soft-deleted one shadow
-alone); on the double drift -- a dated movement under a shadow deleted around
-the service, the parent still Projected -- the leg had vanished from both
-halves, and from 6-1 it was counted once, by the plan (R-JA: the parent
-decides).  ``tests/test_services/test_transfer_legs/test_the_plan_half.py``'s
-drift class pinned it, red under the old predicate, until plan step
-``balance:X-bi-6-4d-2`` moved the join onto the side links.  That step
-deleted the term (:func:`_records._side_records` says why no liveness test is
-left) and refused at commit the hide of a shadow holding a movement (the
-deleted-row rule's row arm, ruling **R-BAL167**'s class 2), so from then its
-case pinned the storable neighbour, a movement under a LIVE shadow, until plan
-step ``balance:X-bi-6-4d-2`` made a transfer one row (ruling **R-BAL258**) and
-that case went with the shadows (ruling **R-BAL313**).  **The double drift is
-structural now**: no shadow can be stored to hide
-(``tests/test_models/test_a_transfer_is_one_row/test_the_upgrade.py``'s
-``TestTheUpgrade::test_the_database_refuses_a_twin``), and a DATED record
-under a still-Projected transfer is refused at commit by the status-band rule
-(``tests/test_models/test_a_transfer_side_s_record_follows_its_status.py``'s
-``test_a_dated_record_under_a_projected_transfer_is_refused``).
+:func:`preload_side_records` reaches it through ONE join, which that step
+moved once.
 
 **A leg's LABEL is composed here** (:func:`leg_label`), from the endpoints'
 CURRENT names: "Transfer to <to-account>" on the from-side, "Transfer from
@@ -109,9 +82,9 @@ a leg's ``notes`` are its PARENT's (a shadow was written with none and no
 writer mirrored them), so a transfer's notes show on its grid cell's title
 where the shadow's showed nothing.
 
-**Why a leaf module, below both readers.**  The cash ledger needs every leg an
-account is on (both sides, for its cash fold); the loan loaders need the legs
-INTO a loan (its projected payments); and ``cash_ledger`` imports
+**Why a leaf module, below both readers.**  The cash ledger prices a leg on
+either side of a transfer; the loan loaders need the legs INTO a loan (its
+payments); and ``cash_ledger`` imports
 ``loan_loaders`` for its loan term primitives, so the loader cannot live in
 the cash ledger without closing that cycle -- ``cyclic-import`` traces a
 call-time import too.  A leaf both tiers reach is the shape
@@ -130,11 +103,11 @@ family loader here (``transfer_family_movements``) until task#3133
 deleted the writer and task#3155 the loader.  For THOSE readers this
 module is the one place a transfer's movement is reached (through a shadow
 row until plan step ``balance:X-bi-6-4d-2``, by its side link since), and so
-it is since leaf ``X-bi-6-4c-2`` for the reconcile panel
-(:func:`offerable_transfer_legs`), and
+it is
 since leaf ``X-bi-6-4c-1`` (rulings **R-BAL158**, **R-BAL159**) for
-statement match, which offers a still-planned transfer as its LEG
-(:func:`offerable_transfer_legs`), a paid one's movement as its leg's record
+statement match, which offers an unpaid transfer as its LEG and asks one it
+is about to act on again (:func:`unpaid_leg`), offers a paid one's movement as
+its leg's record
 (:func:`transfer_movement_rows` / :func:`recorded_transfer_legs`) and values
 an accepted member through :func:`movement_parent` (loaded by
 :func:`movement_parent_loads`) -- and since leaf ``X-bi-6-4c-4`` (ruling
@@ -199,8 +172,8 @@ which of the transfer's lists holds a side's record
 (off a shadow row until plan step ``balance:X-bi-6-4d-2``, off the transfer by
 a side link since): the one join
 from a transfer to a leg's covering movement, its expressions, every loader in this package
-built on it (:func:`planned_transfer_legs` and the grid's
-:func:`grid_transfer_legs` included, since each reads the join), and
+built on it (the grid's :func:`grid_transfer_legs` included, since it reads the
+join), and
 :func:`movement_parent`, the join's Python twin over one loaded movement, with
 the two added after the split that read the same parent,
 :func:`movement_parent_loads` (its loader options) and :func:`parent_entries`
@@ -243,13 +216,12 @@ from app.services.transfer_legs._records import (
     held_transfer_entries,
     movement_parent,
     movement_parent_loads,
-    offerable_transfer_legs,
     parent_entries,
-    planned_transfer_legs,
     preload_side_records,
     recorded_transfer_legs,
     transfer_movement_rows,
     transfer_sides,
+    unpaid_leg,
 )
 
 __all__ = [
@@ -270,10 +242,8 @@ __all__ = [
     "leg_of",
     "movement_parent",
     "movement_parent_loads",
-    "offerable_transfer_legs",
     "parent_entries",
     "parent_of",
-    "planned_transfer_legs",
     "preload_side_records",
     "recorded_transfer_legs",
     "side_legs",
@@ -281,5 +251,6 @@ __all__ = [
     "transfer_movement_rows",
     "transfer_side_leg",
     "transfer_sides",
+    "unpaid_leg",
     "was_out_by_then",
 ]

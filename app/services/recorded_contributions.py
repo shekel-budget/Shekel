@@ -12,10 +12,12 @@ Flask symbol; plain data in, plain data out.
 
 from app.extensions import db
 from app.models.transfer import Transfer
+from app.services.balance_at import BalanceContext, unpaid
+from app.utils.balance_predicates import is_projected_clause
 
 
 def transfer_linked_account_ids(
-    scenario_id: int, account_ids: list[int], period_ids: list[int],
+    ctx: BalanceContext, account_ids: list[int], period_ids: list[int],
 ) -> frozenset[int]:
     """Return which of these accounts a transfer pays into, whatever its status.
 
@@ -23,10 +25,11 @@ def transfer_linked_account_ids(
     Cancelled still has one linked, and telling its owner to link one would be
     wrong.  So this reads every live transfer, where the balance seam's
     contribution base (``balance_at._recorded_transfers``) leaves out the ones
-    that contribute nothing.
+    that contribute nothing: the unpaid ones off the pass's list
+    (:func:`~app.services.balance_at.unpaid`), and the rest off their rows.
 
     Args:
-        scenario_id: The baseline scenario the transfers live in.
+        ctx: The read pass.
         account_ids: The accounts asked about.
         period_ids: The saved pay periods to look in.
 
@@ -36,15 +39,24 @@ def transfer_linked_account_ids(
     """
     if not account_ids or not period_ids:
         return frozenset()
+    looked_in = frozenset(period_ids)
+    to_come = frozenset(
+        account_id for account_id in account_ids
+        if any(
+            side.item.period.period_id in looked_in
+            for side in unpaid(ctx).transfers_into(account_id)
+        )
+    )
     linked = (
         db.session.query(Transfer.to_account_id)
         .filter(
             Transfer.to_account_id.in_(account_ids),
             Transfer.pay_period_id.in_(period_ids),
-            Transfer.scenario_id == scenario_id,
+            Transfer.scenario_id == ctx.scenario_id,
             Transfer.is_deleted.is_(False),
+            ~is_projected_clause(Transfer),
         )
         .distinct()
         .all()
     )
-    return frozenset(row[0] for row in linked)
+    return to_come.union(row[0] for row in linked)

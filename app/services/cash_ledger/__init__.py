@@ -45,20 +45,16 @@ has exactly one source; a cash row's follows one of five rules, and four of
 them are derived: only the first, the row's own figure, is stored.
 
 **The DEFINITION row answers for a row that does not exist yet** (plan step
-R16-b-2, ruling **R-R67**).  Rules 3 and 4 are functions of five columns a
-generated transfer carries -- its definition, its due date, its paycheck's
-payday, its destination and its price series -- and :mod:`._definition_cash` states both arms
-over those VALUES; :mod:`._amount_source` delegates a written row to them,
-and the balance seam's ESTIMATED loan tier prices an occurrence no row answers
-yet through the same two, so a row and its estimate cannot part.  Which arm
+R16-b-2, ruling **R-R67**).  Rules 2, 3 and 4 are functions of the values a
+generated row carries -- its definition, the days it is due and priced on, its
+paycheck, its destination and its price series -- and :mod:`._definition_cash` gathers
+those (:class:`DefinitionRow`) and states the three over them.  :mod:`._rule_answers`
+hands a saved row to them, and the balance seam's ESTIMATED tiers an occurrence no row
+answers yet, so a row and its estimate cannot part (step#5219).  Which one
 prices a definition is the one reading the row's classifier asks too
-(:func:`._amount_rule.transfer_definition_rule`, ruling#4548); the card's
-rule is not a function of those columns (ruling#4547), so that leaf
+(:func:`._amount_rule.definition_rule`, ruling#4548); the card's
+rule is not a function of those values (ruling#4547), so that leaf
 refuses a card's worked-out payment by name.
-A transaction template's occurrence is priced there too (plan step
-``pay_calendar:C9``, task#3940): rule 2 on the saved or projected
-paycheck its row would live in, rule 3 on its due date, by the arms a written
-transaction takes.
 
 **The LOAN PRICING pair is in this package, and plan step X-au-g-2a is what
 put it there.**  Amount rule 4 -- a loan payment's transfer is worth what the
@@ -97,9 +93,9 @@ came to be false at the top of its file for months.
 **THE PLAN HALF READS ``budget.transfers`` BY DESIGN SINCE PLAN STEP X-bi-6a**
 (ruling **R-BAL13**, developer ruling **R-BAL38**).  A still-projected
 transfer's two legs are not rows in ``budget.transactions``; they are the
-parent's projection onto its two accounts, :func:`planned_cash_rows`
-derives them from the parent through
-:mod:`app.services.transfer_legs`, and :func:`planned_deltas` prices each as
+parent's projection onto its two accounts, the read pass's list of what is
+unpaid (:func:`app.services.balance_at.unpaid`) derives them from the parent
+through :mod:`app.services.transfer_legs`, and :func:`planned_deltas` prices each as
 that parent (:func:`._amount_source._resolve_transfer_amount`) -- the same
 figure the TRANSFER rule answered for the shadow row a leg replaced, with the
 shadow taken out of the walk.
@@ -115,9 +111,8 @@ read by ``money_moved._figure``; the transfer paragraph at the end of
 that has settled.
 **What the two halves could and could not double count, measured rather than
 claimed.**  A PROJECTED shadow could not be counted beside its leg: the plan
-excluded it by the same ``transfer_id`` test that identified it (the test still
-stands in :func:`planned_cash_rows` and excludes nothing now, since no shadow
-can be stored).  A SETTLED shadow under a
+excluded it by the same ``transfer_id`` test that identified it, until no shadow
+could be stored.  A SETTLED shadow under a
 still-Projected parent -- a STATUS drift, which Transfer Invariants 3 and 4
 forbade and no door wrote (0 of 350 shadow rows on the 2026-09-15 snapshot) --
 was counted by both halves while the record half keyed settled-ness on the
@@ -226,7 +221,6 @@ from app.services.typed_balances import (
 from ._amount_basis import (
     AmountBasis,
     amount_basis,
-    baseline_amount_basis,
     derived_amount_basis,
 )
 from ._loan_pricing import derive_cash
@@ -241,10 +235,8 @@ from ._amount_rule import (
 from ._definition_cash import (
     DefinitionDay,
     DefinitionRow,
-    TransactionDefinitionRow,
     definition_cash_by_row,
     stated_prices,
-    transaction_definition_cash_by_row,
 )
 # Pricing ONE row is private to the amount model (step#4093,
 # ruling#4123): a caller prices a set, one row being a set of one,
@@ -299,7 +291,6 @@ from ._facts import (
     AnchorPoint,
     governing_anchor,
     governing_anchor_on,
-    planned_cash_rows,
     reconciled_through,
     resolve_anchor,
 )
@@ -317,7 +308,6 @@ __all__ = [
     "AmountRule",
     "DefinitionDay",
     "DefinitionRow",
-    "TransactionDefinitionRow",
     "AnchorPoint",
     "BooksStart",
     "BooksStartKind",
@@ -331,7 +321,6 @@ __all__ = [
     "ReconciledThrough",
     "StatementCoverage",
     "amount_basis",
-    "baseline_amount_basis",
     "derived_amount_basis",
     "books_hold",
     "books_start",
@@ -368,7 +357,6 @@ __all__ = [
     "own_amounts_by_key",
     "own_amounts_by_key_or_none",
     "owner_cash_records",
-    "planned_cash_rows",
     "planned_deltas",
     "posted_purchase_sum",
     "reconciled_through",
@@ -383,7 +371,6 @@ __all__ = [
     "settled_amounts_by_key",
     "stated_prices",
     "statement_coverage",
-    "transaction_definition_cash_by_row",
     "walk_cash_ledger",
     "whole_amounts_by_key",
 ]

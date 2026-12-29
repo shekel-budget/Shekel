@@ -37,15 +37,13 @@ from datetime import date
 from sqlalchemy import and_, or_
 
 from app.extensions import db
-from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
-from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services._line_dates import put_by_hand
 from app.services._template_rows import row_selector_for
-from app.services.balance_at import BalanceContext
-from app.services.pay_calendar import DerivedPeriod
+from app.services.balance_at import BalanceContext, unpaid
 from app.services.recurrence import RuleReading, where_its_repeat_began
+from app.services.unpaid_item import UnpaidItem, table_of
 from app.utils.balance_predicates import is_projected_clause
 
 
@@ -57,8 +55,9 @@ def without_the_ones_done(
 
     **From before the schedule's current dates alone** (step#5218): one of those is due only
     while its bill is unpaid, as before the walk named them.  A current one paid ahead is still
-    given as next, which is step#6604's question.  No query is made for a definition whose dates
-    have never moved, which is nearly every one, and one for each kind that has any.
+    given as next, which is step#6604's question.  Nothing is asked for a definition whose dates
+    have never moved, which is nearly every one.  Of one whose have, what is unpaid is the pass's
+    list's to say, and what is paid or deleted its rows', one query for each kind that has any.
 
     Args:
         readings: Each definition with what it reads as on *ctx*, owner-checked by the caller.
@@ -75,6 +74,9 @@ def without_the_ones_done(
         if template.id is not None
         and (places := _older_to_come(reading, ctx.as_of))
     }
+    if not older:
+        return kept
+    owed = frozenset(item.key[:3] for item in unpaid(ctx).items)
     for kind in (TransactionTemplate, TransferTemplate):
         of_kind = {
             template.id: template for template in older if isinstance(template, kind)
@@ -82,12 +84,12 @@ def without_the_ones_done(
         if not of_kind:
             continue
         rows = row_selector_for(next(iter(of_kind.values())), ctx.scenario_id)
-        done, owed = defaultdict(set), defaultdict(set)
-        for template_id, place, is_owed in db.session.query(
+        done = defaultdict(set)
+        for template_id, place in db.session.query(
             rows.template_fk_col, rows.model.place_in_line,
-            and_(rows.model.is_deleted.is_(False), is_projected_clause(rows.model)),
         ).filter(
             rows.model.scenario_id == ctx.scenario_id,
+            or_(rows.model.is_deleted.is_(True), ~is_projected_clause(rows.model)),
             or_(*(
                 and_(
                     rows.template_fk_col == template.id,
@@ -96,10 +98,11 @@ def without_the_ones_done(
                 for template in of_kind.values()
             )),
         ):
-            (owed if is_owed else done)[template_id].add(place)
+            if (rows.model.__tablename__, template_id, place) not in owed:
+                done[template_id].add(place)
         for template_id, places in done.items():
             template = of_kind[template_id]
-            kept[template] = _without(kept[template], places - owed[template_id])
+            kept[template] = _without(kept[template], places)
     return kept
 
 
@@ -122,72 +125,40 @@ def _without(reading: RuleReading, places: set[int]) -> RuleReading:
     ))
 
 
-@dataclass(frozen=True)
-class OwnDayBill:
-    """An unpaid bill due today or later on a day its schedule does not give it.
-
-    Attributes:
-        due: The day it is due.
-        paycheck: The paycheck it is in.
-    """
-
-    due: date
-    paycheck: DerivedPeriod
-
-
 def due_on_their_own_day(
     readings: Mapping[TransactionTemplate | TransferTemplate, RuleReading],
     ctx: BalanceContext,
-) -> dict[TransactionTemplate | TransferTemplate, OwnDayBill]:
-    """Return the first unpaid bill of each definition that is due on its own day alone.
-
-    One query for each kind of definition, however many are asked about.
+) -> dict[TransactionTemplate | TransferTemplate, date]:
+    """Return the day of each definition's first unpaid bill due on its own day alone.
 
     Args:
         readings: Each definition with what it reads as on *ctx*
             (:func:`~app.services.recurring_definition.read_definition`), owner-checked by the
             caller.
-        ctx: The read pass: its scenario's rows are read, from its ``as_of`` on.
+        ctx: The read pass: its list of what is unpaid is read, from its ``as_of`` on.
 
     Returns:
-        The earliest such bill, for each definition that has one.  None for a definition not
+        The day the earliest such bill is due, for each definition that has one: today or
+        later, and one its schedule does not give it.  None for a definition not
         saved yet, which has no rows, and for an owner with no baseline scenario or no
         paychecks.
     """
     if ctx.scenario is None:
         return {}
     asked = {
-        template: _places_dated(reading, ctx.as_of)
+        (table_of(template), template.id): (template, _places_dated(template, reading, ctx.as_of))
         for template, reading in readings.items()
         if reading.resolved is not None and template.id is not None
     }
+    if not asked:
+        return {}
     found = {}
-    for kind in (TransactionTemplate, TransferTemplate):
-        of_kind = {
-            template.id: template for template in asked if isinstance(template, kind)
-        }
-        if not of_kind:
+    for item in unpaid(ctx).items:
+        template, dated = asked.get(item.key[:2], (None, None))
+        if template is None or item.days.due_date < ctx.as_of:
             continue
-        rows = row_selector_for(next(iter(of_kind.values())), ctx.scenario_id)
-        for template_id, row in db.session.query(
-            rows.template_fk_col, rows.model,
-        ).filter(
-            rows.model.scenario_id == ctx.scenario_id,
-            rows.model.is_deleted.is_(False),
-            is_projected_clause(rows.model),
-            rows.model.due_date >= ctx.as_of,
-            or_(*(
-                _off_the_dates_to_come(rows, template, asked[template])
-                for template in of_kind.values()
-            )),
-        ).order_by(rows.model.due_date, rows.model.id):
-            template = of_kind[template_id]
-            if template in found or _was_moved_off(row, asked[template].gone_by, ctx):
-                continue
-            found[template] = OwnDayBill(
-                due=row.due_date,
-                paycheck=ctx.calendar().period_by_id(row.pay_period_id),
-            )
+        if _is_off_the_dates_to_come(item, dated) and not _was_moved_off(item, dated, ctx):
+            found[template] = min(item.days.due_date, found.get(template, date.max))
     return found
 
 
@@ -196,62 +167,45 @@ class _PlacesDated:
     """The places a schedule gives a date, either side of today.
 
     Attributes:
+        repeat_began: The first place of its current way of repeating.
         gone_by: Those whose date has passed.
-        to_come: From the first dated today or later through the last.
-        missing: The places among :attr:`to_come` with no such date.  Few lines have one: its
-            owner gave the place up, or its older terms' last date fell before its newest's
-            first.
+        to_come: Those dated today or later.
     """
 
+    repeat_began: int
     gone_by: frozenset[int]
-    to_come: range
-    missing: frozenset[int]
+    to_come: frozenset[int]
 
 
-def _places_dated(reading: RuleReading, today: date) -> _PlacesDated:
+def _places_dated(
+    template: TransactionTemplate | TransferTemplate, reading: RuleReading, today: date,
+) -> _PlacesDated:
     """Return the places *reading* gives a date, its books' dropped ones too."""
     places = {
         placement.place_in_line: placement.occurrence
         for placement in (*reading.placements, *reading.below_the_books)
     }
     ahead = frozenset(place for place, day in places.items() if day >= today)
-    to_come = range(min(ahead), max(ahead) + 1) if ahead else range(0)
     return _PlacesDated(
-        gone_by=frozenset(places) - ahead, to_come=to_come,
-        missing=frozenset(to_come) - ahead,
+        repeat_began=where_its_repeat_began(template.recurrence_rule),
+        gone_by=frozenset(places) - ahead, to_come=ahead,
     )
 
 
-def _off_the_dates_to_come(rows, template, dated: _PlacesDated):
-    """Return the clause for *template*'s rows at a place of its current repeat not to come.
-
-    Args:
-        rows: Which table its rows are in
-            (:func:`~app.services._template_rows.row_selector_for`).
-        template: The definition.
-        dated: The places its schedule gives a date.
-
-    Returns:
-        The clause, which few definitions have any row for.
-    """
-    place = rows.model.place_in_line
-    of_its_own = and_(
-        rows.template_fk_col == template.id,
-        place >= where_its_repeat_began(template.recurrence_rule),
+def _is_off_the_dates_to_come(item: UnpaidItem, dated: _PlacesDated) -> bool:
+    """Whether *item* is at a place of its definition's current repeat with no date to come."""
+    place = item.place_in_line
+    return (
+        place is not None and place >= dated.repeat_began and place not in dated.to_come
     )
-    if not dated.to_come:
-        return of_its_own
-    return and_(of_its_own, or_(
-        place < dated.to_come.start, place >= dated.to_come.stop,
-        *([place.in_(dated.missing)] if dated.missing else []),
-    ))
 
 
-def _was_moved_off(
-    row: Transaction | Transfer, gone_by: frozenset[int], ctx: BalanceContext,
-) -> bool:
-    """Whether *row*'s owner moved it by hand from a date its schedule gives, now gone by."""
-    return row.place_in_line in gone_by and put_by_hand(row, ctx.calendar())
+def _was_moved_off(item: UnpaidItem, dated: _PlacesDated, ctx: BalanceContext) -> bool:
+    """Whether *item*'s owner moved it by hand from a date its schedule gives, now gone by."""
+    return (
+        item.place_in_line in dated.gone_by and item.record is not None
+        and put_by_hand(item.record, ctx.calendar())
+    )
 
 
-__all__ = ["OwnDayBill", "due_on_their_own_day", "without_the_ones_done"]
+__all__ = ["due_on_their_own_day", "without_the_ones_done"]

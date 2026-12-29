@@ -453,10 +453,12 @@ def require_period(
     as "not offerable, and not an error";
     ``statement_match._destinations.destinations_for`` indexes
     :func:`saved_by_id` with one and cannot miss at all.  Both are right, and
-    for one reason each states at its own scan: those queries are SCOPED BY THE
-    CALENDAR'S OWN period ids, so a row they return names a period the calendar
-    was built from.  **Where the precondition is carried by the QUERY, the
-    total form is honest; where it rests on two reads agreeing, it is not.**
+    for one reason: each row they read was found BY THE CALENDAR'S OWN period
+    ids, or is off the same pass's list of what is unpaid
+    (``balance_at.unpaid``), which has asked this function for it already, so it
+    names a period the calendar was built from.  **Where the precondition is
+    carried by the QUERY, the total form is honest; where it rests on two reads
+    agreeing, it is not.**
 
     **TWO states reach the refusal, and neither is coped with.**
 

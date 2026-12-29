@@ -18,7 +18,7 @@ from app.services.balance_at import BalanceContext
 from tests._salary_profiles import job_paying, paycheck_of
 from tests._test_helpers import NO_TAX_LAW, all_periods, counting_calls, pricing_over
 
-from ._helpers import _make_txn
+from ._helpers import _derived, _make_txn, _net_of
 
 
 # ── salary:C12: the amount model reads the pass's pricer ────────────
@@ -70,7 +70,7 @@ class TestTheAmountModelReadsThePassPricer:
             with counting_calls(
                 ("app.services.paycheck_calculator", "calculate_paycheck"),
             ) as counts:
-                net = salary_row_pricing.salary_net_for(txn, ctx.amounts().salary)
+                net = _net_of(txn, ctx.amounts().salary)
 
             assert net == priced_by_pass.earnings.net_pay == Decimal("4000.00")
             assert counts["calculate_paycheck"] == 0, (
@@ -86,13 +86,10 @@ class TestTheAmountModelReadsThePassPricer:
         with nothing checking the two agreed; it is read off the pricer now,
         so the only way to price owner A's rows is to hold owner A's pricer.
         Handed owner B's, the profile lookup is scoped to B and finds no
-        profile naming A's template, so the row is refused (``None``) rather
-        than priced off B's calendar.  **B's calendar is asserted NOT
-        derived**, because the refusal alone cannot tell the two apart: a
-        lookup that ignored the owner would find A's profile (the scenario is
-        A's), derive B's calendar, fail to place A's period in it and answer
-        ``None`` too -- the same answer by the wrong door, one calendar
-        derivation later.
+        profile naming A's template, so the row is refused (``None``).  **It is
+        asked on A's own paycheck**, so the refusal can only be the lookup's: one
+        that ignored the owner would find A's profile (the scenario is A's) and
+        price that paycheck.  And B's calendar holds no such paycheck.
         """
         tax_law(NO_TAX_LAW)
         with app.app_context():
@@ -115,15 +112,12 @@ class TestTheAmountModelReadsThePassPricer:
                     seed_second_user["user"].id,
                 ),
             )
-            assert own.net_for(template.id, txn.pay_period_id) == Decimal("4000.00")
-            with counting_calls(
-                ("app.services.pay_calendar._derive", "derive_periods"),
-            ) as counts:
-                assert foreign.net_for(template.id, txn.pay_period_id) is None
-            assert counts["derive_periods"] == 0, (
-                "the foreign pricer's calendar was derived: the profile "
-                "lookup is not scoped to the pricer's owner"
+            paycheck = own.saved_paycheck(txn.pay_period_id)
+            assert own.net_on(template.id, paycheck) == Decimal("4000.00")
+            assert foreign.net_on(template.id, paycheck) is None, (
+                "the profile lookup is not scoped to the pricer's owner"
             )
+            assert foreign.saved_paycheck(txn.pay_period_id) is None
 
     @pytest.mark.usefixtures("seed_periods")
     def test_the_pass_pricer_and_its_basis_derive_nothing_until_a_paycheck_is_asked(
@@ -162,9 +156,7 @@ class TestTheAmountModelReadsThePassPricer:
                     "building the pass's pricer or its basis derived the "
                     "calendar before any paycheck was asked for"
                 )
-                assert salary_row_pricing.salary_net_for(txn, basis.salary) == (
-                    Decimal("4000.00")
-                )
+                assert _net_of(txn, basis.salary) == Decimal("4000.00")
                 assert counts["derive_periods"] == 1
                 assert paychecks.calendar is ctx.calendar(), (
                     "the pricer's calendar is not the pass's memo"
@@ -195,21 +187,21 @@ class TestTheAmountModelReadsThePassPricer:
             txn = _make_txn(seed_user, period, template=template)
             db.session.commit()
 
+            saved = next(p for p in _derived(user_id) if p.period_id == period.id)
+
             with counting_calls(
                 ("app.services.pay_calendar._derive", "derive_periods"),
             ) as counts:
                 paychecks = income_service.derived_paycheck_pricing(user_id)
                 pricing = salary_row_pricing.salary_pricing(scenario_id, paychecks)
                 assert paychecks.user_id == user_id
-                assert pricing.net_for(template.id + 1000, period.id) is None
+                assert pricing.net_on(template.id + 1000, saved) is None
                 assert counts["derive_periods"] == 0, (
                     "a template no profile names derived the calendar"
                 )
-                assert pricing.net_for(template.id, txn.pay_period_id) == (
-                    Decimal("4000.00")
-                )
+                assert _net_of(txn, pricing) == Decimal("4000.00")
                 assert counts["derive_periods"] == 1
-                pricing.net_for(template.id, txn.pay_period_id)
+                _net_of(txn, pricing)
                 assert counts["derive_periods"] == 1, (
                     "the derived pricer derived its calendar twice"
                 )

@@ -2,9 +2,9 @@
 
 The half of :mod:`app.services.loan_loaders` that answers *which payments*,
 against :mod:`._terms`' *what are this loan's contractual facts*: the payments
-that have happened (:func:`settled_payments`), the ones still planned
-(:func:`projected_income_legs`), and the scenarios a loan has a payment in
-(:func:`scenarios_with_loan_payments`).
+that have happened (:func:`settled_payments`) and the scenarios a loan has a
+payment in (:func:`scenarios_with_loan_payments`).  The ones still planned are the
+read pass's (:meth:`app.services.balance_at.Unpaid.transfers_into`, step#5219).
 
 A payment INTO an account is the to-side LEG of a transfer into it
 (:class:`~app.services.transfer_legs.TransferLeg`): a payment received by a
@@ -33,11 +33,7 @@ from sqlalchemy import or_
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.money_moved import Share, reached_by_transfer
-from app.services.transfer_legs import (
-    TransferLeg,
-    planned_transfer_legs,
-    transfer_side_leg,
-)
+from app.services.transfer_legs import TransferLeg, transfer_side_leg
 from app.utils.amount_relationships import transfer_period_load_option
 from app.utils.balance_predicates import (
     balance_excluded_status_ids,
@@ -163,7 +159,7 @@ def _closed_at_nothing(
     :func:`app.services.loan_ledger.payment_visible_on`).
 
     **It refuses a transfer no half of an account's payments could hold.**  One is
-    planned (Projected, :func:`projected_income_legs`), out of every balance
+    planned (Projected: unpaid, the read pass's list), out of every balance
     (Cancelled), or settled, whose money arrived or was nothing.  Another kind of
     status would fall out of the loan's schedule and balance in silence, so a
     transfer carrying one is loaded here and refused by name.
@@ -208,67 +204,6 @@ def _closed_at_nothing(
     return [
         transfer_side_leg(transfer, is_income=True) for transfer in transfers
     ]
-
-
-def projected_income_legs(
-    account_id: int, scenario_id: int,
-) -> list[TransferLeg]:
-    """Return a loan's PROJECTED payments as legs of their parents, in payment order.
-
-    The forward analogue of :func:`settled_payments`: one
-    :class:`~app.services.transfer_legs.TransferLeg` per live
-    still-projected transfer INTO the account, derived from the parent row
-    in ``budget.transfers`` (ruling **R-BAL13**), through
-    :func:`~app.services.transfer_legs.planned_transfer_legs`.  It was
-    ``projected_income_shadows``, the shadow-income query narrowed to the
-    PROJECTED status, until plan step **balance:X-bi-6a**; the payment
-    RECORDS a loan's forward projection folds (plan step C6, the PLANNED
-    tier) are the parents now, and from then on the shadow rows had no
-    projected reader left.
-
-    **No payment is in both lists, and none in neither** (ruling
-    **R-BAL140**), which is what lets the C6c settled-slot de-dup stay
-    deleted.  This list takes the Projected transfers; :func:`settled_payments`
-    takes the money that arrived and the closes at nothing.  The status-band
-    rule (:mod:`app.side_band_infrastructure`) refuses at commit a transfer that
-    is Projected and holds a record of money, or is settled above ``$0.00`` and
-    holds none (``TestTheSettledHalfComplementsThePlanHalf`` grades the two
-    lists over every state).
-
-    **The income side is the TO-side.**  The leaf loader returns every leg the
-    account is on; a payment INTO the account is the leg whose parent names
-    it as ``to_account_id``, which is the same rule the transfer service
-    wrote as the income shadow's TYPE until plan step balance:X-bi-6-4d-2
-    deleted the shadows.  A transfer OUT of a loan account is
-    not a payment and is not returned.
-
-    Carries no period bound and NO cash: the plan builder prices the legs
-    (:func:`app.services.cash_ledger.amounts_by_key`, one set) and dates each
-    (:func:`loan_payment_due_date`, which takes a leg) as the plan is
-    assembled.  It reads no escrow per payment: the loan's calendar charges
-    escrow by installment (plan step R16-a).  Beside the transfers it loads
-    ``Transfer.pay_period`` alone, because THIS function reads it -- it is
-    the sort key; a caller that prices the legs leaves their pricing inputs
-    to the amount model's door, which loads what pricing reads
-    (ruling#4121).
-
-    Args:
-        account_id: The loan account whose projected payments to load.
-        scenario_id: The budget scenario to scope to.
-
-    Returns:
-        Every projected leg into the account, ascending by
-        ``(pay_period.start_date, transfer id)``; ``[]`` when the loan has no
-        projected payment.
-    """
-    legs = [
-        leg for leg in planned_transfer_legs(
-            account_id, scenario_id, options=(transfer_period_load_option(),),
-        )
-        if leg.is_income
-    ]
-    legs.sort(key=lambda leg: (leg.pay_period.start_date, leg.transfer.id))
-    return legs
 
 
 def scenarios_with_loan_payments(loan_account_id: int) -> list[int]:

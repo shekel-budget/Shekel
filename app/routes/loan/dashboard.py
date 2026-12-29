@@ -480,18 +480,13 @@ def _next_payments(readings, balance_ctx):
     next_rows = {}
     own_days = due_on_their_own_day(readings, balance_ctx)
     for template, reading in without_the_ones_done(readings, balance_ctx).items():
-        placed = next_placement(
+        next_due = next_placement(
             template.recurrence_rule, reading, own_days.get(template),
             pays_its_account_from(template, balance_ctx.as_of),
         )
-        if placed is not None:
-            period, next_due = placed
-            next_rows[template] = DefinitionRow(
-                template=template,
-                due_date=next_due,
-                period_start=period.start_date,
-                to_account_id=template.newest_to_account_id,
-                series_number=None,
+        if next_due is not None:
+            next_rows[template] = DefinitionRow.on_a_day(
+                template, next_due, template.newest_to_account_id,
             )
     cash = definition_cash_by_row(
         {

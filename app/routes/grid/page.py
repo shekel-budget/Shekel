@@ -305,7 +305,7 @@ class _BankControl(NamedTuple):
     awaiting: int
 
 
-def _bank_control(account, calendar) -> "_BankControl | None":
+def _bank_control(account, balance_ctx) -> "_BankControl | None":
     """Return the grid's bank statement control, or ``None`` for no control.
 
     **Gated on the target page's own kind rule**
@@ -319,9 +319,7 @@ def _bank_control(account, calendar) -> "_BankControl | None":
     Args:
         account: The resolved grid account, or ``None`` when the owner has no
             account rows at all.
-        calendar: The read pass's memoized
-            :class:`~app.services.pay_calendar.PayCalendar`.  Threaded from
-            the route rather than re-derived, so this count and the screen it
+        balance_ctx: The grid's read pass, so this count and the screen it
             links to split at the same first payday.
 
     Returns:
@@ -355,7 +353,7 @@ def _bank_control(account, calendar) -> "_BankControl | None":
         return None
     return _BankControl(
         account_id=account.id,
-        awaiting=awaiting_review_count(account.id, calendar),
+        awaiting=awaiting_review_count(account.id, balance_ctx),
     )
 
 
@@ -434,7 +432,7 @@ def index():
         # The door into what the BANK said, beside the anchor it agrees
         # with: both answer "what did this account really do", and the
         # import is how the anchor stops being typed from memory.
-        bank_control=_bank_control(ctx.account, ctx.balance_ctx.calendar()),
+        bank_control=_bank_control(ctx.account, ctx.balance_ctx),
         periods=ctx.periods,
         current_period=ctx.current_period,
         row_flags=figures.view.row_flags(ctx.periods),

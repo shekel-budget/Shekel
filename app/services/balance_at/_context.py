@@ -88,15 +88,16 @@ from ._owner_definitions import OwnerDefinitions
 from ._plan import LoanForwardPlan
 from ._recurrence_memos import RecurrenceMemosMixin
 from ._resolution import ResolvedLoan
+from ._unpaid import Unpaid
 
 @dataclass(frozen=True)
 class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=too-many-instance-attributes
     """One read pass's pinned as-of, scenario, and memoized derivations.
 
-    Pylint: ``too-many-instance-attributes`` (23/7) -- suppressed because the
-    twenty-three ARE one read pass's state and there is no smaller cohesive
+    Pylint: ``too-many-instance-attributes`` (24/7) -- suppressed because the
+    twenty-four ARE one read pass's state and there is no smaller cohesive
     object inside them: three PINS (``user_id`` / ``scenario`` / ``as_of``) and
-    twenty
+    twenty-one
     MEMOS, each keyed by the thing it is a derivation of.  Bundling the memos
     behind a nested record would put an access level in front of state the
     seam fills from five different modules while creating a second object with
@@ -116,7 +117,8 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
     met dev's four: balance:**step#4524** (the owner's recurring definitions,
     loaded and walked once), balance:**step#4143** (each account's stored
     contribution feed, and each modelled fold per lever set) and
-    recurrence:**R16-f** (each loan's record, parted by the pass's as-of);
+    recurrence:**R16-f** (each loan's record, parted by the pass's as-of), 24 at
+    step#5219 (what the owner has unpaid, :attr:`unpaid`);
     plan step **X-i1** raises it further, because that step's remaining inputs
     (the
     standing extra, the contractual schedule) are memos of exactly this kind.
@@ -135,7 +137,7 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
     contexts with the same pins are equal whether or not either has resolved a
     loan yet.
 
-    **SEVEN derivations this class owns, six it stores in PUBLIC caches, and
+    **SEVEN derivations this class owns, seven it stores in PUBLIC caches, and
     THREE in PRIVATE ones.**  A loan's RECORD (:meth:`loan_record`), the WALK
     over the part of it seen (:meth:`loan_walk`), the CALENDAR
     (:meth:`calendar`), the AMOUNT BASIS (:meth:`amounts`), the PAYCHECK
@@ -164,7 +166,8 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
     rather than an account, and filled by ``_cash_estimate``; the fifth,
     :attr:`definitions`, is keyed by the OWNER and filled by
     ``_owner_definitions``; the sixth, :attr:`contribution_inputs`, is keyed by
-    the account and filled by ``_inputs``.  Plan step
+    the account and filled by ``_inputs``; the seventh, :attr:`unpaid`, is keyed
+    by the OWNER and filled by ``_unpaid``.  Plan step
     D-ctx-b retired the earlier design that INJECTED the builder into a
     context method: no builder crosses into the context -- the seam owns the
     derivation, the context owns the storage, so each derivation has one home
@@ -213,9 +216,10 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
     reaches it for a row the amount model has already checked against this
     pass's scenario (``cash_ledger._amount_source``).
 
-    Exposing THOSE SIX caches hands out no balance the fence must guard: a plan
+    Exposing THOSE SEVEN caches hands out no balance the fence must guard: a plan
     is payment RECORDS, an estimate is priced OCCURRENCES with no seed under
     them, the owner's definitions are template rows beside the DATES they owe,
+    what is unpaid is a list of ITEMS that carry no price,
     a contribution feed is what a paycheck PUTS IN and never what it adds up to,
     a payoff is a ``date``, and a
     :class:`~app.services.balance_at._resolution.ResolvedLoan` carries schedule
@@ -289,6 +293,10 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
             replaced by a longer one when a reader asks past it.  Loaded by
             queries scoped to this pass's owner, so no account is bound for
             it.
+        unpaid: Everything the OWNER still has to pay or be paid in the saved
+            paychecks (step#5219), keyed by :attr:`user_id` and FILLED by the
+            seam's :func:`~app.services.balance_at._unpaid.unpaid` on the first
+            ask, for every account at once.
         _records: The pass's per-loan RECORD memo, keyed by ``account.id`` and
             filled by :meth:`loan_record`: the loan's facts visible by
             :attr:`as_of`, and the payments settled after it (finding
@@ -449,6 +457,9 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
         default_factory=dict, repr=False, compare=False,
     )
     definitions: "dict[int, OwnerDefinitions]" = field(
+        default_factory=dict, repr=False, compare=False,
+    )
+    unpaid: "dict[int, Unpaid]" = field(
         default_factory=dict, repr=False, compare=False,
     )
     contribution_inputs: "dict[int, ContributionInputs]" = field(
@@ -793,7 +804,7 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
         reads -- the balance seam's saved window, or a 40-year chart's axis
         -- one at a time, since plan step salary:S3-e-2 (ruling
         **R-SAL15**).  :meth:`~app.services.salary_row_pricing.SalaryPricing
-        .net_for` prices the ONE period a row names, through this pricer
+        .net_on` prices the ONE paycheck a row is in, through this pricer
         (it read its own until plan step salary:C12, ledger row **P63**).
 
         Keyed by ``user_id`` for the reason :meth:`calendar` is, and built

@@ -17,12 +17,9 @@ other.
 
 The PAYMENTS come in two tiers:
 
-* **PLANNED** -- the loan's PROJECTED transfers, each as the leg of its parent
-  row INTO the loan (:func:`app.services.loan_loaders.projected_income_legs`;
-  plan step **balance:X-bi-6a**, ruling **R-BAL13** -- a projected payment is
-  derived from its parent transfer, not read off a shadow row), each at what
-  the amount model prices the PARENT at
-  (:func:`app.services.cash_ledger.amounts_by_key`, the SAME cash the
+* **PLANNED** -- the unpaid transfers into the loan
+  (:func:`~._unpaid.Unpaid.transfers_into`), each at what the amount model prices it
+  at (:func:`app.services.cash_ledger.planned_deltas`, the SAME cash the
   checking side shows leaving).  A record is the evidence a payment will
   happen; where the record's due date has already passed but it has not
   settled, it is clamped forward to ``as_of + 1d`` -- "a plan cannot have
@@ -184,21 +181,20 @@ from datetime import date
 from typing import TYPE_CHECKING
 
 from app.models.account import Account
-from app.services import loan_loaders
 from app.services.loan_ledger import (
     LoanCalendar,
     LoanCashEvent,
     LoanEventStream,
     contract_projections,
 )
-from app.services.cash_ledger import AmountBasis, amounts_by_key
+from app.services.cash_ledger import AmountBasis, planned_deltas
 from app.services.installment_calendar import (
     final_installment_date,
     installment_of,
 )
-from app.services.loan_loaders import loan_payment_due_date
+from app.services.loan_loaders import installment_for
 from app.services.rate_period_engine import due_after_anchor
-from app.services.transfer_legs import TransferLeg, cell_key
+from app.services.unpaid_item import UnpaidSide
 from app.utils.dates import add_months
 from app.utils.plan_landing import landing_day
 
@@ -206,6 +202,7 @@ from ._memoize import _memoize_once, require_scenario
 from ._plan_definitions import estimated_from_definitions
 from ._plan_records import LoanForwardPlan, PlannedPayment
 from ._resolution import resolved_loan
+from ._unpaid import unpaid
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
@@ -263,31 +260,22 @@ class _ForwardInputs:
     as_of: date
 
 
-def _planned_from_legs(
-    legs: list[TransferLeg],
+def _planned_from_items(
+    paid_in: tuple[UnpaidSide, ...],
     basis: AmountBasis,
     fwd: _ForwardInputs,
 ) -> list[PlannedPayment]:
-    """Build the PLANNED tier: one record per projected transfer into the loan.
+    """Build the PLANNED tier: one record per unpaid transfer into the loan.
 
-    Each still-projected transfer into the loan -- as the
-    :class:`~app.services.transfer_legs.TransferLeg` of its parent row
-    (plan step **balance:X-bi-6a**, ruling **R-BAL13**) -- becomes a
+    Each -- the loan's side of the read pass's own item
+    (:func:`~._unpaid.Unpaid.transfers_into`, step#5219) -- becomes a
     :class:`PlannedPayment` at what a SCREEN would show for it, which is what
-    the amount model prices the parent at
-    (:func:`~app.services.cash_ledger.amounts_by_key`, keyed by the leg and
-    valued by its parent).  It was
-    ``_planned_from_shadows`` until that step, taking the projected shadow rows
-    and a map priced over their ids; a shadow's answer was its parent's (rule
-    5), so the figure is the same and the walk is one row shorter.
+    the amount model prices its transfer at and the account paying it shows
+    leaving (:func:`~app.services.cash_ledger.planned_deltas`).
 
-    **The legs are priced as ONE set** (step#4093,
+    **They are priced as ONE set** (step#4093,
     ruling#4123: pricing one parent is private to the amount model), and the
-    door loads what pricing them reads before it prices, so the loan's
-    loader states no pricing load: what this reads of a leg beside its price
-    -- its due date and its parent's period -- is a column and the period
-    :func:`~app.services.loan_loaders.projected_income_legs` loads to sort
-    on.  It asked the one-row form of each leg's parent until then.
+    door loads what pricing them reads before it prices.
 
     **It read ``settled_contribution`` with the live map laid over it by hand
     until plan step X-au-g-2c-1**, and that was the SECOND unrouted reader of a
@@ -392,29 +380,31 @@ def _planned_from_legs(
     builds is cash and its two dates.
 
     Args:
-        legs: The loan's projected payments as legs of their parents
-            (:func:`app.services.loan_loaders.projected_income_legs`).
+        paid_in: The loan's side of each unpaid transfer into it
+            (:func:`~._unpaid.Unpaid.transfers_into`).
         basis: The pass's own :class:`~app.services.cash_ledger.AmountBasis`,
             which a derive-mode loan payment's parent prices through.
         fwd: The resolved :class:`_ForwardInputs`.
 
     Returns:
-        One :class:`PlannedPayment` per projected leg (``is_estimated=False``).
+        One :class:`PlannedPayment` per transfer (``is_estimated=False``).
     """
     # ONE producer, no fallback.  The ``is None`` dance this replaced existed
     # because a live cash of ``Decimal("0")`` is a real answer (a waived
     # payment) and truthiness would have priced the shadow off the column the
     # loan superseded.  There is no column left to fall back to and no
-    # override left to choose between: the parent's priced amount is the
-    # leg's only answer.
-    cash = amounts_by_key(legs, basis)
+    # override left to choose between: the transfer's priced amount is the
+    # only answer.
     planned: list[PlannedPayment] = []
-    for leg in legs:
-        due = loan_payment_due_date(leg, fwd.calendar.payment_day)
+    for side, cash in planned_deltas(paid_in, basis).items():
+        due = installment_for(
+            side.item.days.due_date, side.item.period.start_date,
+            fwd.calendar.payment_day,
+        )
         planned.append(PlannedPayment(
             due_date=due,
             effective_date=landing_day(due, fwd.as_of),
-            cash=cash[cell_key(leg)],
+            cash=cash,
             is_estimated=False,
         ))
     return planned
@@ -523,7 +513,7 @@ def _estimated_from_contract(
             (:attr:`~app.services.loan_ledger.LoanLedgerWalk.stream` of its
             memoized walk), charged on ``fwd.calendar``; its latest recorded
             fact is where the contract's remaining installments begin.
-        planned: The PLANNED tier's records (:func:`_planned_from_legs` and
+        planned: The PLANNED tier's records (:func:`_planned_from_items` and
             :func:`_planned_from_record`).
         fwd: The resolved :class:`_ForwardInputs` -- its calendar states the
             installments, their charges and the term, and its ``as_of`` is the
@@ -653,10 +643,8 @@ def loan_plan(account: Account, ctx: BalanceContext) -> LoanForwardPlan:
     # basis that called it again, so one request resolved the same loan twice
     # (finding **N-268**'s shape).  Plan step X-au-c2b made the derivation a
     # read-pass value, so both readers ask the same one.
-    planned = _planned_from_legs(
-        loan_loaders.projected_income_legs(account.id, ctx.scenario_id),
-        ctx.amounts(),
-        fwd,
+    planned = _planned_from_items(
+        unpaid(ctx).transfers_into(account.id), ctx.amounts(), fwd,
     ) + _planned_from_record(record.unseen_payments, ctx.as_of)
 
     last_anchor = max(reset.on_date for reset in facts.resets)

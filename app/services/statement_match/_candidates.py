@@ -61,15 +61,10 @@ from __future__ import annotations
 from collections.abc import Collection
 from typing import TYPE_CHECKING
 
-from sqlalchemy.orm import joinedload
-
-from app.extensions import db
 from app.models.transaction import Transaction
-from app.services.money_moved import recorded_load, recorded_on
-from app.utils.balance_predicates import (
-    balance_contributing_clause,
-    is_projected_clause,
-)
+from app.services.balance_at import unpaid
+from app.services.money_moved import recorded_on
+from app.services.unpaid_rows import saved_rows
 
 from ._settle_price import settle_prices
 from ._subjects import CandidateRow, Candidates, RowKind
@@ -77,19 +72,21 @@ from ._transfer_sides import planned_sides
 from ._valuation import recorded_rows, transaction_candidate
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
-    from app.services.cash_ledger import AmountBasis
-    from app.services.pay_calendar import PayCalendar
+    from app.services.balance_at import BalanceContext
 
 
 def planned_rows(
-    account_ids: "Collection[int]", planned_in: "Collection[int]",
-    calendar: "PayCalendar", basis: "AmountBasis",
+    account_ids: "Collection[int]", planned_in: "Collection[int]", ctx: "BalanceContext",
 ) -> "tuple[list[tuple[int, CandidateRow]], list[tuple[RowKind, int]]]":
-    """Return the PROJECTED transactions on *account_ids* a statement could be showing.
+    """Return the UNPAID bills and income on *account_ids* a statement could be showing.
 
-    Scope, and every clause is load-bearing:
+    What is unpaid is the pass's one answer (:func:`~app.services.balance_at.unpaid`,
+    step#5219): the owner's, in the budget the pass is priced for (a Decision on
+    step#6233: a real bank line cannot be a what-if copy's bill), neither deleted nor
+    cancelled.  A paid row is not in it: its money is its payment (ruling **R-CC43**),
+    offered on whichever account the money moved through.  Of it, what is taken:
 
-    * the row is on one of *account_ids*, which is the statement's own
+    * what is on one of *account_ids*, which is the statement's own
       alone for anything a line may MATCH (:func:`candidates_for`) -- a
       statement is one bank's record of one account, and matching across
       accounts would book money against a statement that never showed it.  It
@@ -98,71 +95,38 @@ def planned_rows(
       another account?*  Those are never candidates, and
       :func:`~._other_accounts.rows_on_other_accounts` holds them in a type of
       its own;
-    * it is in the BUDGET the pass is priced for (a Decision on step#6233): a
-      real bank line cannot be a what-if copy's bill;
-    * it is PROJECTED (plan step ``credit_card:CC-5-4a-1``, ruling
-      **R-CC43**): a settled row's money is its payment, offered on whichever
-      account the money moved through, so the row itself is a candidate only
-      while nothing has moved yet;
-    * it CONTRIBUTES to a balance and is not soft-deleted
-      (:func:`~app.utils.balance_predicates.balance_contributing_clause`) -- a
-      Cancelled row is not money this account moved, and it is the
-      shared gate every cash reader here narrows with rather than a filter
-      written again;
-    * its pay period is one of *planned_in*, every one of them the OWNER'S --
-      ownership, reached through the paycheck; ``C13-b`` REFUSED
-      ``Transaction.user_id`` here.  **The ids come from the CALENDAR rather
-      than from a correlated subquery on ``pay_periods.user_id``, and that is
-      what makes the window lookup below total**: a row this query returns
-      names a period the calendar was built from, so
-      :meth:`~app.services.pay_calendar.PayCalendar.period_by_id` cannot answer
-      ``None`` for it, whatever was committed between the two reads.
+    * what is in one of the paychecks *planned_in*.
 
-    A still-planned transfer is not one of these rows: it is offered as its LEG
+    An unpaid transfer is not one of these rows: it is offered as its LEG
     (:func:`~._transfer_sides.planned_sides`), keyed by the transfer.
 
-    **What is already matched is not a clause, and there is nothing to ask**: a
-    match names recorded money, and a Projected row holds none.
+    **What is already matched is not asked, and there is nothing to ask**: a
+    match names recorded money, and an unpaid bill holds none.
 
     Args:
         account_ids: The accounts, each the owner's.
         planned_in: The ids of the paychecks whose plans are read, each a saved
-            one of *calendar*
-            (:meth:`~app.services.pay_calendar.PayCalendar.saved_by_id`).  It
-            bounds the query, so a plan outside it is never priced, and pricing
-            is what the plans cost.
-        calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`,
-            which each row's window is read from
+            one of the pass's calendar.  A plan outside them is never priced, and
+            pricing is what the plans cost.
+        ctx: The pass, whose one :class:`~app.services.cash_ledger.AmountBasis` prices
+            them (plan step X-au-j) and whose calendar gives each its window
             (:attr:`~._subjects.CandidateRow.expected_window`).
-        basis: The pass's :class:`~app.services.cash_ledger.AmountBasis`,
-            threaded (plan step X-au-j): one derivation the whole pass shares,
-            resolved once and never rebuilt under it.
 
     Returns:
         ``(rows, unpriceable)``: each row beside the id of the account it is on,
         which a :class:`~._subjects.CandidateRow` does not name, and the
         ``(kind, id)`` of those the amount model could not price.  By id, both:
-        the proposals a screen shows must not depend on what the planner
-        happened to return, and none of these carries a day to be ordered by.
+        none of these carries a day to be ordered by.
     """
-    rows = (
-        db.session.query(Transaction)
-        .options(
-            recorded_load(),
-            joinedload(Transaction.template),
-        )
-        .filter(
-            Transaction.account_id.in_(account_ids),
-            Transaction.scenario_id == basis.scenario_id,
-            is_projected_clause(Transaction),
-            balance_contributing_clause(),
-            Transaction.pay_period_id.in_(planned_in),
-        )
-        .order_by(Transaction.id)
-        .all()
+    rows = saved_rows(
+        (
+            side for account_id in account_ids for side in unpaid(ctx).on(account_id)
+            if side.item.period.period_id in planned_in
+        ),
+        Transaction,
     )
     # The arm's rows priced as ONE set (ruling#4557).
-    prices = settle_prices(rows, basis)
+    prices = settle_prices(rows, ctx.amounts())
     placed = []
     unpriceable = []
     for txn in rows:
@@ -170,20 +134,17 @@ def planned_rows(
         if amount is None:
             unpriceable.append((RowKind.TRANSACTION, txn.id))
             continue
-        candidate = transaction_candidate(txn, calendar, amount)
+        candidate = transaction_candidate(txn, ctx.calendar(), amount)
         if candidate is not None:
             placed.append((txn.account_id, candidate))
     return placed, unpriceable
 
 
-def candidates_for(
-    account_id: int, calendar: "PayCalendar", basis: "AmountBasis",
-) -> Candidates:
+def candidates_for(account_id: int, ctx: "BalanceContext") -> Candidates:
     """Return every row on *account_id* a statement could be showing.
 
-    **The CALENDAR and the BASIS are parameters so that a pass has one of each.**
-    A read pass holds one calendar and every producer under it takes it, exactly
-    as a balance pass threads its ``BalanceContext``.  Two reads of it can
+    **The PASS is a parameter so that a review has one calendar and one set of
+    prices.**  Two reads of a calendar can
     disagree inside a COMMAND, whose statements are separate snapshots: a payday
     written between them would place a line by one calendar and bound its
     candidates by another (adversarial financial review 2026-08-19).
@@ -195,33 +156,27 @@ def candidates_for(
 
     Args:
         account_id: The cash account the statement is for.
-        calendar: The owner's
-            :class:`~app.services.pay_calendar.PayCalendar`, built by the read
-            pass.  **It IS the ownership scope of the plans**, which is why no
-            ``owner_id`` sits beside it: the periods it carries are exactly that
-            owner's, so a second parameter naming the owner would be a second
-            statement of whose rows may be offered and the two could disagree.
-        basis: The pass's :class:`~app.services.cash_ledger.AmountBasis`, built
-            by :meth:`~._scope.ReviewScope.build` (plan step X-au-j, finding
-            **N-309**), which prices the plans and says whose budget they, and
-            the plans the recorded money belongs to, are in.
+        ctx: The review's read pass (:meth:`~._scope.ReviewScope.build`).  It says
+            whose plans may be offered and in which budget, so no ``owner_id`` sits
+            beside it, and it prices them once for all (plan step X-au-j, finding
+            **N-309**).
 
     Returns:
         A :class:`~._subjects.Candidates`.  Its ``rows`` are the payments and the
         transfers' sides already recorded, oldest bank day first
-        (:func:`~._valuation.recorded_rows`), then the Projected rows by id, then
+        (:func:`~._valuation.recorded_rows`), then the unpaid rows by id, then
         the still-planned transfer sides by transfer, then the purchases, oldest
         bank day first -- one list rather than four, because every consumer asks
         the same question of every kind: a bank line does not know which kind its
         counterpart is.
     """
     recorded = recorded_rows(
-        recorded_on((account_id,), basis.scenario_id), calendar,
+        recorded_on((account_id,), ctx.scenario_id), ctx.calendar(),
     )
     planned, unpriceable = planned_rows(
-        (account_id,), calendar.saved_by_id().keys(), calendar, basis,
+        (account_id,), ctx.calendar().saved_by_id().keys(), ctx,
     )
-    sides, unpriceable_sides = planned_sides(account_id, calendar, basis)
+    sides, unpriceable_sides = planned_sides(account_id, ctx)
     return Candidates(
         rows=[
             *(row for row in recorded if row.kind is not RowKind.PURCHASE),

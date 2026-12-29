@@ -6,8 +6,10 @@ from datetime import date
 from decimal import Decimal
 
 from app.extensions import db
+from app.models.scenario import Scenario
 from app.services import loan_loaders
-from tests._test_helpers import create_loan_account, LoanSpec
+from app.services.balance_at import unpaid
+from tests._test_helpers import create_loan_account, LoanSpec, read_pass
 
 
 #: The loan's origination and contractual due day.
@@ -50,7 +52,8 @@ def _halves(loan, scenario_id):
             for payment in loan_loaders.settled_payments(loan.id, scenario_id)
         ],
         [
-            leg.transfer.id
-            for leg in loan_loaders.projected_income_legs(loan.id, scenario_id)
+            side.plan.transfer.id for side in unpaid(read_pass(
+                loan, db.session.get_one(Scenario, scenario_id), _CLOSED_ON,
+            )).transfers_into(loan.id)
         ],
     )

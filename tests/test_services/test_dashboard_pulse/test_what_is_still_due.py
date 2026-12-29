@@ -472,7 +472,7 @@ class TestTheBillsAreLegsReadOffTheParent:
             section = dashboard_section(seed_user["user"].id)
 
             unpaid = _bills._query_unpaid_expense_rows(  # pylint: disable=protected-access
-                section.cash_flow, seed_user["scenario"].id, [period.id],
+                section.cash_flow, section.balance_ctx, [period.id],
             )
 
             # "No shadow" is the database's since plan step
@@ -538,7 +538,7 @@ class TestTheBillsAreLegsReadOffTheParent:
             section = dashboard_section(seed_user["user"].id)
 
             unpaid = _bills._query_unpaid_expense_rows(  # pylint: disable=protected-access
-                section.cash_flow, seed_user["scenario"].id, [period.id],
+                section.cash_flow, section.balance_ctx, [period.id],
             )
             assert unpaid == EMPTY_LIST
             result = dashboard_service.compute_pulse_section(section)
@@ -564,7 +564,7 @@ class TestTheBillsAreLegsReadOffTheParent:
             section = dashboard_section(seed_user["user"].id)
 
             unpaid = _bills._query_unpaid_expense_rows(  # pylint: disable=protected-access
-                section.cash_flow, seed_user["scenario"].id, [period.id],
+                section.cash_flow, section.balance_ctx, [period.id],
             )
             assert unpaid == EMPTY_LIST
             result = dashboard_service.compute_pulse_section(section)

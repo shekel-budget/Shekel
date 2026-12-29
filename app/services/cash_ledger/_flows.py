@@ -61,7 +61,8 @@ from collections.abc import Iterable
 from decimal import Decimal
 
 from app.services.money_moved import Share
-from app.services.transfer_legs import PlanItem, parent_of
+from app.services.transfer_legs import PlanItem, PlanParent, parent_of
+from app.services.unpaid_item import UnpaidSide
 from app.utils.balance_predicates import is_projected
 
 from ._amount_source import AmountBasis
@@ -77,8 +78,8 @@ _NOTHING = Decimal("0.00")
 
 
 def planned_deltas(
-    items: Iterable[PlanItem | Share], basis: AmountBasis,
-) -> "dict[PlanItem | Share, Decimal]":
+    items: Iterable[UnpaidSide | PlanItem | Share], basis: AmountBasis,
+) -> "dict[UnpaidSide | PlanItem | Share, Decimal]":
     """Return what each still-planned item moves its account by, keyed by the item.
 
     **The amount model's door onto a whole plan** (task#4541,
@@ -99,9 +100,10 @@ def planned_deltas(
       account by its own signed figure, whatever its parent's status, a
       Cancelled one's included (step#6230): its parent's status is not what
       puts it in the plan;
-    * a still-Projected :class:`~app.models.transaction.Transaction`, or a
-      :class:`~app.services.transfer_legs.TransferLeg` of a still-projected
-      transfer, is priced as its PARENT (**ruling#1983**): an income
+    * an account's side of something unpaid
+      (:class:`~app.services.unpaid_item.UnpaidSide`), or the row or
+      :class:`~app.services.transfer_legs.TransferLeg` saved for it, is
+      priced as its PARENT (**ruling#1983**): an income
       item moves the account UP by what the parent contributes
       (:func:`~._amounts._contribution_of`), an expense DOWN by what it holds
       back (:func:`~._amounts._entry_aware_amount`, the envelope
@@ -137,9 +139,10 @@ def planned_deltas(
     is read.
 
     Args:
-        items: The plan's items -- still-Projected rows, transfer legs and
-            movements in flight, in any mixture, loaded in whatever shape the
-            caller's own reads needed.  They may span accounts, but every one
+        items: The plan's items -- sides of unpaid items, still-Projected rows,
+            transfer legs and movements in flight, in any mixture, loaded in
+            whatever shape the caller's own reads needed.  They may span
+            accounts, but every one
             must belong to *basis*'s owner and scenario.
         basis: The read pass's
             :class:`~app.services.cash_ledger._amount_source.AmountBasis`.
@@ -154,11 +157,14 @@ def planned_deltas(
             refusal is never a fallback.
         UnsupportedStateError: From the resolver, for a salary-linked row
             whose profile is in a state the tax law does not list.
+        ValueError: An unpaid item has no saved row
+            (:attr:`~app.services.unpaid_item.UnpaidSide.plan`).  None reaches
+            here: what a schedule names with no row is listed apart.
     """
     items = list(items)
     _load_inputs(
         [
-            parent_of(item) for item in items
+            _parent_of(item) for item in items
             if not isinstance(item, Share)
         ],
         PROJECTION,
@@ -166,13 +172,18 @@ def planned_deltas(
     return {item: _planned_delta(item, basis) for item in items}
 
 
+def _parent_of(item: UnpaidSide | PlanItem) -> PlanParent:
+    """Return the row *item* is priced as: its own, or its transfer's."""
+    return parent_of(item.plan if isinstance(item, UnpaidSide) else item)
+
+
 def _planned_delta(
-    item: PlanItem | Share, basis: AmountBasis,
+    item: UnpaidSide | PlanItem | Share, basis: AmountBasis,
 ) -> Decimal:
     """Return what one plan item moves its account by -- :func:`planned_deltas`' rule.
 
     Args:
-        item: A row, a transfer leg or a movement in flight.
+        item: A side of an unpaid item, a row, a transfer leg or a movement in flight.
         basis: The read pass's amount basis.
 
     Returns:
@@ -182,7 +193,7 @@ def _planned_delta(
     if isinstance(item, Share):
         # Money that moved, signed already: ``-figure`` under an envelope.
         return item.amount
-    parent = parent_of(item)
+    parent = _parent_of(item)
     if not is_projected(parent):
         return _NOTHING
     if item.is_income:

@@ -261,7 +261,7 @@ class _Priced:
             _PricedPayment(
                 credit=_Credit(
                     dated_on=landing or _day(3, 1), held_from=landing or _day(3, 1),
-                    amount=Decimal(amount), transfer_id=number, is_payment=True,
+                    amount=Decimal(amount), item_key=number, is_payment=True,
                     recorded=False,
                 ),
                 credits_through=through, balance_on=through,

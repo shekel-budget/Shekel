@@ -131,7 +131,7 @@ projecting a payment against it, exactly as deleting the rule does -- and the
 moved row would carry the old loan's cached payoff (ruling **R-R56**) into a
 column its new destination reads as the owner's word.  For a settings-carrying
 payment the amount model prices the definition off the loan it pays into
-(``cash_ledger._rule_answers._loan_payment_cash``: a DERIVE-mode payment is
+(``cash_ledger._definition_cash._loan_payment_cash``: a DERIVE-mode payment is
 P&I plus escrow, which a savings destination cannot answer), so the moved row
 would refuse on every read of its cash.  An adversarial review of this step
 found the second half missing from the first cut, which asked the identity

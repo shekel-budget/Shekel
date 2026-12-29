@@ -80,10 +80,10 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from datetime import date
 from functools import cached_property
-from typing import TYPE_CHECKING
 
 from app.exceptions import ValidationError
 from app.services import pay_calendar
+from app.services.balance_at import BalanceContext
 # Re-exported: ``_leftovers`` reads it from here, beside the refusal that
 # raises it (:meth:`ReviewScope.period_holding`).
 from app.services.pay_calendar import no_period_refusal
@@ -103,9 +103,6 @@ from ._offers import BankLine
 from ._other_accounts import RowsOnOtherAccounts, rows_on_other_accounts
 from ._subjects import Candidates
 from ._vocabulary import FiledMerchants, filed_merchants
-
-if TYPE_CHECKING:
-    from app.services.balance_at import BalanceContext
 
 
 def impossible_days_refusal(line: BankLine) -> str:
@@ -231,67 +228,21 @@ class ReviewScope:
         accounts: Whose statement this is and where its spending is budgeted
             (:class:`~._accounts.PassAccounts`).  :attr:`owner_id` and
             :attr:`account_id` read it, so neither has a second home.
-        calendar: The owner's
-            :class:`~app.services.pay_calendar.PayCalendar`.  ONE per pass for
-            everything THIS package asks: three sites here asked
-            ``calendar_for`` separately inside one request until adversarial
+        ctx: The read pass the review is made from: the owner, their budget, their
+            calendar (:attr:`calendar`), their prices (:attr:`basis`) and what is
+            still unpaid.  ONE for everything this package asks: three sites here asked
+            for the calendar separately inside one request until adversarial
             financial review 2026-08-19, and two of them can disagree under
             READ COMMITTED -- which since plan step balance:X-i3 is true of
             the POST doors that build a scope and not of the GET that renders
             a screen, whose whole request is one snapshot.
-            **FOUR POST doors build one**, re-censused at plan step
-            ``bank_import:X-gi-2`` off ``ReviewScope.build``'s own call sites:
-            ``statement_reconcile.apply_statement_reconcile``,
-            ``.state_reconcile_merchant_rules``, ``.statement_reconcile_match``
-            and ``statements.import_statement``.  *This list has now been wrong
-            twice in the SAME direction -- it said THREE and named
-            ``statement_review_totals``, a route ``X-gf-3b`` deleted, then FOUR
-            across the queue and the workbench while OMITTING the import door,
-            which has derived a pass since standing rules began filing on
-            upload.*  An enumeration quoted as a reason decays invisibly,
-            because nobody re-counts a premise -- so this one is now taken from
-            the call sites rather than from the surfaces a reader remembers.
-            Named by adversarial money review 2026-08-28.
-            **ONE of them builds TWO, and that is the one place
-            two scopes in one request is right**: ``apply_statement_reconcile``
-            takes a FRESH one for the ANSWER, only on the path that WROTE,
-            because the pass it was applied against describes a state that no
-            longer exists.  It is
-            structural rather than remembered now --
-            ``_statement_doors.run_statement_fragment_door`` owns which scope
-            each arm renders from, so a door cannot report a pass against the
-            state that pass replaced.
-            **The parameter stays either way, and not only for the arms it
-            still protects**: three reads of one fact in one request is this
-            project's DRY violation rather than a cost, and the doors it
-            protects are the ones that MOVE MONEY.
-            **It was not one per REQUEST** while the envelope purchases'
-            payback sync read its own (``entry_credit_workflow._create_payback``,
-            deleted at step#1034), which a creation filing a purchase into an
-            envelope whose payback was soft-deleted reached.
-        basis: The owner's :class:`~app.services.cash_ledger.AmountBasis`.
-            ONE per pass, for the reason ``calendar`` above it is one (plan
-            step X-au-j, finding **N-309**): every producer under a read pass
-            takes the pass's derivations rather than building its own.  It was
-            built PER PRICED ROW until this step -- **609 salary-pricing and
-            609 loan-pricing constructions** over 825 candidates, `4.7 s` to
-            render, with the accept door paying it all again.
 
-            **It belongs in the scope on the scope's own rule**, which is that
-            a scope holds what a pass CANNOT change: a basis carries the
-            owner's salary derivation and the scenario's loan derivation, and
-            no act this package performs writes a salary profile, a payday, a
-            loan parameter or an escrow line.  It holds no per-row answer, so
-            :func:`~._valuation.repriced` still re-reads every row it values.
-
-            **A card's worked-out payment is the one exception** (task#2859):
-            its price is read off the pass's memoized fold of the card, so
-            an act that settles one payment leaves the others priced as they
-            stood before it.  That figure cannot be booked: a transfer's settle
-            prices from a pass of its own, and
-            :func:`~._accept._reject_paid_otherwise` compares what each
-            plan was paid at with what was reviewed for it, so such an act is
-            refused by name rather than recorded.
+            **It does not cross a write that moves what it holds.**  A press that
+            matched and then records something new goes on with another
+            (:meth:`after_the_matches`), and a door that wrote answers from a fresh
+            one (``_statement_doors.run_statement_fragment_door`` owns which scope
+            each arm renders from), so nothing reports a pass against the state
+            that pass replaced.
         books_start: Where the account's books start
             (:class:`~app.services.cash_ledger.BooksStart`) -- the day, and
             the figure that day holds (plan step **balance:X-f3c-2b-2b**).
@@ -324,8 +275,7 @@ class ReviewScope:
     """
 
     accounts: PassAccounts
-    calendar: "pay_calendar.PayCalendar"
-    basis: AmountBasis
+    ctx: BalanceContext
     books_start: BooksStart
     candidates: Candidates
     destinations: "tuple[PurchaseDestination, ...]"
@@ -345,6 +295,30 @@ class ReviewScope:
         one's.
         """
         return self.accounts.statement_id
+
+    @property
+    def calendar(self) -> "pay_calendar.PayCalendar":
+        """Return the pass's one pay calendar."""
+        return self.ctx.calendar()
+
+    @property
+    def basis(self) -> AmountBasis:
+        """Return what the pass prices with, once for all (finding **N-309**).
+
+        It was built PER PRICED ROW until plan step X-au-j: **609 salary-pricing and
+        609 loan-pricing constructions** over 825 candidates, `4.7 s` to render, with the
+        accept door paying it all again.  It holds no per-row answer, so
+        :func:`~._valuation.repriced` still re-reads every row it values.
+
+        **A card's worked-out payment is the one exception** (task#2859): its price is
+        read off the pass's memoized fold of the card, so a match that settles one payment
+        leaves the others priced as they stood before it until the pass is made again.
+        That figure cannot be booked: a transfer's settle prices from a pass of its own,
+        and :func:`~._accept._reject_paid_otherwise` compares what each plan was paid at
+        with what was reviewed for it, so such an act is refused by name rather than
+        recorded.
+        """
+        return self.ctx.amounts()
 
     @cached_property
     def covered_paychecks(self) -> "frozenset[int]":
@@ -376,18 +350,19 @@ class ReviewScope:
         account.
         """
         return rows_on_other_accounts(
-            self.accounts, self.calendar, self.basis, self.covered_paychecks,
+            self.accounts, self.ctx, self.covered_paychecks,
         )
 
     def after_the_matches(self) -> "ReviewScope":
         """Return this pass as its matches have left it, for the acts that follow them.
 
-        The offers are read again, with the same paychecks and prices
-        (a Decision on step#6233): a bill a match has just paid is still a plan in
-        :attr:`candidates`, and an ADD judged against it would be refused for
+        The offers are read again, from a new read of the owner's records for the same
+        day (Decisions on step#6233 and step#5219): a bill a match has just paid is still
+        unpaid in :attr:`candidates` and in the pass's own list, and an ADD judged against
+        it would be refused for
         money that has now been explained.  The prices of the plans still to pay
-        are worked out again with them, so a carried-in amount a match has just
-        moved is judged at what the next page would show.
+        are worked out again with them, so a carried-in amount or a card's payment a match
+        has just moved is judged at what the next page would show.
 
         :attr:`destinations` need no second reading: each reader of them asks the
         rows themselves again (:func:`~._destinations.current_destinations`), and
@@ -398,9 +373,8 @@ class ReviewScope:
             when first asked: a match can settle a transfer whose other side is
             on one of those accounts.
         """
-        return replace(self, candidates=candidates_for(
-            self.account_id, self.calendar, self.basis,
-        ))
+        ctx = BalanceContext.build(self.owner_id, as_of=self.ctx.as_of)
+        return replace(self, ctx=ctx, candidates=candidates_for(self.account_id, ctx))
 
     def period_holding(self, day: "date", subject: str) -> "pay_calendar.DerivedPeriod":
         """Return the pay period covering *day*, refusing if none does.
@@ -520,8 +494,7 @@ class ReviewScope:
 
         Args:
             ctx: The route's read pass, built for the user the caller proved
-                owns the account.  Its calendar and its basis are this scope's,
-                and it names the owner (task#2859).
+                owns the account, which it names (task#2859).
             account_id: The account whose statement is being reviewed.
 
         Returns:
@@ -555,30 +528,18 @@ class ReviewScope:
                 whose level nothing states, which is the fabrication that
                 loader exists to refuse.
         """
-        calendar = ctx.calendar()
-        # ONE basis for the pass (plan step X-au-j, finding **N-309**): the
-        # read pass's own, which holds the BASELINE pin and whose deriver prices
-        # a card's worked-out payment (task#2859).  It is also whose BUDGET this
-        # pass is: every list of what the account could offer asks for that
-        # budget's plans and the money recorded for them, and for no other's
-        # (a Decision on step#6233).
-        basis = ctx.amounts()
         accounts = PassAccounts.of(ctx.user_id, account_id)
         return cls(
             accounts=accounts,
-            calendar=calendar,
-            basis=basis,
+            # Whose BUDGET this pass is, too: every list of what the account could
+            # offer asks for that budget's plans and the money recorded for them, and
+            # for no other's (a Decision on step#6233).
+            ctx=ctx,
             # ONE read of where the books start for the whole pass (plan step
             # **balance:X-f3c-2b-2b**; the start since ruling#3954).  The
             # screen splits its lines on it and every door refuses on it, so
             # the two cannot disagree about which lines the books hold.
             books_start=required_books_start(account_id),
-            candidates=candidates_for(account_id, calendar, basis),
-            # **The CALENDAR rather than the owner id** since pay-calendar
-            # plan step C4-a-4: it IS the ownership scope, and it is where each
-            # offered line's paycheck span is derived from, so this producer
-            # and ``candidates_for`` above it bound their answers by one value.
-            destinations=tuple(
-                destinations_for(accounts.budget_ids, calendar),
-            ),
+            candidates=candidates_for(account_id, ctx),
+            destinations=tuple(destinations_for(accounts.budget_ids, ctx)),
         )

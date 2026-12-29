@@ -169,7 +169,7 @@ together.  For a transaction row it answers OWN, SALARY or TEMPLATE, and traced,
 its misreadings split two ways:
 
 * SALARY read as TEMPLATE refuses (``owns_its_amount`` is False on a salary
-  template) and TEMPLATE read as SALARY refuses (``salary_net_for`` answers
+  template) and TEMPLATE read as SALARY refuses (``salary_net_on`` answers
   nothing): both surface in pass 1's refusal arm, which is a different control
   than this one;
 * **an OWN row read by its definition is SILENT**: a row carrying a template

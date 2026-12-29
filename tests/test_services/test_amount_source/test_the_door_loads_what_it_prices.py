@@ -246,7 +246,6 @@ _SETS = {
         "budget.transfer_templates",
         "budget.loan_payment_settings",
         "budget.template_amount_versions",
-        "budget.pay_periods",
     }),
 }
 
@@ -352,11 +351,17 @@ def _every_arm(seed_user, seed_periods):
     derivations = (
         (paycheck.template_id, paycheck.pay_period_id),
         (
-            payment.due_date, payment.pay_period.start_date,
-            payment.to_account_id, Decimal("0.00"),
+            payment.due_date, payment.to_account_id, Decimal("0.00"),
         ),
     )
     return [*rows, *legs], derivations
+
+
+def _net(basis, template_id, pay_period_id):
+    """The net *basis* answers for a paycheck's row, which resolves its salary derivation."""
+    return basis.salary.net_on(
+        template_id, basis.salary.saved_paycheck(pay_period_id),
+    )
 
 
 class TestAfterTheLoadNoRuleArmFetches:
@@ -380,7 +385,7 @@ class TestAfterTheLoadNoRuleArmFetches:
         expected = price(items, _basis_for(seed_user))
         db.session.expire_all()
         basis = _basis_for(seed_user)
-        assert basis.salary.net_for(*paycheck) is not None
+        assert _net(basis, *paycheck) is not None
         assert derive_cash(basis, *installment) is not None
 
         load(items)
@@ -560,15 +565,16 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         assert len(valued) == 40
 
     @pytest.mark.parametrize("door", sorted(_DOORS))
-    def test_a_rule_3_transfers_pay_period_is_no_input(self, seed_user, seed_periods, door):
-        """A rule 3 transfer loaded but for its pay period prices with no statement or flush.
+    def test_a_transfers_pay_period_is_no_input(self, seed_user, seed_periods, door):
+        """A transfer loaded but for its pay period prices with no statement or flush.
 
-        Only rule 4 reads a transfer's period (it dates a loan payment's
-        installment), so the period of a transfer its definition's series
-        prices is no input.  Measured with the period counted for every
-        declared transfer, as before the check asked rule 4's question
-        (ruling#4594): the staged edit flushed, then five reads (the
-        transfer, its period, its definition, the series, the settings row).
+        No rule reads it: rule 4 did until step#5219, and dates an
+        installment by the day the payment is due
+        (:meth:`test_a_derive_mode_payments_price_series_is_no_input` is its case).
+        Measured with the period counted for every
+        declared transfer (ruling#4594): the staged edit flushed, then five
+        reads (the transfer, its period, its definition, the series, the
+        settings row).
         The edit is staged on the transfer itself, so a flush writes it and
         takes the transfer out of the dirty set.
         """
@@ -629,7 +635,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
             .filter(Transaction.id == row_id)
             .all()
         )
-        net = basis.salary.net_for(*paycheck)
+        net = _net(basis, *paycheck)
         price, _load = _DOORS[door]
 
         priced, statements = capture_sql_statements(lambda: price([row], basis))
@@ -657,8 +663,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         payment = _loan_payment(seed_user, derive=True)
         db.session.commit()
         installment = (
-            payment.due_date, payment.pay_period.start_date,
-            payment.to_account_id, Decimal("0.00"),
+            payment.due_date, payment.to_account_id, Decimal("0.00"),
         )
         basis = _basis_for(seed_user)
         [payment] = _loaded(
@@ -669,7 +674,6 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
             selectinload(Transfer.template).selectinload(
                 TransferTemplate.card_payment_settings,
             ),
-            selectinload(Transfer.pay_period),
         )
         # P&I $1,199.10 + escrow $300.00.
         assert derive_cash(basis, *installment) == Decimal("1499.10")
@@ -680,6 +684,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
 
         assert statements == EMPTY_LIST, _tables(statements)
         assert "amount_versions" in inspect(payment.template).unloaded
+        assert "pay_period" in inspect(payment).unloaded
         # Each leg moves the payment's $1,499.10, signed by its side in the
         # doors that sign it.
         assert sorted(abs(figure) for figure in priced.values()) == [
@@ -691,15 +696,13 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
     ):
         """Two transfers over a definition missing its settings rows: the check fetches nothing.
 
-        Whether rule 4 prices a transfer -- the question its pay period's
-        node asks -- reads the definition's settings rows.  The first
+        Whether a definition states its price -- the question its series'
+        node asks -- reads its settings rows.  The first
         transfer's walk finds them unloaded, so the definition is reported,
         for the loan's settings row and the card's (ruling#5017) and,
-        counted unasked since the series' condition reads them, its series;
-        the transfer then counts its period unasked, and the second
-        transfer's walk, reaching the same definition already judged, must
-        too, rather than read the settings rows through it, a statement (and
-        a flush) of the check's own.  Both periods are loaded, so neither
+        counted unasked, its series: reading the settings rows to ask would be
+        a statement (and a flush) of the check's own.  The second transfer's
+        walk reaches the same definition already judged.  Neither
         transfer misses anything of its own: the report is the definition
         alone, which is where its missing inputs are (ruling#4594).
         """
@@ -710,7 +713,6 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         rows = _loaded(
             Transfer, [first.id, second.id],
             selectinload(Transfer.template),
-            selectinload(Transfer.pay_period),
         )
 
         missing, statements = capture_sql_statements(

@@ -535,7 +535,7 @@ def load_projection_batch(
         linked_account_ids=(
             frozenset(payroll.deductions_by_account)
             | transfer_linked_account_ids(
-                ctx.balance_ctx.scenario_id, account_ids, period_ids,
+                ctx.balance_ctx, account_ids, period_ids,
             )
         ),
         per_paycheck=contributions_per_paycheck(ctx.accounts, ctx.balance_ctx),

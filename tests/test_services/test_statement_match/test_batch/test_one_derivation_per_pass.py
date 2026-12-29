@@ -265,9 +265,9 @@ class TestTheScopeIsDerivedONCE:
             calls = []
             real = statement_match._scope.candidates_for
 
-            def _counted(account_id, calendar, basis):
+            def _counted(account_id, ctx):
                 calls.append(account_id)
-                return real(account_id, calendar, basis)
+                return real(account_id, ctx)
 
             monkeypatch.setattr(
                 statement_match._scope, "candidates_for", _counted,

@@ -36,16 +36,14 @@ HUMAN's correction (finding **N-231**), and reports how much of what was asked
 for landed.  What stays the arm's is :class:`Arm`.
 
 **The two arms stopped sharing a TABLE at leaf ``balance:X-bi-6-4c-2``**, and
-that is why an arm now states a LOADER rather than a clause.  Until then both
-queried ``budget.transactions`` and partitioned it on ``transfer_id`` -- the
-transfer arm offered a transfer's SHADOW row -- so an arm was its membership
-clause over one shared query.  The transfer arm offers the transfer's LEG now,
-loaded off ``budget.transfers`` (``transfer_legs.offerable_transfer_legs``), so
-no clause over this module's query can describe it.  What is still shared is
+that is why an arm states a LOADER rather than a clause.  What is unpaid is one
+answer, bills and transfers together (:func:`app.services.balance_at.unpaid`,
+step#5219), and :func:`waiting_on` takes the account's part of it for both arms.  What
+else is shared is
 the day bound (:func:`attributed_on` / :func:`lands_on_or_before`, over a
 row or a leg, which is filed by its transfer), the writer, and the value naming
-the statement.  The ROW scope and loader (:func:`outstanding_scope`,
-:func:`outstanding_rows`, :func:`wholly_spent_by`) stay here beside them as
+the statement.  The bills' loader (:func:`outstanding_rows`) and its second bound
+(:func:`wholly_spent_by`) stay here beside them as
 the transaction arm's.
 
 Architecture (``CLAUDE.md``):
@@ -68,7 +66,12 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services.balance_at import card_books_open_on, tick_day_on_a_card
+from app.services.balance_at import (
+    BalanceContext,
+    card_books_open_on,
+    tick_day_on_a_card,
+    unpaid,
+)
 from app.services.cash_ledger import AnchorPoint
 from app.services.money_moved import Share, purchases_of, recorded_load
 from app.services.stated_figure import StatedFigure
@@ -78,10 +81,8 @@ from app.services.reconcile_service._zero_payment import (
 )
 from app.services.settle_day import SettleDay
 from app.services.transfer_legs import TransferLeg, parent_of
-from app.utils.balance_predicates import (
-    balance_contributing_clause,
-    is_projected_clause,
-)
+from app.services.unpaid_item import UnpaidSide
+from app.services.unpaid_rows import saved_rows
 from app.utils.books_boundary import first_movement_day
 from app.utils.log_events import BUSINESS, log_event
 
@@ -202,9 +203,16 @@ class Statement:
         answer for a period the calendar lacks.  That is the rule
         ``require_period``'s own docstring states: *where the precondition is
         carried by the QUERY, the total form is honest; where it rests on two
-        reads agreeing, it is not.*  It is also the shape
-        ``statement_match._candidates.planned_rows`` already has,
-        for the same reason and at the same scale.
+        reads agreeing, it is not.*
+
+        **That holds for what is recorded and for a save; the list of what is
+        unpaid refuses such a row itself** (a Decision on step#5219).  The
+        settle arms read :func:`app.services.balance_at.unpaid`, which every
+        balance reads too, so a row in a paycheck added between that list's own
+        two reads stops the page as it stops a balance, where leaving it out
+        would take its money off one.  A save's list is read after its
+        statement's calendar, and a row in a paycheck added between those two
+        is left out by this scope.
 
         **The state it makes inexpressible is REACHABLE, which is why this is
         not decoration** (balance finding **N-358**).  Under ``READ COMMITTED``
@@ -230,8 +238,8 @@ class Statement:
     def offerable_period_ids(self) -> "frozenset[int]":
         """Return the owned period ids a row could be OFFERED from.
 
-        Ownership, and the SQL superset of the landing-day bound
-        :func:`lands_on_or_before` applies in Python: it saves loading rows that
+        Ownership, and a superset of the landing-day bound
+        :func:`lands_on_or_before` applies: it saves a second read of rows that
         bound would drop, and decides nothing.
 
         * **Off a card**, the periods that had started by the statement's day.
@@ -423,15 +431,15 @@ class Arm:
 
     **It carried ``kind_clauses`` and ``load_options`` until leaf
     ``balance:X-bi-6-4c-2``** -- a membership clause and eager loads over the
-    ONE ``budget.transactions`` query both arms shared.  The transfer arm loads
-    legs off ``budget.transfers`` now (the module docstring), so an arm names
-    its loader instead; the transaction arm's loader is that query with its
-    clause, unchanged.
+    ONE ``budget.transactions`` query both arms shared.  A transfer's leg is no
+    row of that table (the module docstring), so an arm names
+    its loader instead.
 
     Attributes:
-        load: ``(statement, tick_ids) -> {tick id: item}`` -- everything the
+        load: ``(statement, ctx, tick_ids) -> {tick id: item}`` -- everything the
             arm offers for *statement*, both halves of its scope applied
-            (:func:`lands_on_or_before` among them), in landing-day order.
+            (:func:`lands_on_or_before` among them), in landing-day order, off the
+            list of what is unpaid of the read pass *ctx*.
             *tick_ids* is the writer's narrowing, the ids a form posted under
             the arm's :class:`~app.services.reconcile_service.TickForm`;
             ``None`` (the reader) means "everything in scope".  An id outside
@@ -457,71 +465,9 @@ class Arm:
             without knowing to look under transactions.
     """
 
-    load: Callable[["Statement", "set[int] | None"], dict]
+    load: Callable[["Statement", BalanceContext, "set[int] | None"], dict]
     settle: Callable[..., bool]
     event: str
-
-
-def outstanding_scope(statement: Statement) -> list:
-    """Return the SQL half of "this row is still waiting on the bank".
-
-    A SUPERSET, by construction: the day bound below is on the pay period's
-    start, and only where no row lands before it
-    (:attr:`Statement.offerable_period_ids`), and
-    :func:`lands_on_or_before` narrows what comes back.  The two halves are
-    always applied together by :func:`outstanding_rows`, which is the only
-    caller, so there is no shape in which a reader or a writer gets one of
-    them.
-
-    **The offer set is a SUBSET of the account's PLAN**, and the clauses say so
-    by sharing the plan loader's own builders rather than re-deriving them:
-    ``is_projected_clause`` composed with ``balance_contributing_clause`` is
-    exactly what
-    :func:`app.services.cash_ledger._facts.planned_cash_rows` narrows with.
-    The status gate inside the second is redundant by construction (Projected
-    is not Cancelled) and composed anyway, for the reason that
-    loader gives: one shared statement of "which rows exist at all" beats two
-    hand-written filters that agree today.
-
-    **It is the TRANSACTION arm's scope since leaf ``balance:X-bi-6-4c-2``**,
-    where the transfer arm stopped reading this table (the module docstring).
-    A ``transfer_id IS NULL`` clause kept a transfer's shadow out while one was
-    stored, because a transfer is offered as its LEG; the clause went with the
-    column at plan step ``balance:X-bi-6-5``, since no transaction row names a
-    transfer after ``balance:X-bi-6-4d-2``.
-
-    Four clauses, each load-bearing:
-
-    * the row is on THIS account -- a balance assertion declares the real
-      balance of one account, and a user may hold more than one checking
-      account, so a tick must book only money this account's statement could
-      show; the row's own account is where the seam books it.
-    * PROJECTED -- a settled row has already been recorded, and a
-      Cancelled row is not money this account owes.
-    * contributing and not soft-deleted -- the shared gate above.
-    * it is in the statement's budget (:attr:`Statement.scenario_id`);
-    * the parent period is one of :attr:`Statement.offerable_period_ids` --
-      ownership, and the SQL superset of the landing-day bound, as ONE clause.
-      **It was a correlated subquery on ``pay_periods.user_id`` and
-      ``start_date`` until pay-calendar plan step C4-a-2**; the ids come off
-      the calendar now, which is what makes :func:`attributed_on`'s span
-      lookup total rather than merely unlikely to refuse.  That property, and
-      the reachable state it closes, are on :attr:`Statement.owned_period_ids`.
-
-    Args:
-        statement: The statement being reconciled.
-
-    Returns:
-        A list of SQLAlchemy filter clauses to apply to a
-        :class:`~app.models.transaction.Transaction` query.
-    """
-    return [
-        Transaction.account_id == statement.account_id,
-        Transaction.scenario_id == statement.scenario_id,
-        is_projected_clause(Transaction),
-        balance_contributing_clause(),
-        Transaction.pay_period_id.in_(statement.offerable_period_ids),
-    ]
 
 
 def filed_period(statement: Statement, row: Transaction | Transfer) -> DerivedPeriod:
@@ -568,9 +514,9 @@ def attributed_on(statement: Statement, txn: Transaction | TransferLeg) -> date:
     captioned a row against the STORED ``end_date`` while the cash fold under
     the same balance clamped the very same row at its derived one.
 
-    **The refusal cannot fire, and it is carried by the QUERY rather than by an
+    **The refusal cannot fire, and it is carried by the SCOPE rather than by an
     argument.**  Every row reaching this comes back from
-    :func:`outstanding_scope`, whose ownership clause is
+    :func:`waiting_on`, which takes only what is in
     :attr:`Statement.offerable_period_ids` -- the calendar's OWN saved ids -- so
     a row it returns names a period the calendar was built from and
     :meth:`~app.services.pay_calendar.PayCalendar.require_period` has nothing to
@@ -589,19 +535,15 @@ def attributed_on(statement: Statement, txn: Transaction | TransferLeg) -> date:
     argument said could not exist.  Both of this package's COMMAND doors then
     render after committing -- the reconcile POST, and the true-up PATCH through
     ``prompt_fragment`` -- which is balance finding **N-358**'s shape on two
-    money screens.  The query-carried scope closes it here without waiting for
-    ``balance:X-i5``, and follows the rule ``require_period``'s own docstring
-    states: *where the precondition is carried by the QUERY, the total form is
-    honest; where it rests on two reads agreeing, it is not.*
+    money screens.  What the scope closes of it, and what the list of what is
+    unpaid refuses by itself, is :attr:`Statement.owned_period_ids`'s to say.
 
     **A transfer's leg is filed by its TRANSFER** (leaf
     ``balance:X-bi-6-4c-2``): a leg carries no period or due date of its own,
     and both are the parent's, so its span is the one
     ``transfer_legs.parent_of`` files it as -- the transfer, whose
     ``pay_period_id``, ``id`` and ``__table__`` the calendar reads, as the cash
-    fold's plan files it (``balance_at._cash_plan._planned_day``) -- and the
-    transfer loader's own clause on :attr:`Statement.offerable_period_ids`
-    makes the refusal just as unconstructible there.  The shadow it was handed
+    fold's plan files it (``balance_at._cash_plan._planned_day``).  The shadow it was handed
     before carried the same period and due date by Transfer Invariant 3.  **The
     arm hands the LEG since task#3041**, where it handed the transfer: a leg is
     what a card dates by its own date (:meth:`Statement.own_day`), and a
@@ -733,11 +675,35 @@ def wholly_spent_by(statement: Statement, txn: Transaction) -> bool:
     )
 
 
+def waiting_on(
+    statement: Statement, ctx: BalanceContext, tick_ids: "set[int] | None",
+) -> list[UnpaidSide]:
+    """Return what is unpaid on the statement's account in the paychecks it could show.
+
+    The half of "this is still waiting on the bank" both settle arms share: the pass's one
+    list of what is unpaid (:func:`app.services.balance_at.unpaid`, step#5219), what of it is
+    on THIS account (a balance assertion declares the real balance of one account), in one of
+    :attr:`Statement.offerable_period_ids`.  A SUPERSET, by construction: that bound is on the
+    paycheck's start, and :func:`lands_on_or_before` narrows what comes back.
+
+    Args:
+        statement: The statement being reconciled.
+        ctx: The read pass, of the statement's owner.
+        tick_ids: The writer's narrowing, or ``None`` for the reader (:attr:`Arm.load`).
+
+    Returns:
+        The account's side of each: the bills and income, then the transfers.
+    """
+    return [
+        side for side in unpaid(ctx).on(statement.account_id)
+        if side.item.period.period_id in statement.offerable_period_ids
+        and (tick_ids is None or side.item.saved_row.id in tick_ids)
+    ]
+
+
 def outstanding_rows(
-    statement: Statement,
-    *,
-    load_options: tuple = (),
-    transaction_ids: "set[int] | None" = None,
+    statement: Statement, ctx: BalanceContext, *,
+    load_options: tuple = (), transaction_ids: "set[int] | None" = None,
 ) -> "list[Transaction]":
     """Return the ROWS the transaction arm offers, both halves of its scope applied.
 
@@ -746,47 +712,19 @@ def outstanding_rows(
     the property the purchase arm gets by sharing a clause list, expressed as a
     shared loader here because the arm's writer needs the ROWS (its settle is a
     per-row service verb).  Both reach it through the
-    arm's :attr:`Arm.load`.  **Both source-row arms read it until
-    leaf ``balance:X-bi-6-4c-2``**, where the transfer arm moved onto its leg
-    loader (the module docstring).
+    arm's :attr:`Arm.load`.  What is unpaid here is :func:`waiting_on`'s, narrowed by the
+    landing day and by what each row would book.
 
-    Two eager loads are ALWAYS applied.  ``entries`` feeds
-    :func:`wholly_spent_by`.  ``pay_period`` feeds NOTHING NAMED any more, and
-    the paragraph below is why it is still here.  **Its reason changed at
-    pay-calendar plan step C4-a-2 and the load did not**, so the reason is
-    written out rather than left to be reconstructed from the load's presence:
-    it fed the attribution clamp until then; :func:`attributed_on` now reads
-    the span off the statement's calendar and the row's ``pay_period_id``
-    column, so the READER touches no relationship at all.
-
-    **The one consumer it was KEPT for is GONE, and the option is not**
-    (plan step ``pay_calendar:C13-b``).  It was kept for a single line --
-    ``transaction_service._envelope_close.settle_from_entries`` logging
-    ``txn.pay_period.user_id`` -- and that line reads ``txn.user_id`` now, so
-    no code this loader feeds names the relationship any more.  Three reads in
-    ``loan_posting_service._payments`` moved the same way in the same step.
-
-    **What has NOT been established is whether anything else on the write
-    half reaches it**, and that is exactly the claim an adversarial code review
-    narrowed here on 2026-08-28 -- so this step declines to widen it back by
-    deleting the option on a census it did not take.  The predicate the next
-    reader owes, rather than a count: an attribute read of ``pay_period`` on a
-    row :func:`outstanding_rows` RETURNED, reachable from the arm's write
-    half, which is a grep for an attribute read of ``pay_period`` across
-    ``app/`` with the docstring mentions struck out and each survivor traced
-    to the query that produced its row.  ``loan_loaders`` has three, and
-    whether a row from THIS scope can reach them is the open half (the
-    transfer arm, whose shadows were the likeliest route there, no longer
-    loads through here).  Removing the option is a MEASUREMENT -- a lazy load
-    here lands an AUTOFLUSH in the middle of a settle that has already mutated
-    the row -- and it belongs to whoever takes that census, not to the step
-    that emptied the named consumer.
+    Two eager loads are ALWAYS applied.  What was recorded for each row feeds
+    :func:`wholly_spent_by`.  ``pay_period`` feeds nothing named since plan step
+    ``pay_calendar:C13-b``, and whether anything on the write half still reads it off a row
+    this returned was never measured: a lazy load there lands an AUTOFLUSH in the middle of a
+    settle that has already mutated the row, so removing it is owed that census first.
 
     Args:
         statement: The statement being reconciled.
-        load_options: Eager loads beyond the two above -- the transaction arm
-            loads ``template`` because it reads ``tracks_purchases``, which
-            lazy-loads a template per row otherwise.
+        ctx: The read pass whose list of what is unpaid is asked.
+        load_options: Eager loads beyond the two above.
         transaction_ids: The writer's narrowing -- the ids a form submitted.
             ``None`` (the reader) means "everything in scope".  An id outside
             the scope simply does not come back, which is the set-operation
@@ -796,19 +734,12 @@ def outstanding_rows(
         The matching rows, ordered by their landing day and then by id so the
         panel's blocks and the writer's loop are both deterministic.
     """
-    query = (
-        db.session.query(Transaction)
-        .options(
-            joinedload(Transaction.pay_period),
-            recorded_load(),
-            *load_options,
-        )
-        .filter(*outstanding_scope(statement))
+    waiting = saved_rows(
+        waiting_on(statement, ctx, transaction_ids), Transaction,
+        (joinedload(Transaction.pay_period), recorded_load(), *load_options),
     )
-    if transaction_ids is not None:
-        query = query.filter(Transaction.id.in_(transaction_ids))
     rows = [
-        txn for txn in query.all()
+        txn for txn in waiting
         if lands_on_or_before(statement, txn)
         and wholly_spent_by(statement, txn)
     ]
@@ -855,7 +786,9 @@ def record_settled(
     reading of it was not.
 
     **The ids are re-derived through the arm's own loader rather than
-    trusted.**  An id belonging to another user, outside the arm's scope (on
+    trusted**, over a read of what is unpaid made here, so the second arm of a
+    save never works from the list its first has just changed (a Decision on
+    step#5219).  An id belonging to another user, outside the arm's scope (on
     another account), a settled item or one this arm does not own simply does
     not come back from
     :attr:`Arm.load` and is silently skipped -- the set-operation form of the
@@ -899,7 +832,7 @@ def record_settled(
     if not tick_ids:
         return 0
 
-    items = arm.load(statement, tick_ids)
+    items = arm.load(statement, BalanceContext.build(statement.owner_id), tick_ids)
     refuse_a_zero_payment(items, corrections)
     corrected = 0
     for tick_id, item in items.items():

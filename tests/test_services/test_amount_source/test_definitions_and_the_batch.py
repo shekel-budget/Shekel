@@ -13,7 +13,6 @@ from app.enums import CardPaymentModeEnum, StatusEnum
 from app.exceptions import AmountUnresolvable
 from app.extensions import db
 from app.routes.grid._items import build_amount_maps
-from app.services import salary_row_pricing
 from app.services.cash_ledger import (
     AmountBasis,
     AmountRule,
@@ -48,13 +47,19 @@ from ._helpers import (
 
 
 def _row_of(xfer) -> DefinitionRow:
-    """The four pricing columns a written transfer carries, as the estimate sees them."""
+    """What prices the occurrence *xfer* is saved for, spelled out rather than read off the row.
+
+    ``DefinitionRow.of_record`` is what the row's own rule reads, so the estimate built by it
+    would agree with the row whatever it gathered.
+    """
     return DefinitionRow(
         template=xfer.template,
+        priced_on=xfer.due_date,
         due_date=xfer.due_date,
-        period_start=xfer.pay_period.start_date,
         to_account_id=xfer.to_account_id,
         series_number=xfer.series_number,
+        is_income=False,
+        period=None,
     )
 
 
@@ -77,7 +82,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
     yet, and the estimate must be what the row would resolve to -- or the
     loan's payoff moves the moment generation writes the row.  Each test
     prices a WRITTEN transfer twice: through the row's own rule and through
-    the definition door over the same four columns, and asserts the two
+    the definition door over the same values, and asserts the two
     equal.  The equality is the property; the arithmetic each case pins is
     the sibling class's, restated so a wrong shared arm cannot pass by
     agreeing with itself.
@@ -125,7 +130,8 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         assert estimate == priced_alone(amounts_by_key, xfer, basis)
         assert estimate == Decimal("1450.00")
 
-    def test_an_empty_series_refuses_and_names_the_subject(self, seed_user, seed_periods):
+    @pytest.mark.usefixtures("seed_periods")
+    def test_an_empty_series_refuses_and_names_the_subject(self, seed_user):
         """No contract fallback: the estimate refuses exactly where the row would.
 
         ``standing_installment_cash`` answered the CONTRACT for a definition
@@ -135,11 +141,8 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         """
         template = _unpriced_transfer_template(seed_user, "Never Priced")
         basis = _basis_for(seed_user)
-        row = DefinitionRow(
-            template=template, due_date=date(2026, 2, 1),
-            period_start=seed_periods[0].start_date,
-            to_account_id=template.newest_to_account_id,
-            series_number=None,
+        row = DefinitionRow.on_a_day(
+            template, date(2026, 2, 1), template.newest_to_account_id,
         )
 
         with pytest.raises(
@@ -173,11 +176,7 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         card = a_visa(seed_user)
         template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
         jan_16 = date(2026, 1, 16)
-        row = DefinitionRow(
-            template=template, due_date=jan_16, period_start=jan_16,
-            to_account_id=card.id,
-            series_number=None,
-        )
+        row = DefinitionRow.on_a_day(template, jan_16, card.id)
 
         with pytest.raises(AmountUnresolvable) as caught:
             _estimate(
@@ -205,7 +204,7 @@ class TestTheBatchTier:
 
         **The loan payment is asked as its TRANSFER since plan step
         balance:X-bi-6-4d-2** (ruling **R-BAL167** class 1), and one clause
-        is gone with no row to ask: ``salary_net_for(shadow, ...) is None``
+        is gone with no row to ask: ``salary_net_on(shadow, ...) is None``
         asked the salary derivation about the loan payment's shadow, and the
         payment is a transfer now, which that derivation (it takes INCOME
         transaction rows) is never handed.  The claim is narrower by that
@@ -230,9 +229,7 @@ class TestTheBatchTier:
         # the two do not CROSS -- the salary derivation answered nothing for
         # the loan payment's shadow -- and that clause went with the shadow
         # (the docstring), so this asserts each answers, not that they part.
-        assert salary_row_pricing.salary_net_for(
-            paycheck, basis.salary,
-        ) != Decimal(_NOT_AN_ANSWER)
+        assert priced_alone(amounts_by_key, paycheck, basis) != Decimal(_NOT_AN_ANSWER)
         assert priced_alone(amounts_by_key, xfer, basis) == Decimal("1499.10")
 
     def test_a_basis_answers_for_a_row_it_was_not_built_over(self, seed_user, seed_periods):

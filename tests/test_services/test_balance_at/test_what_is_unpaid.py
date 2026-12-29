@@ -23,7 +23,7 @@ from app.extensions import db
 from app.services.amount_ownership import state_own_amount
 from app.services.balance_at import BalanceContext, cash_balance_at, unpaid
 from app.services.balance_at._plan import loan_plan
-from app.services.balance_at._unpaid import transfers_into, with_no_row
+from app.services.balance_at._unpaid import with_no_row
 from app.services.cash_ledger import planned_deltas
 from app.services.transfer_legs import leg_of
 from app.services.unpaid_item import ItemKey, key_of
@@ -249,7 +249,7 @@ class TestWhatOneAccountSees:
         sooner = create_transfer(seed_user, seed_user["account"], savings, seed_periods[1])
         create_transfer(seed_user, savings, seed_user["account"], seed_periods[2])
 
-        found = transfers_into(savings.id, _pass(seed_user))
+        found = unpaid(_pass(seed_user)).transfers_into(savings.id)
 
         assert [side.item.record for side in found] == [sooner, later]
         assert later.id < sooner.id

@@ -361,7 +361,7 @@ def preview_carry_forward(
     transfer_dates = _transfer_dates(ctx)
     for item in transfer_items:
         put_off = transfer_service.payoff_moves(
-            item.transfer, (ctx.target_period,),
+            item.transfer, (ctx.target_period,), balance_ctx,
         ).get(ctx.target_period.period_id)
         plans.append(
             _build_transfer_plan(

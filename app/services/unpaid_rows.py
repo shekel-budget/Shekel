@@ -3,7 +3,7 @@ Shekel Budget App -- the saved rows of what is unpaid
 
 What is unpaid is one answer, :func:`app.services.balance_at.unpaid` (step#5219), and it
 answers items.  A list that draws a button for one, or settles it, acts on the row it is saved
-as: the row's id and version, and its purchases.  :func:`unpaid_rows` is how such a reader
+as: the row's id and version, and its purchases.  :func:`saved_rows` is how such a reader
 goes from the items it took to their rows, for every reader that takes several; one item's own
 is :attr:`~app.services.unpaid_item.UnpaidItem.saved_row`.
 
@@ -23,7 +23,7 @@ from app.models.transfer import Transfer
 from app.services.unpaid_item import UnpaidSide
 
 
-def unpaid_rows[Row: (Transaction, Transfer)](
+def saved_rows[Row: (Transaction, Transfer)](
     sides: Iterable[UnpaidSide], model: type[Row], loads: tuple[LoaderOption, ...] = (),
 ) -> list[Row]:
     """Return the saved rows of those of *sides* that are *model*'s, each once, by id.
@@ -53,4 +53,4 @@ def unpaid_rows[Row: (Transaction, Transfer)](
     return [found[row_id] for row_id in sorted(found)]
 
 
-__all__ = ["unpaid_rows"]
+__all__ = ["saved_rows"]

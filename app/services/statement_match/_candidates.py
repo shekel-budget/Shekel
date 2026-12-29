@@ -64,7 +64,7 @@ from typing import TYPE_CHECKING
 from app.models.transaction import Transaction
 from app.services.balance_at import unpaid
 from app.services.money_moved import recorded_on
-from app.services.unpaid_rows import unpaid_rows
+from app.services.unpaid_rows import saved_rows
 
 from ._settle_price import settle_prices
 from ._subjects import CandidateRow, Candidates, RowKind
@@ -118,7 +118,7 @@ def planned_rows(
         ``(kind, id)`` of those the amount model could not price.  By id, both:
         none of these carries a day to be ordered by.
     """
-    rows = unpaid_rows(
+    rows = saved_rows(
         (
             side for account_id in account_ids for side in unpaid(ctx).on(account_id)
             if side.item.period.period_id in planned_in

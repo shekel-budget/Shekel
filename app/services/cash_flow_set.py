@@ -143,7 +143,7 @@ from app.services.transfer_legs import (
     preload_side_records,
 )
 from app.services.unpaid_item import UnpaidItem
-from app.services.unpaid_rows import unpaid_rows
+from app.services.unpaid_rows import saved_rows
 from app.utils.balance_predicates import (
     balance_contributing_clause,
     is_projected_clause,
@@ -820,7 +820,7 @@ def _unpaid_in(
     """
     if not scope.band.takes_unpaid:
         return []
-    return unpaid_rows(
+    return saved_rows(
         (
             side for member_id in scope.cash_flow.member_ids
             for side in unpaid(scope.ctx).on(member_id) if scope.window.holds(side.item)

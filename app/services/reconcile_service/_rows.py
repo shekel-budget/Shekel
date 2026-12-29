@@ -82,7 +82,7 @@ from app.services.reconcile_service._zero_payment import (
 from app.services.settle_day import SettleDay
 from app.services.transfer_legs import TransferLeg, parent_of
 from app.services.unpaid_item import UnpaidSide
-from app.services.unpaid_rows import unpaid_rows
+from app.services.unpaid_rows import saved_rows
 from app.utils.books_boundary import first_movement_day
 from app.utils.log_events import BUSINESS, log_event
 
@@ -734,7 +734,7 @@ def outstanding_rows(
         The matching rows, ordered by their landing day and then by id so the
         panel's blocks and the writer's loop are both deterministic.
     """
-    waiting = unpaid_rows(
+    waiting = saved_rows(
         waiting_on(statement, ctx, transaction_ids), Transaction,
         (joinedload(Transaction.pay_period), recorded_load(), *load_options),
     )

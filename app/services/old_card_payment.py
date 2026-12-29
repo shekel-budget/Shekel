@@ -31,12 +31,14 @@ Reads the payment's rows and writes nothing.  Flask-isolated.
 """
 
 from app.models.transfer import Transfer
+from app.services.balance_at import BalanceContext
+from app.services.card_payment_rows import payments_beside
 from app.services.cash_ledger import (
     AmountRule,
     is_card_payment_definition,
     transfer_amount_rule,
 )
-from app.services.payoff_row import asks_for_what_is_owed, payments_beside
+from app.services.payoff_row import asks_for_what_is_owed
 from app.services.recurrence import is_its_own_place
 from app.utils.balance_predicates import is_cancelled
 
@@ -71,20 +73,24 @@ def set_back_refusal(transfer: Transfer) -> str | None:
         The sentence, for a cancelled old payment.  ``None`` for any other transfer, a
         paid old one among them, whose undo is what takes a payment that never
         happened off the books (:func:`what_an_undo_leaves`).
+
+    The sentence is read off a pass of its own: a save asks this as well as a page, and a
+    save's records are read as they stand when it asks (a Decision on step#5219).
     """
     if not is_cancelled(transfer) or not is_an_old_payment(transfer):
         return None
     return (
         f"{_FROM_EARLIER}, so it can't be set back to unpaid. "
-        f"{_what_takes_its_place(transfer)}"
+        f"{_what_takes_its_place(transfer, BalanceContext.build(transfer.user_id))}"
     )
 
 
-def what_an_undo_leaves(transfer: Transfer) -> str | None:
+def what_an_undo_leaves(transfer: Transfer, ctx: BalanceContext) -> str | None:
     """Return what undoing paid *transfer* leaves it, or ``None`` for unpaid.
 
     Args:
         transfer: The paid transfer.
+        ctx: The page's read pass.
 
     Returns:
         The sentences its undo's question ends on, for an old payment, which the undo
@@ -92,25 +98,26 @@ def what_an_undo_leaves(transfer: Transfer) -> str | None:
     """
     if not is_an_old_payment(transfer):
         return None
-    return f"{_FROM_EARLIER}, so it will be cancelled. {_what_takes_its_place(transfer)}"
+    return f"{_FROM_EARLIER}, so it will be cancelled. {_what_takes_its_place(transfer, ctx)}"
 
 
 #: How each sentence opens: why this one is not the card's to ask with any more.
 _FROM_EARLIER = "This payment is from an earlier payment schedule"
 
 
-def _what_takes_its_place(transfer: Transfer) -> str:
+def _what_takes_its_place(transfer: Transfer, ctx: BalanceContext) -> str:
     """Return the sentence naming the payment that asks for what *transfer*'s card owes.
 
     Args:
         transfer: The old payment.
+        ctx: A read pass of its owner's.
 
     Returns:
         The first unpaid one of the present schedule nobody typed an amount on; "The
         card's next payment" where every saved one is paid, typed or gone.
     """
     asking = next(
-        (row for row in payments_beside(transfer) if asks_for_what_is_owed(row)), None,
+        (row for row in payments_beside(transfer, ctx) if asks_for_what_is_owed(row)), None,
     )
     named = (
         "card's next" if asking is None

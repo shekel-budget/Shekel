@@ -18,7 +18,7 @@ other.
 The PAYMENTS come in two tiers:
 
 * **PLANNED** -- the unpaid transfers into the loan
-  (:func:`~._unpaid.transfers_into`), each at what the amount model prices it
+  (:func:`~._unpaid.Unpaid.transfers_into`), each at what the amount model prices it
   at (:func:`app.services.cash_ledger.planned_deltas`, the SAME cash the
   checking side shows leaving).  A record is the evidence a payment will
   happen; where the record's due date has already passed but it has not
@@ -202,7 +202,7 @@ from ._memoize import _memoize_once, require_scenario
 from ._plan_definitions import estimated_from_definitions
 from ._plan_records import LoanForwardPlan, PlannedPayment
 from ._resolution import resolved_loan
-from ._unpaid import transfers_into
+from ._unpaid import unpaid
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
@@ -268,7 +268,7 @@ def _planned_from_items(
     """Build the PLANNED tier: one record per unpaid transfer into the loan.
 
     Each -- the loan's side of the read pass's own item
-    (:func:`~._unpaid.transfers_into`, step#5219) -- becomes a
+    (:func:`~._unpaid.Unpaid.transfers_into`, step#5219) -- becomes a
     :class:`PlannedPayment` at what a SCREEN would show for it, which is what
     the amount model prices its transfer at and the account paying it shows
     leaving (:func:`~app.services.cash_ledger.planned_deltas`).
@@ -381,7 +381,7 @@ def _planned_from_items(
 
     Args:
         paid_in: The loan's side of each unpaid transfer into it
-            (:func:`~._unpaid.transfers_into`).
+            (:func:`~._unpaid.Unpaid.transfers_into`).
         basis: The pass's own :class:`~app.services.cash_ledger.AmountBasis`,
             which a derive-mode loan payment's parent prices through.
         fwd: The resolved :class:`_ForwardInputs`.
@@ -644,7 +644,7 @@ def loan_plan(account: Account, ctx: BalanceContext) -> LoanForwardPlan:
     # (finding **N-268**'s shape).  Plan step X-au-c2b made the derivation a
     # read-pass value, so both readers ask the same one.
     planned = _planned_from_items(
-        transfers_into(account.id, ctx), ctx.amounts(), fwd,
+        unpaid(ctx).transfers_into(account.id), ctx.amounts(), fwd,
     ) + _planned_from_record(record.unseen_payments, ctx.as_of)
 
     last_anchor = max(reset.on_date for reset in facts.resets)

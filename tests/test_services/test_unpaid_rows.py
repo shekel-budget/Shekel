@@ -1,7 +1,7 @@
 """From the items a reader took off the list of what is unpaid to the rows they are saved as.
 
 The list answers items (:func:`app.services.balance_at.unpaid`); a page that draws a button for
-one, or settles it, acts on its row (:func:`app.services.unpaid_rows.unpaid_rows`, step#5219).
+one, or settles it, acts on its row (:func:`app.services.unpaid_rows.saved_rows`, step#5219).
 """
 
 from datetime import date
@@ -14,7 +14,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext, unpaid
-from app.services.unpaid_rows import unpaid_rows
+from app.services.unpaid_rows import saved_rows
 from tests._card_payments import one_off_payment
 from tests._card_terms import a_visa
 from tests._ledger_rows import a_transaction
@@ -38,8 +38,8 @@ def test_each_table_s_rows_come_back_once_and_by_id(seed_user, seed_periods):
     one_off_payment(seed_user, card, seed_periods[1], "100.00", date(2026, 1, 16))
     sides = list(reversed(_taken(seed_user))) * 2
 
-    assert [row.id for row in unpaid_rows(sides, Transaction)] == sorted(bills)
-    assert [row.amount for row in unpaid_rows(sides, Transfer)] == [Decimal("100.00")]
+    assert [row.id for row in saved_rows(sides, Transaction)] == sorted(bills)
+    assert [row.amount for row in saved_rows(sides, Transfer)] == [Decimal("100.00")]
 
 
 def test_what_the_reader_asks_for_is_loaded_with_the_rows(seed_user, seed_periods):
@@ -47,8 +47,8 @@ def test_what_the_reader_asks_for_is_loaded_with_the_rows(seed_user, seed_period
     a_transaction(seed_user, name="Water", amount="60.00", period=seed_periods[1])
     sides = _taken(seed_user)
 
-    (plain,) = unpaid_rows(sides, Transaction)
+    (plain,) = saved_rows(sides, Transaction)
     assert "pay_period" in inspect(plain).unloaded
 
-    (loaded,) = unpaid_rows(sides, Transaction, (joinedload(Transaction.pay_period),))
+    (loaded,) = saved_rows(sides, Transaction, (joinedload(Transaction.pay_period),))
     assert "pay_period" not in inspect(loaded).unloaded

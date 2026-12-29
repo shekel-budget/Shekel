@@ -370,7 +370,7 @@ def _recorded(ctx, account):
 def _linked(ctx, account, period):
     """Return which of *account* a transfer filed under *period* pays into."""
     return transfer_linked_account_ids(
-        ctx.scenario_id, [account.id], [period.id],
+        ctx, [account.id], [period.id],
     )
 
 

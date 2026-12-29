@@ -27,7 +27,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services.cash_ledger import planned_deltas
 from app.services.loan_loaders import settled_payments
 
-from ._unpaid import transfers_into
+from ._unpaid import unpaid
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
@@ -63,7 +63,7 @@ def recorded_transfers_in(
     The RECORDED half of ruling R-R's partition: a contribution that has SETTLED
     is read by :func:`~app.services.loan_loaders.settled_payments` and worth the
     money that arrived, ``$0.00`` for one closed at nothing; one still unpaid is
-    the read pass's own item (:func:`~._unpaid.transfers_into`), worth what the
+    the read pass's own item (:func:`~._unpaid.Unpaid.transfers_into`), worth what the
     account's plan says it brings in
     (:func:`~app.services.cash_ledger.planned_deltas`, all of them asked as ONE
     set: step#4093, ruling#4123).
@@ -94,7 +94,7 @@ def recorded_transfers_in(
         )
         for payment in settled_payments(account_id, ctx.scenario_id)
     ]
-    unpaid_in = planned_deltas(transfers_into(account_id, ctx), ctx.amounts())
+    unpaid_in = planned_deltas(unpaid(ctx).transfers_into(account_id), ctx.amounts())
     return (*settled, *(
         RecordedTransferIn(
             payday=side.item.period.start_date,

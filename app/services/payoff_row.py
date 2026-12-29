@@ -34,13 +34,7 @@ It never reads who typed the figure, so a payoff row typed over is one.  A leaf:
 writes nothing and imports no Flask.
 """
 
-from datetime import date
-
-from sqlalchemy.orm import contains_eager
-
 from app.enums import RecurrenceUnitEnum
-from app.extensions import db
-from app.models.pay_period import PayPeriod
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.cash_ledger import (
@@ -106,41 +100,6 @@ def is_payoff_row(transfer: Transfer) -> bool:
     )
 
 
-def payments_beside(
-    transfer: Transfer, starts_on: date | None = None,
-) -> list[Transfer]:
-    """Return the live rows of the schedule *transfer*'s card is paid on, in paycheck order.
-
-    Args:
-        transfer: A row of a card's repeating payment, itself one of them or left from
-            an earlier schedule (:mod:`app.services.old_card_payment`).
-        starts_on: The first day of the first paycheck to read; ``None`` for all.
-
-    Returns:
-        The rows in *transfer*'s scenario, whatever their status, each with its
-        paycheck loaded: the payoff rows, for a payment on paydays.  One left from an
-        earlier schedule is not among them
-        (:func:`~app.services.recurrence.is_its_own_place`): a put-off neither cancels
-        it nor asks it.
-    """
-    rows = (
-        db.session.query(Transfer)
-        .join(Transfer.pay_period)
-        .options(contains_eager(Transfer.pay_period))
-        .filter(
-            Transfer.user_id == transfer.user_id,
-            Transfer.transfer_template_id == transfer.transfer_template_id,
-            Transfer.scenario_id == transfer.scenario_id,
-            Transfer.is_deleted.is_(False),
-        )
-        .order_by(PayPeriod.start_date, Transfer.id)
-    )
-    if starts_on is not None:
-        rows = rows.filter(PayPeriod.start_date >= starts_on)
-    rule = transfer.template.recurrence_rule
-    return [row for row in rows if is_its_own_place(rule, row.place_in_line)]
-
-
 def sits_on_its_payday(transfer: Transfer) -> bool:
     """Return whether *transfer* is still where a repeat on paydays would put it.
 
@@ -175,7 +134,6 @@ __all__ = [
     "asks_for_what_is_owed",
     "is_paid_each_payday",
     "is_payoff_row",
-    "payments_beside",
     "repeats_on_paydays",
     "sits_on_its_payday",
 ]

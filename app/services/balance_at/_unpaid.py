@@ -85,6 +85,26 @@ class Unpaid:
         """
         return self._sides_by_account.get(account_id, ())
 
+    def transfers_into(self, account_id: int) -> tuple[UnpaidSide, ...]:
+        """Return the unpaid transfers whose money *account_id* is to receive.
+
+        A loan's payments to come, a card's, and a savings or retirement account's
+        contributions.
+
+        Args:
+            account_id: One of the owner's accounts.
+
+        Returns:
+            The account's side of each, by payday and then row id.
+        """
+        return tuple(sorted(
+            (
+                side for side in self.on(account_id)
+                if side.item.is_transfer and side.is_income
+            ),
+            key=lambda side: side.item.period.start_date,
+        ))
+
 
 def unpaid(ctx: BalanceContext) -> Unpaid:
     """Return everything the pass's owner still has to pay or be paid, in the saved paychecks.
@@ -108,26 +128,6 @@ def unpaid(ctx: BalanceContext) -> Unpaid:
         ctx.unpaid[ctx.user_id] = held
     return held
 
-
-def transfers_into(account_id: int, ctx: BalanceContext) -> tuple[UnpaidSide, ...]:
-    """Return the unpaid transfers whose money *account_id* is to receive.
-
-    A loan's payments to come, and a savings or retirement account's contributions.
-
-    Args:
-        account_id: One of the owner's accounts.
-        ctx: The read pass.
-
-    Returns:
-        The account's side of each, by payday and then row id.
-    """
-    return tuple(sorted(
-        (
-            side for side in unpaid(ctx).on(account_id)
-            if side.item.is_transfer and side.is_income
-        ),
-        key=lambda side: side.item.period.start_date,
-    ))
 
 
 def with_no_row(ctx: BalanceContext) -> tuple[UnpaidItem, ...]:
@@ -181,4 +181,4 @@ def _unpaid_rows(
     )
 
 
-__all__ = ["Unpaid", "transfers_into", "unpaid", "with_no_row"]
+__all__ = ["Unpaid", "unpaid", "with_no_row"]

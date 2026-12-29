@@ -27,11 +27,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy.orm import joinedload
-
 from app.models.account import Account
 from app.models.transfer import Transfer
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import BalanceContext, unpaid
 from app.services.cash_ledger import (
     AmountRule,
     CashAnchorFact,
@@ -41,7 +39,7 @@ from app.services.cash_ledger import (
     transfer_amount_rule,
 )
 from app.services.pay_calendar import FiledRow, PayCalendar
-from app.services.transfer_legs import TransferLeg, planned_transfer_legs
+from app.services.transfer_legs import TransferLeg
 from app.services.transfer_service._card_dates import dated_from, named_balance
 from app.services.transfer_service._opening_reach import asked_of_the_opening
 from app.services.transfer_service._paid_since import paid_since
@@ -231,12 +229,8 @@ def unanswered_payments(
     answered = {fact.anchor_id for fact in since}
     reach = CardReach.of(card.id, ctx.calendar())
     legs = [
-        leg
-        for leg in planned_transfer_legs(
-            card.id, ctx.scenario_id, options=(joinedload(Transfer.pay_period),),
-        )
-        if leg.is_income
-        and reach.holds_unpaid(balance, leg.transfer)
+        leg for leg in (side.plan for side in unpaid(ctx).transfers_into(card.id))
+        if reach.holds_unpaid(balance, leg.transfer)
         and leg.transfer.after_balance_id not in answered
     ]
     legs += paid_since(card, since, ctx.scenario_id)

@@ -572,6 +572,15 @@ TEST_DATABASE_URL="$("$_PYTHON" "${_REPO_ROOT}/scripts/private_cluster.py" \
     url "$_run_sockdir" shekel_test)"
 export TEST_ADMIN_DATABASE_URL TEST_DATABASE_URL
 
+# The planner takes a query's joins in the order they are written.  Many of the
+# app's reads join eight tables or more, and trying the orders cost more than
+# running them: a test's tables hold a few rows, so every order is as fast.  542
+# tests on a quiet machine, 2026-12-29: 98 ms of PostgreSQL's processor time a
+# test without it, 79 with.  Here and not in the cluster's own settings, which
+# the release rehearsal shares: its database is a copy of production's, and is
+# planned as production's is.
+export PGOPTIONS="-c join_collapse_limit=1"
+
 echo "[test.sh] private cluster $_run_container on ${_run_sockdir}" \
     "from $_image" >&2
 

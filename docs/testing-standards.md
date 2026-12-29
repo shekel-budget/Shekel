@@ -75,6 +75,21 @@ mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/`
   container's whole life -- start, readiness and removal -- at 0.33 s. Quote none of these without
   the date.
 
+- **What a test costs** (step#7589). Processor time a test, its worker's Python and its cluster's
+  PostgreSQL together, on 1,559 tests (`SHEKEL_TEST_SHARD=5/20`) at `-n 4`, two runs of each tree in
+  turn, 2026-12-29: 279 ms before the step, 204 ms after. Three things made the difference:
+  - **A test keeps its connection** (`_shared()` in `app/config.py`). The tests' settings closed it
+    at every commit, so a test started about seven PostgreSQL processes, each with empty caches.
+  - **The reference ids are read once a worker**, by `setup_database`, and put back from memory
+    before each test. Every database of a run is a clone of one template, so they cannot differ, and
+    a test that loads others leaves nothing for the next.
+  - **PostgreSQL joins in the order a query is written** (`PGOPTIONS` in `scripts/test.sh`). Trying
+    the orders cost more than running them over a few rows. A plan a test reads is planned that way.
+
+  Tried on the same day and worth nothing: autovacuum off, `wal_level=minimal`, `shared_buffers`
+  from 32 MB to 1 GB, and freezing the collected tests out of the garbage collector. Collecting the
+  whole suite costs each worker 5.5 s, spread over pytest's own work.
+
 - **Container-spawning deploy tests are excluded by default.** The `tests/test_deploy` integration
   tests that drive a real `docker` daemon are marked `@pytest.mark.docker`, and `./scripts/test.sh`
   defaults to `-m "not docker"` so a routine local run never spawns containers on the host's

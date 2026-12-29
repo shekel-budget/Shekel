@@ -76,17 +76,21 @@
 # already drops a group whose checks take 60 minutes (rulesets dev-queue and
 # main-queue).  The longest runs, each job's on its own limit's line, are
 # every successful job of every run of this workflow GitHub holds, created
-# 2026-12-11 (the repository's move) to 2026-12-22, 3:27 PM EST (287 runs,
-# every attempt, read from its jobs API; a job listed again, unchanged, under
-# a re-run attempt counts once), and every successful job of the copy in this
+# 2026-12-11 (the repository's move) to 2026-12-29, 5:52 PM EST (every
+# attempt, read from its jobs API; a job listed again, unchanged, under a
+# re-run attempt counts once), and every successful job of the copy in this
 # project's own Gitea, on its six CI machines, 2026-12-21 and 22, to the first
 # run green on both hosts at one commit (25f92ae51; task#5147, task#5997).
-# There a job's first request for an input a push has just pinned waits for
-# the server of CI's inputs to fetch it, for at most 10 minutes, which no
-# limit allows for: the filler stored each new image in 4.7-6.4 s and
-# Debian's packages in 5.4-18.1 s (its journal, 2026-12-19 to 21), inside
-# every limit's margin, and an input it cannot fetch is refused at the 10
-# minutes, a red job either way.
+# The four jobs step#7592 made or remade (owed, tools, test and rehearsal)
+# are measured as they are now: the three attempts of run 52624487022 on
+# GitHub, 2026-12-29, every job of each green, 15.1-16.7 min in all.
+#
+# On the copy a job's first request for an input a push has just pinned
+# waits for the server of CI's inputs to fetch it, for at most 10 minutes,
+# which no limit allows for: the filler stored each new image in 4.7-6.4 s
+# and Debian's packages in 5.4-18.1 s (its journal, 2026-12-19 to 21),
+# inside every limit's margin, and an input it cannot fetch is refused at
+# the 10 minutes, a red job either way.
 
 name: CI
 
@@ -157,7 +161,7 @@ jobs:
   # skipped, and the verdict is red.
   owed:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest: not yet run; lint-and-test, of the same steps, took 1.32 min
+    timeout-minutes: 5  # longest: 0.50 min (GitHub)
     outputs:
       suite: ${{ steps.owed.outputs.suite }}
     steps:
@@ -179,7 +183,7 @@ jobs:
 
   landing:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest: 0.65 min (GitHub), 0.20 (the copy)
+    timeout-minutes: 5  # longest: 0.67 min (GitHub), 0.20 (the copy)
     # The job's own token reads the pull request it judges (its base, head
     # branch and head commit), so this job alone adds ``pull-requests: read``
     # to the workflow's least privilege.  A job's permissions replace the
@@ -258,7 +262,7 @@ jobs:
     needs: owed
     if: needs.owed.outputs.suite == 'everything'
     runs-on: ubuntu-26.04
-    timeout-minutes: 30  # longest: 13.38 min (GitHub, run 51157685724), 9.23 (the copy, run 39)
+    timeout-minutes: 25  # longest: 11.82 min (GitHub)
     steps:
       # ── 1. Check out the repository ──────────────────────────────
       - name: Checkout code
@@ -360,7 +364,7 @@ jobs:
 
   tax-law:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest: 1.12 min (GitHub), 1.02 (the copy)
+    timeout-minutes: 10  # longest: 4.85 min (GitHub, run 52311818952), 1.02 (the copy)
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout
@@ -399,7 +403,7 @@ jobs:
     needs: owed
     if: needs.owed.outputs.suite == 'everything'
     runs-on: ubuntu-26.04
-    timeout-minutes: 10  # longest: 4.82 min (the copy), 4.50 (GitHub)
+    timeout-minutes: 20  # longest: 9.35 min (GitHub, run 52113290510), 4.82 (the copy)
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout
@@ -503,7 +507,7 @@ jobs:
     needs: owed
     if: needs.owed.outputs.suite == 'everything'
     runs-on: ubuntu-26.04
-    timeout-minutes: 20  # longest: 7.10 min (GitHub)
+    timeout-minutes: 25  # longest: 10.25 min (GitHub, run 52426200495)
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout
@@ -520,7 +524,7 @@ jobs:
     needs: owed
     if: needs.owed.outputs.suite == 'everything'
     runs-on: ubuntu-26.04
-    timeout-minutes: 55  # longest: 25.22 min (the copy, run 39, shard 3), 20.12 (GitHub)
+    timeout-minutes: 35  # longest: 15.28 min (GitHub)
     strategy:
       # One red shard must not cancel the others: a failing merge gate should
       # report every failure it has, not the first shard's.
@@ -667,7 +671,7 @@ jobs:
     needs: owed
     if: needs.owed.outputs.suite == 'everything'
     runs-on: ubuntu-26.04
-    timeout-minutes: 25  # longest: not yet run alone; as a shard's step, 8.7 min, after 2.7 of setting up
+    timeout-minutes: 20  # longest: 9.33 min (GitHub)
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout
@@ -710,7 +714,7 @@ jobs:
     needs: owed
     if: needs.owed.outputs.suite != 'queued'
     runs-on: ubuntu-26.04
-    timeout-minutes: 15  # longest: 5.93 min (the copy, run 39), 4.02 (GitHub), each building main's release too
+    timeout-minutes: 25  # longest: 10.62 min (GitHub, run 51751173313), 5.93 (the copy, run 39), each building main's release too
     env:
       # The local name the build loads the image under; it is never pushed.
       IMAGE: shekel:ci
@@ -941,7 +945,7 @@ jobs:
     needs: [owed, landing, tools, tax-law, lint, tests-lint, test, rehearsal, image]
     if: always()
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest: 1.32 min (GitHub), 0.18 (the copy)
+    timeout-minutes: 10  # longest: 4.30 min (GitHub, run 52350168416), 0.18 (the copy)
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout

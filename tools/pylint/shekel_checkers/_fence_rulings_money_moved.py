@@ -75,7 +75,10 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     # ``spent_on`` sums, but one plan's own record on whatever accounts it moved
     # through and in no order of days, so it is no account's balance; it took over
     # ``row_valuation.purchases_total``, ruled a non-producer on that ground.
+    # ``spent_from`` is the part of it on the accounts asked about (step#5116): one plan's
+    # still, so no account's balance either.
     "spent_on",
+    "spent_from",
     "purchases_of",
     "payment_of",
     "payments_of",

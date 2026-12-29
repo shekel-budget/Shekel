@@ -487,6 +487,7 @@ class TestTheTemplatePlacement:
             placement = placements_for(
                 merchant_id, view, [],
                 period=_paycheck(seed_user, a_later_period(seed_user).id),
+                accounts=the_accounts(seed_user),
             )
 
             assert placement.kind is PlacementKind.PLACE
@@ -518,6 +519,7 @@ class TestTheTemplatePlacement:
             placement = placements_for(
                 merchant_id, view, [],
                 period=_paycheck(seed_user, a_later_period(seed_user).id),
+                accounts=the_accounts(seed_user),
             )
 
             assert placement.kind is PlacementKind.UNRESOLVED
@@ -548,6 +550,7 @@ class TestTheTemplatePlacement:
             placement = placements_for(
                 merchant_id, view, [],
                 period=_paycheck(seed_user, existing.pay_period_id),
+                accounts=the_accounts(seed_user),
             )
 
             assert placement.kind is PlacementKind.UNRESOLVED
@@ -582,6 +585,7 @@ class TestTheTemplatePlacement:
             placement = placements_for(
                 the_merchant_id(seed_user, "Amazon"), view, [],
                 period=_paycheck(seed_user, later.id),
+                accounts=the_accounts(seed_user),
             )
 
             assert placement.kind is PlacementKind.UNRESOLVED
@@ -604,7 +608,10 @@ class TestTheTemplatePlacement:
             merchant_id = the_merchant_id(seed_user, "Amazon")
             view = RuleView.build(the_accounts(seed_user))
 
-            placement = placements_for(merchant_id, view, [], period=None)
+            placement = placements_for(
+                merchant_id, view, [], period=None,
+                accounts=the_accounts(seed_user),
+            )
 
             assert placement.kind is PlacementKind.UNRESOLVED
 

@@ -9,8 +9,8 @@ from tests._review_pass import a_scope
 CARD_PAYMENT = "Financial Services/Credit Card Payment"
 
 
-def a_tab(seed_user, tab, agreement=None, limit=REGISTER_LIMIT):
-    """Return the Reconcile page for one tab of the seeded account.
+def a_tab(seed_user, tab, agreement=None, limit=REGISTER_LIMIT, *, account=None):
+    """Return the Reconcile page for one tab of an account.
 
     Args:
         seed_user: The seeded user bundle.
@@ -21,11 +21,12 @@ def a_tab(seed_user, tab, agreement=None, limit=REGISTER_LIMIT):
             the whole record.  **It defaults to the SHIPPED bound** rather than
             to ``None``, so a case that says nothing about it grades the page
             the route actually renders.
+        account: Whose statement; the seeded checking account's by default.
 
     Returns:
         The page.
     """
-    return reconcile_page(a_scope(seed_user), agreement, tab, limit)
+    return reconcile_page(a_scope(seed_user, account), agreement, tab, limit)
 
 
 def cards_on(page):

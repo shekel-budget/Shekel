@@ -328,8 +328,8 @@ class TestWhatTheWriteDoorRefuses:
         anyway, and this is what turns that into a sentence rather than an
         ``IntegrityError`` reaching the owner as "Something went wrong".  The
         account is another OWNER's here; one of this owner's own that the
-        statement's spending is not budgeted on is
-        ``test_a_cards_statement``'s, where the door is the only refusal.
+        statement's lines may not go in is ``test_a_cards_statement``'s, where
+        the door is the only refusal.
         """
         other = a_transaction(
             seed_second_user, name="Groceries", is_envelope=True,

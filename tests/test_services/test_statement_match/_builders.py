@@ -20,7 +20,7 @@ from tests._test_helpers import open_books_before_the_first_assertion
 
 
 def the_accounts(seed_user, account=None):
-    """Return whose statement a pass reads and where its spending is budgeted.
+    """Return whose statement a pass reads and whose envelopes its lines may go in.
 
     Args:
         seed_user: The seeded user bundle.
@@ -94,6 +94,19 @@ def no_cash_back():
     return CashBackLines(filed=no_bars().filed, account_id=0)
 
 
+def no_accounts():
+    """Return the accounts of a pass no case asks about: one statement's, reaching itself.
+
+    Returns:
+        A :class:`~app.services.statement_match._accounts.PassAccounts` naming no real
+        account.
+    """
+    return PassAccounts(
+        owner_id=0, statement_id=0, statement_name="", add_refusal=None,
+        envelope_account_ids=(0,),
+    )
+
+
 def nothing_said():
     """Return the answers of an owner who has given none, over :func:`no_bars`.
 
@@ -102,6 +115,7 @@ def nothing_said():
         rule and barring nothing.
     """
     return MerchantAnswers(
+        accounts=no_accounts(),
         view=RuleView(
             rules={}, template_names={}, active_categories={},
             stale_templates={}, stale_categories={},

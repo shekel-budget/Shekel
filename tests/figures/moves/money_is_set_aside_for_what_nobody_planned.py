@@ -34,10 +34,11 @@ WHERE his.default_grid_account_id IS NOT NULL AND paycheck.next_payday <= %(toda
 AND paycheck.start_date >= %(today)s::date - interval '12 months'
 AND paycheck.start_date > budget.account_books_opened_on(his.default_grid_account_id)
 """
-#: Each expense of those paychecks that does not repeat and that money was recorded on, on that
-#: account or on a card.  A card's own interest and fees are none of them.
+#: Each expense of those paychecks that does not repeat, on that account or on a card, and whether
+#: it is still open.  A card's own interest and fees are none of them.
 _BOUGHT_ONCE = """
-SELECT t.id FROM budget.transactions t
+SELECT t.id, s.name = 'Projected' FROM budget.transactions t
+JOIN ref.statuses s ON s.id = t.status_id
 JOIN ref.transaction_types k ON k.id = t.transaction_type_id
 JOIN budget.accounts a ON a.id = t.account_id
 JOIN ref.account_types y ON y.id = a.account_type_id
@@ -48,7 +49,6 @@ AND NOT EXISTS (
     SELECT FROM budget.recurrence_rules r WHERE r.transaction_template_id = t.template_id)
 AND NOT EXISTS (
     SELECT FROM budget.card_items c WHERE c.transaction_template_id = t.template_id)
-AND EXISTS (SELECT FROM budget.transaction_entries e WHERE e.transaction_id = t.id)
 """
 #: The day the app calls today is the one its owner is in.
 _OWNERS_CLOCK = ZoneInfo("America/New_York")
@@ -60,8 +60,8 @@ def expected(figures, records):
     today = datetime.now(_OWNERS_CLOCK).date()
     finished = [paycheck for (paycheck,) in records.execute(_FINISHED, {"today": today})]
     spent = sorted((
-        _spent_on(row, figures)
-        for (row,) in records.execute(_BOUGHT_ONCE, {"finished": finished})
+        _spent_on(row, is_open, figures)
+        for row, is_open in records.execute(_BOUGHT_ONCE, {"finished": finished})
     ), reverse=True)
     if not finished:
         return {**figures, _THE_FORM: "no amount"}
@@ -71,10 +71,12 @@ def expected(figures, records):
     return {**figures, _THE_FORM: figures_text([average, *filter(None, spent)])}
 
 
-def _spent_on(row, figures):
+def _spent_on(row, is_open, figures):
     """Return what was spent on *row*, as the version before says it: what its bank lines took.
 
-    An envelope with purchases says it whether or not it is closed; anything else once paid.
+    An envelope with purchases says it whether or not it is closed.  Of anything else, one still
+    open has had nothing spent on it, and one closed counts what was recorded.
     """
     plan = f"plan/{plan_name(row)}"
-    return Decimal(figures.get(f"{plan}/spent", figures[f"{plan}/counts"]))
+    unsaid = "0" if is_open else figures[f"{plan}/counts"]
+    return Decimal(figures.get(f"{plan}/spent", unsaid))

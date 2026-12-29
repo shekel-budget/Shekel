@@ -13,8 +13,16 @@ once, as what was bought").
 Jan 3 at $800.00, pressed Credit, its payback Paid Jan 20; and the Weekly
 Groceries envelope holding Kroger $60.00 and Aldi $40.00 ticked CC, Paid at
 their $100.00, its payback Paid Jan 20.
+
+**Before the cutover the report is read by the rules it counts by**
+(:func:`_counted`): the expenses it lists and what each counts for.  The whole
+report also lists the plans that came out at another figure, which asks each
+expense's definition whether one-time expenses come out of it (step#6129), and a
+payback names none.  No database at head holds such a row
+(``fec09e323`` made ``template_id`` NOT NULL).  After it the report itself is read.
 """
 
+from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
@@ -22,8 +30,10 @@ import pytest
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import transaction_service
+from app.services import spending_analysis, transaction_service
+from app.services.account_resolver import resolve_cash_flow_set
 from app.services.balance_at import BalanceContext
+from app.services.cash_flow_set import AttributionSpan, PlanBand
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
 from tests._cards import add_card
 from tests._legacy_credit import pay_old_payback
@@ -45,6 +55,26 @@ def _report(seed_user):
     return report.hero.spent_total, sorted(
         (group.group_name, [(item.item_name, item.amount) for item in group.items])
         for group in report.breakdown
+    )
+
+
+def _counted(seed_user):
+    """January 2026's spent total and breakdown, off the expenses the report lists.
+
+    In :func:`_report`'s shape, by the report's own loader, count and names.
+    """
+    ctx = BalanceContext.build(seed_user["user"].id)
+    cash_flow = resolve_cash_flow_set(ctx.user_id)
+    listed = spending_analysis.query_expenses(
+        cash_flow, ctx, AttributionSpan(date(2026, 1, 1), date(2026, 1, 31)),
+        PlanBand.HOLDS_MONEY,
+    )
+    groups = defaultdict(lambda: defaultdict(Decimal))
+    for item in listed:
+        group_name, item_name = spending_analysis.category_names(item)
+        groups[group_name][item_name] += spending_analysis.counted_for(item, cash_flow)
+    return sum(sum(items.values()) for items in groups.values()), sorted(
+        (group_name, sorted(items.items())) for group_name, items in groups.items()
     )
 
 
@@ -77,13 +107,13 @@ def test_each_old_purchase_counts_once_under_groceries(seed_user, seed_periods):
         id=weekly.id,
     ))
 
-    assert _report(seed_user) == (Decimal("1000.00"), [
+    assert _counted(seed_user) == (Decimal("1000.00"), [
         ("Credit Card", [("Payback", Decimal("900.00"))]),
         ("Family", [("Groceries", Decimal("100.00"))]),
     ])
 
     upgrade()
 
-    assert _report(seed_user) == (Decimal("900.00"), [
+    assert _counted(seed_user) == _report(seed_user) == (Decimal("900.00"), [
         ("Family", [("Groceries", Decimal("900.00"))]),
     ])

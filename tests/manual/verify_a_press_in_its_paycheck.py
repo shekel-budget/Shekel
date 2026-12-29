@@ -201,27 +201,35 @@ def _move_them(client: FlaskClient, world: World) -> None:
     } == {world.after}
 
 
-@pytest.fixture(name="computer", params=("up to date", "moved in another tab"))
-def _computer(request, browser, auth_client, world) -> Iterator[Grid]:
-    """The grid on a computer, open since before its items moved in the second case."""
-    window = browser.new_context(viewport=COMPUTER)
-    grid = Grid(window.new_page(), auth_client)
+@pytest.fixture(name="moved", params=(False, True), ids=("up to date", "moved in another tab"))
+def _moved(request) -> bool:
+    """Whether the items are moved in another tab once the page is open."""
+    return request.param
+
+
+def _window(browser: Browser, client: FlaskClient, world: World, moved: bool, **kind):
+    """The grid in a window of *kind*, open since before its items moved where they are."""
+    window = browser.new_context(**kind)
+    grid = Grid(window.new_page(), client)
     grid.open_the_grid()
-    if request.param == "moved in another tab":
-        _move_them(auth_client, world)
+    if moved:
+        _move_them(client, world)
     yield grid
     window.close()
+
+
+@pytest.fixture(name="computer")
+def _computer(browser, auth_client, world, moved) -> Iterator[Grid]:
+    """The grid on a computer."""
+    yield from _window(browser, auth_client, world, moved, viewport=COMPUTER)
 
 
 @pytest.fixture(name="phone")
-def _phone(browser, auth_client, world) -> Iterator[Grid]:
-    """The grid on a phone, its items there before it is opened."""
-    del world
-    window = browser.new_context(viewport=PHONE, has_touch=True, is_mobile=True)
-    grid = Grid(window.new_page(), auth_client)
-    grid.open_the_grid()
-    yield grid
-    window.close()
+def _phone(browser, auth_client, world, moved) -> Iterator[Grid]:
+    """The grid on a phone."""
+    yield from _window(
+        browser, auth_client, world, moved, viewport=PHONE, has_touch=True, is_mobile=True,
+    )
 
 
 def _water(world: World) -> str:
@@ -343,31 +351,54 @@ class TestAPhonesCard:
         phone.page.locator(f'[data-mobile-txn-id="{item.id}"]:visible').first.tap()
         phone.settle()
 
-    def test_mark_paid(self, phone, world):
-        """The card says its paycheck with Mark Paid."""
+    def _open_full(self, phone: Grid, item: Transaction) -> None:
+        """Open *item*'s popup from its card, which is open."""
+        phone.page.locator(f'.txn-expand-btn[data-txn-id="{item.id}"]:visible').first.tap()
+        phone.wait_for_the_popup()
+
+    def test_mark_paid_then_its_popup(self, phone, world):
+        """The card drawn again says the same paycheck, so the popup it opens saves.
+
+        $61.00 paid, then corrected to $64.12.
+        """
         self._open(phone, world.water)
         phone.page.locator(
             '.mobile-card-expansion.show button[aria-label^="Mark "]:visible').first.tap()
         phone.settle()
+        self._open(phone, world.water)
+        self._open_full(phone, world.water)
+        phone.page.fill('#txn-popover [name="settled_amount"]', "64.12")
+        phone.in_the_popup("Save")
 
-        assert phone.said[-1][0] == f"POST /transactions/{world.water.id}/mark-done"
+        assert not phone.popup_is_open()
+        assert recorded(world.water.id)[1] == Decimal("64.12")
+        assert [asked for asked, _said in phone.said] == [
+            f"POST /transactions/{world.water.id}/mark-done",
+            f"GET /transactions/{world.water.id}/full-edit",
+            f"PATCH /transactions/{world.water.id}",
+        ]
         phone.every_request_said(world.now)
 
-    def test_a_purchase_on_it(self, phone, world):
-        """Its list says it as it opens, and with each purchase added."""
+    def test_a_purchase_on_it(self, phone, world, moved):
+        """Its list says it with a purchase added, and is drawn again holding it.
+
+        The card's own figure follows by the read of what This Period holds, so an item moved
+        out of it keeps the old one until the page is loaded again.
+        """
         self._open(phone, world.groceries)
         phone.buy(world.groceries, "30.00", on="tp-")
 
         assert phone.said[-1][0] == f"POST /transactions/{world.groceries.id}/entries"
-        assert "$30 / $200" in phone.page.locator(
+        assert "$30.00" in phone.page.locator(
+            f"#entry-list-tp-{world.groceries.id}").inner_text()
+        assert moved or "$30 / $200" in phone.page.locator(
             f"#card-tp-{world.groceries.id} .mobile-txn-card").first.inner_text()
         phone.every_request_said(world.now)
 
     def test_the_popup_it_opens(self, phone, world):
         """Open Full is told the card's paycheck, and says it with Save."""
         self._open(phone, world.water)
-        phone.page.locator(f'.txn-expand-btn[data-txn-id="{world.water.id}"]:visible').first.tap()
-        phone.wait_for_the_popup()
+        self._open_full(phone, world.water)
         phone.page.fill('#txn-popover [name="estimated_amount"]', "64.12")
         phone.in_the_popup("Save")
 

@@ -25,8 +25,8 @@ from app.extensions import db
 from app.models.category import Category
 from app.routes._render_helpers import (
     fragment_pass,
-    part_drawn,
     render_transaction_cell,
+    what_is_drawn,
 )
 from app.services import grid_view_service, transaction_service
 from app.services.card_payment_notes import payment_notes_by_key
@@ -95,9 +95,10 @@ def render_mobile_card(
 
     Reuses the canonical producers so the swapped-in card is identical
     to the page-load card: :func:`grid_view_service.build_row_keys` for
-    the row label, :func:`~app.routes._render_helpers.part_drawn` for what the
-    item has in the card's paycheck, :func:`build_entry_sums_dict` for the progress
-    aggregate, and :func:`build_entry_lists_dict` for the inline
+    the row label, :func:`~app.routes._render_helpers.what_is_drawn` for what
+    the item has in the card's paycheck and which one the card says it is in,
+    :func:`build_entry_sums_dict` for the progress aggregate, and
+    :func:`build_entry_lists_dict` for the inline
     envelope entries.  Ownership scoping uses ``item.user_id`` (the data
     owner; a side's is its transfer's) so the companion path resolves the
     linked owner's categories, not the companion's own (empty) set.  It read
@@ -182,7 +183,7 @@ def render_mobile_card(
         return render_transaction_cell(item)
     owns_it = owner_id == current_user.id
     read_pass = fragment_pass(item)
-    part = part_drawn(item, read_pass)
+    part, shown_in = what_is_drawn(item, read_pass)
     budgets = amounts_by_key([item], read_pass.amounts())
     # The purchase list, drawn for an item that TRACKS PURCHASES and for no
     # other: the builder's own filter (``build_entry_lists_dict`` emits an
@@ -225,6 +226,7 @@ def render_mobile_card(
         "grid/_mobile_card_single.html",
         rk=row_keys[0],
         part=part,
+        shown_in=shown_in,
         budgets=budgets,
         payment_notes=payment_notes_by_key([item], read_pass),
         entry_sums=build_entry_sums_dict([part], budgets, accounts),

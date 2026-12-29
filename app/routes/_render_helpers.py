@@ -14,7 +14,7 @@ of ``app/routes/_commit_helpers.py``.
 
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import parse_qsl, urlsplit
 
 from flask import render_template, request
@@ -64,7 +64,7 @@ class RenderAmounts:
     the plan otherwise.  Both are needed to draw one popover, so they are
     resolved by ONE call and travel together -- a caller cannot take the budget
     and forget the settlement.  They are the WHOLE plan's; a cell and a card draw
-    what the plan has in one paycheck (:func:`part_drawn`).
+    what the plan has in one paycheck (:func:`what_is_drawn`).
 
     **That pairing is a defect fixed rather than a convenience.**  An adversarial
     review of plan step X-au-c2b found the display rule written twice and
@@ -146,7 +146,7 @@ def fragment_pass(item: PlanItem) -> BalanceContext:
 
     Asked on its own by a fragment that draws more than the item's amounts: the
     grid's cell, the phone's card and an envelope's purchase list, which draw what
-    the item has in a paycheck (:func:`part_drawn`), and a card payment's marker,
+    the item has in a paycheck (:func:`what_is_drawn`), and a card payment's marker,
     worked out from the prices this pass gave it
     (:func:`~app.services.card_payment_notes.payment_notes_by_key`).
 
@@ -177,14 +177,30 @@ def _paycheck_asked(read_pass: BalanceContext) -> int | None:
     return None if paycheck is None else paycheck.period_id
 
 
-def part_drawn(item: PlanItem, read_pass: BalanceContext) -> PlanPart:
-    """Return what ONE fragment draws of *item*: what it has in one paycheck.
+class Drawn(NamedTuple):
+    """What one fragment draws of an item, and the cell or card on the page it draws.
 
-    The paycheck of the cell or card the request came from (:func:`_paycheck_asked`).
-    Where the item has nothing there, moved in another tab for one, or none was sent,
-    the first of its parts (:func:`~app.services.plan_parts.plan_parts`, the function
-    the pages draw it by): the paycheck it is unpaid in, else the one what was recorded
-    for it counts in.
+    Attributes:
+        part: What the item has in one paycheck.
+        shown_in: The paycheck of that cell or card, which the element around it says
+            again (``says_its_paycheck``).  Not *part*'s own where the item was moved in
+            another tab since the page was drawn: the page still holds the old cell, and
+            one that said the new paycheck would send the next press to a cell the page
+            does not hold.
+    """
+
+    part: PlanPart
+    shown_in: int
+
+
+def what_is_drawn(item: PlanItem, read_pass: BalanceContext) -> Drawn:
+    """Return what ONE fragment draws of *item*, and for which cell or card.
+
+    What the item has in the paycheck of the cell or card the request came from
+    (:func:`_paycheck_asked`).  Where it has nothing there, moved in another tab for one,
+    or none was sent, the first of its parts (:func:`~app.services.plan_parts.plan_parts`,
+    the function the pages draw it by): the paycheck it is unpaid in, else the one what
+    was recorded for it counts in.
 
     Args:
         item: The row or transfer side the fragment renders.
@@ -193,9 +209,10 @@ def part_drawn(item: PlanItem, read_pass: BalanceContext) -> PlanPart:
     """
     parts = plan_parts([item], read_pass)
     asked = _paycheck_asked(read_pass)
-    return next(
+    part = next(
         (part for part in parts if part.paycheck.period_id == asked), parts[0],
     )
+    return Drawn(part, part.paycheck.period_id if asked is None else asked)
 
 
 def paycheck_shown(item: PlanItem, read_pass: BalanceContext) -> int:
@@ -210,7 +227,7 @@ def paycheck_shown(item: PlanItem, read_pass: BalanceContext) -> int:
         read_pass: The popup's pass.
     """
     asked = _paycheck_asked(read_pass)
-    return part_drawn(item, read_pass).paycheck.period_id if asked is None else asked
+    return what_is_drawn(item, read_pass).shown_in if asked is None else asked
 
 
 def amounts_against(item: PlanItem, basis: AmountBasis) -> RenderAmounts:
@@ -686,7 +703,7 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
 
     Wraps render_template so every HTMX cell response includes everything the
     partial reads: what the item has in the paycheck the cell is in
-    (:func:`part_drawn`), the price map, and the ``entry_sums`` dict the progress
+    (:func:`what_is_drawn`), the price map, and the ``entry_sums`` dict the progress
     indicator on tracked transactions needs.
 
     **One renderer for both shapes** (**ruling#1983**): the partial,
@@ -708,7 +725,7 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
 
     **It is the cell the request came from**, so where the element around it is
     drawn too (``wrap_div``), that one is named by the paycheck sent
-    (:func:`_paycheck_asked`).  A cell of another row is
+    (:func:`what_is_drawn`).  A cell of another row is
     :func:`render_carried_into_cells`'s.
 
     Args:
@@ -726,36 +743,30 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
         BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
     """
     read_pass = fragment_pass(item)
-    return _draw_cell(
-        part_drawn(item, read_pass), read_pass,
-        shown_in=_paycheck_asked(read_pass), **extra,
-    )
+    return _draw_cell(what_is_drawn(item, read_pass), read_pass, **extra)
 
 
-def _draw_cell(
-    part: PlanPart, read_pass: BalanceContext, *, shown_in: int | None, **extra: Any,
-) -> str:
-    """Draw one part's cell, with everything the partial reads.
+def _draw_cell(drawn: Drawn, read_pass: BalanceContext, **extra: Any) -> str:
+    """Draw one cell, with everything the partial reads.
 
     Args:
-        part: What the item has in the cell's paycheck.
-        read_pass: The pass *part* was read on.
-        shown_in: The paycheck of the cell on the page; ``None`` for the part's own.
+        drawn: What the item has there, and the paycheck of the cell on the page.
+        read_pass: The pass it was read on.
         **extra: :func:`render_transaction_cell`'s.
     """
-    item = part.item
+    item = drawn.part.item
     budgets = amounts_by_key([item], read_pass.amounts())
     owner = owner_accounts(item.user_id)
     return render_template(
         "grid/_transaction_cell.html",
-        part=part,
-        shown_in=shown_in,
+        part=drawn.part,
+        shown_in=drawn.shown_in,
         # What the C key and the palette's Credit do on this cell, from the
         # producer the grid page asks (task#3114): read off the
         # OWNER's accounts, the ones ``credit_cards`` takes.
         credit_opens_popover=credit_opens_the_popover_by_key([item], owner),
         budgets=budgets,
-        entry_sums=build_entry_sums_dict([part], budgets, owner),
+        entry_sums=build_entry_sums_dict([drawn.part], budgets, owner),
         payment_notes=payment_notes_by_key([item], read_pass),
         **extra,
     )
@@ -818,9 +829,10 @@ def render_carried_into_cells(target: Transaction | None) -> str:
         read_pass = fragment_pass(target)
         # In its own paycheck, never the one the request came from, which is
         # the changed envelope's.
+        part = plan_parts([target], read_pass)[0]
         cells.append(_draw_cell(
-            plan_parts([target], read_pass)[0], read_pass,
-            shown_in=None, wrap_div=True, wrap_oob=True,
+            Drawn(part, part.paycheck.period_id), read_pass,
+            wrap_div=True, wrap_oob=True,
         ))
         target = target.rolled_into
     return "".join(cells)

@@ -236,8 +236,8 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     <td class="text-end cell{{ ' cur' if period.period_id == current_period_id else '' }}{{ mstart(periods, loop.index0) }}">
       {% if matched %}
         {% set wrap_div = true %}
-        {% set shown_in = none %}
         {% for part in matched %}
+          {% set shown_in = part.paycheck.period_id %}
           {% include "grid/_transaction_cell.html" with context %}
         {% endfor %}
       {% else %}
@@ -287,7 +287,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 -#}
 {% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
 {% for part in matched %}
-{{ render_one_card(rk, part, entry_sums, budgets, payment_notes, can_edit, id_prefix, entry_lists, today, reopen_refusals=reopen_refusals) }}
+{{ render_one_card(rk, part, part.paycheck.period_id, entry_sums, budgets, payment_notes, can_edit, id_prefix, entry_lists, today, reopen_refusals=reopen_refusals) }}
 {% endfor %}
 {%- endmacro %}
 
@@ -483,9 +483,13 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
   </div>
 {%- endmacro %}
 
-{% macro render_one_card(rk, part, entry_sums, budgets, payment_notes, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none, reopen_refusals=none, is_open=False) -%}
+{% macro render_one_card(rk, part, shown_in, entry_sums, budgets, payment_notes, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none, reopen_refusals=none, is_open=False) -%}
 {#- Render exactly one mobile transaction card: `part`, what one item has in
     one paycheck.
+
+    shown_in: the paycheck the card on the page is in, which it says with every
+    press.  A page passes the part's own; a card drawn again, the one it was
+    drawn in, though its item was moved since (`_render_helpers.Drawn`).
 
     `budgets` is the page's price map, threaded as a PARAMETER -- see the
     file header for why it cannot be context.
@@ -608,7 +612,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
   {% set cancelled = txn.status_id == STATUS_CANCELLED %}
   {% set _card_id = card_dom_id(txn, id_prefix or "") %}
   {% set _aid = _card_id | replace("card-", "card-expansion-", 1) %}
-  <div class="mobile-card-wrapper" id="{{ _card_id }}" {{ says_its_paycheck(part.paycheck.period_id) }}>
+  <div class="mobile-card-wrapper" id="{{ _card_id }}" {{ says_its_paycheck(shown_in) }}>
     {% if error %}
     {{ refusal_banner(error) }}
     {% endif %}

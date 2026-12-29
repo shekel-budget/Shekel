@@ -27,10 +27,10 @@ from app.routes._typed_figure import typed_figure
 from app.enums import CardItemKindEnum
 from app.routes._render_helpers import (
     fragment_pass,
-    part_drawn,
     refresh_after,
     render_carried_into_cells,
     render_transaction_cell,
+    what_is_drawn,
 )
 from app.schemas.validation import (
     EntryCreateSchema,
@@ -154,7 +154,7 @@ def _render_entry_list(
     """Render the entry list partial for a transaction.
 
     What the envelope has in one paycheck
-    (:func:`~app.routes._render_helpers.part_drawn`): what was bought there and
+    (:func:`~app.routes._render_helpers.what_is_drawn`): what was bought there and
     what is left.
 
     Args:
@@ -203,7 +203,7 @@ def _render_entry_list(
     # step ``credit_card:CC-5-4a-5``, rulings **R-CC80** / **R-CC132**), read
     # off the same row the list is.
     purchase_list = entry_service.entry_list_view(
-        part_drawn(txn, read_pass),
+        what_is_drawn(txn, read_pass).part,
         amounts_by_key([txn], read_pass.amounts())[txn.id],
         read_pass.calendar(),
         purchase_choices(txn, owner_accounts(txn.user_id)),

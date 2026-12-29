@@ -41,6 +41,9 @@ from tests.figures.page import parsed
 #: ``seed_periods_today``'s paycheck holding today.
 _NOW = 4
 
+#: What a press on the owner's This Period card says of where to answer it.
+_ON_A_CARD = {"render": "mobile_card", "card_prefix": "tp", "can_edit": "1"}
+
 
 class _World(NamedTuple):
     """The example's two rows, and the ids of today's paycheck and the two after it."""
@@ -271,6 +274,48 @@ class TestThePopupLandsInTheCellThatOpenedIt:
         assert _said(answer) == {cell: world.after}
         assert f'<div id="{cell}" hx-swap-oob="true"' in answer
         assert "$45 / $100" in answer
+
+
+class TestACardDrawnAgainIsTheCardOnThePage:
+    """A phone's page, older than a move made in another tab: its cards are the one after's.
+
+    The card drawn again says so still, or the popup it opens would land in a cell that page
+    does not hold, and its Save would do nothing.
+    """
+
+    @pytest.mark.parametrize("cancelled, status", ((False, 200), (True, 400)))
+    def test_a_bills(self, auth_client, world, cancelled, status):
+        """Mark Paid answered, and refused where the bill was cancelled too."""
+        if cancelled:
+            _html(auth_client.post(f"/transactions/{world.rent.id}/cancel"))
+
+        answer = auth_client.post(
+            f"/transactions/{world.rent.id}/mark-done",
+            data={**_ON_A_CARD, "shown_in": world.after},
+        )
+
+        assert answer.status_code == status
+        assert _said(answer.get_data(as_text=True)) == {f"card-tp-{world.rent.id}": world.after}
+
+    def test_a_transfers(self, auth_client, seed_user, world):
+        """The same of checking's side of a transfer."""
+        xfer, checking = _transfer(seed_user, world), seed_user["account"].id
+
+        card = _html(auth_client.post(f"/transfers/instance/{xfer.id}/mark-done", data={
+            **_ON_A_CARD, "shown_in": world.after, "leg_account_id": checking,
+        }))
+
+        assert _said(card) == {f"card-tp-xfer-{xfer.id}-{checking}": world.after}
+
+    @pytest.mark.usefixtures("seed_companion")
+    def test_a_companions(self, app, world):
+        """A purchase corrected on it: the card is drawn whole, and says the paycheck sent."""
+        card = _html(sign_in_seed_companion(app).patch(
+            f"/transactions/{world.groceries.id}/entries/{world.purchase}?host=tp",
+            data={"amount": "41.00", "direction": "charge", "shown_in": world.after},
+        ))
+
+        assert _said(card) == {f"card-tp-{world.groceries.id}": world.after}
 
 
 class TestAPlanInTwoPaychecksIsAnsweredForTheOneAsked:

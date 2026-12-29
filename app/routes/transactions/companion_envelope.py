@@ -33,7 +33,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.routes._mobile_card import RenderTarget, render_mobile_card
-from app.routes._render_helpers import fragment_pass, part_drawn
+from app.routes._render_helpers import fragment_pass, what_is_drawn
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._helpers import (
     _deleted_row_change_refusal,
@@ -93,7 +93,7 @@ def _plan_and_spent(txn: Transaction) -> tuple[Decimal, Decimal | None]:
         AmountUnresolvable: From the resolver, for a row whose rule cannot answer.
     """
     read_pass = fragment_pass(txn)
-    part = part_drawn(txn, read_pass)
+    part = what_is_drawn(txn, read_pass).part
     budgets = amounts_by_key([txn], read_pass.amounts())
     sums = build_entry_sums_dict(
         [part], budgets, owner_accounts(txn.user_id),

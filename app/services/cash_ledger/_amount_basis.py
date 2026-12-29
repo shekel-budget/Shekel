@@ -17,9 +17,9 @@ structural answer is a package with one private leaf per verb"*
 trimmed two docstrings to reach 1010 lines before taking that sentence at its
 word.
 
-Nothing here imports from :mod:`._amount_source`, so the split introduces no
-cycle: this module is strictly below it, and strictly above
-:mod:`._loan_pricing`, which it imports outright.
+Nothing here imports a sibling, so the split introduces no cycle: this module is
+strictly below :mod:`._loan_pricing`, which prices a loan payment over it, and
+:mod:`._amount_source`.
 
 Boundary discipline (``CLAUDE.md`` Architecture / B6-01): plain ids in, a
 frozen dataclass out; no Flask import, no writes.
@@ -37,7 +37,6 @@ from app.services.loan_ledger import LoanCalendars
 from app.services.salary_row_pricing import SalaryPricing
 from app.services.scenario_resolver import require_baseline_scenario
 
-from ._loan_pricing import LoanPricing, loan_pricing
 
 @dataclass(frozen=True)
 class AmountBasis:
@@ -98,10 +97,12 @@ class AmountBasis:
             (:class:`app.services.salary_row_pricing.SalaryPricing`): what each
             active profile pays, per template and period, read from the
             pass's own pricer.
-        loans: The pass's loan derivation
-            (:class:`._loan_pricing.LoanPricing`): each destination loan's
-            rate-period set, contractual payment day and escrow history,
-            resolved at most once per loan.  It answered *which transfers are
+        loans: The pass's loan terms
+            (:class:`~app.services.loan_ledger.LoanCalendars`): each destination
+            loan's rate-period set, contractual payment day and escrow history,
+            resolved at most once per loan, which
+            :func:`._loan_pricing.derive_cash` prices a payment from.  It
+            answered *which transfers are
             loan payments* too until plan step X-au-g-2c-2 deleted the
             read-time repair that needed the question asked scenario-wide; the
             amount model reads the refinement off the parent transfer it was
@@ -119,7 +120,7 @@ class AmountBasis:
     user_id: int
     scenario_id: int
     salary: "SalaryPricing" = field(compare=False, repr=False)
-    loans: LoanPricing = field(compare=False, repr=False)
+    loans: LoanCalendars = field(compare=False, repr=False)
     card_payments: Callable[[object], Decimal] | None = field(
         default=None, compare=False, repr=False,
     )
@@ -171,13 +172,8 @@ def amount_basis(
     calendar, the spending report, a dashboard -- to group its rows by account
     and pay for one basis per group; the owner now arrives on the pricer.
 
-    **The loan derivation takes the basis's scenario for ONE installment, and
-    no clock.**  The scenario went at plan step X-au-g-2c-2 with the config map
-    it scoped, since a loan's terms are not scenario-scoped, and came back at
-    plan step recurrence:R16-f: a term's LAST installment bills what closes
-    the loan on its record (ruling#3980), and the record's settled
-    payments live in a scenario, so that installment's price reads the record
-    under this basis's own (see :class:`._loan_pricing.LoanPricing`).  Pricing
+    **A loan's price reads the basis's scenario for ONE installment, and
+    no clock** (:func:`._loan_pricing.derive_cash`).  Pricing
     a row against another scenario's basis is refused by
     :func:`._amount_source._resolve_transaction_amount`, from the row's own
     column.  **Neither derivation reads a clock, and plan step X-au-g-2b is
@@ -189,7 +185,7 @@ def amount_basis(
     ``TestTheAmountModelReadsNoClock``).  Ruling
     **R-IJ** closed it STRUCTURALLY rather than by threading a different date: a
     loan's contractual terms resolve on the installment they govern, so
-    :class:`._loan_pricing.LoanPricing` has no date to take.  Plan step
+    :func:`._loan_pricing.derive_cash` has no pass-level date to take.  Plan step
     **X-i2**, which hands each memoized loader the read pass's own ``as_of``,
     therefore no longer has this derivation as a subject -- there is nothing
     left here for a pass-level clock to correct.
@@ -220,7 +216,7 @@ def amount_basis(
         user_id=paychecks.user_id,
         scenario_id=scenario_id,
         salary=salary_row_pricing.salary_pricing(scenario_id, paychecks),
-        loans=loan_pricing(loan_calendars, scenario_id),
+        loans=loan_calendars,
         card_payments=card_payments,
     )
 

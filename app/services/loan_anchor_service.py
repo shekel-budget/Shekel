@@ -94,7 +94,7 @@ def _governing_loan_anchor(
     be WITHDRAWN: a predicate added to one query and not the other would leave
     this door refusing a new statement as a duplicate of one the walk no longer
     reads.  The order is the producer's too, ascending by
-    :func:`app.utils.dates.anchor_chronology_key`, so the LAST match is the
+    :attr:`~app.services.loan_loaders.LoanAnchorFact.chronology_key`, so the LAST match is the
     governing one; the ``(anchor_date, created_at, id) DESC`` this door spelled
     in SQL was the same key written a second time, and it is gone.  ``id`` is
     load-bearing in that key -- ``created_at`` is evaluated at TRANSACTION

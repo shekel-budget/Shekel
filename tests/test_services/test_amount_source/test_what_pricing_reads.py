@@ -248,15 +248,12 @@ class TestTheBasisIsOneDerivationPerReadPass:
             "pricing an ordinary expense row must not resolve the paycheck "
             f"derivation; got {touched}"
         )
-        # The loan derivation's memo is the pass's ``LoanCalendars`` since plan
-        # step recurrence:R25 (it was ``LoanPricing._loans``); any loan price
+        # The loan half is the pass's ``LoanCalendars`` itself; any loan price
         # asks it for the loan's contract first, so it holding no contract is
         # "no loan resolved" (one memo since plan step recurrence:R16-f, where
         # the params and the calendar each had their own).
-        # Pylint: ``protected-access`` -- the loan derivation's memo IS the fact.
-        terms = basis.loans._terms  # pylint: disable=protected-access
         # Pylint: ``protected-access`` -- its memo IS the fact.
-        assert not terms._contracts, (  # pylint: disable=protected-access
+        assert not basis.loans._contracts, (  # pylint: disable=protected-access
             "pricing an ordinary expense row must not resolve the loan "
             f"derivation; got {touched}"
         )
@@ -328,7 +325,7 @@ class TestTheBasisIsOneDerivationPerReadPass:
 
         **It asks the RESOLVER since plan step X-au-g-2c-2**, where it asked
         ``basis.loans.live_cash``.  That is a wider claim rather than a
-        translation: the memo it grades is still ``LoanPricing._loan``, but the
+        translation: the memo it grades is still the loan's terms, but the
         path ran through ``amount_rule`` and rule 4, so a second shadow that
         re-read its transfer or re-resolved its template showed up here too.
         Both shadows were ``_touch``-ed first, so the relationship loads were

@@ -298,7 +298,7 @@ def _loan_payment_cash(xfer, basis: AmountBasis) -> Decimal:
 
     * **derive mode** -- the cash is P&I plus the escrow in effect on the
       installment's own DUE date plus any standing extra, which
-      ``LoanPricing.derive_cash`` computes from the loan's own resolution.  A
+      :func:`._loan_pricing.derive_cash` computes from the loan's own resolution.  A
       ``None`` there means the loan would not resolve, and that REFUSES;
     * **manual mode** -- the operator owns the base cash, which is a STATED
       amount, so it is the definition's series (rule 3's arm, shared) plus the
@@ -340,7 +340,7 @@ def _loan_payment_cash(xfer, basis: AmountBasis) -> Decimal:
     ruling R-FI exists to stop reading.  Neither arm reads a stored figure now.
 
     **The derive arm reads no wall clock, and plan step X-au-g-2b is what
-    closed the last read.**  :class:`._loan_pricing.LoanPricing` pinned
+    closed the last read.**  The loan derivation pinned
     ``date.today()`` when the basis was built and resolved every payment's P&I
     against it -- finding **N-40** -- while the escrow beside it in the same
     sum already resolved on the payment's own due date.  Ruling **R-IJ** put

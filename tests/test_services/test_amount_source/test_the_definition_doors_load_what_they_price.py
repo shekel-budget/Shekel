@@ -31,6 +31,7 @@ from app.services.cash_ledger import (
     DefinitionRow,
     TransactionDefinitionRow,
     definition_cash_by_row,
+    derive_cash,
     stated_prices,
     transaction_definition_cash_by_row,
 )
@@ -323,8 +324,8 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
             selectinload(TransferTemplate.card_payment_settings),
         )
         # P&I $1,199.10 + escrow $300.00.
-        assert basis.loans.derive_cash(
-            due_date, period_start, to_account_id, Decimal("0.00"),
+        assert derive_cash(
+            basis, due_date, period_start, to_account_id, Decimal("0.00"),
         ) == Decimal("1499.10")
         asks = {
             DefinitionRow(
@@ -463,7 +464,7 @@ class TestAfterTheLoadNoDefinitionArmFetches:
         )
         db.session.expire_all()
         basis = _basis_for(seed_user)
-        assert basis.loans.derive_cash(*arms.installment) is not None
+        assert derive_cash(basis, *arms.installment) is not None
         assert basis.salary.net_on(*arms.paycheck) is not None
 
         _load_inputs(arms.definitions, DEFINITION)

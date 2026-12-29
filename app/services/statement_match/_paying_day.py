@@ -134,7 +134,7 @@ def _last_placed_on(
     if paying.basis is SettledDayBasisEnum.OBSERVED:
         return paying.civil
     return MatchDays.of(
-        [member.line for member in creation.match.members
+        [member.line.days for member in creation.match.members
          if member.line is not None],
     ).posts_on
 

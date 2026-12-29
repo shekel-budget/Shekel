@@ -404,7 +404,7 @@ class TestTransferActualBox:
         A Projected transfer records NOTHING, so a submitted figure cannot be an
         echo of its record -- there is no record to echo.  It is therefore a
         real assertion about money that has not moved, and it is refused rather
-        than dropped: ``TransferUpdateSchema.Meta.unknown`` is ``EXCLUDE``, and a
+        than dropped: ``TransferUpdateSchema``'s ``unknown`` is ``EXCLUDE``, and a
         silently discarded money field is how a user's typed number disappears.
 
         The ECHO half of the same rule -- an untouched box riding a revert, which

@@ -8,6 +8,7 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.cash_ledger import (
     amounts_by_key,
+    derive_cash,
     derived_amount_basis,
 )
 from app.services.transfer_legs import planned_transfer_legs
@@ -116,8 +117,8 @@ class TestTheAmountModelsOwnEagerLoad:
         # The LOAN resolve is a query and is not what this measures, so it is
         # paid once outside the capture -- through the loan derivation itself,
         # so no leg's relationships are loaded by the warm-up.
-        assert basis.loans.derive_cash(
-            due_date, period_start, loan_id, Decimal("0.00"),
+        assert derive_cash(
+            basis, due_date, period_start, loan_id, Decimal("0.00"),
         ) == _CONTRACT
         return legs, basis
 

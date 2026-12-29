@@ -5,7 +5,6 @@ page showed it.
 
 from app.services import statement_match
 from app.services.balance_at import BalanceContext
-from app.services.bank_line_days import day_made
 from app.services.cash_ledger import derived_amount_basis
 from app.services.statement_match import MerchantAnswers, ReviewedLine, ReviewScope
 
@@ -19,7 +18,7 @@ def as_shown(line):
     Returns:
         The :class:`~app.services.statement_match.ReviewedLine`.
     """
-    return ReviewedLine(line_id=line.id, happened_on=day_made(line))
+    return ReviewedLine(line_id=line.id, happened_on=line.days.made_on)
 
 
 def a_scope(seed_user, account=None):

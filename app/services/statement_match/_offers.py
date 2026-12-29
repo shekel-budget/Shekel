@@ -33,14 +33,15 @@ no Flask import, no query, no clock read.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING
 from decimal import Decimal
 
 from app.enums import SettledDayBasisEnum
-from app.services.bank_line_days import day_made, first_day_made, first_day_sent
 from app.services.settle_day import SettleDay
+from app.utils.bank_line_days import BankDays, first_day_made, first_day_sent
 
 from ._sides import MatchSides
 from ._subjects import CandidateRow, RowKind
@@ -184,13 +185,18 @@ class BankLine:  # pylint: disable=too-many-instance-attributes
         )
 
     @property
+    def days(self) -> BankDays:
+        """Return the two days the bank states of this line."""
+        return BankDays(posted_on=self.posted_on, transaction_on=self.transaction_on)
+
+    @property
     def happened_on(self) -> date:
         """Return the day the bank says this movement was MADE.
 
-        :func:`~app.services.bank_line_days.day_made`, read off this value; the
-        rule and its reasons are stated there once.
+        :attr:`~app.utils.bank_line_days.BankDays.made_on`, where the rule and its
+        reasons are stated once.
         """
-        return day_made(self)
+        return self.days.made_on
 
 
 def as_bank_line(row: "BankStatementLine") -> BankLine:
@@ -279,26 +285,19 @@ class MatchDays:
         )
 
     @classmethod
-    def of(cls, lines) -> "MatchDays":
+    def of(cls, lines: Collection[BankDays]) -> "MatchDays":
         """Return the days *lines* state.
 
         Args:
-            lines: The match's bank lines, at least one.  **Structurally
-                typed**: each must expose ``posted_on`` (a ``date``) and
-                ``transaction_on`` (``date | None``), which both
-                :class:`BankLine` and
-                :class:`~app.models.statement_import.BankStatementLine` do.
-                One rule, stated once, over whichever of the two shapes the
-                caller already holds, rather than a conversion whose only job
-                is to satisfy an annotation.
+            lines: The days of the match's bank lines, at least one.
 
         Returns:
             Its :class:`MatchDays`.
         """
         return cls(
-            posts_on=max(line.posted_on for line in lines),
+            posts_on=max(days.posted_on for days in lines),
             happened_on=first_day_made(lines),
-            posted_first=min(line.posted_on for line in lines),
+            posted_first=min(days.posted_on for days in lines),
             sent_on=first_day_sent(lines),
         )
 
@@ -517,7 +516,7 @@ class MatchProposal:
         The SAME derivation the accept door runs, so the screen cannot promise
         one thing and the write do another.
         """
-        return MatchDays.of(self.lines)
+        return MatchDays.of([line.days for line in self.lines])
 
     @property
     def redated_purchases(self) -> "tuple[CandidateRow, ...]":

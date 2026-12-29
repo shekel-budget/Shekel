@@ -8,7 +8,6 @@ from decimal import Decimal
 
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services.bank_line_days import day_made
 from app.services.statement_match import (
     MatchSubmission,
     ReviewedDifference,
@@ -75,7 +74,7 @@ def a_submission(
         lines: Bank line rows.  **Each is carried AS IT STANDS when this
             helper reads it** (plan step ``bank_import:X-f6b-2``, ruling
             **R-BI14**): the day the bank says it was made, by the package's
-            own :func:`~app.services.bank_line_days.day_made` --
+            own :attr:`~app.utils.bank_line_days.BankDays.made_on` --
             the two-moment flow the rows already have.  A case about a day
             RESTATED between render and Apply builds the submission first
             and moves the day afterwards, exactly as a screen would be
@@ -150,7 +149,7 @@ def a_submission(
     )
     return MatchSubmission(
         lines=frozenset(
-            ReviewedLine(line_id=line.id, happened_on=day_made(line))
+            ReviewedLine(line_id=line.id, happened_on=line.days.made_on)
             for line in lines
         ),
         rows=frozenset(rows),

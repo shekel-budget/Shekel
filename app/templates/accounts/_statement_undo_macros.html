@@ -44,6 +44,15 @@
    `data-confirm` is the project's own destructive-action pattern; base.html
    includes the modal and confirm.js sets the body with textContent, so a row
    LABEL taken from a bank line cannot inject. #}
+{# WHAT A ROW IS LEFT WITH when the match naming it ends, for every page whose
+   button ends one: Undo here, removing a bank line, deleting an import.  A
+   match writes nothing over what was entered (step#7252), so that is what
+   shows again.  The receipts say it after the press
+   (`_statement_receipt.ROWS_GONE_BACK`). #}
+{% macro rows_go_back() -%}
+A row of your own goes back to the amount and days you had entered, which can change a balance. One a match marked Paid stays Paid, on the bank's day.
+{%- endmacro %}
+
 {# THE CONTROL IS TWO MACROS AND ONE DERIVATION (plan step
    bank_import:X-gj-1c).  The register and the import receipt render both parts
    in one place and call undo_match, which is unchanged.  The RECONCILE act
@@ -55,15 +64,6 @@
    group.removes, which is the release door's own planned_removals -- so the
    sentence and the confirmation still cannot promise what the button will not
    do, wherever the two are placed. #}
-{# WHAT A ROW IS LEFT WITH when the match naming it ends, for every page whose
-   button ends one: Undo here, removing a bank line, deleting an import.  A
-   match writes nothing over what was entered (step#7252), so that is what
-   shows again.  The receipts say it after the press
-   (`_statement_receipt.ROWS_GONE_BACK`). #}
-{% macro rows_go_back() -%}
-A row of your own goes back to the amount and days you had entered, which can change a balance. One a match marked Paid stays Paid, on the bank's day.
-{%- endmacro %}
-
 {% macro undo_removals(group) %}
 {% if group.removes.refusal %}
 {# The undo would be REFUSED, so the row says so instead of listing removals it

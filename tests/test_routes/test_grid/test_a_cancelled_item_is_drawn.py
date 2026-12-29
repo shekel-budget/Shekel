@@ -261,7 +261,7 @@ class TestThePhone:
             names = ("plan_expense_row_keys", "plan_matched_by_row_period")
             keys, matched = _of_the_page(app, auth_client, "", *names)
             assert "Water" in [key.txn_name for key in keys]
-            assert txn_id in [item.id for cell in matched.values() for item in cell]
+            assert txn_id in [part.item.id for cell in matched.values() for part in cell]
             _cancel(auth_client, txn_id)
             keys, matched = _of_the_page(app, auth_client, "", *names)
         assert "Water" not in [key.txn_name for key in keys]

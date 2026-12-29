@@ -24,18 +24,18 @@ from flask_login import current_user
 from app.extensions import db
 from app.models.category import Category
 from app.routes._render_helpers import (
-    amounts_against,
     fragment_pass,
+    part_drawn,
     render_transaction_cell,
 )
 from app.services import grid_view_service, transaction_service
 from app.services.card_payment_notes import payment_notes_by_key
+from app.services.cash_ledger import amounts_by_key
 from app.services.entry_service import (
     build_entry_lists_dict,
     build_entry_sums_dict,
 )
 from app.services.movement_account import owner_accounts
-from app.services.pay_calendar import FiledRow, calendar_for
 from app.services.transfer_legs import PlanItem
 from app.utils.dates import display_today
 
@@ -95,7 +95,8 @@ def render_mobile_card(
 
     Reuses the canonical producers so the swapped-in card is identical
     to the page-load card: :func:`grid_view_service.build_row_keys` for
-    the row label, :func:`build_entry_sums_dict` for the progress
+    the row label, :func:`~app.routes._render_helpers.part_drawn` for what the
+    item has in the card's paycheck, :func:`build_entry_sums_dict` for the progress
     aggregate, and :func:`build_entry_lists_dict` for the inline
     envelope entries.  Ownership scoping uses ``item.user_id`` (the data
     owner; a side's is its transfer's) so the companion path resolves the
@@ -105,8 +106,7 @@ def render_mobile_card(
     row to learn one integer the transaction carries.
 
     **One renderer for both shapes** (**ruling#1983**): every input is
-    one call over the item, keyed by its ``cell_key`` and valued by its
-    parent (:func:`~app.routes._render_helpers.amounts_against`), so a
+    one call over the item or its part, so a
     side's card is drawn by the code a row's is.  A side tracks no purchases
     and holds none (:attr:`~app.services.transfer_legs.TransferLeg.purchases`),
     so its sums and its purchase list are empty by the same predicates a
@@ -117,18 +117,7 @@ def render_mobile_card(
     row card does, so *can_edit* reads ``True`` for it as it did when the
     transfer twin hard-coded it.
 
-    **It derives the owner's pay calendar for an item that TRACKS
-    PURCHASES, since pay-calendar plan step C4-a-3**, which is one indexed
-    read of ``budget.pay_periods`` and one of ``budget.pay_schedule`` more
-    than this fragment used to cost.  The entry list's out-of-period warning
-    needs the paycheck's SPAN, and the span is a derivation over the owner's
-    paydays rather than the ``end_date`` column plan step **C4-c** dropped
-    -- so a single-row surface that holds no window has to derive rather
-    than read.  Deriving is the only honest option left: a targeted "what is
-    the next payday after this one" query here would be a second
-    implementation of the rule this arc exists to state once.
-
-    **And that owner's accounts, since plan step ``credit_card:CC-5-2``**,
+    **It reads the owner's accounts, since plan step ``credit_card:CC-5-2``**,
     for the envelope's add-purchase account picker and CC tick, and for what is
     on a card -- the owner's, whatever page the card is on, the purchase door's
     own predicate (``movement_account.owner_accounts``, task#3232).
@@ -156,7 +145,7 @@ def render_mobile_card(
 
     Raises:
         AmountUnresolvable: From the resolver, for a parent whose rule cannot
-            answer (:func:`~app.routes._render_helpers.amounts_against`).
+            answer (:func:`~app.services.cash_ledger.amounts_by_key`).
     """
     owner_id = item.user_id
     categories = (
@@ -193,30 +182,18 @@ def render_mobile_card(
         return render_transaction_cell(item)
     owns_it = owner_id == current_user.id
     read_pass = fragment_pass(item)
-    amounts = amounts_against(item, read_pass.amounts())
-    budgets = amounts.budgets
+    part = part_drawn(item, read_pass)
+    budgets = amounts_by_key([item], read_pass.amounts())
     # The purchase list, drawn for an item that TRACKS PURCHASES and for no
     # other: the builder's own filter (``build_entry_lists_dict`` emits an
     # entry only for such an item) and this guard read the one predicate.
-    # The calendar below was gated so first (adversarial review, 2026-08-31:
-    # a plain bill draws no purchase list, so deriving its owner's whole
-    # calendar was two queries for a value nothing reads).  The build is
-    # gated with it rather than left to that filter because the builder asks
-    # every item it is handed for its purchase controls BEFORE it filters,
-    # which reads a row's id, and a side has none (ruling#1983's
-    # route fold, which made this one card for both shapes).
+    # The build is gated rather than left to that filter because the builder
+    # asks every item it is handed for its purchase controls, which reads a
+    # row's id, and a side has none.
     #
-    # The paycheck the row is FILED in, DERIVED (pay-calendar plan step
-    # C4-a-3): the entry-list builder judged its out-of-period warning against
-    # ``txn.pay_period.end_date`` until then, a stored column plan step C4-c
-    # drops.  The owner is the one resolved above -- the DATA owner, so the
-    # companion path reads the linked owner's schedule -- and ``require_period``
-    # rather than ``period_by_id`` because the id comes off a stored row with a
-    # NOT NULL, ``ON DELETE CASCADE`` foreign key, so a ``None`` here would be
-    # an inconsistent picture rather than an answer.
-    #
-    # **The READ ORDER, stated here because ``require_period`` requires every
-    # caller to state its own**: the ROW is read first (the refresh after a
+    # **The READ ORDER, stated here because a part's paycheck is asked of the
+    # calendar by ``require_period``, which requires every caller to state its
+    # own**: the ROW is read first (the refresh after a
     # save's commit, or the re-fetch after its rollback), the paydays second,
     # and both in ONE transaction holding the owner's write lock.  Every
     # caller is a save's answer (Mark Paid, and a companion's close, Undo and
@@ -229,9 +206,7 @@ def render_mobile_card(
     # BEFORE this transaction: a door queued on the lock commits between Mark
     # Paid's commit or rollback and this read (finding **BAL-565**, ruled to
     # ship so, **R-BAL156**); plan step ``balance:X-dc`` makes each save one
-    # transaction.  *Until plan step ``balance:X-bn`` this said such a door
-    # could land between the two reads under ``READ COMMITTED`` (balance
-    # finding **N-358**), a render-after-commit path with no snapshot.*
+    # transaction.
     #
     # The accounts (plan step credit_card:CC-5-2; task#3232) are the OWNER's too,
     # because the purchase door admits the row's own account plus every account
@@ -239,10 +214,8 @@ def render_mobile_card(
     accounts = owner_accounts(owner_id)
     entry_lists = {}
     if item.tracks_purchases:
-        period = calendar_for(owner_id).require_period(FiledRow.for_row(item))
         entry_lists = build_entry_lists_dict(
-            [item], budgets, {period.period_id: period},
-            accounts,
+            [part], budgets, read_pass.calendar(), accounts,
             # The SESSION's user decides whether the card's purchase list may
             # name the owner's bank lines, never ``can_edit`` below, which the
             # browser posts back (plan step ``credit_card:CC-5-4a-5``).
@@ -251,11 +224,10 @@ def render_mobile_card(
     return render_template(
         "grid/_mobile_card_single.html",
         rk=row_keys[0],
-        txn=item,
+        part=part,
         budgets=budgets,
-        settled=amounts.settled,
         payment_notes=payment_notes_by_key([item], read_pass),
-        entry_sums=build_entry_sums_dict([item], budgets, accounts),
+        entry_sums=build_entry_sums_dict([part], budgets, accounts),
         entry_lists=entry_lists,
         can_edit=can_edit,
         id_prefix=card_prefix,

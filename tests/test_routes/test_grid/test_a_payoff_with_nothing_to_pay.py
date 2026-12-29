@@ -24,6 +24,7 @@ where the grid prints its zero.
 """
 
 import re
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 
@@ -36,7 +37,7 @@ from app.models.transfer import Transfer
 from app.services.grid_view_service import draws_blank
 from app.services.transfer_legs import cell_key, leg_of
 from tests._cards import payoffs_around_a_charge
-from tests._test_helpers import create_transfer, one_off_row_of
+from tests._test_helpers import create_transfer, one_off_row_of, parts_of
 
 _ZERO = Decimal("0.00")
 
@@ -181,10 +182,10 @@ def test_a_blank_cell_draws_no_due_caption(
     """A due caption published for the $0.00 payoff is not drawn; for the $75.00 one it is.
 
     A worked-out payment repeating on each statement's due date is captioned
-    with its due date (``grid_view_service.due_captions_by_key``), and with
+    with its due date (``grid_view_service.due_caption``), and with
     nothing to pay the caption goes with the figure.  Each cell is rendered
-    with the maps the grid hands it, a caption 10 days into its paycheck
-    published for both.
+    with the maps the grid hands it, in a paycheck begun 10 days before the
+    payoff is due, so both have a caption to draw.
     """
     with app.app_context():
         _card, (now, next_, *_) = payoffs_around_a_charge(
@@ -195,14 +196,14 @@ def test_a_blank_cell_draws_no_due_caption(
             """*xfer*'s cell on checking, showing *shown* and captioned."""
             leg = leg_of(xfer, seed_user["account"].id)
             key = cell_key(leg)
-            due = xfer.pay_period.start_date + timedelta(days=10)
+            [part] = parts_of(leg)
+            due = xfer.due_date
+            in_the_one_before = replace(part.paycheck, start_date=due - timedelta(days=10))
             with app.test_request_context():
                 html = render_template(
                     "grid/_transaction_cell.html",
-                    txn=leg,
+                    part=replace(part, paycheck=in_the_one_before),
                     budgets={key: shown},
-                    settled={key: None},
-                    due_captions={key: due},
                     payment_notes={key: ()},
                     credit_opens_popover={key: None},
                 )

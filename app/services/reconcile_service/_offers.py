@@ -555,8 +555,9 @@ class OutstandingGroup:
             block, its leg's label composed from the endpoints' CURRENT names
             (``transfer_legs.TransferLeg.name``) since leaf
             ``balance:X-bi-6-4c-2``, where it was the shadow's stored copy.
-        period: The pay period the parent is budgeted in, as the owner's
-            calendar DERIVES it, so the heading names WHICH one.  **Without it
+        period: The paycheck the parent is in (step#6533), so the heading names
+            WHICH one: an unpaid parent's own, and for a paid one's purchases the
+            one that money counts in (``_purchases._headed_by``).  **Without it
             two blocks can carry the identical heading**: the recurrence engine
             materialises one row per template per period, so one envelope in
             two periods is two parents with one name, and both can hold

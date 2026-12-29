@@ -40,7 +40,7 @@ from app.services.movement_account import owner_accounts
 from app.services.entry_service import build_entry_sums_dict
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay, settle_day_of
-from app.services.grid_view_service import due_captions_by_key
+from app.services.plan_parts import PlanPart, plan_parts
 from app.services.transaction_service import (
     credit_opens_the_popover_by_key,
 )
@@ -57,13 +57,14 @@ from app.utils.digit_strings import integer_arg
 
 @dataclass(frozen=True)
 class RenderAmounts:
-    """The TWO amount maps every surface showing an item's figure must publish.
+    """The TWO amounts of ONE item its popover publishes: what it IS and what it DID.
 
     A row is a PLAN until its money moves and a RECORD of what moved once it has
     (plan step **X-au-c3**), and a screen shows the record where there is one and
-    the plan otherwise.  Both are needed to render one cell, so they are
+    the plan otherwise.  Both are needed to draw one popover, so they are
     resolved by ONE call and travel together -- a caller cannot take the budget
-    and forget the settlement.
+    and forget the settlement.  They are the WHOLE plan's; a cell and a card draw
+    what the plan has in one paycheck (:func:`part_drawn`).
 
     **That pairing is a defect fixed rather than a convenience.**  An adversarial
     review of plan step X-au-c2b found the display rule written twice and
@@ -77,20 +78,17 @@ class RenderAmounts:
     "price the parent, draw the side"): each map is keyed by the item's
     :func:`~app.services.transfer_legs.cell_key` -- a row's id, a side's
     ``(transfer id, account id)`` -- and valued by its parent, exactly as the
-    grid page keys its own (``routes/grid/_items.build_amount_maps``).  A
-    side's fragment published ``LegRenderAmounts`` until then, this class
-    re-spelled for a leg.
+    grid page keys its prices.
 
     Attributes:
         budgets: ``{cell_key: what the item's amount IS}`` --
             :func:`~app.services.cash_ledger.amounts_by_key`.
         settled: ``{cell_key: what its money DID}``, ``None`` per item that
             has not settled --
-            :func:`~app.services.cash_ledger.settled_amounts_by_key`, the SAME
-            map the grid counts from.  It read a TOTAL twin
+            :func:`~app.services.cash_ledger.settled_amounts_by_key`.  It read a TOTAL twin
             (``recorded_amounts_by_id``) through ``X-bi-4a``, whose one
             difference was ``None`` for a settled row that RECORDED NOTHING --
-            a legacy shape (finding **N-181**) this fragment's Actual box
+            a legacy shape (finding **N-181**) this popover's Actual box
             existed to repair, and one the counting map refused; a settled
             row's record is the sum of its entries since plan step
             ``balance:X-bi-4b-1`` (ruling **R-BAL80**), so such a row is the
@@ -102,69 +100,11 @@ class RenderAmounts:
     settled: "dict[int | tuple[int, int], Decimal | None]"
 
 
-def fragment_amounts(item: PlanItem) -> RenderAmounts:
-    """Return both amount maps for ONE fragment's item, a row or a transfer side.
-
-    The single-row door onto the amount model (plan step X-au-c2b), for the HTMX
-    fragments that re-render one cell or one card.  Every template that shows a
-    row's amount reads this map rather than ``txn.estimated_amount``, because
-    under the amount model a derived row stores nothing in that column and the
-    cell would render an empty string where a figure belongs.
-
-    **It answers by the same rule the pages do** --
-    :func:`~app.services.cash_ledger.amounts_by_key`, the resolved amount
-    superseded by a live recompute.  An adversarial review found that rule
-    written twice and differently: the grid merged the seam's override map over
-    its resolved one while every fragment published the resolved map ALONE under
-    the same context key, so a drifted salary row showed its live net on the
-    grid and its stale column in the quick-edit box the same click opened -- and
-    that box is what a save posts back from.
-
-    **It takes ONE item, and the signature is the guard.**  It took ``*rows``
-    and pinned the basis off ``rows[0]``, which needed a paragraph about
-    cross-owner sets to be safe; every fragment renders exactly one item, so
-    taking one deletes the question rather than documenting it.  A batch surface takes the
-    READ PASS's basis instead
-    (:meth:`~app.services.balance_at.BalanceContext.amounts`).
-
-    **The SETTLEMENT map joins it at plan step X-au-c3**, and it is the same
-    argument one step on: a row that has settled shows what it RECORDED, so a
-    surface publishing the budget alone would show the plan for a row whose
-    money has already moved.  One call answers both so no surface can take one
-    and forget the other.
-
-    **A transfer side's fragment asks it too** (**ruling#1983**): the
-    same two producers over one item, keyed by the side and valued by its
-    parent, with the read pass opened for the PARENT's owner -- for a row its
-    own column (``fk_transactions_owner_account`` holds its owner equal to its
-    account's, which this read until then), for a side its transfer's, which is
-    what makes the pass right for the item being priced whichever door called.
-    ``leg_fragment_amounts`` was this function spelled again for a leg until
-    that ruling.  **The pass's scenario is the owner's baseline**, so a row of
-    another refuses (``resolve_transaction_amount``), as the pages that draw
-    these cells load no other; nothing writes such a row in Phase 1.
-
-    Args:
-        item: The row or transfer side the fragment renders.
-
-    Returns:
-        A :class:`RenderAmounts` whose two maps hold one entry each, keyed
-        by the item's ``cell_key`` for the templates and the entry builders,
-        which all index a map.
-
-    Raises:
-        AmountUnresolvable: From the resolver, for a parent whose rule cannot
-            answer (:func:`amounts_against`).
-        BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
-    """
-    return amounts_against(item, fragment_basis(item))
-
-
 def fragment_basis(item: PlanItem) -> AmountBasis:
     """Return the basis ONE fragment's item is priced against.
 
     A read pass's, opened here for the item's parent's owner
-    (:func:`fragment_amounts` says why).  Asked on its own by a fragment that
+    (:func:`fragment_pass`).  Asked by a fragment that
     prices its item under more than one question (the quick edit: what the
     row is worth, and what its own figure is), so one request derives one
     basis.  A render that reads more than its item opens the pass itself and
@@ -205,15 +145,56 @@ def fragment_pass(item: PlanItem) -> BalanceContext:
     """Open the read pass ONE fragment's item is drawn from (:func:`fragment_basis`).
 
     Asked on its own by a fragment that draws more than the item's amounts: the
-    grid's cell and phone card, whose marker on a card payment is worked out
-    from the prices this pass gave it
+    grid's cell, the phone's card and an envelope's purchase list, which draw what
+    the item has in a paycheck (:func:`part_drawn`), and a card payment's marker,
+    worked out from the prices this pass gave it
     (:func:`~app.services.card_payment_notes.payment_notes_by_key`).
+
+    **Opened for the PARENT's owner**: for a row its own column
+    (``fk_transactions_owner_account`` holds its owner equal to its account's), for a
+    transfer's side its transfer's, which is what makes the pass right for the item
+    whichever door called (**ruling#1983**).  **Its scenario is the owner's
+    baseline**, so a row of another refuses (``resolve_transaction_amount``), as the
+    pages that draw these cells load no other; nothing writes such a row in Phase 1.
     """
     return BalanceContext.build(parent_of(item).user_id)
 
 
+def part_drawn(item: PlanItem, read_pass: BalanceContext) -> PlanPart:
+    """Return what ONE fragment draws of *item*: what it has in one paycheck.
+
+    The paycheck it is unpaid in, else the one what was recorded for it counts in
+    (:func:`~app.services.plan_parts.plan_parts`, first of the item's parts), by the
+    same function the pages draw it by.
+
+    Args:
+        item: The row or transfer side the fragment renders.
+        read_pass: The fragment's pass (:func:`fragment_pass`), opened after
+            whatever the door wrote.
+    """
+    return plan_parts([item], read_pass)[0]
+
+
 def amounts_against(item: PlanItem, basis: AmountBasis) -> RenderAmounts:
-    """Return :func:`fragment_amounts`' two maps, priced against *basis*.
+    """Return both amount maps for ONE item, a row or a transfer side.
+
+    For the popover, whose Actual box posts back what the item's money DID and whose
+    plan box what its amount IS.  Every template that shows a row's amount reads this
+    map rather than ``txn.estimated_amount``, because under the amount model a derived
+    row stores nothing in that column and the box would render an empty string where a
+    figure belongs: an absent map raises where a missing scalar renders ``value=""`` in
+    silence.
+
+    **It answers by the same rule the pages do**
+    (:func:`~app.services.cash_ledger.amounts_by_key`).  An adversarial review found
+    that rule written twice and differently: the grid merged the seam's override map
+    over its resolved one while every fragment published the resolved map ALONE, so a
+    drifted salary row showed its live net on the grid and its stale column in the
+    quick-edit box the same click opened -- and that box is what a save posts back from.
+
+    **One call answers both** (plan step X-au-c3): a row that has settled shows what it
+    RECORDED, so a surface publishing the budget alone would show the plan for a row
+    whose money has already moved.
 
     Args:
         item: The row or transfer side the fragment renders.
@@ -226,6 +207,7 @@ def amounts_against(item: PlanItem, basis: AmountBasis) -> RenderAmounts:
     Raises:
         AmountUnresolvable: From the resolver, for a parent whose rule cannot
             answer.
+        BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
     """
     return RenderAmounts(
         budgets=amounts_by_key([item], basis),
@@ -249,7 +231,7 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
     transaction popover.
 
     **It is a MAP rather than a scalar for the reason
-    :func:`fragment_amounts` states**: two of the three fragments POST this
+    :func:`amounts_against` states**: two of the three fragments POST this
     figure back into a money box, and a missing scalar renders ``value=""`` in
     silence where an absent map raises.  **What it does NOT buy is protection
     from the WRONG map**, and an adversarial review is why that is written
@@ -287,7 +269,7 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
     payment folds the card.  The one batch surface -- the grid, which since leaf ``X-bi-6-1``
     draws a transfer's LEGS off the parent -- prices them through
     :func:`~app.services.cash_ledger.amounts_by_key` with the page's
-    own basis (``routes/grid/_items.build_amount_maps``), the same door
+    own basis (``routes/grid/_figures._read_figures``), the same door
     this asks; every parent-transfer render site here is a one-row HTMX
     swap.
 
@@ -300,7 +282,7 @@ def transfer_budgets(xfer: Transfer) -> "dict[int, Decimal]":
     keyed by the TRANSFER's id, which is what the fragments index.
 
     **The read pass is OPENED here rather than threaded, exactly as the
-    transaction twin opens one** (:func:`fragment_amounts`, whose comment
+    transaction twin opens one** (:func:`fragment_basis`, whose comment
     carries the argument): a FRAGMENT is handed no pass -- it is reached by an
     HTMX swap that loaded nothing else -- and a pass-shaped caller builds one
     basis for everything it loaded instead.  Its owner is the transfer's OWN
@@ -341,7 +323,7 @@ def transfer_settled_amount(
 ) -> "dict[int, Decimal | None]":
     """Return ``{transfer_id: what the transfer's money DID}``, one entry.
 
-    What :func:`fragment_amounts`' second map holds for each of the
+    What :func:`amounts_against`'s second map holds for each of the
     transfer's sides, asked once of the transfer, for the two surfaces whose
     subject is the TRANSFER rather than one of its sides: the full-edit
     popover, whose Actual box (what the bank took) it prefills, and the
@@ -349,9 +331,8 @@ def transfer_settled_amount(
 
     **It asks the transfer** (**ruling#1983**, "price the parent, draw the
     side"; rule 14): :func:`~app.services.row_valuation.settled_figure`, the
-    value the grid's ``settled`` map holds for each of the transfer's sides
-    (:func:`~app.services.cash_ledger.settled_amounts_by_key` is that value
-    mapped over the sides, keyed by ``cell_key``).  So what this popover
+    value :func:`~app.services.cash_ledger.settled_amounts_by_key` maps over
+    the transfer's sides, keyed by ``cell_key``.  So what this popover
     corrects and what the cell beside it shows are one walk.  What a settled
     transfer's money moved is ONE figure on the transfer itself (plan step
     ``balance:X-bi-6-4d-2``:
@@ -361,7 +342,7 @@ def transfer_settled_amount(
 
     **Keyed by the TRANSFER's id, not a side's ``cell_key``**: the template's
     subject is the transfer.  **A map rather than a scalar for the reason
-    :func:`fragment_amounts` states**: a missing scalar renders ``value=""``
+    :func:`amounts_against` states**: a missing scalar renders ``value=""``
     in silence while a missing map raises, and this form is a surface where an
     empty figure would be POSTED BACK as the transfer's settled figure.
 
@@ -665,68 +646,23 @@ def render_transfer_cell(xfer: Transfer, **extra: Any) -> str:
 def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
     """Render a row's or a transfer side's grid cell with its amount and entry context.
 
-    Wraps render_template so every HTMX cell response includes the two
-    amount maps the display reads (:class:`RenderAmounts`), the ``entry_sums``
-    dict the progress indicator on tracked transactions needs, and the PAYDAY
-    the due-date caption is compared against.
+    Wraps render_template so every HTMX cell response includes everything the
+    partial reads: what the item has in the paycheck the cell is in
+    (:func:`part_drawn`), the price map, and the ``entry_sums`` dict the progress
+    indicator on tracked transactions needs.
 
     **One renderer for both shapes** (**ruling#1983**): the partial,
     ``grid/_transaction_cell.html``, draws a row and a transfer side and tells
-    them apart by its ``transfer_leg`` test, the way the grid page draws them,
-    and every map here is one call over the item, keyed by its ``cell_key``.
+    them apart by its ``transfer_leg`` test, the way the grid page draws them.
     A side's ``entry_sums`` is empty because a side holds no purchase
     (:attr:`~app.services.transfer_legs.TransferLeg.purchases`).  The
     transfer doors hand it the side
     :func:`~app.services.transfer_legs.leg_of` builds after the act, because
     the act may have just moved it
-    (``routes/transfers/_helpers._render_leg_surface``); nothing here reads
-    its record (**ruling#2136**).
-    ``render_transfer_leg_cell`` was this function spelled again for a leg,
-    with its own amounts producer and a hand-passed empty ``entry_sums``,
-    until that ruling.
+    (``routes/transfers/_helpers._render_leg_surface``).
 
-    **The caption is DECIDED by the route and drawn by the template**
-    (pay-calendar plan step C4-a-1).  The partial computed it itself, as
-    ``t.due_date != t.pay_period.start_date`` -- a lazy relationship load
-    issued from inside the render, once per distinct paycheck on a page
-    drawing N cells, and a template cannot be given a query budget.  Both
-    surfaces that draw this cell now call the same producer
-    (:func:`~app.services.grid_view_service.due_captions_by_key`), so a row
-    cannot caption one way on the grid and another in the fragment the same
-    click swaps in -- the rule :class:`RenderAmounts` above states for the
-    two amount maps, applied to the third thing a cell draws.
-
-    **The payday it needs is now this function's OWN load, and the count did
-    not change** (plan step ``pay_calendar:C13-b``).  This paragraph used to
-    say the read cost nothing here because every caller had already proved
-    ownership through ``txn.pay_period.user_id``
-    (``transactions/_helpers._get_owned_transaction`` and its siblings), so
-    the relationship was loaded before this ran.  Those doors read
-    ``txn.user_id`` now and hydrate nothing, so the reason is gone -- and the
-    load is not: it MOVED here, as a lazy load, and that is the honest
-    statement rather than either "still free" or "one statement worse".
-
-    **Re-measured 2026-09-03 on ``GET /transactions/<id>/cell``, both
-    spellings of the ownership door, same request:** 12 statements and 1
-    ``PayPeriod`` hydration EITHER SIDE.  The only difference is WHERE the
-    ``budget.pay_periods`` SELECT sits in the sequence -- fifth (the ownership
-    walk) before, sixth (this due caption) after.  The 2026-08-27 measurement
-    this paragraph quoted said 12 as well, so the number is unchanged and its
-    reason is not.
-
-    Deriving the owner's calendar here instead was built and rejected on the
-    2026-08-27 measurement -- it ADDED two statements on top of the load the
-    ownership check had already paid for, and bought only a re-check of an
-    ownership fact the route had just established.  **The arithmetic behind
-    that rejection has shifted and the conclusion has not**: it is now one
-    lazy load against a two-query derivation, so the derivation is still the
-    more expensive of the two.  ``start_date`` is the one column
-    ``budget.pay_periods`` actually stores, carried through
-    :func:`~app.services.pay_calendar.derive_periods` untouched, so it is the
-    same date the grid's derived window publishes.
-
-    **What the C key and the palette's Credit do is the fifth**
-    (task#3114, ruling#3112): ``credit_opens_popover``, the map the grid
+    **What the C key and the palette's Credit do** (task#3114, ruling#3112):
+    ``credit_opens_popover``, the map the grid
     page publishes from the same producer
     (``transaction_service.credit_opens_the_popover_by_key``), read off the
     OWNER's accounts (:func:`~app.services.movement_account.owner_accounts`),
@@ -743,25 +679,22 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
 
     Raises:
         AmountUnresolvable: From the resolver, for a parent whose rule cannot
-            answer (:func:`fragment_amounts`).
+            answer.
         BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
     """
     read_pass = fragment_pass(item)
-    amounts = amounts_against(item, read_pass.amounts())
+    part = part_drawn(item, read_pass)
+    budgets = amounts_by_key([item], read_pass.amounts())
     owner = owner_accounts(item.user_id)
     return render_template(
         "grid/_transaction_cell.html",
-        txn=item,
+        part=part,
         # What the C key and the palette's Credit do on this cell, from the
         # producer the grid page asks (task#3114): read off the
         # OWNER's accounts, the ones ``credit_cards`` takes.
         credit_opens_popover=credit_opens_the_popover_by_key([item], owner),
-        budgets=amounts.budgets,
-        settled=amounts.settled,
-        entry_sums=build_entry_sums_dict([item], amounts.budgets, owner),
-        due_captions=due_captions_by_key(
-            [item], {item.pay_period_id: item.pay_period.start_date},
-        ),
+        budgets=budgets,
+        entry_sums=build_entry_sums_dict([part], budgets, owner),
         payment_notes=payment_notes_by_key([item], read_pass),
         **extra,
     )

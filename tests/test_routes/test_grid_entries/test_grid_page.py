@@ -14,6 +14,7 @@ from app.routes._render_helpers import fragment_basis
 from app.services.cash_ledger import own_amounts_by_key
 
 from tests._test_helpers import append_balance_assertion, current_pay_period, settle_instant_on
+from tests.test_routes._drawn_parts import still_unpaid
 
 from ._helpers import _lists, _create_tracked_txn, _add_entry
 
@@ -227,7 +228,7 @@ class TestTheAmountFenceIsGone:
             with pytest.raises(
                 jinja2.exceptions.UndefinedError, match="budgets",
             ):
-                template.render(txn=txn)
+                template.render(part=still_unpaid(txn))
 
     def test_an_edit_form_without_the_map_fails_too(
         self, app, seed_user, seed_periods_today,

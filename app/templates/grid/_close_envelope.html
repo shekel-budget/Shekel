@@ -11,12 +11,12 @@
    the door closes only while both hold (`transactions.close_envelope`): a purchase
    recorded since the page was opened is not closed over unseen.
 
-   Reads `txn`, `id_prefix`, `entry_sums` and `budgets`, as the card does.
+   Reads `part`, `txn`, `id_prefix`, `entry_sums` and `budgets`, as the card does.
 #}
 {% from "_money_macros.html" import money %}
 {% set _prefix = id_prefix if id_prefix is defined and id_prefix else "" %}
 {% set _close_id = card_dom_id(txn, _prefix) | replace("card-", "card-close-", 1) %}
-{% set es = entry_sums.get(cell_key(txn)) %}
+{% set es = entry_sums.get(part.key) %}
 <div class="close-envelope px-3 pb-3">
   <button type="button" class="btn btn-link w-100 btn-touch-44 text-muted" data-bs-toggle="collapse"
           data-bs-target="#{{ _close_id }}" aria-expanded="false" aria-controls="{{ _close_id }}">

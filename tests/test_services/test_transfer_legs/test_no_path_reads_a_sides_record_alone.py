@@ -753,10 +753,14 @@ class TestAMoveThatReadsNoRecordFetchesNone:
 class TestAPaymentActFetchesItsTransfersRecordsOnce:
     """ruling#2136's "one query for all of them" for one transfer's act (finding#2147)."""
 
-    def test_mark_paid_fetches_the_pairs_records_in_one_statement(
+    def test_mark_paid_fetches_the_pairs_records_once_and_its_redraw_once(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Mark Paid on a grid leg fetches both sides' records once, in one statement.
+        """Mark Paid on a grid leg fetches both sides' records once, and its redraw once.
+
+        Two statements, each naming both sides.  The first is the press's.  The second is the
+        cell drawn after the save, which asks the records which paycheck they count in
+        (a Decision on step#6533).
 
         The seam pass builds the pair through ``transfer_legs.transfer_sides``,
         whose pre-load names both sides, and nothing after it fetches them
@@ -785,7 +789,7 @@ class TestAPaymentActFetchesItsTransfersRecordsOnce:
 
             assert response.status_code == 200
             assert db.session.get(Transfer, planned.id).status.is_settled
-            assert fetches == [{False, True}]
+            assert fetches == [{False, True}, {False, True}]
 
 
 class TestAReconcileFetchesItsTransfersRecordsOnce:

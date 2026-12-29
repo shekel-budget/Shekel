@@ -165,7 +165,6 @@ def query_expenses(
             money_on_balance=False,
         ),
         (joinedload(Transaction.category), recorded_load()),
-        (),
         side_records=True,
     )
     return [item for item in items if not _pays_a_card(item)]

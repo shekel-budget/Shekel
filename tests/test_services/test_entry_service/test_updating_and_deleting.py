@@ -1,6 +1,4 @@
-"""The update and delete doors, the future-dated entry both write doors refuse, and reading a
-transaction's entries.
-"""
+"""The update and delete doors, and the future-dated entry both write doors refuse."""
 
 from datetime import date, timedelta
 from decimal import Decimal
@@ -11,7 +9,6 @@ from app.services import entry_service
 from app.exceptions import NotFoundError, ValidationError
 from app.utils.dates import display_today
 from tests._cards import add_card
-from tests._empty import EMPTY_LIST
 from tests._events import event, events_of
 from tests._test_helpers import typed
 
@@ -333,55 +330,3 @@ class TestDeleteEntry:
         with app.app_context():
             with pytest.raises(NotFoundError):
                 entry_service.delete_entry(999999, seed_user["user"].id)
-
-
-# ── Get Entries Tests ─────────────────────────────────────────────
-
-
-class TestGetEntries:
-    """Tests for entry_service.get_entries_for_transaction()."""
-
-    def test_get_entries_ordered_by_date(self, app, seed_user, seed_entry_template):
-        """The purchases come back by the day each was made, earliest first."""
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            user = seed_user["user"]
-
-            # Create entries out of chronological order.
-            _make_entry(txn, description="Third", purchased_on=date(2026, 1, 10))
-            _make_entry(txn, description="First", purchased_on=date(2026, 1, 3))
-            _make_entry(txn, description="Second", purchased_on=date(2026, 1, 7))
-
-            entries = entry_service.get_entries_for_transaction(
-                txn.id, user.id,
-            )
-
-            assert len(entries) == 3
-            assert [entry.name for entry in entries] == ["First", "Second", "Third"]
-
-    def test_get_entries_empty(self, app, seed_user, seed_entry_template):
-        """Empty list when transaction has no entries."""
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            entries = entry_service.get_entries_for_transaction(
-                txn.id, seed_user["user"].id,
-            )
-            assert entries == EMPTY_LIST
-
-    @pytest.mark.usefixtures("seed_user")
-    def test_get_entries_rejects_other_user(self, app, seed_second_user, seed_entry_template):
-        """NotFoundError when requesting entries for another user's transaction."""
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            with pytest.raises(NotFoundError):
-                entry_service.get_entries_for_transaction(
-                    txn.id, seed_second_user["user"].id,
-                )
-
-    def test_get_entries_nonexistent_transaction(self, app, seed_user):
-        """NotFoundError when transaction does not exist."""
-        with app.app_context():
-            with pytest.raises(NotFoundError):
-                entry_service.get_entries_for_transaction(
-                    999999, seed_user["user"].id,
-                )

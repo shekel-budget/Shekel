@@ -80,7 +80,7 @@ def _loaded(seed_user, window):
         cash_flow=CashFlowSet.single(seed_user["account"]), ctx=_pass(seed_user), window=window,
         band=PlanBand.BALANCE_CONTRIBUTING, expenses_only=False, money_on_balance=False,
     )
-    return [cell_key(item) for item in load_plan_items(scope, (), ())]
+    return [cell_key(item) for item in load_plan_items(scope, ())]
 
 
 def test_a_screens_paychecks_hold_the_items_that_are_in_them(seed_user, seed_periods, waiting):
@@ -166,16 +166,21 @@ def _rent_paid(monkeypatch, seed_user, seed_periods):
 def test_a_paid_bill_is_found_in_the_paycheck_its_money_counts_in(
     seed_user, seed_periods, rent_paid,
 ):
-    """The grid and a companion's page ask the database for the fifth paycheck's, and get it."""
-    fifth = seed_periods[4].id
+    """The grid and a companion's page ask the database for the fifth paycheck's, and get it.
+
+    The fourth's page leaves it out, though the database may find it there as well
+    (``may_count_in``).
+    """
+    fourth, fifth = (period.id for period in seed_periods[3:5])
     scope = PlanScope(
         cash_flow=CashFlowSet.single(seed_user["account"]), ctx=_pass(seed_user),
         window=Paychecks((fifth,)), band=PlanBand.EVERY, expenses_only=False,
         money_on_balance=True,
     )
 
-    assert load_plan_items(scope, (), ()) == [rent_paid]
+    assert load_plan_items(scope, ()) == [rent_paid]
     assert get_visible_transactions(_pass(seed_user), fifth).transactions == [rent_paid]
+    assert get_visible_transactions(_pass(seed_user), fourth).transactions == EMPTY_LIST
 
 
 def test_a_days_figure_holds_the_money_wherever_it_counts(seed_user, rent_paid):

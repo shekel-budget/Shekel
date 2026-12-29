@@ -65,7 +65,6 @@ from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
-from app.models.transfer import Transfer
 from app.services.balance_at import (
     BalanceContext,
     card_books_open_on,
@@ -75,7 +74,7 @@ from app.services.balance_at import (
 from app.services.cash_ledger import AnchorPoint
 from app.services.money_moved import Share, purchases_of, recorded_load
 from app.services.stated_figure import StatedFigure
-from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
+from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.reconcile_service._zero_payment import (
     refuse_a_zero_payment,
 )
@@ -470,31 +469,6 @@ class Arm:
     event: str
 
 
-def filed_period(statement: Statement, row: Transaction | Transfer) -> DerivedPeriod:
-    """Return the pay period *row* is filed in, as the statement's calendar derives it.
-
-    The one lookup :func:`attributed_on` clamps against and a transfer block's
-    heading names (``_transfers.outstanding_transfers``), so an offer's
-    caption and its block's period cannot describe two paychecks.  Why it
-    cannot refuse through an arm's scope, and why it raises anyway, is
-    :func:`attributed_on`'s.
-
-    Args:
-        statement: The statement being reconciled, carrying the owner's
-            calendar.
-        row: A row filed in a period -- a plan row, or the TRANSFER a leg is
-            filed by (a leg's period is its parent's).
-
-    Returns:
-        The derived period.
-
-    Raises:
-        RuntimeError: *row* names a pay period the statement's calendar does
-            not hold (:meth:`~app.services.pay_calendar.PayCalendar.require_period`).
-    """
-    return statement.calendar.require_period(FiledRow.for_row(row))
-
-
 def attributed_on(statement: Statement, txn: Transaction | TransferLeg) -> date:
     """Return the day the projection lands *txn* on.
 
@@ -567,12 +541,13 @@ def attributed_on(statement: Statement, txn: Transaction | TransferLeg) -> date:
         RuntimeError: *txn* names a pay period the statement's calendar does
             not hold -- unconstructible through either arm's scope, and loud
             rather than silent if a future caller reaches this with a row from
-            somewhere else (:func:`filed_period`).
+            somewhere else (:meth:`~app.services.pay_calendar.PayCalendar.require_period`).
     """
     own = statement.own_day(txn)
     if own is not None:
         return own
-    return filed_period(statement, parent_of(txn)).attribution_day(txn.due_date)
+    planned_for = statement.calendar.require_period(FiledRow.for_row(parent_of(txn)))
+    return planned_for.attribution_day(txn.due_date)
 
 
 def lands_on_or_before(statement: Statement, txn: Transaction | TransferLeg) -> bool:

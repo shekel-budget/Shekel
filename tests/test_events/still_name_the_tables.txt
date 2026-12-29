@@ -145,6 +145,7 @@ tests/test_services/test_owner_cash_records.py: compares what a load hands back 
 tests/test_services/test_pay_period_admin.py: takes a payment off through the app's own remover, which is handed the stored rows
 tests/test_services/test_pay_period_reset/test_the_reset.py: takes a payment off through the app's own remover, which is handed the stored rows
 tests/test_services/test_plan_item_loader.py: moves a stored payment to another account, which no door does, and tests the row a transfer side's load hands back
+tests/test_services/test_plan_parts.py: reads what a plan has in one paycheck, which the app works out
 tests/test_services/test_reconcile_service/_helpers.py: stores purchases out of id order, and the app lets nobody choose an id
 tests/test_services/test_reconcile_service/test_the_outstanding_set.py: reads the purchases on a balance's list, which the app works out
 tests/test_services/test_reconcile_service/test_the_panel.py: reads the purchases on a balance's list, and hands an envelope's stored purchases to the app's own valuation

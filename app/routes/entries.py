@@ -26,7 +26,8 @@ from app.routes._shown_lines import read_posted
 from app.routes._typed_figure import typed_figure
 from app.enums import CardItemKindEnum
 from app.routes._render_helpers import (
-    fragment_amounts,
+    fragment_pass,
+    part_drawn,
     refresh_after,
     render_carried_into_cells,
     render_transaction_cell,
@@ -40,12 +41,11 @@ from app.services import entry_service
 from app.services.balance_at import BalanceContext
 from app.services.card_cash_back import short_after_the_press
 from app.services.card_item import item_kind_of_row
+from app.services.cash_ledger import amounts_by_key
 from app.services.grid_view_service import card_dom_id
 from app.services.movement_account import owner_accounts, purchase_choices
 from app.services.match_press import OwnerOnly, Press, Shown
 from app.services.money_moved import Share, recorded_for
-from app.services.pay_calendar import FiledRow, calendar_for
-from app.services.planned_and_spent import planned_and_spent
 from app.exceptions import NotFoundError, PageOutOfDate, ValidationError
 from app.utils.auth_helpers import (
     get_accessible_transaction,
@@ -153,11 +153,13 @@ def _render_entry_list(
 ) -> str:
     """Render the entry list partial for a transaction.
 
-    Loads entries, computes remaining balance, and checks for
-    out-of-period dates (OP-4 date awareness).
+    What the envelope has in one paycheck
+    (:func:`~app.routes._render_helpers.part_drawn`): what was bought there and
+    what is left.
 
     Args:
-        txn: The parent Transaction object.
+        txn: The parent Transaction, on a request whose door has checked who asks
+            (:func:`~app.utils.auth_helpers.get_accessible_transaction`).
         editing_id: Optional entry ID currently being edited.
             When set, the template shows an inline edit form
             for that entry instead of the display row.
@@ -171,32 +173,15 @@ def _render_entry_list(
     Returns:
         Rendered HTML string.
     """
-    purchases = entry_service.get_entries_for_transaction(
-        txn.id, current_user.id,
-    )
-    budgets = fragment_amounts(txn).budgets
-    # The paycheck this row is FILED in, DERIVED (pay-calendar plan step
-    # C4-a-3).  The producer read ``txn.pay_period`` for its span until then,
-    # which is the stored ``end_date`` plan step C4-c dropped.
-    #
-    # The calendar belongs to the row's OWNER, spelled ``txn.user_id`` rather
-    # than ``current_user.id``, because this fragment also serves the
-    # COMPANION -- ``get_entries_for_transaction`` above validated the caller
-    # against exactly that owner, so the two agree by construction and a
-    # companion is not handed their own (empty) schedule.  It was
-    # ``txn.pay_period.user_id`` until plan step ``pay_calendar:C13-b``: the
-    # owner is a COLUMN on the row now, so asking the paycheck for it is a
-    # second walk to one value.
-    #
-    # ``require_period`` and not ``period_by_id``: the id comes off a stored
-    # row whose foreign key is NOT NULL and ``ON DELETE CASCADE``, so "this
-    # owner's calendar does not hold it" is not a state a purchase list may
-    # render past.
+    # The row's OWNER's pass (:func:`fragment_pass`), because this fragment also
+    # serves the COMPANION, who has no schedule and no accounts of their own.
     #
     # **The READ ORDER: the row first, the paydays second, and no door that
-    # deletes paydays can commit between them.**  Four routes reach here.
-    # The GET (:func:`list_entries`) is a query, so one ``REPEATABLE READ``
-    # snapshot holds both reads (``app.db_transaction``).  The three writes
+    # deletes paydays can commit between them**, so the paycheck a part is in is
+    # always one the pass's calendar holds (``require_period``).  Four routes
+    # reach here.  The GET (:func:`list_entries`) is a query, so one
+    # ``REPEATABLE READ`` snapshot holds both reads (``app.db_transaction``).
+    # The three writes
     # draw the list in the command transaction their commit or rollback
     # opens, which takes the owner's write lock before its first read (plan
     # step ``balance:X-bn``); every door that deletes paydays, ``POST
@@ -206,31 +191,21 @@ def _render_entry_list(
     # commit or rollback and this redraw (finding **BAL-565**, ruled to ship
     # so, **R-BAL156**); plan step ``balance:X-dc`` makes each save one
     # transaction.
-    #
-    # *Until plan step ``balance:X-bn`` such a door could commit between the
-    # row read and the payday read under ``READ COMMITTED`` (balance finding
-    # **N-358**): the identity-mapped ``txn.pay_period`` still answered while
-    # this calendar no longer held the id, and ``require_period`` raised.
-    # This comment named that door rather than coping with it, for the reason
-    # ``require_period``'s docstring gives.  A first draft had said the
-    # calendar is read AFTER the row so no concurrent write can remove the
-    # period it needs, which argued only about APPENDS (adversarial review,
-    # 2026-08-31).*
-    period = calendar_for(txn.user_id).require_period(
-        FiledRow.for_row(txn),
-    )
+    read_pass = fragment_pass(txn)
     # The accounts a new purchase may name (plan step credit_card:CC-5-2) and
     # the cards its CC tick offers (task#2930): the row's own plus
     # every account of the OWNER's that holds cash (ruling#3227), and the
     # owner's cards, by the row's owner for
-    # the calendar's reason -- the purchase door gates against ``txn.user_id``
+    # the pass's reason -- the purchase door gates against ``txn.user_id``
     # (ruling R-CC11), so a companion's refresh carries the owner's picker.
     # What each purchase's X and CC tick would leave unexplained on the
     # statement screen, and whether the session's user may be shown it (plan
     # step ``credit_card:CC-5-4a-5``, rulings **R-CC80** / **R-CC132**), read
     # off the same row the list is.
     purchase_list = entry_service.entry_list_view(
-        purchases, planned_and_spent(txn, budgets[txn.id]), period,
+        part_drawn(txn, read_pass),
+        amounts_by_key([txn], read_pass.amounts())[txn.id],
+        read_pass.calendar(),
         purchase_choices(txn, owner_accounts(txn.user_id)),
         entry_service.purchase_controls([txn], current_user.id)[txn.id],
     )

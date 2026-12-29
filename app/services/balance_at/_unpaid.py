@@ -42,7 +42,15 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.pay_calendar import FiledRow
-from app.services.unpaid_item import Record, UnpaidItem, UnpaidSide, unpaid_on
+from app.services.transfer_legs import PlanItem, parent_of
+from app.services.unpaid_item import (
+    ItemKey,
+    Record,
+    UnpaidItem,
+    UnpaidSide,
+    key_of,
+    unpaid_on,
+)
 from app.utils.balance_predicates import (
     balance_contributing_clause,
     is_projected_clause,
@@ -56,7 +64,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Unpaid:
-    """An owner's unpaid items, and each account's view of them.
+    """An owner's unpaid items, each found by its row, and each account's view of them.
 
     Attributes:
         items: Every one: the bills and income by row id, then the transfers.
@@ -72,6 +80,23 @@ class Unpaid:
             for side in item.sides():
                 sides[side.account_id].append(side)
         return {account_id: tuple(held) for account_id, held in sides.items()}
+
+    @cached_property
+    def _by_key(self) -> Mapping[ItemKey, UnpaidItem]:
+        """Each item under which one it is (:func:`~app.services.unpaid_item.key_of`)."""
+        return {item.key: item for item in self.items}
+
+    def of(self, plan: PlanItem) -> UnpaidItem | None:
+        """Return *plan* as an unpaid item, or ``None`` where it is not one.
+
+        Args:
+            plan: One of the owner's rows, or a side of one of their transfers.
+
+        Returns:
+            The item, which says which paycheck it is in; ``None`` for one paid, cancelled or
+            deleted.
+        """
+        return self._by_key.get(key_of(parent_of(plan)))
 
     def on(self, account_id: int) -> tuple[UnpaidSide, ...]:
         """Return what is unpaid on *account_id*, a transfer on either end of it included.

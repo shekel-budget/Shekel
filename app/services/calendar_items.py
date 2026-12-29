@@ -384,7 +384,6 @@ def query_transactions_for_range(
             joinedload(Transaction.pay_period),
             recorded_load(),
         ),
-        (),
     )
 
 

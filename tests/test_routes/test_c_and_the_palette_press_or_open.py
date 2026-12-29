@@ -45,6 +45,7 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
 )
+from tests.test_routes._drawn_parts import still_unpaid
 
 _EIGHT_HUNDRED = Decimal("800.00")
 # The paycheck ``seed_periods_today`` puts today in.
@@ -357,7 +358,7 @@ class TestTheGridPageSaysTheSame:
         assert "data-credit-opens-popover" not in span
 
 class TestTheMapIsRequired:
-    """``credit_opens_popover`` is a REQUIRED map of the cell partial, as ``due_captions`` is."""
+    """``credit_opens_popover`` is a REQUIRED map of the cell partial, as ``budgets`` is."""
 
     def test_a_render_without_the_map_fails(self, app):
         """``credit_opens_popover[key]`` on an absent map raises ``UndefinedError``.
@@ -380,10 +381,7 @@ class TestTheMapIsRequired:
             with pytest.raises(
                 jinja2.exceptions.UndefinedError, match="credit_opens_popover",
             ):
-                template.render(
-                    txn=txn, budgets={1: Decimal("1200.00")},
-                    settled={1: None},
-                )
+                template.render(part=still_unpaid(txn), budgets={1: Decimal("1200.00")})
 
 
 class TestTheMapOverMixedRows:

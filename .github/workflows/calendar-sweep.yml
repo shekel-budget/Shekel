@@ -34,7 +34,9 @@
 # four workers were killed for memory, the first after 23 minutes with 39 MB
 # left (task#5147, the copy's probe run 30, 2026-12-22).  Split so, every one
 # of the 30 jobs there kept at least 126 MiB free, and none was killed (probe
-# run 31, 2026-12-22); the whole run took 65 minutes on its six machines.
+# run 31, 2026-12-22); the whole run took 65 minutes on its six machines.  The
+# suite has since outgrown six there: a shard's two workers were killed, the
+# first with 41 MiB left (probe run 46, 2026-12-29), which step#7535 mends.
 #
 # A FAILED RUN reaches the developer by GitHub's email, and on the Gitea on
 # this project's own computer, which sends no mail, by a card a program there
@@ -50,10 +52,13 @@
 # the job up (tools/ci/test_scheduled_checks.py).  Each step's is twice its
 # longest successful run on either host, rounded up to a whole five minutes
 # (ruling#2330).  The suite's, one shard's, took from 12.8 to 26.3 min on GitHub
-# over every job that passed (run 52422492708, 2026-12-28).  The checkout, the
-# lock and the suite's tools took at most 12 s, 50 s and 1 s there, and 22 s,
-# 77 s and 1 s on the copy (probe run 31, 2026-12-22).  Gitea and its runner end
-# any job at 3 hours, which the job's limit stays under.
+# over every job that passed (run 52422492708, 2026-12-28).  None has passed on
+# the copy since the suite outgrew its machines (step#7535): there one took from
+# 22.5 minutes to over 55, the longest while other suites ran beside it (run 45,
+# 2026-12-28).  The checkout, the lock and the suite's tools took at most 12 s,
+# 50 s and 1 s on GitHub, and 22 s, 77 s and 1 s on the copy (probe run 31,
+# 2026-12-22).  Gitea and its runner end any job at 3 hours, which the job's
+# limit stays under.
 
 name: Calendar sweep
 

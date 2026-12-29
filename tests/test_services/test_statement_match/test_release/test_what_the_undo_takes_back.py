@@ -297,30 +297,6 @@ class TestWhatTheUndoLEAVESStanding:
         assert released.removed_rows == 1
         assert released.kept_containers == 1
 
-    def test_an_envelope_the_owner_edited_stays_without_refusing(self, seed_user):
-        """A budget line they have adopted is theirs, and the undo says so.
-
-        The asymmetry with a created PURCHASE is the ruling: a purchase the
-        owner edited REFUSES the undo, because it is what the act is about;
-        a container they edited simply stays, because leaving one standing
-        costs nothing -- it budgets `0.00` and books nothing.
-        """
-        line = _a_swipe(seed_user)
-        created = _record(
-            seed_user, line, new_envelope=_a_new_envelope(seed_user),
-        )
-        db.session.flush()
-        envelope = db.session.get(Transaction, created.transaction_id)
-        envelope.name = "Home improvement"
-        db.session.flush()
-
-        released = _release(seed_user, created.match_id)
-        db.session.flush()
-
-        assert event(created.entry_id) is None
-        assert db.session.get(Transaction, created.transaction_id) is not None
-        assert released.kept_containers == 1
-
     def test_an_envelope_the_owner_picked_is_never_removed(self, seed_user):
         """The destination arm creates no container, so none can go.
 

@@ -14,12 +14,13 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.routes.accounts._statement_release import _release_report
-from app.services import statement_match, transfer_service
+from app.services import statement_match
 from app.services.statement_match import RowKind, accepted_register, ReleasedMatch, Verb
 from app.services.statement_match._acts import shares_named
 from app.services.statement_match._release import planned_removals
 from app.services.statement_match._removals import InheritedTransfers
 from app.services.statement_match._sentence import for_accepted
+from tests._by_hand import saved_by_hand
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import all_made
 from tests._made_transfers import MOVED, a_savings, make_transfer, transfers_of
@@ -217,10 +218,7 @@ class TestItsUndoSaysWhoMadeTheTransfer:
         """Renamed before the hand-over: the owner's, so it stays, and it was handed."""
         savings, _, made = _pressed(seed_user)
         (transfer,) = transfers_of(seed_user)
-        transfer_service.update_transfer(
-            transfer.id, seed_user["user"].id, name="Rainy day savings",
-        )
-        db.session.commit()
+        saved_by_hand(transfer, name="Rainy day savings")
         accepted = _matched(
             seed_user, savings, _savings_line(seed_user, savings),
         )

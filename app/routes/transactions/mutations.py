@@ -37,6 +37,7 @@ from app.services import (
     transaction_service,
 )
 from app.services.match_press import Press
+from app.services.money_writer import HandEdit
 from app.exceptions import NotFoundError, ValidationError
 from app.utils.auth_helpers import require_owner
 from app.utils.balance_predicates import starts_or_stops_a_cancel
@@ -346,11 +347,15 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
             # as an uncaught ``IntegrityError``.  Found by adversarial review; the comment below
             # claimed the three excepts covered the whole tail, and they covered the
             # tail while the first flush had moved above it.
-            refusal = _apply_field_updates(
-                txn, data,
-                amount_authored=amount_authored, period_changed=period_changed,
-                target_period=target_period,
-            )
+            #
+            # A change by hand is of these alone (step#7253): closing or reopening an
+            # envelope changes nothing it holds.
+            with HandEdit.before(txn):
+                refusal = _apply_field_updates(
+                    txn, data,
+                    amount_authored=amount_authored, period_changed=period_changed,
+                    target_period=target_period,
+                )
             if refusal is not None:
                 one_save.abandon()
                 return refusal

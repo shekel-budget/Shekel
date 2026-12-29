@@ -34,9 +34,8 @@ _EVENT_MODELS = frozenset({
 #: and the owner are left out: other models have them, and a name alone cannot say whose is
 #: written.
 _THEIR_COLUMNS = frozenset({
+    "changed_by_hand_at",
     "covers_settlement",
-    "created_definition_version_id",
-    "created_version_id",
     "expense_transfer_id",
     "figure_source_id",
     "income_transfer_id",

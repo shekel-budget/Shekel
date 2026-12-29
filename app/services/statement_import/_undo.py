@@ -38,8 +38,7 @@ entry member, an ``observed`` posting day equal to the line's, and the line's
 own figure -- matched **62 purchases the app already had** alongside the 103,
 because an accepted match wrote exactly those facts onto a row it merely
 re-dated and could re-price (until step#7252).  A marker inferred from it would arm this door to
-delete the owner's own records, which is the guess ``created_version_id``
-exists to replace.  What those 165 rows have instead is the door
+delete the owner's own records.  What those 165 rows have instead is the door
 ``entry_service`` gained in the same step: measured on that database, all 103
 are removable by hand and 0 are refused.
 

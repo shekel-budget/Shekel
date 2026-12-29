@@ -1,21 +1,13 @@
 """The record of a transfer the Transfer button made, as the acts after the press read it.
 
 step#5047.  The button's act records the transfer it made
-(``budget.statement_match_creations``, task#5267) at the revision the act
-left it, and its one-time definition's revision beside it (task#5699), and
-two later acts read that record.
+(``budget.statement_match_creations``, task#5267), and two later acts read that record.
 
 **Matching the transfer's OTHER side** (the other account's line, item 3 of
 the card) stores nothing of that line's (step#7252), but where the line is the
 paying account's it moves the transfer to the line's paycheck (ruling#5260,
-:mod:`._paying_day`).  That is the code's own write, and it raises the
-transfer's ``version_id``.  So the match
-RESTAMPS the transfer's revision the record holds
-(``money_writer.attach``, told :attr:`MadeTransfers.current`; no match writes
-the definition, whose revision it holds too), or the undo would read the match as an edit of the
-owner's.  **Only a record still current before the match wrote is
-restamped**: one the owner had already edited, the transfer or its
-definition, keeps its stale revision, so the match never launders an edit.
+:mod:`._paying_day`).  That is the app's own write and no change of the owner's, so it leaves
+the record as it was: only a person's save dates it (``money_writer.HandEdit``, step#7253).
 
 **Undoing the act that holds the record** (:mod:`._release`) asks two
 questions of it, each answered here:
@@ -25,7 +17,7 @@ questions of it, each answered here:
   the record (ruling#5259, :func:`_other_side_act`), so the transfer goes
   with the LAST line matched to it;
 * has the owner made it theirs?  Then the transfer stays and only the line
-  comes free (ruling#5423, :func:`_is_theirs`): an undo refusing here would
+  comes free (ruling#5423, ``changed_by_hand_at``): an undo refusing here would
   be a dead end, the Transfers page's delete refusing a transfer whose line
   is matched (measured 2026-12-21, soft and hard alike).
 
@@ -58,94 +50,29 @@ from ._scope import ReviewScope
 from ._subjects import CandidateRow, RowKind
 
 
-@dataclass(frozen=True)
-class MadeTransfers:
-    """The records of the transfers among one match's rows that the button made, read once.
-
-    Read by :func:`~._accept.record_match` before anything is written, for
-    its two readers: :func:`~._paying_day.paying_days`, which says where each
-    transfer moves, and the writer, which stamps the current ones again once
-    the match's writes are done.  One read, so the two cannot be told of
-    different records.
-
-    **The definition's revision is not restamped, because no match writes the
-    definition** (task#5699): it settles the transfer's side and moves the
-    transfer's paycheck and day (:meth:`~._paying_day.PayingDay.fields`), each a
-    write of the transfer alone, and the definition's revision standing across
-    both is measured (``test_the_undo``).  A match that came to write it would
-    leave the record reading the owner's edit, so the undo would keep the
-    transfer: the side that loses no money.
-
-    Attributes:
-        records: Each record naming a transfer one of the rows is a side of,
-            its transfer loaded.  Empty for every match but one of a side of
-            a transfer the button made.
-        current: The ids of the records whose two revisions were their
-            transfer's and its definition's own when read, before the match
-            wrote anything (:func:`_unedited`).
-    """
-
-    records: "tuple[StatementMatchCreation, ...]"
-    current: frozenset[int]
-
-    @classmethod
-    def among(
-        cls, scope: ReviewScope, rows: "Iterable[CandidateRow]",
-    ) -> "MadeTransfers":
-        """Return the records of the transfers among *rows* that an act of the button made.
-
-        Args:
-            scope: The pass, whose owner the records are held to.
-            rows: The match's member rows, as submitted.
-
-        Returns:
-            The :class:`MadeTransfers`; no query where no row is a
-            transfer's side.
-        """
-        transfer_ids = {
-            row.transfer_id for row in rows if row.transfer_id is not None
-        }
-        if not transfer_ids:
-            return cls(records=(), current=frozenset())
-        records = tuple(
-            db.session.query(StatementMatchCreation).filter(
-                StatementMatchCreation.user_id == scope.owner_id,
-                StatementMatchCreation.transfer_id.in_(transfer_ids),
-            ).order_by(StatementMatchCreation.id)
-        )
-        return cls(
-            records=records,
-            current=frozenset(
-                record.id for record in records if _unedited(record)
-            ),
-        )
-
-
-def _unedited(creation: StatementMatchCreation) -> bool:
-    """Whether the transfer *creation* records, and its definition, stand as the record has them.
-
-    The one statement of "no write since the act" (or since the last match
-    restamped it, ``money_writer.attach``), read by both the match and
-    the undo.  Two revisions, because the owner edits a one-time transfer in
-    two places (task#5699): the grid's card writes the transfer, and the
-    Transfers page writes its DEFINITION, which a settled transfer never
-    follows (``routes/transfers/_instances.non_repeating_live_transfers``
-    takes Projected ones).  The definition's moves on each edit there, a
-    rename, a category, the accounts, and a price, the series bumping it
-    (``template_amount_service._series_changed``).
+def made_transfers(
+    scope: ReviewScope, rows: "Iterable[CandidateRow]",
+) -> "tuple[StatementMatchCreation, ...]":
+    """Return the records of the transfers among *rows* that an act of the button made.
 
     Args:
-        creation: The record of a transfer the button made, its transfer
-            standing.
+        scope: The pass, whose owner the records are held to.
+        rows: The match's member rows, as submitted.
 
     Returns:
-        ``True`` when both revisions are the record's.
+        One for each transfer the button made, the transfer loaded.  Empty, and no query, where
+        no row is a transfer's side.
     """
-    transfer = creation.transfer
-    return (
-        transfer.version_id == creation.created_version_id
-        and transfer.template.version_id
-        == creation.created_definition_version_id
+    transfer_ids = {
+        row.transfer_id for row in rows if row.transfer_id is not None
+    }
+    if not transfer_ids:
+        return ()
+    return tuple(
+        db.session.query(StatementMatchCreation).filter(
+            StatementMatchCreation.user_id == scope.owner_id,
+            StatementMatchCreation.transfer_id.in_(transfer_ids),
+        ).order_by(StatementMatchCreation.id)
     )
 
 
@@ -182,37 +109,6 @@ def _other_side_act(creation: StatementMatchCreation) -> StatementMatch | None:
     return None
 
 
-def _is_theirs(creation: StatementMatchCreation) -> bool:
-    """Whether the owner has made the transfer *creation* records their own.
-
-    Two edits make it theirs (ruling#5423).  A write since the act left it
-    to the transfer or to its definition, read by their revisions
-    (:func:`_unedited`): a rename, a category, a figure, a move to another
-    paycheck or account, a revert to Projected, whether made on the grid's
-    card or on the Transfers page.  Matching its other side is not one
-    (``money_writer.attach``).  Or a cadence given to its definition,
-    which makes the transfer a recurring definition's occurrence rather than
-    the one-time transfer the act made (``Transfer.is_placed``).
-
-    **The cadence is its own arm because it moves neither revision**
-    (measured 2026-12-22, task#5699): the rule row holds the key to its
-    definition, so ``recurrence.author_rule``, the one writer a cadence
-    given on the Transfers page goes through, writes no column of the
-    definition, and its ``version_id`` stands while ``recurs`` turns
-    ``True``.  A save there that gives a cadence gives the button's
-    definition a category too, the select having no empty option, but a
-    crafted request need not.
-
-    Args:
-        creation: The record of a transfer the button made, its transfer
-            standing.
-
-    Returns:
-        ``True`` when the undo keeps the transfer.
-    """
-    return not _unedited(creation) or not creation.transfer.is_placed
-
-
 def _removal(
     creation: StatementMatchCreation, account_id: int, named: list[Share],
 ) -> PlannedRemoval:
@@ -226,13 +122,13 @@ def _removal(
     the payment that moved on it, positive INTO the account.  The act names that
     payment, so it is one of the shares already read, and it stands while the act
     names it, the member's key being ``NO ACTION``.  Nothing here refuses: a
-    transfer the owner has made theirs never reaches here (:func:`_is_theirs`),
+    transfer the owner has made theirs never reaches here,
     and the removal itself (``one_time_transfer.remove_one_time_transfer``) frees
     no line, the act being gone and no act naming the other side.
 
     Args:
-        creation: The act's record of the transfer, which stands unedited
-            and still one-time.
+        creation: The act's record of the transfer, which nobody has changed by
+            hand.
         account_id: The act's account, one of the transfer's two.
         named: The records the act names, each as its share.
 
@@ -298,7 +194,7 @@ def transfer_plan(match: StatementMatch, named: list[Share]) -> TransferPlan:
         if other is not None:
             handed_on.append(HandOn(record=creation, to=other))
             kept.append(creation)
-        elif _is_theirs(creation):
+        elif creation.changed_by_hand_at is not None:
             kept.append(creation)
         else:
             removals.append(_removal(creation, match.account_id, named))

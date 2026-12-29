@@ -1,11 +1,13 @@
 """What a match created is read by the bank line, each fact from its own column.
 
 As :mod:`.test_reading` does for money that moved: the whole of what is read is checked against
-what the doors were asked for.  The two counters and the handing on, which no key holds to
-another row, are then changed by SQL one at a time, and that reading and no other has to change.
+what the doors were asked for.  The day it was changed by hand and the handing on, which no key
+holds to another row, are then changed by SQL one at a time, and that reading and no other has
+to change.
 """
 
 from dataclasses import replace
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
@@ -50,38 +52,34 @@ def test_a_purchase_and_the_envelope_made_to_hold_it(seed_user):
     [bought] = purchases_of(envelope)
     purchase = Made(
         line_ids=frozenset({line.id}), account_id=seed_user["account"].id,
-        owner_id=seed_user["user"].id, what=bought.ref, version=bought.record.version,
-        definition_version=None, handed_on=False,
+        owner_id=seed_user["user"].id, what=bought.ref, by_hand_at=None, handed_on=False,
     )
 
     assert set(made_by(line.id)) == {
-        purchase, replace(purchase, what=Plan(envelope.id), version=envelope.version_id),
+        purchase, replace(purchase, what=Plan(envelope.id)),
     }
     assert all_made() == made_by(line.id)
 
 
 def test_a_transfer(seed_user):
-    """Named as a transfer, with its own counter and its definition's."""
+    """Named as a transfer, and changed by nobody yet."""
     _, line, _, transfer = _pressed(seed_user)
 
     assert made_by(line.id) == (Made(
         line_ids=frozenset({line.id}), account_id=seed_user["account"].id,
         owner_id=seed_user["user"].id, what=Plan(transfer.id, is_transfer=True),
-        version=transfer.version_id, definition_version=transfer.template.version_id,
-        handed_on=False,
+        by_hand_at=None, handed_on=False,
     ),)
 
 
-@pytest.mark.parametrize("fact, column", [
-    ("version", "created_version_id"),
-    ("definition_version", "created_definition_version_id"),
-    ("handed_on", "inherited"),
+@pytest.mark.parametrize("fact, column, after", [
+    ("by_hand_at", "changed_by_hand_at", datetime(2026, 3, 4, 17, 5, tzinfo=UTC)),
+    ("handed_on", "inherited", True),
 ])
-def test_a_change_to_one_column_changes_that_fact_alone(seed_user, fact, column):
+def test_a_change_to_one_column_changes_that_fact_alone(seed_user, fact, column, after):
     """No fact is read off another's column."""
     _, line, _, _ = _pressed(seed_user)
     [before] = made_by(line.id)
-    after = True if fact == "handed_on" else 71
 
     _change(**{column: after})
 

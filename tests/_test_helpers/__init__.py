@@ -106,10 +106,13 @@ from ._migrations import (
 )
 from ._sides_with_no_day import plant_sides_with_no_day
 from ._step_downs import (
+    a_record_of_what_a_match_made,
     have_each_opening_state_itself,
     let_a_due_date_be_empty,
     give_the_bill_row_its_day_back,
+    keep_the_version_of_what_a_match_made,
     with_the_bill_rows_day_back,
+    with_the_version_of_what_a_match_made,
     require_a_due_date_again,
     step_down_through_the_old_credit_drop,
     step_down_through_the_payment_rule,

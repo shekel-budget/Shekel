@@ -20,12 +20,12 @@ from app.services import (
     transaction_service,
 )
 from app.services.money_moved import on_its_way
-from app.models.statement_match import StatementMatch, StatementMatchCreation
+from app.models.statement_match import StatementMatch
 from app.services.statement_match._acts import shares_named
 from app.services.statement_match._release import planned_removals
 
 from tests._empty import EMPTY_LIST
-from tests._events import event, planted, reopened
+from tests._events import event, planted
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._paid_on import paid_on
 
@@ -318,85 +318,3 @@ class TestTheDeleteRemovesTheRowItWasHANDED:
         )
 
         assert first == replace(first, subject=other)
-
-
-class TestARevertedSubjectIsRefusedAsAnEdit:
-    """A subject the owner reverted since the match refuses the undo as an EDIT.
-
-    **Plan step balance:X-bx made this path live, and nothing entered it
-    before it.**  That step widened
-    :func:`~app.services.row_valuation.settled_contribution` -- and through it
-    the matcher's row-leg producer of the time, ``cash_ledger.settled_cash_leg``
-    -- to REFUSE a row that has not settled, where it used to price the row's
-    plan column; three readers in this package caught that refusal, because
-    they render the review page and a raise there would strand the account
-    with no in-app repair (finding **N-302**), and on those three the refusal
-    changed an ANSWER rather than failing a test.  ``grep -rn
-    AmountUnresolvable tests/test_services/test_statement_match/`` returned
-    NOTHING before this class: the step's own full-suite mutation probe could
-    not have seen a defect there.  It had one, graded below.
-
-    **Since ruling R-BAL81 (plan step balance:X-bi-4a) nothing here can fail
-    to price.**  A row is worth what its covering movement moves, a stored
-    figure: a REVERTED subject holds no movement (step#6229), so it is worth
-    ``0.00`` (it holds no payment), and the version test refuses
-    the undo as the edit it is -- the same row and the same sentence the
-    catching arm produced.  The catches and the second sentence ("the app
-    can no longer work out what that row is worth", for a refusal with no
-    edit behind it) are deleted with the refusal, and the case that pinned
-    that arm on an UNEDITED subject is deleted with them: its state, a
-    reverted row at its creation revision, was one no door could write.
-
-    The reachable shape is an ordinary REVERT.  A subject a match minted is
-    settled when the act records it, so reverting that row to Projected both
-    bumps ``version_id`` (the owner has edited it) and takes its covering
-    movement away (it is worth nothing to the undo).
-    """
-
-    def test_a_reverted_subject_is_refused_for_the_edit_not_for_the_price(self, seed_user):
-        """The message defect X-bx introduced, as its own control.
-
-        Both refusals were honest about refusing, so no money moved either
-        way and a test asserting "the undo refuses" would pass on the defect.
-        What separated them is what the owner is TOLD: the price sentence
-        said the app cannot work out what the row is worth and offered no
-        repair, which was false here -- the row was reverted, and the edit
-        sentence names that and tells them what to do about it.
-
-        The undo priced BEFORE it compared revisions, so once the
-        price started refusing, the price sentence won a race the edit
-        sentence used to win; the fix stated the revision test in the refusal
-        path too.  Under ruling **R-BAL81** the price cannot refuse -- the
-        reverted subject is worth ``0.00`` -- so the edit sentence is the only
-        one left, and this case pins that the price sentence is gone.
-        """
-        subject = a_transaction(
-            seed_user, name="Residual", amount="41.00", template=False,
-            status=StatusEnum.DONE,
-            settled_on=seed_user["bootstrap_period"].start_date,
-        )
-        db.session.flush()
-        creation = StatementMatchCreation(
-            match_id=0, account_id=seed_user["account"].id,
-            transaction_id=subject.id, transaction_entry_id=None,
-            # The revision this act left the row at.
-            created_version_id=subject.version_id,
-        )
-
-        # The owner REVERTS it: out of the settled band, and a revision later.
-        reopened(subject)
-        assert subject.version_id != creation.created_version_id
-        # The precondition the case rests on: the reverted row is worth
-        # nothing (the revert took its movement away), and nothing refuses to
-        # say so.
-        assert paid_on(subject, subject.account_id) == Decimal("0.00")
-
-        row, refusal = statement_match._release._row_removal(  # pylint: disable=protected-access
-            creation, subject,
-        )
-
-        assert refusal is not None
-        assert "you have edited that row since" in refusal
-        assert "can no longer work out what that row is worth" not in refusal
-        # A refused act reports nothing to remove.
-        assert row.cash_amount == Decimal("0.00")

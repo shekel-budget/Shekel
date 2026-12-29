@@ -69,6 +69,69 @@ _STATE_AN_OLDER_WRITERS_OPENING = (
 )
 
 
+#: step#7253's revision, whose ``downgrade()`` keeps the version a made thing was left at in
+#: place of the date somebody changed it.
+_CHANGED_BY_HAND_REVISION_FILE = "a27c4e9b1f83_one_date_says_he_changed_what_a_match_made.py"
+
+
+def keep_the_version_of_what_a_match_made(db_session):
+    """Run ``a27c4e9b1f83``'s downgrade, for a case about any revision below it.
+
+    The suite's database is built at head, where a record of what a match made holds the date
+    somebody changed the thing and no version (step#7253).  The mapped class is head's, so a
+    case goes on by SQL (:func:`a_record_of_what_a_match_made`).  It does not come back up, for
+    :func:`step_down_through_the_transfer_column_drop`'s reason.
+
+    Args:
+        db_session: The test ``db.session``.  Committed.
+    """
+    run_migration_callable(
+        load_migration_module(_CHANGED_BY_HAND_REVISION_FILE).downgrade, db_session,
+    )
+
+
+def with_the_version_of_what_a_match_made(step):
+    """Return an older revision's *step*, to be run below ``a27c4e9b1f83``.
+
+    As :func:`with_the_bill_rows_day_back`: down, *step*, and back up, in the one transaction.
+
+    Args:
+        step: The older migration module's ``upgrade`` or ``downgrade``.
+
+    Returns:
+        A callable of no arguments, for :func:`run_migration_callable`.
+    """
+    revision = load_migration_module(_CHANGED_BY_HAND_REVISION_FILE)
+
+    def run():
+        """Down to the versions, *step*, and back up."""
+        revision.downgrade()
+        step()
+        revision.upgrade()
+
+    return run
+
+
+def a_record_of_what_a_match_made(db_session, match, **columns):
+    """Record by SQL that *match* made a thing, below ``a27c4e9b1f83``, and return its id.
+
+    The thing is at version 1 where *columns* says no other.
+
+    Args:
+        db_session: The test ``db.session``.
+        match: The match.
+        **columns: What it made, by the record's own column, and any other column to set.
+    """
+    held = {
+        "match_id": match.id, "account_id": match.account_id, "user_id": match.user_id,
+        "created_version_id": 1, **columns,
+    }
+    return db_session.execute(text(
+        f"INSERT INTO budget.statement_match_creations ({', '.join(held)}) "
+        f"VALUES ({', '.join(f':{name}' for name in held)}) RETURNING id"
+    ), held).scalar_one()
+
+
 def have_each_opening_state_itself(db_session):
     """Run ``b41f7e29d6c8``'s downgrade, for a case about any revision below it.
 

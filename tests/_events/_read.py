@@ -718,8 +718,7 @@ def all_made() -> tuple[Made, ...]:
             account_id=row.account_id,
             owner_id=row.user_id,
             what=_what_was_made(row),
-            version=row.created_version_id,
-            definition_version=row.created_definition_version_id,
+            by_hand_at=row.changed_by_hand_at,
             handed_on=row.inherited,
         )
         for row in db.session.execute(select(*created).order_by(created.id))

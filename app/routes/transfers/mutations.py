@@ -36,6 +36,7 @@ from app.services import (
     transfer_service,
 )
 from app.services.match_press import Press
+from app.services.money_writer import HandEdit
 from app.services.one_time_transfer import remove_one_time_transfer
 from app.exceptions import NotFoundError, ValidationError as ShekelValidationError
 from app.utils.auth_helpers import require_owner
@@ -831,7 +832,7 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
     # (ruling R-CC135), compared whole at its close, before the commit.
     posted = read_posted(data)
     try:
-        with Press(posted.shown) as one_save:
+        with HandEdit.before(xfer), Press(posted.shown) as one_save:
             if undoes:
                 transfer_service.undo_transfer(
                     xfer.id, current_user.id, press=one_save,

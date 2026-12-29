@@ -25,6 +25,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import statement_match
 from app.services.card_item import NO_PRICE
+from app.services.money_writer import HandEdit
 from app.services.one_off import place_row_of
 from app.services.statement_match._rules import is_inflow
 from tests._card_items import CASH_BACK_ITEM_NAME, held_cash_back_item
@@ -34,6 +35,7 @@ from tests._statement_rows import a_bank_line, a_sighting, an_import
 from tests._test_helpers import (
     create_account_of_type,
     give_the_bill_row_its_day_back,
+    keep_the_version_of_what_a_match_made,
     leave_a_kept_payment,
     let_a_due_date_be_empty,
     make_cadence_rule,
@@ -64,6 +66,7 @@ from ._helpers import (
     _payment_of,
     _redeemed,
     _run,
+    _run_where_records_keep_versions,
     _versions,
     _whole,
     _written,
@@ -323,26 +326,46 @@ class TestTheUndoAfterTheUpgrade:
             # -800.00 + 40.00.
             assert _balance(seed_user, card) == Decimal("-760.00")
 
-    @pytest.mark.parametrize("there_and_back", (False, True))
-    def test_one_the_owner_had_edited_is_still_refused(
-        self, app, seed_user, card, books, there_and_back,
-    ):
-        """A note on the one-off since its act: the undo refuses before, after, and back."""
+    def test_one_the_owner_had_edited_is_still_refused(self, app, seed_user, card, books):
+        """A note on the one-off since its act: the undo refuses before and after."""
         with app.app_context():
             (first, _second) = books["cash_back"]
-            db.session.get(Transaction, first).notes = "From the summer trip"
+            edited = db.session.get(Transaction, first)
+            with HandEdit.before(edited):
+                edited.notes = "From the summer trip"
             db.session.commit()
             match_id = _match_of(books["payments"][0])
 
             _run(_MIGRATION.upgrade)
-            if there_and_back:
-                _run(_MIGRATION.downgrade)
 
             db.session.expire_all()
             with pytest.raises(ValidationError, match="edited"):
                 statement_match.release_match(
                     match_id, seed_user["user"].id, card.id,
                 )
+
+    def test_there_and_back_the_older_app_still_reads_the_edit(self, app, books):
+        """Its record's version is not its row's, which is how that app told an edit."""
+        with app.app_context():
+            (first, _second) = books["cash_back"]
+            edited = db.session.get(Transaction, first)
+            with HandEdit.before(edited):
+                edited.notes = "From the summer trip"
+            db.session.commit()
+            _run(_MIGRATION.upgrade)
+
+            keep_the_version_of_what_a_match_made(db.session)
+            _run_where_records_keep_versions(_MIGRATION.downgrade)
+
+            assert dict(db.session.execute(sqlalchemy.text(
+                "SELECT paid.id, made.created_version_id = item.version_id "
+                "  FROM budget.statement_match_creations made "
+                "  JOIN budget.transactions item ON item.id = made.transaction_id "
+                "  JOIN budget.transaction_entries paid ON paid.transaction_id = item.id "
+                " WHERE paid.id = ANY(:payments)"
+            ), {"payments": list(books["payments"])}).all()) == dict(
+                zip(books["payments"], (False, True))
+            )
 
 
 class TestACardThatHoldsAnItemAlready:
@@ -375,7 +398,7 @@ class TestACardThatHoldsAnItemAlready:
             assert _whole(row_id) == before
             assert db.session.query(CardItem).count() == 1
             assert _made_by(_match_of(payment)) == {
-                (None, payment, joined.version_id),
+                (None, payment, False),
             }
 
 

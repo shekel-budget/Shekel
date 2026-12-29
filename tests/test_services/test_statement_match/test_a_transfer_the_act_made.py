@@ -63,8 +63,7 @@ def _an_act_that_made(seed_user, transfer):
     transfer's id.
 
     Returns:
-        ``(line, before)``: the bank line, and the transfer's version before
-        the match paid it.
+        The bank line.
     """
     checking = seed_user["account"]
     line = a_bank_line(
@@ -73,7 +72,6 @@ def _an_act_that_made(seed_user, transfer):
     )
     scope = a_scope(seed_user)
     submission = a_submission(scope, lines=[line], transfers=[transfer])
-    before = transfer.version_id
     record_match(
         scope,
         MatchContent(
@@ -84,7 +82,7 @@ def _an_act_that_made(seed_user, transfer):
         filed_at_import=False,
     )
     db.session.flush()
-    return line, before
+    return line
 
 
 def _side_records(transfer):
@@ -97,27 +95,21 @@ def _side_records(transfer):
 class TestTheWriterRecordsTheTransfer:
     """``money_writer.attach``: what a match made is recorded as its TRANSFER."""
 
-    def test_the_record_names_the_transfer_its_owner_and_the_versions_it_is_left_at(
-        self, seed_user,
-    ):
-        """Its own column alone; the act's account and owner; both versions, read last.
+    def test_the_record_names_the_transfer_and_its_owner(self, seed_user):
+        """Its own column alone; the act's account and owner; and changed by nobody.
 
-        The match pays the transfer, which raises its version, so a record
-        stamped before that write would read the match's own work as the
-        owner's edit and its undo would keep the transfer (step#6235's
-        Decision on what a match created).
+        The match pays the transfer, which is the app's write and no change of the owner's.
         """
         transfer = _a_transfer(seed_user, a_savings_account(seed_user))
 
-        line, before = _an_act_that_made(seed_user, transfer)
+        line = _an_act_that_made(seed_user, transfer)
 
         (made,) = made_by(line.id)
         assert made.what == Plan(transfer.id, is_transfer=True)
         assert (made.account_id, made.owner_id) == (
             seed_user["account"].id, seed_user["user"].id,
         )
-        assert made.version == transfer.version_id > before
-        assert made.definition_version == transfer.template.version_id
+        assert made.by_hand_at is None
 
 
 class TestTheRegisterSaysTransferred:
@@ -179,7 +171,7 @@ class TestAWithdrawalCountsWhatStays:
         event says one act withdrawn and nothing kept.
         """
         transfer = _a_transfer(seed_user, a_savings_account(seed_user))
-        line, _ = _an_act_that_made(seed_user, transfer)
+        line = _an_act_that_made(seed_user, transfer)
 
         with caplog.at_level(
             logging.INFO, logger="app.services.money_writer._freeing",
@@ -221,7 +213,7 @@ class TestAWithdrawalCountsWhatStays:
         never added to the session: the count reads only its table and id.
         """
         transfer = _a_transfer(seed_user, a_savings_account(seed_user))
-        line, _ = _an_act_that_made(seed_user, transfer)
+        line = _an_act_that_made(seed_user, transfer)
 
         with match_press.Press(
             match_press.Shown(frozenset({line.id})),

@@ -80,14 +80,10 @@ that door's question (``entry_service.closed_purchases_refusal``) rather than
 discovering the answer halfway through, which is what keeps this module's
 promise a property rather than a hope.
 
-**The measured consequence of that asymmetry, stated rather than discovered.**
-One press can file several lines into one envelope (11 of the 47 on the
-developer's own dev database hold 2-4 purchases), and each later line RE-CLOSES
-that envelope on its own posting day -- which moves the container's revision
-past what the creating act recorded.  So an envelope a multi-line press built
-survives every undo, empty, and the owner removes it themselves.  The
-alternative was to guess which writes count as "untouched", which is exactly
-the guess ``created_version_id`` exists to avoid.
+**Edited is read from one date** (``StatementMatchCreation.changed_by_hand_at``, step#7253),
+set when a person first changes what the act made.  A later line of the same press that closes
+the envelope again on its own day is the app's write and sets none, so an envelope several
+lines were filed into goes with the last of them.
 
 **The undo reaches only what was recorded AFTER the creations relation
 existed.**  An act carries a creation record because the door that made the row
@@ -161,21 +157,17 @@ def _container_survives(
     * something is still in it -- a purchase this undo is not removing,
       whether the owner added it by hand or another line of the same press
       recorded it;
-    * its own revision has moved since the act left it, which means somebody
-      renamed it, budgeted it, re-categorised it or re-closed it.  A later
-      line of the SAME press re-closing it counts here, deliberately: the
-      alternative is a list of which writes are the pass's own, and a guessed
-      list is what a revision counter exists to replace.
+    * somebody has changed it, or a purchase the act put in it, by hand.
 
     Args:
         container: The budget line the act created.
-        creation: Its creation record, carrying the revision the act left.
+        creation: Its creation record, which holds the date of the first change by hand.
         going: The ids of the purchases this undo is about to remove.
 
     Returns:
         Whether the container stays.
     """
-    if container.version_id != creation.created_version_id:
+    if creation.changed_by_hand_at is not None:
         return True
     # **Read off the row's loaded list, which every purchase write keeps
     # current**: ``entry_service.create_entry`` expires it and the one removal act
@@ -228,7 +220,7 @@ def _purchase_removal(
     this arm asks nothing about a container.
 
     Args:
-        creation: The record of its making, with the version this act left.
+        creation: The record of its making, with the date of the first change by hand.
         purchase: The purchase, as it stands now.
 
     Returns:
@@ -244,7 +236,7 @@ def _purchase_removal(
         is_container=False,
         subject=None,
     )
-    if purchase.version != creation.created_version_id:
+    if creation.changed_by_hand_at is not None:
         return row, _edited_since(label)
     blocked = entry_service.closed_purchases_refusal(purchase.plan)
     if blocked is None:
@@ -260,14 +252,10 @@ def _plan_removal(plan: Transaction, *, is_container: bool) -> PlannedRemoval:
 
     **Priced by its PAYMENT**, because the row goes with it: that is what the
     account stops recording.  Which account is not asked (step#6233): a match names
-    money on its own account alone, and a payment moved to another leaves the match
-    and moves its row's version, so the undo keeps that row
-    (:func:`_container_survives`) and never prices it.  Its purchases
-    are not in the figure, being records of their own: an emptied container's are
-    going beside it, each at its own amount, and counting them here would take
-    them out twice.  So a container is worth ``0.00``, and so is a residual the
-    owner has since put back to Projected, which :func:`planned_removals` refuses
-    as edited.
+    money on its own account alone.  Its purchases are not in the figure, being
+    records of their own: an emptied container's are going beside it, each at its own
+    amount, and counting them here would take them out twice.  So a container is
+    worth ``0.00``.
 
     The price stays the plan's here while a bill can hold one payment only
     (step#6239 ends that): undo removes the row and not one record of it.
@@ -300,14 +288,14 @@ def _row_removal(
     its own left to meet (:func:`_remove`).
 
     Args:
-        creation: The record of its making, with the version this act left.
+        creation: The record of its making, with the date of the first change by hand.
         plan: The row, as it stands now.
 
     Returns:
         ``(row, refusal)``, as :func:`_purchase_removal` returns them.
     """
     row = _plan_removal(plan, is_container=False)
-    if plan.version_id != creation.created_version_id:
+    if creation.changed_by_hand_at is not None:
         return row, _edited_since(row.label)
     return row, None
 

@@ -22,6 +22,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import statement_match
+from app.services.money_writer import HandEdit
 from app.services.row_valuation import settled_figure
 from app.services.statement_match._sides import MatchSides
 
@@ -457,8 +458,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
 
         Deleting it would throw away their work in order to tidy a relation,
         which is the direction the release already refuses to go for a settle
-        day.  The predicate is the row's own revision counter, so ANY edit
-        counts rather than a guessed-at list of columns.
+        day.  Any change he saves counts, rather than a guessed-at list of columns.
         """
         line, salary, allowance = _payroll(seed_user)
         accepted = _submit(
@@ -466,8 +466,8 @@ class TestTheMintedRowIsAMemberOfTheMatch:
             residual="0.05",
         )
         row = _minted(seed_user)[0]
-        row.category_id = seed_user["categories"]["Groceries"].id
-        db.session.flush()
+        with HandEdit.before(row):
+            row.category_id = seed_user["categories"]["Groceries"].id
 
         with pytest.raises(ValidationError) as caught:
             statement_match.release_match(

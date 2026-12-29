@@ -57,7 +57,7 @@ from app.services.transfer_service import (
     openings_left_to_ask,
 )
 
-from ._made_transfers import MadeTransfers
+from ._made_transfers import made_transfers
 from ._paying_day import days_moved_to
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
@@ -234,12 +234,13 @@ class _Asking:
     """
 
     transfers: "Mapping[int, Transfer]"
-    made: MadeTransfers
+    made: "tuple[StatementMatchCreation, ...]"
     ctx: BalanceContext | None
 
 
 def _asking(
-    scope: "ReviewScope", rows: "Iterable[CandidateRow]", made: MadeTransfers | None = None,
+    scope: "ReviewScope", rows: "Iterable[CandidateRow]",
+    made: "tuple[StatementMatchCreation, ...] | None" = None,
 ) -> _Asking:
     """Return what is needed to ask about *rows*, read as the records stand now.
 
@@ -252,7 +253,7 @@ def _asking(
     transfers = _transfers(scope, rows)
     return _Asking(
         transfers,
-        MadeTransfers.among(scope, rows) if made is None else made,
+        made_transfers(scope, rows) if made is None else made,
         BalanceContext.build(scope.owner_id)
         if transfers and any(_could_be_the_cards(row) for row in rows) else None,
     )
@@ -315,7 +316,7 @@ def _waits(
 
 def heard_answers(
     scope: "ReviewScope", content: "MatchContent", days: "MatchDays",
-    landing: "DifferenceLanding", made: MadeTransfers,
+    landing: "DifferenceLanding", made: "tuple[StatementMatchCreation, ...]",
 ) -> Heard:
     """Return what the owner said of each transfer this match asks about.
 

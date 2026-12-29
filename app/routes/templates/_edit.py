@@ -29,6 +29,7 @@ from app.routes._commit_helpers import (
     STALE_EDITING_MESSAGE,
     StaleConflictContext,
     commit_or_handle_stale,
+    flush_or_handle_stale,
 )
 from app.routes._edit_form_amount import (
     refuse_a_typed_worked_out_amount,
@@ -61,6 +62,7 @@ from app.services.balance_at import BalanceContext
 from app.services.card_item import CARD_ITEM_WORDS, item_kind_of
 from app.services.definition_accounts import accounts_of
 from app.services.generation_schedule import TakesEffect
+from app.services.money_writer import HandEdit
 from app.services.off_schedule import by_hand_off_schedule
 from app.services.recurring_definition import rows_an_edit_adds
 from app.utils.dates import display_today
@@ -245,6 +247,8 @@ def save_the_edit(
     # partial update, which the helpers read as "leave the stored one alone".
     submission = data.pop(RECURRENCE_SUBMISSION_KEY)
 
+    by_hand = HandEdit.before(template)
+
     # Before anything is worked out from the form: settling the date below reads the
     # account it names and can name that account back (step#5216, task#6738), so whose
     # it is comes first, as it does for a transfer.
@@ -372,9 +376,12 @@ def save_the_edit(
 
     # The chooser short-circuits (its pending edit is already rolled back);
     # otherwise commit the edit, subject to the stale-version guard.
-    return diverted or commit_or_handle_stale(stale_edit(template_id)) or SavedEdit(
-        before, takes_effect,
-    )
+    stale = stale_edit(template_id)
+    diverted = diverted or flush_or_handle_stale(stale)
+    if diverted is None:
+        by_hand.record()
+        diverted = commit_or_handle_stale(stale)
+    return diverted or SavedEdit(before, takes_effect)
 
 
 __all__ = [

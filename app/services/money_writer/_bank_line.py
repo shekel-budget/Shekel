@@ -9,9 +9,8 @@ no record is unrepresentable (ruling **R-CC54**).
 names no line to compare; removing a record and moving one do, and each checks before it
 writes.
 
-**What a match brought into existence is stamped LAST**, at the version it has once the
-match's own writes are done, because undoing the match takes the thing back only while that
-version stands: a later one is the owner's edit.
+**What a match brought into existence is recorded with it**, because undoing the match takes the
+thing back, unless a person has changed it since (:mod:`._by_hand`).
 """
 
 from collections.abc import Collection, Mapping
@@ -23,7 +22,6 @@ from app.models.statement_match import (
     StatementMatchCreation,
     StatementMatchMember,
 )
-from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.match_withdrawal import matches_split
@@ -72,9 +70,6 @@ class Joined:
         filed_at_import: Whether an import did this with no press, rather than a person
             (ruling **R-GT**).  No default, so no door claims consent by leaving it out.
         made: What was brought into existence for this match.
-        still_unedited: The records, by id, of what an EARLIER match made that nobody had
-            edited before this one began.  This match may have moved such a transfer itself,
-            so each is stamped again at the version it is left at.
     """
 
     account_id: int
@@ -83,7 +78,6 @@ class Joined:
     side_ids: tuple[int, ...]
     filed_at_import: bool
     made: tuple[Made, ...] = ()
-    still_unedited: frozenset[int] = frozenset()
 
 
 def attach(joined: Joined, *, rest_side_id: int) -> int:
@@ -134,56 +128,19 @@ def attach(joined: Joined, *, rest_side_id: int) -> int:
             )
             for side_id in joined.side_ids
         ),
-        *(_creation(match.id, joined, made) for made in joined.made),
+        *(
+            StatementMatchCreation(
+                match_id=match.id, account_id=joined.account_id, user_id=joined.owner_id,
+                transaction_entry_id=made.side_id,
+                transaction_id=made.transaction_id,
+                transfer_id=made.transfer_id,
+            )
+            for made in joined.made
+        ),
     ])
-    for record in _records(joined.still_unedited):
-        record.created_version_id = record.transfer.version_id
     db.session.flush()
     _forget_what_lines_said(joined.side_ids)
     return match.id
-
-
-def _records(record_ids: Collection[int]) -> list[StatementMatchCreation]:
-    """Return the records of what earlier matches made, by id: no query for none."""
-    if not record_ids:
-        return []
-    return (
-        db.session.query(StatementMatchCreation)
-        .filter(StatementMatchCreation.id.in_(record_ids))
-        .order_by(StatementMatchCreation.id)
-        .all()
-    )
-
-
-def _creation(match_id: int, joined: Joined, made: Made) -> StatementMatchCreation:
-    """Return the record of one made thing, at the version it stands at now.
-
-    Args:
-        match_id: The match, flushed, so every write before it has raised its version.
-        joined: What the match says.
-        made: The thing.
-
-    Returns:
-        The unsaved record.
-    """
-    definition_version = None
-    if made.side_id is not None:
-        subject = db.session.get_one(TransactionEntry, made.side_id)
-    elif made.transaction_id is not None:
-        subject = db.session.get_one(Transaction, made.transaction_id)
-    else:
-        subject = db.session.get_one(Transfer, made.transfer_id)
-        # The owner edits a one-time transfer in two places, itself and its definition
-        # (task#5699), so its record keeps both versions.
-        definition_version = subject.template.version_id
-    return StatementMatchCreation(
-        match_id=match_id, account_id=joined.account_id, user_id=joined.owner_id,
-        transaction_entry_id=made.side_id,
-        transaction_id=made.transaction_id,
-        transfer_id=made.transfer_id,
-        created_version_id=subject.version_id,
-        created_definition_version_id=definition_version,
-    )
 
 
 def release(

@@ -22,6 +22,7 @@ from app.services.settle_day import SettleDay
 from app.services.transfer_legs import leg_label, was_out_by_then
 
 from ._bank_day import owner_denies
+from ._by_hand import purchase_changed
 from ._matched import BanksWord, reject_unsaying_the_bank
 from ._records import raise_plans_version, records, transfer_of, which_payment
 
@@ -205,6 +206,9 @@ def edit(
     shown at $41.50, and a save that renames it says $41.50 again.  A bought day posted back
     is the save's to drop (``entry_service.update_entry``): the CC tick frees the line first.
 
+    **A purchase changed here is changed by a person**: its list is the one door that asks, and a
+    purchase a match made is then theirs (:mod:`._by_hand`).
+
     Does not flush.
 
     Args:
@@ -242,6 +246,8 @@ def edit(
         changed = _assign(row, stated)
         if own_day is not None and row.line_day is not None:
             _end_a_posting_day_before(row, own_day)
+        if changed and not row.covers_settlement:
+            purchase_changed(side_id)
     if changed:
         raise_plans_version(row)
     return changed

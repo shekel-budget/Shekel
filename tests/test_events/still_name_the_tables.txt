@@ -77,6 +77,7 @@ tests/test_models/test_deleted_row_arms.py: tests the triggers that keep money o
 tests/test_models/test_entry_and_companion_schema.py: tests the table's constraints, defaults and lengths
 tests/test_models/test_filed_at_import_migration.py: tests a migration, and plants the rows it finds
 tests/test_models/test_movement_figure_source.py: tests the migration that told who stated a figure by how its day is known
+tests/test_models/test_one_date_says_he_changed_what_a_match_made_migration.py: tests a migration, and plants the rows it finds
 tests/test_models/test_one_definition_cutover.py: tests a migration, and plants the rows it finds
 tests/test_models/test_posting_ref_seed_parity.py: holds the kinds of settle day, among other enums, to the lists their table is filled from
 tests/test_models/test_settle_day_basis.py: tests the kinds of settle day, their table, and the columns that hold a day and its kind

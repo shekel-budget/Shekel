@@ -420,7 +420,7 @@ class StatementMatchMember(db.Model):
 
 
 class StatementMatchCreation(db.Model):
-    """One app row or transfer a match act brought into EXISTENCE, and at which revision.
+    """One app row or transfer a match act brought into EXISTENCE, and whether it is theirs now.
 
     Plan step ``bank_import:X-f6f``, developer ruling **R-GG** (2026-08-24).
     **What an act NAMES and what an act MAKES are two relations**, and
@@ -470,22 +470,12 @@ class StatementMatchCreation(db.Model):
             owner by ``fk_statement_match_creations_transfer_owner``, as a
             created row is, since a transfer is on two accounts and the
             statement's is only one of them.
-        created_version_id -- the subject's ``version_id`` as this act left it.
-            NOT NULL: a row here IS a creation, so there is no "already
-            existed" state left for a NULL to mean.
-        created_definition_version_id -- a made TRANSFER's definition's
-            ``version_id`` as this act left it (task#5699 under step#5047),
-            set exactly when the record names a transfer
-            (``ck_statement_match_creations_transfer_definition_version``):
-            the button makes a one-time definition with every transfer, and
-            the Transfers page edits the DEFINITION, an edit that reaches a
-            settled transfer not at all
-            (``routes/transfers/_instances.non_repeating_live_transfers``
-            takes Projected ones).  So the transfer's revision alone cannot
-            see a rename, a category or a price the owner gave it there, and
-            ruling#5423 counts each as making the transfer theirs.  NULL on a
-            record of a row or a purchase, which names no transfer
-            definition.
+        changed_by_hand_at -- when a person first changed the subject, or
+            anything else this act made, by hand: a name, a category, a
+            paycheck, a note, the day it was bought.  NULL while nobody has.
+            Undoing the match then leaves the subject to them (ruling#5423,
+            step#7253).  Written by :mod:`app.services.money_writer._by_hand`,
+            which says what counts.
         inherited -- whether this act was HANDED the record rather than
             making its subject (task#5650 under step#5047).  Only a record of
             a TRANSFER can be, as
@@ -500,13 +490,10 @@ class StatementMatchCreation(db.Model):
     :attr:`entry` or :attr:`transfer`, joined on its own composite key: the row
     and the transfer with their owner, the purchase with its account.
 
-    **The revision is the whole predicate, and that is why it is a version
-    rather than a flag.**  "Still has no category and still holds the figure we
-    recorded and still has no purchases" is three guesses about which edits
-    matter; a counter that moves on every ORM update is the fact itself.  It
-    also covers what nothing else would: a row nothing edited cannot have been
-    put on a card either, because a Credit press writes the row's own status
-    (``transaction_service.mark_as_credit``).
+    **It is a date somebody's own save sets, and not the subject's version**
+    (step#7253).  The version stood here until then and moves for the app's own
+    writes too: a later line filed into the same envelope moved it, so an
+    envelope several lines filled outlived every undo.
 
     **A SUBJECT and a CONTAINER are told apart by MEMBERSHIP, not by a column
     here.**  A creation whose subject is also a member of the same act is what
@@ -550,20 +537,6 @@ class StatementMatchCreation(db.Model):
             "+ (transaction_entry_id IS NOT NULL)::int "
             "+ (transfer_id IS NOT NULL)::int = 1",
             name="ck_statement_match_creations_one_subject",
-        ),
-        db.CheckConstraint(
-            "created_version_id > 0",
-            name="ck_statement_match_creations_version_positive",
-        ),
-        # A made transfer's definition's revision is kept with it and with
-        # nothing else, and is a revision (migration ``e11ecf940de6``).
-        db.CheckConstraint(
-            "(transfer_id IS NULL) = (created_definition_version_id IS NULL)",
-            name="ck_statement_match_creations_transfer_definition_version",
-        ),
-        db.CheckConstraint(
-            "created_definition_version_id > 0",
-            name="ck_statement_match_creations_definition_version_positive",
         ),
         # Only a record of a TRANSFER passes from one act to another
         # (ruling#5259), so only one can be inherited (migration
@@ -653,11 +626,7 @@ class StatementMatchCreation(db.Model):
     transaction_id = db.Column(db.Integer)
     transaction_entry_id = db.Column(db.Integer)
     transfer_id = db.Column(db.Integer)
-    created_version_id = db.Column(db.Integer, nullable=False)
-    # NULLABLE: set exactly when ``transfer_id`` is
-    # (``ck_statement_match_creations_transfer_definition_version``), since
-    # only a transfer the button made has a definition the record keeps.
-    created_definition_version_id = db.Column(db.Integer)
+    changed_by_hand_at = db.Column(db.DateTime(timezone=True))
     # **A record is born its act's own**: the one writer
     # (``_accept.record_match``) records what that act made, so ``false`` is
     # the only value a new record can rightly hold, and the default states it
@@ -715,7 +684,4 @@ class StatementMatchCreation(db.Model):
             subject = f"entry={self.transaction_entry_id}"
         else:
             subject = f"transfer={self.transfer_id}"
-        return (
-            f"<StatementMatchCreation match={self.match_id} {subject} "
-            f"v{self.created_version_id}>"
-        )
+        return f"<StatementMatchCreation match={self.match_id} {subject}>"

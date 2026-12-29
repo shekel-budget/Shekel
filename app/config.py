@@ -17,7 +17,6 @@ import os
 from collections.abc import Callable
 
 from dotenv import load_dotenv
-from sqlalchemy.pool import NullPool
 
 from app.utils.passkey_origin import relying_party_id
 from app.utils.sign_in_lifetimes import KNOWN_LIFETIME
@@ -160,8 +159,8 @@ def _is_on(name: str, default: str) -> bool:
 #: ``prepare_threshold=None`` turns OFF psycopg 3's automatic server-side
 #: prepared statements -- by default it prepares a statement once a single
 #: connection has run it five times.  psycopg2 never prepared, and the suite is
-#: not built to grade the path: its ``NullPool`` closes a connection
-#: at check-in, so a statement must repeat five times inside ONE checkout to be
+#: not built to grade the path: each test has connections of its own, closed as
+#: it ends, so a statement must repeat five times inside ONE test to be
 #: prepared there, while production's ``QueuePool`` keeps a connection across
 #: requests for up to ``pool_recycle`` -- the two would run the prepared path
 #: at different rates, and production would own failure modes no test sees (a
@@ -191,8 +190,13 @@ def _shared() -> Settings:
 
         # SQLAlchemy
         "SQLALCHEMY_TRACK_MODIFICATIONS": False,
-        # Development's; the suite and production state their own pool
-        # options and carry the same driver arguments.
+        # Development's and the suite's, on SQLAlchemy's default pool;
+        # production states its pool's sizes and carries the same driver
+        # arguments.  So a test keeps its connection from its first statement
+        # to its end: closing it at every commit started about seven
+        # PostgreSQL processes a test, each with empty caches, 148 ms of its
+        # CPU a test against 104 ms with one kept (2026-12-29, 542 tests).
+        # The suite releases the engine before it drops the test's database.
         "SQLALCHEMY_ENGINE_OPTIONS": {"connect_args": dict(_DRIVER_CONNECT_ARGS)},
 
         # ---- Session lifetime + idle timeout + step-up auth -----------------
@@ -592,15 +596,6 @@ def _testing(database_url: str | None) -> Settings:
         # software authenticator in ``tests/_passkeys.py`` signs for this origin.
         # ``.test`` is reserved (RFC 2606), so it names no real site.
         "PASSKEY_ORIGIN": "https://shekel.test",
-
-        # NullPool closes connections immediately after use -- no pooling.
-        # Prevents stale/leaked connections from holding locks that block
-        # TRUNCATE between tests.  The driver arguments are every
-        # configuration's: see ``_DRIVER_CONNECT_ARGS``.
-        "SQLALCHEMY_ENGINE_OPTIONS": {
-            "poolclass": NullPool,
-            "connect_args": dict(_DRIVER_CONNECT_ARGS),
-        },
     }
 
 

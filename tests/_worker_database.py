@@ -168,8 +168,8 @@ def bootstrap_worker_database():
         session DSN, which the suite's configuration reads when a
         fixture builds the app.
         The database it clones serves no test: ``setup_database``
-        (:mod:`tests._app_fixtures`) drops it once the ref cache has
-        read it, so the first test's clone finds the name free.
+        (:mod:`tests._app_fixtures`) drops it once the reference ids
+        are read from it, so the first test's clone finds the name free.
 
     Returns:
         ``None`` when bootstrap is skipped (xdist master).

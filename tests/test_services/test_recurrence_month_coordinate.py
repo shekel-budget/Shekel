@@ -10,7 +10,7 @@ Nov 1 2026 is a Sunday, Jan 1 2027 a Friday, Nov 1 2027 a Monday, Nov 1 2028
 a Wednesday and Dec 31 2100 a Friday.
 
 No database read: what a unit's reference row states comes from the reference
-cache, which the session-wide ``setup_database`` loads, so no case here asks for
+cache, which the suite fills before each test, so no case here asks for
 the ``app`` fixture.
 """
 import calendar

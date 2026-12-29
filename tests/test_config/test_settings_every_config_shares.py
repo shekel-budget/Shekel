@@ -198,8 +198,8 @@ class TestEveryConfigConnectsTheSameWay:
 
     ``prepare_threshold=None`` keeps psycopg 3 from preparing statements on
     the server, which psycopg2 never did and which production's long-lived
-    pooled connections would reach while the suite's ``NullPool`` mostly
-    would not (``app.config._DRIVER_CONNECT_ARGS`` gives the argument).
+    pooled connections would reach while the suite's, each closed as its test
+    ends, mostly would not (``app.config._DRIVER_CONNECT_ARGS`` gives the argument).
     """
 
     @in_every_configuration

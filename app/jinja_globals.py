@@ -15,13 +15,9 @@ Called from two places:
   1. ``app.create_app()`` once per app construction, after
      ``ref_loader.load(...)`` succeeds, so templates rendered by a
      normal request can read the constants without a database hit.
-  2. ``tests/_seeded_start_states.py::refresh_ref_cache_and_jinja_globals``
-     once per test, after the per-test drop+reclone has truncated
-     ``ref.account_types`` (Phase 3b / C-28 / F-044) and the seed
-     has been re-run with fresh sequence IDs.  Without this re-seat
-     the previously-registered globals would point at IDs that no
-     longer exist and every template referencing one would raise
-     ``UndefinedError``.
+  2. The suite's ``own_database`` fixture (``tests/_app_fixtures.py``)
+     before each test, once it has put the worker's reference ids back,
+     so a global a test changed is never read by the next.
 
 The audit follow-up Commit 6 (F-7) extracted this helper after
 verification showed the conftest copy of the registration list was
@@ -279,7 +275,7 @@ def register_ref_id_globals(app: Flask) -> None:
 
     Idempotent: each call overwrites the same set of keys with the
     same values resolved from ``ref_cache``, so repeated invocation
-    (e.g. once per test after a ref-cache reseat) is safe and has
+    (e.g. before each test, with the reference ids it starts on) is safe and has
     no externally observable side effect beyond the final dict
     state.
 
@@ -339,9 +335,8 @@ def register_pay_calendar_bound_globals(app: Flask) -> None:
 
     Registered UNCONDITIONALLY, unlike :func:`register_ref_id_globals`: these
     are module constants, so there is no ref-cache precondition and no
-    bootstrap window in which they would raise.  That also means the per-test
-    ref-cache reseat does not have to re-run this one -- nothing invalidates
-    a constant.
+    bootstrap window in which they would raise.  That also means the suite does not
+    run this one again before each test -- nothing invalidates a constant.
 
     The names are the browser's half of a three-layer refusal and never the
     guard: the Marshmallow field and the service refuse the same set whatever

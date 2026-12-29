@@ -53,8 +53,8 @@ _FIXTURE_PROFILE_DIR = pathlib.Path(__file__).parent / ".fixture-profile"
 # match the labels in the published baseline so a future reader can
 # diff the two tables cell-for-cell.
 _FIXTURE_PROFILE_STEPS = (
+    "setup_restore_ref_cache",
     "setup_clone_template",
-    "setup_refresh_ref_cache",
     "call",
     "teardown",
 )
@@ -73,7 +73,7 @@ _FIXTURE_PROFILE_STEPS = (
 # lacks the drop that baseline counted.
 _FIXTURE_PROFILE_LABELS = {
     "setup_clone_template": "CREATE DATABASE TEMPLATE STRATEGY WAL_LOG",
-    "setup_refresh_ref_cache": "refresh_ref_cache",
+    "setup_restore_ref_cache": "Put the worker's reference ids back",
     "call": "Test body (call)",
     "teardown": "Teardown: release + DROP (FORCE)",
 }

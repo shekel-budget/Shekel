@@ -18,7 +18,6 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.statement_import import BankStatementLine
-from app.models.statement_match import StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
@@ -55,7 +54,7 @@ from tests._settle_days import (
 )
 from tests._statement_rows import a_bank_line, an_import
 
-from ._read import event, events_of, match_on
+from ._read import event, events_of, match_on, undone_by
 from ._values import Event, Kind, Match
 
 
@@ -250,11 +249,8 @@ def unmatched(match: Match) -> UndoPlan:
     Returns:
         What the press did, as the app answers it.
     """
-    named = db.session.query(StatementMatchMember).filter(
-        StatementMatchMember.bank_statement_line_id.in_(match.line_ids),
-    ).first()
-    account = db.session.get(Account, named.account_id)
-    done = release_match(named.match_id, account.user_id, account.id)
+    account = db.session.get(Account, match.account_id)
+    done = release_match(undone_by(match), account.user_id, account.id)
     db.session.flush()
     return done
 

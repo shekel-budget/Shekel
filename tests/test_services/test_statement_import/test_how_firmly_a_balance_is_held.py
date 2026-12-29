@@ -72,8 +72,7 @@ def _held(seed_user):
     return {
         record.file_name: record.balance.evidence
         for record in import_history(
-            seed_user["user"].id, seed_user["account"].id,
-            bank_record(seed_user["account"].id),
+            seed_user["account"].id, bank_record(seed_user["account"].id),
         ).records
     }
 

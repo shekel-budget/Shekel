@@ -677,6 +677,14 @@ def match_on(line_id: int) -> Match | None:
     return next((match for match in matches() if line_id in match.line_ids), None)
 
 
+def undone_by(match: Match) -> int:
+    """What a page's Undo of *match* names it by, for a test that presses the page's own."""
+    return db.session.execute(
+        select(StatementMatchMember.match_id).distinct()
+        .where(StatementMatchMember.bank_statement_line_id.in_(match.line_ids))
+    ).scalar_one()
+
+
 def takes_the_rest(line_id: int) -> Event | None:
     """The one of a match's events that is the line *line_id* less the others.
 

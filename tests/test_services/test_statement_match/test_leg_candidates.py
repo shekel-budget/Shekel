@@ -468,7 +468,7 @@ class TestAcceptingALeg:
         put the record's ``transaction_id`` (a shadow's id, then ``None``)
         into the set of row ids.  The register reads that set against the
         act's creations: an act naming a leg created nothing it names, and
-        the undo plans to remove nothing.
+        its undo removes nothing.
         """
         savings = a_savings_account(seed_user)
         transfer = _a_transfer(seed_user, savings)
@@ -489,7 +489,10 @@ class TestAcceptingALeg:
             seed_user["user"].id, checking.id, limit=None,
         ).shown
         assert not group.created_every_row
-        assert group.removes.removed == EMPTY_TUPLE
+        released = statement_match.release_match(
+            act.id, seed_user["user"].id, checking.id,
+        )
+        assert released.removed == EMPTY_TUPLE
 
     def test_the_leg_is_claimed_through_its_payment_and_the_other_side_is_not(self, seed_user):
         """Checking's act claims Checking's side alone; Savings' side stays on offer."""

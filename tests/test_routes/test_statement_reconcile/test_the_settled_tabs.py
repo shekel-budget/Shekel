@@ -11,10 +11,13 @@ import pytest
 
 from app.extensions import db
 from app.services.statement_match import REGISTER_LIMIT
+from app.utils.dates import day_with_year_if_not_this
+from tests._empty import EMPTY_DICT
 from tests._events import event, event_of, matches, paid, shown
 from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_acts, filed_by
 from tests._ledger_rows import a_transaction
 from tests._undo_outcomes import a_match_that_may_not_be_undone
+from tests._undo_question import ask, press, undo
 from tests.test_routes._reconcile_page import (
     a_swipe_a_rule_files,
     release_url,
@@ -122,28 +125,12 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
 
         page = reconcile_page(auth_client, seed_user, "explained")
         action, match_id = _undo_control(page)
-        response = auth_client.post(
-            action, data={"csrf_token": "x", "match_id": match_id},
-        )
+        response = undo(auth_client, action, follow=False, match_id=match_id)
         db.session.expire_all()
 
         assert response.status_code == 302
         assert not matches()
         assert event(purchase_id) is None
-
-    def test_an_undo_counts_the_rows_of_his_own_it_names(self, auth_client, seed_user):
-        """One line matched to Electric, which he had: "1 of your own row(s)".
-
-        It said 0 of every match from step#7250 on, which renamed what the page counted.
-        """
-        bill = a_transaction(seed_user, name="Electric", amount="180.00")
-        day = seed_user["bootstrap_period"].start_date
-        shown(bill, Decimal("-180.00"), day)
-        db.session.commit()
-
-        assert "the record that 1 statement line(s) are 1 of your own row(s)" in reconcile_page(
-            auth_client, seed_user, "explained",
-        )
 
     def test_an_undo_says_a_row_goes_back_to_what_was_entered_and_it_does(
         self, auth_client, seed_user,
@@ -167,23 +154,23 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
             Decimal("182.00"), day + timedelta(days=2),
         )
 
-        page = unescape(reconcile_page(auth_client, seed_user, "explained"))
-        assert (
-            'data-confirm="Undo this match? It destroys the record that 1 statement line(s) '
-            "are 1 of your own row(s), and puts those lines back among the unexplained. A row "
-            "of your own goes back to the amount and days you had entered, and one that only the "
-            "match said was paid is unpaid again, which can change a balance. The match itself "
-            'is gone, and matching them again is by hand."'
-        ) in page
+        entered_on = day_with_year_if_not_this(day)
+        shown_on = day_with_year_if_not_this(day + timedelta(days=2))
+        page = reconcile_page(auth_client, seed_user, "explained")
+        assert "data-confirm=" not in page
         action, match_id = _undo_control(page)
-        landed = auth_client.post(
-            action, data={"csrf_token": "x", "match_id": match_id}, follow_redirects=True,
-        )
+        asked = ask(auth_client, action, match_id=match_id)
+        assert asked.lines == [(shown_on, "-$182.00", "THE BANK'S WORDS")]
+        assert asked.groups == {"Back to what you entered": [(
+            "Electric", f"$180.00, paid {entered_on}",
+            f"The bank's line says $182.00 on {shown_on}.",
+        )]}
+        landed = press(auth_client, asked)
         db.session.expire_all()
 
         assert (
-            "Any row of your own is back at the amount and days you had entered, and one that "
-            "only the match said was paid is unpaid again."
+            f"Match undone.  Electric is $180.00, paid {entered_on}, as you entered.  The "
+            f"bank's {shown_on} line is back among the lines to explain."
         ) in unescape(landed.get_data(as_text=True))
         undone = event_of(bill)
         assert (undone.amount, undone.side) == (entered.amount, entered.side)
@@ -204,9 +191,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
 
         page = reconcile_page(auth_client, seed_user, "filed_at_import")
         action, match_id = _undo_control(page)
-        response = auth_client.post(
-            action, data={"csrf_token": "x", "match_id": match_id},
-        )
+        response = undo(auth_client, action, follow=False, match_id=match_id)
 
         assert action == release_url(
             seed_user["account"].id, tab="filed_at_import",
@@ -215,15 +200,14 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
             seed_user["account"].id, "filed_at_import",
         )
 
-    def test_an_undo_the_door_would_refuse_says_so_and_offers_no_dialog(
+    def test_an_undo_the_door_refuses_says_why_and_offers_no_button(
         self, auth_client, seed_user, seed_periods,
     ):
         """A control may not promise what the button will not do.
 
-        An act whose undo the door would refuse renders the refusal and NO confirmation: a
-        dialog before a refusal asks about nothing (ruling **R-GY**).  Both come from the
-        door's own plan.  The act is the $10.00 rent's, which would be left waiting to be paid
-        on books that open the day it is due.
+        Pressed, an act whose undo is refused is answered with why, and there is nothing to
+        press again (ruling **R-GY**).  The act is the $10.00 rent's, which would be left
+        waiting to be paid on books that open the day it is due.
         """
         account, _, _, _ = a_match_that_may_not_be_undone(seed_user, seed_periods)
 
@@ -231,13 +215,13 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
             reconcile_url(account.id, "explained"),
         ).get_data(as_text=True)
 
-        assert "Undo is refused:" in page
-        assert "would leave it unpaid, and that is refused" in page
-        assert "Undo removes" not in page
-        assert "data-confirm=" not in page
-        # The BUTTON is still there: the refusal is a disclosure he can act on, not a
-        # control withdrawn from him.
-        assert 'name="match_id"' in page
+        action, match_id = _undo_control(page)
+        asked = ask(auth_client, action, match_id=match_id)
+
+        assert asked.refusal.startswith("Undo is refused: ")
+        assert "would leave it unpaid, and that is refused" in asked.refusal
+        assert asked.title == "Nothing was changed"
+        assert (asked.action, asked.groups) == (None, EMPTY_DICT)
 
     @pytest.mark.usefixtures("auth_client", "seed_second_user")
     def test_the_tab_shows_no_other_owner_s_acts(self, auth_client, seed_user):
@@ -368,8 +352,8 @@ class TestTheSettledBoundIsWiredToThePage:
         assert action == release_url(
             seed_user["account"].id, tab=tab, show_all=True,
         )
-        assert auth_client.post(
-            action, data={"csrf_token": "x", "match_id": match_id},
+        assert undo(
+            auth_client, action, follow=False, match_id=match_id,
         ).headers["Location"] == (
             f"{reconcile_url(seed_user['account'].id, tab)}&all=1"
         )

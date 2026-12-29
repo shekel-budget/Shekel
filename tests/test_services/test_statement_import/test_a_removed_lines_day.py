@@ -25,7 +25,6 @@ from app.services.bank_file_coverage import covered_runs
 from app.services.statement_import import (
     bank_record,
     delete_import,
-    lines_posted_on,
     record_statement,
     remove_line,
 )
@@ -277,11 +276,11 @@ class TestTheStretchABalanceRestsOn:
             for placement in _standing_placements(account.id)
         ] == [(_march(4), _march(5))]
         assert covered_runs(account.id) == [(_march(6), _march(10))]
-        (recorded,) = lines_posted_on(
-            seed_user["user"].id, account.id, _march(8),
-        )
-        assert recorded.removal.anchors == 0
         assert _bank_says(account.id, _march(4), _march(8)) == [None, None]
+        later = remove_line(
+            _line_on(account.id, _march(8)).id, seed_user["user"].id, account.id,
+        )
+        assert later.anchors_released == 0
 
 
 class TestDeletingAnImport:

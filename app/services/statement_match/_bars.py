@@ -88,7 +88,7 @@ money.
 category strings name a payment to an account the owner holds is the SOURCE ADAPTER's
 knowledge (ruling **R-FP**), and it would sit beside
 :mod:`app.services.statement_import` if it could: that package imports this one
-(``_reads`` takes ``undo_plans``), so the edge back would be a cycle.
+(``_undo`` takes ``release_matches``), so the edge back would be a cycle.
 It is keyed by :class:`~app.enums.StatementSourceEnum` here so that each
 adapter costs one entry rather than a rewrite, as it does in
 ``statement_import._adapters``.

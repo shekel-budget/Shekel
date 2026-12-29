@@ -29,6 +29,9 @@ Audit references: F-080 (Medium), F-085 (Low), F-144 (Low) -- all
 remediated by commit C-14.
 """
 import logging
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 
 # ---------------------------------------------------------------------------
@@ -737,6 +740,9 @@ def log_event(
     runtime to keep the per-emit cost at O(1) -- the test suite covers
     completeness instead (see ``tests/test_utils/test_log_events.py``).
 
+    A BUSINESS event of an act whose saving is still to come waits for it
+    (:func:`business_events_held`).
+
     Args:
         logger: The logger instance (typically ``logging.getLogger(__name__)``).
         level: Logging level (e.g., ``logging.INFO``).
@@ -750,8 +756,47 @@ def log_event(
             serialised by the caller (``str(amount)``) -- the JSON
             formatter does not know how to encode Decimal natively.
     """
-    logger.log(
-        level,
-        message,
-        extra={"event": event, "category": category, **extra},
-    )
+    def emit() -> None:
+        """Write the entry."""
+        logger.log(
+            level,
+            message,
+            extra={"event": event, "category": category, **extra},
+        )
+
+    held = _HELD.get()
+    if held is not None and category == BUSINESS:
+        held.append(emit)
+    else:
+        emit()
+
+
+#: The BUSINESS events of an act not saved yet, or ``None`` outside one.
+_HELD: ContextVar["list[Callable[[], None]] | None"] = ContextVar("held", default=None)
+
+
+@contextmanager
+def business_events_held() -> Iterator[Callable[[], None]]:
+    """Hold what the acts inside say they did until it is known to have been saved.
+
+    **The log is the record of what happened** (the module docstring), and a service logs
+    what it did as it does it, before the request saves.  So an undo done only to be read and
+    taken back (step#7253), or refused after it began, would leave "Transfer hard-deleted" in
+    it for a transfer that is still there.  An ERROR or any other category is written at once:
+    it says something of the run itself, saved or not.
+
+    Yields:
+        What writes them, to call once the act is saved.  Never called, they are dropped.
+    """
+    held: list[Callable[[], None]] = []
+    token = _HELD.set(held)
+
+    def write() -> None:
+        """Write what was held, in the order it was said."""
+        for emit in held:
+            emit()
+
+    try:
+        yield write
+    finally:
+        _HELD.reset(token)

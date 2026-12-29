@@ -4,13 +4,17 @@
 on an import, which can end forty at once.  The whole set is worked out together: two lines that
 filled one envelope empty it together, and either alone leaves it standing.
 
+**Only the act asks it** (:mod:`._release`).  The question a page asks before an undo is the act
+itself, done and taken back, so no page works out a second answer.
+
 **An undo takes back what the match said and what it made, and nothing else.**  A match stores
 nothing on a record that was there before it (step#7252), so of each record it names one of
 these is true, asked in this order:
 
 1. another match still shows the transfer, by its other account's line: **it stays**;
-2. the match made it: it is **removed**, unless the owner has changed it or has said elsewhere
-   that it moved, and then **it stays** as his (ruling#5423);
+2. the match made it: it is **removed**, unless the owner has changed it, and then **it stays**
+   as his (ruling#5423).  What he answered about a balance that already had the money is no
+   change of the thing: the Transfer button asks it as it makes a transfer;
 3. the match recorded the payment and nobody else has said it moved: it is **unpaid** again;
 4. it was recorded before the match: it goes **back** to what he entered.
 
@@ -29,10 +33,9 @@ Services-boundary discipline: reads only, no Flask import.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import TypeVar
 
 from sqlalchemy import or_
 
@@ -49,10 +52,8 @@ from app.services.money_moved import Share, only_a_line_says_so, purchases_of
 from app.services.status_seam import undo_refusal
 from app.services.transfer_legs import TransferLeg, parent_of, preload_side_records
 
-from ._acts import acts_of, named_rows, shares_named
-from ._undone import Afterwards, UndoneItem, UndoPlan
-
-Press = TypeVar("Press")
+from ._acts import named_rows
+from ._undone import Afterwards, FreedLine, KeptBy, Matched, Reading, UndoneItem, UndoPlan
 
 
 @dataclass(frozen=True)
@@ -121,50 +122,30 @@ class _Shown:
         return shown
 
 
-def undo_plans(
-    owner_id: int, account_id: int, ending: Mapping[Press, Collection[int]],
-) -> dict[Press, UndoPlan]:
-    """Return what each of several presses would do, by the matches each would end.
+def undo_plan(
+    matches: Sequence[StatementMatch], named: Mapping[int, list[Share]],
+) -> UndoPlan:
+    """Return what ending *matches* together does, or why it is refused.
 
-    A fixed number of queries however many are asked about, so a page of imports asks once.
+    A fixed number of queries however many they are, but for one asked of each transfer that
+    another line may rest on (:func:`_another_line_rests_on`).
 
     Args:
-        owner_id: The user the route proved owns the account.
-        account_id: The account whose matches they are.
-        ending: The matches each press ends, whole.
+        matches: The matches, whole (:func:`~._acts.acts_of`).
+        named: The records each names (:func:`~._acts.shares_named`).
 
     Returns:
-        Each press's :class:`~._undone.UndoPlan`, an empty one for a press that ends none.
+        The plan, its items in the order the bank posted their lines.
     """
-    matches = acts_of(
-        owner_id, account_id, {match_id for ids in ending.values() for match_id in ids},
-    )
-    return undo_plans_in_hand(matches, shares_named(matches), ending)
-
-
-def undo_plans_in_hand(
-    matches: Sequence[StatementMatch], named: Mapping[int, list[Share]],
-    ending: Mapping[Press, Collection[int]],
-) -> dict[Press, UndoPlan]:
-    """Return :func:`undo_plans` for a reader already holding the matches.
-
-    Args:
-        matches: The matches, whole (:func:`~._acts.acts_of`), each a press could end.
-        named: The records each names (:func:`~._acts.shares_named`).
-        ending: As :func:`undo_plans` takes it, over *matches*.
-    """
-    shown = _Shown.around(matches, named)
     preload_side_records({
         share.plan.transfer for match in matches for share in named[match.id]
         if isinstance(share.plan, TransferLeg)
     })
-    by_id = {match.id: match for match in matches}
-    return {
-        press: _Undoing(
-            [by_id[match_id] for match_id in sorted(ids) if match_id in by_id], named, shown,
-        ).plan()
-        for press, ids in ending.items()
-    }
+    ordered = sorted(matches, key=lambda match: (
+        min(member.line.posted_on for member in match.members if member.line is not None),
+        match.id,
+    ))
+    return _Undoing(ordered, named, _Shown.around(ordered, named)).plan()
 
 
 @dataclass(frozen=True)
@@ -173,7 +154,7 @@ class _Undoing:
 
     Attributes:
         matches: The matches.
-        named: The records each names, for these and others.
+        named: The records each names.
         shown: What every match shows of what these name and made.
     """
 
@@ -183,39 +164,62 @@ class _Undoing:
 
     def plan(self) -> UndoPlan:
         """Return what ending them does, or why it is refused."""
-        handed_on: dict[int, int] = {}
-        his: set[int] = set()
-        items: list[UndoneItem] = []
+        records = list(self._records())
+        envelopes = list(self._envelopes({
+            item.purchase_id for item, _ in records if item.afterwards is Afterwards.REMOVED
+        }))
+        items = [item for item, _ in (*records, *envelopes)]
+        refusal = self._refusal(items)
+        if refusal is not None:
+            return UndoPlan(refusal=refusal)
+        closing = self._closed_with(items)
+        listed = {id(item.plan) for item, _ in envelopes}
+        handed_on = {
+            creation.id: min(standing) for _, creation in (*records, *envelopes)
+            if creation is not None and (standing := self._still_showing(creation))
+        }
+        return UndoPlan(
+            items=(*items, *(
+                _envelope_kept(envelope, KeptBy.ANOTHER_LINE)
+                for envelope in closing if id(envelope) not in listed
+            )),
+            lines=_lines_of(self.matches),
+            handed_on=handed_on, closing=closing,
+            his=frozenset(
+                item.matched.side_id for item, creation in records
+                if item.afterwards is Afterwards.STAYS
+                and creation is not None and creation.id not in handed_on
+            ),
+        )
+
+    def _records(self) -> Iterator[tuple[UndoneItem, StatementMatchCreation | None]]:
+        """Yield each record they name, with the record of its making where its match made it."""
         for match in self.matches:
             made = _made_by(match)
             entries = [member.entry for member in match.members if member.entry is not None]
             for share, entry in zip(self.named[match.id], entries, strict=True):
                 creation = made.get(_subject(share))
-                afterwards = self._afterwards(share, entry, creation)
-                items.append(_item(afterwards, share))
-                if creation is None or afterwards is not Afterwards.STAYS:
-                    continue
-                standing = self._standing(self.shown.transfers, _transfer_id(share))
-                if standing:
-                    handed_on[creation.id] = min(standing)
-                else:
-                    his.add(share.side.id)
-        going = {
-            item.purchase_id for item in items if item.afterwards is Afterwards.REMOVED
-        }
+                yield _item(match, share, *self._afterwards(share, entry, creation)), creation
+
+    def _envelopes(
+        self, going: Collection[int | None],
+    ) -> Iterator[tuple[UndoneItem, StatementMatchCreation]]:
+        """Yield each envelope they made for their purchases, with the record of its making.
+
+        Args:
+            going: The purchases the undo removes.
+        """
         for match in self.matches:
             for creation in _envelopes_made(match, self.named[match.id]):
-                standing = self._standing(self.shown.envelopes, creation.transaction_id)
-                if standing:
-                    handed_on[creation.id] = min(standing)
-                items.append(_envelope_item(creation, going, still_shown=bool(standing)))
-        refusal = self._refusal(items)
-        if refusal is not None:
-            return UndoPlan(refusal=refusal)
-        return UndoPlan(
-            items=tuple(items), handed_on=handed_on, his=frozenset(his),
-            closing=self._closed_with(items),
-        )
+                yield _envelope_item(
+                    creation, going, still_shown=bool(self._still_showing(creation)),
+                ), creation
+
+    def _still_showing(self, creation: StatementMatchCreation) -> set[int]:
+        """Return the matches that stand and show the transfer or the envelope one here made."""
+        if creation.transfer_id is not None:
+            return self._standing(self.shown.transfers, creation.transfer_id)
+        return self._standing(self.shown.envelopes, creation.transaction_id)
 
     def _standing(self, shown: Mapping[int, set[int]], thing: int | None) -> set[int]:
         """Return the matches showing *thing* that do not end here.
@@ -228,24 +232,26 @@ class _Undoing:
 
     def _afterwards(
         self, share: Share, entry: TransactionEntry, creation: StatementMatchCreation | None,
-    ) -> Afterwards:
+    ) -> tuple[Afterwards, KeptBy | None]:
         """Return what becomes of one record they name (the module docstring's four).
 
         Args:
             share: The record.
             entry: The same, as it is stored.
             creation: The record of its making, where its match made it.
+
+        Returns:
+            Which of the four, and what keeps it where it stays.
         """
         if self._standing(self.shown.transfers, _transfer_id(share)):
-            return Afterwards.STAYS
-        only_the_match = only_a_line_says_so(entry)
+            return Afterwards.STAYS, KeptBy.ANOTHER_LINE
         if creation is not None:
-            if creation.changed_by_hand_at is None and only_the_match:
-                return Afterwards.REMOVED
-            return Afterwards.STAYS
-        if only_the_match and not share.is_purchase:
-            return Afterwards.UNPAID
-        return Afterwards.BACK
+            if creation.changed_by_hand_at is not None:
+                return Afterwards.STAYS, KeptBy.HIS_CHANGE
+            return Afterwards.REMOVED, None
+        if only_a_line_says_so(entry) and not share.is_purchase:
+            return Afterwards.UNPAID, None
+        return Afterwards.BACK, None
 
     def _refusal(self, items: Iterable[UndoneItem]) -> str | None:
         """Return why they may not end, the first there is, or ``None``.
@@ -313,14 +319,42 @@ def _transfer_id(share: Share) -> int | None:
     return share.plan.transfer.id if isinstance(share.plan, TransferLeg) else None
 
 
-def _item(afterwards: Afterwards, share: Share) -> UndoneItem:
-    """Return one record the matches name, and what becomes of it."""
+def _item(
+    match: StatementMatch, share: Share, afterwards: Afterwards, kept_by: KeptBy | None,
+) -> UndoneItem:
+    """Return one record *match* names, and what becomes of it.
+
+    Args:
+        match: The match.
+        share: The record.
+        afterwards: What becomes of it.
+        kept_by: What keeps it, where it stays.
+    """
+    name = share.plan.name
+    if share.is_purchase and share.name != name:
+        name = f"{name}: {share.name}"
+    lines = sum(member.entry is None for member in match.members)
     return UndoneItem(
-        afterwards=afterwards,
-        name=f"{share.plan.name}: {share.name}" if share.is_purchase else share.plan.name,
-        amount=share.amount, plan=share.plan,
+        afterwards=afterwards, name=name, amount=share.amount, plan=share.plan,
         purchase_id=share.side.id if share.is_purchase else None,
+        matched=Matched(
+            side_id=share.side.id, reading=Reading.of(share), lines=lines,
+            shares_them=len(match.members) - lines > 1,
+        ),
+        kept_by=kept_by,
     )
+
+
+def _lines_of(matches: Iterable[StatementMatch]) -> tuple[FreedLine, ...]:
+    """Return the bank lines *matches* name, by the day each posted."""
+    return tuple(sorted(
+        (
+            FreedLine(line.posted_on, line.amount, line.description)
+            for match in matches for member in match.members
+            if (line := member.line) is not None
+        ),
+        key=lambda freed: (freed.posted_on, freed.description, freed.amount),
+    ))
 
 
 def _envelopes_made(
@@ -353,13 +387,19 @@ def _envelope_item(
         still_shown: Whether a match that stands names a purchase in it.
     """
     envelope = creation.transaction
-    stays = (
-        still_shown or creation.changed_by_hand_at is not None
-        or any(purchase.side.id not in going for purchase in purchases_of(envelope))
-    )
+    if still_shown:
+        return _envelope_kept(envelope, KeptBy.ANOTHER_LINE)
+    if creation.changed_by_hand_at is not None:
+        return _envelope_kept(envelope, KeptBy.HIS_CHANGE)
+    if any(purchase.side.id not in going for purchase in purchases_of(envelope)):
+        return _envelope_kept(envelope, KeptBy.WHAT_IT_HOLDS)
+    return UndoneItem(Afterwards.REMOVED, envelope.name, Decimal("0.00"), envelope)
+
+
+def _envelope_kept(envelope: Transaction, kept_by: KeptBy) -> UndoneItem:
+    """Return an envelope a match made that stays, and what keeps it."""
     return UndoneItem(
-        afterwards=Afterwards.STAYS if stays else Afterwards.REMOVED,
-        name=envelope.name, amount=Decimal("0.00"), plan=envelope,
+        Afterwards.STAYS, envelope.name, Decimal("0.00"), envelope, kept_by=kept_by,
     )
 
 

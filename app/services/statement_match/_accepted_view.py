@@ -43,33 +43,21 @@ from app.utils.log_events import (
 )
 
 from ._acts import NAMES_A_BANK_LINE, acts_of, named_rows, shares_named
-from ._undo_plan import undo_plans_in_hand
-from ._undone import UndoPlan
 from ._verbs import Verb
 
 _logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
-class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
+class AcceptedGroup:
     """One accepted match, as the screen lists it.
 
-    Pylint: ``too-many-instance-attributes`` (8/7) -- **eight because the two
-    surfaces that render an act read eight separate facts about it**, not
-    because the value wants splitting.  One is :attr:`verb`, which the
-    Reconcile screen's card opens on and which nothing else can answer: the
-    act's members and its creations are both loaded here and nowhere
-    downstream.  Another is
-    :attr:`filed_at_import`, which arrived with plan step ``bank_import:X-ge``
-    and is the whole reason ruling **R-GT** stores a column at all: WHAT filed
-    an act is derivable from what it names, and THAT the import filed it is
-    not, so a reader that could not see it could not tell an act the owner
-    pressed from one the app performed for them.  Dropping a field to meet a limit is what
-    :class:`~._accept.AcceptedMatch`'s own disable records the cost of: the
-    receipt said *"Nothing moved."* over a rewritten figure.
-    :class:`~._creations.PurchaseDestination`, :class:`~._subjects.CandidateRow`,
-    :class:`~._creations.CreatedPurchase` and
-    :class:`~._outcome.BatchOutcome` carry the same disable for the same reason.
+    **What an Undo would take back is not on it**: that is asked when Undo is
+    pressed (:func:`~._release.release_match`, step#7253).
+
+    :attr:`filed_at_import` is the one fact here not derivable from what the act
+    names: WHAT filed an act can be read off it and THAT an import filed it
+    cannot, which is why ruling **R-GT** stores a column at all.
 
     **It does not say whether the match still agrees with the bank, because it
     always does** (step#7250).  It carried that as a flag until then, asked of a
@@ -85,10 +73,6 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
         amount: The signed total its bank lines state.
         descriptions: What the bank called each line.
         labels: What each record it names is called now (:func:`_label`).
-        removes: What an Undo would do to each thing this act names or made
-            (:class:`~._undone.UndoPlan`), or why it is refused.  The same
-            answer the release door carries out (:mod:`._undo_plan`), so the
-            screen cannot promise one thing and the button do another.
         filed_at_import: Whether an IMPORT performed this act with no press
             rather than a person ticking it (ruling **R-GT**, plan step
             ``bank_import:X-ge``).  **The column exists so that this can be
@@ -140,7 +124,6 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
     descriptions: "tuple[str, ...]"
     labels: "tuple[str, ...]"
     verb: Verb
-    removes: UndoPlan
     filed_at_import: bool
 
     @property
@@ -186,11 +169,10 @@ def accepted_groups(
     Returns:
         One :class:`AcceptedGroup` per act.
     """
-    # ONE loader, shared with the import page's delete preview
-    # (:func:`~._acts.acts_of`): an act is only readable with BOTH its
-    # relations AND the row each of them names -- what it names is what the
-    # card says it was, and what it created decides what the Undo control
-    # would take back.  It narrows by the owner as well as the
+    # ONE loader, shared with the undo (:func:`~._acts.acts_of`): an act is
+    # only readable with BOTH its relations AND the row each of them names --
+    # what it names is what the card says it was, and what it created says
+    # whether it matched something or made it.  It narrows by the owner as well as the
     # account, which is the pair the write door itself uses, and every subject
     # below arrives through a join carrying that account
     # (:data:`~._acts._WHOLE_ACT`, finding **bank_import:N-358**).
@@ -213,9 +195,6 @@ def accepted_groups(
         return []
 
     named = shares_named(matches)
-    undone = undo_plans_in_hand(
-        matches, named, {match.id: (match.id,) for match in matches},
-    )
     groups = []
     for match in matches:
         # **Every act reaching this fold names a bank line, and that is now the
@@ -279,7 +258,6 @@ def accepted_groups(
             descriptions=tuple(line.description for line in match_lines),
             labels=tuple(_label(share) for share in shares),
             verb=_verb(member_keys, _made_by(match), named_items),
-            removes=undone[match.id],
             filed_at_import=match.filed_at_import,
         ))
     return groups

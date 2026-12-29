@@ -26,7 +26,7 @@ from tests._form_controls import enabled_form_controls
 from tests._made_transfers import MOVED, a_savings, make_transfer, transfers_of
 from tests._match_submission import a_submission
 from tests._plans import day_of
-from tests._review_pass import a_scope, accepted_acts
+from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
 from tests._undo_outcomes import outcomes
 
@@ -168,21 +168,6 @@ class TestWithNoOtherLineItGoes:
         _undo(seed_user, seed_user["account"], made.match_id)
 
         assert _balances(seed_user, savings) == before
-
-    def test_the_screen_says_what_the_undo_removes_before_it(self, seed_user):
-        """The act's band and the import page both name the transfer at -$500.00."""
-        savings, _, made = _pressed(seed_user)
-        (act,) = accepted_acts(seed_user)
-
-        planned = statement_match.undo_plans(
-            seed_user["user"].id, seed_user["account"].id, {"import": (made.match_id,)},
-        )["import"]
-
-        for undone in (act.removes, planned):
-            assert undone.refusal is None
-            assert outcomes(undone) == {
-                Afterwards.REMOVED: [(f"Transfer to {savings.name}", Decimal("-500.00"))],
-            }
 
 
 class TestItGoesWithTheLastLine:
@@ -372,8 +357,6 @@ def test_a_renamed_transfer_stays_and_only_the_line_comes_free(seed_user):
     (transfer,) = transfers_of(seed_user)
     _rename(transfer)
     before = _balances(seed_user, savings)
-    (act,) = accepted_acts(seed_user)
-    assert (act.removes.removed, act.removes.refusal) == ((), None)
 
     released = _undo(seed_user, seed_user["account"], made.match_id)
 
@@ -491,7 +474,7 @@ class TestDeletingTheImportsInEitherOrder:
         db.session.commit()
 
         assert len(transfers_of(seed_user)) == 1
-        assert first.rows_removed == 0
+        assert not first.undone.removed
 
         last = delete_import(
             savings_import.id, seed_user["user"].id, savings.id,
@@ -500,7 +483,9 @@ class TestDeletingTheImportsInEitherOrder:
 
         assert transfers_of(seed_user) == EMPTY_LIST
         assert definitions_of(seed_user) == EMPTY_LIST
-        assert (last.rows_removed, last.cash_removed) == (1, Decimal("500.00"))
+        assert outcomes(last.undone) == {
+            Afterwards.REMOVED: [("Transfer from Checking", Decimal("500.00"))],
+        }
 
     def test_the_savings_import_then_the_checking_one(self, seed_user):
         """Savings' deleted first takes nothing; Checking's then removes it, -$500.00."""
@@ -513,7 +498,7 @@ class TestDeletingTheImportsInEitherOrder:
         db.session.commit()
 
         assert len(transfers_of(seed_user)) == 1
-        assert first.rows_removed == 0
+        assert not first.undone.removed
 
         last = delete_import(
             checking_import.id, seed_user["user"].id, seed_user["account"].id,
@@ -522,6 +507,6 @@ class TestDeletingTheImportsInEitherOrder:
 
         assert transfers_of(seed_user) == EMPTY_LIST
         assert definitions_of(seed_user) == EMPTY_LIST
-        assert (last.rows_removed, last.cash_removed) == (
-            1, Decimal("-500.00"),
-        )
+        assert outcomes(last.undone) == {
+            Afterwards.REMOVED: [("Transfer to Rainy Day", Decimal("-500.00"))],
+        }

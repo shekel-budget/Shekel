@@ -43,7 +43,7 @@ from app.utils.log_events import BUSINESS, EVT_STATEMENT_MATCH_RELEASED, log_eve
 
 from ._acts import acts_of, shares_named
 from ._naming import unname_the_disposed_definition
-from ._undo_plan import undo_plans_in_hand
+from ._undo_plan import undo_plan
 from ._undone import UndoneItem, UndoPlan
 
 _logger = logging.getLogger(__name__)
@@ -93,7 +93,7 @@ def release_matches(
             "That match is no longer there.  Reload the page; nothing was changed."
         )
     named = shares_named(matches)
-    plan = undo_plans_in_hand(matches, named, {"the press": asked})["the press"]
+    plan = undo_plan(matches, named)
     if plan.refusal is not None:
         raise ValidationError(plan.refusal)
 

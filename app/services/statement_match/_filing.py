@@ -720,7 +720,7 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> ImportFiling:
             exception queue since, which is the backfill that ruling forbids.
             **Taking the ``ImportOutcome`` instead would make that structural
             and CANNOT be done** -- ``statement_import`` imports this package
-            (``_reads`` takes ``undo_plans``), so the edge
+            (``_undo`` takes ``release_matches``), so the edge
             back is a cycle, which is the same wall
             :mod:`._vocabulary` documents for the source adapter's own
             knowledge.  Named by adversarial security review 2026-08-26; the

@@ -383,8 +383,6 @@ class TestWhatTheUndoLEAVESStanding:
             scope,
         )
         db.session.commit()
-        (act,) = accepted_acts(seed_user)
-        assert act.removes.removed_cash == Decimal("-10.00")
         leftover = db.session.query(Transaction).filter(
             Transaction.category_id.is_(None),
         ).one()

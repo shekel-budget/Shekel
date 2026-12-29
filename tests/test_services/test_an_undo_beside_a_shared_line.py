@@ -14,7 +14,7 @@ import pytest
 
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.services.statement_import import delete_import, lines_posted_on, remove_line
+from app.services.statement_import import delete_import, remove_line
 from tests._events import (
     event_of,
     match_on,
@@ -122,19 +122,6 @@ def test_every_way_to_end_the_match_is_refused(books, end_it):
     assert books.amounts() == (Decimal("505.00"), Decimal("40.00"))
     assert match_on(books.savings_line.id) is not None
     assert match_on(books.checking_line.id) is not None
-
-
-def test_the_page_says_so_before_the_press(books):
-    """Beside Remove, on savings' line; removing checking's own is not refused."""
-    said = {
-        account.name: [
-            recorded.removal.blocked
-            for recorded in lines_posted_on(books.owner_id, account.id, books.day)
-        ]
-        for account in (books.savings, books.checking)
-    }
-
-    assert said == {"Savings": [_REFUSED], "Checking": [None]}
 
 
 def test_the_shared_line_first_and_then_the_other(books):

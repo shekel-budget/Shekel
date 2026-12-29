@@ -55,6 +55,7 @@ write to :mod:`app.services.statement_import`.
 """
 
 import logging
+from functools import partial
 
 from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user
@@ -76,18 +77,19 @@ from app.routes.accounts._statement_receipt import (
     EVIDENCE_COPY,
     NO_CHECKED_BALANCE_LEFT,
     NOT_PLACED_COPY,
-    ROWS_GONE_BACK,
     filing_sentence,
     forgotten_merchants_sentence,
     import_flash,
 )
 from app.routes.accounts._statement_release import release_and_return
-from app.schemas.validation import form_payload
+from app.routes.accounts._undo_doors import UndoPress, became, run_undo_door
+from app.routes.accounts._undo_words import Question, came_to, import_question
 from app.schemas.validation.statements import (
     StatementImportDeleteSchema,
     StatementUploadSchema,
 )
 from app.services.statement_import import (
+    ImportRemoval,
     StatementImportError,
     StatementLineInTheWay,
     available_sources,
@@ -187,7 +189,7 @@ def statements(account_id):
     # came to are both read off it.
     record = bank_record(account_id)
     try:
-        imports = import_history(current_user.id, account_id, record, page)
+        imports = import_history(account_id, record, page)
     except NotFoundError:
         abort(404)
 
@@ -470,13 +472,15 @@ def import_statement(account_id):
     )
 
 
-def _removal_flash(account_id: int, removal) -> tuple:
+def _removal_flash(
+    account_id: int, removal: ImportRemoval, question: Question,
+) -> "tuple[str, str]":
     """Log the business event and return the flash, AFTER the commit.
 
     **It reports what was actually removed rather than "done".**  A destructive
     act whose report is a single word leaves the owner unable to tell a no-op
     from a much larger removal than they meant -- and this one can reach past
-    the import itself, releasing matches and clearing the source-account
+    the import itself, undoing matches and clearing the source-account
     pairing.  Every figure here was counted as the act ran, because afterwards
     the rows are gone.
 
@@ -500,6 +504,7 @@ def _removal_flash(account_id: int, removal) -> tuple:
     Args:
         account_id: The account the import belonged to.
         removal: The :class:`~app.services.statement_import.ImportRemoval`.
+        question: The question it answered.
 
     Returns:
         ``(message, category)``.
@@ -513,8 +518,8 @@ def _removal_flash(account_id: int, removal) -> tuple:
         declared_end=removal.declared_end.isoformat(),
         lines_removed=removal.lines_removed,
         matches_released=removal.matches_released,
-        rows_removed=removal.rows_removed,
-        cash_removed=str(removal.cash_removed),
+        rows_removed=len(removal.undone.removed),
+        cash_removed=str(removal.undone.removed_cash),
         anchors_released=removal.anchors_released,
         identity_forgotten=removal.identity_forgotten,
         merchants_forgotten=removal.merchants_forgotten,
@@ -522,18 +527,9 @@ def _removal_flash(account_id: int, removal) -> tuple:
     )
     released = (
         f"  {removal.matches_released} accepted match(es) were undone, so "
-        f"their rows can be matched again.  {ROWS_GONE_BACK}"
+        f"their rows can be matched again."
+        f"{came_to(question, removal.undone.removed_cash)}"
         if removal.matches_released else ""
-    )
-    # **The one sentence on this receipt that reports MONEY** (plan step
-    # ``bank_import:X-f6f``, ruling **R-GG**): a row the review created from
-    # one of these lines goes with the line, so this act is no longer
-    # balance-neutral and a report that said only "N matches undone" would
-    # hide it.
-    removed_rows = (
-        f"  {removal.rows_removed} row(s) created from those "
-        f"lines were removed with them, worth {removal.cash_removed:+,.2f}."
-        if removal.rows_removed else ""
     )
     # **The owner's own ANSWERS, which the cascade takes silently** (plan step
     # ``bank_import:X-gj-4a``).  A skip claims nothing but its line, so it goes
@@ -573,8 +569,7 @@ def _removal_flash(account_id: int, removal) -> tuple:
         f"Deleted the import of '{removal.file_name}' covering "
         f"{removal.declared_start} to {removal.declared_end}, and the "
         f"{removal.lines_removed} bank line(s) it had recorded."
-        f"{released}{removed_rows}{unskipped}{unplaced}{forgotten_merchants}"
-        f"{forgotten}",
+        f"{released}{unskipped}{unplaced}{forgotten_merchants}{forgotten}",
         "info",
     )
 
@@ -584,7 +579,7 @@ def _removal_flash(account_id: int, removal) -> tuple:
 )
 @require_owner
 def delete_statement_import(account_id):
-    """Undo one recorded import, so a refusal stops being terminal.
+    """Ask before one recorded import is undone, or undo it.
 
     **The repair door finding N-302 says a refusal owes** (plan step
     ``bank_import:X-f6a-4``).  A restated line, or a first import that named
@@ -593,18 +588,10 @@ def delete_statement_import(account_id):
     and the refusal's own message promised a human repair the app could not
     perform.
 
-    **It MOVES MONEY where the review CREATED a row from these lines** (ruling
-    **R-GG**): a purchase a bank line became, a recorded difference, or a budget
-    line minted to hold one goes with the line, and :func:`_removal_flash`
-    reports the count and the figure.  *It said "It moves NO money" until plan
-    step ``bank_import:X-gr`` (finding **BI-487**), a sentence true under
-    ruling **R-GB** and false since R-GG amended it.*  What else it destroys
-    is what the BANK said; what the owner had put down shows again, and a row
-    only the match said was paid is unpaid again (step#7253).
-
-    **It is a plain POST-redirect-GET**, like ``release_filed_match`` and
-    unlike the review screen's batch: it names ONE act and either does it or
-    refuses it, so a flash carries the whole answer.
+    **It undoes the matches on these lines**, which can move money: the
+    question lists what becomes of each item, and :func:`_removal_flash` says
+    the same (:mod:`._undo_doors`, step#7253).  What else it destroys is what
+    the BANK said.
 
     **It comes back to the page of imports it was pressed on, or to the last
     page when that one is gone** (step#1241): deleting the only import on the
@@ -624,8 +611,8 @@ def delete_statement_import(account_id):
         account_id: The account whose import to delete.
 
     Returns:
-        A redirect back to the statements page, with a flash saying exactly
-        what was removed.
+        The question, or a redirect back to the statements page with a flash
+        saying exactly what was removed or why nothing was.
     """
     account = load_cash_account_or_404(account_id)
     asked = _asked_page()
@@ -641,17 +628,16 @@ def delete_statement_import(account_id):
             page=min(asked, last_import_page(account_id)),
         )
 
-    target = landing()
-
-    payload = form_payload(request.form, _delete_schema)
-    errors = _delete_schema.validate(payload)
-    if errors:
-        flash(refusal_sentence(errors), "warning")
-        return redirect(target)
-
-    import_id = _delete_schema.load(payload)["import_id"]
-    return run_statement_door(
-        StatementDoorContext(
+    return run_undo_door(UndoPress(
+        word="Delete",
+        schema=_delete_schema,
+        field="import_id",
+        act=lambda import_id: delete_import(
+            import_id, current_user.id, account.id,
+        ),
+        question=lambda removal: import_question(removal, became(removal.undone)),
+        report=partial(_removal_flash, account.id),
+        door=StatementDoorContext(
             logger=_logger,
             refusal=ValidationError,
             log_message="user_id=%d failed to delete an import on account %d",
@@ -660,14 +646,12 @@ def delete_statement_import(account_id):
                 "Something went wrong deleting that import.  Nothing was "
                 "changed."
             ),
-            target=target,
+            target=landing(),
             # The deletion and its refusal alike: a refusal rolled back, so
-            # asking again gives *target* unless another tab moved the imports.
+            # asking again gives the same unless another tab moved the imports.
             lands=lambda _refusal: landing(),
         ),
-        lambda: delete_import(import_id, current_user.id, account.id),
-        lambda removal: _removal_flash(account.id, removal),
-    )
+    ))
 
 
 @accounts_bp.route(
@@ -675,7 +659,7 @@ def delete_statement_import(account_id):
 )
 @require_owner
 def release_filed_match(account_id):
-    """Undo one match from this page's receipt, and come back to it.
+    """Ask before one match on this page's receipt is undone, or undo it.
 
     Plan step ``bank_import:X-gf-2``.  The receipt above lists what an
     import filed with no press (ruling **R-GH**; a card's cash back too,
@@ -694,7 +678,7 @@ def release_filed_match(account_id):
         account_id: The account whose import receipt this is.
 
     Returns:
-        A redirect back to the bank statements page.
+        The question, or a redirect back to the bank statements page.
     """
     account = load_cash_account_or_404(account_id)
     return release_and_return(account, "accounts.statements")

@@ -197,7 +197,7 @@ def _with_context(account, ctx):
     return out
 
 
-def _statements_page(user_id, account_id):
+def _statements_page(account_id):
     """The statements page's read model, every row of every page.
 
     Every page since step#1241 gave the imports table pages: until then the
@@ -207,9 +207,7 @@ def _statements_page(user_id, account_id):
     records = [
         row
         for page in range(1, statement_import.last_import_page(account_id) + 1)
-        for row in statement_import.import_history(
-            user_id, account_id, record, page,
-        ).records
+        for row in statement_import.import_history(account_id, record, page).records
     ]
     return [
         {
@@ -219,8 +217,6 @@ def _statements_page(user_id, account_id):
             "period": [r.declared_start.isoformat(), r.declared_end.isoformat()],
             "line_count": r.line_count,
             "recorded_count": r.recorded_count,
-            "matches_affected": r.matches_affected,
-            "removes": _plain(r.removes),
             "balance": _plain(r.balance),
         }
         for r in records
@@ -244,7 +240,7 @@ def main(out_path):
                     "bank": _bank_side(account.id),
                     "cash": _cash_side(account),
                     "ctx": _with_context(account, ctx),
-                    "statements_page": _statements_page(user.id, account.id),
+                    "statements_page": _statements_page(account.id),
                 }
         with open(out_path, "w", encoding="utf-8") as handle:
             json.dump(out, handle, indent=1, sort_keys=True)

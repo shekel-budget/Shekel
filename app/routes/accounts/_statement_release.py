@@ -30,9 +30,13 @@ What a caller may add is which VIEW of its own page to come back to
 page's tab is a :class:`~app.services.statement_match.Tab` member or a 404,
 never the string it arrived as.
 
+**It asks before it undoes** (step#7253, ruling#7558): the door is
+:mod:`._undo_doors`', which the statement page's Delete and one bank line's
+Remove go through too, and what is said is :mod:`._undo_words`'.
+
 Route-layer module (leading underscore = route-internal), beside
-:mod:`._statement_doors` and for the same reason: it consumes ``flash`` and
-``url_for`` and hands the service plain ids.
+:mod:`._statement_doors` and for the same reason: it consumes ``url_for`` and
+hands the service plain ids.
 """
 
 import logging
@@ -41,11 +45,14 @@ from flask import url_for
 from flask_login import current_user
 
 from app.exceptions import ValidationError
-from app.routes.accounts._statement_doors import (
-    StatementDoorContext,
-    run_one_id_door,
+from app.routes.accounts._statement_doors import StatementDoorContext
+from app.routes.accounts._undo_doors import UndoPress, became, run_undo_door
+from app.routes.accounts._undo_words import (
+    Question,
+    came_to,
+    lines_are_back,
+    undo_question,
 )
-from app.routes.accounts._statement_receipt import ROWS_GONE_BACK
 from app.schemas.validation.statements import StatementMatchReleaseSchema
 from app.services.statement_match import UndoPlan, release_match
 
@@ -55,54 +62,25 @@ _logger = logging.getLogger(__name__)
 _release_schema = StatementMatchReleaseSchema()
 
 
-def _release_report(undone: UndoPlan) -> "tuple[str, str]":
-    """Return the flash for one released match: what came back, and what went.
-
-    **The removal half is not an aside**, which is why it names a figure and
-    not only a count (plan step ``bank_import:X-f6f``): this act destroys the
-    app's record of money that moved, and a receipt saying "1 row" over a
-    `$213.49` swipe is the *"Nothing moved."* sentence ruling **R-GD** has
-    already had to correct once, one door over.
+def _release_report(undone: UndoPlan, question: Question) -> "tuple[str, str]":
+    """Return the flash for one undone match: what became of each item, and of its lines.
 
     Args:
         undone: What the undo did.
+        question: The question it answered.
 
     Returns:
         ``(message, category)``.
     """
-    removed = (
-        f"  It also removed {len(undone.removed)} item(s) made from a bank line, "
-        f"worth {undone.removed_cash:+,.2f}."
-        if undone.removed else ""
-    )
-    kept = (
-        f"  {len(undone.stays)} item(s) stay and still count: another bank line still "
-        f"shows them, something of yours is in them, or you have changed them."
-        if undone.stays else ""
-    )
     return (
-        f"Match undone.  Those statement lines are unexplained again.  {ROWS_GONE_BACK}"
-        f"{removed}{kept}",
+        f"Match undone.{came_to(question, undone.removed_cash)}  "
+        f"{lines_are_back(undone.lines)}",
         "info",
     )
 
 
 def release_and_return(account, target_endpoint: str, **target_args):
-    """Undo the submitted match and send the owner back to *target_endpoint*.
-
-    **What comes back is the question, and what the owner had entered**
-    (step#7252): a match writes nothing over an amount or a day already given, so
-    ending it shows them again, and both surfaces say so, the Reconcile tabs and
-    the import receipt.
-
-    **It DOES remove the rows the act created** (plan step
-    ``bank_import:X-f6f``, ruling **R-GG**), which is why the control carries a
-    ``data-confirm`` naming them and their figure.
-
-    **It stays a plain POST-redirect-GET** where the rule door became an htmx
-    swap, and the difference is the subject rather than an inconsistency: this
-    names ONE act and either does it or refuses it, so a flash carries the
-    whole answer.  The rule door reports per-item outcomes no flash can hold.
+    """Ask before the submitted match is undone, or undo it and go back to *target_endpoint*.
 
     Args:
         account: The owned, attached account, proved by the calling route.
@@ -121,19 +99,19 @@ def release_and_return(account, target_endpoint: str, **target_args):
             widened.
 
     Returns:
-        A redirect to that page, carrying the receipt or the refusal.
+        The question, or a redirect to that page carrying the receipt or the
+        refusal (:func:`~._undo_doors.run_undo_door`).
     """
-    target = url_for(target_endpoint, account_id=account.id, **target_args)
-    # **The one-id door's shared VALIDATE half** (:func:`~._statement_doors
-    # .run_one_id_door`, plan step ``bank_import:X-gj-4c-2``), which carries
-    # WHY it exists and what the gate did not see.  Stated THERE and not here:
-    # a measurement in two homes is what this very extraction is about, and
-    # this copy stood with two numbers its twin had already recorded as
-    # measured FALSE -- the correction was applied to one and not the other.
-    # Found by an unprimed adversarial review 2026-09-04.
-    return run_one_id_door(
-        _release_schema, "match_id",
-        StatementDoorContext(
+    return run_undo_door(UndoPress(
+        word="Undo",
+        schema=_release_schema,
+        field="match_id",
+        act=lambda match_id: release_match(
+            match_id, current_user.id, account.id,
+        ),
+        question=lambda undone: undo_question(undone, became(undone)),
+        report=_release_report,
+        door=StatementDoorContext(
             logger=_logger,
             refusal=ValidationError,
             log_message="user_id=%d failed to release a match on account %d",
@@ -142,10 +120,6 @@ def release_and_return(account, target_endpoint: str, **target_args):
                 "Something went wrong undoing that match.  Nothing was "
                 "changed."
             ),
-            target=target,
+            target=url_for(target_endpoint, account_id=account.id, **target_args),
         ),
-        lambda match_id: release_match(
-            match_id, current_user.id, account.id,
-        ),
-        _release_report,
-    )
+    ))

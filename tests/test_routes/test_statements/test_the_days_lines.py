@@ -3,8 +3,8 @@
 step#1241, finding#1458, ruling#5281.  The route's own subjects, none of which
 the service tests can see: ownership and the account KIND on a destructive
 act, the day argument, the validated line id, the unit of work, the
-confirmation the page prints from the act's own preview, and the flash and the
-event that report what the act did.
+question asked before it (step#7253), and the flash and the event that report
+what the act did.
 """
 
 from datetime import date, timedelta
@@ -16,14 +16,16 @@ from app.models.merchant import Merchant
 from app.models.ref import AccountType
 from app.models.statement_import import BankStatementLine, StatementImport
 from app.services import account_service, statement_match
+from app.utils.dates import day_with_year_if_not_this
 from app.utils.log_events import EVT_STATEMENT_LINE_REMOVED
 
-from tests._empty import EMPTY_LIST
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import all_events
 from tests._undo_outcomes import a_match_that_may_not_be_undone
 from tests.test_routes._statement_upload import upload_statement
 from ._helpers import (
     _a_loan_account,
+    _ask_to_remove,
     _form_for,
     _line_on,
     _payload,
@@ -170,14 +172,14 @@ class TestTheDaysPage:
         ) + 1000
         mine = seed_user["account"].id
 
-        stranger = _toasts(_remove(auth_client, mine, their_line, "2026-03-03"))
-        missing = _toasts(_remove(auth_client, mine, no_line, "2026-03-03"))
+        stranger = _ask_to_remove(auth_client, mine, their_line, "2026-03-03")
+        missing = _ask_to_remove(auth_client, mine, no_line, "2026-03-03")
 
-        assert stranger == missing == [(
-            "danger",
-            "That bank line is no longer there.  Reload the page; nothing was "
-            "changed.",
-        )]
+        assert stranger.refusal == missing.refusal == (
+            "Remove is refused: That bank line is no longer there. Reload the page; nothing "
+            "was changed."
+        )
+        assert stranger.action is missing.action is None
         db.session.expire_all()
         assert db.session.get(BankStatementLine, their_line) is not None
         assert db.session.query(BankStatementLine).count() == 3
@@ -272,13 +274,12 @@ class TestTheRemoveDoor:
         assert not hasattr(event, "amount")
 
     def test_it_destroys_what_the_review_created_and_both_say_so(self, auth_client, seed_user):
-        """Ruling R-GG: the confirmation first, then the receipt.
+        """Ruling R-GG: the question first, then the receipt.
 
         The `-$25.00` coffee line is recorded as a purchase in a new
         envelope through the Reconcile door, which creates the purchase and
-        the envelope holding it: two rows, worth -25.00 together, as the
-        import delete's own case counts them.  Removing the line releases
-        that match and takes both.
+        the envelope holding it.  Removing the line undoes that match and takes
+        both.
         """
         # Dated inside the owner's calendar: a line outside every saved
         # period is never offered as creatable.
@@ -296,57 +297,47 @@ class TestTheRemoveDoor:
         db.session.expire_all()
         assert len(all_events()) == 1
 
-        body = _page(auth_client, account_id, inside).get_data(as_text=True)
-        form = _form_for(body, line_id)
-        assert (
-            "It undoes the accepted match naming it. A row of your own goes back to the "
-            "amount and days you had entered, and one that only the match said was paid is "
-            "unpaid again, which can change a balance." in form
-        )
-        assert (
-            "It also DESTROYS 2 row(s) the review created from that match, "
-            "worth -$25.00 of money the app currently records." in form
-        )
+        day = day_with_year_if_not_this(inside)
+        asked = _ask_to_remove(auth_client, account_id, line_id, inside)
+        assert (asked.title, asked.button) == ("Remove this bank line?", "Remove the line")
+        assert asked.facts == [
+            f"This removes the bank's {day} -$25.00 line, POINT OF SALE DEBIT L340 COFFEE, and "
+            f"undoes the match on it.",
+        ]
+        assert asked.groups == {"Removed": [
+            ("Coffee: POINT OF SALE DEBIT L340 COFFEE", "$25.00", "This match made the purchase."),
+            ("Coffee, its envelope", "", "This match made it, and nothing else is in it."),
+        ]}
+        assert asked.is_danger
 
         response = _remove(auth_client, account_id, line_id, inside)
 
         message = _toasts(response)[0][1]
         assert (
-            "The accepted match naming it was undone.  Any row of your own is back at the "
-            "amount and days you had entered" in message
-        )
-        assert (
-            "2 row(s) the review created from that match were removed with "
-            "it, worth -25.00." in message
+            "The accepted match naming it was undone.  Coffee: POINT OF SALE DEBIT L340 COFFEE "
+            "($25.00) and the Coffee envelope are removed." in message
         )
         db.session.expire_all()
         assert not all_events()
         assert db.session.query(BankStatementLine).count() == 0
 
-    def test_a_blocked_removal_shows_the_refusal_in_the_buttons_place(
+    def test_a_blocked_removal_is_refused_when_it_is_asked(
         self, auth_client, seed_user, seed_periods,
     ):
         """A match that may not be undone refuses the whole act.
 
         The $10.00 rent would be left waiting to be paid on books that open the day it is due.
-        The page offers no Remove for its line and says why, and the press -- posted anyway,
-        as a stale page would -- changes nothing and says the same.
+        The press is answered with why, with no list and no button, and nothing is changed.
         """
         account, line, _, _ = a_match_that_may_not_be_undone(seed_user, seed_periods)
         line_id, posted_on = line.id, line.posted_on
 
-        body = _page(auth_client, account.id, posted_on).get_data(as_text=True)
+        asked = _ask_to_remove(auth_client, account.id, line_id, posted_on)
 
-        assert _remove_forms(body) == EMPTY_LIST
-        assert "Removing this line is refused:" in body
-        assert "would leave it unpaid, and that is refused" in body
-        assert "DESTROYS" not in body
-
-        response = _remove(auth_client, account.id, line_id, posted_on)
-
-        toasts = _toasts(response)
-        assert [category for category, _ in toasts] == ["danger"]
-        assert "would leave it unpaid, and that is refused" in toasts[0][1]
+        assert asked.title == "Nothing was changed"
+        assert asked.refusal.startswith("Remove is refused: ")
+        assert "would leave it unpaid, and that is refused" in asked.refusal
+        assert (asked.groups, asked.action) == (EMPTY_DICT, None)
         db.session.expire_all()
         assert db.session.get(BankStatementLine, line_id) is not None
         assert len(all_events()) == 1
@@ -373,11 +364,9 @@ class TestTheRemoveDoor:
         upload_statement(auth_client, seed_user["account"].id, _payload(_DAY_OF_TWO))
         mine = _line_on(date(2026, 3, 3)).id
 
-        response = _remove(auth_client, second.id, mine, "2026-03-03")
+        asked = _ask_to_remove(auth_client, second.id, mine, "2026-03-03")
 
-        toasts = _toasts(response)
-        assert [category for category, _ in toasts] == ["danger"]
-        assert "That bank line is no longer there." in toasts[0][1]
+        assert "That bank line is no longer there." in asked.refusal
         assert db.session.query(BankStatementLine).count() == 3
 
     def test_a_missing_or_non_row_id_is_refused_by_the_schema(self, auth_client, seed_user):
@@ -390,12 +379,12 @@ class TestTheRemoveDoor:
             f"/accounts/{account_id}/statements/lines/remove?day=2026-03-03",
             data={}, follow_redirects=True,
         )
-        padded = _remove(auth_client, account_id, f" {real} ", "2026-03-03")
+        padded = _ask_to_remove(auth_client, account_id, f" {real} ", "2026-03-03")
 
         assert "Which bank line do you want to remove?" in (
             missing.get_data(as_text=True)
         )
-        assert [category for category, _ in _toasts(padded)] == ["warning"]
+        assert padded.action is None and padded.refusal is not None
         assert db.session.query(BankStatementLine).count() == 3
 
     def test_a_missing_day_answers_404_and_removes_nothing(self, auth_client, seed_user):
@@ -413,7 +402,7 @@ class TestTheRemoveDoor:
         assert db.session.query(BankStatementLine).count() == 3
 
 
-class TestTheConfirmationAndTheReceiptNameOnlyWhatGoes:
+class TestTheQuestionAndTheReceiptNameOnlyWhatGoes:
     """Each clause is the act's own count, PRESENT where it goes and ABSENT
     where it does not: a clause rendered unconditionally would read "0" on
     every press, and a presence-only assertion passes against that."""
@@ -426,12 +415,8 @@ class TestTheConfirmationAndTheReceiptNameOnlyWhatGoes:
         statement_match.skip_line(line_id, seed_user["user"].id, account_id)
         db.session.commit()
 
-        body = _page(auth_client, account_id, "2026-03-03").get_data(
-            as_text=True,
-        )
-        assert "You had SKIPPED it, and that answer goes with it." in (
-            _form_for(body, line_id)
-        )
+        asked = _ask_to_remove(auth_client, account_id, line_id, "2026-03-03")
+        assert "You had skipped it, and that answer goes with it." in asked.also
 
         message = _toasts(
             _remove(auth_client, account_id, line_id, "2026-03-03"),
@@ -449,13 +434,10 @@ class TestTheConfirmationAndTheReceiptNameOnlyWhatGoes:
         assert db.session.query(Merchant).count() == 1
         line_id = _line_on(date(2026, 3, 2)).id
 
-        body = _page(auth_client, account_id, "2026-03-02").get_data(
-            as_text=True,
-        )
+        asked = _ask_to_remove(auth_client, account_id, line_id, "2026-03-02")
         assert (
-            "It also forgets 1 merchant(s) only this line names and you have "
-            "stated no rule for." in _form_for(body, line_id)
-        )
+            "It also forgets 1 merchant only this line names and you have no rule for."
+        ) in asked.also
 
         message = _toasts(
             _remove(auth_client, account_id, line_id, "2026-03-02"),
@@ -479,14 +461,11 @@ class TestTheConfirmationAndTheReceiptNameOnlyWhatGoes:
         upload_statement(auth_client, account_id, _payload(_DAY_OF_TWO))
         line_id = _line_on(date(2026, 3, 2), "-12.00").id
 
-        body = _page(auth_client, account_id, "2026-03-02").get_data(
-            as_text=True,
-        )
+        asked = _ask_to_remove(auth_client, account_id, line_id, "2026-03-02")
         assert (
-            "It also RELEASES the 1 checked balance(s) worked out over this "
-            "day's lines, so the account holds no checked balance from them "
-            "until a later import places one." in _form_for(body, line_id)
-        )
+            "It also releases 1 checked balance worked out over that day's lines, so the "
+            "account has no checked balance from them until a later import places one."
+        ) in asked.also
 
         message = _toasts(
             _remove(auth_client, account_id, line_id, "2026-03-02"),
@@ -514,29 +493,25 @@ class TestTheConfirmationAndTheReceiptNameOnlyWhatGoes:
         assert "1 checked balance(s) had been worked out over" in first
         line_id = _line_on(date(2026, 3, 3)).id
 
-        form = _form_for(
-            _page(auth_client, account_id, "2026-03-03").get_data(
-                as_text=True,
-            ),
-            line_id,
-        )
+        asked = _ask_to_remove(auth_client, account_id, line_id, "2026-03-03")
         message = _toasts(
             _remove(auth_client, account_id, line_id, "2026-03-03"),
         )[0][1]
 
-        for clause in ("accepted match", "DESTROYS", "SKIPPED",
-                       "RELEASES", "merchant"):
-            assert clause not in form, clause
+        # The coverage sentence is in every question and receipt, since every
+        # removal does it (ruling#5438).
+        day = day_with_year_if_not_this(date(2026, 3, 3))
+        assert (asked.facts, asked.groups, asked.also) == (
+            [f"This removes the bank's {day} $1,500.00 line, ACH DEPOSIT TOWN OF CLAYTON "
+             f"PAYROLL."],
+            EMPTY_DICT,
+            [f"The import that shows this line stays, one line shorter, and no longer covers "
+             f"{day} until you import a file that does.",
+             "To get the line back, import a file that shows it."],
+        )
         for clause in ("accepted match", "removed with it", "skipped",
                        "checked balance", "merchant"):
             assert clause not in message, clause
-        # The coverage sentence is in every confirmation and receipt, since
-        # every removal does it (ruling#5438).
-        assert (
-            "Each of them stops covering 2026-03-03 until you import a file "
-            "that covers it, so none of them carries the bank's balance "
-            "across that day." in form
-        )
         assert message == (
             "Removed the bank line 'ACH DEPOSIT TOWN OF CLAYTON  PAYROLL' of "
             "+1,500.00 posted on 2026-03-03.  The 1 import(s) that showed it "

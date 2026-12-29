@@ -1,19 +1,21 @@
 """What ending a match does to each thing it says something of, as values.
 
-:mod:`._undo_plan` works these out, :mod:`._release` does what they say, and the screens show
-them, so what a page promises and what the press does are one answer (step#7253).  No query, no
-write and no rule here.
+:mod:`._undo_plan` works these out, :mod:`._release` does what they say, and :mod:`._became`
+reads what each thing is afterwards, for the question asked before an undo and for its receipt
+(step#7253).  No query, no write and no rule here.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 from enum import Enum
 from types import MappingProxyType
 
 from app.models.transaction import Transaction
+from app.services.money_moved import Share, movement_figure_for
 from app.services.transfer_legs import PlanItem
 
 
@@ -33,6 +35,81 @@ class Afterwards(Enum):
     STAYS = "Stays, and still counts"
 
 
+class KeptBy(Enum):
+    """What keeps a thing that stays (:attr:`Afterwards.STAYS`)."""
+
+    #: Another bank line shows it, or shows a purchase in it.
+    ANOTHER_LINE = "another line"
+    #: The match made it and the owner has changed it.
+    HIS_CHANGE = "his change"
+    #: An envelope the match made, holding something no ending line shows.
+    WHAT_IT_HOLDS = "what it holds"
+
+
+@dataclass(frozen=True)
+class Reading:
+    """What the pages say of one thing recorded: how much, and when.
+
+    Attributes:
+        amount: How much, as its own page shows it: a bill's or a purchase's positive, a
+            refund's negative.
+        day: The day a purchase was made; the day a payment's money moved.
+        posted_on: The day the bank took a purchase, ``None`` while it has not, and for a
+            payment, whose one day :attr:`day` is.
+    """
+
+    amount: Decimal
+    day: date
+    posted_on: date | None
+
+    @classmethod
+    def of(cls, share: Share) -> "Reading":
+        """Return what the pages say of *share*, a purchase or a payment recorded.
+
+        Args:
+            share: What is recorded.
+        """
+        taken = None if share.side.bank_day is None else share.side.bank_day.civil
+        return cls(
+            amount=movement_figure_for(share.plan, share.amount),
+            day=share.happened.day if share.is_purchase else taken,
+            posted_on=taken if share.is_purchase else None,
+        )
+
+
+@dataclass(frozen=True)
+class FreedLine:
+    """One bank line waiting to be explained again.
+
+    Attributes:
+        posted_on: The day the bank posted it.
+        amount: Its amount, positive into the account.
+        description: What the bank calls it.
+    """
+
+    posted_on: date
+    amount: Decimal
+    description: str
+
+
+@dataclass(frozen=True)
+class Matched:
+    """One thing as the pages show it while its match stands.
+
+    Attributes:
+        side_id: The record its match names (``money_moved.Side.id``).
+        reading: What they say of it.
+        lines: How many bank lines its match names.
+        shares_them: Whether its match names something else too, so the lines' amount is not
+            its own.
+    """
+
+    side_id: int
+    reading: Reading
+    lines: int
+    shares_them: bool
+
+
 @dataclass(frozen=True)
 class UndoneItem:
     """One thing the ending matches name or made, and what becomes of it.
@@ -46,6 +123,8 @@ class UndoneItem:
         plan: What the money was for, which the undo acts on.
         purchase_id: The purchase (``money_moved.Side.id``), or ``None`` where the thing is a
             plan with its payment, or an envelope.
+        matched: How it is shown while its match stands, ``None`` for an envelope.
+        kept_by: What keeps it, where it stays.
     """
 
     afterwards: Afterwards
@@ -53,6 +132,8 @@ class UndoneItem:
     amount: Decimal
     plan: PlanItem = field(compare=False, repr=False)
     purchase_id: int | None = None
+    matched: Matched | None = field(default=None, compare=False)
+    kept_by: KeptBy | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -63,6 +144,7 @@ class UndoPlan:
         items: Everything they name, then every envelope they made.  Empty where the undo is
             refused: it changes nothing.
         refusal: Why they may not end, or ``None``.
+        lines: The bank lines they name, by the day each posted.
         handed_on: ``{a record of what a match made: the match that takes it over}``, for a
             thing another match still shows.
         his: The records a match made that stay as the owner's own (``money_moved.Side.id``).
@@ -72,6 +154,7 @@ class UndoPlan:
 
     items: tuple[UndoneItem, ...] = ()
     refusal: str | None = None
+    lines: tuple[FreedLine, ...] = field(default=(), compare=False)
     handed_on: Mapping[int, int] = MappingProxyType({})
     his: frozenset[int] = frozenset()
     closing: tuple[Transaction, ...] = field(default=(), compare=False, repr=False)

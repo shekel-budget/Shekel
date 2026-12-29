@@ -62,10 +62,9 @@ The public surface, and what each piece is for:
   :class:`LineRemoval` (step#1241, ruling#5281): the repair a reworded line
   owes, which a whole import's delete could reach only by deleting every
   import that showed the line.  :func:`lines_posted_on` is the page of one
-  day's lines, each a :class:`RecordedLine` carrying what its removal would
-  take as :class:`LineRemovalPreview`, read by the page and by the door
-  alike.
-  These two doors are the only things in this package that destroy.
+  day's lines, each a :class:`RecordedLine`.
+  These two doors are the only things in this package that destroy, and what
+  each answers with is what the question asked before it says (step#7253).
 
 **What the recorded lines are FOR is the steps after this one**, named here
 because the schema was designed for all four rather than for the first: the
@@ -127,7 +126,6 @@ from ._line import (
 from ._reads import (
     ImportPage,
     ImportRecord,
-    ImportRemovalPreview,
     RecordedSpan,
     SourceOption,
     available_sources,
@@ -138,7 +136,6 @@ from ._reads import (
 )
 from ._line_removal import (
     LineRemoval,
-    LineRemovalPreview,
     RecordedLine,
     lines_posted_on,
     remove_line,
@@ -160,11 +157,9 @@ __all__ = [
     "KnownOpening",
     "ImportPage",
     "ImportRecord",
-    "ImportRemovalPreview",
     "ImportRemoval",
     "KeyedLine",
     "LineRemoval",
-    "LineRemovalPreview",
     "RecordedLine",
     "RecordedRun",
     "RecordedSpan",

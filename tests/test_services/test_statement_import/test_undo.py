@@ -527,7 +527,9 @@ class TestItsMatchesAreUndoneTogether:
         db.session.commit()
 
         # Its three purchases, and itself.
-        assert (undone.rows_removed, undone.cash_removed) == (4, Decimal("-60.00"))
+        assert (len(undone.undone.removed), undone.undone.removed_cash) == (
+            4, Decimal("-60.00"),
+        )
         assert _rows("budget.transactions", "id", envelope_id) == 0
         assert not all_events()
         assert not all_made()

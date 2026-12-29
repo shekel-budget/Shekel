@@ -534,7 +534,20 @@ class StatementMatchSchema(BaseSchema):
     consent = ReviewedDifferenceField(required=False, load_default=None)
 
 
-class StatementMatchReleaseSchema(BaseSchema):
+class UndoSchema(BaseSchema):
+    """What every press that undoes matches posts, beside the id of what it is about (step#7253).
+
+    Undo, Remove on a bank line and Delete on an import each ask first, and the button in the
+    question posts :attr:`asked` back.
+    """
+
+    #: The code of the question that was read (``routes.accounts._undo_words.Question.code``),
+    #: ``None`` for a press that has asked none, which is answered with the question.  Only
+    #: ever compared, so any other text is a question out of date.
+    asked = fields.String(load_default=None)
+
+
+class StatementMatchReleaseSchema(UndoSchema):
     """Validate the id of the match being released.
 
     Separate from :class:`StatementMatchSchema` because it is a different act
@@ -585,7 +598,7 @@ class StatementDaySchema(BaseSchema):
     day = fields.Date(required=True)
 
 
-class StatementImportDeleteSchema(BaseSchema):
+class StatementImportDeleteSchema(UndoSchema):
     """Validate the id of the import being deleted (plan step X-f6a-4).
 
     Its own schema for the reason :class:`StatementMatchReleaseSchema` is
@@ -605,7 +618,7 @@ class StatementImportDeleteSchema(BaseSchema):
     )
 
 
-class StatementLineRemoveSchema(BaseSchema):
+class StatementLineRemoveSchema(UndoSchema):
     """Validate the id of the recorded bank line being removed (step#1241).
 
     Its own schema for the reason :class:`StatementImportDeleteSchema` is:

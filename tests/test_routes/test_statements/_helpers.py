@@ -15,6 +15,7 @@ from app.services.statement_import import bank_levels
 from app.services.statement_match import NEW_ENVELOPE, Verb
 from tests import _csv_builder as build
 from tests._review_pass import as_shown
+from tests._undo_question import ask, undo
 
 
 _ENTRIES = [
@@ -92,26 +93,6 @@ def _delete_form(body):
     return body[start:body.index("</form>", start)]
 
 
-def _delete_form_for(body, import_id):
-    """Return the delete form for ONE import, on a page rendering one per row.
-
-    :func:`_delete_form` returns the first delete form on the page, which on
-    a newest-first table is the LATEST import's.  A confirmation assertion
-    about a particular import has to read that import's own form, or it
-    grades the sentence the page prints for a different delete.
-
-    Args:
-        body: The rendered page.
-        import_id: The import whose delete form to return.
-
-    Returns:
-        That form's markup, from its ``<form`` to its ``</form>``.
-    """
-    marker = body.index(f'name="import_id" value="{import_id}"')
-    start = body.rindex("<form", 0, marker)
-    return body[start:body.index("</form>", start)]
-
-
 def _a_loan_account(seed_user):
     """Return a loan account, which the statement pages do not serve.
 
@@ -181,13 +162,19 @@ def _record_in_a_new_envelope(client, account_id, line, category_id,
     return response
 
 
+def _remove_url(account_id, day):
+    """Where *day*'s page posts a Remove: the day is in the ACTION."""
+    return f"/accounts/{account_id}/statements/lines/remove?day={day}"
+
+
+def _ask_to_remove(client, account_id, line_id, day):
+    """Press Remove, and return the question it is answered with."""
+    return ask(client, _remove_url(account_id, day), line_id=line_id)
+
+
 def _remove(client, account_id, line_id, day):
-    """POST the Remove the way its form does: the day in the ACTION."""
-    return client.post(
-        f"/accounts/{account_id}/statements/lines/remove?day={day}",
-        data={"line_id": str(line_id)},
-        follow_redirects=True,
-    )
+    """Press Remove, then the question's own button, and follow it back to the day's page."""
+    return undo(client, _remove_url(account_id, day), line_id=line_id)
 
 
 def _line_on(day, amount=None):
@@ -203,8 +190,7 @@ def _line_on(day, amount=None):
 def _remove_forms(body):
     """Return every Remove form's markup on a rendered day page.
 
-    An assertion about a confirmation has to read the form that carries it:
-    the page renders one per line.
+    The page renders one per line.
 
     Args:
         body: The rendered page.
@@ -225,8 +211,7 @@ def _form_for(body, line_id):
         line_id: The line whose form to return.
 
     Returns:
-        That form's markup with its entities decoded, so a sentence quoting
-        the bank's wording reads as the dialog shows it.
+        That form's markup with its entities decoded.
     """
     forms = [
         form for form in _remove_forms(body)

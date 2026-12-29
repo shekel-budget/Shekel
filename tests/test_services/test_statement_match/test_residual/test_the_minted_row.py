@@ -24,7 +24,7 @@ from app.services.row_valuation import settled_figure
 from app.services.statement_match._sides import MatchSides
 
 from app.services.ledger_lines import linked_key, owner_bucket_key
-from tests._events import BankDay, HowKnown, match_on, payment_of
+from tests._events import BankDay, HowKnown, match_on, payment_of, unmatched
 from tests._ledger_reads import budgeted_lines
 from tests._ledger_rows import a_transaction
 from tests._review_pass import a_scope, accepted_acts
@@ -113,13 +113,10 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
         )
         assert resolved_amount(row) == Decimal("0.06")
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-        # The undo dialog names the money the release would take out of the
-        # books -- the whole family's (plan step X-bi-3a): the minted row's
-        # own leg is zero and its covering movement carries the `$0.06`, and
-        # a dialog reading the row alone said the release moved no money
-        # (adversarial review, 2026-09-16).
-        group = accepted_acts(seed_user)[0]
-        assert group.removes.removed_cash == Decimal("-0.06")
+        # The undo says what money it takes out of the books: the payment of
+        # the minted row carries the `$0.06`.
+        released = unmatched(match_on(line.id))
+        assert released.removed_cash == Decimal("-0.06")
 
     def test_it_is_named_for_the_banks_own_merchant(self, seed_user):
         """Developer's decision 2026-08-23: what it is, then who paid it."""

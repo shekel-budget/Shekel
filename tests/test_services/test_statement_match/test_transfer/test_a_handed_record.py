@@ -10,9 +10,8 @@ here is what passes with it: that only a match said the money moved.
 from decimal import Decimal
 
 from app.extensions import db
-from app.routes.accounts._statement_release import _release_report
 from app.services import statement_match
-from app.services.statement_match import Afterwards, UndoneItem, UndoPlan, Verb
+from app.services.statement_match import Afterwards, Verb
 from app.services.statement_match._sentence import for_accepted
 from tests._by_hand import saved_by_hand
 from tests._empty import EMPTY_LIST
@@ -154,19 +153,3 @@ class TestTheLineThatStillShowsItHasIt:
         assert (kept.name, event_of(kept).amount) == ("Rainy day savings", MOVED)
         assert bank_day_on(kept, savings) == BankDay(day_of(seed_user, 7), HowKnown.OWNER)
         assert not all_made()
-
-
-def test_the_receipt_counts_what_went_and_what_stays():
-    """One removed at -$500.00 and one that stays, and neither said where there is none."""
-    def item(afterwards):
-        return UndoneItem(afterwards, "Transfer to Savings", -MOVED, plan=None)
-
-    both = _release_report(UndoPlan(items=(
-        item(Afterwards.REMOVED), item(Afterwards.STAYS),
-    )))
-    neither = _release_report(UndoPlan(items=(item(Afterwards.UNPAID),)))
-
-    assert both[1] == "info"
-    assert "It also removed 1 item(s) made from a bank line, worth -500.00." in both[0]
-    assert "1 item(s) stay and still count" in both[0]
-    assert "removed" not in neither[0] and "stay" not in neither[0]

@@ -151,9 +151,9 @@ The public surface, and what each piece is for:
   and it read **27** where the page read **18**.
 * :func:`release_match`, and :func:`release_matches` for the whole set a deleted
   import ends -- the undo.  It takes back what the matches said and what they
-  made, and nothing else (step#7253).  :func:`undo_plans` says what it would do
-  before anything is written, the same :class:`UndoPlan` the door carries out, so
-  a page names what its button does.
+  made, and nothing else (step#7253), and answers with an :class:`UndoPlan`.
+  :func:`what_became` reads each thing afterwards, for the question a page asks
+  first, which is the same act done and taken back, and for the receipt.
 * :data:`SOURCE_WORDS` -- what each statement source's own words say a line
   is (``._vocabulary``).  Exported for migration
   ``d98d419b349b``, which finds the cash back a card already holds by the same
@@ -207,8 +207,17 @@ from ._bars import (
     MerchantAnswers,
 )
 from ._release import release_match, release_matches
-from ._undo_plan import undo_plans
-from ._undone import Afterwards, UndoneItem, UndoPlan
+from ._sentence import listed
+from ._became import Became, ShownBy, what_became
+from ._undone import (
+    Afterwards,
+    FreedLine,
+    KeptBy,
+    Matched,
+    Reading,
+    UndoneItem,
+    UndoPlan,
+)
 from ._batch import Consent, ReviewedBatch, apply_reviewed
 from ._came_back import (
     FormEcho,
@@ -344,6 +353,12 @@ from ._filing import (
 
 __all__ = [
     "Afterwards",
+    "Became",
+    "FreedLine",
+    "KeptBy",
+    "Matched",
+    "Reading",
+    "ShownBy",
     "UndoneItem",
     "UndoPlan",
     "NEW_ENVELOPE",
@@ -451,7 +466,7 @@ __all__ = [
     "make_transfer_from_line",
     "transfer_question",
     "transfer_waits",
-    "undo_plans",
+    "listed",
     "loan_month_question",
     "current_destinations",
     "destinations_for",
@@ -473,6 +488,7 @@ __all__ = [
     "SkipRequest",
     "skip_line",
     "unskip_line",
+    "what_became",
     "row_tokens",
     "rows_token",
     "import_filed_acts",

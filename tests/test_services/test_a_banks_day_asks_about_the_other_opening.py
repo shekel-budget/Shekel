@@ -49,7 +49,9 @@ from app.services.transfer_service import (
 )
 from app.utils.balance_predicates import is_projected
 from tests._empty import EMPTY_DICT
-from tests._events import BankDay, HowKnown, event_of, matches, side_on
+from tests._events import (
+    BankDay, HowKnown, event_of, match_on, matches, side_on, unmatched,
+)
 from tests._match_submission import a_submission
 from tests._settle_days import as_paid_before_it_asked
 from tests._statement_rows import a_bank_line, an_import
@@ -522,6 +524,24 @@ class TestTheTransferButton:
         bank.pressed(bank.line(posted), savings, said=bank.said(savings, had_it))
 
         assert bank.reads(savings, 9) == [reads]
+
+    @pytest.mark.parametrize("had_it", [True, False])
+    def test_undone_it_goes_whatever_he_said(self, bank, had_it):
+        """The press made the transfer and asked, so its undo takes both back (step#7253).
+
+        Savings is the $1,000.00 it opened with, and checking what it was before the press.
+        """
+        savings, line = bank.open(), bank.line(0)
+        before = bank.reads(bank.checking, 9)
+
+        bank.pressed(line, savings, said=bank.said(savings, had_it))
+        assert bank.reads(bank.checking, 9) == [before[0] - Decimal("200.00")]
+        undone = unmatched(match_on(line.id))
+        db.session.commit()
+
+        assert [item.name for item in undone.removed] == ["Transfer to The Savings"]
+        assert db.session.query(Transfer).count() == 0
+        assert (bank.reads(savings, 9), bank.reads(bank.checking, 9)) == ([_THOUSAND], before)
 
     @pytest.mark.parametrize("posted", [-1, 0])
     def test_unanswered_it_makes_nothing(self, bank, posted):

@@ -189,8 +189,8 @@ def acts_of(
     relations** (plan step ``bank_import:X-f6f``): what it NAMES is what the
     card says it was, and what it CREATED decides what an undo would take
     back.  Two callers need exactly that -- the register's accepted list and
-    the import page's delete preview -- and they spelled the same query with the
-    same two eager loads until pylint's ``duplicate-code`` said so.  A third
+    the undo -- and they spelled the same query with the same two eager loads
+    until pylint's ``duplicate-code`` said so.  A third
     relation added later would otherwise be loaded by one reader and lazily
     fetched per row by the other; it is stated once, in :data:`_WHOLE_ACT`.
 
@@ -214,10 +214,8 @@ def acts_of(
         owner_id: The user the route proved owns the account.
         account_id: The account whose acts to read.
         match_ids: The acts to consider, or ``None`` for all of this account's.
-            **The import page passes a set**, because it renders at most 20
-            imports and every act outside them is a row it will never show --
-            an unbounded read of an account's every act is work a page that
-            renders 20 imports never uses.
+            **The undo passes a set**, the acts it ends: every other of the
+            account's is work it never uses.
 
         filed_at_import: Which half of the account's acts to load -- ``True``
             for the acts an import performed with no press (**R-GT**),

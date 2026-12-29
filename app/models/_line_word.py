@@ -26,7 +26,9 @@ with: the two acts that join and free a line have it read again
 that line, else what it stores.  Where that line is shared too, and a difference landed on the
 transfer there, what it stores is not what it reads, and the record taking the rest here would
 be out by that difference: a match is refused where any of its records would not read as it was
-reviewed (``statement_match._accept``), so none stands that way.
+reviewed (``statement_match._accept``).  And a match on that other account is not undone
+while this one stands, where its line says another amount than the transfer stores
+(``statement_match._release``).  So none stands that way.
 
 **The direction of money is said here in SQL and in Python by**
 :func:`app.services.money_moved.signed_by_type`: what the others moved has to be added up where

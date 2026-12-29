@@ -63,8 +63,10 @@ Refusing there, as for an edited purchase, would leave no way out, since the
 Transfers page's delete refuses a transfer whose line is matched (measured
 2026-12-21).  :mod:`._made_transfers` answers both questions.
 
-**THREE things refuse an undo, and all THREE are asked before anything is
-written -- including the refusals of the doors this one calls.**  A created
+**FOUR things refuse an undo, and all FOUR are asked before anything is
+written -- including the refusals of the doors this one calls.**  A match whose
+end would change an item matched to another line
+(:func:`_another_line_rests_on`, step#7252); a created
 SUBJECT the owner has edited since; one the door that removes it would
 refuse anyway; and one the amount model can no longer price, which refuses
 because a door that cannot say what removing a row would take out of the
@@ -116,9 +118,11 @@ from decimal import Decimal
 
 from app.exceptions import ValidationError
 from app.extensions import db
+from app.models.account import Account
 from app.models.statement_match import (
     StatementMatch,
     StatementMatchCreation,
+    StatementMatchMember,
 )
 from app.models.transaction import Transaction
 from app.services import entry_service, transaction_service
@@ -336,6 +340,61 @@ def _emptied_containers(
     ]
 
 
+def _another_line_rests_on(match: StatementMatch, named: list[Share]) -> str | None:
+    """Return the refusal of an undo that would change an item on another bank line.
+
+    **A transfer sharing a line on one account can be read off its line on the other**
+    (:mod:`app.models._line_word`).  Sent as $500.00 and alone on savings' line of $505.00,
+    it leaves a bill $40.00 of the -$545.00 that checking's bank took for the two.  Undo the
+    match on savings and it is $500.00 again, which would make the bill $45.00 with nothing
+    said.
+
+    Only where the two amounts differ, and only while the other line gives what is left to
+    another item: a transfer that takes it itself is still read at the bank's amount.
+
+    No other act ends one side's match alone.  A paid transfer keeps its accounts, and taking
+    it back or deleting it is refused while it shares a line (ruling#563).
+
+    Args:
+        match: The act.
+        named: The records it names.
+
+    Returns:
+        The sentence, naming the match to undo first, or ``None``.
+    """
+    if len(named) != 1 or isinstance(named[0].plan, Transaction):
+        return None
+    transfer = named[0].plan.transfer
+    if transfer.settled_figure == transfer.settled_figure_pair.figure:
+        return None
+    sides = [side.id for side in (*transfer.expense_movements, *transfer.income_movements)]
+    account = (
+        db.session.query(Account.name)
+        .join(StatementMatch, StatementMatch.account_id == Account.id)
+        .join(StatementMatchMember, StatementMatchMember.match_id == StatementMatch.id)
+        .filter(
+            StatementMatchMember.transaction_entry_id.in_(sides),
+            StatementMatch.id != match.id,
+            StatementMatch.rest_entry_id.notin_(sides),
+        )
+        .scalar()
+    )
+    if account is None:
+        return None
+    return (
+        f"{transfer.name} shares a line on {account}'s bank statement with another item, and "
+        f"that line adds up only at the ${transfer.settled_figure:,.2f} this match says it "
+        f"moved.  Undo the match on {account}'s statement first.  Nothing was changed."
+    )
+
+
+def _refused(why: str) -> PlannedRemovals:
+    """Return the plan of an undo that is refused: it removes nothing, and says *why*."""
+    return PlannedRemovals(
+        rows=(), refusal=why, cash_amount=Decimal("0.00"), kept_containers=0,
+    )
+
+
 def planned_removals(match: StatementMatch, named: list[Share]) -> PlannedRemovals:
     """Return what releasing *match* would take back, WITHOUT taking it.
 
@@ -353,6 +412,9 @@ def planned_removals(match: StatementMatch, named: list[Share]) -> PlannedRemova
         created nothing, which is every match between rows that already
         existed.
     """
+    rested_on = _another_line_rests_on(match, named)
+    if rested_on is not None:
+        return _refused(rested_on)
     if not match.creations:
         return PlannedRemovals(
             rows=(), refusal=None, cash_amount=Decimal("0.00"),
@@ -392,10 +454,7 @@ def planned_removals(match: StatementMatch, named: list[Share]) -> PlannedRemova
     # makes the two fields exclusive by construction rather than by each
     # reader remembering.
     if refusal is not None:
-        return PlannedRemovals(
-            rows=(), refusal=refusal, cash_amount=Decimal("0.00"),
-            kept_containers=0,
-        )
+        return _refused(refusal)
 
     kept = _emptied_containers(containers, subjects)
     rows = (*subjects, *kept)
@@ -565,10 +624,9 @@ def release_match(
         ValidationError: When *match_id* names no act on this owner's account
             -- the set-operation form of the project's "404 for both not-found
             and not-yours" rule, raised rather than ignored because this door
-            names ONE act on purpose -- or on either of
-            :func:`planned_removals`' two refusals: a created row the owner has
-            edited since, and one the door that removes it would refuse anyway.
-            **Both fire before anything is written.**
+            names ONE act on purpose -- or on any of
+            :func:`planned_removals`' refusals, which **fire before anything is
+            written.**
     """
     match = (
         db.session.query(StatementMatch)
@@ -664,10 +722,7 @@ def removals_by_match(
         ``{match_id: PlannedRemovals}`` for the acts that would remove a row or
         refuse.
     """
-    matches = [
-        match for match in acts_of(owner_id, account_id, match_ids)
-        if match.creations
-    ]
+    matches = acts_of(owner_id, account_id, match_ids)
     # **No warm, and nothing to hold** (finding **bank_import:N-358**, plan
     # step ``bank_import:X-gf-2``).  Every subject arrives on its creation
     # through :data:`~._acts._WHOLE_ACT`, so it is reachable for as long as ``matches``

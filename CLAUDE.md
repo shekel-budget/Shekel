@@ -139,8 +139,9 @@ of rule 8's four kinds with `/design-forks`, and stop with `/handoff` when a sto
 - **Each session lands its own work.** It opens its card's pull request into `dev` (`quill pr`) and
   queues it (`gh pr merge N --merge`); the queue lands it once CI passes on the exact merge commit.
   `dev` and `main` take a change no other way: a direct push, or `gh pr merge --admin`, is refused
-  for everyone. CI runs on pull requests, queue groups and pushes to `main`, not on pushes to `dev`.
-  Pushing your own branch to back up work is always fine, and is not a request to merge.
+  for everyone. A pull request into either runs CI's quick checks alone; the full suite runs in the
+  queue, once for each set of files (`tools/ci/owed.py`), so what it refuses is read there. Pushing
+  your own branch to back up work is always fine, and is not a request to merge.
 - **A release is a session of its own**, `/release` in the worktree `~/projects/shekel-release`, on
   the developer's word: it merges a cut of `dev` into `main` by a pull request. Any pull request
   that lands in `main` (a release, a hotfix, a records-only merge) is followed by a resync, a pull

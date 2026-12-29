@@ -6,6 +6,7 @@ the page itself.  ``seed_periods_today`` puts today in paycheck 4 of 10, so 0 to
 
 import json
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -13,11 +14,12 @@ from app import ref_cache
 from app.enums import CardItemKindEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.user import UserSettings
+from app.utils.dates import display_today
 from tests._card_items import charged_under
 from tests._cards import add_card, add_savings
 from tests._carried_envelopes import spend_on_payday
 from tests._dated_books import an_account_opened_on
-from tests._events import paid
+from tests._events import event_of, paid, shown
 from tests._held_clock import signed_in_on
 from tests._test_helpers import (
     generate_row_of,
@@ -26,6 +28,8 @@ from tests._test_helpers import (
     rebuild_calendar,
 )
 from tests._unplanned import bought_once
+from tests.figures import plans
+from tests.figures.families import read_figures
 from tests.figures.names import figures_text
 from tests.figures.page import parsed
 from tests.figures.pages import amounts_on
@@ -33,7 +37,6 @@ from tests.test_figures._expecting import MODULES, expect
 
 _MODULE = MODULES / "money_is_set_aside_for_what_nobody_planned.py"
 _THE_FORM = "page/templates/unplanned/new"
-_ANOTHER = {"balance/1/x": "500.00"}
 
 
 @pytest.fixture(autouse=True)
@@ -50,28 +53,48 @@ def _opens_on(seed_user, account):
 
 
 def _both_say(tmp_path, client):
-    """What the module says the form says, once the form itself says the same."""
-    done, written = expect(tmp_path, _MODULE.read_text(encoding="utf-8"), _ANOTHER)
+    """What the module says the form says, once the form itself says the same.
+
+    It is asked of what the reader says of every plan now, and keeps all of it.
+    """
+    figures = read_figures(client.application, {"plan": plans.read})
+    done, written = expect(tmp_path, _MODULE.read_text(encoding="utf-8"), figures)
     assert done.returncode == 0, done.stderr
     expected = json.loads(written.read_text(encoding="utf-8"))
     page = client.get("/templates/unplanned/new").get_data(as_text=True)
     assert (figures_text(amounts_on(parsed(page))) or "no amount") == expected[_THE_FORM]
-    assert expected == {**_ANOTHER, _THE_FORM: expected[_THE_FORM]}
+    assert expected == {**figures, _THE_FORM: expected[_THE_FORM]}
     return expected[_THE_FORM]
 
 
 def test_the_average_then_each_expense(auth_client, seed_user, seed_periods_today, tmp_path):
     """90.10 less 10.00 back is 80.10; (200.00 + 80.10 + 30.00 - 5.00) / 4 = 76.275: $76.28.
 
-    One is on the card and one was a refund alone, which stands last.
+    One is on the card and one was a refund alone, which stands last.  A shirt taken back came to
+    nothing, so it is not listed.
     """
     first, second, third = seed_periods_today[:3]
     bought_once(seed_user, second, "Tire", "90.10", "-10.00")
     bought_once(seed_user, first, "Refund", "-5.00")
+    bought_once(seed_user, first, "Shirt", "15.00", "-15.00")
     bought_once(seed_user, first, "Part", "200.00")
     bought_once(seed_user, third, "Order", "30.00", account=add_card(seed_user))
 
     assert _both_say(tmp_path, auth_client) == "76.28, 200.00, 80.10, 30.00, -5.00"
+
+
+def test_one_its_bank_line_says_another_amount_of(
+    auth_client, seed_user, seed_periods_today, tmp_path,
+):
+    """Put down at $41.00, and the bank took $40.00: 40 / 4 = 10."""
+    order = bought_once(seed_user, seed_periods_today[1], "Order", "41.00")
+    shown(
+        event_of(order), Decimal("-40.00"), seed_periods_today[1].start_date,
+        difference=Decimal("1.00"),
+    )
+    db.session.commit()
+
+    assert _both_say(tmp_path, auth_client) == "10.00, 40.00"
 
 
 def test_what_is_none_of_them(auth_client, seed_user, seed_periods_today, tmp_path):
@@ -133,7 +156,9 @@ def test_a_paycheck_of_more_than_a_year_ago(auth_client, seed_user, tmp_path):
         assert _both_say(tmp_path, auth_client) == "2.00, 50.00"
 
 
-@pytest.mark.usefixtures("seed_user")
-def test_before_a_paycheck_has_finished(auth_client, tmp_path):
-    """Nothing to say yet."""
+def test_before_a_paycheck_has_finished(auth_client, seed_user, tmp_path):
+    """His first payday is today, and $40.00 of it is spent: nothing to say yet."""
+    first, *_ = rebuild_calendar(seed_user["user"].id, display_today(), 3, 14)
+    bought_once(seed_user, first, "Fine", "40.00")
+
     assert _both_say(tmp_path, auth_client) == "no amount"

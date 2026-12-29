@@ -19,7 +19,7 @@ from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
-from tests.figures.names import figures_text
+from tests.figures.names import figures_text, plan_name
 
 #: Each paycheck that has ended, that began in the last year and after the books of the account
 #: his grid opens on, which the money is set aside on.
@@ -34,12 +34,11 @@ WHERE his.default_grid_account_id IS NOT NULL AND paycheck.next_payday <= %(toda
 AND paycheck.start_date >= %(today)s::date - interval '12 months'
 AND paycheck.start_date > budget.account_books_opened_on(his.default_grid_account_id)
 """
-#: What was recorded on each expense of those paychecks that does not repeat, on that account or
-#: on a card, largest first.  A card's own interest and fees are none of them.
-_SPENT_ONCE = """
-SELECT sum(e.amount) FROM budget.transactions t
+#: Each expense of those paychecks that does not repeat and that money was recorded on, on that
+#: account or on a card.  A card's own interest and fees are none of them.
+_BOUGHT_ONCE = """
+SELECT t.id FROM budget.transactions t
 JOIN ref.transaction_types k ON k.id = t.transaction_type_id
-JOIN budget.transaction_entries e ON e.transaction_id = t.id
 JOIN budget.accounts a ON a.id = t.account_id
 JOIN ref.account_types y ON y.id = a.account_type_id
 JOIN auth.user_settings his ON his.user_id = t.user_id
@@ -49,7 +48,7 @@ AND NOT EXISTS (
     SELECT FROM budget.recurrence_rules r WHERE r.transaction_template_id = t.template_id)
 AND NOT EXISTS (
     SELECT FROM budget.card_items c WHERE c.transaction_template_id = t.template_id)
-GROUP BY t.id HAVING sum(e.amount) <> 0 ORDER BY sum(e.amount) DESC, t.id
+AND EXISTS (SELECT FROM budget.transaction_entries e WHERE e.transaction_id = t.id)
 """
 #: The day the app calls today is the one its owner is in.
 _OWNERS_CLOCK = ZoneInfo("America/New_York")
@@ -60,10 +59,22 @@ def expected(figures, records):
     """Return *figures* with what the new form says."""
     today = datetime.now(_OWNERS_CLOCK).date()
     finished = [paycheck for (paycheck,) in records.execute(_FINISHED, {"today": today})]
-    spent = [amount for (amount,) in records.execute(_SPENT_ONCE, {"finished": finished})]
+    spent = sorted((
+        _spent_on(row, figures)
+        for (row,) in records.execute(_BOUGHT_ONCE, {"finished": finished})
+    ), reverse=True)
     if not finished:
         return {**figures, _THE_FORM: "no amount"}
     average = (sum(spent, Decimal(0)) / len(finished)).quantize(
         Decimal("0.01"), rounding=ROUND_HALF_UP,
     )
-    return {**figures, _THE_FORM: figures_text([average, *spent])}
+    return {**figures, _THE_FORM: figures_text([average, *filter(None, spent)])}
+
+
+def _spent_on(row, figures):
+    """Return what was spent on *row*, as the version before says it: what its bank lines took.
+
+    An envelope with purchases says it whether or not it is closed; anything else once paid.
+    """
+    plan = f"plan/{plan_name(row)}"
+    return Decimal(figures.get(f"{plan}/spent", figures[f"{plan}/counts"]))

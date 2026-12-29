@@ -24,6 +24,11 @@ from ._helpers import (
 )
 
 
+def _the_cell_out_of_band(txn):
+    """How the answer opens the grid cell of *txn* that it swaps in beside the list."""
+    return f'<div id="txn-cell-{txn.id}-{txn.pay_period_id}" hx-swap-oob="true"'
+
+
 class TestTheSettledOnEditPath:
     """``settled_on`` on the entry edit form -- the fact the toggle stood in for.
 
@@ -295,7 +300,7 @@ class TestEntryMutationSurfaces:
             # Primary swap body: the popover's bare entry-list id.
             assert f'id="entry-list-{txn.id}"' in html
             # OOB fragment: the grid cell wrapper rides along...
-            assert f'<div id="txn-cell-{txn.id}" hx-swap-oob="true">' in html
+            assert _the_cell_out_of_band(txn) in html
             # ...carrying the refreshed spent/budget progress display.
             assert "$50 / $500" in html
 
@@ -317,7 +322,7 @@ class TestEntryMutationSurfaces:
             )
             assert resp.status_code == 200
             html = resp.data.decode()
-            assert f'<div id="txn-cell-{txn.id}" hx-swap-oob="true">' in html
+            assert _the_cell_out_of_band(txn) in html
             assert "$75 / $500" in html
 
     def test_delete_carries_oob_cell(self, app, auth_client, seed_entry_template):
@@ -336,7 +341,7 @@ class TestEntryMutationSurfaces:
             )
             assert resp.status_code == 200
             html = resp.data.decode()
-            assert f'<div id="txn-cell-{txn.id}" hx-swap-oob="true">' in html
+            assert _the_cell_out_of_band(txn) in html
             assert "50 / 500" not in html
 
     def test_recording_a_posting_day_carries_oob_cell(self, app, auth_client, seed_entry_template):
@@ -359,7 +364,7 @@ class TestEntryMutationSurfaces:
             )
             assert resp.status_code == 200
             html = resp.data.decode()
-            assert f'<div id="txn-cell-{txn.id}" hx-swap-oob="true">' in html
+            assert _the_cell_out_of_band(txn) in html
 
     def test_host_tp_reconstructs_inline_card_list_id(self, app, auth_client, seed_entry_template):
         """``?host=tp`` re-renders under the inline card's prefixed id.
@@ -369,7 +374,7 @@ class TestEntryMutationSurfaces:
         (and thread the host through its own CRUD controls) so the swap
         lands on the element the request named, and it must NOT carry
         the desktop OOB cell -- the companion page has no
-        ``#txn-cell-<id>`` element to swap into.
+        desktop cell to swap into.
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -388,7 +393,7 @@ class TestEntryMutationSurfaces:
             # CRUD controls inside the list re-carry the host.
             assert "host=tp" in html
             # No desktop OOB cell on the inline-card surface.
-            assert f'id="txn-cell-{txn.id}"' not in html
+            assert 'id="txn-cell-' not in html
 
     def test_invalid_host_degrades_to_popover_surface(self, app, auth_client, seed_entry_template):
         """A host outside the short-token shape renders the bare surface.
@@ -410,7 +415,7 @@ class TestEntryMutationSurfaces:
             html = resp.data.decode()
             assert f'id="entry-list-{txn.id}"' in html
             assert "NOT a token" not in html
-            assert f'<div id="txn-cell-{txn.id}" hx-swap-oob="true">' in html
+            assert _the_cell_out_of_band(txn) in html
 
     def test_list_entries_honors_host(self, app, auth_client, seed_entry_template):
         """GET list (edit/cancel buttons) reconstructs the prefixed id too."""
@@ -477,5 +482,5 @@ class TestEntryMutationSurfaces:
             # Entry list still returned (the mutation itself is allowed)...
             assert f'id="entry-list-{txn.id}"' in html
             # ...but no owner-only OOB cell, and no notes leak.
-            assert f'id="txn-cell-{txn.id}"' not in html
+            assert 'id="txn-cell-' not in html
             assert "owner-private-note" not in html

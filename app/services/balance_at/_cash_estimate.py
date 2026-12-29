@@ -187,7 +187,7 @@ class EstimatedFlow(NamedTuple):
         payday.
         """
         unwritten = self.priced.unwritten
-        return unwritten.period.attribution_day(unwritten.days.due_date)
+        return unwritten.paychecks.planned_for.attribution_day(unwritten.days.due_date)
 
     def lands_on(self, as_of: date) -> date:
         """Return the day its cash lands on a pass held at *as_of*.
@@ -417,7 +417,7 @@ def _loan_payments(
         for payment in memoized_plan(loan, ctx).payments
         if payment.unwritten is not None
         and payment.unwritten.key.definition_id == template.id
-        and payment.unwritten.period.is_projected
+        and payment.unwritten.paychecks.planned_for.is_projected
         and payment.unwritten.days.occurrence <= through
         and stop.admits(payment.unwritten.days.occurrence)
     ]
@@ -599,7 +599,7 @@ class EstimatedCashTier:
         totals: "dict[date, Decimal]" = {}
         for occurrences in self._occurrences(into, through).values():
             for priced in occurrences:
-                payday = priced.unwritten.period.start_date
+                payday = priced.unwritten.paychecks.planned_for.start_date
                 if payday <= last_day and self._is_paid_by(priced):
                     totals[payday] = totals.get(payday, _ZERO_MONEY) + priced.cash
         return totals

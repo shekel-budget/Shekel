@@ -113,13 +113,14 @@ class TestTheGridReadsCheckingAndItsCards:
         with app.app_context():
             checking, card, paycheck, phone = _card_example(seed_user, seed_periods_today)
             del checking, card
+            phone_cell = f"txn-cell-{phone}-{paycheck.id}"
             response = auth_client.get("/grid?periods=1&offset=2")
         html = response.get_data(as_text=True)
         assert response.status_code == 200
         # The window's one column is the fixture paycheck.
         assert paycheck.start_date.strftime("%-m/%-d") in html
         # The card's row is on the paycheck grid.
-        assert f'id="txn-cell-{phone}"' in html
+        assert f'id="{phone_cell}"' in html
         assert "Phone on the card" in html
         # What leaves checking: the $500 grocery and the $165 payment; the
         # card's $45 phone bill is drawn and counted on the card alone.
@@ -178,12 +179,13 @@ class TestTheGridReadsCheckingAndItsCards:
         """
         with app.app_context():
             checking, card, paycheck, phone = _card_example(seed_user, seed_periods_today)
+            phone_cell = f"txn-cell-{phone}-{paycheck.id}"
             del checking, paycheck
             response = auth_client.get(f"/grid?periods=1&offset=2&account_id={card}")
         html = response.get_data(as_text=True)
         assert response.status_code == 200
         assert "Rewards Card Balance" in html
-        assert f'id="txn-cell-{phone}"' in html
+        assert f'id="{phone_cell}"' in html
         assert "Grocery" in html
         assert self._figures(html, "Total Income") == ["$165"]
         assert self._figures(html, "Total Expenses") == ["$45"]
@@ -209,7 +211,7 @@ class TestTheGridReadsCheckingAndItsCards:
         html = response.get_data(as_text=True)
         assert response.status_code == 200
         assert "Savings Balance" in html
-        assert f'id="txn-cell-{phone}"' not in html
+        assert f'id="txn-cell-{phone}-' not in html
         assert "Grocery" not in html
         assert self._ROW not in self._tfoot(html)
 
@@ -256,12 +258,12 @@ class TestTheCardsRowsSeenFromEachSide:
         """CC-4-1's worked example, plus the ids of every row it planted.
 
         Returns ``(card_id, transfer_id, rows)`` where ``rows`` maps
-        ``"phone"`` / ``"grocery"`` to the two one-offs' transaction ids and
-        ``"checking_leg"`` / ``"card_leg"`` to the payment's two LEGS' CELL
-        ids (``xfer-leg-<transfer>-<account>``, plan step balance:X-bi-6-1:
-        the grid draws a transfer's leg off its parent, so the leg's cell is
-        keyed by the transfer and the account).  Ids, not rows: the request
-        that follows closes the session.
+        ``"phone"`` / ``"grocery"`` to the two one-offs' transaction ids,
+        ``"phone_cell"`` / ``"grocery_cell"`` to their cells' ids, and
+        ``"checking_leg"`` / ``"card_leg"`` to those of the payment's two LEGS
+        (plan step balance:X-bi-6-1: the grid draws a transfer's leg off its
+        parent, so the leg's cell is keyed by the transfer and the account).
+        Ids, not rows: the request that follows closes the session.
         """
         checking, card, paycheck, phone = (
             _card_example(seed_user, periods)
@@ -276,8 +278,10 @@ class TestTheCardsRowsSeenFromEachSide:
         )
         return card, payment.id, {
             "phone": phone, "grocery": grocery,
-            "checking_leg": leg_dom_id(payment.id, checking),
-            "card_leg": leg_dom_id(payment.id, card),
+            "phone_cell": f"txn-cell-{phone}-{paycheck.id}",
+            "grocery_cell": f"txn-cell-{grocery}-{paycheck.id}",
+            "checking_leg": leg_dom_id(payment.id, checking, paycheck.id),
+            "card_leg": leg_dom_id(payment.id, card, paycheck.id),
         }
 
     def test_both_rows_are_drawn_from_either_side_and_the_payment_from_the_lines_own(
@@ -298,8 +302,8 @@ class TestTheCardsRowsSeenFromEachSide:
         ):
             html = response.get_data(as_text=True)
             assert response.status_code == 200
-            assert f'id="txn-cell-{rows["phone"]}"' in html
-            assert f'id="txn-cell-{rows["grocery"]}"' in html
+            assert f'id="{rows["phone_cell"]}"' in html
+            assert f'id="{rows["grocery_cell"]}"' in html
             assert f'id="{rows[near]}"' in html
             assert f'id="{rows[far]}"' not in html
 

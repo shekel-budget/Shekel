@@ -18,14 +18,16 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import TxnTypeEnum
+from app.enums import LeftoverAnswerEnum, TxnTypeEnum
 from app.extensions import db
 from app.services.amount_ownership import state_own_amount
 from app.services.balance_at import BalanceContext, cash_balance_at, unpaid
 from app.services.balance_at._plan import loan_plan
 from app.services.cash_ledger import planned_deltas
+from app.services.leftover_setting_service import AnswerSave, save_answer
 from app.services.transfer_legs import leg_of
 from app.services.unpaid_item import ItemKey, key_of
+from tests._another_paycheck import unpaid_items_wait_one_paycheck
 from tests._cards import add_card
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import paid
@@ -101,7 +103,7 @@ class TestWhichItemsAreUnpaid:
         assert [item.definition for item in items] == [
             rent, pay, gift.template, saving, None,
         ]
-        assert {item.period.start_date for item in items} == {_PAYDAYS[2]}
+        assert {period.start_date for item in items for period in item.paychecks} == {_PAYDAYS[2]}
 
     def test_one_paid_deleted_or_cancelled_is_not_unpaid(self, seed_user, seed_periods):
         """Four bills, one of each: the one left alone is the only one unpaid."""
@@ -161,9 +163,29 @@ class TestWhatAnItemSays:
         (side,) = unpaid(ctx).on(savings.id)
 
         assert side.item.key == ItemKey("transactions", rent.id, 3, None)
-        assert side.item.period.start_date == _PAYDAYS[4]
+        assert [period.start_date for period in side.item.paychecks] == [_PAYDAYS[4]] * 2
         assert len(unpaid(ctx).on(rent.newest_account_id)) == 9
         assert with_no_row(ctx) == EMPTY_TUPLE
+
+    def test_it_is_an_envelope_by_the_paycheck_it_was_planned_for(
+        self, monkeypatch, seed_user, seed_periods,
+    ):
+        """Groceries carry over until the 01-30 paycheck, and are a bill from 02-13's on.
+
+        The one planned for 01-30 waits in the 02-13 paycheck, and is still an envelope.
+        """
+        groceries = make_expense_template(db.session, seed_user, is_envelope=True)
+        generate_row_of(groceries, seed_periods[2])
+        save_answer(groceries, AnswerSave(
+            ref_cache.leftover_answer_id(LeftoverAnswerEnum.UNPAID_UNTIL_PAID),
+            groceries.transaction_type_id, _PAYDAYS[3],
+        ))
+        unpaid_items_wait_one_paycheck(monkeypatch, seed_user["user"].id)
+
+        (item,) = unpaid(_pass(seed_user)).items
+
+        assert [period.start_date for period in item.paychecks] == _PAYDAYS[2:4]
+        assert item.tracks_purchases
 
     def test_its_name_is_its_rows(self, seed_user, seed_periods):
         """A bill its owner renamed on the row alone is called what the row says."""

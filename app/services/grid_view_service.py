@@ -4,15 +4,18 @@ Shekel Budget App -- Grid View Service
 Pure template-data producer for the budget grid.  Builds the sorted
 row-key sequence (one entry per logical line item: a template-linked
 group or a standalone name) and the
-``(category_id, template_id, txn_name, period_id) -> [item]``
-matching dict that drives every cell render, where an item is a
+``(category_id, template_id, txn_name, period_id) -> [part]``
+matching dict that drives every cell render, where a part is what one item
+has in that paycheck (:class:`~app.services.plan_parts.PlanPart`, step#6533)
+and an item is a
 :class:`~app.models.transaction.Transaction` row or, since leaf
 ``X-bi-6-1`` (ruling **R-BAL87**), a :class:`~app.services.transfer_legs
 .TransferLeg` -- one side of a transfer, drawn from the parent rather than
 from a shadow row.  Every predicate here asks an item the questions both
 shapes answer (``category_id``, ``status_id``, ``is_income``, ``recurs``,
-``name``, ``pay_period_id``, ``due_date``); :func:`cell_key` is the one
-place the two identities are told apart.
+``name``, ``due_date``); :func:`cell_key` is the one
+place the two identities are told apart.  Which paycheck to draw one in is
+its part's to say and never the item's.
 
 Single source of truth shared by:
 
@@ -58,22 +61,20 @@ from app.models.ref import Status
 from app.services.cash_ledger import is_card_payment_definition
 from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.pay_calendar import DerivedPeriod
+from app.services.plan_parts import PlanPart
 from app.services.status_seam import settled_on_a_card
 from app.services.transfer_legs import (
     TRANSFER_FROM_PREFIX,
     TRANSFER_TO_PREFIX,
     PlanItem,
     TransferLeg,
-    cell_key,
 )
 from app.utils.balance_predicates import is_cancelled
 
 #: A grid item is a :data:`~app.services.transfer_legs.PlanItem`: a plan
 #: row, or one side of a transfer read off its parent.  Named here for the
-#: signatures below; :func:`~app.services.transfer_legs.cell_key` -- the
-#: one place the two are told apart for identity -- moved down to that leaf
-#: at leaf ``X-bi-6-1b`` and is imported above for the Jinja global that
-#: still names it here.
+#: signatures below; :func:`~app.services.transfer_legs.cell_key` is the
+#: one place the two are told apart for identity.
 GridItem = PlanItem
 
 
@@ -112,44 +113,49 @@ def _short_display_name(name: str) -> str:
     return name
 
 
-def leg_dom_id(transfer_id: int, account_id: int) -> str:
-    """Return the DOM id of a transfer leg's grid cell wrapper.
+def leg_dom_id(transfer_id: int, account_id: int, period_id: int) -> str:
+    """Return the DOM id of a transfer leg's grid cell in one paycheck.
 
-    ``xfer-leg-<transfer id>-<account id>``: the leg's :func:`cell_key`
-    spelled as an element id, so an HTMX response from a transfer door can
-    target the cell that asked (``routes/transfers``, which holds the
-    transfer and the leg's account and no item).  The row's twin is
-    ``txn-cell-<id>``; :func:`cell_dom_id` composes either from an item, and
-    every template reads one of the two rather than spelling the id.
+    ``xfer-leg-<transfer id>-<account id>-<paycheck id>``: the leg's
+    :func:`cell_key` and the paycheck, spelled as an element id, so the
+    transfer's popup, which holds the transfer and the leg's account and no
+    item, can target the cell that opened it.  The row's twin is
+    ``txn-cell-<id>-<paycheck id>``; :func:`cell_dom_id` composes either from
+    an item.
 
     Args:
         transfer_id: The parent's ``budget.transfers.id``.
         account_id: The account the leg is on.
+        period_id: The paycheck whose column the cell is in.
 
     Returns:
-        The wrapper id.
+        The id of the element around the cell.
     """
-    return f"xfer-leg-{transfer_id}-{account_id}"
+    return f"xfer-leg-{transfer_id}-{account_id}-{period_id}"
 
 
-def cell_dom_id(item: GridItem) -> str:
-    """Return the DOM id of *item*'s desktop grid cell wrapper.
+def cell_dom_id(item: GridItem, period_id: int) -> str:
+    """Return the DOM id of *item*'s desktop grid cell in one paycheck.
 
-    ``txn-cell-<id>`` for a row (the id every HTMX cell swap has always
-    targeted) and :func:`leg_dom_id` for a leg.  A Jinja global of the same
-    name, so the row macro, the cell partial and the doors' ``hx-target``
-    values compose it in one place and the JavaScript reads it off the
-    cell's ``data-cell`` attribute rather than composing a second spelling.
+    ``txn-cell-<id>-<paycheck id>`` for a row and :func:`leg_dom_id` for a leg.
+    **By the paycheck as well as the item** (step#6533): one plan can come to
+    have something in two paychecks, so the item alone would name two cells.
+
+    Asked where the element around a cell is drawn (``grid/_transaction_cell.html``)
+    and by a popup, which targets the cell that opened it from outside the table.
+    What is drawn inside a cell, and every script, finds that element by where
+    it stands, so no second spelling of the name exists to part from this one.
 
     Args:
         item: A row or a leg.
+        period_id: The paycheck whose column the cell is in.
 
     Returns:
-        The wrapper id.
+        The id of the element around the cell.
     """
     if isinstance(item, TransferLeg):
-        return leg_dom_id(item.transfer.id, item.account_id)
-    return f"txn-cell-{item.id}"
+        return leg_dom_id(item.transfer.id, item.account_id, period_id)
+    return f"txn-cell-{item.id}-{period_id}"
 
 
 def card_dom_id(item: GridItem, prefix: str = "") -> str:
@@ -324,7 +330,7 @@ def build_row_keys(
     produces the default compact view (rows only for items active in
     the visible periods), while passing the full projection yields the
     show-all view.  Either way, cell matching in the template is
-    unaffected -- it still walks ``txn_by_period`` per visible period.
+    unaffected -- it still walks each visible period's own parts.
 
     Args:
         transactions: iterable of grid items -- Transaction rows, or
@@ -407,10 +413,10 @@ def build_row_keys(
 def _match_row_in_period(
     rk: RowKey,
     period: DerivedPeriod,
-    txn_by_period: dict[int, list[GridItem]],
+    parts_by_period: dict[int | None, list[PlanPart]],
     is_income_section: bool,
-) -> list[GridItem]:
-    """Return the transactions matching ``rk`` in ``period``.
+) -> list[PlanPart]:
+    """Return what the items matching ``rk`` have in ``period``.
 
     Inner half of :func:`build_matched_by_row_period`, lifted to its
     own function so the outer cross-product loop stays flat (pylint
@@ -433,8 +439,9 @@ def _match_row_in_period(
     **A live item comes before a cancelled one**, because a key pressed on
     the cell, and the command palette, take the cell's first item.
     """
-    matched: list[GridItem] = []
-    for txn in txn_by_period.get(period.period_id, []):
+    matched: list[PlanPart] = []
+    for part in parts_by_period.get(period.period_id, []):
+        txn = part.item
         if txn.category_id != rk.category_id:
             continue
         if is_income_section and not txn.is_income:
@@ -448,9 +455,9 @@ def _match_row_in_period(
                 continue
         elif txn.recurs or txn.name != rk.txn_name:
             continue
-        matched.append(txn)
+        matched.append(part)
     # A stable sort: each half keeps the order it was loaded in.
-    matched.sort(key=is_cancelled)
+    matched.sort(key=lambda part: is_cancelled(part.item))
     return matched
 
 
@@ -458,13 +465,15 @@ def build_matched_by_row_period(
     income_row_keys: list[RowKey],
     expense_row_keys: list[RowKey],
     periods: Iterable[DerivedPeriod],
-    transactions: Iterable[GridItem],
-) -> dict[tuple[int, int | None, str, int], list[GridItem]]:
-    """Pre-compute the (row_key, period) -> matched transactions dict.
+    parts: Iterable[PlanPart],
+) -> dict[tuple[int, int | None, str, int], list[PlanPart]]:
+    """Pre-compute the (row_key, period) -> matched parts dict.
 
     Single source of truth for the grid's matching predicate: for each
-    row key and each visible period, find the transactions that belong
-    in that cell.  The Jinja grid templates (``grid.html`` and
+    row key and each visible period, find what belongs
+    in that cell.  **An item is drawn in each paycheck it has a part in**
+    (step#6533, :func:`~app.services.plan_parts.plan_parts`), never in the
+    one its row names.  The Jinja grid templates (``grid.html`` and
     ``_mobile_grid.html``) previously hand-rolled this match in four
     duplicated blocks; the macros introduced in mobile-first v3 plan
     Commit 1 and the templates wired in Commits 3 and 4 consume this
@@ -494,32 +503,30 @@ def build_matched_by_row_period(
             calendar answers them since plan step C2-f2b**, where they were
             ORM ``PayPeriod`` rows read out of the table by
             ``pay_period_service``; only ``period_id`` is read, and it is
-            the same ``budget.pay_periods.id`` the transactions carry.  A
-            PROJECTED period (``period_id`` ``None``) matches nothing here,
-            which is correct rather than incidental: no transaction can
-            point at a period that has no row.
-        transactions: iterable of grid items -- Transaction rows or transfer
-            legs (already filtered for user / account / scenario /
-            soft-delete).  The function indexes these by ``pay_period_id``
-            internally so the caller does not need to pre-group.
+            the same ``budget.pay_periods.id`` a part's paycheck carries.  A
+            PROJECTED period (``period_id`` ``None``) matches nothing here:
+            every part is in a saved one.
+        parts: What the items to draw have in each paycheck, the items
+            already filtered for user / account / scenario / soft-delete.
+            The function groups these by paycheck internally so the caller
+            does not need to.
 
     Returns:
         ``dict[(category_id, template_id, txn_name, period_id),
-        list[GridItem]]``.  Keys are 4-tuples uniquely identifying
-        the (row, period) cell; values are non-empty lists of items in
-        insertion order, the live ones before the cancelled.  Cells with
-        no matched items are omitted (the macro callers default to ``[]``
+        list[PlanPart]]``.  Keys are 4-tuples uniquely identifying
+        the (row, period) cell; values are non-empty lists of parts in
+        insertion order, the live items' before the cancelled.  Cells with
+        nothing in them are omitted (the macro callers default to ``[]``
         via ``dict.get``).
     """
-    # Group items by pay_period_id once so the inner predicate
-    # only iterates the period-relevant subset.  Mirrors the
-    # ``txn_by_period`` produced by the grid route in v1.
-    txn_by_period: dict[int, list[GridItem]] = {}
-    for txn in transactions:
-        txn_by_period.setdefault(txn.pay_period_id, []).append(txn)
+    # Grouped by paycheck once so the inner predicate only iterates the
+    # period-relevant subset.
+    parts_by_period: dict[int | None, list[PlanPart]] = {}
+    for part in parts:
+        parts_by_period.setdefault(part.paycheck.period_id, []).append(part)
 
     matched_by_row_period: dict[
-        tuple[int, int | None, str, int], list[GridItem]
+        tuple[int, int | None, str, int], list[PlanPart]
     ] = {}
     for row_keys, is_income_section in (
         (income_row_keys, True),
@@ -528,7 +535,7 @@ def build_matched_by_row_period(
         for rk in row_keys:
             for period in periods:
                 matched = _match_row_in_period(
-                    rk, period, txn_by_period, is_income_section,
+                    rk, period, parts_by_period, is_income_section,
                 )
                 if matched:
                     matched_by_row_period[(
@@ -540,68 +547,28 @@ def build_matched_by_row_period(
     return matched_by_row_period
 
 
-def due_captions_by_key(
-    transactions: "Iterable[GridItem]",
-    payday_by_period_id: "dict[int, date]",
-) -> "dict":
-    """Return ``{cell_key(item): the due date to caption, or None}``.
+def due_caption(part: PlanPart) -> date | None:
+    """Return the due date *part*'s cell says, or ``None`` where it says none.
 
-    **The grid cell's due-date caption, decided in PYTHON and indexed by the
-    template** (pay-calendar plan step C4-a-1).  A row carries a ``due_date``
-    only when the money is owed on a day other than the paycheck's own; where
-    the two coincide the date says nothing and the cell stays quiet.  That is
-    one rule, and before this it was written in Jinja as
-    ``t.due_date != t.pay_period.start_date`` -- a comparison that reached
-    through an ORM relationship, so a page drawing N cells issued a lazy load
-    per distinct paycheck FROM INSIDE THE RENDER, and a template cannot be
-    given a query budget.
+    An item's due date is worth a line only when the money is owed on a day other
+    than the paycheck's own payday; where the two coincide it says nothing new and
+    the cell stays quiet.  Asked against the payday of the paycheck the part is IN
+    (step#6533), which is the column the cell stands in.
 
-    **Both surfaces that draw that cell call this**, which is what makes the
-    caption the same on a page and in the HTMX fragment the same click swaps
-    in: ``routes/grid/page`` for the grid and
-    ``routes/_render_helpers.render_transaction_cell`` for the fragment.  It is
-    the rule :class:`~app.routes._render_helpers.RenderAmounts` states for the
-    two amount maps, applied to the third thing a cell draws.
-
-    **Keyed by :func:`cell_key` and INDEXED rather than guarded**, on this
-    template's standing rule: Jinja's default ``Undefined`` compares unequal to
-    a date without raising, so a caption read as a bare variable renders on
-    EVERY dated row when a surface forgets to publish it -- silently.  A map
-    subscript raises instead, which is why ``budgets`` is a map and why this
-    is one.  It was keyed by transaction id alone until leaf ``X-bi-6-1``
-    drew a transfer's legs beside the rows.
+    **Decided here and drawn by the cell** (pay-calendar plan step C4-a-1), a Jinja
+    global as :func:`drawn_status` and :func:`draws_blank` are.  The template compared
+    ``t.due_date`` with ``t.pay_period.start_date`` until that step, a lazy load
+    issued from inside the render for each paycheck drawn; and until step#6533 each
+    page published a map of the answers, off a map of the paydays, because an item
+    does not carry its paycheck.  A part does, so there is nothing for a page to
+    forget to publish.
 
     Args:
-        transactions: The items being drawn -- rows or legs.  Each must
-            carry a ``pay_period_id`` present in *payday_by_period_id*.
-        payday_by_period_id: ``{budget.pay_periods.id: the day it opened}`` for
-            every paycheck those rows are filed in.  Taken rather than derived
-            because each caller already holds it for free and by a different
-            route -- the grid from the DERIVED window whose columns it is
-            drawing, the fragment from the ``pay_period`` its own ownership
-            check has already loaded -- and deriving a second answer here would
-            be the redundant read this arc exists to remove.  A ``start_date``
-            is the one fact ``budget.pay_periods`` stores, carried through
-            :func:`~app.services.pay_calendar.derive_periods` untouched, so the
-            two routes cannot disagree.
+        part: What one item has in the paycheck its cell is in.
 
     Returns:
-        One entry per item: its ``due_date`` where that differs from its
-        paycheck's payday, else ``None``.
-
-    Raises:
-        KeyError: A row is filed in a paycheck *payday_by_period_id* does not
-            cover.  Loud rather than skipped: a missing entry means the caller
-            built its map from a different row set than it is drawing, and a
-            quiet ``None`` would draw a cell that silently omits a caption it
-            owes.
+        The item's due date where it is not the paycheck's payday; ``None`` where it
+        is, and for an undated transfer.
     """
-    return {
-        cell_key(txn): (
-            txn.due_date
-            if txn.due_date is not None
-            and txn.due_date != payday_by_period_id[txn.pay_period_id]
-            else None
-        )
-        for txn in transactions
-    }
+    due = part.item.due_date
+    return None if due == part.paycheck.start_date else due

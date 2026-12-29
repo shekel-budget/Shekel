@@ -38,13 +38,13 @@
      undo,
      row_undo_question(txn, undo, budgets[txn.id], undone_carry, left_in_credit),
      url_for('transactions.update_transaction', txn_id=txn.id),
-     "txn-cell-" ~ txn.id, form_id) -%}
+     cell_id, form_id) -%}
 Matched to the bank's {{ line_figures(match, signed=false) }}{% if match.others %}, which it shares with {{ other_items(match) }}{% endif %}. To {% if undo.refusal is none %}{{ undo.act }}, {% endif %}{% if not delete_refusal and not matched_purchases %}delete this, {% endif %}{% if undo.refusal is none or not (delete_refusal or matched_purchases) %}or {% endif %}change what is locked below, {{ undo_the_match(match) }} first.
 {%- endcall %}
 
 <form hx-patch="{{ url_for('transactions.update_transaction', txn_id=txn.id) }}"
       id="{{ form_id }}"
-      hx-target="#txn-cell-{{ txn.id }}"
+      hx-target="#{{ cell_id }}"
       hx-swap="innerHTML"
       hx-disabled-elt="#{{ form_id }} button[type=submit], button[form='{{ form_id }}']">
 

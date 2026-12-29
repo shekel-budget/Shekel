@@ -303,14 +303,14 @@ def _assert_completeness(loan_account_id: int, scenario_id: int) -> None:
         f"loan {loan_account_id} scenario {scenario_id}: the split walk found no "
         f"settled payments to check completeness over -- the sweep would be vacuous"
     )
-    # A split's ``source`` is the payment's loan-side TransferLeg since plan step
-    # balance:X-bi-6-4d-2, not its income shadow; the shared reader keys the
+    # A split's ``source`` is its SettledPayment, whose leg is the loan's side of the
+    # transfer (step#6533; the leg itself since balance:X-bi-6-4d-2); the shared reader keys the
     # split off the transfer and the loan side's record, and is passed
     # the transfer and the loan since plan step balance:X-bi-6-4d-2, where no
     # shadow exists to name the side (ruling R-BAL167 class 4).
     for split in splits:
         non_principal = split.interest + split.escrow + split.excess
-        transfer_id = split.source.transfer.id
+        transfer_id = split.source.leg.transfer.id
         lines = loan_correction_lines(
             db.session, transfer_id, loan_account_id,
         )

@@ -66,8 +66,9 @@ from app.routes._refused_press import PICK_NO_LONGER_EXISTS_MSG, said_in_the_pop
 from app.routes._typed_figure import typed_figure
 from app.utils.rendered_figure import as_rendered_field
 from app.routes._render_helpers import (
+    fragment_pass,
     refresh_after,
-    render_carried_into_cells,
+    render_changed_cells,
     render_transaction_cell,
 )
 from app.routes.transactions._helpers import (
@@ -189,8 +190,8 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
 
     # Detect a period move before the setattr loop mutates the row.  A
     # move relocates the row to a different period in the grid, which an
-    # in-place cell swap (hx-target="#txn-cell-<id>") cannot express --
-    # the cell would re-render in its old position.  When the period
+    # in-place cell swap cannot express -- the cell would re-render in its
+    # old position.  When the period
     # actually changes the response triggers a full grid refresh (see
     # the ``HX-Trigger`` selection at the end of the handler), matching
     # the ``gridRefresh`` pattern carry-forward uses for cross-period
@@ -382,7 +383,7 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
     # sets it back undoes its carry, so the rows its budget had rolled into are
     # redrawn with it (plan step balance:X-ax).
     return (
-        render_transaction_cell(txn) + render_carried_into_cells(carried_into),
+        render_changed_cells(txn, carried_into, fragment_pass(txn)),
         200,
         {
             "HX-Trigger": "gridRefresh" if reloads else refresh_after(txn),

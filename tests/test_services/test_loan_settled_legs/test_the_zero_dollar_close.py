@@ -35,7 +35,7 @@ def _record_as_of(loan, scenario_id, day):
 
 
 def _seen_by(loan, scenario_id, day):
-    """The settled legs a read pass on *day* has seen: its walk's payments' sources.
+    """The settled legs a read pass on *day* has seen: its walk's payments' legs.
 
     The pass's visibility bound (``loan_ledger.load_loan_record_as_of``), which
     is the part of the loan's record whose ``visible_on`` has arrived since
@@ -43,7 +43,7 @@ def _seen_by(loan, scenario_id, day):
     applied the same bound to the legs as it read them.
     """
     return [
-        event.source
+        event.source.leg
         for event in _record_as_of(loan, scenario_id, day).seen.payments
     ]
 
@@ -51,7 +51,7 @@ def _seen_by(loan, scenario_id, day):
 def _ahead_of(loan, scenario_id, day):
     """The settled legs a read pass on *day* has NOT seen, which its plan holds."""
     return [
-        event.source
+        event.source.leg
         for event in _record_as_of(loan, scenario_id, day).unseen_payments
     ]
 
@@ -216,7 +216,7 @@ class TestAnOffDayZeroDollarCloseIsDatedByItsIntervalsInstallment:
             # The read pass's bound, which takes its origination and due day
             # off the loan's calendar: seen from 02-22, not before.
             [seen] = _record_as_of(loan, scenario_id, installment).seen.payments
-            assert (seen.source, seen.visible_on) == (payment.leg, installment)
+            assert (seen.source.leg, seen.visible_on) == (payment.leg, installment)
             assert _record_as_of(
                 loan, scenario_id, date(2026, 2, 21),
             ).seen.payments == EMPTY_LIST
@@ -304,7 +304,7 @@ class TestTheReadPassBoundReadsTheLoansCalendar:
             assert payment.leg.due_date is None, "the close must store no due date"
 
             seen = _record_as_of(loan, scenario_id, _DUE).seen
-            assert [event.source for event in seen.payments] == [payment.leg]
+            assert [event.source.leg for event in seen.payments] == [payment.leg]
             assert [event.visible_on for event in seen.payments] == [_DUE]
             assert _record_as_of(
                 loan, scenario_id, date(2026, 2, 28),

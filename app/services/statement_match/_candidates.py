@@ -121,7 +121,7 @@ def planned_rows(
     rows = saved_rows(
         (
             side for account_id in account_ids for side in unpaid(ctx).on(account_id)
-            if side.item.period.period_id in planned_in
+            if side.item.paychecks.planned_for.period_id in planned_in
         ),
         Transaction,
     )

@@ -12,7 +12,6 @@ from app import ref_cache
 from app.enums import CardPaymentModeEnum, StatusEnum
 from app.exceptions import AmountUnresolvable
 from app.extensions import db
-from app.routes.grid._items import build_amount_maps
 from app.services.cash_ledger import (
     AmountBasis,
     AmountRule,
@@ -287,12 +286,7 @@ class TestTheBatchTier:
         payment's two shadow rows sat in ``amounts_by_key`` beside the
         paychecks; no shadow is born, and a screen holds a transfer's LEGS in
         the same map by ``leg.cell_key`` (``amounts_by_key``, since plan
-        step ``balance:X-bi-6-1``).  The case asks the GRID's merge,
-        ``build_amount_maps``, rather than restating it here.  It is not the
-        only spelling: the dashboard pulse builds the same rows-plus-legs map
-        inline (``dashboard_service/_pulse.py``), a second home for one
-        derived map (CLAUDE.md rule 14), reported at plan step
-        balance:X-bi-6-4d-2 rather than moved in this tests-only step.
+        step ``balance:X-bi-6-1``), which the case asks as the grid does.
         """
         template, _profile = _salary_template(seed_user)
         paycheck = _template_row(
@@ -307,7 +301,7 @@ class TestTheBatchTier:
         legs = _legs_of(xfer)
         basis = _basis_for(seed_user)
 
-        shown = build_amount_maps([paycheck, repriced, *legs], basis).budgets
+        shown = amounts_by_key([paycheck, repriced, *legs], basis)
 
         assert set(shown) == {
             paycheck.id, repriced.id, *(leg.cell_key for leg in legs),

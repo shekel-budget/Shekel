@@ -248,7 +248,7 @@ def compute_pulse_section(
     # and resolves its config map.  Each map is ONE call over every item,
     # keyed by ``cell_key`` and valued by the item's parent
     # (ruling#1983) -- an ``int`` and a tuple cannot collide, so one dict serves
-    # both shapes (``routes/grid/_items.build_amount_maps``).
+    # both shapes (``routes/grid/_figures._read_figures``).
     contributions = cash_ledger.contributions_by_key(
         unpaid, balance_ctx.amounts(),
     )
@@ -259,7 +259,8 @@ def compute_pulse_section(
     budgets = cash_ledger.amounts_by_key(unpaid, balance_ctx.amounts())
 
     due_soon = _due_soon(
-        unpaid, contributions, budgets, current_period, balance_ctx.as_of,
+        _by_paycheck(unpaid, balance_ctx)[current_period.period_id],
+        contributions, budgets, current_period, balance_ctx.as_of,
     )
 
     return {
@@ -289,7 +290,13 @@ def compute_pulse_section(
             forward_periods, end_balances, current_period,
         ),
         "still_due": _still_due(
-            [item for item in unpaid if section.cash_flow.is_on_balance_account(item)],
+            _by_paycheck(
+                [
+                    item for item in unpaid
+                    if section.cash_flow.is_on_balance_account(item)
+                ],
+                balance_ctx,
+            ),
             contributions, budgets, current_period, next_period,
         ),
         "street": _street(current_period, due_soon, balance_ctx.as_of),
@@ -657,8 +664,30 @@ def _extremum(
     }
 
 
+def _by_paycheck(
+    items: list[PlanItem], balance_ctx: balance_at.BalanceContext,
+) -> defaultdict[int | None, list[PlanItem]]:
+    """Return *items* under the paycheck each is in, in the order given.
+
+    Asked of the item (:attr:`~app.services.unpaid_item.ItemPaychecks.now_in`, step#6533),
+    never read off the paycheck its row was planned for.
+
+    Args:
+        items: Unpaid items, as :func:`_query_unpaid_expense_rows` loads them.
+        balance_ctx: The read pass they were loaded off, whose list each is on.
+
+    Returns:
+        ``{period id: items}``, empty for a paycheck that has none.
+    """
+    held = balance_at.unpaid(balance_ctx)
+    placed: defaultdict[int | None, list[PlanItem]] = defaultdict(list)
+    for item in items:
+        placed[held.of(item).paychecks.now_in.period_id].append(item)
+    return placed
+
+
 def _still_due(
-    rows: list[PlanItem],
+    due_in: defaultdict[int | None, list[PlanItem]],
     contributions: dict,
     budgets: dict,
     current_period: "DerivedPeriod",
@@ -695,11 +724,11 @@ def _still_due(
     rounded once at the boundary with :func:`round_money`.
 
     Args:
-        rows: The current+next periods' unpaid expense items on the balance
+        due_in: The current+next periods' unpaid expense items on the balance
             account -- rows and expense legs -- of the shared
             :func:`_query_unpaid_expense_rows` load (made once by
-            :func:`compute_pulse_section` and shared with :func:`_due_soon`);
-            each item is bucketed by its ``pay_period_id``.
+            :func:`compute_pulse_section` and shared with :func:`_due_soon`),
+            each under the paycheck it is in (:func:`_by_paycheck`).
         contributions: ``{cell_key: Decimal}`` over exactly those items,
             from the caller's one :func:`~app.services.cash_ledger
             .contributions_by_key` call, and
@@ -723,19 +752,23 @@ def _still_due(
         date range, both ``None`` when there is no next period -- the
         template renders a generate-periods fallback line then).
     """
-    current_total = _ZERO
-    next_total = _ZERO
-    for txn in rows:
-        key = cell_key(txn)
-        contribution = _row_still_due(txn, contributions[key], budgets[key])
-        if txn.pay_period_id == current_period.period_id:
-            current_total += contribution
-        elif next_period is not None and txn.pay_period_id == next_period.period_id:
-            next_total += contribution
+    def total_in(period: "DerivedPeriod | None") -> Decimal:
+        """Return what is still due in *period*, ``0.00`` where there is none."""
+        if period is None:
+            return round_money(_ZERO)
+        return round_money(sum(
+            (
+                _row_still_due(
+                    txn, contributions[cell_key(txn)], budgets[cell_key(txn)],
+                )
+                for txn in due_in[period.period_id]
+            ),
+            _ZERO,
+        ))
 
     return {
-        "current_period": round_money(current_total),
-        "next_period": round_money(next_total),
+        "current_period": total_in(current_period),
+        "next_period": total_in(next_period),
         "next_period_start": (
             next_period.start_date if next_period is not None else None
         ),
@@ -871,12 +904,11 @@ def _due_soon(
     the list reads chronologically.
 
     Args:
-        rows: The current+next periods' unpaid expense items -- rows and
-            expense legs -- from the shared :func:`_query_unpaid_expense_rows`
+        rows: The unpaid expense items in the current paycheck -- rows and
+            expense legs -- of the shared :func:`_query_unpaid_expense_rows`
             load (made once by :func:`compute_pulse_section` and shared with
-            :func:`_still_due`).  This helper filters to the current
-            period's items -- the next-period items in the shared set are
-            the still-due totals' concern, not the due-soon list's.
+            :func:`_still_due`).  The next paycheck's, which that load also
+            holds, are the still-due totals' concern, not this list's.
         contributions: ``{cell_key: Decimal}`` over exactly those items,
             from the caller's one :func:`~app.services.cash_ledger
             .contributions_by_key` call, and
@@ -899,8 +931,6 @@ def _due_soon(
     """
     due_soon: list[dict] = []
     for txn in rows:
-        if txn.pay_period_id != current_period.period_id:
-            continue
         key = cell_key(txn)
         if has_nothing_to_pay(txn, contributions[key]):
             continue

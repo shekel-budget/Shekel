@@ -382,7 +382,7 @@ class TestTheOutstandingSet:
     # through a short calendar, an input the composite keys still permit.
     # Measured 2026-09-02: deleting ``_purchases.py``'s clause fails
     # ``test_the_purchase_arm_is_scoped_the_same_way``.  So the clause is
-    # live, graded, and load-bearing for ``_block_headings``' totality, and
+    # live, graded, and load-bearing for every block having a heading, and
     # ``C13-b`` must not treat it as one of finding **P75**'s nineteen: those
     # are reads that REFUSE, and this one SCOPES.
 
@@ -683,8 +683,8 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
     def test_the_purchase_arm_is_scoped_the_same_way(self, app, seed_user, seed_periods):
         """The third arm, which is what keeps the block HEADING total.
 
-        ``_block_headings`` labels the parents every arm produced, so a purchase
-        arm still scoped on ``pay_periods.user_id`` would have handed it a
+        A block of purchases is headed by a paycheck of the calendar, so a purchase
+        arm still scoped on ``pay_periods.user_id`` would have listed a
         parent the calendar cannot date -- the same 500 through a different
         door.  A purchase against a parent outside the short calendar is not
         offered either.

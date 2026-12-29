@@ -95,7 +95,7 @@ def test_the_checking_grid_totals_carry_none_of_a_cards_cash_back(
 
     page = auth_client.get("/grid?periods=1&offset=0").get_data(as_text=True)
 
-    assert f'id="txn-cell-{row_id}"' in page
+    assert f'id="txn-cell-{row_id}-{seed_periods_today[4].id}"' in page
     assert row_figures(page, "Total Income") == ["$0"]
     assert row_figures(page, "Total Expenses") == ["$0"]
     assert row_figures(page, "Net Cash Flow") == ["$0"]

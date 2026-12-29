@@ -52,7 +52,6 @@ from ._doors import (
     _resolve_owner_id,
     create_entry,
     delete_entry,
-    get_entries_for_transaction,
     resolve_owner_id,
     update_entry,
 )
@@ -89,7 +88,6 @@ __all__ = [
     "delete_entry",
     "deleted_row_purchase_refusal",
     "entry_list_view",
-    "get_entries_for_transaction",
     "hand_purchase_refusal",
     "pct_complete",
     "purchase_amount",

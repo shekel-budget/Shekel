@@ -4,7 +4,8 @@
     includes last on the card and outside its form.  Moved here whole when that
     file reached the 1,000-line ceiling (task#3957).  It reads the
     card's render context: ``txn``, ``delete_refusal``, ``delete_preview``, ``matched_purchases``,
-    ``deleted_comes_back``, ``has_money_on_a_card``, ``cancelled``, ``settled``, ``budgets`` and ``undo``. -#}
+    ``deleted_comes_back``, ``has_money_on_a_card``, ``cancelled``, ``settled``, ``budgets``, ``undo``
+    and ``cell_id``. -#}
   {# ── Delete this row ─────────────────────────────────────────────────
      Plan step ``bank_import:X-gb``, finding **N-344**: the route
      ``DELETE /transactions/<id>`` shipped with full teardown logic and a
@@ -102,7 +103,7 @@ Delete &quot;{{ txn.name }}&quot;{% if purchases %} and the {{ purchases | lengt
   {%- endset -%}
   <button type="button" class="btn btn-sm btn-outline-danger w-100"
           hx-delete="{{ url_for('transactions.delete_transaction', txn_id=txn.id) }}"
-          hx-target="#txn-cell-{{ txn.id }}"
+          hx-target="#{{ cell_id }}"
           hx-swap="innerHTML"
           hx-disabled-elt="this"
           hx-confirm="{{ question | trim }}"

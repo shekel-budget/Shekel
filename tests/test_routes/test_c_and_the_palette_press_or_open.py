@@ -45,6 +45,7 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
 )
+from tests.test_routes._drawn_parts import still_unpaid
 
 _EIGHT_HUNDRED = Decimal("800.00")
 # The paycheck ``seed_periods_today`` puts today in.
@@ -64,22 +65,25 @@ def _groceries(seed_user, periods, *, account=None):
 
 
 def _span(html, dom_id):
-    """The opening tag of the cell's ``.txn-open`` span whose ``data-cell`` is *dom_id*.
+    """The opening tag of the ``.txn-open`` span in the page's one cell *dom_id*.
 
-    The span the C key and the palette read their stamps off.  It must be
-    drawn exactly once on the page.
+    The span the C key and the palette read their stamps off.
     """
-    marker = f'class="txn-open"\n        data-cell="{dom_id}"'
-    assert html.count(marker) == 1, f"the page draws {html.count(marker)} spans for {dom_id}"
-    start = html.index(marker)
-    return html[start:html.index(">", start)]
+    _before, cell = html.split(f'<div id="{dom_id}"')
+    return _first_span(cell)
+
+
+def _first_span(cell):
+    """The opening tag of the first ``.txn-open`` span in *cell*."""
+    start = cell.index('class="txn-open"')
+    return cell[start:cell.index(">", start)]
 
 
 def _cell_span(auth_client, row_id):
     """The row's ``.txn-open`` span in its cell fragment, as a click swaps it in."""
     response = auth_client.get(f"/transactions/{row_id}/cell")
     assert response.status_code == 200
-    return _span(response.get_data(as_text=True), f"txn-cell-{row_id}")
+    return _first_span(response.get_data(as_text=True))
 
 
 def _grid_span(auth_client, dom_id):
@@ -296,7 +300,7 @@ class TestTheGridPageSaysTheSame:
         db.session.commit()
         row = _groceries(seed_user, seed_periods_today)
 
-        span = _grid_span(auth_client, f"txn-cell-{row.id}")
+        span = _grid_span(auth_client, f"txn-cell-{row.id}-{row.pay_period_id}")
 
         assert _CAN_CREDIT in span
         assert "data-credit-opens-popover" not in span
@@ -310,7 +314,7 @@ class TestTheGridPageSaysTheSame:
         db.session.commit()
         row = _groceries(seed_user, seed_periods_today)
 
-        span = _grid_span(auth_client, f"txn-cell-{row.id}")
+        span = _grid_span(auth_client, f"txn-cell-{row.id}-{row.pay_period_id}")
 
         assert _CAN_CREDIT in span
         assert _OPENS_POPOVER in span
@@ -328,7 +332,9 @@ class TestTheGridPageSaysTheSame:
         )
         db.session.commit()
 
-        span = _grid_span(auth_client, leg_dom_id(xfer.id, seed_user["account"].id))
+        span = _grid_span(auth_client, leg_dom_id(
+            xfer.id, seed_user["account"].id, xfer.pay_period_id,
+        ))
 
         assert "data-can-credit" not in span
         assert "data-credit-opens-popover" not in span
@@ -352,12 +358,12 @@ class TestTheGridPageSaysTheSame:
         response = auth_client.get(f"/grid?account_id={savings.id}")
 
         assert response.status_code == 200
-        span = _span(response.get_data(as_text=True), f"txn-cell-{row.id}")
+        span = _span(response.get_data(as_text=True), f"txn-cell-{row.id}-{row.pay_period_id}")
         assert _CAN_CREDIT in span
         assert "data-credit-opens-popover" not in span
 
 class TestTheMapIsRequired:
-    """``credit_opens_popover`` is a REQUIRED map of the cell partial, as ``due_captions`` is."""
+    """``credit_opens_popover`` is a REQUIRED map of the cell partial, as ``budgets`` is."""
 
     def test_a_render_without_the_map_fails(self, app):
         """``credit_opens_popover[key]`` on an absent map raises ``UndefinedError``.
@@ -380,10 +386,7 @@ class TestTheMapIsRequired:
             with pytest.raises(
                 jinja2.exceptions.UndefinedError, match="credit_opens_popover",
             ):
-                template.render(
-                    txn=txn, budgets={1: Decimal("1200.00")},
-                    settled={1: None},
-                )
+                template.render(part=still_unpaid(txn), budgets={1: Decimal("1200.00")})
 
 
 class TestTheMapOverMixedRows:

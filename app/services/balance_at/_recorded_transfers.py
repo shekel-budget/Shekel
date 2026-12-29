@@ -97,7 +97,7 @@ def recorded_transfers_in(
     unpaid_in = planned_deltas(unpaid(ctx).transfers_into(account_id), ctx.amounts())
     return (*settled, *(
         RecordedTransferIn(
-            payday=side.item.period.start_date,
+            payday=side.item.paychecks.planned_for.start_date,
             definition=side.item.definition,
             amount=amount,
             is_settled=False,

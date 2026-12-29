@@ -1,15 +1,14 @@
 """
 Shekel Budget App -- Assembling the arms' offers into the panel's blocks
 
-The work that is the SAME whatever produced an offer: labelling the parent a
-block hangs under, ordering the blocks, sectioning them, and totalling the set.
+The work that is the SAME whatever produced an offer: joining two arms' blocks of
+one plan, ordering the blocks, sectioning them, and totalling the set.
 The arms decide WHAT this account still owes; this module decides how the answer
 READS.
 
-**Why the split is here and not somewhere else.**  Labelling a parent, ordering
-what the panel shows and totalling it are the same work whatever produced an
-offer, so writing them once per arm would be this arc's own root cause 1
-applied to the panel.
+**Why the split is here and not somewhere else.**  Ordering what the panel shows
+and totalling it are the same work whatever produced an offer, so writing them
+once per arm would be this arc's own root cause 1 applied to the panel.
 
 **Whether a BILL is a block or a flat row is RULED, and it is one collection**
 (**R-FC**, 2026-08-10).  The developer picked the flat-bills panel on sight;
@@ -47,10 +46,7 @@ from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
-from app.extensions import db
-from app.models.transaction import Transaction
 from app.services.balance_at import BalanceContext
-from app.services.pay_calendar import DerivedPeriod, FiledRow
 from app.services.transfer_legs import key_order
 from app.services.transfer_service import BalanceAnswer
 
@@ -67,98 +63,30 @@ from ._offers import (
 )
 
 
-def _block_headings(
-    statement: _rows.Statement, transaction_ids: "set[int]",
-) -> "dict[int, tuple[str, DerivedPeriod]]":
-    """Return ``{transaction_id: (name, period)}``.
+def _one_block_a_plan(
+    purchases: list[OutstandingGroup], closes: list[OutstandingGroup],
+) -> list[OutstandingGroup]:
+    """Return the two row arms' blocks as one list, a plan both answer as one block.
 
-    The two things a block's heading needs, over the ids the arms have already
-    established -- not a relationship walk.  See :func:`outstanding_set` for why
-    hydrating the parent costs nine joins and 89 columns to fetch one name.
-
-    **This is the one place in ``app/`` that builds a
-    :class:`~app.services.pay_calendar.FiledRow` by hand**, and it is why that
-    value's fields are keyword-only (plan step ``pay_calendar:C4-a-5``).  Every
-    other caller holds the mapped row and uses
-    :meth:`~app.services.pay_calendar.FiledRow.for_row`, which cannot pair one
-    row's id with another's period; this one holds a query TUPLE, because
-    selecting the entity to get a name back is what the paragraph above
-    refuses.  Unpacking that tuple into named locals and naming both fields at
-    the constructor is what replaces the guarantee ``for_row`` gives the
-    others: the old spelling was ``require_period(row[2], row[0])``, two
-    positional indexes into a three-column tuple, and crossing them returns the
-    WRONG period rather than raising.
-
-    It is keyed on the ids the caller HOLDS rather than re-deriving any arm's
-    offers, so it cannot answer about a different set than the one being
-    grouped.
-
-    **The SPAN is DERIVED, and that is pay-calendar plan step C4-a-2's half of
-    this function.**  It SELECTed ``pay_periods.start_date`` and ``end_date``
-    -- the second of those is a stored copy of a derivable fact and C4-c dropped
-    it, which was the one QUERY-position read of it plan finding **P70** had
-    left in ``app/``.  The query now asks for the ``pay_period_id`` the row
-    already carries and the owner's calendar answers the span, through
-    :meth:`~app.services.pay_calendar.PayCalendar.require_period` -- the same
-    lookup :func:`~._rows.attributed_on` makes for the same rows, so a block's
-    heading and the offer inside it cannot describe two different paychecks.
-
-    **It scopes to the OWNER anyway**, and the redundancy is deliberate.  Every
-    id here comes from an arm that already scoped it, so the clause can never
-    change an answer today -- which is exactly the argument that would let a
-    future caller pass an unscoped set into the one query in a package whose
-    stated security property is that scope is SHARED rather than remembered.
-    **It is the SAME scope the arms used** -- :attr:`~._rows.Statement.owned_period_ids`,
-    the calendar's own saved ids -- rather than a second spelling of it on
-    ``pay_periods.user_id``, and that is what makes ``require_period`` below
-    unable to refuse: every id reaching this came from a query narrowed by these
-    ids, and this query is narrowed by them again.  The cost is one indexed
-    predicate.
+    An envelope with purchases outstanding AND a close to tick is ONE block carrying
+    both (ruling **R-EW**).  Its heading is either's: a plan with a close to tick is
+    unpaid, and both arms then name the paycheck it is in.
 
     Args:
-        statement: The statement being reconciled -- its calendar is both who
-            the parents must belong to and what dates them.
-        transaction_ids: The parents to label.  Empty is answered with an empty
-            map and issues no query -- ``IN ()`` is a statement with no rows to
-            find.
+        purchases: The purchase arm's (:func:`~._purchases.outstanding_purchases`).
+        closes: The transaction arm's
+            (:func:`~._transactions.outstanding_transactions`), no key twice in either.
 
     Returns:
-        One entry per id.  Every id comes from a row this request just read
-        inside one transaction, so a missing parent is not reachable; a caller
-        that indexed a missing id would raise ``KeyError`` rather than render a
-        block with no heading, which is the honest failure.
-
-    Raises:
-        RuntimeError: A parent names a pay period the statement's calendar does
-            not hold.  Unconstructible: the clause above admits only that
-            calendar's own period ids.  Kept as the raising twin a caller
-            holding a stored ``pay_period_id`` is supposed to use, so a future
-            caller reaching this from an unscoped set fails loudly rather than
-            publishing a heading nobody can date
-            (:meth:`~app.services.pay_calendar.PayCalendar.require_period`).
+        One block for each plan, in no promised order (:func:`_block_order`).
     """
-    if not transaction_ids:
-        return {}
-    rows = (
-        db.session.query(
-            Transaction.id,
-            Transaction.name,
-            Transaction.pay_period_id,
+    blocks = {block.key: block for block in purchases}
+    for close in closes:
+        held = blocks.get(close.key)
+        blocks[close.key] = (
+            close if held is None else replace(held, settle=close.settle)
         )
-        .filter(
-            Transaction.id.in_(transaction_ids),
-            Transaction.pay_period_id.in_(statement.owned_period_ids),
-        )
-        .all()
-    )
-    headings: "dict[int, tuple[str, DerivedPeriod]]" = {}
-    for row_id, name, period_id in rows:
-        headings[row_id] = (name, statement.calendar.require_period(FiledRow(
-            table=Transaction.__table__.fullname,
-            row_id=row_id,
-            period_id=period_id,
-        )))
-    return headings
+    return list(blocks.values())
 
 
 def _block_order(
@@ -339,43 +267,18 @@ def outstanding_set(
     themselves (plan step X-f2-c2) and transfer legs (plan step X-f2-c3,
     offered as LEGS since leaf ``balance:X-bi-6-4c-2``).
 
-    **The two ROW arms are unioned on the PARENT's id**, which is why each
-    keys its offers on it: an envelope with outstanding purchases AND an
-    overdue close is ONE block carrying both, which is ruling **R-EW**'s
-    shape, while a bill is a block with a close and no children.  **The
-    transfer arm hands over finished BLOCKS** instead
-    (:func:`~._transfers.outstanding_transfers`): a leg is always childless and
-    headed by its own label and period, so it has nothing to union and no
-    parent to look up, and its key -- a ``(transfer id, account id)`` pair --
-    never enters the row-keyed map, where a transfer id could otherwise meet
-    a bill's equal row id.  Until that leaf the arm offered the transfer's
-    SHADOW row into this map, and only the table's partition on
-    ``transfer_id`` kept the two apart.
+    **Each arm hands over finished BLOCKS**, headed by the plan it holds: its name,
+    and the paycheck it is in (step#6533).  The heading was a statement of its own
+    over the parents' ids until then, which read the paycheck each row was planned
+    for.
 
-    **The parents are read in ONE narrow statement, and that is a fix rather
-    than a tidy-up.**  The flat reader this replaced returned bare
-    :class:`~app.models.transaction_entry.TransactionEntry` rows and the
-    template reached ``entry.transaction.name`` per line -- a SELECT per
-    distinct parent on a ``lazy="select"`` relationship.  A ``joinedload`` of
-    that relationship would fix the count and cost a statement carrying **12
-    LEFT OUTER JOINs and 121 selected columns**, because ``Transaction``
-    eager-joins its account, status, category and type; ``Account`` eager-joins
-    its TYPE and three parameter tables; and one of those parameter tables
-    eager-joins a fourth -- nine in all, on the entity alone, to fetch one
-    name.  *The enumeration accounted for eight of the nine until an
-    adversarial review summed it against the measurement:
-    ``Account.account_type`` was the one it did not name.*
-
-    Hydrating the parent DIRECTLY, which is what would let ``_block_headings``
-    use :meth:`~app.services.pay_calendar.FiledRow.for_row`, is **9 joins and
-    89 columns** against the current **0 and 3**.  The grouping needs two scalars
-    and a period id per parent, so it asks for three columns.
-
-    *Re-measured 2026-08-31 at plan step ``pay_calendar:C4-a-5`` by compiling
-    both statements against the postgres dialect with no database, because this
-    paragraph is quoted as a REASON and it had drifted: it said "13 LEFT OUTER
-    JOINs and around a hundred columns" undated, where the mappers now produce
-    12 and 121.  The conclusion is unchanged and the figure was not.*
+    **The two ROW arms are unioned on the PARENT's id** (:func:`_one_block_a_plan`),
+    which is why each keys its blocks on it: an envelope with outstanding purchases
+    AND an overdue close is ONE block carrying both, which is ruling **R-EW**'s
+    shape, while a bill is a block with a close and no children.  A transfer's leg is
+    always childless, so it has nothing to union, and its key -- a ``(transfer id,
+    account id)`` pair -- never enters the row-keyed union, where a transfer id could
+    otherwise meet a bill's equal row id.
 
     Reads only (no writes, no commit).
 
@@ -422,7 +325,6 @@ def outstanding_set(
         siblings said 53 and 46, so one package held two answers to one count.
         Finding **N-227** owns that bound.
     """
-    blocks = _purchases.outstanding_purchases(statement, ctx)
     # **ONE amount basis for the whole panel** (plan step X-au-j, finding
     # **N-295**).  Both source-row arms price their offered rows through the
     # settle composition (``transaction_service.settle_amounts_by_key``, one
@@ -438,29 +340,10 @@ def outstanding_set(
     # whose deriver prices a card's worked-out payment.  Every row offered is in
     # the same budget (:func:`~._rows.waiting_on`).
     #
-    # The purchase and transaction arms union on the parent ROW's id: both key
-    # a ``budget.transactions`` id, so an envelope's purchases and its close
-    # meet in one block.
-    settles = _transactions.outstanding_transactions(statement, ctx)
-    parents = set(blocks) | set(settles)
-    headings = _block_headings(statement, parents)
-
-    groups = [
-        OutstandingGroup(
-            key=row_id,
-            name=headings[row_id][0],
-            period=headings[row_id][1],
-            purchases=tuple(blocks.get(row_id, ())),
-            settle=settles.get(row_id),
-            # Resolved by ``_sectioned`` once the order is known: a block
-            # cannot know whether it STARTS a section before it knows what
-            # precedes it.
-            section=None,
-        )
-        for row_id in parents
-    ]
-    # The transfer arm's blocks are whole already -- childless, headed by
-    # their own leg -- and keyed by a pair no row id can equal.
+    groups = _one_block_a_plan(
+        _purchases.outstanding_purchases(statement, ctx),
+        _transactions.outstanding_transactions(statement, ctx),
+    )
     groups.extend(_transfers.outstanding_transfers(
         statement, ctx, payments_in=payments_in,
     ))

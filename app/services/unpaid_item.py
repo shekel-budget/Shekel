@@ -6,7 +6,7 @@ row inside the saved paychecks and a second kind of value past them, so a reader
 joined them itself and every other reader knew the rows alone.
 
 * :class:`UnpaidItem` is the item: which definition it is of, its place in that definition's
-  line, its paycheck, the day it is due, the accounts it moves money in.  Its saved row is
+  line, its paychecks, the day it is due, the accounts it moves money in.  Its saved row is
   :attr:`~UnpaidItem.record`, ``None`` where nothing is saved for it.
 * :class:`UnpaidSide` is what ONE account sees of it.  A bill has one side.  A transfer has two:
   money leaves one account and reaches the other.
@@ -15,6 +15,10 @@ joined them itself and every other reader knew the rows alone.
 (:func:`unpaid_on`) and from the definition's terms where there is not
 (:func:`app.services.balance_at._definition_walk.as_its_item`), so no reader asks whether an
 item has a row in order to learn its day, its accounts or its paycheck.
+
+**It names two paychecks** (step#6533, :class:`ItemPaychecks`): the one it was planned for and
+the one it is in.  They are the same one today.  Unpaid items are to wait in the current
+paycheck (step#6538), and then what a screen asks and what a forecast asks have two answers.
 
 **It carries no price.**  An item has several figures (its own, that with money carried into it,
 what its envelope has left, what paying it would book), and a card payment's comes out of the
@@ -90,6 +94,21 @@ class ItemDays(NamedTuple):
     priced_on: date | None
 
 
+class ItemPaychecks(NamedTuple):
+    """The two paychecks an item has: a reader says which it means by the name it takes.
+
+    Attributes:
+        planned_for: The one it was planned for.  Its forecast day, its price, a loan's
+            installment and whether it is an envelope are read here, and waiting changes none
+            of them.
+        now_in: The one it is in: where a screen draws it, and the paycheck whose total holds
+            it.
+    """
+
+    planned_for: DerivedPeriod
+    now_in: DerivedPeriod
+
+
 @dataclass(frozen=True)
 class UnpaidItem:
     """One bill, income or transfer still to be paid.
@@ -98,7 +117,7 @@ class UnpaidItem:
         key: Which one it is.
         definition: What it is one of; ``None`` for a transfer that has none.
         days: The date it is named by, the day it is due and the day it is priced on.
-        period: The paycheck it is in.
+        paychecks: The one it was planned for and the one it is in.
         accounts: The account or accounts it moves money in.
         series_number: The price series it is priced from
             (:func:`~app.services.recurrence.price_series_at`); ``None`` for a transfer with no
@@ -109,7 +128,7 @@ class UnpaidItem:
     key: ItemKey
     definition: Definition | None
     days: ItemDays
-    period: DerivedPeriod
+    paychecks: ItemPaychecks
     accounts: MoneyAccounts
     series_number: int | None
     record: Record | None
@@ -126,13 +145,13 @@ class UnpaidItem:
 
     @property
     def tracks_purchases(self) -> bool:
-        """Whether it is an envelope in its paycheck, by what its definition says there.
+        """Whether it is an envelope, by what its definition says of its planned paycheck.
 
         What its row answers (:attr:`~app.models.transaction.Transaction.tracks_purchases`),
         read off the definition, which holds the setting.  A transfer is none.
         """
         return not self.is_transfer and self.definition.leftover_setting.is_envelope_on(
-            self.period.start_date,
+            self.paychecks.planned_for.start_date,
         )
 
     @property
@@ -233,12 +252,27 @@ def key_of(record: Record) -> ItemKey:
     )
 
 
-def unpaid_on(record: Record, period: DerivedPeriod) -> UnpaidItem:
+def waits_in(planned_for: DerivedPeriod) -> DerivedPeriod:
+    """Return the paycheck an unpaid item planned for *planned_for* is in.
+
+    **The one rule for it**, applied where an item is made (:func:`paychecks_planned_for`),
+    so a reader takes the answer off the item and never asks this.  The paycheck it was
+    planned for, until step#6538 has it wait in the current one.
+    """
+    return planned_for
+
+
+def paychecks_planned_for(period: DerivedPeriod) -> ItemPaychecks:
+    """Return the two paychecks of an unpaid item planned for *period*."""
+    return ItemPaychecks(planned_for=period, now_in=waits_in(period))
+
+
+def unpaid_on(record: Record, planned_for: DerivedPeriod) -> UnpaidItem:
     """Return the item *record* is saved for.
 
     Args:
         record: An unpaid row.
-        period: The paycheck it is in.
+        planned_for: The paycheck it is planned for, its stored one.
 
     Returns:
         The :class:`UnpaidItem`, every answer the row's own.
@@ -247,7 +281,7 @@ def unpaid_on(record: Record, period: DerivedPeriod) -> UnpaidItem:
         key=key_of(record),
         definition=record.template,
         days=ItemDays(record.occurs_on, record.due_date, record.priced_on),
-        period=period,
+        paychecks=paychecks_planned_for(planned_for),
         accounts=accounts_on(record),
         series_number=record.series_number,
         record=record,
@@ -258,10 +292,12 @@ __all__ = [
     "Definition",
     "ItemDays",
     "ItemKey",
+    "ItemPaychecks",
     "Record",
     "UnpaidItem",
     "UnpaidSide",
     "key_of",
+    "paychecks_planned_for",
     "table_of",
     "unpaid_on",
 ]

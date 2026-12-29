@@ -27,7 +27,7 @@ clear.
 re-ruled **R-BAL100**).  The split is re-computed from scratch by every walk,
 exactly as the loan's opening and true-ups are, so it is worked out in the
 SAME pass as they are (:func:`._loan_corrections.loan_correction_lines`).  Its
-lines carry the payment's own paycheck and its visible day, and nothing names
+lines carry the paycheck the payment counts in and its visible day, and nothing names
 the payment: not its covering movement, which a ``$0.00`` payment does not
 have (the seam writes no movement for a figure of nothing, and the walk still
 charges the installment).  WHICH payment paid what is the walk's answer
@@ -45,6 +45,7 @@ from decimal import Decimal
 
 from app.enums import LedgerAccountKindEnum
 from app.models.account import Account
+from app.services.balance_at import BalanceContext
 from app.services.loan_ledger import PaymentOutcome
 
 from ._chart import linked_key, loan_key
@@ -68,7 +69,7 @@ _LOAN_CORRECTION_COMPONENTS = (
 
 
 def payment_split_lines(
-    splits: list[PaymentOutcome], loan: Account,
+    splits: list[PaymentOutcome], loan: Account, ctx: BalanceContext,
 ) -> list[LedgerLine]:
     """Return a loan's payment-split lines, one booking for each settled payment.
 
@@ -98,23 +99,24 @@ def payment_split_lines(
     tests grade it (``test_payoff_overpayment`` in ``tests/test_services/
     test_loan_fold_oracle.py`` for the excess).
 
-    **The PAYCHECK is the payment's own stored one** -- its TRANSFER's, read
-    through the leg since plan step balance:X-bi-6-4b (the owner's budgeting
-    choice, ruling **pay_calendar:R-PC53**) -- and the DAY is the fold's one
+    **The PAYCHECK is the one the payment counts in**
+    (:meth:`~app.services.loan_loaders.SettledPayment.counted_in`), the paycheck of the
+    cash movement's lines too -- and the DAY is the fold's one
     clock for the payment
     (:attr:`~app.services.loan_ledger.PaymentOutcome.visible_on`, the settled
     day the cash movement's lines carry too), so the split and the cash it
-    re-classifies land on one date.
+    re-classifies land in one paycheck on one date.
 
     Args:
         splits: The loan's settled outcomes from
             :func:`~app.services.loan_ledger.walk_loan_ledger`
             (``settled_splits`` -- the WHOLE list: the walk bounds nothing),
-            each a RECORDED payment's, whose ``source`` is the to-side
-            :class:`~app.services.transfer_legs.TransferLeg` of its settled
-            transfer.
+            each a RECORDED payment's, whose ``source`` is its
+            :class:`~app.services.loan_loaders.SettledPayment`.
         loan: The loan the walk is of, with ``account_type`` loaded, which is
             the account every one of its payments' legs is on.
+        ctx: The read pass, of the loan's owner, asked for its calendar only where
+            there is a payment.
 
     Returns:
         One line per leg, payment by payment in the splits' order; empty when
@@ -129,7 +131,7 @@ def payment_split_lines(
         }
         lines.extend(booking_lines(
             {own: -sum(components.values(), _ZERO_MONEY), **components},
-            budgeted_period_id=outcome.source.pay_period_id,
+            budgeted_period_id=outcome.source.counted_in(ctx.calendar()).period_id,
             entry_date=outcome.visible_on,
         ))
     return lines

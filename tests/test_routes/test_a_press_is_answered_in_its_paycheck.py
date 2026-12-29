@@ -1,0 +1,390 @@
+"""Each cell, card and popup says which paycheck it is in, and is answered for it (step#6533).
+
+A plan can come to have something in two paychecks, so a cell is named by its plan and its
+paycheck, and a press says which it came from.  The element around a cell or a card, and a popup,
+carries the paycheck once, and htmx sends it with every request made inside.  The scripts' half is
+driven in a browser by ``tests/manual/verify_a_press_in_its_paycheck.py``.
+
+**The example**: the paycheck holding today with Rent, $1,200.00 and not paid, and Groceries, a
+$100.00 envelope with $40.00 bought from it today, which a companion sees.  Where a case has the
+money count a paycheck later (:mod:`tests._another_paycheck`), Groceries has two parts: open in
+today's paycheck with nothing bought, and $40.00 of $100.00 in the next.
+"""
+
+import json
+import re
+from decimal import Decimal
+from typing import NamedTuple
+
+import pytest
+
+from app import ref_cache
+from app.enums import StatusEnum
+from app.extensions import db
+from app.models.transaction import Transaction
+from app.utils.dates import display_today
+from tests._another_paycheck import (
+    everything_is_one_paycheck_on,
+    recorded_money_counts_one_paycheck_on,
+)
+from tests._cards import add_savings
+from tests._empty import EMPTY_DICT, EMPTY_LIST
+from tests._events import bought, paid
+from tests._test_helpers import (
+    create_transfer,
+    generate_row_of,
+    make_expense_template,
+)
+from tests._two_factor_sign_in import sign_in_seed_companion
+from tests.figures.page import parsed
+
+#: ``seed_periods_today``'s paycheck holding today.
+_NOW = 4
+
+#: What a press on the owner's This Period card says of where to answer it.
+_ON_A_CARD = {"render": "mobile_card", "card_prefix": "tp", "can_edit": "1"}
+
+
+class _World(NamedTuple):
+    """The example's two rows, and the ids of today's paycheck and the two after it."""
+
+    rent: Transaction
+    groceries: Transaction
+    purchase: int
+    now: int
+    after: int
+    then: int
+
+
+@pytest.fixture(name="world")
+def _world(seed_user, seed_periods_today):
+    """The example, in the paycheck holding today."""
+    now, after, then = seed_periods_today[_NOW:_NOW + 3]
+    rent, groceries = (
+        generate_row_of(
+            make_expense_template(
+                db.session, seed_user, amount=amount, name=name, is_envelope=is_envelope,
+                companion_visible=True,
+            ), now,
+        ) for name, amount, is_envelope in (
+            ("Rent", "1200.00", False), ("Groceries", "100.00", True),
+        )
+    )
+    purchase = bought(groceries, Decimal("40.00"), display_today())
+    db.session.commit()
+    return _World(rent, groceries, purchase.ref, now.id, after.id, then.id)
+
+
+def _transfer(seed_user, world):
+    """A $25.00 transfer from checking to Savings, in today's paycheck."""
+    made = create_transfer(
+        seed_user, seed_user["account"], add_savings(seed_user), world.rent.pay_period,
+        amount=Decimal("25.00"),
+    )
+    db.session.commit()
+    return made
+
+
+def _html(answer):
+    """Return what *answer* holds, refusing one that is not a 200."""
+    assert answer.status_code == 200, answer.get_data(as_text=True)[:300]
+    return answer.get_data(as_text=True)
+
+
+def _saying(element):
+    """Yield every element inside *element* that says a paycheck, in page order."""
+    for child in element.children:
+        if "data-shown-in" in child.attributes:
+            yield child
+        yield from _saying(child)
+
+
+def _said(html):
+    """Return ``{an element's id: the paycheck it says}``, each saying it to htmx too."""
+    said = {}
+    for element in _saying(parsed(html)):
+        paycheck = element.attributes["data-shown-in"]
+        assert json.loads(element.attributes["hx-vals"]) == {"shown_in": paycheck}
+        said[element.attributes["id"]] = int(paycheck)
+    return said
+
+
+def _targets(html):
+    """Return the elements that a popup's presses land in, but for its purchase list's.
+
+    The list asks for itself as the popup opens, landing in ``this``, and its own presses in it.
+    """
+    return {
+        target for target in re.findall(r'hx-target="([^"]*)"', html)
+        if target != "this" and "entry-list" not in target
+    }
+
+
+class TestEachCellAndCardSaysItsPaycheck:
+    """The grid, both ways it is drawn, and a companion's page."""
+
+    @pytest.mark.parametrize("moved", (False, True))
+    def test_the_grid(self, monkeypatch, auth_client, seed_user, world, moved):
+        """Each cell is named by the paycheck whose column it is in, and each card says its own.
+
+        Moved a paycheck on, every cell is the next one's; This Period's cards are gone from it.
+        """
+        xfer = _transfer(seed_user, world)
+        checking = seed_user["account"].id
+        if moved:
+            everything_is_one_paycheck_on(monkeypatch, seed_user["user"].id)
+        paycheck = world.after if moved else world.now
+        cells = {
+            f"txn-cell-{world.rent.id}-{paycheck}": paycheck,
+            f"txn-cell-{world.groceries.id}-{paycheck}": paycheck,
+            f"xfer-leg-{xfer.id}-{checking}-{paycheck}": paycheck,
+        }
+        cards = {} if moved else {
+            f"card-tp-{world.rent.id}": world.now,
+            f"card-tp-{world.groceries.id}": world.now,
+            f"card-tp-xfer-{xfer.id}-{checking}": world.now,
+        }
+
+        assert _said(_html(auth_client.get("/grid?periods=2"))) == cells | cards
+
+    def test_a_cells_mark_paid_lands_in_the_cell_it_is_in(self, auth_client, seed_user, world):
+        """The check names no cell: it lands in the element around it, a row's and a side's."""
+        checking = seed_user["account"].id
+        xfer = _transfer(seed_user, world)
+
+        page = parsed(_html(auth_client.get("/grid?periods=1")))
+
+        checks = {
+            check.attributes["hx-post"]: check.attributes["hx-target"]
+            for check in page.inside("paybtn")
+        }
+        assert checks == dict.fromkeys((
+            f"/transactions/{world.rent.id}/mark-done",
+            f"/transactions/{world.groceries.id}/mark-done",
+            f"/transfers/instance/{xfer.id}/mark-done",
+        ), "closest [data-shown-in]")
+        assert f'hx-vals=\'{{"leg_account_id": "{checking}"}}\'' in _html(
+            auth_client.get("/grid?periods=1"),
+        )
+
+    @pytest.mark.usefixtures("seed_companion")
+    def test_a_companions_page(self, app, world):
+        """Each card of today's paycheck says so."""
+        assert _said(_html(sign_in_seed_companion(app).get("/companion/"))) == {
+            f"card-tp-{world.rent.id}": world.now,
+            f"card-tp-{world.groceries.id}": world.now,
+        }
+
+
+class TestThePopupLandsInTheCellThatOpenedIt:
+    """A popup is told the paycheck of the cell that opened it, and its presses land there.
+
+    The page may be older than a move made in another tab: the row is in today's paycheck, and
+    the cell on the page is the one after's.
+    """
+
+    @pytest.mark.parametrize("state", ("planned", "paid", "cancelled"))
+    def test_a_bills(self, auth_client, world, state):
+        """Every press of each of the three bodies, and the card says it for what it asks next."""
+        if state == "paid":
+            paid(world.rent)
+            db.session.commit()
+        if state == "cancelled":
+            _html(auth_client.post(f"/transactions/{world.rent.id}/cancel"))
+        cell = f"txn-cell-{world.rent.id}-{world.after}"
+
+        popup = _html(auth_client.get(
+            f"/transactions/{world.rent.id}/full-edit?shown_in={world.after}",
+        ))
+
+        assert _targets(popup) == {f"#{cell}"}
+        assert _said(popup) == {f"txn-full-edit-{world.rent.id}": world.after}
+
+    @pytest.mark.parametrize("state", ("planned", "paid", "cancelled"))
+    def test_a_transfers(self, auth_client, seed_user, world, state):
+        """The same of a transfer opened from checking's side."""
+        xfer, checking = _transfer(seed_user, world), seed_user["account"].id
+        if state != "planned":
+            wanted = StatusEnum.DONE if state == "paid" else StatusEnum.CANCELLED
+            _html(auth_client.patch(
+                f"/transfers/instance/{xfer.id}",
+                data={"status_id": ref_cache.status_id(wanted)},
+            ))
+
+        popup = _html(auth_client.get(
+            f"/transfers/{xfer.id}/full-edit?leg_account_id={checking}&shown_in={world.after}",
+        ))
+
+        assert _targets(popup) == {f"#xfer-leg-{xfer.id}-{checking}-{world.after}"}
+        assert _said(popup) == {f"xfer-full-edit-{xfer.id}": world.after}
+
+    def test_a_transfers_opened_from_the_transfers_page(self, auth_client, seed_user, world):
+        """That page has no paycheck's cell: the popup lands in its own and says none."""
+        xfer = _transfer(seed_user, world)
+
+        popup = _html(auth_client.get(
+            f"/transfers/{xfer.id}/full-edit?shown_in={world.after}",
+        ))
+
+        assert _targets(popup) == {f"#xfer-cell-{xfer.id}"}
+        assert _said(popup) == EMPTY_DICT
+
+    @pytest.mark.parametrize("sent", ("", "?shown_in=", "?shown_in=junk", "?shown_in={theirs}"))
+    def test_one_told_no_paycheck_of_the_owners(
+        self, auth_client, seed_second_periods, seed_user, world, sent,
+    ):
+        """None, junk or another owner's: the cell of the paycheck the item is in."""
+        query = sent.format(theirs=seed_second_periods[0].id)
+        xfer, checking = _transfer(seed_user, world), seed_user["account"].id
+
+        bills = _html(auth_client.get(f"/transactions/{world.rent.id}/full-edit{query}"))
+        side = _html(auth_client.get(
+            f"/transfers/{xfer.id}/full-edit{query or '?'}&leg_account_id={checking}",
+        ))
+
+        assert _targets(bills) == {f"#txn-cell-{world.rent.id}-{world.now}"}
+        assert _targets(side) == {f"#xfer-leg-{xfer.id}-{checking}-{world.now}"}
+
+    def test_one_drawn_again_after_a_refused_press(self, auth_client, world):
+        """A Delete whose question named no purchase is refused, and the card is drawn again.
+
+        Groceries holds one, so the page was out of date.  The new card keeps the old one's cell.
+        """
+        answer = auth_client.delete(
+            f"/transactions/{world.groceries.id}"
+            f"?shown_lines=&shown_purchases=&shown_in={world.after}",
+        )
+
+        assert answer.status_code == 400
+        drawn = answer.get_data(as_text=True)
+        assert _targets(drawn) == {f"#txn-cell-{world.groceries.id}-{world.after}"}
+        assert _said(drawn) == {f"txn-full-edit-{world.groceries.id}": world.after}
+
+    def test_a_purchase_added_in_it_draws_that_cell_again(self, auth_client, world):
+        """$5.00 more: $45 of $100, for the cell on the page, though the row is not in it now."""
+        answer = _html(auth_client.post(
+            f"/transactions/{world.groceries.id}/entries",
+            data={
+                "amount": "5.00", "description": "Milk", "shown_in": world.after,
+                "purchased_on": display_today().isoformat(),
+            },
+        ))
+
+        cell = f"txn-cell-{world.groceries.id}-{world.after}"
+        assert _said(answer) == {cell: world.after}
+        assert f'<div id="{cell}" hx-swap-oob="true"' in answer
+        assert "$45 / $100" in answer
+
+
+class TestACardDrawnAgainIsTheCardOnThePage:
+    """A phone's page, older than a move made in another tab: its cards are the one after's.
+
+    The card drawn again says so still, or the popup it opens would land in a cell that page
+    does not hold, and its Save would do nothing.
+    """
+
+    @pytest.mark.parametrize("cancelled, status", ((False, 200), (True, 400)))
+    def test_a_bills(self, auth_client, world, cancelled, status):
+        """Mark Paid answered, and refused where the bill was cancelled too."""
+        if cancelled:
+            _html(auth_client.post(f"/transactions/{world.rent.id}/cancel"))
+
+        answer = auth_client.post(
+            f"/transactions/{world.rent.id}/mark-done",
+            data={**_ON_A_CARD, "shown_in": world.after},
+        )
+
+        assert answer.status_code == status
+        assert _said(answer.get_data(as_text=True)) == {f"card-tp-{world.rent.id}": world.after}
+
+    def test_a_transfers(self, auth_client, seed_user, world):
+        """The same of checking's side of a transfer."""
+        xfer, checking = _transfer(seed_user, world), seed_user["account"].id
+
+        card = _html(auth_client.post(f"/transfers/instance/{xfer.id}/mark-done", data={
+            **_ON_A_CARD, "shown_in": world.after, "leg_account_id": checking,
+        }))
+
+        assert _said(card) == {f"card-tp-xfer-{xfer.id}-{checking}": world.after}
+
+    @pytest.mark.usefixtures("seed_companion")
+    def test_a_companions(self, app, world):
+        """A purchase corrected on it: the card is drawn whole, and says the paycheck sent."""
+        card = _html(sign_in_seed_companion(app).patch(
+            f"/transactions/{world.groceries.id}/entries/{world.purchase}?host=tp",
+            data={"amount": "41.00", "direction": "charge", "shown_in": world.after},
+        ))
+
+        assert _said(card) == {f"card-tp-{world.groceries.id}": world.after}
+
+
+class TestAPlanInTwoPaychecksIsAnsweredForTheOneAsked:
+    """Groceries, open in today's paycheck, its $40.00 counting in the next."""
+
+    @pytest.fixture(autouse=True)
+    def _the_money_a_paycheck_on(self, monkeypatch, seed_user, world):
+        """The example's money counts in the paycheck after today's."""
+        del world
+        recorded_money_counts_one_paycheck_on(monkeypatch, seed_user["user"].id)
+
+    def test_its_cell(self, auth_client, world):
+        """The next paycheck's says $40 of $100; today's has nothing bought in it."""
+        now, after = (
+            _html(auth_client.get(
+                f"/transactions/{world.groceries.id}/cell?shown_in={paycheck}",
+            )) for paycheck in (world.now, world.after)
+        )
+
+        assert "$40 / $100" in after
+        assert "$100" in now and "/ $100" not in now
+
+    def test_its_purchase_list(self, auth_client, world):
+        """The next paycheck's lists the $40.00; today's lists nothing."""
+        now, after = (
+            _html(auth_client.get(
+                f"/transactions/{world.groceries.id}/entries?shown_in={paycheck}",
+            )) for paycheck in (world.now, world.after)
+        )
+
+        assert "$40.00" in after
+        assert "$40.00" not in now
+
+    @pytest.mark.usefixtures("seed_companion")
+    def test_a_companions_card(self, app, world):
+        """The purchase corrected to $41.00 on the next paycheck's card draws that one again."""
+        card = _html(sign_in_seed_companion(app).patch(
+            f"/transactions/{world.groceries.id}/entries/{world.purchase}?host=tp",
+            data={"amount": "41.00", "direction": "charge", "shown_in": world.after},
+        ))
+
+        assert _said(card) == {f"card-tp-{world.groceries.id}": world.after}
+        assert "$59" in card and "$41.00" in card
+
+    @pytest.mark.usefixtures("seed_companion")
+    def test_a_companions_close_asks_of_the_card_it_is_on(self, app, world):
+        """Today's card asks whether all $100.00 was spent, with nothing bought in it.
+
+        Answered Yes it closes; the question the next paycheck's card asks is another.
+        """
+        companion = sign_in_seed_companion(app)
+        asked = {"plan": "100.00", "spent": "", "render": "mobile_card", "card_prefix": "tp"}
+        close = f"/transactions/{world.groceries.id}/close"
+
+        elsewhere = companion.post(close, data={**asked, "shown_in": world.after})
+        here = companion.post(close, data={**asked, "shown_in": world.now})
+
+        assert elsewhere.status_code == 409
+        assert here.status_code == 200, here.get_data(as_text=True)[:300]
+
+
+def test_nothing_is_drawn_for_a_paycheck_a_list_leaves_out(auth_client, world):
+    """A paycheck the item has nothing in is answered with what the item has.
+
+    The page was opened before the item moved: its cell still says something true.
+    """
+    said = _html(auth_client.get(
+        f"/transactions/{world.groceries.id}/cell?shown_in={world.then}",
+    ))
+
+    assert "$40 / $100" in said
+    assert list(_saying(parsed(said))) == EMPTY_LIST

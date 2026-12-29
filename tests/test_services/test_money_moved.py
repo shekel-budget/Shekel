@@ -17,7 +17,7 @@ Electric is recorded after the paycheck, whose day is later, so the order record
 bank's.
 """
 
-from collections import namedtuple
+from collections import defaultdict, namedtuple
 from datetime import timezone
 from decimal import Decimal
 
@@ -40,6 +40,7 @@ from app.services.money_moved import (
     holds_money,
     lines_explaining_money_on,
     matches_of,
+    may_count_in,
     moved_for_owner,
     moved_on,
     on_its_way,
@@ -55,9 +56,10 @@ from app.services.money_moved import (
     shares_of,
     spent_on,
 )
+from app.services.pay_calendar import calendar_for
 from app.services.settle_day import SettleDay
 from app.services.statement_match import accept_match
-from app.services.transfer_legs import TransferLeg, transfer_sides
+from app.services.transfer_legs import TransferLeg, parent_of, transfer_sides
 from app.utils.dates import display_today
 from tests._cards import add_card
 from tests import _events as events
@@ -79,6 +81,7 @@ from tests._plans import a_plan, day_of, savings_of
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
+    a_later_period,
     an_entered_day,
     capture_sql_statements,
     create_transfer,
@@ -553,6 +556,71 @@ class TestEverythingRecorded:
             (world.card.id, Decimal("-30.00")), (world.savings.id, Decimal("500.00")),
         }
         assert recorded_on((), seed_user["scenario"].id) == EMPTY_LIST
+
+
+class TestWhichPaycheck:
+    """``counted_in`` is the paycheck money counts in, and ``may_count_in`` finds it in SQL."""
+
+    @pytest.fixture(name="in_two")
+    def _in_two(self, world, seed_user):
+        """The world's paycheck, and another holding a $12.00 bill paid and $30.00 sent.
+
+        Returns:
+            Everything recorded in the two, and the other paycheck.
+        """
+        later = a_later_period(seed_user)
+        paid(one_off_row_of(
+            later, name="Parking", amount="12.00", user_id=seed_user["user"].id,
+            account_id=world.checking.id, scenario_id=seed_user["scenario"].id,
+            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        ), on=day_of(seed_user, 1))
+        transferred(
+            create_transfer(
+                seed_user, world.checking, world.savings, later, amount=Decimal("30.00"),
+            ), on=day_of(seed_user, 1),
+        )
+        db.session.commit()
+        shares = recorded_on(
+            (world.checking.id, world.card.id, world.savings.id), seed_user["scenario"].id,
+        )
+        return shares, later
+
+    def test_it_counts_in_its_plans_paycheck(self, in_two, seed_user):
+        """Whatever day it moved on: $12.00 and both sides of $30.00 in the later one.
+
+        Both were paid in the first paycheck, and the first's seven are its own.
+        """
+        shares, later = in_two
+        calendar = calendar_for(seed_user["user"].id)
+        counted = {
+            period_id: _amounts(
+                share for share in shares if share.counted_in(calendar).period_id == period_id
+            ) for period_id in (seed_user["bootstrap_period"].id, later.id)
+        }
+
+        assert counted == {
+            seed_user["bootstrap_period"].id: [
+                Decimal("-500.00"), Decimal("-120.00"), Decimal("-40.25"), Decimal("-30.00"),
+                Decimal("7.10"), Decimal("500.00"), Decimal("2572.78"),
+            ],
+            later.id: [Decimal("-30.00"), Decimal("-12.00"), Decimal("30.00")],
+        }
+
+    @pytest.mark.parametrize("plan", [Transaction, Transfer])
+    def test_the_clause_finds_all_that_counts_there(self, in_two, seed_user, plan):
+        """Of every plan holding money, in SQL: never one too few in any paycheck."""
+        shares, _later = in_two
+        calendar = calendar_for(seed_user["user"].id)
+        counts_in = defaultdict(set)
+        for share in shares:
+            parent = parent_of(share.plan)
+            if isinstance(parent, plan):
+                counts_in[share.counted_in(calendar).period_id].add(parent.id)
+        assert len(counts_in) == 2, "both paychecks hold one"
+
+        for period_id, plan_ids in counts_in.items():
+            found = db.session.query(plan.id).filter(may_count_in(plan, {period_id}))
+            assert plan_ids <= {plan_id for (plan_id,) in found}
 
 
 class TestReadAgain:

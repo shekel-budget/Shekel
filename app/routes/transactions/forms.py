@@ -56,6 +56,7 @@ from app.routes._refused_press import RedrawnCard
 from app.routes._render_helpers import (
     amounts_against,
     fragment_basis,
+    paycheck_shown,
     render_transaction_cell,
 )
 from app.routes.transactions._bp import transactions_bp
@@ -218,6 +219,8 @@ def render_full_edit(txn, *, page_refusal):
     return render_template(
         "grid/_transaction_full_edit.html",
         card_id=full_edit_dom_id(txn.id),
+        # The paycheck whose cell opened the card, so its Save lands there.
+        shown_in=paycheck_shown(txn, ctx),
         card_item=item_controls.card_item,
         # A cancelled envelope draws its purchase list only where it holds one.
         holds_purchases=bool(purchases_of(txn)),

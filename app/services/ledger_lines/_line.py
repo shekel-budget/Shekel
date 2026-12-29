@@ -52,9 +52,9 @@ class LedgerLine:
 
     Attributes:
         key: The chart account the line is booked on (ruling#2518).
-        budgeted_period_id: The paycheck the owner budgeted the line's record
-            in, the owner's budgeting choice (ruling pay_calendar:R-PC53): a
-            movement's parent's, a loan payment split's payment's.  ``None``
+        budgeted_period_id: The paycheck the line's money counts in
+            (:meth:`app.services.money_moved.Share.counted_in`), an unpaid card item's the
+            one it is in, and a loan payment split's its payment's.  ``None``
             for an opening, a true-up, a card's own redemption or its worked-out
             interest, which no paycheck budgets.  A reader
             asking which paycheck a line files in asks
@@ -114,7 +114,7 @@ def booking_lines(
         legs: The booking's signed amounts by chart key, debit-positive and
             summing to zero, as its rule builds them.  A ``$0.00`` leg is a
             ``$0.00`` line, which the read drops.
-        budgeted_period_id: The paycheck the booking's record is budgeted in,
+        budgeted_period_id: The paycheck the booking's money counts in,
             ``None`` for a record no paycheck budgets
             (:attr:`LedgerLine.budgeted_period_id`).
         entry_date: The booking's civil day.

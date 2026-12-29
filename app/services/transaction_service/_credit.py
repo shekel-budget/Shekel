@@ -228,7 +228,7 @@ def credit_opens_the_popover_by_key(
     page and ``routes/_render_helpers.render_transaction_cell``), so a cell
     stamps the same answer on the page and in the fragment a click swaps in;
     the cell INDEXES it, so a surface that forgets to publish it raises rather
-    than stamping no Credit (the rule ``due_captions`` states).
+    than stamping no Credit.
 
     Args:
         items: The items being drawn, rows and transfer sides.

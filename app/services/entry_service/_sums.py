@@ -29,9 +29,10 @@ Architecture:
 from collections.abc import Iterable
 from decimal import Decimal
 
-from app.services.money_moved import Share, movement_figure_for, purchases_of
+from app.services.money_moved import Share, movement_figure_for
 from app.services.movement_account import OwnerAccounts, purchase_card
-from app.services.planned_and_spent import planned_and_spent
+from app.services.plan_parts import PartKey, PlanPart
+from app.services.transfer_legs import cell_key
 from app.utils.money import percent_complete
 
 
@@ -108,15 +109,19 @@ def spent_on_a_card(purchases: Iterable[Share], owner: OwnerAccounts) -> Decimal
 
 
 def build_entry_sums_dict(
-    transactions: list,
-    budgets: dict[int, Decimal],
+    parts: Iterable[PlanPart],
+    budgets: dict[int | tuple[int, int], Decimal],
     owner: OwnerAccounts,
-) -> dict[int, dict]:
-    """Build a {txn_id: sums_dict} mapping for transactions with purchases.
+) -> dict[PartKey, dict]:
+    """Build a {part.key: sums_dict} mapping for the parts holding purchases.
 
     Used by grid routes and HTMX cell-render endpoints to pre-compute
-    entry aggregates for the cell template.  Only transactions with
-    non-empty purchases are included in the result.
+    entry aggregates for the cell template.  Only parts with
+    purchases are included in the result.
+
+    **What was bought in the part's own paycheck** (step#6533,
+    :class:`~app.services.plan_parts.PlanPart`), which is every purchase of the
+    row while a row's money counts in one paycheck.
 
     **Over the row's PURCHASES, never its whole family** (plan step
     ``balance:X-bi-3e-2``, ruling **R-BAL68**): the status seam's covering
@@ -142,14 +147,13 @@ def build_entry_sums_dict(
     the cell's numerator, its denominator and the balance row beside it are one
     figure rather than three reads that agree by luck.
 
-    No write, and no database access beyond what is loaded on the
-    Transaction objects (expects entries to be accessible, either via eager
-    load or lazy access).
+    No write and no database access: a part holds what was recorded.
 
     Args:
-        transactions: List of Transaction objects with entries accessible.
-        budgets: ``{transaction_id: Decimal}`` covering every row in
-            *transactions*, from the caller's one
+        parts: What a screen draws, transfer sides included: a side holds no
+            purchase, so it is in no answer.
+        budgets: ``{cell_key: Decimal}`` covering every plan in
+            *parts*, from the caller's one
             :func:`~app.services.cash_ledger.amounts_by_key` call.  Indexed with
             ``[]``: a row missing from it is a caller that priced a different
             set, and a default here would be a fabricated budget.
@@ -157,23 +161,23 @@ def build_entry_sums_dict(
             **R-CC11**), which say what is on a card.
 
     Returns:
-        dict mapping transaction ID to {"credit": Decimal, "total": Decimal,
+        dict mapping each part's key to {"credit": Decimal, "total": Decimal,
         "count": int, "budget": Decimal, "left": Decimal, "over": Decimal,
         "over_budget": bool, "pct": Decimal}, the
         ``credit`` the purchases on a card, which the cell's title and the
         phone card's label say are "on CC" (:func:`spent_on_a_card`,
         task#3143).  Empty dict
-        if no transactions have entries.  ``pct`` is the entries-to-estimate ratio clamped
+        if no part holds a purchase.  ``pct`` is the entries-to-estimate ratio clamped
         to [0, 100] via :func:`pct_complete`; it drives the mobile
         progress-bar's ``data-progress-pct`` attribute on the unified
         ``render_row_card`` macro per mobile-first v3 plan Commit 13.
     """
-    result: dict[int, dict] = {}
-    for txn in transactions:
-        purchases = purchases_of(txn)
+    result: dict[PartKey, dict] = {}
+    for part in parts:
+        purchases = part.purchases
         if purchases:
-            money = planned_and_spent(txn, budgets[txn.id])
-            result[txn.id] = {
+            money = part.against(budgets[cell_key(part.item)])
+            result[part.key] = {
                 "credit": spent_on_a_card(purchases, owner),
                 "total": money.spent,
                 "count": len(purchases),

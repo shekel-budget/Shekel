@@ -30,6 +30,7 @@ from app.extensions import db
 from app.services import balance_at, transfer_service
 from app.services.balance_at import ProjectionLevers
 from app.services.investment_projection import AccountPayrollFeed
+from tests._another_paycheck import unpaid_items_wait_one_paycheck
 from tests._test_helpers import (
     an_entered_day,
     create_transfer,
@@ -605,3 +606,39 @@ class TestThePassFoldsOncePerLeverSet:
 
         assert view.columns[seed_periods[-1].id].balance == balance
         assert [reach for *_, reach in folds] == [_HORIZON]
+
+
+def test_a_transfer_that_waits_counts_where_it_was_planned(monkeypatch, seed_user, seed_periods):
+    """Every unpaid transfer in waits one paycheck, and no balance moves, typed amount or none.
+
+    The paycheck an item is in and the one it was planned for are one today (step#6533).  The
+    employer matches half of up to $181.15, 6% of the $3,019.23 paycheck, so the $50.00 each
+    payday brings is matched $25.00, and two counted on one payday $50.00.  Read from
+    2026-03-01, a typed amount replaces the transfers planned from 03-13 on and leaves 02-27's;
+    read from 05-30, inside a paycheck past the last saved one, it leaves that paycheck's too,
+    which is an estimate.
+    """
+    account = _account(
+        seed_user, seed_periods, employer_type="match",
+        match_pct=Decimal("0.5000"), match_cap_pct=Decimal("0.0600"),
+    )
+    _params_for(account).salary_profile_id = make_salary_profile(
+        seed_user, db.session, pay=Decimal("3019.23"),
+    ).id
+    _recurring_transfer(seed_user, account, seed_periods, "50.00")
+    typed = ProjectionLevers(contribution=Decimal("100.00"))
+
+    def _every_read():
+        return [
+            _read(seed_user, account, dates, levers, now=now)
+            for now, dates in (
+                (_NOW, [date(2026, 3, 13), _HORIZON, _PAST_IT]),
+                (date(2026, 5, 30), [_PAST_IT]),
+            )
+            for levers in (None, typed)
+        ]
+
+    before = _every_read()
+    unpaid_items_wait_one_paycheck(monkeypatch, seed_user["user"].id)
+
+    assert _every_read() == before

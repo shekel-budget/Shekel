@@ -200,7 +200,7 @@ def phone_figures():
 
     figures = _read_figures(base.balance_ctx, base.cash_flow)
     row_data = _build_grid_row_data(
-        figures.items, [period], False, figures.categories,
+        figures.parts, [period], False, figures.categories,
     )
     return render_template(
         "grid/_phone_figures.html",

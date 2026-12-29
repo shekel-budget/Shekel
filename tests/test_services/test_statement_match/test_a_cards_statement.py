@@ -408,7 +408,10 @@ class TestANewEnvelopeGoesOnTheAccountThatPaysTheCard:
         assert _balance(seed_user, card) == Decimal("-540.00")
 
     def test_a_card_with_no_payment_is_named_and_never_guessed_for(self, seed_user):
-        """No door makes one.  Its page and its other lines work; the new envelope does not."""
+        """No door makes one.  A charge goes in an envelope that is there; a new one is refused.
+
+        By an error that names the card, which its page raises too where an answer makes one.
+        """
         spare = create_account_of_type(seed_user, db.session, "Credit Card", "Spare Card")
         envelope = _groceries(seed_user)
         kept = _charge(seed_user, spare)
@@ -823,6 +826,36 @@ class TestACardsMerchantNamesAnEnvelopeElsewhere:
         db.session.commit()
 
         assert _left_in(vacation.id) == Decimal("160.00")
+
+    def test_an_envelope_moved_off_an_hsa_stops_its_answer_and_the_line_says_so(self, seed_user):
+        """An HSA's lines go in its own envelopes alone, and Groceries is on Checking now.
+
+        A recorded Decision of 2026-12-29: the move is let through and the line gives the
+        reason.  The line named two reasons until then, and neither was so.
+        """
+        hsa = create_account_of_type(seed_user, db.session, "HSA", "Health Savings")
+        moved_away = _groceries(seed_user, account=hsa)
+        a_rule(
+            seed_user, "Corner Market", template_id=moved_away.template_id, account=hsa,
+        )
+        definition = moved_away.template
+        write_accounts(definition, moved(
+            accounts_of(definition),
+            MoneyAccounts(
+                account_id=seed_user["account"].id, from_account_id=None, to_account_id=None,
+            ),
+            None,
+        ))
+        _charge(seed_user, hsa, posted_on=a_later_period(seed_user).start_date)
+
+        (drawn,) = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN, account=hsa))
+
+        assert not drawn.offers_ok
+        assert drawn.panel.notes == (
+            "You file Corner Market in Groceries, and this pay period has none that can take "
+            "a purchase -- it may not have been generated here, it may have closed at a fixed "
+            "figure, or it may be on an account this statement's lines cannot go in.",
+        )
 
     def test_a_new_envelope_answer_comes_to_name_a_definition_on_checking(self, seed_user, card):
         """...and its undo puts the answer back as it was stated.

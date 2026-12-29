@@ -225,7 +225,7 @@ def paid_from_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account,
         never empty.
     """
     return _its_own_first(
-        txn, owner.cash + owner.cards if txn.is_income else owner.cash,
+        txn.account, owner.cash + owner.cards if txn.is_income else owner.cash,
     )
 
 
@@ -256,7 +256,7 @@ def payment_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, .
     """
     if txn.status_id not in settled_status_ids():
         return paid_from_accounts(txn, owner)
-    return _its_own_first(txn, owner.cash + owner.cards)
+    return _its_own_first(txn.account, owner.cash + owner.cards)
 
 
 def purchase_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
@@ -277,7 +277,7 @@ def purchase_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, 
         The row's own account, the owner's cash accounts, then their other cards;
         never empty.
     """
-    return (*paid_from_accounts(txn, owner), *credit_cards(txn, owner))
+    return _purchase_accounts_of(txn.account, owner)
 
 
 def purchase_row_accounts(account: Account, owner: OwnerAccounts) -> tuple[Account, ...]:
@@ -285,9 +285,9 @@ def purchase_row_accounts(account: Account, owner: OwnerAccounts) -> tuple[Accou
 
     :func:`purchase_accounts` asked from the other side (step#5116): that one starts from
     the row and lists the accounts its purchase may be on, and this starts from the account
-    the money moved on, which a bank statement knows before anybody picks a row.  An active
-    account that holds cash, or an active card, is on the list of every row the owner has;
-    any other is on the list of its own rows alone, each row listing its own account.
+    the money moved on, which a bank statement knows before anybody picks a row, and answers
+    the accounts whose rows list it.  Today an active account that holds cash, or an active
+    card, is listed by every row the owner has, and any other by its own rows alone.
 
     Rows on an archived account other than *account* are left out: the purchase form still
     takes one the owner opens there, and nothing offers it from elsewhere.
@@ -300,33 +300,45 @@ def purchase_row_accounts(account: Account, owner: OwnerAccounts) -> tuple[Accou
         *account* first, then the owner's other active accounts in account order where its
         purchases may go under their rows; never empty.
     """
-    if account.id not in {one.id for one in (*owner.cash, *owner.cards)}:
-        return (account,)
     return (
         account,
         *[
             one for one in owner.by_id.values()
             if one.is_active and one.id != account.id
+            and account.id in {listed.id for listed in _purchase_accounts_of(one, owner)}
         ],
     )
 
 
-def _its_own_first(
-    txn: Transaction, accounts: tuple[Account, ...],
-) -> tuple[Account, ...]:
-    """Return *txn*'s own account, then the *accounts* that are not it, in their order.
+def _purchase_accounts_of(own: Account, owner: OwnerAccounts) -> tuple[Account, ...]:
+    """Return every account a NEW purchase under a row on *own* may be filed on.
+
+    The rule :func:`purchase_accounts` and :func:`purchase_row_accounts` both answer from.
+    It turns on nothing of the row but the account it is on.
 
     Args:
-        txn: The row, its ``account`` loaded.
+        own: The account the row is on, the owner's.
+        owner: The same owner's :class:`OwnerAccounts`.
+
+    Returns:
+        *own*, the owner's cash accounts, then their other cards; never empty.
+    """
+    return _its_own_first(own, owner.cash + owner.cards)
+
+
+def _its_own_first(
+    own: Account, accounts: tuple[Account, ...],
+) -> tuple[Account, ...]:
+    """Return *own*, then the *accounts* that are not it, in their order.
+
+    Args:
+        own: The account a row is on.
         accounts: The owner's accounts the list offers.
 
     Returns:
         The list, never empty.
     """
-    return (
-        txn.account,
-        *[account for account in accounts if account.id != txn.account_id],
-    )
+    return (own, *[account for account in accounts if account.id != own.id])
 
 
 def admitted_payment_account_id(txn: Transaction, account_id: int) -> int:

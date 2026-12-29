@@ -74,8 +74,10 @@ def _account_refusal(data) -> "str | None":
 
     **A move is not refused for a merchant's answer that names the template**
     (step#5116, a recorded Decision; it was from plan step
-    ``bank_import:X-gd-2``): the answer reaches an envelope on any active
-    account, so it goes on working wherever the form moves one.
+    ``bank_import:X-gd-2``).  An answer on a checking, savings or card statement
+    reaches an envelope on any active account and goes on working.  One on an
+    HSA's or a CD's, which reach their own alone, stops, and the line says so
+    (:func:`~app.services.statement_match._placement._template_placement`).
 
     Args:
         data: The deserialized form data, carrying ``account_id``.

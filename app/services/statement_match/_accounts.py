@@ -18,10 +18,12 @@ come out of the Groceries envelope on Checking (design
 **A line may go in any envelope a purchase on that account may be filed under
 by hand** (step#5116, a recorded Decision): the purchase door's own rule, asked
 of the account rather than of the envelope
-(:func:`~app.services.movement_account.purchase_row_accounts`), so the page and
-the door cannot part.  It was the owner's checking and its cards together, read
-off the account Settings says the grid opens on, so naming another account
-there stopped a card's answers with nothing said.
+(:func:`~app.services.movement_account.purchase_row_accounts`), so the page
+offers none the door refuses.  The door takes one more, which the page leaves
+out: an envelope on an archived account, where the owner opens it there.  It was
+the owner's checking and its cards together, read off the account Settings says
+the grid opens on, so naming another account there stopped a card's answers with
+nothing said.
 
 **An envelope made for a line goes on the account the money leaves** (step#5116,
 a recorded Decision): the statement's own, or for a card the account that pays

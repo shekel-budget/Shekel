@@ -423,7 +423,9 @@ def _template_placement(
       would be a second writer of what its cadence says;
     * none offerable otherwise -- the template made no row here, or the one
       it made cannot take a purchase (closed at a stored figure, already
-      matched, cancelled).  Measured: template 5 (``Gas``) is offerable in 9
+      matched, cancelled), or it is on an account this statement's lines may
+      not go in: moved off an HSA whose statement this is, or on one since
+      archived (step#5116).  Measured: template 5 (``Gas``) is offerable in 9
       of the 11 periods the developer's creatable lines fall in, and
       template 38 (``Groceries``) in 10;
     * more than one -- which of them the owner meant is a guess, and this
@@ -482,8 +484,9 @@ def _template_placement(
             unresolved_reason=(
                 f"You file {merchant} in {named.name}, "
                 f"and this pay period has none that can take a purchase -- it "
-                f"may not have been generated here, or it may have closed at a "
-                f"fixed figure."
+                f"may not have been generated here, it may have closed at a "
+                f"fixed figure, or it may be on an account this statement's "
+                f"lines cannot go in."
             ),
         )
     return Placement(

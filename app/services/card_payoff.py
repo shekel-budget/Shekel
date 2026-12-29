@@ -265,8 +265,9 @@ def payer_account_id(card: Account) -> int:
     Where an envelope made for a charge on the card goes (step#5116, a recorded
     Decision): the account the money will leave.  The payment's NEWEST account, not the
     one on the charge's day: the merchant's answer comes to name that envelope for every
-    later paycheck, and an account the card has left would be the wrong home for it.  Never
-    a card, since a transfer out of one is refused (``transfer_service._validation``).
+    later paycheck, and an account the card has left would be the wrong home for it.  A
+    transfer out of a card is refused when it is made (``transfer_service._validation``);
+    an account re-typed as a card while it pays one is step#6728's to refuse.
 
     Args:
         card: The card, owner-checked by the caller.

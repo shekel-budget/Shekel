@@ -175,8 +175,9 @@ class TestEverySentenceALineIsOwedIsRENDERED:
         assert not card.offers_ok
         assert card.panel.notes[0] == (
             "You file Amazon in Groceries, and this pay period has none that can "
-            "take a purchase -- it may not have been generated here, or it may "
-            "have closed at a fixed figure."
+            "take a purchase -- it may not have been generated here, it may "
+            "have closed at a fixed figure, or it may be on an account this "
+            "statement's lines cannot go in."
         )
 
 

@@ -39,6 +39,7 @@ from app.services.movement_account import (
     owner_accounts,
     paid_from_accounts,
     purchase_accounts,
+    purchase_choices,
     purchase_row_accounts,
 )
 from app.utils.dates import display_today
@@ -295,8 +296,9 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
 
         **And at step#7082**, whose Decision gives a phone's form one group of
         buttons for the cash and the cards, the purchase's list became
-        ``purchase_accounts``: the two tuples the forms draw, put together there
-        and nowhere else.
+        ``purchase_accounts``.  Since step#5116 it and a bank statement's side of
+        the rule are worked out from one function; that it is the two tuples the
+        forms draw is asked by the case below.
         """
         services = Path(app.root_path) / "services"
         module = (services / "movement_account.py").read_text(encoding="utf-8")
@@ -311,10 +313,8 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
         assert "_admitted(txn, account_id, purchase_accounts," in (
             bodies["admitted_purchase_account_id"]
         )
-        assert (
-            "return (*paid_from_accounts(txn, owner), *credit_cards(txn, owner))"
-            in bodies["purchase_accounts"]
-        )
+        for side in ("purchase_accounts", "purchase_row_accounts"):
+            assert "_purchase_accounts_of(" in bodies[side], side
         assert "_admitted(txn, account_id, payment_accounts," in (
             bodies["admitted_payment_account_id"]
         )
@@ -344,20 +344,23 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
     def test_the_door_admits_exactly_the_tuple(
         self, app, seed_user, seed_periods_today,
     ):
-        """Every member of the tuple is writable; the door reads the same function.
+        """Every member of the tuple is writable, and the forms draw no other account.
 
         The parity is graded by WRITING through the door with each account the
         tuple names, on a row on Savings with Checking, an HYSA and a card
         beside it, so "the row's own", "the other cash" and "the cards" are four
-        accounts.
+        accounts.  The forms draw them as two lists, "Paid from" and the CC tick's.
         """
         with app.app_context():
             _card(seed_user)
             savings = _savings(seed_user)
             create_account_of_type(seed_user, db.session, "HYSA", "High Yield")
             row = _envelope(seed_user, seed_periods_today[4], account=savings)
-            offered = purchase_accounts(row, owner_accounts(seed_user["user"].id))
+            owner = owner_accounts(seed_user["user"].id)
+            offered = purchase_accounts(row, owner)
             assert len(offered) == 4
+            drawn = purchase_choices(row, owner)
+            assert offered == (*drawn.accounts, *drawn.cards)
             for account in offered:
                 written = _swipe(row, seed_user["user"].id, account_id=account.id)
                 assert written.side.account_id == account.id
@@ -372,8 +375,7 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
 
         Every account against a row on every account (step#5116): Checking, two cards,
         Savings and a 401(k), which only its own rows take.  A bank statement asks from the
-        account and the forms from the row, so a pair the two answered apart would be an
-        envelope a page offers and the door refuses, or one it never shows.
+        account and the forms from the row.
         """
         with app.app_context():
             accounts = [

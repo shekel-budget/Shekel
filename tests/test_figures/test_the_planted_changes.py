@@ -38,6 +38,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_account_via_service,
     create_settled_cash_transaction,
+    create_settled_transfer,
     generate_row_of,
     make_expense_template,
     record_test_pay_stub_year_to_date,
@@ -550,6 +551,28 @@ def test_the_last_payment_of_a_loan_a_cent_more(plant_and_read, records):
     paid = f"loan/{records.car_loan}/{records.installment}/2"
     assert planted.moves == {
         f"{paid}/cash": ("100.00", "100.01"), f"{paid}/principal": ("100.00", "100.01"),
+    }
+    assert planted.after == planted.must
+
+
+def test_the_last_of_two_payments_due_on_one_day_is_the_later_made(
+    seed_user, plant_and_read, records,
+):
+    """A third payment of the installment, 50.00 that left a day before the others, is its last."""
+    second = db.session.query(Transfer).filter_by(
+        to_account_id=records.car_loan, settled_figure=Decimal("100.00")).one()
+    create_settled_transfer(
+        seed_user, second.from_account, second.to_account, second.pay_period,
+        amount=Decimal("50.00"), settled_on=records.installment - _DAY,
+        due_date=records.installment,
+    )
+    db.session.commit()
+
+    planted = plant_and_read("loan_payment", "loan")
+
+    paid = f"loan/{records.car_loan}/{records.installment}/3"
+    assert planted.moves == {
+        f"{paid}/cash": ("50.00", "50.01"), f"{paid}/principal": ("50.00", "50.01"),
     }
     assert planted.after == planted.must
 

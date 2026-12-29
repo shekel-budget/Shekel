@@ -9,6 +9,7 @@ import pytest
 
 from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
+from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.services import pay_calendar, statement_match, status_seam, transaction_service
 from app.services.balance_at import BalanceContext
@@ -335,6 +336,37 @@ class TestWhatTheScreenMayOFFER:
                 is_envelope=True, status=StatusEnum.CANCELLED,
             )
             assert envelope.id not in self._offered(seed_user)
+
+    def test_the_reading_itself_leaves_out_what_no_purchase_may_join(self, seed_user):
+        """Deleted, cancelled, and a what-if copy's, unpaid or closed, before any second look.
+
+        The screen asks again as each row stands now, which hides a deleted or a cancelled
+        one the reading let in and would not hide another budget's.
+        """
+        copy = Scenario(user_id=seed_user["user"].id, name="What if", is_baseline=False)
+        db.session.add(copy)
+        db.session.flush()
+        kept = {
+            a_transaction(seed_user, name="Open", amount="60.00", is_envelope=True).id,
+            _closed_from_purchases(seed_user, name="Closed").id,
+        }
+        a_transaction(
+            seed_user, name="Cancelled", amount="60.00", is_envelope=True,
+            status=StatusEnum.CANCELLED,
+        )
+        _closed_from_purchases(seed_user, name="Deleted").is_deleted = True
+        for theirs in (
+            a_transaction(seed_user, name="Copy's", amount="60.00", is_envelope=True),
+            _closed_from_purchases(seed_user, name="Copy's, closed"),
+        ):
+            theirs.scenario_id = copy.id
+        db.session.flush()
+
+        assert {
+            read.transaction_id for read in statement_match.destinations_for(
+                (seed_user["account"].id,), BalanceContext.build(seed_user["user"].id),
+            )
+        } == kept
 
     def test_a_non_envelope_row_is_not(self, app, seed_user):
         """``create_entry`` refuses a parent that does not track purchases."""

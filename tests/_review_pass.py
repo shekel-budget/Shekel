@@ -1,11 +1,9 @@
 """The review pass a statement's page and its doors act in, and what it reads: the owner's
-answers about merchants, the amount basis, the register's accepted acts, and a line as the
-page showed it.
+answers about merchants, the register's accepted acts, and a line as the page showed it.
 """
 
 from app.services import statement_match
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import derived_amount_basis
 from app.services.statement_match import MerchantAnswers, ReviewedLine, ReviewScope
 
 
@@ -98,21 +96,3 @@ def an_answers(seed_user, account=None):
         The :class:`~app.services.statement_match.MerchantAnswers`.
     """
     return MerchantAnswers.build(a_scope(seed_user, account).accounts)
-
-
-def a_basis(seed_user):
-    """Return the pass's amount basis, for a test calling a producer directly.
-
-    :meth:`~app.services.statement_match.ReviewScope.build` derives one per
-    pass and threads it (plan step X-au-j); a case that calls
-    :func:`~app.services.statement_match.candidates_for` on its own is standing
-    in for that caller and must supply the same thing.  Built from the seeded
-    scenario rather than resolved, because these fixtures own it.
-
-    Args:
-        seed_user: The seeded user bundle.
-
-    Returns:
-        The :class:`~app.services.cash_ledger.AmountBasis` for that owner.
-    """
-    return derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)

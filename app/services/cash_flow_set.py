@@ -72,10 +72,12 @@ grid's do; they asked which account the ROW is on too, and added a
 checking row's whole worth though part of it was bought on the card, until
 task#4808.
 
-**Those two screens draw one kind of row the set does not hold**: a bill filed
-outside it that has money on the balance account, a Savings bill checking paid,
-since their totals count it (ruling#4938, ruling#7096;
-:attr:`PlanScope.money_on_balance`).
+**A screen that counts money draws one kind of row the set does not hold**: a
+bill filed outside it that has money on an account the screen counts
+(:attr:`PlanScope.money_on`).  The grid and the calendar count the balance
+account's, so a Savings bill checking paid is on both (ruling#4938, ruling#7096);
+the Spending report counts the whole set's, so what was bought on a card into a
+Savings envelope is spending (step#5116).
 
 The rule's subject -- the transfers with both endpoints in the set -- is
 spelled ONCE, by :func:`leg_accounts_shown`'s test of a transfer its caller
@@ -99,9 +101,8 @@ fence with no reader is deleted, not kept.
 **A screen states its scope ONCE** (**step#2130**): it fills in a
 :class:`PlanScope` -- the set, the read pass, a :class:`Paychecks`,
 :class:`AttributionSpan` or :class:`DrawnSpan` window, a :class:`PlanBand`,
-expenses only, and whether a row filed outside the set joins it for the money it
-moved on the balance account -- and
-:func:`load_plan_items` applies every part to both parent tables
+expenses only, and the accounts whose money brings in a row filed outside the
+set -- and :func:`load_plan_items` applies every part to both parent tables
 in one place and answers one list, the rows by id then the sides.
 
 **What is still unpaid is the read pass's one answer**
@@ -166,7 +167,8 @@ class CashFlowSet:
             grid account by default, or the override the request named.
         members: Every account whose plan items are the paycheck's rows:
             the PRIMARY first, then the owner's active cards by
-            ``sort_order`` then ``id``.  The balance account is a member and
+            ``sort_order`` then ``id``, then for the Spending report alone the
+            archived ones (step#5116).  The balance account is a member and
             not necessarily the first -- an override naming a card puts the
             card on the line and leaves the order alone.  ONE account when
             the owner has no active card, or when the balance line is an
@@ -299,24 +301,31 @@ def own_rows_clause(cash_flow: CashFlowSet):
     return Transaction.account_id.in_(cash_flow.member_ids)
 
 
-def _rows_with_money_too(cash_flow: CashFlowSet) -> ColumnElement[bool]:
-    """Return the clause selecting the set's own rows, and any row with money on its balance.
+def _rows_with_money_too(
+    cash_flow: CashFlowSet, money_on: tuple[int, ...],
+) -> ColumnElement[bool]:
+    """Return the clause selecting the set's own rows, and any row with money on *money_on*.
 
-    What :attr:`PlanScope.money_on_balance` asks for: a Savings bill marked Paid
-    from checking is on no account of checking's set, and its money is in
-    checking's totals (ruling#4938, ruling#7096).
+    What :attr:`PlanScope.money_on` asks for: a Savings bill marked Paid from
+    checking is on no account of checking's set, and its money is in checking's
+    totals (ruling#4938, ruling#7096).
 
     Args:
         cash_flow: The set.
+        money_on: The accounts whose money brings in a row filed outside it.
 
     Returns:
-        A SQLAlchemy boolean clause over :class:`Transaction`.
+        A SQLAlchemy boolean clause over :class:`Transaction`; the set's own rows'
+        alone where *money_on* names no account.
     """
-    return or_(own_rows_clause(cash_flow), rows_moving_money_on(cash_flow.balance.id))
+    own_rows = own_rows_clause(cash_flow)
+    if not money_on:
+        return own_rows
+    return or_(own_rows, rows_moving_money_on(*money_on))
 
 
 def draws_with_its_money(cash_flow: CashFlowSet, row: Transaction) -> bool:
-    """Return whether a screen that draws rows by where their money is still draws *row*.
+    """Return whether a screen whose totals are the balance account's still draws *row*.
 
     Asked after a change to *row* by a door whose answer redraws its cell alone
     (ruling#7096): a Savings bill is on checking's grid while checking's money
@@ -335,7 +344,10 @@ def draws_with_its_money(cash_flow: CashFlowSet, row: Transaction) -> bool:
     """
     return db.session.query(
         db.session.query(Transaction)
-        .filter(Transaction.id == row.id, _rows_with_money_too(cash_flow))
+        .filter(
+            Transaction.id == row.id,
+            _rows_with_money_too(cash_flow, (cash_flow.balance.id,)),
+        )
         .exists()
     ).scalar()
 
@@ -692,13 +704,17 @@ class PlanScope:
         expenses_only: ``True`` keeps the expense rows and the sides money
             LEAVES by (:func:`~app.services.transfer_legs.expense_legs`): a
             bill, or money spent.
-        money_on_balance: ``True`` also loads a row filed OUTSIDE the set that
-            has money on the balance account
-            (:func:`~app.services.money_moved.rows_moving_money_on`): a
-            Savings bill marked Paid from checking.  The calendar's and the
-            grid's, whose totals count that money and so must draw the row it
-            belongs to (ruling#4938, ruling#7096).  A transfer needs no such
-            arm: a side of it on the balance account is a side the set touches.
+        money_on: The accounts, each a member of the set, whose money also brings
+            in a row filed OUTSIDE it
+            (:func:`~app.services.money_moved.rows_moving_money_on`): those the
+            screen counts the money of, so it draws the row that money belongs
+            to.  The balance account for the grid and the calendar, whose totals
+            are its own, so a Savings bill marked Paid from checking is on both
+            (ruling#4938, ruling#7096); every member for where the money went on
+            the Spending report, which counts a card's purchases beside
+            checking's (step#5116); none for its missed plans, nor for the
+            dashboard's unpaid bills.  A transfer needs no such arm: a
+            side of it on a member is a side the set touches.
     """
 
     cash_flow: CashFlowSet
@@ -706,7 +722,7 @@ class PlanScope:
     window: Paychecks | AttributionSpan | DrawnSpan
     band: PlanBand
     expenses_only: bool
-    money_on_balance: bool
+    money_on: tuple[int, ...]
 
 
 def load_plan_items(
@@ -725,7 +741,7 @@ def load_plan_items(
     on both parent tables: the scenario, the window, live (not deleted) and the
     band through :func:`_scoped`; the set through :func:`own_rows_clause` and
     :func:`touched_transfers_clause`, and the rows outside it with money on the
-    balance account where the scope asks for them.  Expenses only is then asked of
+    accounts the scope names.  Expenses only is then asked of
     every row and side alike, so a screen's rows and its transfers cannot disagree
     on scope.
 
@@ -779,10 +795,7 @@ def load_plan_items(
         _unpaid_in(scope, Transaction, row_loads),
         _saved_in(
             scope, Transaction, row_loads, on_the_set=own_rows,
-            drawn=(
-                _rows_with_money_too(scope.cash_flow)
-                if scope.money_on_balance else own_rows
-            ),
+            drawn=_rows_with_money_too(scope.cash_flow, scope.money_on),
         ),
     )
     sides = set_transfer_legs(scope.cash_flow, _by_id(
@@ -839,8 +852,8 @@ def _saved_in(
 ) -> list[_Parent]:
     """Return *model*'s rows the scope holds that :func:`_unpaid_in` does not answer.
 
-    Those paid or cancelled, and any off the set drawn for the money it holds on the
-    balance account, paid or not: that money is always saved.
+    Those paid or cancelled, and any off the set drawn for the money it holds on an
+    account the scope names, paid or not: that money is always saved.
 
     Args:
         scope: The screen's :class:`PlanScope`.
@@ -853,7 +866,7 @@ def _saved_in(
         The rows, in no order; none, with no statement, for a screen of the set's unpaid
         items alone.
     """
-    if scope.band is PlanBand.PROJECTED and not scope.money_on_balance:
+    if scope.band is PlanBand.PROJECTED and not scope.money_on:
         return []
     query = _scoped(scope, model).options(*loads).filter(drawn)
     if scope.band.takes_unpaid:

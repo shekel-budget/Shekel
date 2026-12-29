@@ -11,6 +11,7 @@ from app.models.category import Category
 from app.services import money_writer
 from app.services.money_moved import spent_on
 from app.services.balance_at import BalanceContext
+from app.services.cash_flow_set import CashFlowSet
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
 from app.services.spending_report_service._breakdown import _build_breakdown, _totals_by_category
 from app.services.spending_report_service._types import _CategoryTotal
@@ -277,7 +278,7 @@ class TestARefundReducesSpendRatherThanAddingToIt:
 
             # 100.00 + 70.00 - 86.67.  Under the defect this read 256.67.
             assert _spent_total(
-                [ordinary, partly, dominated],
+                [ordinary, partly, dominated], CashFlowSet.single(seed_user["account"]),
             ) == Decimal("83.33")
 
     def test_a_refunded_category_total_is_negative(self, app, seed_user, seed_periods):
@@ -294,7 +295,9 @@ class TestARefundReducesSpendRatherThanAddingToIt:
             )
             db.session.commit()
 
-            totals = _totals_by_category([dominated])
+            totals = _totals_by_category(
+                [dominated], CashFlowSet.single(seed_user["account"]),
+            )
 
             assert totals[dominated.category_id].amount == Decimal("-86.67")
 

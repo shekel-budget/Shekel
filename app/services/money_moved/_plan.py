@@ -2,7 +2,8 @@
 
 The loads next door start from an account or an owner.  These start from a PLAN, a bill, an
 envelope or a transfer, and answer what a screen or a forecast asks of it: what was spent on
-it (:func:`spent_on`), which purchases it holds (:func:`purchases_of`), its one payment
+it (:func:`spent_on`, or :func:`spent_from` the accounts asked about alone), which purchases it
+holds (:func:`purchases_of`), its one payment
 (:func:`payment_of`, and :func:`payments_of` for many plans at once), the two together
 (:func:`recorded_for`), and which plans hold any (:func:`holds_money`).
 
@@ -20,7 +21,7 @@ of its two accounts that says where and when.  No plan holds both a purchase and
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from decimal import Decimal
 
 from sqlalchemy import and_
@@ -80,6 +81,29 @@ def spent_on(plan: PlanParent) -> Decimal:
         return Decimal("0") if plan.settled_figure is None else plan.settled_figure
     return sum(
         (_moved_figure(plan, entry) for entry in plan.entries), Decimal("0"),
+    )
+
+
+def spent_from(plan: Transaction, account_ids: Collection[int]) -> Decimal:
+    """Return the part of :func:`spent_on` *plan* that moved on one of *account_ids*.
+
+    ``$40.00`` bought on the card and ``$25.00`` from Savings into one envelope is ``65.00``
+    spent on it, and ``40.00`` of that from the card.
+
+    Args:
+        plan: The plan row.  Never a transfer, which moves one figure on both its accounts.
+        account_ids: The accounts asked about (``budget.accounts.id``).
+
+    Returns:
+        The figure, in the plan's own direction; ``Decimal("0")`` where nothing recorded for
+        it moved on any of them.
+    """
+    return sum(
+        (
+            _moved_figure(plan, entry) for entry in plan.entries
+            if entry.account_id in account_ids
+        ),
+        Decimal("0"),
     )
 
 

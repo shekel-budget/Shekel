@@ -46,7 +46,6 @@ from app.services import (
     transaction_service,
 )
 from app.services.card_item_row import item_row_for
-from app.services.cash_ledger import books_hold, required_books_start
 from app.services.definition_accounts import accounts_of
 from app.services.one_off import (
     OneOffToPlace,
@@ -274,9 +273,9 @@ def _existing_envelope(
     directly**, so the set this door may write into is exactly the set the
     screen may offer -- the same one-scope-for-reader-and-writer property
     :func:`~._resolve.resolve_rows` rests on.  An envelope belonging to another
-    user, another account, a cancelled or archived row, or a settled row whose
-    figure is a stored number is not a destination and cannot be reached by
-    crafting a request.
+    user, one on an account this statement's lines may not reach, a cancelled or
+    archived row, or a settled row whose figure is a stored number is not a
+    destination and cannot be reached by crafting a request.
 
     **What the pass has moved is asked of the rows as they stand NOW, not of
     the scope** (plan step ``bank_import:X-f6a-3c-2``;
@@ -374,41 +373,22 @@ def _owned_category(
 def _reject_before_the_envelopes_books(account_id: int, act: ActReads) -> None:
     """Refuse to put a new envelope on an account whose books open too late.
 
-    An envelope this door puts down CLOSES on the day the bank posted the line
-    (:func:`_close_day`), and no row may close on or before the day its
-    account's books open.  **The account is not always the statement's** (
-    task#5051): a card's envelope goes on Checking, whose books can open
-    after the card's.  The settle verb refuses that day too, but only after the
-    envelope was written, and it says "this account" to an owner who is looking
-    at the card.
-
-    A purchase put in an envelope that ALREADY EXISTS is not asked: that
-    envelope keeps its own close day, and the purchase's money moved on the
-    statement's account.
+    The door's half of what the page says of a merchant's answer
+    (:meth:`~._accounts.PassAccounts.envelope_refusal`, which holds the rule and the
+    sentence).  Asked before the envelope is written: the settle verb refuses that day too,
+    but only after it was.
 
     Args:
         account_id: The account the envelope is about to go on.
-        act: The act's reads, for the statement's account and the line's day.
+        act: The act's reads, for the pass and the line's day.
 
     Raises:
         ValidationError: When the line posted on or before the day that
             account's books open.
     """
-    # The statement's own account is the door's to judge, and it has
-    # (``ReviewScope.reject_line_before_books_open``).
-    if account_id == act.scope.account_id:
-        return
-    start = required_books_start(account_id)
-    if books_hold(start.opened_on, act.posted_on):
-        return
-    name = db.session.get(Account, account_id).name
-    raise ValidationError(
-        f"Your bank posted this line on {act.posted_on.isoformat()}, and an "
-        f"envelope made for it would go on {name}, whose books open on "
-        f"{start.opened_on.isoformat()}.  Put it in an envelope you already "
-        f"have, or restate {name}'s opening to an earlier day if your records "
-        "really do start before it.  Nothing was changed."
-    )
+    refusal = act.scope.accounts.envelope_refusal(account_id, act.posted_on)
+    if refusal is not None:
+        raise ValidationError(f"{refusal}  Nothing was changed.")
 
 
 def _create_envelope(
@@ -449,9 +429,9 @@ def _create_envelope(
         period: The paycheck holding the day the purchase was made, as the
             pass derived it.
         act: The act's reads, whose pass is the ONE statement of which account
-            this row belongs to: the BUDGET account a new envelope sits on
-            (:attr:`~._accounts.PassAccounts.new_envelope_id`), Checking for a
-            card's statement, and not the statement's own.
+            this row belongs to
+            (:attr:`~._accounts.PassAccounts.new_envelope_id`): the statement's
+            own, or for a card's statement the account that pays the card.
 
     Returns:
         The placed, flushed :class:`~app.models.transaction.Transaction`.
@@ -498,7 +478,7 @@ def _placeable_definition(
     resolved against the SAME set the screen offered from: the pass's
     :attr:`~._rules.RuleView.placeable`, which is
     :func:`~._offerable.offerable_template_rows` (the active envelope definitions
-    on the accounts this statement's spending is budgeted on, income excluded)
+    on the accounts whose envelopes this statement's lines may go in, income excluded)
     narrowed to those with no rule.  A definition outside that set is refused
     here whatever the submission says -- a foreign one, a recurring one, one
     that is not an envelope, is archived, or is income's -- and the account

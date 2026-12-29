@@ -700,7 +700,7 @@ class TestTheSetsTransferHalf:
                     window=Paychecks(period_ids),
                     band=band,
                     expenses_only=False,
-                    money_on_balance=False,
+                    money_on=(),
                 )
 
             window = (seed_periods[2].id,)

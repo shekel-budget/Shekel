@@ -667,11 +667,14 @@ class MerchantAnswers:
     module already imports ``_rules``, so putting it there would close a cycle.
 
     Attributes:
+        accounts: Whose statement they were given on, and whose envelopes they
+            may name.
         view: The stated answers (:class:`~._rules.RuleView`).
         bars: Which merchants may not become purchases, and why
             (:class:`CreationBars`, ruling **R-GJ**).
     """
 
+    accounts: PassAccounts
     view: RuleView
     bars: CreationBars
 
@@ -682,9 +685,9 @@ class MerchantAnswers:
         """Read both from ONE pass over this account's merchant rules.
 
         Args:
-            accounts: Whose statement this is and where its spending is
-                budgeted.  The merchants are the STATEMENT's account's; only
-                the envelopes an answer names are the budget accounts'.
+            accounts: Whose statement this is and whose envelopes its lines
+                may go in.  The merchants are the STATEMENT's account's; the
+                envelopes an answer names can be another account's.
             filed: See :meth:`CreationBars.build`.
 
         Returns:
@@ -692,6 +695,7 @@ class MerchantAnswers:
         """
         view = RuleView.build(accounts)
         return cls(
+            accounts=accounts,
             view=view,
             bars=CreationBars.build(
                 accounts.owner_id, accounts.statement_id, view.rules, filed,

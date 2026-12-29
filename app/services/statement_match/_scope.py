@@ -18,7 +18,7 @@ rule for what this holds:
 * every row the account could offer, PRICED (:class:`~._subjects.Candidates`);
 * every budget line a bank line could become a purchase against;
 * WHICH accounts those are: the statement's own for its lines and its rows, and
-  the owner's budget accounts for the envelopes
+  those whose envelopes its lines may go in
   (:class:`~._accounts.PassAccounts`, task#5051) -- nothing here opens,
   archives or re-types an account;
 * the paychecks the recorded lines cover, and what is recorded on the owner's
@@ -225,8 +225,8 @@ class ReviewScope:
     """Everything one review pass over one account may act on.
 
     Attributes:
-        accounts: Whose statement this is and where its spending is budgeted
-            (:class:`~._accounts.PassAccounts`).  :attr:`owner_id` and
+        accounts: Whose statement this is and whose envelopes its lines may go
+            in (:class:`~._accounts.PassAccounts`).  :attr:`owner_id` and
             :attr:`account_id` read it, so neither has a second home.
         ctx: The read pass the review is made from: the owner, their budget, their
             calendar (:attr:`calendar`), their prices (:attr:`basis`) and what is
@@ -269,9 +269,10 @@ class ReviewScope:
             explains among them.
         destinations: Every budget line a bank line could become a purchase
             against (:func:`~._destinations.destinations_for`), before any that
-            has closed since is narrowed out.  **On the BUDGET accounts**, where
-            :attr:`candidates` are the statement's own: a card's swipe goes in
-            an envelope on Checking and matches a movement on the card.
+            has closed since is narrowed out.  **On any account whose envelopes
+            its lines may go in**, where :attr:`candidates` are the statement's
+            own: a card's swipe goes in an envelope on Checking and matches a
+            movement on the card.
     """
 
     accounts: PassAccounts
@@ -290,9 +291,9 @@ class ReviewScope:
         """Return the account whose STATEMENT is being reviewed.
 
         The one its lines, its matches and every movement this pass records
-        name.  Where an envelope sits is
-        :attr:`~._accounts.PassAccounts.budget_ids`' answer and never this
-        one's.
+        name.  Where an envelope may sit is
+        :attr:`~._accounts.PassAccounts.envelope_account_ids`' answer and never
+        this one's.
         """
         return self.accounts.statement_id
 
@@ -486,6 +487,24 @@ class ReviewScope:
             self.account_id, self.books_start, posted_on, subject,
         )
 
+    def reject_add_on_an_archived_account(self) -> None:
+        """Refuse to add a purchase from an archived account's statement.
+
+        The door's half of what the page withholds Add with
+        (:attr:`~._accounts.PassAccounts.add_refusal`, step#5116).  Asked before a
+        destination is resolved: the purchase door's own refusal
+        (:func:`~app.services.movement_account.admitted_purchase_account_id`)
+        comes after an envelope may have been made, and lets a purchase into an
+        envelope that is on the archived account itself.
+
+        Raises:
+            ValidationError: When the statement's account is archived.
+        """
+        if self.accounts.add_refusal is not None:
+            raise ValidationError(
+                f"{self.accounts.add_refusal}  Nothing was changed."
+            )
+
     @classmethod
     def build(cls, ctx: "BalanceContext", account_id: int) -> "ReviewScope":
         """Derive the scope for one pass over one account.
@@ -541,5 +560,5 @@ class ReviewScope:
             # the two cannot disagree about which lines the books hold.
             books_start=required_books_start(account_id),
             candidates=candidates_for(account_id, ctx),
-            destinations=tuple(destinations_for(accounts.budget_ids, ctx)),
+            destinations=tuple(destinations_for(accounts.envelope_account_ids, ctx)),
         )

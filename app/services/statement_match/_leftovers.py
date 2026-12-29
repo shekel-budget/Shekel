@@ -105,7 +105,7 @@ from ._placement import (
     InflowPlacement,
     Placement,
     inflow_placement_for,
-    placements_for,
+    placement_for_line,
 )
 from ._rules import LinePipeline, RuleView, is_inflow
 from ._scope import ReviewScope, impossible_days_refusal, no_period_refusal
@@ -637,7 +637,7 @@ def _marked_joining(
     later lines of one new-envelope answer file into the first one's envelope
     rather than making more beside it.  The screen has to say that BEFORE the
     press, and this is the only reader that sees more than one line at a time
-    -- ``placements_for`` resolves one line against its own period and cannot
+    -- ``placement_for_line`` resolves one line against its own period and cannot
     know what another line in the same pass will do.
 
     Walked in the order the lines are given, which is the order the sweep
@@ -746,8 +746,8 @@ def _one_creatable(
         # cannot succeed.
         placement=(
             None if withheld is not None
-            else placements_for(
-                line.merchant_id, view, offered, period=period,
+            else placement_for_line(
+                line, view, offered, period, scope.accounts,
             )
         ),
         withheld=withheld,

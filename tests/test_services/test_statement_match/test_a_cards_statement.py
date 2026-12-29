@@ -35,6 +35,7 @@ from app.services.definition_accounts import MoneyAccounts, accounts_of, moved, 
 from app.services.planned_and_spent import planned_and_spent
 from app.services.statement_match import (
     NewEnvelope,
+    PlacementKind,
     PurchaseCreation,
     RuleAnswer,
     file_new_swipes,
@@ -42,9 +43,10 @@ from app.services.statement_match import (
     review_set,
     state_rules,
     RuleView,
+    Tab,
 )
 from tests._cards import give_it_its_payment
-from tests._empty import EMPTY_DICT, EMPTY_TUPLE
+from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
 from tests._events import Plan, all_events, event, purchases_of
 from tests._filed_lines import a_one_off_envelope, add_purchase
 from tests._ledger_rows import a_transaction
@@ -58,6 +60,7 @@ from tests._test_helpers import (
     set_default_grid_account,
 )
 from tests.test_services.test_statement_match._builders import the_accounts
+from tests.test_services.test_statement_match._reconcile_page import a_tab, cards_on
 
 #: What the Groceries envelope plans, and what the card is opened owing.
 _BUDGET = Decimal("200.00")
@@ -424,7 +427,9 @@ class TestCheckingOpensItsBooksAfterTheCharge:
     """The card's books hold the charge and Checking's cannot hold its envelope.
 
     An envelope made for a line closes on the line's day, and Checking may not
-    close a row on or before the day its books open.
+    close a row on or before the day its books open.  The page says so where a
+    merchant's answer would make one (step#5116, a recorded Decision of
+    2026-12-29); until then it drew an OK that every press refused.
     """
 
     @pytest.fixture(name="line")
@@ -477,6 +482,84 @@ class TestCheckingOpensItsBooksAfterTheCharge:
         )
 
         assert "would go on Checking, whose books open on" in told
+
+    def _drawn(self, seed_user, card):
+        """The one card the card's Reconcile page draws, and what its answer comes to."""
+        (drawn,) = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN, account=card))
+        return drawn, drawn.panel.add.placement
+
+    def test_an_answer_that_would_make_a_new_one_says_so_and_offers_no_ok(
+        self, seed_user, card, line,
+    ):
+        """The page draws the door's own sentence, before any press."""
+        category = seed_user["categories"]["Groceries"].id
+        a_rule(
+            seed_user, "Corner Market", envelope_name="Weekly Shop",
+            category_id=category, account=card,
+        )
+        db.session.commit()
+
+        drawn, placement = self._drawn(seed_user, card)
+
+        assert placement.kind is PlacementKind.UNRESOLVED
+        assert not drawn.offers_ok
+        told = self._refused(
+            seed_user, card, line,
+            new_envelope=NewEnvelope(name="Weekly Shop", category_id=category),
+        )
+        assert drawn.panel.notes == (
+            "You file Corner Market in Weekly Shop, and this pay period has none "
+            f"yet.  {told.removesuffix('  Nothing was changed.')}",
+        )
+
+    @pytest.mark.parametrize(("opens_after", "placed"), [
+        (-1, PlacementKind.PLACE), (0, PlacementKind.UNRESOLVED),
+        (1, PlacementKind.UNRESOLVED),
+    ])
+    def test_an_answer_that_would_place_one_here_is_asked_the_same(
+        self, seed_user, card, opens_after, placed,
+    ):
+        """Open the day before the line it is offered; on the line's own day it is not.
+
+        An opening balance is the close of its day, so a row may close only on a later one.
+        """
+        one_off = a_one_off_envelope(seed_user, name="Weekly Shop")
+        later = a_later_period(seed_user).start_date + timedelta(days=2)
+        a_rule(
+            seed_user, "Corner Market", template_id=one_off.template_id, account=card,
+        )
+        _charge(seed_user, card, posted_on=later)
+        restate_account_opening(
+            db.session, seed_user["account"], later + timedelta(days=opens_after),
+        )
+        db.session.commit()
+
+        drawn, placement = self._drawn(seed_user, card)
+
+        assert placement.kind is placed
+        assert placement.definition_id == one_off.template_id
+        assert drawn.offers_ok is (placed is PlacementKind.PLACE)
+        assert [
+            "would go on Checking, whose books open on" in note
+            for note in drawn.panel.notes
+        ] == ([True] if placed is PlacementKind.UNRESOLVED else EMPTY_LIST)
+
+    def test_an_answer_naming_an_envelope_checking_already_has_still_files(
+        self, seed_user, card, line,
+    ):
+        """That envelope is there to hold it, whenever Checking opened."""
+        envelope = _groceries(seed_user)
+        a_rule(
+            seed_user, "Corner Market", template_id=envelope.template_id, account=card,
+        )
+        db.session.commit()
+
+        drawn, placement = self._drawn(seed_user, card)
+
+        assert placement.kind is PlacementKind.RECORD_IN
+        assert (drawn.offers_ok, drawn.panel.notes) == (True, EMPTY_TUPLE)
+        _file(seed_user, card, line, transaction_id=envelope.id)
+        assert _left_in(envelope.id) == Decimal("160.00")
 
     def test_an_envelope_checking_already_has_takes_the_charge(self, seed_user, card, line):
         """The remedy the refusal names: the money moved on the card."""

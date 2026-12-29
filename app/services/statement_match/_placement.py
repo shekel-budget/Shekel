@@ -19,8 +19,10 @@ on: a placement is rendered BESIDE a line's destination select, never into it,
 and the select still opens on *leave this line alone* (ruling **R-FZ**).
 
 Services-boundary discipline: plain data in, frozen dataclasses out, no Flask
-import, no clock read, no query -- every fact it needs arrives on a
-:class:`~._rules.RuleView`.
+import, no clock read.  Which place an answer names is read off a
+:class:`~._rules.RuleView` with no query.  Whether the books of the account a
+new envelope would go on are open by the line's day is the pass's to answer
+(:func:`placement_for_line`), once an account.
 """
 
 from __future__ import annotations
@@ -43,6 +45,9 @@ from ._rules import StandingRule, RuleAnswer, RuleView
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.services.pay_calendar import DerivedPeriod
+
+    from ._accounts import PassAccounts
+    from ._offers import BankLine
 
 
 class PlacementKind(enum.Enum):
@@ -661,6 +666,55 @@ def placements_for(
     if rule.answer is RuleAnswer.CARD_ITEM:
         return _card_item_placement(rule, view)
     return None
+
+
+def placement_for_line(
+    line: BankLine,
+    view: RuleView,
+    offered: "list[PurchaseDestination]",
+    period: "DerivedPeriod | None",
+    accounts: PassAccounts,
+) -> "Placement | None":
+    """Return what the owner's answer comes to for *line*, its new envelope's books asked too.
+
+    :func:`placements_for` says which place the answer names.  Where that is an
+    envelope nobody has made yet, the account it would go on may open its books
+    after the line's day, and the door then refuses it
+    (:meth:`~._accounts.PassAccounts.envelope_refusal`).  Asked here, the line
+    says so and offers no OK (step#5116, a recorded Decision); it drew one that
+    every press refused.
+
+    Args:
+        line: The bank line: its merchant keys the answer, and an envelope made
+            for it would close on its posting day.
+        view: What the owner has said and what it can resolve against.
+        offered: The destinations open to this line, in its own pay period.
+        period: The line's own paycheck, or ``None`` where it has none.
+        accounts: The pass's accounts, which know where a new envelope goes and
+            when each account's books open.
+
+    Returns:
+        The :class:`Placement`, or ``None`` where :func:`placements_for` places
+        nothing.
+    """
+    placement = placements_for(line.merchant_id, view, offered, period=period)
+    if placement is None or not (placement.creates or placement.places):
+        return placement
+    refusal = accounts.envelope_refusal(
+        accounts.new_envelope_id if placement.creates
+        else view.placeable[placement.definition_id].account_in(period),
+        line.posted_on,
+    )
+    if refusal is None:
+        return placement
+    return Placement(
+        merchant=placement.merchant, kind=PlacementKind.UNRESOLVED,
+        definition=placement.definition,
+        unresolved_reason=(
+            f"You file {placement.merchant} in {placement.home_name}, and this "
+            f"pay period has none yet.  {refusal}"
+        ),
+    )
 
 
 @dataclass(frozen=True)

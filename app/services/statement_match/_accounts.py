@@ -39,13 +39,15 @@ data in, a frozen dataclass out, no Flask import, no clock read.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
 from functools import cached_property
 
 from app.extensions import db
 from app.models.account import Account
 from app.services.account_projection import is_revolving
 from app.services.card_payoff import payer_account_id
+from app.services.cash_ledger import books_hold, required_books_start
 from app.services.movement_account import (
     archived_refusal,
     owner_accounts,
@@ -82,6 +84,11 @@ class PassAccounts:
     statement_name: str
     add_refusal: "str | None"
     envelope_account_ids: "tuple[int, ...]"
+    #: The day each account asked about opened its books, read once for the pass
+    #: (:meth:`envelope_refusal`).
+    _opened_on: "dict[int, date]" = field(
+        default_factory=dict, init=False, repr=False, compare=False,
+    )
 
     @classmethod
     def of(cls, owner_id: int, account_id: int) -> "PassAccounts":
@@ -124,3 +131,46 @@ class PassAccounts:
         """
         account = db.session.get(Account, self.statement_id)
         return payer_account_id(account) if is_revolving(account) else account.id
+
+    def envelope_refusal(self, account_id: int, posted_on: date) -> "str | None":
+        """Return why *account_id* cannot take an envelope made for a line, or ``None``.
+
+        An envelope put down for a line CLOSES on the day the bank posted it
+        (:func:`~._container._close_day`), and no row may close on or before the day its
+        account's books open.  The account is not always the statement's (task#5051): a
+        card's envelope goes on Checking, whose books can open after the card's.
+
+        **One sentence for the page and the door** (step#5116, a recorded Decision): the
+        page draws it where a merchant's answer would make the envelope
+        (:func:`~._placement.placement_for_line`), and the door raises it with *Nothing was
+        changed.* appended (:mod:`._container`).  It names the account, where the settle's
+        own refusal says "this account" to an owner looking at the card.
+
+        A purchase put in an envelope that ALREADY EXISTS is not asked: that envelope keeps
+        its own close day, and the purchase's money moved on the statement's account.
+
+        Args:
+            account_id: The account the envelope would go on, the owner's.
+            posted_on: The day the bank posted the line.
+
+        Returns:
+            The sentence where the line posted on or before the day that account's books
+            open, else ``None``.  ``None`` for the statement's own account: whether its
+            books hold the line is asked of every line before this
+            (:meth:`~._scope.ReviewScope.reject_line_before_books_open`).
+        """
+        if account_id == self.statement_id:
+            return None
+        if account_id not in self._opened_on:
+            self._opened_on[account_id] = required_books_start(account_id).opened_on
+        opened_on = self._opened_on[account_id]
+        if books_hold(opened_on, posted_on):
+            return None
+        name = db.session.get(Account, account_id).name
+        return (
+            f"Your bank posted this line on {posted_on.isoformat()}, and an "
+            f"envelope made for it would go on {name}, whose books open on "
+            f"{opened_on.isoformat()}.  Put it in an envelope you already "
+            f"have, or restate {name}'s opening to an earlier day if your records "
+            "really do start before it."
+        )

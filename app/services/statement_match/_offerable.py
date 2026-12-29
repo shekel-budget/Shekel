@@ -27,7 +27,8 @@ from app.models.category import Category
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.card_item import not_a_card_item
-from app.services.definition_accounts import accounts_of, moves_money_in
+from app.services.definition_accounts import MoneyAccounts, accounts_of, moves_money_in
+from app.utils.by_day import ByDay
 from app.utils.dates import display_today
 from app.utils.leftover import LeftoverSetting
 
@@ -51,6 +52,7 @@ class Placeable:
             states none.
         leftover: What it says happens to money left over, which says in which
             paychecks a row of it takes purchases (step#6530).
+        accounts: Which account it is on, by the day (step#5218).
         held_in: The paychecks that already hold a LIVE row of it, any status,
             offerable or not.  Found by 7b-3's adversarial reviews, which
             placed onto a cancelled row and met the occurrence index.
@@ -58,7 +60,15 @@ class Placeable:
 
     category_id: "int | None"
     leftover: LeftoverSetting
+    accounts: ByDay[MoneyAccounts]
     held_in: "frozenset[int]" = frozenset()
+
+    def account_in(self, period: DerivedPeriod) -> int:
+        """Return the account a row of it placed in *period* goes on.
+
+        Its account on the paycheck's first day, which is the day such a row is dated.
+        """
+        return self.accounts.on(period.start_date).account_id
 
     def takes_a_new_row_in(self, period: DerivedPeriod) -> bool:
         """Return whether a row of it that takes a purchase may be placed in *period*.
@@ -105,6 +115,7 @@ def placeable_among(
         template_id: Placeable(
             category_id=row.category_id,
             leftover=row.leftover_setting,
+            accounts=accounts_of(row),
             held_in=frozenset(held.get(template_id, ())),
         )
         for template_id, row in rule_less.items()

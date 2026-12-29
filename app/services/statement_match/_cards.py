@@ -641,6 +641,9 @@ def creatable_card(
         refused = aimed_again(refused, creatable)
     placement = creatable.placement
     names_a_home = placement is not None and placement.names_a_home
+    withheld_by_rule = (
+        placement.unresolved_reason if placement is not None else None
+    )
     offers = card_offers(
         review, creatable.line, creatable.withheld, None, came_back,
     )
@@ -664,8 +667,13 @@ def creatable_card(
             # **The gap is not asked for**: :func:`~._verdict.ruled` has
             # already folded it into ``warning``, which is the wider sentence
             # -- a rule this pass withheld, OR a search it did not finish --
-            # so asking again would print the same words twice.
-            notes=() if creatable.warning is None else (creatable.warning,),
+            # so asking again would print the same words twice.  An answer
+            # that does not reach the line is neither, and is said first, as
+            # :func:`inflow_card` says a deposit's (step#5116).
+            notes=tuple(
+                said for said in (withheld_by_rule, creatable.warning)
+                if said is not None
+            ),
             answer_door=None,
             add=AddTab.for_purchase(creatable, refused),
             proposal=None,

@@ -523,7 +523,7 @@ class TestMfaVerifySchema:
         assert data["backup_code"] == "abc123"
 
     def test_unknown_fields_excluded(self):
-        """Unknown fields are silently dropped (BaseSchema.Meta.unknown)."""
+        """Unknown fields are silently dropped (BaseSchema's ``unknown``)."""
         data = MfaVerifySchema().load({
             "totp_code": "123456",
             "csrf_token": "abc",  # always present in real submissions

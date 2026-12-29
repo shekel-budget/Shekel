@@ -162,7 +162,7 @@ class TestMarkDoneSchema:
 
         The mark-done routes accept other form fields incidentally
         (CSRF token, HTMX target hints), and ``MarkDoneSchema``
-        inherits ``BaseSchema``'s ``Meta.unknown = EXCLUDE`` so
+        inherits ``BaseSchema``'s ``unknown = EXCLUDE`` so
         those incidental fields cannot break validation.  Asserts
         the schema returns just the expected key.
         """

@@ -325,7 +325,7 @@ class TestARaisesEndYearIsWrittenHere:
 
     ``salary.salary_raises.terminal_year`` existed and was UNREACHABLE from
     the moment plan step salary:S3-b added it: no schema declared it and
-    ``BaseSchema.Meta.unknown = EXCLUDE`` dropped it, so a POST naming it did
+    ``BaseSchema``'s ``unknown = EXCLUDE`` dropped it, so a POST naming it did
     nothing at all.  This is the only construction site in ``app/`` -- both
     routes here -- so these cases are the whole of how a value ever gets into
     that column.

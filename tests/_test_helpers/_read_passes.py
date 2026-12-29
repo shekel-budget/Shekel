@@ -378,11 +378,12 @@ class PlantedPricing:
         """
         return self._overrides.get((template_id, pay_period_id))
 
-    def derive_cash(self, due_date, period_start, loan_account_id, extra):
+    def contract_of(self, loan_account_id):
         """REFUSE: a planted basis cannot price a loan.
 
         :func:`planted_basis` puts this same object in ``AmountBasis.loans``,
-        where the amount model's rule 4 calls ``derive_cash``.  Without this the
+        where the amount model's rule 4 asks for the loan's terms first
+        (``cash_ledger.derive_cash``).  Without this the
         call is an ``AttributeError`` on a class that simply has no such method
         -- a failure that names the DOUBLE rather than the mistake, and one an
         adversarial review of plan step X-au-g-2c-2 asked to be made legible.
@@ -391,17 +392,11 @@ class PlantedPricing:
         the rule under test" was the whole of the guarantee before this; a
         promise a test can break silently is not one.
 
-        **The signature took a payment SHADOW until plan step X-au-f-2**, where
-        ruling **R-BAL10** re-typed the real producer onto the two dating VALUES
-        so a parent TRANSFER could answer it.  A double whose signature has
-        drifted from its subject stops standing in for it, so this mirrors the
-        real one exactly.
+        A double whose signature has drifted from its subject stops standing in for
+        it, so this mirrors :meth:`~app.services.loan_ledger.LoanCalendars.contract_of`.
 
         Args:
-            due_date: Ignored.
-            period_start: Ignored.
             loan_account_id: Ignored.
-            extra: Ignored.
 
         Raises:
             AssertionError: Always.
@@ -421,9 +416,9 @@ def planted_basis(*rows, overrides=None):
     The basis a producer would hand a valuation rule, with the live salary
     derivation planted (:class:`PlantedPricing`) so no test of a reduction needs
     a salary profile to reach the override seam.  The ``loans`` field is planted
-    with the same object, which answers nothing there: since plan step
-    X-au-g-2c-2 the only thing a caller asks it is ``derive_cash``, and a
-    reduction under test never does.
+    with the same object, which prices no loan: the first thing ``derive_cash``
+    asks it is :meth:`PlantedPricing.contract_of`, which refuses, and a
+    reduction under test never gets there.
 
     Args:
         rows: The rows this basis will price.  A basis was built OVER a row set

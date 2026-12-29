@@ -27,6 +27,7 @@ import pytest
 from app.extensions import db
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
+from app.services.cash_ledger import derive_cash
 from app.services.loan_ledger import (
     LoanCalendar,
     LoanCashEvent,
@@ -211,7 +212,7 @@ class TestTheClosingPaymentOnTheRecord:
 
 
 class TestTheDeriveArmBillsIt:
-    """The amount model's derive arm over a stored loan (``LoanPricing.derive_cash``)."""
+    """The amount model's derive arm over a stored loan (``cash_ledger.derive_cash``)."""
 
     def _loan(self, seed_user):
         """The stored $3,000.00 loan."""
@@ -225,7 +226,8 @@ class TestTheDeriveArmBillsIt:
 
     def _price(self, seed_user, loan, due, extra=Decimal("0.00")):
         """A derive-mode payment's cash for the installment due *due*."""
-        return BalanceContext.build(seed_user["user"].id).amounts().loans.derive_cash(
+        return derive_cash(
+            BalanceContext.build(seed_user["user"].id).amounts(),
             due, due, loan.id, extra,
         )
 

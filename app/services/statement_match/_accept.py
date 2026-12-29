@@ -640,7 +640,7 @@ def record_match(
     # purchase -- derived ONCE for the whole act, so no two members can be moved
     # onto two answers to the same question.  See :class:`MatchDays` for why the
     # two ends are opposite.
-    days = MatchDays.of(lines)
+    days = MatchDays.of([line.days for line in lines])
 
     # **The EARLIEST posting day, against the day this account's books open**
     # (plan step **balance:X-f3c-2b-2b**, finding **N-383**).  Asked here

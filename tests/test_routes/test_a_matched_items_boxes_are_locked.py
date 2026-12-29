@@ -24,7 +24,6 @@ import pytest
 from app.extensions import db
 from app.routes.accounts import statement_reconcile
 from app.services.balance_at import BalanceContext
-from app.services.bank_line_days import day_made
 from app.services.statement_match import (
     AddPass,
     MintedEnvelopes,
@@ -336,7 +335,7 @@ def _two_lines_filed(seed_user, *, by_rule):
     purchases = [
         create_purchase_from_line(PurchaseCreation(
             line_id=line.id, transaction_id=envelope.id,
-            reviewed_line=ReviewedLine(line_id=line.id, happened_on=day_made(line)),
+            reviewed_line=ReviewedLine(line_id=line.id, happened_on=line.days.made_on),
         ), adds, MintedEnvelopes.none_yet())
         for line in lines
     ]

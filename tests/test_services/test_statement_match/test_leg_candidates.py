@@ -43,7 +43,6 @@ from app.services import (
     statement_match,
     transfer_service,
 )
-from app.services.bank_line_days import day_made
 from app.services.money_moved import explained
 from app.services.statement_match import (
     CandidateRow,
@@ -579,7 +578,7 @@ class TestAStaleFormIsRefused:
         (leg,) = _of_transfer(scope.candidates.rows, transfer)
         submission = MatchSubmission(
             lines=frozenset({
-                ReviewedLine(line_id=line.id, happened_on=day_made(line)),
+                ReviewedLine(line_id=line.id, happened_on=line.days.made_on),
             }),
             rows=frozenset({as_reviewed(leg)}),
         )
@@ -638,7 +637,7 @@ class TestAStaleFormIsRefused:
             statement_match.accept_match(
                 MatchSubmission(
                     lines=frozenset({
-                        ReviewedLine(line_id=line.id, happened_on=day_made(line)),
+                        ReviewedLine(line_id=line.id, happened_on=line.days.made_on),
                     }),
                     rows=frozenset({forged}),
                 ),

@@ -18,7 +18,7 @@ what IS the amount?             :mod:`._amount_source`    (see below)
 what was carried into it?       :mod:`._carry`            (no loan analog)
 what would a row be worth?      :mod:`._definition_cash`  (see below)
 what does a pass derive live?   :mod:`._amount_basis`     (no loan analog)
-what does a loan resolve to?    :mod:`._loan_pricing`     (no loan analog)
+what does a loan payment cost?  :mod:`._loan_pricing`     (no loan analog)
 what does an installment cost?  :mod:`._loan_installment` ``loan_resolver``
 what was it worth?              :mod:`._amounts`          ``loan_ledger._replay``
 did the bank show it?           :mod:`~app.services.typed_balances` (no loan analog)
@@ -221,19 +221,15 @@ from app.services.typed_balances import (
     governing_account_opening,
     statement_coverage,
 )
-# The loan-pricing leaf FIRST, because it is the bottom of this package's
-# pricing line: ``_loan_installment`` -> ``_loan_pricing`` -> ``_amount_basis``
-# -> ``_amount_source``, and the block below reads in tier order.
-from ._loan_pricing import (
-    LoanPricing,
-    loan_pricing,
-)
+# In tier order: what a pass derives live is the bottom of this package's pricing line,
+# ``_amount_basis`` -> ``_loan_pricing`` -> ``_definition_cash`` -> ``_amount_source``.
 from ._amount_basis import (
     AmountBasis,
     amount_basis,
     baseline_amount_basis,
     derived_amount_basis,
 )
+from ._loan_pricing import derive_cash
 from ._amount_rule import (
     AmountRule,
     amount_rule,
@@ -325,7 +321,6 @@ __all__ = [
     "AnchorPoint",
     "BooksStart",
     "BooksStartKind",
-    "LoanPricing",
     "governing_account_opening",
     "governing_anchor",
     "governing_anchor_on",
@@ -365,7 +360,7 @@ __all__ = [
     "elsewhere_purchase_sum",
     "load_definition_inputs",
     "load_settlement_inputs",
-    "loan_pricing",
+    "derive_cash",
     "cash_leg_of",
     "movement_cash_leg",
     "movement_figure_for",

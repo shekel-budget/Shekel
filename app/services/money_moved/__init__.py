@@ -36,9 +36,8 @@ The answer lived in :mod:`app.services.cash_ledger` until step#6231, which
 imports the loan packages, so the loan loaders could not ask it and picked
 their payments by the transfer's status instead: a second rule for one fact.
 This package imports :mod:`app.services.transfer_legs`,
-:mod:`app.services.settle_day`, :mod:`app.services.typed_balances` and two leaves,
-:mod:`app.services.account_projection` and :mod:`app.services.bank_line_days`, and nothing
-higher.
+:mod:`app.services.settle_day`, :mod:`app.services.typed_balances` and
+:mod:`app.services.account_projection`, and nothing higher.
 
 **It asks nothing of a plan's state** (step#6230): money the bank took moved,
 whatever became of the bill or envelope it was recorded for.  It does ask the

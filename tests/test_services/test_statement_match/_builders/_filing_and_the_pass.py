@@ -29,7 +29,6 @@ from app.services.statement_match import (
 from app.services.statement_match._accounts import PassAccounts
 from app.services.statement_match._cash_back_lines import CashBackLines
 from app.services.statement_match._vocabulary import FiledMerchants
-from app.services.bank_line_days import day_made
 from app.services.one_off import OneOffToPlace, place_one_off
 from app.services.pay_calendar import calendar_for
 from tests._ledger_rows import a_transaction
@@ -138,7 +137,7 @@ def as_shown(line):
     Returns:
         The :class:`~app.services.statement_match.ReviewedLine`.
     """
-    return ReviewedLine(line_id=line.id, happened_on=day_made(line))
+    return ReviewedLine(line_id=line.id, happened_on=line.days.made_on)
 
 
 def filed_by(seed_user, line, envelope, *, by_rule, adds=None):

@@ -43,6 +43,7 @@ from app.models.account import Account
 from app.models.user import User
 from app.services.account_resolver import resolve_cash_flow_set
 from app.services.cash_flow_set import CashFlowSet
+from app.services.movement_account import archived_refusal
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,11 @@ class PassAccounts:
         statement_name: What the owner calls that account, for a sentence
             that has to tell it from another of theirs
             (:attr:`~._already_held.AlreadyHeld.what_to_do`).
+        add_refusal: Why nothing new can be added as a purchase from this
+            statement, or ``None`` where it can: its account is archived
+            (:func:`~app.services.movement_account.archived_refusal`, step#5116).
+            Matching, skipping and undoing a match are about money the books
+            already hold and stay open.
         budget_ids: The accounts whose envelopes this statement's spending can
             be filed into, never empty, the owner's PRIMARY account first where
             the statement's account is one of the owner's checking-and-cards
@@ -69,6 +75,7 @@ class PassAccounts:
     owner_id: int
     statement_id: int
     statement_name: str
+    add_refusal: "str | None"
     budget_ids: "tuple[int, ...]"
 
     @classmethod
@@ -98,9 +105,11 @@ class PassAccounts:
             CashFlowSet.single(account) if owned is None
             else owned.seen_from(account)
         )
+        archived = archived_refusal(account, "purchase")
         return cls(
             owner_id=owner_id, statement_id=account_id,
             statement_name=account.name,
+            add_refusal=None if archived is None else f"{archived}.",
             budget_ids=budget.member_ids,
         )
 

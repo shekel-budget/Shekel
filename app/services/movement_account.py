@@ -342,6 +342,29 @@ def admitted_purchase_account_id(txn: Transaction, account_id: int) -> int:
     return _admitted(txn, account_id, purchase_accounts, movement="purchase")
 
 
+def archived_refusal(account: Account, movement: str) -> str | None:
+    """Return why no *movement* can be filed on *account*, or ``None`` while it is active.
+
+    One sentence for the forms that pick an account and for a bank statement, whose
+    account is the only one its lines can be on (step#5116): the statement's page
+    withholds Add with it and the door raises it.
+
+    Args:
+        account: The account the money moved on.
+        movement: What to call it: ``"payment"`` or ``"purchase"``.
+
+    Returns:
+        The sentence with no stop at its end, so a form can go on to say that another
+        account may be picked; ``None`` for an active account.
+    """
+    if account.is_active:
+        return None
+    return (
+        f"'{account.name}' is archived, so a {movement} cannot be filed "
+        "on it. Unarchive the account first"
+    )
+
+
 def _admitted(
     txn: Transaction, account_id: int,
     listed: Callable[[Transaction, OwnerAccounts], tuple[Account, ...]],
@@ -370,11 +393,9 @@ def _admitted(
     account = db.session.get(Account, account_id)
     if account is None or account.user_id != txn.user_id:
         raise NotFoundError("Account not found.")
-    if not account.is_active:
-        raise ValidationError(
-            f"'{account.name}' is archived, so a {movement} cannot be filed "
-            "on it. Unarchive the account first, or pick another."
-        )
+    archived = archived_refusal(account, movement)
+    if archived is not None:
+        raise ValidationError(f"{archived}, or pick another.")
     offered = listed(txn, owner_accounts(txn.user_id))
     if account.id in {a.id for a in offered}:
         return account.id
@@ -597,11 +618,9 @@ def _named_card(txn: Transaction, card_account_id: int, *, what: str) -> Account
     account = db.session.get(Account, card_account_id)
     if account is None or account.user_id != txn.user_id:
         raise NotFoundError("Account not found.")
-    if not account.is_active and account.id != txn.account_id:
-        raise ValidationError(
-            f"'{account.name}' is archived, so a purchase cannot be filed "
-            "on it. Unarchive the account first, or pick another."
-        )
+    archived = archived_refusal(account, "purchase")
+    if archived is not None and account.id != txn.account_id:
+        raise ValidationError(f"{archived}, or pick another.")
     if not is_revolving(account):
         raise ValidationError(
             f"'{account.name}' is not a credit card, so {what} cannot go "

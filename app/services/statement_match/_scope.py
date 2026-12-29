@@ -486,6 +486,24 @@ class ReviewScope:
             self.account_id, self.books_start, posted_on, subject,
         )
 
+    def reject_add_on_an_archived_account(self) -> None:
+        """Refuse to add a purchase from an archived account's statement.
+
+        The door's half of what the page withholds Add with
+        (:attr:`~._accounts.PassAccounts.add_refusal`, step#5116).  Asked before a
+        destination is resolved: the purchase door's own refusal
+        (:func:`~app.services.movement_account.admitted_purchase_account_id`)
+        comes after an envelope may have been made, and lets a purchase into an
+        envelope that is on the archived account itself.
+
+        Raises:
+            ValidationError: When the statement's account is archived.
+        """
+        if self.accounts.add_refusal is not None:
+            raise ValidationError(
+                f"{self.accounts.add_refusal}  Nothing was changed."
+            )
+
     @classmethod
     def build(cls, ctx: "BalanceContext", account_id: int) -> "ReviewScope":
         """Derive the scope for one pass over one account.

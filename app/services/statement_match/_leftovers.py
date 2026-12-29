@@ -117,8 +117,6 @@ if TYPE_CHECKING:  # pragma: no cover -- the edge back would be a cycle
     # right: a line is built before the pass that rules on it exists.  The
     # safeguard value is an annotation for the same reason: it is set by
     # that pass, after the line exists.
-    from app.services.pay_calendar import DerivedPeriod
-
     from ._already_held import AlreadyHeld
     from ._verdict import RuleVerdict
 
@@ -180,13 +178,11 @@ class CreatableLine:  # pylint: disable=too-many-instance-attributes
             :func:`_marked_joining` -- the facts it rests on belong to the PASS
             and are not known when this value is built.
         withheld: Why the create door would REFUSE this line, or ``None``
-            when it would not.  **Symmetric with**
-            :attr:`RecordableInflow.withheld` **and asked of the same
-            predicate**: no saved pay period covers the day the purchase was
-            made, so there is no budget for it to belong to.  It is a
-            different fact from :attr:`warning`, which explains why the line
-            is still here; this says the ADD control may not be rendered at
-            all.
+            when it would not (:func:`_add_refusal`): the account is archived,
+            the bank contradicts itself, or no saved pay period covers the day
+            the purchase was made.  It is a different fact from :attr:`warning`,
+            which explains why the line is still here; this says the ADD control
+            may not be rendered at all.
         warning: The whole sentence the screen prints beside this line, or
             ``None``.  **Composed in the service and printed unbranched**
             (finding **N-359**, plan step ``bank_import:X-gf-3a``): it is the
@@ -372,7 +368,7 @@ class _SplitLines:
 
 
 def _creatable_lines(
-    calendar, unmatched: "list[BankLine]",
+    scope: ReviewScope, unmatched: "list[BankLine]",
     destinations: "list[PurchaseDestination]",
     answers: MerchantAnswers,
 ) -> "_SplitLines":
@@ -403,10 +399,8 @@ def _creatable_lines(
     :func:`~._scope.reject_impossible_days` ask it too.
 
     Args:
-        calendar: The owner's
-            :class:`~app.services.pay_calendar.PayCalendar`, which places each
-            line.  Taken rather than loaded, so one request holds ONE calendar
-            (:func:`review_set`).
+        scope: The pass, whose one calendar places each line and whose account
+            says whether anything can be added at all.
         unmatched: The bank lines inside the calendar no proposal explains.
         destinations: Every offerable budget line
             (:func:`~._destinations.destinations_for`, narrowed by
@@ -509,8 +503,7 @@ def _creatable_lines(
                 add_shut.append(barred)
             continue
         creatable.append(_one_creatable(
-            line, calendar.period_containing(line.happened_on), by_period,
-            answers.view,
+            line, scope, by_period, answers.view,
         ))
     return _SplitLines(
         creatable=_marked_joining(creatable),
@@ -711,7 +704,7 @@ def _marked_joining(
 
 def _one_creatable(
     line: BankLine,
-    period: "DerivedPeriod | None",
+    scope: ReviewScope,
     by_period: "dict[int, list[PurchaseDestination]]",
     view: RuleView,
 ) -> CreatableLine:
@@ -719,7 +712,8 @@ def _one_creatable(
 
     Args:
         line: The bank line.
-        period: The pay period covering the day it was MADE, or ``None``.
+        scope: The pass, whose calendar says which pay period covers the day the
+            line was MADE, if any.
         by_period: The offerable destinations, grouped by period.
         view: What the owner has said and what it can resolve against.
 
@@ -737,9 +731,10 @@ def _one_creatable(
         period test, which is what let plan step ``bank_import:X-gm`` add a
         second refusal to this value without adding a second guard.
     """
+    period = scope.calendar.period_containing(line.happened_on)
     period_id = None if period is None else period.period_id
     offered = by_period.get(period_id, [])
-    withheld = _add_refusal(line, period_id)
+    withheld = _add_refusal(line, period_id, scope)
     return CreatableLine(
         line=line,
         pay_period_id=period_id,
@@ -759,21 +754,25 @@ def _one_creatable(
     )
 
 
-def _add_refusal(line: BankLine, period_id: "int | None") -> "str | None":
+def _add_refusal(
+    line: BankLine, period_id: "int | None", scope: ReviewScope,
+) -> "str | None":
     """Return why the create door would refuse *line*, or ``None``.
 
-    Plan step ``bank_import:X-gm``.  **The screen's half of two refusals the
+    Plan step ``bank_import:X-gm``.  **The screen's half of three refusals the
     door raises, in the order the door raises them**, so an owner who reaches
-    the door anyway is told the same thing the card told them:
+    the door anyway is told the same thing the card told them: an archived
+    account's statement adds nothing
+    (:meth:`~._scope.ReviewScope.reject_add_on_an_archived_account`),
     :func:`~._scope.reject_impossible_days` fires before a destination is
     resolved (beside :meth:`~._scope.ReviewScope.reject_line_before_books_open`
     and for its reason), and :meth:`~._scope.ReviewScope.period_holding` fires
-    when one is.  Both can hold of one line -- a swipe dated before the first
-    payday whose bank also contradicts itself -- and stating the LATER one
+    when one is.  More than one can hold of one line -- a swipe dated before the
+    first payday whose bank also contradicts itself -- and stating the LATER one
     would name a refusal the owner never reaches.
 
-    **Neither sentence is composed here.**  Both are read from the module that
-    the door raises them from, which is :func:`~._scope.no_period_refusal`'s
+    **No sentence is composed here.**  Each is read from where the door raises
+    it from, which is :func:`~._scope.no_period_refusal`'s
     own rule; this function is the ORDER and nothing else.
 
     Args:
@@ -782,10 +781,13 @@ def _add_refusal(line: BankLine, period_id: "int | None") -> "str | None":
             **The MADE day**, which is the day this purchase would be placed
             by and the day this was resolved from -- one derivation, so the
             screen and the door cannot name two periods.
+        scope: The pass, which holds whether its account is archived.
 
     Returns:
         The refusal sentence, or ``None`` when the door would take the line.
     """
+    if scope.accounts.add_refusal is not None:
+        return scope.accounts.add_refusal
     if line.states_impossible_days:
         return impossible_days_refusal(line)
     if period_id is None:
@@ -948,8 +950,7 @@ def leftovers(
     # and the direction is one of its inputs.
     by_pipeline = _by_pipeline(unmatched, answers)
     split = _creatable_lines(
-        scope.calendar, by_pipeline[LinePipeline.PURCHASE], destinations,
-        answers,
+        scope, by_pipeline[LinePipeline.PURCHASE], destinations, answers,
     )
     return Leftovers(
         creatable=split.creatable,

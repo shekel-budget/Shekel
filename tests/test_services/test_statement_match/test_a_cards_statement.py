@@ -30,6 +30,7 @@ from app.services.statement_match import (
     RuleAnswer,
     file_new_swipes,
     release_match,
+    review_set,
     state_rules,
     RuleView,
 )
@@ -339,6 +340,88 @@ class TestCheckingOpensItsBooksAfterTheCharge:
 
         assert _left_in(envelope.id) == Decimal("160.00")
         assert _balance(seed_user, card) == Decimal("-540.00")
+
+
+class TestAnArchivedCardsStatementAddsNothing:
+    """Its lines are kept, matched and undone; none becomes a purchase (step#5116)."""
+
+    _SAID = (
+        "'Everyday Card' is archived, so a purchase cannot be filed on it. "
+        "Unarchive the account first."
+    )
+
+    @pytest.fixture(name="line")
+    def _line(self, seed_user, card):
+        """A charge on the card, whose merchant is filed in Groceries, and the card archived."""
+        a_rule(
+            seed_user, "Corner Market", account=card,
+            template_id=_groceries(seed_user).template_id,
+        )
+        line = _charge(seed_user, card)
+        card.is_active = False
+        db.session.commit()
+        return line
+
+    def test_the_page_offers_no_add_and_says_the_account_is_archived(self, seed_user, card, line):
+        """The answer does nothing here, and Match stays open: a row may explain the line."""
+        review = review_set(a_scope(seed_user, card))
+
+        (creatable,) = review.creatable
+        assert creatable.line.line_id == line.id
+        assert (creatable.withheld, creatable.placement) == (self._SAID, None)
+        assert creatable.verdict is None
+        assert file_new_swipes(
+            a_scope(seed_user, card), line.sightings[0].import_id,
+        ).filed_count == 0
+
+    @pytest.mark.parametrize("where", ["checking", "the card", "a new envelope"])
+    def test_the_door_refuses_it_wherever_it_would_go(self, seed_user, card, line, where):
+        """In the page's words, with nothing written, an envelope of the card's own included."""
+        destination = {
+            "checking": lambda: {"transaction_id": _groceries(seed_user).id},
+            "the card": lambda: {"transaction_id": _groceries(seed_user, account=card).id},
+            "a new envelope": lambda: {"new_envelope": NewEnvelope(
+                name="Corner Market",
+                category_id=seed_user["categories"]["Groceries"].id,
+            )},
+        }[where]()
+        db.session.commit()
+        rows = db.session.query(Transaction).count()
+
+        with pytest.raises(ValidationError) as caught:
+            _file(seed_user, card, line, **destination)
+
+        assert str(caught.value) == f"{self._SAID}  Nothing was changed."
+        assert db.session.query(Transaction).count() == rows
+        assert not all_events()
+
+    def test_unarchived_it_is_filed_again(self, seed_user, card, line):
+        """The remedy the sentence names."""
+        card.is_active = True
+        db.session.commit()
+
+        (creatable,) = review_set(a_scope(seed_user, card)).creatable
+        assert creatable.withheld is None
+        _file(
+            seed_user, card, line,
+            transaction_id=creatable.placement.destination.transaction_id,
+        )
+
+        assert _balance(seed_user, card) == Decimal("-540.00")
+
+    def test_a_match_made_before_is_still_undone(self, seed_user, card):
+        """The $40.00 filed while the card was in use comes off it."""
+        created = _file(
+            seed_user, card, _charge(seed_user, card),
+            transaction_id=_groceries(seed_user).id,
+        )
+        card.is_active = False
+        db.session.commit()
+
+        release_match(created.match_id, seed_user["user"].id, card.id)
+        db.session.commit()
+
+        assert _balance(seed_user, card) == _OWED
 
 
 class TestACardsMerchantNamesAnEnvelopeOnChecking:

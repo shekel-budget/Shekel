@@ -462,6 +462,8 @@ def create_purchase_from_line(
     # written (:func:`~._income.record_income_from_line`), and the savepoint
     # that would have covered it is the batch's rather than this door's.
     scope.reject_line_before_books_open(line.posted_on, "this purchase")
+    # An archived account takes no new purchase, whichever envelope it would go in.
+    scope.reject_add_on_an_archived_account()
     # **The third refusal that has to fire here for the same reason** (plan
     # step ``bank_import:X-gm``, finding **N-325**).  A line the bank dates
     # MADE after it POSTED can become no purchase at all: ``create_entry``

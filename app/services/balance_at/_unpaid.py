@@ -13,7 +13,11 @@ wherever there is such a place, and step#5221 makes the two one (a Decision on t
 **The whole owner is loaded once a pass, whatever was asked** (a Decision on the card).  A row
 its owner moved to another account or paycheck still answers its place, so a load narrowed to
 either would miss it and its place would read as unpaid a second time.  Measured 2026-12-28 on a
-production copy: 3 statements for all 633, against 33 one account at a time.
+production copy: 4 statements for all 633, against 33 one account at a time.
+
+**Past the last saved paycheck** the same value comes from the same walk
+(:func:`~._owner_definitions.owed_past_the_schedule`), one definition at a time, since its
+readers want each occurrence priced (``_cash_estimate``, ``_card_estimate``).
 
 **A pass is a read.**  What it answered stands while the pass does, so an act that writes builds
 a new pass before it asks again, as it must for every other answer a pass holds.

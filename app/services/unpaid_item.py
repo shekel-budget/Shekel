@@ -116,7 +116,7 @@ class UnpaidItem:
 
     @property
     def _names_it(self) -> Record | Definition:
-        """What says its name, its category and which way its money goes: its row, if saved."""
+        """What says its name and which way its money goes: its row, if saved."""
         return self.definition if self.record is None else self.record
 
     @property
@@ -139,11 +139,6 @@ class UnpaidItem:
     def name(self) -> str | None:
         """What it is called.  A transfer's two sides are shown under names of their own."""
         return self._names_it.name
-
-    @property
-    def category_id(self) -> int | None:
-        """Its category, or ``None``."""
-        return self._names_it.category_id
 
     @property
     def place_in_line(self) -> int | None:

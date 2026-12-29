@@ -23,7 +23,6 @@ from app.extensions import db
 from app.services.amount_ownership import state_own_amount
 from app.services.balance_at import BalanceContext, cash_balance_at, unpaid
 from app.services.balance_at._plan import loan_plan
-from app.services.balance_at._unpaid import with_no_row
 from app.services.cash_ledger import planned_deltas
 from app.services.transfer_legs import leg_of
 from app.services.unpaid_item import ItemKey, key_of
@@ -48,6 +47,7 @@ from tests.test_services.test_balance_at.agreement import (
     NO_ROW,
     NOT_NAMED,
     disagreements,
+    with_no_row,
 )
 
 _AS_OF = date(2026, 3, 1)
@@ -165,14 +165,14 @@ class TestWhatAnItemSays:
         assert len(unpaid(ctx).on(rent.newest_account_id)) == 9
         assert with_no_row(ctx) == EMPTY_TUPLE
 
-    def test_its_name_and_category_are_its_rows(self, seed_user, seed_periods):
+    def test_its_name_is_its_rows(self, seed_user, seed_periods):
         """A bill its owner renamed on the row alone is called what the row says."""
         row = generate_row_of(make_expense_template(db.session, seed_user), seed_periods[0])
         row.name = "Rent, January"
 
-        (item,) = unpaid(_pass(seed_user)).items
+        items = unpaid(_pass(seed_user)).items
 
-        assert (item.name, item.category_id) == ("Rent, January", row.category_id)
+        assert [item.name for item in items] == ["Rent, January"]
 
     def test_only_a_bill_kept_as_an_envelope_takes_purchases(self, seed_user, seed_periods):
         """Of an envelope, a plain bill and a transfer, the envelope alone does."""

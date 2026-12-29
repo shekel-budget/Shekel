@@ -23,8 +23,10 @@ from typing import NamedTuple
 from app.exceptions import AmountUnresolvable
 from app.services.balance_at import BalanceContext, unpaid
 from app.services.balance_at._cash_estimate import _is_card_payment, _priced_walks
-from app.services.balance_at._definition_walk import as_its_item
-from app.services.balance_at._unpaid import with_no_row
+from app.services.balance_at._definition_walk import (
+    as_its_item, unwritten_occurrences_each, WalkedPaychecks,
+)
+from app.services.balance_at._owner_definitions import owner_definitions
 from app.services.cash_ledger import amounts_by_key_or_none
 from app.services.pay_period_discards import regenerable
 from app.services.recurrence import definition_recurs
@@ -102,6 +104,32 @@ def disagreements(ctx: BalanceContext) -> Compared:
     return Compared(found, rows=len(untouched), prices=prices)
 
 
+def with_no_row(ctx: BalanceContext) -> tuple[UnpaidItem, ...]:
+    """Return what the owner's schedules name in the saved paychecks that no row answers.
+
+    The walk a loan's plan counts such a payment by (``_plan_definitions``), over every
+    definition.  A row in ANY state answers its place, one its owner deleted too.
+
+    Args:
+        ctx: The read pass.
+
+    Returns:
+        The items, definition by definition and ascending in each; ``()`` for an owner with no
+        saved paycheck.
+    """
+    horizon = ctx.calendar().horizon()
+    if horizon is None:
+        return ()
+    held = owner_definitions(ctx)
+    walked = unwritten_occurrences_each(
+        [*held.transactions, *held.transfers], ctx,
+        through=horizon, paychecks=WalkedPaychecks.SAVED_OR_PROJECTED,
+    )
+    return tuple(
+        item for items in walked for item in items if not item.period.is_projected
+    )
+
+
 def _worked_out(definitions: dict, ctx: BalanceContext) -> dict[ItemKey, UnpaidItem]:
     """Return every item *definitions*' schedules name in a saved paycheck, by its key.
 
@@ -120,13 +148,14 @@ def _worked_out(definitions: dict, ctx: BalanceContext) -> dict[ItemKey, UnpaidI
 
 def _facts(item: UnpaidItem) -> dict[str, object]:
     """Return what *item* says of itself but its price, by name."""
+    says = item.definition if item.record is None else item.record
     return {
         **item.days._asdict(),
         "paycheck": item.period.period_id,
         "accounts": item.accounts,
         "series_number": item.series_number,
         "name": item.name,
-        "category_id": item.category_id,
+        "category_id": says.category_id,
     }
 
 

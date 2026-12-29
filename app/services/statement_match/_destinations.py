@@ -71,19 +71,15 @@ def destinations_for(
       account, a statement is one bank's record of one account* until then,
       which is true of the MOVEMENT and not of the envelope: a card's swipe
       moves money on the card and comes out of an envelope on Checking, and
-      ``create_entry`` admits it there (ruling **R-CC37**).  Ownership through
-      the paycheck; ``C13-b`` REFUSED ``Transaction.user_id``.  **The ids come
-      from the calendar
-      rather than from a correlated subquery on ``pay_periods.user_id``, and
-      that is what makes the span lookup below total** (pay-calendar plan step
-      C4-a-4): the scan filters on
-      :meth:`~app.services.pay_calendar.PayCalendar.saved_by_id`'s own keys and
-      then indexes that same mapping, so a row it cannot place is
-      unconstructible rather than skipped.  Inside a COMMAND the two reads are
-      separate snapshots under READ
-      COMMITTED, so a concurrent payday INSERT between them is expressible, and
-      scoping by the calendar's own ids means the query simply does not ask
-      about a period the calendar has not got;
+      ``create_entry`` admits it there (ruling **R-CC37**).  **That is what
+      makes the span lookup below total** (pay-calendar plan step C4-a-4), and
+      it is so by two ways in.  An unpaid row is one
+      :func:`~app.services.balance_at.unpaid` placed on this pass's calendar,
+      which refuses a row whose paycheck it has not got.  A paid row is asked
+      for by the ids of
+      :meth:`~app.services.pay_calendar.PayCalendar.saved_by_id`, the mapping
+      the lookup indexes, so a payday another command saves in between is
+      never asked about;
     * it is in the pass's budget, as everything the review offers is
       (a Decision on step#5219);
     * it TRACKS PURCHASES -- ``entry_service.create_entry`` refuses a parent
@@ -165,10 +161,9 @@ def destinations_for(
         order: a line is offered its own paycheck's alone, and the chooser
         sorts the names it draws.
     """
-    # The owner's SAVED paychecks, keyed the way a row names one.  This ONE
-    # mapping is both halves of the answer -- the scan's ownership scope on the
-    # line below, and the span every offered row is labelled by -- so the two
-    # cannot describe different schedules and the lookup cannot miss.
+    # The owner's SAVED paychecks, keyed the way a row names one: the span every
+    # offered row is labelled by, and which paid rows are the owner's to offer.
+    # An unpaid one was placed on this same calendar by ``unpaid``.
     spans = ctx.calendar().saved_by_id()
     still_unpaid = [
         side.item.saved_row.id
@@ -206,8 +201,8 @@ def destinations_for(
             transaction_id=txn.id,
             name=txn.name,
             category_id=txn.category_id,
-            # Indexed rather than searched, and a ``KeyError`` here is
-            # unconstructible: the filter above IS this mapping's key set.
+            # Indexed rather than searched: every row above is in one of these
+            # paychecks, a paid one by the filter and an unpaid one by ``unpaid``.
             period=spans[txn.pay_period_id],
             is_settled=txn.status.is_settled,
             # The row's identity ACROSS periods, which is what a merchant

@@ -6,9 +6,11 @@ own for saved rows that say Projected, so each would find nothing once a row nob
 no longer saved (step#5221).
 
 :func:`unpaid` answers every unpaid item in the saved paychecks, off the saved rows today.
-:func:`with_no_row` answers apart what a schedule names in a saved paycheck and no row answers,
-which a loan's plan counts and the account paying it does not: one list would move a figure
-wherever there is such a place, and step#5221 makes the two one (a Decision on the card).
+What a schedule names in a saved paycheck and no row answers is not among them.  A loan's plan
+counts such a payment, by a walk of its own
+(:func:`~._plan_definitions.estimated_from_definitions`), and the account paying it does not: one
+list would move a figure wherever there is one, and step#5221 makes the two one (a Decision on
+the card).
 
 **The whole owner is loaded once a pass, whatever was asked** (a Decision on the card).  A row
 its owner moved to another account or paycheck still answers its place, so a load narrowed to
@@ -45,9 +47,6 @@ from app.utils.balance_predicates import (
     balance_contributing_clause,
     is_projected_clause,
 )
-
-from ._definition_walk import WalkedPaychecks, unwritten_occurrences_each
-from ._owner_definitions import owner_definitions
 
 if TYPE_CHECKING:
     # Type-only: the read pass imports the seam, never the reverse
@@ -129,32 +128,6 @@ def unpaid(ctx: BalanceContext) -> Unpaid:
     return held
 
 
-def with_no_row(ctx: BalanceContext) -> tuple[UnpaidItem, ...]:
-    """Return what the owner's schedules name in the saved paychecks that no row answers.
-
-    A row in ANY state answers its place, one its owner deleted too
-    (:func:`~._definition_walk.unwritten_occurrences_each`).
-
-    Args:
-        ctx: The read pass.
-
-    Returns:
-        The items, definition by definition and ascending in each; ``()`` for an owner with no
-        saved paycheck.
-    """
-    horizon = ctx.calendar().horizon()
-    if horizon is None:
-        return ()
-    held = owner_definitions(ctx)
-    walked = unwritten_occurrences_each(
-        [*held.transactions, *held.transfers], ctx,
-        through=horizon, paychecks=WalkedPaychecks.SAVED_OR_PROJECTED,
-    )
-    return tuple(
-        item for items in walked for item in items if not item.period.is_projected
-    )
-
-
 def _unpaid_rows(
     model: type[Transaction] | type[Transfer], ctx: BalanceContext,
 ) -> list[Record]:
@@ -180,4 +153,4 @@ def _unpaid_rows(
     )
 
 
-__all__ = ["Unpaid", "unpaid", "with_no_row"]
+__all__ = ["Unpaid", "unpaid"]

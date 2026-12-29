@@ -121,6 +121,27 @@ def figure_was_authored(data: Mapping[str, object], field: str) -> bool:
     return data[field] != data[rendered_key]
 
 
+def take_a_pick(data: MutableMapping[str, object], field: str) -> object | None:
+    """Take the choice *data* makes for *field* out of it, ``None`` where nobody made one.
+
+    One of a group of buttons is always pressed and every save posts it, so **the answer
+    the form was drawn with is no choice**.  Read as one, a card drawn before its item's
+    setting changed would hold the paycheck to the old one over a change of its notes
+    (step#6530), and an expense moved to another paycheck would keep the answer it had in
+    the first (step#6129).
+
+    Args:
+        data: The schema-loaded payload; the answer and its companion leave it.
+        field: The answer's name within *data*.
+
+    Returns:
+        The answer picked, or ``None`` where the buttons were left as drawn, or not drawn.
+    """
+    picked = data.pop(field, None)
+    drawn = data.pop(as_rendered_field(field), None)
+    return None if picked == drawn else picked
+
+
 def keep_only_a_typed_due_date(data: MutableMapping[str, object]) -> None:
     """Drop a save's ``due_date`` unless somebody changed it, and its companion always.
 

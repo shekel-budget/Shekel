@@ -1,0 +1,14 @@
+{# Where a form that adds an expense draws what it will say of Unplanned money
+   (step#6129), asked for again on each event `when` names: the paycheck, the account and
+   the type are on the form, and the answer follows them.  An answer already picked goes with
+   the question and comes back picked.  The form's own `hx-disabled-elt` is not for it. #}
+{% macro asked_again(when) %}
+<div hx-get="{{ url_for('transactions.get_answer_to_add') }}"
+     hx-trigger="{{ when }}"
+     hx-include="closest form"
+     hx-params="account_id,pay_period_id,transaction_type_id,one_time_answer_id,one_time_answer_id_as_rendered"
+     hx-target="this" hx-swap="innerHTML" hx-sync="this:replace"
+     hx-disabled-elt="unset">
+  {{- caller() -}}
+</div>
+{% endmacro %}

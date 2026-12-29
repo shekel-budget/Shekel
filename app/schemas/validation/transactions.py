@@ -25,6 +25,7 @@ from app.schemas.validation._leftover import (
     LeftoverAnswerFieldsMixin,
     PaycheckAnswerField,
 )
+from app.schemas.validation._one_time_answer import OneTimeAnswerSchema
 
 
 class TransactionUpdateSchema(BaseSchema):
@@ -230,7 +231,7 @@ class TransactionUpdateSchema(BaseSchema):
     version_id = RowId(validate=validate.Range(min=1))
 
 
-class TransactionItemUpdateSchema(TransactionUpdateSchema):
+class TransactionItemUpdateSchema(TransactionUpdateSchema, OneTimeAnswerSchema):
     """The row's fields plus the settings of the ITEM the row is.
 
     Loaded by the PATCH door for a PLACED row alone -- a rule-less
@@ -243,7 +244,10 @@ class TransactionItemUpdateSchema(TransactionUpdateSchema):
     why), so every other row is a recurring definition's and loads the row
     schema, which declares neither.
 
-    Both carry deliberately NO load_default: the quick-edit and inline
+    **What the row says of the money set aside for one-time expenses is the ROW's**
+    (step#6129), and is here because no repeating item's row is asked.
+
+    The first two carry deliberately NO load_default: the quick-edit and inline
     PATCH forms render no control for them, and without a default a PATCH that
     omits them leaves them untouched, so a quick-edit cannot silently
     clear them.  The popover's visibility checkbox has a hidden "false" beside
@@ -261,7 +265,7 @@ class TransactionItemUpdateSchema(TransactionUpdateSchema):
     template_version_id = RowId(validate=validate.Range(min=1))
 
 
-class TransactionCreateSchema(LeftoverAnswerFieldsMixin, BaseSchema):
+class TransactionCreateSchema(LeftoverAnswerFieldsMixin, OneTimeAnswerSchema):
     """Validates POST data for creating a ONE-OFF from the Add Transaction modal.
 
     A one-off is a rule-less DEFINITION plus its placed row since plan step
@@ -299,7 +303,7 @@ class TransactionCreateSchema(LeftoverAnswerFieldsMixin, BaseSchema):
     companion_visible = fields.Boolean(load_default=False)
 
 
-class InlineTransactionCreateSchema(LeftoverAnswerFieldsMixin, BaseSchema):
+class InlineTransactionCreateSchema(LeftoverAnswerFieldsMixin, OneTimeAnswerSchema):
     """Validates POST data for creating a ONE-OFF from a grid cell.
 
     The same definition-plus-row split :class:`TransactionCreateSchema`

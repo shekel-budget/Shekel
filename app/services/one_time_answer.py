@@ -6,7 +6,8 @@ An owner may set money aside in every paycheck for spending nobody has planned
 one-time expenses come out of that money, and each row says whether it does and, where it
 moved on from an ended paycheck, which paycheck's (step#6129).  This module is what a row
 says when it is added (:func:`terms_when_added`) and once it has moved
-(:func:`terms_after_a_move`), or been ticked or not in his average (:func:`terms_when_counted`).
+(:func:`terms_after_a_move`), been ticked or not in his average (:func:`terms_when_counted`),
+or been given an answer by hand (:func:`terms_as_picked`).
 
 **Added to a paycheck that has not begun, an expense is on top of its Unplanned money**; to
 the running one or an earlier one, or by a bank line, it comes out.  The money stands for
@@ -98,6 +99,23 @@ def terms_when_counted(
         return replace(terms, answer=OneTimeAnswerEnum.LEFT_OUT)
     added = terms_when_added(is_income=False, payday=payday, today=added_on)
     return replace(terms, answer=added.answer)
+
+
+def terms_as_picked(
+    terms: OneTimeTerms, picked: OneTimeAnswerEnum | None,
+) -> OneTimeTerms:
+    """Return what an expense saying *terms* says once its owner picks an answer.
+
+    It stays the paycheck's it is.  A row that is not asked goes on saying nothing,
+    whatever a form sends.
+
+    Args:
+        terms: What the row says now, or would by itself.
+        picked: The answer, or ``None`` where he picked none.
+    """
+    if picked is None or terms.answer is None:
+        return terms
+    return replace(terms, answer=picked)
 
 
 def terms_of(row: Transaction) -> OneTimeTerms:
@@ -198,6 +216,7 @@ __all__ = [
     "paycheck_of",
     "state_terms",
     "terms_after_a_move",
+    "terms_as_picked",
     "terms_of",
     "terms_when_added",
     "terms_when_counted",

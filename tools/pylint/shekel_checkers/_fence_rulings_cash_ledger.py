@@ -208,6 +208,9 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # One of those figures taken apart (step#6129): what each one-time expense took
     # from ONE row, for the list on that row's popup.  Non-producer on the same ground.
     "taken_by",
+    # And which rows those are that an expense comes out of (step#6129), before it is
+    # said to.  It answers rows and no figure.
+    "set_aside_for",
     # The PER-ITEM forms of the two batches (ruling#4557): the same
     # body, one load for the set, and a refused item answers ``None`` alone
     # where its batch refuses the set.  Non-producers on their batches'

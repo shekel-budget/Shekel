@@ -35,6 +35,7 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from app.enums import OneTimeAnswerEnum
+from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services.one_time_answer import paycheck_of, terms_of
 from app.services.one_time_expenses import (
@@ -71,7 +72,8 @@ class TakenOut:
     """What one read pass has read of the money its owner sets aside, filled as it is asked.
 
     Held by the pass's :class:`~._amount_basis.AmountBasis`, as the paychecks and the loans
-    it prices from are, and read and written by :func:`_taken_from` alone.
+    it prices from are, and read and written by :func:`_taken_from` and
+    :func:`_set_aside_in` alone.
 
     Attributes:
         standing: Every row the owner sets aside, first made first, by its paycheck;
@@ -110,15 +112,39 @@ def _taken_from(
     """
     if not parent.takes_one_time_expenses:
         return []
-    if held.standing is None:
-        held.standing, held.expenses = _read(parent.user_id, parent.scenario_id)
     paycheck_id = parent.pay_period_id
+    standing = _set_aside_in(
+        paycheck_id, held, user_id=parent.user_id, scenario_id=parent.scenario_id,
+    )
     if paycheck_id not in held.taken:
         held.taken[paycheck_id] = _shared_out(
-            held.standing.get(paycheck_id, []), held.expenses.get(paycheck_id, []),
+            standing, held.expenses.get(paycheck_id, []),
             comes_to=comes_to, room_in=room_in,
         )
     return held.taken[paycheck_id].get(parent.id, [])
+
+
+def _set_aside_in(
+    paycheck_id: int, held: TakenOut, *, user_id: int, scenario_id: int,
+) -> list[Transaction]:
+    """Return the rows an owner sets aside in one paycheck, first made first.
+
+    The first asked for on a pass reads every one of his, with what comes out of them.
+
+    Args:
+        paycheck_id: The saved paycheck.
+        held: What the pass has read already.
+        user_id: The owner every row priced on the pass belongs to.
+        scenario_id: The scenario the pass prices.
+    """
+    if held.standing is None:
+        held.standing, held.expenses = _read(user_id, scenario_id)
+    return held.standing.get(paycheck_id, [])
+
+
+def _spent_from(filed_on: Account, standing: list[Transaction]) -> list[Transaction]:
+    """Return those of *standing* that a one-time expense filed on an account comes out of."""
+    return [row for row in standing if is_spent_from(filed_on, row.account_id)]
 
 
 def _read(
@@ -166,7 +192,7 @@ def _shared_out(
     taken: dict[int, list[Taken]] = {row.id: [] for row in standing}
     for expense in expenses:
         remaining = max(comes_to(expense), _NOTHING)
-        spent_from = [row for row in standing if is_spent_from(expense, row.account_id)]
+        spent_from = _spent_from(expense.account, standing)
         for row in spent_from:
             part = remaining
             if row is not spent_from[-1]:

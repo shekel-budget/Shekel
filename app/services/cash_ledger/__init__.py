@@ -250,6 +250,7 @@ from ._amount_source import (
     amounts_by_key,
     amounts_by_key_or_none,
     money_by_key,
+    set_aside_for,
     taken_by,
 )
 from ._amounts import (
@@ -377,6 +378,7 @@ __all__ = [
     "settled_amounts_by_key",
     "stated_prices",
     "statement_coverage",
+    "set_aside_for",
     "taken_by",
     "walk_cash_ledger",
     "whole_amounts_by_key",

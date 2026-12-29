@@ -177,6 +177,7 @@ from collections.abc import Iterable
 from decimal import Decimal
 
 from app.exceptions import AmountUnresolvable
+from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.money_moved import purchases_of, spent_on
@@ -191,7 +192,7 @@ from ._carry import _carries_into
 from ._input_graph import PRICING, SETTLEMENT
 from ._inputs import _first_refusal_raised, _priced_each, _refusals_as_none
 from ._rule_answers import _RULE_ANSWERS, _TRANSFER_RULE_ANSWERS
-from ._set_aside import Taken, _taken_from
+from ._set_aside import Taken, _set_aside_in, _spent_from, _taken_from
 
 
 def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
@@ -752,6 +753,30 @@ def taken_by(row: Transaction, basis: AmountBasis) -> list[Taken]:
         AmountUnresolvable: When the rule that owns an expense cannot answer.
     """
     return _shares_of(row, basis)
+
+
+def set_aside_for(
+    filed_on: Account, paycheck_id: int, basis: AmountBasis,
+) -> list[Transaction]:
+    """Return the rows a one-time expense would come out of in a paycheck.
+
+    One in almost every paycheck, and none where nothing is set aside there or the
+    account's spending is its own (:func:`~app.services.one_time_expenses.is_spent_from`).
+    For a page that says what an expense takes, or would, before it says it comes out
+    (step#6129).
+
+    Args:
+        filed_on: The account the expense is filed on, or would be.
+        paycheck_id: The saved paycheck whose money it is.
+        basis: The read pass's :class:`AmountBasis`, which keeps what it has read.
+
+    Returns:
+        The rows, first made first, closed ones too.
+    """
+    return _spent_from(filed_on, _set_aside_in(
+        paycheck_id, basis.set_aside,
+        user_id=basis.user_id, scenario_id=basis.scenario_id,
+    ))
 
 
 def _resolve_transfer_amount(xfer, basis: AmountBasis) -> Decimal:

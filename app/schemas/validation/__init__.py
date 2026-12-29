@@ -59,7 +59,8 @@ packages that consume them.  Every public schema is re-exported here so
 ``from app.schemas.validation import XSchema`` keeps working unchanged.
 Shared primitives (base schema, range validators, percent-conversion
 helper) live in :mod:`._helpers`; what an expense and an income may say of
-money left over is :mod:`._leftover`'s.
+money left over is :mod:`._leftover`'s, and what a one-time expense says of the
+money set aside for them is :mod:`._one_time_answer`'s.
 """
 
 from app.schemas.validation._helpers import (
@@ -73,6 +74,10 @@ from app.schemas.validation._leftover import (
     LEFTOVER_ANSWER_KEY,
     LEFTOVER_START_KEY,
     PAYCHECK_ANSWER_KEY,
+)
+from app.schemas.validation._one_time_answer import (
+    ONE_TIME_ANSWER_KEY,
+    OneTimeAnswerToAddSchema,
 )
 from app.schemas.validation._recurrence import RECURRENCE_NEEDS_A_START
 from app.schemas.validation._recurrence_submission import (
@@ -212,6 +217,7 @@ __all__ = [
     "EFFECTIVE_DATE_MIN",
     "LEFTOVER_ANSWER_KEY",
     "LEFTOVER_START_KEY",
+    "ONE_TIME_ANSWER_KEY",
     "PAYCHECK_ANSWER_KEY",
     "RECURRENCE_NEEDS_A_START",
     "RECURRENCE_STARTS_ON_KEY",

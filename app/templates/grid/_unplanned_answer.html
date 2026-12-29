@@ -1,0 +1,102 @@
+{# Whether a one-time expense comes out of its paycheck's Unplanned money, in one line of
+   words, with the three answers behind its Change (ruling#7574, step#6129).
+
+   On the expense's own popup and on the grid's two forms that add one.  Draws nothing for
+   an item that is not asked: `unplanned_answer` is `none`.
+
+   **Every word is drawn here**: the line holds what each answer says, one of them in view,
+   and `static/js/unplanned_answer.js` shows another once it is picked.  The answer the form
+   was drawn with is posted beside the one picked, so one nobody touched is no pick
+   (`routes/_authored_figure.take_a_pick`).
+
+   Context:
+     unplanned_answer -- `services.unplanned_answer.UnplannedAnswer`, or `none`
+#}
+{% from "_money_macros.html" import money %}
+{% macro _whole(there) %}{{ there.payday.strftime('%b %-d') }}'s {{ money(there.amount) }}{% endmacro %}
+{#- What the expense finds there: all of it, or what the others left. -#}
+{% macro _found(there) %}{% if not there.is_whole %}the {{ money(there.room) }} left of {% endif %}{{ _whole(there) }}{% endmacro %}
+
+{% macro _comes_out(said) %}
+{% set there = said.money %}
+{% if there is none -%}
+There is no {{ said.name }} money in its paycheck for it to come out of.
+{%- elif said.comes_to is none and not there.is_open -%}
+It counts against {{ _whole(there) }}, which is closed.
+{%- elif said.comes_to is none and there.room == 0 -%}
+Later balances fall by all of it. Nothing is left of {{ _whole(there) }}.
+{%- elif said.comes_to is none -%}
+Later balances fall only by what {{ _found(there) }} doesn't cover.
+{%- elif said.comes_to <= 0 -%}
+It takes nothing from {{ _whole(there) }}.
+{%- elif said.past == 0 -%}
+It {{ 'took' if said.is_paid or not there.is_open else 'takes' }} {{ money(said.comes_to) }} of {{ _whole(there) }}.
+{%- elif not there.is_open and there.room == 0 -%}
+Nothing was left of {{ _whole(there) }} for it.
+{%- elif not there.is_open -%}
+It took {% if there.is_whole %}all of {% endif %}{{ _found(there) }}, and went {{ money(said.past) }} past it.
+{%- elif there.room == 0 -%}
+Later balances {{ _fall(said) }} by all {{ money(said.comes_to) }}. Nothing is left of {{ _whole(there) }}.
+{%- else -%}
+Later balances {{ _fall(said) }} by {{ money(said.past) }}, the part {{ _found(there) }} {{ "didn't" if said.is_paid else "doesn't" }} cover.
+{%- endif %}
+{% endmacro %}
+
+{% macro _on_top(said) %}
+{% set there = said.money %}
+{% if there is none -%}
+There is no {{ said.name }} money in its paycheck for it to be on top of.
+{%- elif not there.is_open -%}
+{{ _whole(there) }} {{ 'is' if said.comes_to is none else 'was' }} left for everything else.
+{%- elif said.comes_to is none -%}
+Later balances fall by all of it. {{ _whole(there) }} stays for everything else.
+{%- elif said.comes_to <= 0 -%}
+{{ _whole(there) }} stays for everything else.
+{%- else -%}
+Later balances {{ _fall(said) }} by all {{ money(said.comes_to) }}. {{ _whole(there) }} stays for everything else.
+{%- endif %}
+{% endmacro %}
+
+{% macro _fall(said) %}{{ 'fell' if said.is_paid else 'fall' }}{% endmacro %}
+
+{#- The three, as (id, what it is called, what it does). -#}
+{% macro _choices(said) %}
+{{ caller(ONE_TIME_COMES_OUT, "Comes out of " ~ said.name, _comes_out(said) | trim) }}
+{{ caller(ONE_TIME_ON_TOP, "On top of " ~ said.name, _on_top(said) | trim) }}
+{{ caller(ONE_TIME_LEFT_OUT, "On top, and not in my average",
+          "The same as on top. Your average leaves it out, for something you're paid back for.") }}
+{% endmacro %}
+
+{% if unplanned_answer %}
+{% set said = unplanned_answer %}
+<div class="mb-2" data-unplanned-answer>
+  <input type="hidden" name="one_time_answer_id_as_rendered" value="{{ said.drawn_id }}">
+  <div class="d-flex align-items-baseline gap-2 border rounded px-2 py-1 small" data-answer-words>
+    {% call(id, name, does) _choices(said) %}
+    <div class="me-auto{{ '' if id == said.answer_id else ' d-none' }}" data-answer="{{ id }}">
+      {{ name }}
+      <div class="form-text mt-0">
+        {%- if id == ONE_TIME_ON_TOP and said.is_ahead %}
+        {{- "Its paycheck hasn't begun. " if said.comes_to is none else "You added it before its paycheck began. " }}
+        {%- endif -%}
+        {{ does }}
+      </div>
+    </div>
+    {% endcall %}
+    <button type="button" class="btn btn-sm btn-link p-0 flex-shrink-0" data-answer-change
+            aria-label="Change whether it comes out of {{ said.name }}">Change</button>
+  </div>
+  <div class="d-none" role="radiogroup" aria-label="{{ said.name }} money" data-answer-choices>
+    {% call(id, name, does) _choices(said) %}
+    <label class="leftover-choice leftover-choice--small">
+      <input type="radio" class="form-check-input" name="one_time_answer_id" autocomplete="off"
+             value="{{ id }}"{% if id == said.answer_id %} checked{% endif %}>
+      <span>
+        <span class="leftover-choice__name">{{ name }}</span>
+        <span class="leftover-choice__says">{{ does }}</span>
+      </span>
+    </label>
+    {% endcall %}
+  </div>
+</div>
+{% endif %}

@@ -12,9 +12,7 @@ from marshmallow import ValidationError, fields
 from app.enums import BusinessDayShiftEnum
 from app.schemas.validation import (
     _helpers,
-    _leftover,
     _pay_rhythm,
-    _recurrence,
     accounts,
     auth,
     pay_periods,
@@ -618,39 +616,26 @@ class TestNoIdFieldWasMissed:
         :data:`_STRICT_ROW_ID_SPELLINGS` is what the scan accepts INSTEAD of
         ``RowId``, so without this arm the cheapest way past the gate below
         would be to add a name to that set -- a hole in exactly the shape the
-        gate exists to close.  Each name is resolved against the schema
-        helper modules and must be a real ``RowId`` subclass, so a strict
-        spelling is strict by inheritance rather than by assertion.
+        gate exists to close.  Each name must be a class of the schema package
+        that derives from ``RowId``, so a strict spelling is strict by
+        inheritance rather than by assertion.
 
-        **Resolved against EVERY module that holds one since plan step R7c-b**, which
-        moved the recurrence form's two axis fields to ``_recurrence`` when
-        ``_helpers`` met the 1,000-line cap.  Searching one module made the
-        gate report a MISSING class for a field that had merely moved -- which
-        is the right failure (a strict spelling that resolves to nothing is
-        exactly what this arm refuses), and the fix is to name where the
-        spellings actually live rather than to shorten the list.
-        ``_leftover`` holds one since step#6530.
+        **Asked of ``RowId`` itself, since step#6129.**  It was looked for in a
+        list of the modules that hold one, and a field that moved, or a module
+        that came to hold its first, read as a class that is not there.
         """
-        helper_modules = (_helpers, _leftover, _recurrence)
-        for spelling in _STRICT_ROW_ID_SPELLINGS:
-            field_cls = next(
-                (
-                    found for found in (
-                        getattr(module, spelling, None)
-                        for module in helper_modules
-                    ) if found is not None
-                ),
-                None,
-            )
-            assert field_cls is not None, (
-                f"{spelling} is allowlisted as a strict row-id field class but "
-                "exists in none of "
-                + ", ".join(module.__name__ for module in helper_modules)
-            )
-            assert issubclass(field_cls, RowId), (
-                f"{spelling} is allowlisted as strict but does not derive from "
-                "RowId, so it does not inherit RowId's parsing rules"
-            )
+        strict, unread = {RowId.__name__}, [RowId]
+        while unread:
+            for field_cls in unread.pop().__subclasses__():
+                unread.append(field_cls)
+                if field_cls.__module__.startswith("app.schemas.validation."):
+                    strict.add(field_cls.__name__)
+
+        assert _STRICT_ROW_ID_SPELLINGS <= strict, (
+            f"{sorted(_STRICT_ROW_ID_SPELLINGS - strict)} are allowlisted as strict "
+            "row-id field classes, and no class of the schema package by that name "
+            "derives from RowId, so it does not inherit RowId's parsing rules"
+        )
 
     def test_the_scan_finds_the_declarations_it_grades(self):
         """Premise: the AST walk is reading real declarations.

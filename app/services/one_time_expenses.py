@@ -95,7 +95,7 @@ def one_time_expenses_in(
     ]
 
 
-def is_spent_from(row: Transaction, account_id: int) -> bool:
+def is_spent_from(filed_on: Account, account_id: int) -> bool:
     """Return whether a one-time expense is spent from the money set aside on an account.
 
     **One filed on that account or on a credit card is**, whichever account paid it: a
@@ -103,10 +103,10 @@ def is_spent_from(row: Transaction, account_id: int) -> bool:
     a savings account is that account's spending.
 
     Args:
-        row: A one-time expense.
+        filed_on: The account the expense is filed on, or would be.
         account_id: The checking account the money is set aside on.
     """
-    return row.account_id == account_id or is_revolving(row.account)
+    return filed_on.id == account_id or is_revolving(filed_on)
 
 
 def days_shown(rows: Sequence[Transaction]) -> dict[int, date]:
@@ -138,7 +138,7 @@ def one_time_expenses_of(
     """
     return [
         row for row in one_time_expenses_in(paycheck_ids, scenario_id)
-        if is_spent_from(row, account.id)
+        if is_spent_from(row.account, account.id)
     ]
 
 

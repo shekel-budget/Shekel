@@ -50,6 +50,7 @@ from app.enums import (
     GoalModeEnum,
     IncomeUnitEnum,
     LeftoverAnswerEnum,
+    OneTimeAnswerEnum,
     PaycheckLineKindEnum,
     PeriodPlacementEnum,
     RaiseTypeEnum,
@@ -88,6 +89,13 @@ _REF_ID_GLOBALS: tuple[tuple[Callable[[Enum], int], dict[str, Enum]], ...] = (
     # envelope Paid carries nothing (step#6530).
     (ref_cache.leftover_answer_id, {
         "LEFTOVER_CARRIES_OVER": LeftoverAnswerEnum.CARRIES_OVER,
+    }),
+    # What a one-time expense says of the money set aside for them, for the
+    # line of words on its popup (step#6129).
+    (ref_cache.one_time_answer_id, {
+        "ONE_TIME_COMES_OUT": OneTimeAnswerEnum.COMES_OUT,
+        "ONE_TIME_LEFT_OUT": OneTimeAnswerEnum.LEFT_OUT,
+        "ONE_TIME_ON_TOP": OneTimeAnswerEnum.ON_TOP,
     }),
     # Account type IDs -- all types registered so templates can use
     # integer comparisons instead of string-based name checks.

@@ -21,12 +21,13 @@ from app.models.statement_import import BankStatementLine
 from app.models.statement_match import StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
+from app.models.transfer import Transfer
 from app.services import balance_at, transaction_service
 from app.services.card_terms import set_terms
 from app.services.statement_match import accept_match
 from app.utils.dates import CALENDAR_DATE_MAX, days_in_range, display_today
 from tests._card_terms import TERMS_FROM, card_terms
-from tests._events import bought, matched
+from tests._events import bought, event_of, matched
 from tests._match_submission import a_submission
 from tests._repo_root import REPO_ROOT
 from tests._review_pass import a_scope
@@ -551,6 +552,55 @@ def test_the_last_payment_of_a_loan_a_cent_more(plant_and_read, records):
         f"{paid}/cash": ("100.00", "100.01"), f"{paid}/principal": ("100.00", "100.01"),
     }
     assert planted.after == planted.must
+
+
+def _match_to_one_line(records, line, *payments):
+    """Match the car loan's *payments*, each by its amount, to one line of savings' bank file.
+
+    One alone takes the line's amount where that is another.
+    """
+    day = records.installment
+    paid = [
+        db.session.query(Transfer).filter_by(
+            to_account_id=records.car_loan, settled_figure=Decimal(amount)).one()
+        for amount in payments
+    ]
+    savings = db.session.get(Account, paid[0].from_account_id)
+    seed_import(savings, lines=[(day, line)], period=(day - _DAY, day + _DAY))
+    db.session.flush()
+    beyond = Decimal(line) + sum(map(Decimal, payments))
+    matched(
+        BankStatementLine.query.filter_by(account_id=savings.id).one(),
+        *(event_of(payment) for payment in paid),
+        difference=None if beyond == 0 else beyond,
+    )
+    db.session.commit()
+
+
+@pytest.mark.parametrize("line, held, more", [
+    ("-100.00", "100.00", "100.01"), ("-101.00", "101.00", "101.01"),
+], ids=["as entered", "another amount"])
+def test_the_last_payment_matched_to_a_line_a_cent_more(
+    plant_and_read, records, line, held, more,
+):
+    """What the bank says left savings is what was paid, though 100.00 was entered."""
+    _match_to_one_line(records, line, "100.00")
+
+    planted = plant_and_read("loan_payment", "loan")
+
+    paid = f"loan/{records.car_loan}/{records.installment}/2"
+    assert planted.moves == {f"{paid}/cash": (held, more), f"{paid}/principal": (held, more)}
+    assert planted.after == planted.must
+
+
+def test_a_last_payment_that_shares_its_line_is_passed_over(plant_and_read, records):
+    """One line of 600.00 paid both, so a cent more of it could be the other's."""
+    _match_to_one_line(records, "-600.00", "500.00", "100.00")
+
+    planted = plant_and_read("loan_payment", "loan")
+
+    assert f"loan/{records.car_loan}/{records.installment}/2/cash" in planted.before
+    assert planted.must is None
 
 
 class TestAPaidPlan:

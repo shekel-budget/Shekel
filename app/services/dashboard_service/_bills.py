@@ -117,7 +117,7 @@ def _query_unpaid_expense_rows(
             window=Paychecks(tuple(period_ids)),
             band=PlanBand.PROJECTED,
             expenses_only=True,
-            money_on_balance=False,
+            money_on=(),
         ),
         (
             joinedload(Transaction.category),

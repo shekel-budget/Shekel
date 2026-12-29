@@ -19,8 +19,10 @@ on: a placement is rendered BESIDE a line's destination select, never into it,
 and the select still opens on *leave this line alone* (ruling **R-FZ**).
 
 Services-boundary discipline: plain data in, frozen dataclasses out, no Flask
-import, no clock read, no query -- every fact it needs arrives on a
-:class:`~._rules.RuleView`.
+import, no clock read.  Which place an answer names is read off a
+:class:`~._rules.RuleView` with no query.  Whether the books of the account a
+new envelope would go on are open by the line's day is the pass's to answer
+(:func:`placement_for_line`), once an account.
 """
 
 from __future__ import annotations
@@ -43,6 +45,9 @@ from ._rules import StandingRule, RuleAnswer, RuleView
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.services.pay_calendar import DerivedPeriod
+
+    from ._accounts import PassAccounts
+    from ._offers import BankLine
 
 
 class PlacementKind(enum.Enum):
@@ -118,13 +123,19 @@ class NamedDefinition:
             (:attr:`~._rules.RuleView.placeable`).  ``None`` where
             it states no category, and where no row of it may be placed: it
             has a rule of its own, or is not offered any more.
+        account_id: The account a row of it placed in the line's paycheck
+            would go on (:meth:`~._offerable.Placeable.account_in`), or
+            ``None`` where none may be placed or the line has no paycheck.
     """
 
     template_id: int
     name: str
     category_id: "int | None"
+    account_id: "int | None"
 
-    def is_the_envelope(self, wanted: NewEnvelope) -> bool:
+    def is_the_envelope(
+        self, wanted: NewEnvelope, accounts: PassAccounts,
+    ) -> bool:
         """Return whether a row of this is the envelope *wanted* would create.
 
         :meth:`~._creations.PurchaseDestination.is_the_envelope`'s question,
@@ -132,11 +143,15 @@ class NamedDefinition:
 
         Args:
             wanted: The envelope asked for.
+            accounts: The pass's accounts, for where a new one goes.
 
         Returns:
-            Whether both are one name under one category.
+            Whether both are one name under one category on one account.
         """
-        return (self.name, self.category_id) == envelope_answer_key(wanted)
+        return (
+            (self.name, self.category_id) == envelope_answer_key(wanted)
+            and self.account_id == accounts.new_envelope_id
+        )
 
 
 @dataclass(frozen=True)
@@ -408,7 +423,9 @@ def _template_placement(
       would be a second writer of what its cadence says;
     * none offerable otherwise -- the template made no row here, or the one
       it made cannot take a purchase (closed at a stored figure, already
-      matched, cancelled).  Measured: template 5 (``Gas``) is offerable in 9
+      matched, cancelled), or it is on an account this statement's lines may
+      not go in: moved off an HSA whose statement this is, or on one since
+      archived (step#5116).  Measured: template 5 (``Gas``) is offerable in 9
       of the 11 periods the developer's creatable lines fall in, and
       template 38 (``Groceries``) in 10;
     * more than one -- which of them the owner meant is a guess, and this
@@ -422,8 +439,8 @@ def _template_placement(
         offered: The destinations open to THIS line -- already narrowed to its
             own pay period and to what no match has claimed.
         view: What the owner has said and what it can resolve against:
-            ``template_names`` for the sentence, ``placeable`` for whether a
-            row may be placed here.
+            ``label_for`` for the sentence, ``placeable`` for whether a row may
+            be placed here.
         period: The line's own paycheck, or ``None`` where it has none
             (a day before the books opened), which places nothing.
 
@@ -438,8 +455,12 @@ def _template_placement(
     placeable = view.placeable.get(rule.template_id)
     named = NamedDefinition(
         template_id=rule.template_id,
-        name=view.template_names.get(rule.template_id, "a recurring envelope"),
+        name=view.label_for(rule.template_id),
         category_id=None if placeable is None else placeable.category_id,
+        account_id=(
+            None if placeable is None or period is None
+            else placeable.account_in(period)
+        ),
     )
     if len(matches) == 1:
         return Placement(
@@ -463,8 +484,9 @@ def _template_placement(
             unresolved_reason=(
                 f"You file {merchant} in {named.name}, "
                 f"and this pay period has none that can take a purchase -- it "
-                f"may not have been generated here, or it may have closed at a "
-                f"fixed figure."
+                f"may not have been generated here, it may have closed at a "
+                f"fixed figure, or it may be on an account this statement's "
+                f"lines cannot go in."
             ),
         )
     return Placement(
@@ -482,6 +504,7 @@ def _new_envelope_placement(
     rule: StandingRule,
     offered: "list[PurchaseDestination]",
     view: RuleView,
+    accounts: PassAccounts,
 ) -> Placement:
     """Resolve the NEW-ENVELOPE answer against one line's own period.
 
@@ -512,15 +535,11 @@ def _new_envelope_placement(
     **A RECURRING definition's row is NOT converged on**: naming a template
     is a DIFFERENT answer with its own resolution beside this one, and an
     owner who means the recurring envelope has that answer available and did
-    not pick it.  The convergence key is "no cadence made it"
-    (``PurchaseDestination.names_no_cadence``), which is ``is_placed`` --
-    the same predicate the FLIP is keyed on
-    (:func:`~._naming.name_the_filed_definition`).  Until the family's
-    cutover (plan step ``balance:X-bi-7d-2``) the key also admitted a LEGACY
-    link-less row (33 of the developer's 256 offerable destinations on
-    2026-08-30), which had no definition for the answer to name, so the
-    name compare lasted while the flip could not happen; the cutover minted
-    each of those a definition and the two predicates coincide.
+    not pick it.  Nor is one on an account a new one would not go on
+    (step#5116, a recorded Decision): one of that name on Savings and one on
+    Checking are one candidate for a card Checking pays, and one on Savings
+    alone is none.  The FLIP is keyed on both of these too
+    (:func:`~._naming.name_the_filed_definition`).
 
     Args:
         rule: The stated answer, whose ``answer`` is ``NEW_ENVELOPE``.  It
@@ -529,6 +548,7 @@ def _new_envelope_placement(
         offered: The destinations open to THIS line -- already narrowed to its
             own pay period and to what no match has claimed.
         view: What the owner has said and what it can resolve against.
+        accounts: The pass's accounts, for where a new envelope goes.
 
     Returns:
         The :class:`Placement`.
@@ -547,7 +567,7 @@ def _new_envelope_placement(
         )
     named = [
         destination for destination in offered
-        if destination.is_the_envelope(wanted)
+        if destination.is_the_envelope(wanted, accounts)
     ]
     if len(named) == 1:
         return Placement(
@@ -610,6 +630,7 @@ def placements_for(
     view: RuleView,
     offered: "list[PurchaseDestination]",
     *,
+    accounts: PassAccounts,
     period: "DerivedPeriod | None" = None,
 ) -> "Placement | None":
     """Return what the owner's rule comes to for ONE creatable line.
@@ -624,6 +645,7 @@ def placements_for(
         view: What the owner has said and what it can resolve against
             (:class:`RuleView`).
         offered: The destinations open to this line, in its own pay period.
+        accounts: The pass's accounts, for where a new envelope goes.
         period: The line's own paycheck, which the PLACE arm needs to ask
             whether the definition takes a new row there; ``None`` for a line
             before the books opened, which no arm places into.  Keyword-only and
@@ -657,10 +679,61 @@ def placements_for(
     if rule.answer is RuleAnswer.TEMPLATE:
         return _template_placement(rule, offered, view, period)
     if rule.answer is RuleAnswer.NEW_ENVELOPE:
-        return _new_envelope_placement(rule, offered, view)
+        return _new_envelope_placement(rule, offered, view, accounts)
     if rule.answer is RuleAnswer.CARD_ITEM:
         return _card_item_placement(rule, view)
     return None
+
+
+def placement_for_line(
+    line: BankLine,
+    view: RuleView,
+    offered: "list[PurchaseDestination]",
+    period: "DerivedPeriod | None",
+    accounts: PassAccounts,
+) -> "Placement | None":
+    """Return what the owner's answer comes to for *line*, its new envelope's books asked too.
+
+    :func:`placements_for` says which place the answer names.  Where that is an
+    envelope nobody has made yet, the account it would go on may open its books
+    after the line's day, and the door then refuses it
+    (:meth:`~._accounts.PassAccounts.envelope_refusal`).  Asked here, the line
+    says so and offers no OK (step#5116, a recorded Decision); it drew one that
+    every press refused.
+
+    Args:
+        line: The bank line: its merchant keys the answer, and an envelope made
+            for it would close on its posting day.
+        view: What the owner has said and what it can resolve against.
+        offered: The destinations open to this line, in its own pay period.
+        period: The line's own paycheck, or ``None`` where it has none.
+        accounts: The pass's accounts, which know where a new envelope goes and
+            when each account's books open.
+
+    Returns:
+        The :class:`Placement`, or ``None`` where :func:`placements_for` places
+        nothing.
+    """
+    placement = placements_for(
+        line.merchant_id, view, offered, accounts=accounts, period=period,
+    )
+    if placement is None or not (placement.creates or placement.places):
+        return placement
+    refusal = accounts.envelope_refusal(
+        accounts.new_envelope_id if placement.creates
+        else placement.definition.account_id,
+        line.posted_on,
+    )
+    if refusal is None:
+        return placement
+    return Placement(
+        merchant=placement.merchant, kind=PlacementKind.UNRESOLVED,
+        definition=placement.definition,
+        unresolved_reason=(
+            f"You file {placement.merchant} in {placement.home_name}, and this "
+            f"pay period has none yet.  {refusal}"
+        ),
+    )
 
 
 @dataclass(frozen=True)

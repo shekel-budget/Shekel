@@ -11,6 +11,7 @@ Boundary discipline: no Flask import, no query.  All money is ``Decimal``.
 from decimal import Decimal
 
 from app.services import spending_analysis
+from app.services.cash_flow_set import CashFlowSet
 from app.services.transfer_legs import PlanItem
 from app.utils.money import ZERO, round_money
 
@@ -28,6 +29,7 @@ _TRAILING_WINDOW_COUNT = 6
 
 def _build_hero(
     txns: list[PlanItem],
+    cash_flow: CashFlowSet,
     series: list[SeriesPoint],
     current_by_cat: dict,
 ) -> HeroFigures:
@@ -46,6 +48,7 @@ def _build_hero(
             transfer legs (leaf ``balance:X-bi-6-1b``) -- the spent-total and
             payment-timing source, reused so the hero and the breakdown
             agree by construction.
+        cash_flow: The set they were loaded for.
         series: The trailing window series (chosen window last).
         current_by_cat: The window's per-category totals, for
             :attr:`~._types.HeroFigures.moved_total`.  **The SAME map the
@@ -57,7 +60,7 @@ def _build_hero(
     Returns:
         The :class:`HeroFigures`.
     """
-    spent_total = _spent_total(txns)
+    spent_total = _spent_total(txns, cash_flow)
     prior_total = series[-2].total
 
     trailing = [

@@ -186,8 +186,8 @@ def _checked_template(
         statement: What the owner submitted.
         merchant: What the merchant it answers for is called, for the refusal.
         templates: The templates a merchant of this account may be answered
-            with (:func:`offerable_templates`): the ones on the accounts its
-            spending is budgeted on.
+            with (:func:`offerable_templates`): the ones on the accounts whose
+            envelopes its lines may go in.
 
     Returns:
         The template's name, for the receipt.
@@ -198,10 +198,9 @@ def _checked_template(
             another OWNER's anyway, but it arrives as an ``IntegrityError`` --
             "Something went wrong" and a logged traceback for what is
             ordinarily a stale page.  **For the owner's own template on an
-            account the spending is not budgeted on, a savings envelope under a
-            card's merchant, this is the only refusal** (task#5051):
-            which accounts a statement budgets on is a derivation, and no key
-            can state it.
+            account this one's lines may not reach, an archived account's under
+            a card's merchant, this is the only refusal** (task#5051): which
+            accounts those are is a derivation, and no key can state it.
     """
     named = templates.get(statement.template_id)
     if named is None:
@@ -722,7 +721,7 @@ def state_rules(
     answering = _Answering(
         owner_id=owner_id, account_id=account_id, stored=stored, names=names,
         templates=offerable_templates(
-            PassAccounts.of(owner_id, account_id).budget_ids,
+            PassAccounts.of(owner_id, account_id).envelope_account_ids,
         ),
         item_choices=item_choices_on(account_id),
         # The answers already READ above, as the bars' ``never``, rather

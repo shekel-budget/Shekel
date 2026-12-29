@@ -29,7 +29,6 @@ from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
 )
-from app.utils import archive_helpers
 from app.utils.leftover import leftover_answer_refusal
 
 logger = logging.getLogger(__name__)
@@ -64,19 +63,24 @@ def _leftover_refusal(data, template) -> "str | None":
     return leftover_answer_refusal(type_id, data.get("leftover_answer_id", kept))
 
 
-def _account_refusal(data, template) -> "str | None":
+def _account_refusal(data) -> "str | None":
     """Return why *data*'s account is not a legal target, or ``None``.
 
-    The THREE account questions as one predicate: the account is the user's, it
-    is not an amortizing loan, and moving to it does not orphan a standing
-    merchant rule.  They are grouped because they are one subject -- *may this
-    template point at this account* -- and because keeping them inline put
-    :func:`validate_template_form` at seven returns against pylint's six
-    (plan step balance:X-au-d, which added a fifth check).
+    The two account questions as one predicate: the account is the user's, and
+    it is not an amortizing loan.  They are grouped because they are one
+    subject -- *may this template point at this account* -- and because keeping
+    them inline put :func:`validate_template_form` at seven returns against
+    pylint's six (plan step balance:X-au-d, which added a fifth check).
+
+    **A move is not refused for a merchant's answer that names the template**
+    (step#5116, a recorded Decision; it was from plan step
+    ``bank_import:X-gd-2``).  An answer on a checking, savings or card statement
+    reaches an envelope on any active account and goes on working.  One on an
+    HSA's or a CD's, which reach their own alone, stops, and the line says so
+    (:func:`~app.services.statement_match._placement._template_placement`).
 
     Args:
         data: The deserialized form data, carrying ``account_id``.
-        template: The template being updated, or ``None`` on a create.
 
     Returns:
         The flash text for the first failed question, or ``None``.
@@ -96,38 +100,6 @@ def _account_refusal(data, template) -> "str | None":
             "A loan's balance is not a transaction sum, so a template "
             "cannot target a loan account. Record loan payments as "
             "transfers."
-        )
-    # **MOVING a template between accounts is refused while a standing
-    # merchant rule names it** (plan step ``bank_import:X-gd-2``).  The
-    # rule says where one account's bank spending goes, and that spending
-    # is budgeted on the owner's checking and cards together, or on the
-    # account alone (``statement_match._accounts.PassAccounts``).  An
-    # envelope moved to savings is one the rule can no longer file into,
-    # so the move would switch a stated answer off with nothing said.
-    #
-    # **The database no longer stops the move, so this refusal has to**
-    # (task#5051).  The key held the template to the rule's own account
-    # until then, so the move raised an IntegrityError no handler renders;
-    # it holds the owner now (``fk_merchant_rules_template_owner``), and
-    # the database takes the move.  Changing the Default Grid Account in
-    # Settings can switch a card's answers off too, and nothing there says
-    # so (step#5116).
-    #
-    # The owner's route out is to restate the rule first, which the
-    # sentence says.  **That route used to be a withdrawal**, which ruling
-    # R-GS removed in this same step -- so the 500 was pre-existing and
-    # this step is what made it unrecoverable.  Found by an adversarial
-    # security review 2026-08-26 and measured on the developer's own data:
-    # template 19 is one edit away from it.
-    if (
-        template is not None
-        and acct.id != template.newest_account_id
-        and archive_helpers.template_has_standing_rule(template.id)
-    ):
-        return (
-            f"'{template.name}' is where a merchant's bank spending goes, "
-            "so it cannot be moved to another account. Change that "
-            "merchant's answer on the statement review screen first."
         )
     return None
 
@@ -163,7 +135,7 @@ def validate_template_form(data, on_invalid, template=None):
         when every check passes.
     """
     if "account_id" in data:
-        refusal = _account_refusal(data, template)
+        refusal = _account_refusal(data)
         if refusal is not None:
             flash(refusal, "danger")
             return on_invalid.to_response()

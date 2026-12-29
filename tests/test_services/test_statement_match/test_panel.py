@@ -481,7 +481,7 @@ class TestARuleNamesTheDestinationTheCardChose:
             "this case needs a one-off's DEFINITION-linked row or it grades "
             "nothing"
         )
-        assert destination.is_placed is True
+        assert destination.placed_on == seed_user["account"].id
 
         rule = rule_naming(7, destination)
 
@@ -523,6 +523,7 @@ class TestARuleNamesTheDestinationTheCardChose:
         view = RuleView.build(the_accounts(seed_user))
         placement = placements_for(
             merchant_id, view, list(scope.destinations),
+            accounts=the_accounts(seed_user),
         )
 
         assert placement.records_in

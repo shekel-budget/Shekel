@@ -14,8 +14,8 @@ from collections import defaultdict
 from decimal import Decimal
 
 from app.services import spending_analysis
-from app.services.money_moved import spent_on
-from app.services.transfer_legs import PlanItem, parent_of
+from app.services.cash_flow_set import CashFlowSet
+from app.services.transfer_legs import PlanItem
 from app.utils.money import ZERO
 
 from ._types import (
@@ -26,7 +26,9 @@ from ._types import (
 )
 
 
-def _totals_by_category(txns: list[PlanItem]) -> dict[int, _CategoryTotal]:
+def _totals_by_category(
+    txns: list[PlanItem], cash_flow: CashFlowSet,
+) -> dict[int, _CategoryTotal]:
     """Sum what was spent per category id, carrying the display labels.
 
     Category id ``0`` is the Uncategorized bucket (rows with no category),
@@ -39,6 +41,8 @@ def _totals_by_category(txns: list[PlanItem]) -> dict[int, _CategoryTotal]:
         txns: One window's expense items -- rows and transfer legs (leaf
             ``balance:X-bi-6-1b``) -- every one holding money, which is what
             lists its category (**ruling#6879**).
+        cash_flow: The set they were loaded for, which says how much of each
+            counts (:func:`~app.services.spending_analysis.counted_for`).
 
     Returns:
         ``category_id -> _CategoryTotal`` (labels + summed spend), one for each
@@ -67,7 +71,7 @@ def _totals_by_category(txns: list[PlanItem]) -> dict[int, _CategoryTotal]:
         # non-negative DISPLAY, if one is ever wanted, belongs at the render:
         # clamping here destroys the arithmetic the whole report is built on
         # (:func:`_share`'s denominator, every ``delta``, both group totals).
-        amounts[cat_id] += spent_on(parent_of(txn))
+        amounts[cat_id] += spending_analysis.counted_for(txn, cash_flow)
         if cat_id not in labels:
             labels[cat_id] = spending_analysis.category_names(txn)
     return {

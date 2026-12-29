@@ -48,6 +48,7 @@ from app.models._statement_import_table_args import (
 )
 from app.models.merchant import Merchant
 from app.models.columns import AccountId, CreatedAt, OwnerId
+from app.utils.bank_line_days import BankDays
 
 
 class AccountExternalIdentity(db.Model):
@@ -621,6 +622,11 @@ class BankStatementLine(db.Model):
             if sighting.transaction_on is not None
         ]
         return min(stated) if stated else None
+
+    @property
+    def days(self) -> BankDays:
+        """Return the two days the bank states of this line."""
+        return BankDays(posted_on=self.posted_on, transaction_on=self.transaction_on)
 
     def __repr__(self):
         return (

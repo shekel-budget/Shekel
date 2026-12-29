@@ -77,9 +77,9 @@ per LINE and GROUP by the answer, so the loaders' ordering is a reproducibility
 contract rather than a precondition of the balance.
 
 **This module imports NOTHING from its own package**, so the loaders beside it may
-ask the rule.  What it needs of an assertion is the protocol
-below, and what it needs of money that moved is one
-:class:`~app.services.money_moved.Side`, never a database row.
+ask the rule.  What it needs of an assertion is its id and its day, which
+:func:`~._facts.statement_coverage` takes off the facts, and what it needs of money
+that moved is one :class:`~app.services.money_moved.Side`, never a database row.
 
 Services-boundary discipline: plain data in, plain data out; no Flask import, no
 query, no write.  :func:`~._facts.coverage_for` is the one convenience that
@@ -91,7 +91,7 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from datetime import date
-from typing import TYPE_CHECKING, Iterable, Protocol
+from typing import TYPE_CHECKING
 
 from app.utils.kinds_of_day import ObservedOn
 
@@ -99,29 +99,12 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.services.money_moved import Side
 
 
-class AssertedStatement(Protocol):
-    """What :func:`statement_coverage` needs to know about one assertion.
-
-    Its identity and its day, which is all the rule reads:
-    :class:`~._facts.CashAnchorFact` satisfies it, and stating it here is what
-    lets this module import nothing from its own package.
-
-    Attributes:
-        anchor_id: The ``budget.account_anchor_history`` row's own id -- the
-            value a cleared line names.
-        observed_on: The day the asserted balance was true for.
-    """
-
-    anchor_id: int
-    observed_on: ObservedOn
-
-
 @dataclass(frozen=True)
 class StatementCoverage:
     """An account's assertions, and which of them holds a given line.
 
     Built once per account from its assertion facts
-    (:func:`statement_coverage`) and asked per line.  It is the ONE
+    (:func:`~._facts.statement_coverage`) and asked per line.  It is the ONE
     implementation of ruling R-FL's rule, for money that moved
     (:meth:`anchor_holding`) and for money planned (:meth:`planned_anchor_holding`).
 
@@ -420,39 +403,3 @@ class StatementCoverage:
             Its day, from :attr:`observed_days`.
         """
         return self.observed_days[self.anchor_ids.index(anchor_id)]
-
-
-def statement_coverage(
-    anchors: "Iterable[AssertedStatement]",
-) -> StatementCoverage:
-    """Return the clearing rule for an account, from its assertion facts.
-
-    Takes the facts rather than an account id, so a caller already holding them
-    -- a :class:`~app.services.cash_ledger.CashLedgerWalk`, whose ``coverage`` this is -- pays no
-    second query, and a caller that
-    does not (:func:`~._facts.coverage_for`) has exactly one place that turns
-    an id into them.
-
-    Args:
-        anchors: The account's assertions in walk order
-            (:func:`~._facts.cash_anchor_facts`, ``(observed_on, created_at,
-            id)`` ascending).  **The day order is this function's precondition
-            and its only one**: :meth:`StatementCoverage.anchor_holding`
-            bisects ``observed_days``, so a list not ascending in
-            ``observed_on`` would answer the UNKNOWN arm wrongly.  It is stated
-            once at the loader (finding N-133 / R1) rather than re-sorted here.
-            An empty list is legal and yields a coverage that clears nothing,
-            which is the honest answer for an account whose owner has never
-            declared a balance -- production-unreachable (migration
-            ``cfb15e782f86`` plus ``account_service.create_account`` guarantee
-            an opening row) and answered rather than raised, exactly as the walk
-            answers it.
-
-    Returns:
-        The account's :class:`StatementCoverage`.
-    """
-    ordered = list(anchors)
-    return StatementCoverage(
-        anchor_ids=tuple(anchor.anchor_id for anchor in ordered),
-        observed_days=tuple(anchor.observed_on for anchor in ordered),
-    )

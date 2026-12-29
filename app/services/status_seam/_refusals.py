@@ -149,7 +149,7 @@ def reject_figure_without_settled_status(
     rule -- and the two would drift the first time either message was improved.
 
     **It is a refusal rather than a drop, and the distinction is a user's typed
-    number.**  Both update schemas set ``Meta.unknown = EXCLUDE``, so a figure
+    number.**  Both update schemas take ``unknown = EXCLUDE``, so a figure
     this tier discarded would vanish with no message.  A FORM never reaches it:
     :func:`~app.services.status_seam.figure_for_status` drops an echoed box on the way OUT of the
     settled band, which is ruling **R-EG**'s argument applied to the figure, so

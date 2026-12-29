@@ -23,22 +23,15 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 from collections.abc import Callable, Iterator, Sequence
 from datetime import date
 from decimal import Decimal
-from typing import Protocol
 
 from app.utils.money import ZERO
 
+from ._card_owed import InterestOwed
 from ._card_payment_rule import _PricedPayment
+from ._card_rewards import AutomaticRedemption
 
 
-class _HasAmount(Protocol):
-    """An amount that moves a card's payments: a redemption or an interest charge."""
-
-    @property
-    def amount(self) -> Decimal:
-        """How much of what the card owes it is, above zero."""
-
-
-def named_on_each[Amount: _HasAmount](
+def named_on_each[Amount: (AutomaticRedemption, InterestOwed)](
     rows: "Sequence[_PricedPayment]",
     moved_by: "Sequence[Decimal]",
     counted_in: "Callable[[_PricedPayment], Sequence[Amount]]",
@@ -68,7 +61,7 @@ def named_on_each[Amount: _HasAmount](
         before.append((row.credit.held_from, moved))
 
 
-def _not_used_up[Amount: _HasAmount](
+def _not_used_up[Amount: (AutomaticRedemption, InterestOwed)](
     amounts: "Sequence[Amount]", moved: Decimal,
 ) -> "tuple[Amount, ...]":
     """Return those of *amounts*, oldest first, the payments have not moved by all of.

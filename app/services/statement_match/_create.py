@@ -82,7 +82,6 @@ from app.models.statement_import import BankStatementLine
 from app.models.transaction import Transaction
 from app.services import entry_service
 from app.services.account_projection import is_revolving
-from app.services.bank_line_days import day_made
 from app.services.cash_ledger import movement_figure_for
 from app.services.money_moved import Share
 from app.services.settle_day import SettleDay
@@ -479,10 +478,9 @@ def create_purchase_from_line(
     # through the same view model :func:`~._skipping.skipped_acts` builds.
     reject_impossible_days(as_bank_line(line))
     # The day the bank says it was MADE, by the package's one spelling
-    # (:func:`~app.services.bank_line_days.day_made`; this module spelled it a third time until
-    # plan step ``bank_import:X-f6b-2``).  SECU states one on 182 of 361
-    # lines.
-    made_on = day_made(line)
+    # (:attr:`~app.utils.bank_line_days.BankDays.made_on`).  SECU states one
+    # on 182 of 361 lines.
+    made_on = line.days.made_on
     # ONE construction of the bank's own day for this act, for the two
     # writers that need it: the purchase is born carrying it, and the
     # container may close on it.  A second construction is the

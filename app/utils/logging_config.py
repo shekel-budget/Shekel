@@ -104,19 +104,24 @@ class RFC3339JsonFormatter(JsonFormatter):
         )
 
 
-class RequestIdFilter(logging.Filter):
-    """Inject ``request_id`` into every log record."""
+def attach_request_id(record: logging.LogRecord) -> bool:
+    """Put the request's id on *record*: a filter that lets every record through.
 
-    def filter(self, record):
-        try:
-            record.request_id = getattr(g, "request_id", "no-request")
-        except RuntimeError:
-            # Outside application context entirely (CLI, workers).
-            record.request_id = "no-request"
-        return True
+    Args:
+        record: The log record, changed in place.
+
+    Returns:
+        ``True``, always.  A record made outside a request says ``no-request``.
+    """
+    try:
+        record.request_id = getattr(g, "request_id", "no-request")
+    except RuntimeError:
+        # Outside application context entirely (CLI, workers).
+        record.request_id = "no-request"
+    return True
 
 
-# Sensitive-token regex catalogue used by ``SensitiveFieldScrubber``.
+# Sensitive-token regex catalogue used by ``scrub_sensitive_fields``.
 #
 # Each pattern matches a key=value or key: value or key:"value" form
 # where ``key`` is one of the well-known sensitive identifiers we
@@ -309,7 +314,62 @@ def _scrub_text(text: str) -> str:
     return text
 
 
-class SensitiveFieldScrubber(logging.Filter):
+def _scrub_msg(record: logging.LogRecord) -> None:
+    """Scrub ``record.msg`` if it's a string."""
+    if isinstance(record.msg, str):
+        scrubbed = _scrub_text(record.msg)
+        if scrubbed is not record.msg:
+            record.msg = scrubbed
+
+
+def _scrub_args(record: logging.LogRecord) -> None:
+    """Scrub string members of ``record.args`` in place.
+
+    Tuples and dicts are both valid ``args`` shapes (``%`` vs
+    ``%(name)s`` formatting respectively).  Non-string members
+    are left untouched: converting an ``int`` to ``str`` here
+    would break a ``%d`` placeholder downstream.
+    """
+    args = record.args
+    if not args:
+        return
+    if isinstance(args, dict):
+        for key, value in list(args.items()):
+            if isinstance(value, str):
+                args[key] = _scrub_text(value)
+        return
+    if isinstance(args, tuple):
+        new = tuple(
+            _scrub_text(a) if isinstance(a, str) else a
+            for a in args
+        )
+        record.args = new
+
+
+def _scrub_extras(record: logging.LogRecord) -> None:
+    """Scrub structured ``extra={...}`` fields on the record.
+
+    ``logging`` deposits every ``extra`` key directly onto
+    ``record.__dict__`` without namespacing.  We can't iterate
+    the dict and mutate at the same time, so we materialise the
+    items first.  Standard ``LogRecord`` attributes (``msg``,
+    ``args``, ``levelname``, etc.) are excluded by name so the
+    scrubber can't accidentally redact framework metadata.
+    """
+    for key, value in list(record.__dict__.items()):
+        if key in _RESERVED_RECORD_ATTRS:
+            continue
+        lowered = key.lower()
+        if lowered in _SENSITIVE_EXTRA_FIELDS:
+            record.__dict__[key] = _REDACTED
+            continue
+        if isinstance(value, str):
+            scrubbed = _scrub_text(value)
+            if scrubbed is not value:
+                record.__dict__[key] = scrubbed
+
+
+def scrub_sensitive_fields(record: logging.LogRecord) -> bool:
     """Redact known sensitive tokens from log messages, args, and extras.
 
     Three distinct surfaces carry user-supplied or service-internal
@@ -336,12 +396,11 @@ class SensitiveFieldScrubber(logging.Filter):
              ``error=str(exc)`` that happens to contain one of
              the watched key=value forms.
 
-    The filter MUST mutate in place rather than return a fresh
-    record.  ``logging.Filter.filter`` is invoked by every handler
-    on the same record instance; returning a new object would only
-    apply the redaction to the first handler and let subsequent
-    handlers (e.g. a future Sentry handler) see the unscrubbed
-    original.
+    A filter that MUST mutate in place rather than return a fresh
+    record.  Every handler is handed the same record instance;
+    returning a new object would only apply the redaction to the
+    first handler and let subsequent handlers (e.g. a future Sentry
+    handler) see the unscrubbed original.
 
     Designed to be cheap.  No regex compilation per record (patterns
     are module-level), no heap allocation when nothing matches
@@ -353,86 +412,34 @@ class SensitiveFieldScrubber(logging.Filter):
 
     Audit reference: F-160 (Info) / C-16 of the 2026-04-15 security
     remediation plan.
+
+    Args:
+        record: The log record, changed in place.
+
+    Returns:
+        ``True``, always: a record is never dropped.
     """
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        """Scrub ``record`` in place; always return True."""
-        try:
-            self._scrub_msg(record)
-            self._scrub_args(record)
-            self._scrub_extras(record)
-        except (TypeError, AttributeError, re.error):
-            # A malformed record (msg not a string, args not iterable,
-            # regex catastrophic backtracking on adversarial input)
-            # is rare enough that swallowing the failure is the right
-            # trade-off: the alternative is dropping a line that
-            # might be the only signal of an active incident.  The
-            # un-scrubbed record still goes out -- an operator
-            # auditing logs after a breach would prefer "extra noise"
-            # over "missing line".
-            pass
-        return True
-
-    @staticmethod
-    def _scrub_msg(record: logging.LogRecord) -> None:
-        """Scrub ``record.msg`` if it's a string."""
-        if isinstance(record.msg, str):
-            scrubbed = _scrub_text(record.msg)
-            if scrubbed is not record.msg:
-                record.msg = scrubbed
-
-    @staticmethod
-    def _scrub_args(record: logging.LogRecord) -> None:
-        """Scrub string members of ``record.args`` in place.
-
-        Tuples and dicts are both valid ``args`` shapes (``%`` vs
-        ``%(name)s`` formatting respectively).  Non-string members
-        are left untouched: converting an ``int`` to ``str`` here
-        would break a ``%d`` placeholder downstream.
-        """
-        args = record.args
-        if not args:
-            return
-        if isinstance(args, dict):
-            for key, value in list(args.items()):
-                if isinstance(value, str):
-                    args[key] = _scrub_text(value)
-            return
-        if isinstance(args, tuple):
-            new = tuple(
-                _scrub_text(a) if isinstance(a, str) else a
-                for a in args
-            )
-            record.args = new
-
-    @staticmethod
-    def _scrub_extras(record: logging.LogRecord) -> None:
-        """Scrub structured ``extra={...}`` fields on the record.
-
-        ``logging`` deposits every ``extra`` key directly onto
-        ``record.__dict__`` without namespacing.  We can't iterate
-        the dict and mutate at the same time, so we materialise the
-        items first.  Standard ``LogRecord`` attributes (``msg``,
-        ``args``, ``levelname``, etc.) are excluded by name so the
-        scrubber can't accidentally redact framework metadata.
-        """
-        for key, value in list(record.__dict__.items()):
-            if key in _RESERVED_RECORD_ATTRS:
-                continue
-            lowered = key.lower()
-            if lowered in _SENSITIVE_EXTRA_FIELDS:
-                record.__dict__[key] = _REDACTED
-                continue
-            if isinstance(value, str):
-                scrubbed = _scrub_text(value)
-                if scrubbed is not value:
-                    record.__dict__[key] = scrubbed
+    try:
+        _scrub_msg(record)
+        _scrub_args(record)
+        _scrub_extras(record)
+    except (TypeError, AttributeError, re.error):
+        # A malformed record (msg not a string, args not iterable,
+        # regex catastrophic backtracking on adversarial input)
+        # is rare enough that swallowing the failure is the right
+        # trade-off: the alternative is dropping a line that
+        # might be the only signal of an active incident.  The
+        # un-scrubbed record still goes out -- an operator
+        # auditing logs after a breach would prefer "extra noise"
+        # over "missing line".
+        pass
+    return True
 
 
 # Standard ``LogRecord`` attribute names that the scrubber must NOT
 # treat as candidate ``extra`` keys.  Sourced from
 # ``logging.LogRecord.__init__`` plus the two attributes injected
-# by this module's ``RequestIdFilter`` and the one injected by
+# by this module's ``attach_request_id`` and the one injected by
 # ``logging.Formatter.format`` at render time.  Hard-coded rather
 # than introspected so a future Python version that adds attributes
 # to ``LogRecord`` cannot silently expand the exclusion set in a
@@ -486,10 +493,10 @@ def setup_logging(app: Flask) -> None:
 
     level = _resolve_log_level(app)
 
-    # Filter order matters.  ``request_id`` runs first to attach the
-    # per-request UUID (a non-secret) so that ``sensitive_scrubber``
-    # can act on the fully assembled record without later mutating
-    # the request_id field by accident.  Both filters are no-ops on
+    # Filter order matters.  ``attach_request_id`` runs first to attach
+    # the per-request UUID (a non-secret) so that
+    # ``scrub_sensitive_fields`` can act on the fully assembled record
+    # without later mutating the request_id field by accident.  Both filters are no-ops on
     # records that have no sensitive payload, so the per-record cost
     # of running both is dominated by the dict lookup in
     # ``_scrub_extras``.
@@ -498,7 +505,7 @@ def setup_logging(app: Flask) -> None:
             "class": "logging.StreamHandler",
             "stream": "ext://sys.stdout",
             "formatter": "json",
-            "filters": ["request_id", "sensitive_scrubber"],
+            "filters": [attach_request_id, scrub_sensitive_fields],
             "level": level,
         },
     }
@@ -514,14 +521,6 @@ def setup_logging(app: Flask) -> None:
     config = {
         "version": 1,
         "disable_existing_loggers": False,
-        "filters": {
-            "request_id": {
-                "()": RequestIdFilter,
-            },
-            "sensitive_scrubber": {
-                "()": SensitiveFieldScrubber,
-            },
-        },
         "formatters": {
             "json": {
                 "()": "app.utils.logging_config.RFC3339JsonFormatter",

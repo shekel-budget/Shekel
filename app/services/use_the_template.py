@@ -178,8 +178,8 @@ def _keeps_its_place(
         return True
     reading = read_definition(row.template, ctx)
     dates = LineDates.of(reading, ctx.calendar(), ctx.as_of)
-    if dates is not None and dates.is_on_its_own_day(row):
-        if dates.names(row):
+    if dates is not None and dates.is_on_its_own_day(row.place_in_line, row.occurs_on):
+        if dates.names(row.place_in_line, row.occurs_on):
             return True
     elif any(
         answer_key(row) in occurrence_keys(placement)

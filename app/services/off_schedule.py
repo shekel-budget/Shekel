@@ -103,13 +103,6 @@ class OffSchedule(NamedTuple):
     gone_for_good: tuple[GoneRow, ...] = ()
 
 
-class RowOnceSaved(NamedTuple):
-    """A row's place once a save is made, if it has one then, and its date."""
-
-    place_in_line: int | None
-    occurs_on: date
-
-
 def unpaid_rows(
     template: TransactionTemplate | TransferTemplate, ctx: BalanceContext,
 ) -> list[Transaction | Transfer]:
@@ -170,7 +163,9 @@ def by_hand_off_schedule(
     if resolved is None:
         return frozenset(row.id for row in by_hand if row.place_in_line is None)
     dates = LineDates(resolved, ctx.calendar(), ctx.as_of)
-    return frozenset(row.id for row in by_hand if not dates.names(row))
+    return frozenset(
+        row.id for row in by_hand if not dates.names(row.place_in_line, row.occurs_on)
+    )
 
 
 def _kept_unasked(
@@ -259,7 +254,7 @@ def taken_off_schedule(
     place_of = attrgetter("place_in_line") if begins is None else begins.place_of
     off = [
         row for row in unpaid_rows(template, ctx)
-        if not dates.names(RowOnceSaved(place_of(row), row.occurs_on))
+        if not dates.names(place_of(row), row.occurs_on)
     ]
     if not off:
         return OffSchedule()
@@ -301,7 +296,6 @@ def _priced(
 __all__ = [
     "GoneRow",
     "OffSchedule",
-    "RowOnceSaved",
     "StayingRow",
     "by_hand_off_schedule",
     "places_never_removed",

@@ -44,7 +44,6 @@ from app.services.loan_next_due import settle_on_its_loan
 from app.services.next_due import SettledNextDue, settle_on_line
 from app.services.off_schedule import (
     GoneRow,
-    RowOnceSaved,
     StayingRow,
     places_never_removed,
     taken_off_schedule,
@@ -611,9 +610,8 @@ def _on_its_dates(
     for number, row in held.items():
         if not row.is_unpaid:
             continue
-        as_saved = RowOnceSaved(number, row.day)
-        if dates.is_on_its_own_day(as_saved):
-            if dates.names(as_saved):
+        if dates.is_on_its_own_day(number, row.day):
+            if dates.names(number, row.day):
                 found.append(_staying(line, saved, row))
         elif number in dated:
             coming = _on_its_date(

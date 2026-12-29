@@ -176,7 +176,7 @@ def _first_unowned_template_fk(data):
     lines for the step itself; a loop over :func:`_user_owns` belongs beside
     it in any case.  Each user-scoped FK is verified only when present
     in the partial-update ``data`` (the loaded dict carries only keys the user
-    submitted -- BaseSchema's EXCLUDE meta drops stray form fields).
+    submitted -- BaseSchema's ``EXCLUDE`` drops stray form fields).
     ``category_id`` accepts ``None`` per the schema; ``None`` clears the
     category and skips the probe.
 

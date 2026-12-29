@@ -14,7 +14,6 @@ fact, or the two drift and a tampered form reaches a parser that does not exist.
 """
 
 from marshmallow import (
-    RAISE,
     Schema,
     ValidationError,
     fields,
@@ -848,11 +847,6 @@ class StatementBatchSchema(Schema):
     first and named no remedy -- on a bound whose whole point is to tell the
     owner to apply the pass in two goes.
     """
-
-    class Meta:
-        """Refuse an unknown key rather than dropping it silently."""
-
-        unknown = RAISE
 
     matches = fields.List(
         fields.Nested(StatementMatchSchema), required=False, load_default=list,

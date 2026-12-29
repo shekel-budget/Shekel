@@ -134,4 +134,5 @@ __all__ = [
     "PAYCHECK_ANSWER_KEY",
     "LeftoverAnswerField",
     "LeftoverAnswerFieldsMixin",
+    "PaycheckAnswerField",
 ]

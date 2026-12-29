@@ -653,80 +653,76 @@ class TestWhatStaysInTheLog:
         assert "Left in the audit log: bank day 1." in capsys.readouterr().out
 
 
-class TestARecordMadeAfterItsMatch:
-    """Each paid row was given a record of its own months later, already on the bank's day."""
+@pytest.mark.parametrize("paid_by_him", [True, False])
+def test_a_record_made_after_its_match(seed_user, day, capsys, paid_by_him):
+    """Each paid row was given a record of its own months later, already on the bank's day.
 
-    @pytest.mark.parametrize("paid_by_him", [True, False])
-    def test_its_day_is_on_the_log_of_the_row_it_was_made_for(
-        self, seed_user, day, capsys, paid_by_him,
-    ):
-        """Water was paid on day 1 by his word, and its line says day 2; or the line paid it.
+    Its day is on the log of the row it was made for.  Water was paid on day 1 by his word, and
+    its line says day 2; or the line paid it.
 
-        The older schema kept the day on the bill's own row, so its log row is planted as that
-        schema's trigger wrote it, and the record's own put after the match.
-        """
-        water = a_transaction(seed_user, name="Water", amount="25.00", template=False)
-        shown(water, Decimal("-25.00"), day(2))
-        db.session.commit()
-        ref = payment_of(water).ref
-        bases = dict(db.session.execute(text(
-            "SELECT name, id FROM ref.settled_day_bases"
-        )).all())
-        db.session.execute(text(
-            "UPDATE system.audit_log SET executed_at = executed_at + interval '2 days' "
-            " WHERE table_name = 'transaction_entries' AND row_id = :id"
-        ), {"id": ref})
-        db.session.execute(text(
-            "INSERT INTO system.audit_log (table_schema, table_name, operation, row_id, "
-            "                              old_data, new_data, executed_at) "
-            "SELECT 'budget', 'transactions', 'UPDATE', :plan, CAST(:old AS jsonb), "
-            "       CAST(:new AS jsonb), min(created_at) FROM budget.statement_matches"
-        ), {
-            "plan": water.id,
-            "old": json.dumps({
-                "settled_on": day(1).isoformat() if paid_by_him else None,
-                "settled_day_basis_id": bases["entered"] if paid_by_him else None,
-                "reconciled_by_id": None,
-            }),
-            "new": json.dumps({
-                "settled_on": day(2).isoformat(), "settled_day_basis_id": bases["observed"],
-                "reconciled_by_id": None,
-            }),
-        })
-        before = _records()[ref]
+    The older schema kept the day on the bill's own row, so its log row is planted as that
+    schema's trigger wrote it, and the record's own put after the match.
+    """
+    water = a_transaction(seed_user, name="Water", amount="25.00", template=False)
+    shown(water, Decimal("-25.00"), day(2))
+    db.session.commit()
+    ref = payment_of(water).ref
+    bases = dict(db.session.execute(text(
+        "SELECT name, id FROM ref.settled_day_bases"
+    )).all())
+    db.session.execute(text(
+        "UPDATE system.audit_log SET executed_at = executed_at + interval '2 days' "
+        " WHERE table_name = 'transaction_entries' AND row_id = :id"
+    ), {"id": ref})
+    db.session.execute(text(
+        "INSERT INTO system.audit_log (table_schema, table_name, operation, row_id, "
+        "                              old_data, new_data, executed_at) "
+        "SELECT 'budget', 'transactions', 'UPDATE', :plan, CAST(:old AS jsonb), "
+        "       CAST(:new AS jsonb), min(created_at) FROM budget.statement_matches"
+    ), {
+        "plan": water.id,
+        "old": json.dumps({
+            "settled_on": day(1).isoformat() if paid_by_him else None,
+            "settled_day_basis_id": bases["entered"] if paid_by_him else None,
+            "reconciled_by_id": None,
+        }),
+        "new": json.dumps({
+            "settled_on": day(2).isoformat(), "settled_day_basis_id": bases["observed"],
+            "reconciled_by_id": None,
+        }),
+    })
+    before = _records()[ref]
 
-        _up()
-        assert _records()[ref] == (before._replace(
-            bank_day=day(1), known="entered", bought_on=day(1),
-        ) if paid_by_him else before)
-        assert "Left in the audit log: nothing." in capsys.readouterr().out
+    _up()
+    assert _records()[ref] == (before._replace(
+        bank_day=day(1), known="entered", bought_on=day(1),
+    ) if paid_by_him else before)
+    assert "Left in the audit log: nothing." in capsys.readouterr().out
 
 
-class TestNotYetOutOfABalance:
-    """What he said of the balance typed for checking, and a line dated before it."""
+@pytest.mark.parametrize(("typed_for", "ends"), [(4, True), (2, False)])
+def test_not_yet_out_of_a_balance_ends_and_comes_back(seed_user, day, typed_for, ends):
+    """$50.00 to Savings, not yet out of what was typed for checking; its line posts on day 2.
 
-    @pytest.mark.parametrize(("typed_for", "ends"), [(4, True), (2, False)])
-    def test_the_older_app_ends_it_and_it_comes_back(self, seed_user, day, typed_for, ends):
-        """$50.00 to Savings, not yet out of what was typed; its line posts on day 2.
+    The older app ended what he said where the line dates the money before that balance.
+    The line of the balance's own day does not say the hour, so his word stood there.
+    """
+    checking = seed_user["account"]
+    savings = create_account_of_type(seed_user, db.session, "Savings", "Savings")
+    typed = an_assertion(seed_user, observed_on=day(typed_for))
+    sent = create_settled_transfer(
+        seed_user, checking, savings, seed_user["bootstrap_period"],
+        amount=Decimal("50.00"), settled_on=day(1),
+    )
+    shown(sent, Decimal("-50.00"), day(2), account=checking)
+    side = _side(sent, checking)
+    db.session.execute(text(
+        "UPDATE budget.transaction_entries SET after_balance_id = :balance WHERE id = :id"
+    ), {"balance": typed.id, "id": side})
+    db.session.commit()
+    before = _records()
 
-        The line of the balance's own day does not say the hour, so his word stood there.
-        """
-        checking = seed_user["account"]
-        savings = create_account_of_type(seed_user, db.session, "Savings", "Savings")
-        typed = an_assertion(seed_user, observed_on=day(typed_for))
-        sent = create_settled_transfer(
-            seed_user, checking, savings, seed_user["bootstrap_period"],
-            amount=Decimal("50.00"), settled_on=day(1),
-        )
-        shown(sent, Decimal("-50.00"), day(2), account=checking)
-        side = _side(sent, checking)
-        db.session.execute(text(
-            "UPDATE budget.transaction_entries SET after_balance_id = :balance WHERE id = :id"
-        ), {"balance": typed.id, "id": side})
-        db.session.commit()
-        before = _records()
-
-        _down()
-        assert _records()[side].not_out_of == (None if ends else typed.id)
-        _up()
-        assert _records() == before
+    _down()
+    assert _records()[side].not_out_of == (None if ends else typed.id)
+    _up()
+    assert _records() == before

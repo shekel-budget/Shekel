@@ -87,57 +87,55 @@ class TestTheBanksDays:
         assert event(put_right.ref).happened_on == day + timedelta(days=2)
 
 
-class TestWhatEachReadsOnceMatched:
-    """One line several items share says what they come to, and nothing of each."""
+def test_a_transfer_reading_two_ways_on_two_shared_lines_is_refused(seed_user, day):
+    """$50.00 put down for a transfer, which checking's bank then says was $51.50.
 
-    def test_a_transfer_reading_two_ways_on_two_shared_lines_is_refused(self, seed_user, day):
-        """$50.00 put down for a transfer, which checking's bank then says was $51.50.
+    One line several items share says what they come to, and nothing of each.
+    Checking's -$76.50 is the transfer and a $25.00 bill, the $1.50 between them put on
+    the transfer.  Savings' +$81.50 is the transfer and a $30.00 gift, and the page adds
+    them up to it.  But on Savings' line the gift is what the transfer leaves of it, and
+    the transfer's own amount there is the $50.00 put down: the gift would read $31.50.
+    """
+    savings = create_account_of_type(seed_user, db.session, "Savings", "Savings")
+    transfer = create_settled_transfer(
+        seed_user, seed_user["account"], savings, seed_user["bootstrap_period"],
+        amount=Decimal("50.00"), settled_on=day,
+    )
+    water = a_transaction(seed_user, name="Water", amount="25.00", template=False)
+    paid(water, on=day)
+    scope = a_scope(seed_user)
+    agreed = a_submission(
+        scope, transfers=[transfer], transactions=[water], residual="-1.50",
+        lines=[a_bank_line(
+            seed_user, an_import(seed_user), amount="-76.50", posted_on=day,
+        )],
+    )
+    [the_transfer] = [row for row in agreed.rows if row.cash_amount == Decimal("-50.00")]
+    accept_match(
+        replace(agreed, consent=replace(agreed.consent, on_row=the_transfer)), scope,
+    )
+    assert event_of(transfer).amount == Decimal("51.50")
+    gift = a_transaction(
+        seed_user, name="Gift", amount="30.00", income=True, template=False,
+        account=savings,
+    )
+    paid(gift, on=day)
+    before = event_of(gift)
+    line = a_bank_line(
+        seed_user, an_import(seed_user, savings), amount="81.50", posted_on=day,
+    )
 
-        Checking's -$76.50 is the transfer and a $25.00 bill, the $1.50 between them put on
-        the transfer.  Savings' +$81.50 is the transfer and a $30.00 gift, and the page adds
-        them up to it.  But on Savings' line the gift is what the transfer leaves of it, and
-        the transfer's own amount there is the $50.00 put down: the gift would read $31.50.
-        """
-        savings = create_account_of_type(seed_user, db.session, "Savings", "Savings")
-        transfer = create_settled_transfer(
-            seed_user, seed_user["account"], savings, seed_user["bootstrap_period"],
-            amount=Decimal("50.00"), settled_on=day,
-        )
-        water = a_transaction(seed_user, name="Water", amount="25.00", template=False)
-        paid(water, on=day)
-        scope = a_scope(seed_user)
-        agreed = a_submission(
-            scope, transfers=[transfer], transactions=[water], residual="-1.50",
-            lines=[a_bank_line(
-                seed_user, an_import(seed_user), amount="-76.50", posted_on=day,
-            )],
-        )
-        [the_transfer] = [row for row in agreed.rows if row.cash_amount == Decimal("-50.00")]
+    db.session.commit()
+    scope = a_scope(seed_user, savings)
+
+    with pytest.raises(ValidationError) as refused:
         accept_match(
-            replace(agreed, consent=replace(agreed.consent, on_row=the_transfer)), scope,
+            a_submission(scope, transfers=[transfer], transactions=[gift], lines=[line]),
+            scope,
         )
-        assert event_of(transfer).amount == Decimal("51.50")
-        gift = a_transaction(
-            seed_user, name="Gift", amount="30.00", income=True, template=False,
-            account=savings,
-        )
-        paid(gift, on=day)
-        before = event_of(gift)
-        line = a_bank_line(
-            seed_user, an_import(seed_user, savings), amount="81.50", posted_on=day,
-        )
+    db.session.rollback()
 
-        db.session.commit()
-        scope = a_scope(seed_user, savings)
-
-        with pytest.raises(ValidationError) as refused:
-            accept_match(
-                a_submission(scope, transfers=[transfer], transactions=[gift], lines=[line]),
-                scope,
-            )
-        db.session.rollback()
-
-        assert "Gift would not read as you reviewed it: +30.00" in str(refused.value)
-        assert "+31.50 once matched" in str(refused.value)
-        assert match_on(line.id) is None
-        assert event_of(gift) == before
+    assert "Gift would not read as you reviewed it: +30.00" in str(refused.value)
+    assert "+31.50 once matched" in str(refused.value)
+    assert match_on(line.id) is None
+    assert event_of(gift) == before

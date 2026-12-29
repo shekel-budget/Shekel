@@ -323,39 +323,37 @@ class TestTheDayItWasBought:
         assert listed[-1] == milk.ref and len(listed) == 2
 
 
-class TestNotYetOutOfABalance:
+def _said_of(transfer, books):
+    """The balance *transfer*'s money is said to have been in still, as readers ask it."""
+    return payment_of(leg_of(transfer, books.checking.id)).side.after_balance_id
+
+
+@pytest.mark.parametrize("posted, stands", [
+    pytest.param(3, False, id="taken the day before: it was out of that balance"),
+    pytest.param(4, True, id="taken that day: the line does not say the hour"),
+    pytest.param(5, True, id="taken the day after: it was in it still"),
+])
+def test_not_yet_out_of_a_balance(books, seed_user, posted, stands):
     """What he said of checking's balance stands, and a line dated before it answers (step#7252).
 
     $50.00 sent to Savings, and checking's balance typed for day 4.  He says the $50.00 had not
-    left it yet.
+    left it yet.  The line answers while it is matched, and what he said is there again once
+    the match is undone.
     """
+    transfer, record = books.make("sent")
+    line = books.match(books.checking, "-50.00", transfer, after=posted)
+    typed_for = append_balance_assertion(
+        db.session, books.checking, "1000.00",
+        _noon(seed_user, 4),
+    ).id
+    money_writer.not_in_balance(record, typed_for)
+    db.session.commit()
 
-    @pytest.mark.parametrize("posted, stands", [
-        pytest.param(3, False, id="taken the day before: it was out of that balance"),
-        pytest.param(4, True, id="taken that day: the line does not say the hour"),
-        pytest.param(5, True, id="taken the day after: it was in it still"),
-    ])
-    def test_the_line_answers_while_it_is_matched(self, books, seed_user, posted, stands):
-        """And what he said is there again once the match is undone."""
-        transfer, record = books.make("sent")
-        line = books.match(books.checking, "-50.00", transfer, after=posted)
-        typed_for = append_balance_assertion(
-            db.session, books.checking, "1000.00",
-            _noon(seed_user, 4),
-        ).id
-        money_writer.not_in_balance(record, typed_for)
-        db.session.commit()
+    assert _said_of(transfer, books) == (typed_for if stands else None)
 
-        assert self._said_of(transfer, books) == (typed_for if stands else None)
+    events.unmatched(events.match_on(line.id))
 
-        events.unmatched(events.match_on(line.id))
-
-        assert self._said_of(transfer, books) == typed_for
-
-    @staticmethod
-    def _said_of(transfer, books):
-        """The balance *transfer*'s money is said to have been in still, as readers ask it."""
-        return payment_of(leg_of(transfer, books.checking.id)).side.after_balance_id
+    assert _said_of(transfer, books) == typed_for
 
 
 class TestAmongOthers:

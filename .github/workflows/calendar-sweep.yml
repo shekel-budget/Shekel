@@ -118,18 +118,6 @@ jobs:
         timeout-minutes: 5
         uses: $/.github/actions/suite-tools
 
-      # ``server_clock`` is deselected because those tests compare a
-      # POSTGRES-stamped timestamp against a Python-derived one, and
-      # time-machine moves Python's clock but not the database's -- so
-      # under a faked date they fail by the offset between the two
-      # clocks, whatever the code does.  That is a property of the
-      # INSTRUMENT, not a licence to skip failures: every one of them
-      # runs in the ordinary CI job.  A test earns the marker only after
-      # its failure has been traced to the two clocks (see
-      # docs/testing-standards.md), and "it fails at some dates but not
-      # others" is NOT sufficient evidence -- one of them varies by date
-      # and is still an artifact.
-      #
       # ``-n logical`` is the runner's logical CPU count, which measured faster
       # there than ``pytest.ini``'s local ``-n 12`` (ci.yml step 7 carries
       # the figures) -- and the per-test timeout DEPENDS on it: ``pytest.ini``'s
@@ -142,4 +130,4 @@ jobs:
         timeout-minutes: 30
         env:
           SHEKEL_TEST_SHARD: ${{ matrix.shard }}/6
-        run: ./scripts/test.sh -n logical --tb=short -q -m "not docker and not server_clock"
+        run: ./scripts/test.sh -n logical --tb=short -q

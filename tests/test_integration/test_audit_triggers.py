@@ -260,7 +260,6 @@ class TestAuditTriggerMetadata:
         assert last["table_schema"] == "budget"
         assert last["table_name"] == "transactions"
 
-    @pytest.mark.server_clock
     def test_executed_at_is_populated(self, seed_user, seed_periods):
         """audit_log row has a recent executed_at timestamp from PG now()."""
         _create_transaction(seed_user, seed_periods)

@@ -564,7 +564,6 @@ class TestTransactionEntryEdgeCases:
                 db.session.flush()
             db.session.rollback()
 
-    @pytest.mark.server_clock
     def test_purchased_on_server_default(self, app, seed_user, seed_periods):
         """Entry date defaults to CURRENT_DATE when not explicitly set.
 

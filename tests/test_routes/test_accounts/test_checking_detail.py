@@ -316,7 +316,6 @@ class TestCheckingDetail:
             # Verify the balance was NOT reduced by the cancelled expense.
             assert b"$4,000" not in resp.data
 
-    @pytest.mark.server_clock
     def test_checking_detail_shows_anchor_date(self, app, auth_client, seed_user):
         """The anchored-as-of date is displayed in the balance hero caption.
 

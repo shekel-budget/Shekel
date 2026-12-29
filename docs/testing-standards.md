@@ -560,25 +560,11 @@ leap day, both sides of a year boundary, a month end, and the first of a month. 
 SHEKEL_FAKE_TODAY=2028-02-29 ./scripts/test.sh
 ```
 
-### What the sweep cannot see, and the marker that says so
-
-`time-machine` moves Python's clock. It cannot move POSTGRES: `created_at` / `updated_at` are
-`server_default=db.func.now()` and `paid_at` is `db.func.now()`. So under a faked date a
-server-stamped row carries the REAL instant, and any test comparing it against a Python-derived date
-fails by the offset -- an artifact of the instrument, not a defect.
-
-Those tests carry `@pytest.mark.server_clock`, and the sweep deselects them. Four of them assert the
-database's clock on purpose (the `CURRENT_DATE` server default; the audit trigger's `executed_at`;
-the stamp arm and the up-then-down round trip in
-`test_a_transfer_side_knows_its_own_day_migration.py`, which grade a Paid press's day against its
-own audit row's `executed_at`).
-
-**The marker is a statement about the instrument, never a way to quiet a failure.** Every marked
-test still runs in ordinary CI. A test earns the marker only after its failure has been traced to
-the two clocks -- and **"it fails at some dates but not others" is not sufficient evidence**:
-`test_two_same_day_trueups_reconcile` varies by date and is still an artifact, because its two
-clocks only diverge once the faked date moves far enough. Trace to the clocks; do not infer from the
-pattern.
+The day it names is the whole run's: PostgreSQL, pytest and each program a test starts read one
+clock (`scripts/moved_clock.c`), as they do in production.
+**So no test is left out of the sweep, and a failure there is a fault to put right**, in the app or
+in the test. What still keeps the real day, a file's times first, and how to read a failure:
+`docs/test-suite-clocks.md`, sections 5 and 7.
 
 ---
 

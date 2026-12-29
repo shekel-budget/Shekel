@@ -135,7 +135,6 @@ class TestTheReadSaysWhatThePageSays:
         assert _row_figures(read, "Projected End Balance") == ["$1,000", "-$400", "-$400"]
         assert _drawn(read) == _drawn(page)
 
-    @pytest.mark.server_clock
     def test_a_settled_post_anchor_row_raises_the_balance_not_a_banner(
         self, app, auth_client, seed_user, seed_periods_today,
     ):

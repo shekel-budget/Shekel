@@ -35,14 +35,19 @@ class TestARefusedImportIsLogged:
     """The door that answers with a redirect and a flash."""
 
     def test_the_refusal_is_one_warning_naming_its_class(self, auth_client, seed_user, caplog):
-        """A wrong-account file: the class is logged, the account number is not."""
+        """A wrong-account file: the class is logged, the account number is not.
+
+        The number ends in letters because the whole record is searched for its
+        last four characters, and a record holds random digits: a thread's id
+        of ``139999620208512`` was once read as an account ending in ``9999``.
+        """
         account_id = seed_user["account"].id
         upload_statement(auth_client, account_id, _payload())
 
         with caplog.at_level(logging.INFO):
             response = upload_statement(
                 auth_client, account_id,
-                _payload(account_number="******9999"), filename="wrong.csv",
+                _payload(account_number="******WXYZ"), filename="wrong.csv",
             )
 
         assert b"has been imported from" in response.data
@@ -53,7 +58,7 @@ class TestARefusedImportIsLogged:
         assert refused[0].levelno == logging.WARNING
         assert refused[0].user_id == seed_user["user"].id
         assert refused[0].path == f"/accounts/{account_id}/statements"
-        assert "9999" not in str(refused[0].__dict__), (
+        assert "WXYZ" not in str(refused[0].__dict__), (
             "the refusal's log record carries the bank's account identifier"
         )
         assert db.session.query(StatementImport).count() == 1

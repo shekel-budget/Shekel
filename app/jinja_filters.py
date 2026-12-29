@@ -30,9 +30,9 @@ from flask import Flask
 from app.services.grid_view_service import (
     card_dom_id,
     cell_dom_id,
-    cell_key,
     draws_blank,
     drawn_status,
+    due_caption,
     leg_dom_id,
 )
 from app.services.statement_match import (
@@ -44,7 +44,7 @@ from app.services.statement_match import (
     as_reviewed_line,
     rows_token,
 )
-from app.services.transfer_legs import TransferLeg
+from app.services.transfer_legs import TransferLeg, cell_key
 from app.tax_law import name_states
 from app.utils.dates import day_with_year_if_not_this, month_name, to_display_tz
 
@@ -289,6 +289,8 @@ def register_template_filters(app: Flask) -> None:
     # Whether a cell draws no figure (task#3698): a card's payoff
     # row with nothing to pay.
     app.add_template_global(draws_blank, "draws_blank")
+    # The due date a cell says beside its figure, or none (step#6533).
+    app.add_template_global(due_caption, "due_caption")
     app.add_template_filter(to_percent, "to_percent")
     app.add_template_filter(local_datetime, "local_datetime")
     app.add_template_filter(ordinal, "ordinal")

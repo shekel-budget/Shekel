@@ -109,7 +109,8 @@ def _with_one_unpaid_on(
     since = today if current is None else current.start_date
     return frozenset(
         side.item.definition.id for side in unpaid(ctx).on(account_id)
-        if isinstance(side.item.definition, model) and side.item.period.start_date >= since
+        if isinstance(side.item.definition, model)
+        and side.item.paychecks.now_in.start_date >= since
     )
 
 

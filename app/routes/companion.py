@@ -48,7 +48,7 @@ from app.models.category import Category
 from app.services import companion_service, grid_view_service, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.movement_account import owner_accounts
-from app.services.cash_ledger import amounts_by_key, settled_amounts_by_key
+from app.services.cash_ledger import amounts_by_key
 from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
 from app.utils.dates import display_today
 from app.exceptions import NotFoundError
@@ -120,20 +120,13 @@ def _build_partial_context(
         transactions, all_categories, is_income_section=False,
     )
     matched_by_row_period = grid_view_service.build_matched_by_row_period(
-        income_row_keys, expense_row_keys, [view.period], transactions,
+        income_row_keys, expense_row_keys, [view.period], view.parts,
     )
     # The LINKED OWNER's own pricing, off the pass that listed the rows: the
     # salary profiles and loans that price them are the owner's (plan step
     # X-au-c2b).  Both builders below read the same map, so a card's amount and
     # its progress numerator cannot come from two derivations.
     budgets = amounts_by_key(transactions, ctx.amounts())
-    # What each row's money DID, beside what its amount IS (plan step X-au-c3).
-    # The card macro reads BOTH maps -- a settled row shows the figure it
-    # RECORDED and an unsettled one shows its plan -- so the companion, which
-    # shares that macro, publishes both for exactly the reason the owner grid
-    # does.  It needs no basis: a settlement record is the row's own, and
-    # reading one consults no producer.
-    settled = settled_amounts_by_key(transactions)
     # **The OWNER's accounts, whoever is looking** (plan step
     # ``credit_card:CC-5-2``, task#3232): a companion records the owner's purchase
     # (ruling R-CC11), and the purchase door gates the account against the
@@ -141,18 +134,13 @@ def _build_partial_context(
     # the linked owner's accounts, never the companion's own (none) -- and so are
     # the cards "on CC" is asked of.
     accounts = owner_accounts(owner_id)
-    entry_sums = build_entry_sums_dict(transactions, budgets, accounts)
+    entry_sums = build_entry_sums_dict(view.parts, budgets, accounts)
     # Pre-render context for the inline envelope entries list -- see
     # app/routes/grid/_rows.py::_build_entry_lists for the rate-limit
     # rationale.  Companion shares the macro with owner mobile
     # (mobile-first v3 plan Commit 13), so it needs the same context shape.
-    #
-    # **The span map holds exactly ONE paycheck** (pay-calendar plan step
-    # C4-a-3): ``get_visible_transactions`` answers one paycheck's rows, so
-    # every row here is in the period the page is titled with.
     entry_lists = build_entry_lists_dict(
-        transactions, budgets, {view.period.period_id: view.period},
-        accounts,
+        view.parts, budgets, ctx.calendar(), accounts,
         # The COMPANION is looking, never the owner whose rows these are, so
         # no purchase list here names the owner's bank lines (rulings
         # R-CC130 / R-CC132, plan step ``credit_card:CC-5-4a-5``).
@@ -163,7 +151,6 @@ def _build_partial_context(
         "expense_row_keys": expense_row_keys,
         "matched_by_row_period": matched_by_row_period,
         "budgets": budgets,
-        "settled": settled,
         # No marker to draw: only a transfer's side can carry one (a card's
         # payment), and the companion is shown no transfer.
         "payment_notes": {},
@@ -275,12 +262,12 @@ def coming_up():
         # No current period or misconfigured companion, as on the landing page.
         return render_template("companion/coming_up.html", soon=None, later=None)
 
-    rows = [txn for paycheck in ahead for txn in paycheck.rows]
-    budgets = amounts_by_key(rows, ctx.amounts())
+    parts = [part for paycheck in ahead for part in paycheck.parts]
+    budgets = amounts_by_key([part.item for part in parts], ctx.amounts())
     return render_template(
         "companion/coming_up.html",
         soon=ahead[:_PAYCHECKS_SHOWN],
         later=ahead[_PAYCHECKS_SHOWN:],
         budgets=budgets,
-        entry_sums=build_entry_sums_dict(rows, budgets, owner_accounts(ctx.user_id)),
+        entry_sums=build_entry_sums_dict(parts, budgets, owner_accounts(ctx.user_id)),
     )

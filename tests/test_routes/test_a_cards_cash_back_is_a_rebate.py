@@ -132,7 +132,7 @@ class TestTheGrid:
             f"/grid?account_id={card.id}&periods=1&offset=0",
         ).get_data(as_text=True)
 
-        assert f'id="txn-cell-{row.id}"' in page
+        assert f'id="txn-cell-{row.id}-{row.pay_period_id}"' in page
         assert row_figures(page, "Total Income") == ["$0"]
         assert row_figures(page, "Total Expenses") == [
             f"${shown}" if in_this_paycheck > 0 else f"-${shown}",
@@ -144,7 +144,7 @@ class TestTheGrid:
 
         page = auth_client.get("/grid?periods=1&offset=0").get_data(as_text=True)
 
-        assert f'id="txn-cell-{row.id}"' in page
+        assert f'id="txn-cell-{row.id}-{row.pay_period_id}"' in page
         assert row_figures(page, "Total Income") == ["$0"]
         assert row_figures(page, "Total Expenses") == ["$0"]
 

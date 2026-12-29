@@ -11,6 +11,7 @@ from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.one_off import OneOffToPlace, place_one_off
+from app.services.plan_parts import PlanPart
 
 from tests._test_helpers import (
     current_pay_period,
@@ -150,11 +151,13 @@ class TestGridMatchedByRowPeriod:
                 assert isinstance(value, list) and value, (
                     "matched_by_row_period values must be non-empty lists"
                 )
-                for matched_txn in value:
-                    assert isinstance(matched_txn, Transaction), (
-                        "matched_by_row_period values must contain "
-                        f"Transaction ORM objects, got {type(matched_txn)!r}"
+                for part in value:
+                    assert isinstance(part, PlanPart), (
+                        "matched_by_row_period values must contain what a "
+                        f"plan has in the paycheck, got {type(part)!r}"
                     )
+                    assert isinstance(part.item, Transaction)
+                    assert part.paycheck.period_id == period_id
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_matched_dict_mirrors_jinja_predicate(self, app, auth_client, seed_user):
@@ -246,10 +249,10 @@ class TestGridMatchedByRowPeriod:
                 f"Template-linked match missing; expected key {key_a!r} "
                 f"in dict; got keys {list(matched.keys())!r}"
             )
-            assert [t.id for t in matched[key_a]] == [txn_a_id], (
+            assert [part.item.id for part in matched[key_a]] == [txn_a_id], (
                 f"Template-linked match must contain only txn_a "
                 f"(id={txn_a_id}); got "
-                f"{[t.id for t in matched[key_a]]!r}"
+                f"{[part.item.id for part in matched[key_a]]!r}"
             )
 
             # (b) The one-off: key uses template_id=None (the name arm),
@@ -262,21 +265,21 @@ class TestGridMatchedByRowPeriod:
                 f"One-off match missing; expected key {key_b!r} "
                 f"in dict; got keys {list(matched.keys())!r}"
             )
-            assert [t.id for t in matched[key_b]] == [txn_b_id], (
+            assert [part.item.id for part in matched[key_b]] == [txn_b_id], (
                 "One-off match must contain only txn_b "
                 f"(id={txn_b_id}); got "
-                f"{[t.id for t in matched[key_b]]!r}"
+                f"{[part.item.id for part in matched[key_b]]!r}"
             )
 
             # (c) Cancelled: the name arm, a row key of its own.
             key_c = (
                 groceries_cat.id, None, "Cancelled Groceries", current.id,
             )
-            assert [t.id for t in matched.get(key_c, [])] == [txn_c_id]
+            assert [part.item.id for part in matched.get(key_c, [])] == [txn_c_id]
 
             # (d) Soft-deleted: must not appear in any matched list.
             all_matched_ids = {
-                t.id for v in matched.values() for t in v
+                part.item.id for v in matched.values() for part in v
             }
             assert txn_d_id not in all_matched_ids, (
                 f"Soft-deleted txn (id={txn_d_id}) must not appear in "
@@ -401,8 +404,8 @@ class TestTheGridGroupsAOneOffsRowsByName:
             rk = coffee[0]
             assert rk.template_id is None
             cells = {
-                period_id: [t.id for t in txns]
-                for (cat, tid, name, period_id), txns in matched.items()
+                period_id: [part.item.id for part in parts]
+                for (cat, tid, name, period_id), parts in matched.items()
                 if (cat, tid, name) == (rk.category_id, None, "Coffee")
             }
             assert cells == {
@@ -436,8 +439,8 @@ class TestTheGridGroupsAOneOffsRowsByName:
                 sorted([template.id, None], key=str)
             )
             by_key = {
-                (tid, period_id): [t.id for t in txns]
-                for (cat, tid, name, period_id), txns in matched.items()
+                (tid, period_id): [part.item.id for part in parts]
+                for (cat, tid, name, period_id), parts in matched.items()
                 if name == "Streaming"
             }
             assert by_key == {

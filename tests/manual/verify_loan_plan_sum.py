@@ -239,7 +239,7 @@ def _ledger_lines(label, account):
         )
     _booked_lines(
         label, "POST-PAY", account,
-        payment_split_lines(walk.settled_splits, account),
+        payment_split_lines(walk.settled_splits, account, BalanceContext.build(USER_ID)),
     )
     _booked_lines(
         label, "POST-ANCHOR", account,
@@ -414,7 +414,7 @@ def _confirmed_legs(account_id):
     """
     walk = walk_loan_ledger(account_id, get_baseline_scenario(USER_ID).id)
     return [
-        outcome.source for outcome in walk.settled_splits
+        outcome.source.leg for outcome in walk.settled_splits
         if outcome.visible_on <= AS_OF
     ]
 

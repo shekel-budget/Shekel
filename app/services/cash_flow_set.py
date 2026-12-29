@@ -134,7 +134,7 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext, EstimatedFlow, unpaid
 from app.services.definition_accounts import MoneyAccounts, accounts_on
-from app.services.money_moved import holds_money, rows_moving_money_on
+from app.services.money_moved import holds_money, may_count_in, rows_moving_money_on
 from app.services.transfer_legs import (
     PlanItem,
     PlanParent,
@@ -559,11 +559,11 @@ class Paychecks:
         Returns:
             The narrowed query.
         """
-        return query.filter(model.pay_period_id.in_(self.period_ids))
+        return query.filter(may_count_in(model, self.period_ids))
 
     def holds(self, item: UnpaidItem) -> bool:
         """Return whether unpaid *item* is in one of the paychecks."""
-        return item.period.period_id in self.period_ids
+        return item.paychecks.now_in.period_id in self.period_ids
 
 
 @dataclass(frozen=True)
@@ -621,7 +621,9 @@ class AttributionSpan:
     def holds(self, item: UnpaidItem) -> bool:
         """Return whether unpaid *item*'s day, by the same rule, is in the span."""
         due_date = item.days.due_date
-        attribution_day = item.period.start_date if due_date is None else due_date
+        attribution_day = (
+            item.paychecks.planned_for.start_date if due_date is None else due_date
+        )
         return self.first_day <= attribution_day <= self.last_day
 
 
@@ -674,7 +676,7 @@ class DrawnSpan:
     def holds(self, item: UnpaidItem) -> bool:
         """Return whether unpaid *item* is filed in, or dated in, the span."""
         due_date = item.days.due_date
-        return item.period.period_id in self.period_ids or (
+        return item.paychecks.planned_for.period_id in self.period_ids or (
             due_date is not None and self.first_day <= due_date <= self.last_day
         )
 
@@ -728,7 +730,6 @@ class PlanScope:
 def load_plan_items(
     scope: PlanScope,
     row_loads: tuple[LoaderOption, ...],
-    transfer_loads: tuple[LoaderOption, ...],
     *,
     side_records: bool = False,
 ) -> list[PlanItem]:
@@ -745,15 +746,13 @@ def load_plan_items(
     every row and side alike, so a screen's rows and its transfers cannot disagree
     on scope.
 
-    **Each table's loads are the screen's, and only for a read of its own**
+    **A row's loads are the screen's, and only for a read of its own**
     (task#4569, ruling#4121 and ruling#4123).  What pricing reads is
     the amount model's to load: each of its set doors re-selects what the
     parents it is handed miss, so a load a screen applied for pricing's
-    sake would be a second home of the door's.  Until that task this loader
-    applied ``transfer_pricing_load_options`` to every screen's transfers, the
-    grid's, the dashboard's, the calendar's and the Spending report's alike;
-    the dashboard's bills were the one screen reading a transfer's period of
-    their own, so it is the one whose *transfer_loads* names it.
+    sake would be a second home of the door's.  No screen reads anything of its own
+    off a TRANSFER: its endpoints, status and category are ``lazy="joined"`` on the
+    model.  The dashboard's bills read its period until step#6533.
 
     **The list is in one order, a function of the data**: rows by id, then
     the sides in transfer id then side order -- exactly
@@ -772,10 +771,6 @@ def load_plan_items(
         scope: The screen's :class:`PlanScope`.
         row_loads: The loader options for what the screen's readers read off
             a ROW (each screen keeps its own).
-        transfer_loads: The loader options for what the screen's readers read
-            off a TRANSFER, ``()`` for a screen reading none: a transfer's
-            endpoints, status and category are ``lazy="joined"`` on the
-            model, and what its price reads the amount model loads.
         side_records: ``True`` for a screen whose readers read a side's
             RECORD (the Spending report's timeliness): every side's record is
             pre-loaded in one statement
@@ -799,8 +794,8 @@ def load_plan_items(
         ),
     )
     sides = set_transfer_legs(scope.cash_flow, _by_id(
-        _unpaid_in(scope, Transfer, transfer_loads),
-        _saved_in(scope, Transfer, transfer_loads, on_the_set=touched, drawn=touched),
+        _unpaid_in(scope, Transfer, ()),
+        _saved_in(scope, Transfer, (), on_the_set=touched, drawn=touched),
     ))
     if scope.expenses_only:
         rows = [row for row in rows if not row.is_income]

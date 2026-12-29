@@ -13,34 +13,32 @@ import pytest
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.routes._render_helpers import fragment_amounts
+from app.routes._render_helpers import fragment_basis
 from app.services import entry_service
+from app.services.cash_ledger import amounts_by_key
 from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
 from app.services.money_moved import recorded_load
 from app.services.movement_account import owner_accounts
-from app.services.pay_calendar import FiledRow, calendar_for
+from app.services.pay_calendar import calendar_for
 from tests._cards import add_card
 from tests._events import bought
 from tests._plans import a_plan, day_of, savings_of
-from tests._test_helpers import capture_sql_statements
+from tests._test_helpers import capture_sql_statements, parts_of
 
 
 def _lists(envelopes):
     """Return a call that builds the list of each of *envelopes*, as a page shows their owner."""
     owner_id = envelopes[0].user_id
-    periods = [
-        calendar_for(owner_id).require_period(FiledRow.for_row(row)) for row in envelopes
-    ]
     return partial(
-        build_entry_lists_dict, envelopes, _budgets(envelopes),
-        {each.period_id: each for each in periods}, owner_accounts(owner_id), owner_id,
+        build_entry_lists_dict, parts_of(*envelopes), _budgets(envelopes),
+        calendar_for(owner_id), owner_accounts(owner_id), owner_id,
     )
 
 
 def _cells(envelopes):
     """Return a call that builds what the cell of each of *envelopes* says."""
     return partial(
-        build_entry_sums_dict, envelopes, _budgets(envelopes),
+        build_entry_sums_dict, parts_of(*envelopes), _budgets(envelopes),
         owner_accounts(envelopes[0].user_id),
     )
 
@@ -48,17 +46,21 @@ def _cells(envelopes):
 def _list_of(envelope):
     """Return *envelope*'s purchase list as its owner is shown it."""
     db.session.commit()
-    return _lists([envelope])()[envelope.id]
+    [part] = parts_of(envelope)
+    return _lists([envelope])()[part.key]
 
 
 def _budgets(envelopes):
     """Return what each of *envelopes* is planned at, by its row's id."""
-    return {row.id: fragment_amounts(row).budgets[row.id] for row in envelopes}
+    return {
+        row.id: amounts_by_key([row], fragment_basis(row))[row.id] for row in envelopes
+    }
 
 
 def _on_cc(envelope):
     """Return what *envelope*'s cell says is on CC."""
-    return _cells([envelope])()[envelope.id]["credit"]
+    [part] = parts_of(envelope)
+    return _cells([envelope])()[part.key]["credit"]
 
 
 def _marks(line):

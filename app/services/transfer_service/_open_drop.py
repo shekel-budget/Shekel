@@ -216,7 +216,7 @@ def went_down(card: Account, closed_on: date, ctx: BalanceContext) -> WentDown |
     if drop is None:
         return None
     return WentDown(
-        drop.on, drop.by, already_counted(card, ctx.scenario_id, drop.balances),
+        drop.on, drop.by, already_counted(card, ctx, drop.balances),
     )
 
 
@@ -263,7 +263,7 @@ def drop_asked_of(
     return DropAsked(
         lower_by=drop.by, carried=drop.carried,
         set_to_pay=drop.asked_before.get(key_of(transfer), ZERO),
-        counted=already_counted(card, ctx.scenario_id, drop.balances),
+        counted=already_counted(card, ctx, drop.balances),
     )
 
 

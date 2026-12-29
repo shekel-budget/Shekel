@@ -10,6 +10,7 @@ the cards' headings, which had no read, kept what the page was loaded with.  A c
 and purchase list are no part of it (``grid/_phone_figures.html``).
 """
 
+from decimal import Decimal
 from typing import NamedTuple
 
 from app.extensions import db
@@ -18,17 +19,14 @@ from app.models.category import Category
 from app.services.balance_at import BalanceContext, GridBalanceView
 from app.services.card_payment_notes import payment_notes_by_key
 from app.services.cash_flow_set import CashFlowSet
-from app.services.cash_ledger import AnchorPoint
+from app.services.cash_ledger import AnchorPoint, amounts_by_key
 from app.services.entry_service import build_entry_sums_dict
 from app.services.movement_account import OwnerAccounts, owner_accounts
 from app.services.pay_calendar import DerivedPeriod
+from app.services.plan_parts import PlanPart, plan_parts
 from app.services.transfer_legs import PlanItem
 
-from app.routes.grid._items import (
-    GridAmountMaps,
-    build_amount_maps,
-    load_grid_items,
-)
+from app.routes.grid._items import load_grid_items
 from app.routes.grid._rows import _build_plan_view
 from app.routes.grid._shared import (
     _accrual_row_label,
@@ -52,10 +50,13 @@ class _GridFigures(NamedTuple):
             collapses the view to one account, while what a movement may name is the owner's
             whatever page it is recorded from, and the doors test against exactly that.
         items: Every plan item of the owner's saved paychecks, rows then transfer sides.
+        parts: What each of them has in each paycheck
+            (:func:`~app.services.plan_parts.plan_parts`): what a cell, a card or a list draws.
         view: The balance line's :class:`~app.services.balance_at.GridBalanceView`, a column
             for each saved paycheck.
         anchor: The account's latest balance assertion, or ``None``.
-        amounts: What each item's amount IS and what its money DID.
+        budgets: What each item's amount IS, by its ``cell_key``.  What its money DID is its
+            part's (:attr:`~app.services.plan_parts.PlanPart.settled`).
         categories: Every category of the owner's, archived ones too, so an item under one is
             still drawn; in the order the grid lists them.
     """
@@ -64,9 +65,10 @@ class _GridFigures(NamedTuple):
     account: Account | None
     owner: OwnerAccounts
     items: list[PlanItem]
+    parts: list[PlanPart]
     view: GridBalanceView
     anchor: AnchorPoint | None
-    amounts: GridAmountMaps
+    budgets: dict[int | tuple[int, int], Decimal]
     categories: list[Category]
 
 
@@ -82,9 +84,9 @@ def _read_figures(
     template cannot read half of a map: a value set on each row could be forgotten, and Jinja
     says nothing of a name it does not find.
 
-    What each item's money DID sits beside what its amount IS (plan step X-au-c3).  A settled
-    row shows the figure it RECORDED and an unsettled one its plan, two maps because they are
-    two questions.  Each holds the transfer sides too (``_items.build_amount_maps``).
+    What each item's money DID sits beside what its amount IS (plan step X-au-c3), on what it
+    has in each paycheck.  A settled row shows the figure it RECORDED and an unsettled one its
+    plan, two answers because they are two questions.
 
     Args:
         balance_ctx: The request's read pass.
@@ -105,9 +107,10 @@ def _read_figures(
         account=cash_flow.balance if cash_flow is not None else None,
         owner=owner_accounts(balance_ctx.user_id),
         items=items,
+        parts=plan_parts(items, balance_ctx),
         view=view,
         anchor=anchor,
-        amounts=build_amount_maps(items, balance_ctx.amounts()),
+        budgets=amounts_by_key(items, balance_ctx.amounts()),
         categories=(
             db.session.query(Category)
             .filter_by(user_id=balance_ctx.user_id)
@@ -132,16 +135,14 @@ def _phone_figures(
         period: The one paycheck This Period shows.
 
     Returns:
-        The template context: the two amount maps, why a card's payment asks what it does, each
+        The template context: the price map, why a card's payment asks what it does, each
         envelope's spending against its budget, the columns with the flags and label of their
         conditional rows, and the ``plan_*`` names of
         :func:`~app.routes.grid._rows._build_plan_view`.
     """
-    budgets = figures.amounts.budgets
     return {
         "account": figures.account,
-        "budgets": budgets,
-        "settled": figures.amounts.settled,
+        "budgets": figures.budgets,
         # Why a card's payment asks for more, where the card charged interest, or for less,
         # where it redeems cash back by itself: over every item, because the table's cells, the
         # phone's cards and the Plan rows, whose window reaches further, all index it.  Only a
@@ -149,7 +150,7 @@ def _phone_figures(
         "payment_notes": payment_notes_by_key(figures.items, figures.balance_ctx),
         # Each envelope's "spent / budget", over every item too: a transfer side tracks no
         # purchase, so the builder draws none for it (finding#2050).
-        "entry_sums": build_entry_sums_dict(figures.items, budgets, figures.owner),
+        "entry_sums": build_entry_sums_dict(figures.parts, figures.budgets, figures.owner),
         "columns": figures.view.columns,
         # This Period is a ONE-paycheck surface, so ruling R-O's "at least one visible column"
         # is that column alone, never the table's window.
@@ -158,7 +159,7 @@ def _phone_figures(
         "accrual_label": _accrual_row_label(figures.account),
         "low_balance_threshold": _resolve_low_balance_threshold(),
         **_build_plan_view(
-            figures.balance_ctx, current_period, figures.items, figures.view,
+            figures.balance_ctx, current_period, figures.parts, figures.view,
             figures.categories,
         ),
     }

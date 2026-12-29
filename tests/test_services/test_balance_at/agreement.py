@@ -126,7 +126,7 @@ def with_no_row(ctx: BalanceContext) -> tuple[UnpaidItem, ...]:
         through=horizon, paychecks=WalkedPaychecks.SAVED_OR_PROJECTED,
     )
     return tuple(
-        item for items in walked for item in items if not item.period.is_projected
+        item for items in walked for item in items if not item.paychecks.planned_for.is_projected
     )
 
 
@@ -151,7 +151,7 @@ def _facts(item: UnpaidItem) -> dict[str, object]:
     says = item.definition if item.record is None else item.record
     return {
         **item.days._asdict(),
-        "paycheck": item.period.period_id,
+        "paycheck": tuple(period.period_id for period in item.paychecks),
         "accounts": item.accounts,
         "series_number": item.series_number,
         "name": item.name,

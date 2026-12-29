@@ -68,16 +68,17 @@ the number of accounts, loans or movements: they depend only on which kinds of
 record the owner holds (an escrow line's versions, a settled payment's
 paychecks, a $0.00 close's records are each one statement when any exists).
 
-**It asks the pay calendar for an owner holding a card, and no other**
-(finding#2875, task#4583): a line carries the paycheck its record names, a
-movement's parent's, a card item's parent's or a loan payment's, and an opening,
+**It asks the pay calendar for an owner whose money moved or who holds a card, and no
+other** (finding#2875, task#4583, step#6533): a line carries the paycheck its money
+counts in, a movement's, a card item's or a loan payment's, and an opening,
 a true-up, a card's own redemption or its interest names none.  Filing that kind by its day is
 the concern of a reader that windows by paycheck (:meth:`LedgerLine.filed_period_id`), so a reader
 that asks a line's key, day and amount alone (the balance sheet, the re-type
 refusal's :func:`accounts_hold_lines`) answers for an owner whose calendar
-could file nothing.  A card's fold places its plan on that calendar
-(:meth:`~app.services.pay_calendar.PayCalendar.require_period`), and an owner
-holding a card holds the paychecks it was created against.
+could file nothing.  Money recorded for a plan has the plan's paycheck to count from, and
+a card's fold places its plan on that calendar
+(:meth:`~app.services.pay_calendar.PayCalendar.require_period`), whose owner holds the
+paychecks the card was created against.
 
 **It takes the read pass its route builds** (task#4583): a card's items
 and true-ups are the fold's that pass memoizes, so the Statements and every
@@ -180,12 +181,12 @@ def worked_out_lines(ctx: "balance_at.BalanceContext") -> list[LedgerLine]:
     loan_walks = walk_loan_ledgers(
         [account.id for account in accounts if _is_loan(account)], scenario_id,
     )
-    lines = _movement_lines(cash)
+    lines = _movement_lines(cash, ctx)
     for account in accounts:
         if _is_loan(account):
             # A loan's opening, true-ups and payment splits come off its loan
             # walk; a loan with no terms walks to nothing, so it books nothing.
-            lines.extend(loan_correction_lines(loan_walks[account.id], account))
+            lines.extend(loan_correction_lines(loan_walks[account.id], account, ctx))
         else:
             lines.extend(_account_lines(account, cash.walks[account.id], ctx))
     return [line for line in lines if line.amount != 0]
@@ -210,8 +211,8 @@ def accounts_hold_lines(
     of the owner until task#4583, and only a baseline exists: the app
     writes no other (``baseline_service``, ``registration_service``), and
     production held none on 2026-12-20; what another scenario means is R8's.
-    A line's key decides, never its paycheck, so it asks no pay calendar for an
-    owner holding no card (finding#2875).
+    A line's key decides, never its paycheck, so an owner with no money moved and no
+    card is asked for no pay calendar (finding#2875).
 
     Args:
         accounts: The accounts to ask about, each the pass's owner's, with
@@ -260,12 +261,14 @@ def _is_loan(account: Account) -> bool:
     return classify_account(account) is AccountProjectionKind.AMORTIZING
 
 
-def _movement_lines(cash: OwnerCashRecords) -> list[LedgerLine]:
+def _movement_lines(
+    cash: OwnerCashRecords, ctx: "balance_at.BalanceContext",
+) -> list[LedgerLine]:
     """Return each movement's two lines, by the movement rule.
 
     All the money the bank took through the owner's accounts in the scenario
     (:attr:`app.services.cash_ledger.OwnerCashRecords.moved`), booked as
-    :func:`._movements.purchase_target`'s two legs in its plan's paycheck
+    :func:`._movements.purchase_target`'s two legs in the paycheck it counts in,
     on the day its account counts it from, so the ledger's account line steps with the
     balance (:meth:`~app.services.cash_ledger.CashLedgerWalk.counted_from`,
     step#6768).  Money through a loan has no such rule and is on its bank day: a loan's
@@ -275,6 +278,8 @@ def _movement_lines(cash: OwnerCashRecords) -> list[LedgerLine]:
     Args:
         cash: The owner's records: every share, each with a bank day, ascending by
             side, and the walk of each account that is no loan.
+        ctx: The read pass, asked for its calendar only where money moved: an owner
+            with no pay schedule has no paycheck, and so no money recorded.
 
     Returns:
         Two lines per share, in that order.
@@ -284,7 +289,7 @@ def _movement_lines(cash: OwnerCashRecords) -> list[LedgerLine]:
         walk = cash.walks.get(share.side.account_id)
         lines.extend(booking_lines(
             purchase_target(share),
-            budgeted_period_id=share.plan.pay_period_id,
+            budgeted_period_id=share.counted_in(ctx.calendar()).period_id,
             entry_date=(
                 share.side.bank_day.civil if walk is None
                 else walk.counted_from(share.side)
@@ -341,7 +346,7 @@ def _account_lines(
         )
     books = balance_at.card_books(account, ctx)
     return [
-        *_card_item_lines(account, books.on_their_dates),
+        *_card_item_lines(account, books.on_their_dates, ctx),
         *_card_redemption_lines(account, books.redemptions),
         *_card_interest_lines(account, books.charges),
         *account_correction_lines(
@@ -352,6 +357,7 @@ def _account_lines(
 
 def _card_item_lines(
     card: Account, items: "Iterable[balance_at.OwnDatedItem]",
+    ctx: "balance_at.BalanceContext",
 ) -> list[LedgerLine]:
     """Return the two lines each item a card counts from its date books.
 
@@ -359,13 +365,14 @@ def _card_item_lines(
     movement takes once recorded (:func:`._movements.booked_legs`): a bill's
     category, a payment into the card's Transfers in transit (checking's leg
     stays planned, so the transit line holds the payment until it settles), a
-    purchase in flight its envelope's category.  On the item's own day, filed in
-    the paycheck it is budgeted in (its row's, its transfer's or its envelope's).
+    purchase in flight its envelope's category.  On the item's own day, in the
+    paycheck it counts in (:meth:`app.services.balance_at.OwnDatedItem.counted_in`).
 
     Args:
         card: The card, whose line each item's price is booked on.
         items: Its items on their dates
             (:attr:`app.services.balance_at.CardBooks.on_their_dates`).
+        ctx: The read pass.
 
     Returns:
         Two lines per item.
@@ -375,7 +382,7 @@ def _card_item_lines(
         for item in items
         for line in booking_lines(
             booked_legs(card, item.booked_under, item.net),
-            budgeted_period_id=item.booked_under.pay_period_id,
+            budgeted_period_id=item.counted_in(ctx.calendar()).period_id,
             entry_date=item.day,
         )
     ]

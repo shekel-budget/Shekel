@@ -192,7 +192,7 @@ class TestTheTransferDoors:
     def test_a_grid_side_draws_the_price_through_the_row_helper(
         self, auth_client, seed_user, template,
     ):
-        """The side's cell is ``fragment_amounts``' answer, and it reads $500.00."""
+        """The side's cell, redrawn alone, reads $500.00."""
         row = payment_due(template, _JAN_16)
         checking_id = seed_user["account"].id
 

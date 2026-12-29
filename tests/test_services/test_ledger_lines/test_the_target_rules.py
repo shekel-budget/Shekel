@@ -250,7 +250,9 @@ class TestTheLoanRulesNameKeys:
             )
             walk = walk_loan_ledger(loan.id, seed_user["scenario"].id)
 
-            splits = payment_split_lines(walk.settled_splits, loan)
+            splits = payment_split_lines(
+                walk.settled_splits, loan, scenario_pass(db.session, seed_user["scenario"].id),
+            )
             anchors = anchor_correction_lines(walk.anchor_corrections, loan)
 
             own = linked_key(loan)
@@ -314,7 +316,8 @@ class TestTheLoanRulesNameKeys:
             interest = loan_key(LedgerAccountKindEnum.LOAN_INTEREST, loan.id)
             escrow = loan_key(LedgerAccountKindEnum.LOAN_ESCROW, loan.id)
 
-            whole = _booked(payment_split_lines(walk.settled_splits, loan))
+            ctx = scenario_pass(db.session, seed_user["scenario"].id)
+            whole = _booked(payment_split_lines(walk.settled_splits, loan, ctx))
             assert whole == [
                 (own, Decimal("-50000.00")),
                 (interest, Decimal("500.00")),
@@ -332,7 +335,7 @@ class TestTheLoanRulesNameKeys:
                     if component[0] is not LedgerAccountKindEnum.LOAN_REFUND
                 ),
             )
-            planted = _booked(payment_split_lines(walk.settled_splits, loan))
+            planted = _booked(payment_split_lines(walk.settled_splits, loan, ctx))
 
             assert planted == [
                 (own, Decimal("-500.00")),
@@ -429,6 +432,7 @@ class TestACorrectionBooksOnlyItsOwnAccountsLines:
             ]
             lines_by_account.append((loan, loan_correction_lines(
                 walk_loan_ledger(loan.id, scenario_id), loan,
+                scenario_pass(db.session, scenario_id),
             )))
 
             for account, lines in lines_by_account:

@@ -183,7 +183,6 @@ def query_expenses(
             money_on=cash_flow.member_ids if band is PlanBand.HOLDS_MONEY else (),
         ),
         (joinedload(Transaction.category), recorded_load()),
-        (),
         side_records=True,
     )
     return [item for item in items if not _pays_a_card(item)]

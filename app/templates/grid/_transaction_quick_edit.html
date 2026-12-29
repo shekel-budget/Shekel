@@ -1,7 +1,9 @@
 {% from "_money_macros.html" import carried_in_lines %}
 {# Quick edit -- single amount input that fits inside the <td>.
    Replaces cell content on click for fast estimated_amount edits.
-   Expand button (⋯) or F2 opens the full edit popover.
+   Expand button (⋯) or F2 opens the full edit popover.  It is drawn inside
+   the cell, so its save lands in the element around it and says which
+   paycheck that is (`says_its_paycheck`, grid/_grid_row_macros.html).
 
    Expected context: txn -- a Transaction object.
      own_budgets -- `{txn.id: the row's OWN amount}`, what the box states.
@@ -18,7 +20,7 @@
 {% set locked = txn.status and txn.status.is_immutable %}
 <form class="txn-quick-edit d-flex flex-wrap align-items-center gap-1"
       hx-patch="{{ url_for('transactions.update_transaction', txn_id=txn.id) }}"
-      hx-target="#txn-cell-{{ txn.id }}"
+      hx-target="closest [data-shown-in]"
       hx-swap="innerHTML"
       hx-disabled-elt="find input">
   {# Optimistic-locking pin (commit C-18). #}

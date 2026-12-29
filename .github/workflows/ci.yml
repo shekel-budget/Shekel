@@ -1,6 +1,6 @@
 # Shekel Budget App -- Continuous Integration
 #
-# A first job says what the run owes, eight grade it, and lint-and-test
+# A first job says what the run owes, nine grade it, and lint-and-test
 # answers for all of those but polyglot-lint, a required check of its own.
 #
 # EACH SET OF FILES IS GRADED IN FULL ONCE, by the merge queue's run on the
@@ -26,9 +26,10 @@
 #                  the app (step 4c).
 #   lint           every pylint floor and the checker tests (steps 5-5c).
 #   tests-lint     refuses a lint fault a change adds to tests/ (step 5d).
-#   test           the suite in six shards, each on its own runner through
-#                  ``scripts/test.sh`` (steps 5c2-7b), and the rehearsal kit's
-#                  cluster tests on one of them (step 7c).
+#   test           the suite in twelve shards, each on its own runner through
+#                  ``scripts/test.sh`` (steps 5c2-7b).
+#   rehearsal      the release rehearsal kit's tests on real private clusters
+#                  (step 7c).
 #   image          builds the app image from the Dockerfile, never pushed,
 #                  checks what it holds, and deploys it three ways: from
 #                  scratch, over main's release, which it builds from main's
@@ -324,33 +325,38 @@ jobs:
       #
       # The rehearsal kit's tests that start a real private cluster carry the
       # ``cluster`` marker and are deselected here, so they run once, in the
-      # test job, step 7c (the coordinator's K1 leaf-plan ruling, item 3).
+      # rehearsal job, step 7c (the coordinator's K1 leaf-plan ruling, item 3).
+      #
+      # Each package's tests run on every processor (``-n logical``, as step 7
+      # says) but ``forge/host``'s, on one: a test of theirs forks, and Python
+      # warns that a fork can deadlock in a process with threads, which each
+      # of pytest-xdist's workers is (step#7592).
       - name: Lint and test every tools package
         run: |
           pylint tools/quill/ --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest tools/quill -c /dev/null -q
+          pytest tools/quill -c /dev/null -q -n logical
           pylint tools/ci/ --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest tools/ci -c /dev/null -q
+          pytest tools/ci -c /dev/null -q -n logical
           pylint tools/release/ --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest tools/release -c /dev/null -q
+          pytest tools/release -c /dev/null -q -n logical
           pylint tools/rehearsal/ --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest tools/rehearsal -c /dev/null -q -m "not cluster"
+          pytest tools/rehearsal -c /dev/null -q -m "not cluster" -n logical
           pylint tools/update/ --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest tools/update -c /dev/null -q
+          pytest tools/update -c /dev/null -q -n logical
           pylint forge/ci-inputs/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest forge/ci-inputs -c /dev/null -q
+          pytest forge/ci-inputs -c /dev/null -q -n logical
           pylint forge/updates/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest forge/updates -c /dev/null -q
+          pytest forge/updates -c /dev/null -q -n logical
           pylint forge/host/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
           pytest forge/host -c /dev/null -q
           pylint forge/scheduled-checks/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest forge/scheduled-checks -c /dev/null -q
+          pytest forge/scheduled-checks -c /dev/null -q -n logical
           pylint forge/app-image/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest forge/app-image -c /dev/null -q
+          pytest forge/app-image -c /dev/null -q -n logical
           pylint packages/homelab-shekel/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest packages/homelab-shekel -c /dev/null -q
+          pytest packages/homelab-shekel -c /dev/null -q -n logical
           pylint packages/homelab-forge/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest packages/homelab-forge -c /dev/null -q
+          pytest packages/homelab-forge -c /dev/null -q -n logical
 
   tax-law:
     runs-on: ubuntu-26.04
@@ -520,19 +526,24 @@ jobs:
       # report every failure it has, not the first shard's.
       fail-fast: false
       matrix:
-        # SIX SHARDS (ruling R-BI39).  This list is the count the jobs READ:
-        # each takes its share as ``strategy.job-index`` of
-        # ``strategy.job-total``, so an entry added here re-splits the suite
-        # with no other edit.  (The ruling's number is also pinned by
-        # tests/test_arch/test_the_shards_partition_the_suite.py and named in
-        # the prose that cites R-BI39.)  The labels are the 0-based indexes,
-        # so a check named ``test (0)`` runs shard 0.  On the six CI machines
-        # of this project's Gitea, which take a run's 13 jobs in turn, a whole
-        # run took 16.5 min, and 26.2 with three other worktrees' suites on
-        # the host, each within 3.1 min of its jobs' time over six machines
-        # (the copy's runs 19 and 26, 2026-12-21 and 22; task#5147): another
-        # count moves time between GitHub's run and setting jobs up.
-        shard: [0, 1, 2, 3, 4, 5]
+        # TWELVE SHARDS (step#7592, a Decision in place of ruling R-BI39's six,
+        # which was sized for 15,236 tests; there were about 31,200 on
+        # 2026-12-29).  This list is the count the jobs READ: each takes its
+        # share as ``strategy.job-index`` of ``strategy.job-total``, so an entry
+        # added here re-splits the suite with no other edit but the count
+        # tests/test_arch/test_the_shards_partition_the_suite.py pins.  The
+        # labels are the 0-based indexes, so a check named ``test (0)`` runs
+        # shard 0.
+        #
+        # GitHub's free plan runs 20 jobs at once for the whole account, and a
+        # full run is 20 between the first job and the last, so more shards
+        # would wait for each other.  On the six CI machines of this project's
+        # Gitea, which take a run's jobs in turn, another count only moves time
+        # between the tests and setting jobs up: with six shards a whole run
+        # took 16.5 min, and 26.2 with three other worktrees' suites on the
+        # host, each within 3.1 min of its jobs' time over six machines (the
+        # copy's runs 19 and 26, 2026-12-21 and 22; task#5147).
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout
@@ -635,21 +646,38 @@ jobs:
         if: strategy.job-index == 0
         run: ./scripts/test.sh tests/test_performance -q -n 0 -p no:randomly --override-ini=addopts=
 
-      # ── 7c. The rehearsal kit's cluster tests, on ONE shard ──────
-      # ``tools/rehearsal``'s ``cluster`` tests start a real private cluster
-      # from the image step 7 built or verified, and dump and restore with the
-      # IMAGE's own ``pg_dump`` and ``pg_restore``, run inside the cluster's
-      # container, so the runner needs no PostgreSQL tools (ruling
-      # balance:R-BAL327).  The tools job's step deselects them, so they run
-      # here alone.  ``CI`` sanctions the runner's own daemon, as in step 7.
-      #
-      # Shard 3 because it had the lowest mean wall time of the six over the
-      # six newest green runs (449-693 s, against 704-742 s for shard 0, which
-      # carries step 7b), measured 2026-10-20.  The bench case's second state
-      # is a commit it makes of HEAD's own tree, so it reads no history; the
-      # bench runs uv, which the install step put on PATH.
-      - name: Run the rehearsal kit's cluster tests (shard 3)
-        if: strategy.job-index == 3
+  # ── 7c. The rehearsal kit's cluster tests ────────────────────────
+  # ``tools/rehearsal``'s ``cluster`` tests start real private clusters from
+  # the baked image, which the kit builds or verifies for itself as step 7
+  # does, and dump and restore with the IMAGE's own ``pg_dump`` and
+  # ``pg_restore``, run inside the cluster's container, so the runner needs
+  # no PostgreSQL tools (ruling balance:R-BAL327).  The tools job's step
+  # deselects them, so they run here alone.  ``CI`` sanctions the runner's own
+  # daemon, as in step 7.
+  #
+  # A job of its own, since on a shard they ran after that shard's share of
+  # the suite and held every merge for it: 5.5-8.7 min on shard 3, the
+  # longest job of 8 runs of the 10 sampled (measured 2026-12-29;
+  # step#2362).
+  #
+  # The bench case's second state is a commit it makes of HEAD's own tree, so
+  # it reads no history; the bench runs uv, which the install step put on
+  # PATH.
+  rehearsal:
+    needs: owed
+    if: needs.owed.outputs.suite == 'everything'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25  # longest: not yet run alone; as a shard's step, 8.7 min, after 2.7 of setting up
+    steps:
+      - name: Checkout code
+        uses: $/.github/actions/checkout
+
+      - name: Install the lock
+        uses: $/.github/actions/install-lock
+        with:
+          install: all
+
+      - name: Run the rehearsal kit's cluster tests
         run: pytest tools/rehearsal -c /dev/null -q -m cluster
 
   # ── 8. The app image, built and checked before a merge ───────────
@@ -910,7 +938,7 @@ jobs:
               --released "${MAIN_IMAGE}" --released-revision "${MAIN_COMMIT}"
 
   lint-and-test:
-    needs: [owed, landing, tools, tax-law, lint, tests-lint, test, image]
+    needs: [owed, landing, tools, tax-law, lint, tests-lint, test, rehearsal, image]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5  # longest: 1.32 min (GitHub), 0.18 (the copy)

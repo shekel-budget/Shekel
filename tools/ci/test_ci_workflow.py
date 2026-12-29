@@ -35,24 +35,21 @@ from tools.update import workflow_audit
 #: The tax-law job's one grading step (ruling salary:R-SAL74).
 TAX_LAW_STEP = "Is next year's tax law in? (refuses from December 1)"
 
-#: The test job's step that runs the rehearsal kit's cluster tests, and the shard it runs on.
-REHEARSAL_STEP = "Run the rehearsal kit's cluster tests (shard 3)"
-REHEARSAL_SHARD = 3
+#: The rehearsal job's one grading step.
+REHEARSAL_STEP = "Run the rehearsal kit's cluster tests"
 
 #: The step conditions a graded job may carry, each for its own reason.  A step
 #: skipped by its own ``if:`` leaves its job ``success``, so ``ci_verdict`` would
 #: read a skipped GRADER as green: every other step in a graded job runs
-#: unconditionally.  The serial benchmarks run on one shard of six, and so do the
-#: rehearsal kit's cluster tests (ruling balance:R-BAL327), on another.
+#: unconditionally.  The serial benchmarks run on one shard.
 STEP_CONDITIONS = {
     ("test", "Run audit-trigger benchmarks (serial)"): "strategy.job-index == 0",
-    ("test", REHEARSAL_STEP): f"strategy.job-index == {REHEARSAL_SHARD}",
 }
 
-#: The jobs whose every step grades: the eight ``lint-and-test`` needs, and the
+#: The jobs whose every step grades: the nine ``lint-and-test`` needs, and the
 #: aggregate itself.
-GRADED_JOBS = ("owed", "landing", "tools", "tax-law", "lint", "tests-lint", "test", "image",
-               "lint-and-test")
+GRADED_JOBS = ("owed", "landing", "tools", "tax-law", "lint", "tests-lint", "test", "rehearsal",
+               "image", "lint-and-test")
 
 #: The tools job's one grading step.
 TOOLS_STEP = "Lint and test every tools package"
@@ -92,6 +89,7 @@ INSTALLS = {
     ("ci.yml", "lint"): {"install": "all"},
     ("ci.yml", "tests-lint"): {"install": "all"},
     ("ci.yml", "test"): {"install": "all"},
+    ("ci.yml", "rehearsal"): {"install": "all"},
     ("ci.yml", "image"): {"install": "python"},
     ("ci.yml", "lint-and-test"): {"install": "python"},
     ("ci.yml", "polyglot-lint"): {"install": "all"},
@@ -313,7 +311,8 @@ class TestTheWorkflowIsWiredToTheAnswer:
             assert _is_a_limit(limit), (name, limit)
 
     def test_the_code_graders_keep_their_steps(self):
-        """Both lint jobs and the test job each still hold every grading step they run."""
+        """Both lint jobs, the test job and the rehearsal job each still hold every grading
+        step they run."""
         graders = {
             "lint": [
                 "Lint with pylint",
@@ -328,8 +327,8 @@ class TestTheWorkflowIsWiredToTheAnswer:
             "test": [
                 "Run tests",
                 "Run audit-trigger benchmarks (serial)",
-                REHEARSAL_STEP,
             ],
+            "rehearsal": [REHEARSAL_STEP],
         }
         for job, names in graders.items():
             steps = _steps(job)
@@ -402,18 +401,26 @@ class TestTheWorkflowIsWiredToTheAnswer:
             assert f"pylint packages/{folder}/*.py --fail-under=10 --fail-on=E,F" in run, folder
             assert f"pytest packages/{folder} -c /dev/null -q" in run, folder
 
-    def test_the_rehearsal_kit_s_cluster_tests_run_on_one_shard(self):
-        """The ``cluster`` tests the tools job deselects run in the test job, on ONE
-        shard, which must be one the matrix still has: a shard index past its end would skip
-        the step on every run, and a skipped step reads green (ruling balance:R-BAL327)."""
-        job = _jobs()["test"]
-        step = _steps("test")[REHEARSAL_STEP]
-        assert step["run"] == "pytest tools/rehearsal -c /dev/null -q -m cluster"
-        assert step["if"] == f"strategy.job-index == {REHEARSAL_SHARD}"
-        assert REHEARSAL_SHARD in job["strategy"]["matrix"]["shard"]
+    def test_each_package_s_tests_run_on_every_processor_but_the_one_that_forks(self):
+        """``-n logical`` on each pytest line of the tools job's step but ``forge/host``'s,
+        whose test forks: Python warns that a fork can deadlock in a process with threads, and
+        a pytest-xdist worker is one (step#7592)."""
+        ran = [line for line in _steps("tools")[TOOLS_STEP]["run"].splitlines()
+               if line.startswith("pytest ")]
+        assert [line for line in ran if not line.endswith(" -n logical")] == [
+            "pytest forge/host -c /dev/null -q"]
+
+    def test_the_rehearsal_kit_s_cluster_tests_run_in_a_job_of_their_own(self):
+        """The ``cluster`` tests the tools job deselects run in the rehearsal job, which holds
+        nothing else, so no share of the suite waits behind them (step#7592, step#2362)."""
+        assert _jobs()["rehearsal"]["steps"] == [
+            {"name": CHECKOUT_STEP, "uses": CHECKOUT},
+            {"name": INSTALL_STEP, "uses": INSTALL_LOCK, "with": {"install": "all"}},
+            {"name": REHEARSAL_STEP, "run": "pytest tools/rehearsal -c /dev/null -q -m cluster"},
+        ]
 
     def test_no_step_in_a_graded_job_carries_a_condition_of_its_own(self):
-        """Every step of a graded job runs, bar the test job's two legs on one shard each.
+        """Every step of a graded job runs, bar the test job's benchmarks, on one shard.
 
         A step skipped by its own ``if:`` leaves its job ``success`` -- the
         skipped-reads-as-passing hole ``lint-and-test`` exists to close, one

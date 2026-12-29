@@ -40,7 +40,7 @@ QUEUES = (DEV, MAIN)
 EVERYTHING, QUEUED, LANDED = "everything", "queued", "landed"
 
 #: The jobs whose verdict the files alone decide.
-_BY_FILES = frozenset({"tools", "lint", "tests-lint", "test"})
+_BY_FILES = frozenset({"tools", "lint", "tests-lint", "test", "rehearsal"})
 #: The jobs each answer leaves out.  The image is also upgraded from ``main``'s release, which
 #: moves while the files do not, so files that have landed do not settle it.
 SKIPS: Mapping[str, frozenset[str]] = {

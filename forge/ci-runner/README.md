@@ -826,7 +826,7 @@ a disk, made and run by two scripts deleted since (`suite-inputs.sh` and `suite-
 
 | Limit | Set to | Measured in the run |
 | --- | --- | --- |
-| Slots | 6 | One per test shard of `ci.yml`; their 12 vCPUs match the slice's 12 CPUs. |
+| Slots | 6 | Their 12 vCPUs match the slice's 12 CPUs. `ci.yml` had one test shard for each then; it has twelve since step#7592, which the six take in turn. |
 | vCPUs, each machine | 2 (`machine.json`) | Each guest kept 1.5-1.7 of its 2 busy for its whole job; about 0.1 more waited for a host CPU. |
 | Memory, each machine | 2560 MiB (`machine.json`) | Each guest used at most 1,859-1,944 MiB (total less available), and 1,989-2,118 since step#4640 ("The writes" below); none ran out. |
 | Scratch disk | 20G, sparse (`slot.sh`) | Each machine's file grew to 2.3-2.8 GB; a sparse file costs nothing until written. |
@@ -865,8 +865,9 @@ since the host's boot that morning CI had stalled on memory for 0.05 seconds in 
 `/health` took 10.2 and 11.4 ms at the 95th percentile during the two; one answer of the 274 took
 398 ms, and the next slowest 15. Another slot, or more memory per machine, needs the slice's memory
 raised and the sizing measured again, the server of CI's inputs with it
-(`forge/ci-inputs/shekel-ci-inputs.service`). So does a change in the shard count (step#4378), in
-the host, or a guest's memory nearing 2560 MiB as the suite grows.
+(`forge/ci-inputs/shekel-ci-inputs.service`). So does a change in the shard count (step#4378; twelve
+since step#7592, not yet measured here), in the host, or a guest's memory nearing 2560 MiB as the
+suite grows.
 
 **The writes (ruling#4644).** In that run the six machines wrote 93 GB to their scratch disks,
 11.6-20.1 GB each, and CI's move (step#4378) waited for the suite to write less. step#4640 moved the

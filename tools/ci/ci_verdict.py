@@ -38,10 +38,11 @@ from tools.ci import owed
 #: lint and tests; the tax-law check, which refuses EVERY pull request from
 #: December 1 until next year's tax law is in the app (plan step
 #: salary:X-at-4, ruling salary:R-SAL74); lint; the tests' own lint, which
-#: refuses a fault a change adds (step#2000); the test shards; and the app
-#: image, built and checked before a merge (task#2366), folded in here
-#: so the rulesets' required checks need no new entry.
-GRADERS = ("owed", "landing", "tools", "tax-law", "lint", "tests-lint", "test", "image")
+#: refuses a fault a change adds (step#2000); the test shards; the release rehearsal
+#: kit's cluster tests; and the app image, built and checked before a merge
+#: (task#2366), folded in here so the rulesets' required checks need no new entry.
+GRADERS = ("owed", "landing", "tools", "tax-law", "lint", "tests-lint", "test", "rehearsal",
+           "image")
 
 
 def verdict(needs: dict, event: str) -> list[str]:

@@ -18,15 +18,15 @@ import pytest
 from tools.ci import ci_verdict
 
 #: Every job the verdict grades.
-JOBS = ("owed", "landing", "tools", "tax-law", "lint", "tests-lint", "test", "image")
+JOBS = ("owed", "landing", "tools", "tax-law", "lint", "tests-lint", "test", "rehearsal", "image")
 #: Each kind of run: the answer of its ``owed`` job, its event and the jobs it leaves out.
 RUNS = {
     "a card's queue group": ("everything", "merge_group", ()),
     "a pull request into a branch with no queue": ("everything", "pull_request", ()),
     "a pull request into dev or main": (
-        "queued", "pull_request", ("tools", "lint", "tests-lint", "test", "image")),
+        "queued", "pull_request", ("tools", "lint", "tests-lint", "test", "rehearsal", "image")),
     "a release's queue group": (
-        "landed", "merge_group", ("tools", "lint", "tests-lint", "test")),
+        "landed", "merge_group", ("tools", "lint", "tests-lint", "test", "rehearsal")),
 }
 
 
@@ -100,7 +100,7 @@ class TestAnAnswerIsTakenOnlyFromTheRunThatMayGiveIt:
     def test_a_first_job_that_failed_is_red_for_every_job_it_let_skip(self):
         """Git that could not be read: ``owed`` failed and gave no output, and GitHub skipped
         each job that needs it."""
-        slow = ("tools", "lint", "tests_lint", "test", "image")
+        slow = ("tools", "lint", "tests_lint", "test", "rehearsal", "image")
         needs = _needs(owed="failure", **dict.fromkeys(slow, "skipped"))
         needs["owed"]["outputs"] = {}
         assert ci_verdict.verdict(needs, "merge_group") == [
@@ -110,6 +110,7 @@ class TestAnAnswerIsTakenOnlyFromTheRunThatMayGiveIt:
             "lint: 'skipped', where it must be 'success'",
             "tests-lint: 'skipped', where it must be 'success'",
             "test: 'skipped', where it must be 'success'",
+            "rehearsal: 'skipped', where it must be 'success'",
             "image: 'skipped', where it must be 'success'",
         ]
 

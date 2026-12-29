@@ -9,7 +9,7 @@ several lines.
 
 **The day a purchase was bought** is his own unless the bank contradicts it, so two more days
 are read beside it (step#7252): the first the lines posted, and the day they say the money was
-spent.  ``app.services.bank_line_days.bought_day`` says which of the three answers.
+spent.  ``app.utils.bank_line_days.bought_day`` says which of the three answers.
 
 **The amount** is given to one record of each match, the one that takes what the others leave
 (``StatementMatch.rest_entry_id``): what the lines come to, less what the others moved.  A
@@ -166,7 +166,7 @@ def _takes_the_rest(member: Alias, match: Alias) -> ColumnElement[bool]:
 
 
 def _day_spent() -> ColumnElement:
-    """Return the day one bank line says its money was spent: ``bank_line_days.day_made``.
+    """Return the day one bank line says its money was spent: ``BankDays.made_on``.
 
     The earliest any import of it states, else the day it posted.
     """

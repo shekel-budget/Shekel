@@ -540,7 +540,7 @@ def _update_schema_for(txn):
     :class:`~app.schemas.validation.TransactionItemUpdateSchema`, which
     declares them.  Every other row loads the row schema alone, which
     declares no flag, so a flag in a crafted PATCH is dropped by
-    ``Meta.unknown = EXCLUDE`` before any code could write it: a RECURRING
+    ``unknown = EXCLUDE`` before any code could write it: a RECURRING
     definition's row since leaf 7b-2 (the writer finding **BAL-484**
     recorded), which is every other row (``Transaction.recurs`` says why).
     Until the family's cutover (plan step ``balance:X-bi-7d-2``, ruling

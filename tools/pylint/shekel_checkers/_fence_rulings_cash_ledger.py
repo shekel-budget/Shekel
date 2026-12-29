@@ -408,9 +408,10 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # and should not reach up into a loan service to price a row (the
     # unwind :mod:`app.services.row_valuation` says ``X-au-g`` owes).
     #
-    # **FOUR names were ruled here at X-au-g-2a and TWO remain**: plan step
+    # **FOUR names were ruled here at X-au-g-2a and ONE remains**: plan step
     # X-au-g-2c-2 deleted ``live_cash`` and ``config_by_transfer`` with the
-    # read-time repair they existed for, and their entries are removed here
+    # read-time repair they existed for, step#7306 made the constructor and its
+    # class this one function, and each entry was removed
     # in the same edit rather than left standing.  A ruling for a function
     # its module no longer defines is not inert -- it would silently
     # un-fence whatever name later takes it, which is findings N-28 / N-31's
@@ -429,13 +430,6 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # model answered what the override used to, until plan step
     # ``balance:X-bi-6-4d-2`` deleted the shadows.
     "derive_cash",
-    # The named constructor for the derivation.  Ingredients; it resolves
-    # nothing when it is called.  Word for word from the
-    # ``loan_payment_service`` entry.  ``config_by_transfer`` -- the
-    # scenario-wide loan-payment CONFIG map that sat beside it -- went with
-    # ``live_cash``, and it was the cash-ledger package's ONLY
-    # ``budget.transfers`` query.
-    "loan_pricing",
     # The clearing rule off a walk a caller already holds (``CashLedgerWalk.coverage``), and
     # the day an account counts a movement from (step#6768): which statement holds a line, and
     # a day.  Neither is a figure; the rule itself is ruled in

@@ -33,7 +33,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import cached_property
-from typing import Protocol
 
 from app.enums import RecurrenceUnitEnum
 from app.models.transaction import Transaction
@@ -60,18 +59,6 @@ from app.services.recurrence import (
 )
 from app.utils.by_day import ByDay
 from app.utils.dates import CALENDAR_DATE_MAX
-
-
-class DatedRow(Protocol):
-    """A dated row, or one as a save would leave it: what the line is asked of it.
-
-    Attributes:
-        place_in_line: Its place, or ``None`` for one off the schedule.
-        occurs_on: The date it answers.
-    """
-
-    place_in_line: int | None
-    occurs_on: date
 
 
 @dataclass(frozen=True)
@@ -259,8 +246,8 @@ class LineDates:
             return dict(self.comes_on.put_by_hand).get(row.id)
         return day_put_by_hand(row, self.calendar)
 
-    def is_on_its_own_day(self, row: DatedRow) -> bool:
-        """Whether *row*'s place gives it no date it could move to, so its own day stands.
+    def is_on_its_own_day(self, place: int | None, occurs_on: date) -> bool:
+        """Whether a row's place gives it no date it could move to, so its own day stands.
 
         Two rows are, and each is judged by the day it is due and not by the walk's
         (:meth:`names`):
@@ -273,21 +260,21 @@ class LineDates:
           2nd on the 10th.
 
         Args:
-            row: A dated row of the definition, before any write.
+            place: The row's place in the line, before any write, or ``None``.
+            occurs_on: The date it answers.
 
         Returns:
             ``False`` for a row with no place: which row answers each date was settled when
             the line began (:mod:`app.services.line_start`).
         """
-        place = row.place_in_line
         if place is None:
             return False
         if not self.resolved.names(place):
             return True
-        return self.gone_by.get(place, row.occurs_on) != row.occurs_on
+        return self.gone_by.get(place, occurs_on) != occurs_on
 
-    def names(self, row: DatedRow) -> bool:
-        """Whether *row* still answers one of the schedule's occurrences.
+    def names(self, place: int | None, occurs_on: date) -> bool:
+        """Whether a row still answers one of the schedule's occurrences.
 
         Asked by a pass of the rows it might remove, and of a row its owner changed by hand,
         which no pass removes (step#5216, its task#6204): off the schedule it stays due
@@ -302,8 +289,8 @@ class LineDates:
         be deleted, and then every date the schedule gives is back and that one is not.
 
         Args:
-            row: A dated row of the definition, holding the place it has under
-                :attr:`resolved`.
+            place: The row's place under :attr:`resolved`, or ``None``.
+            occurs_on: The date it answers.
 
         Returns:
             Whether the line reaches its place; for one on its own day
@@ -311,12 +298,11 @@ class LineDates:
             ``False`` for a row with no place, which one left out as the line began has none
             of whatever its dates become.
         """
-        place = row.place_in_line
         if place is None:
             return False
-        if self.is_on_its_own_day(row):
+        if self.is_on_its_own_day(place, occurs_on):
             return self.resolved.closing.end_admits(
-                place_in_line=place, occurrence=row.occurs_on,
+                place_in_line=place, occurrence=occurs_on,
             )
         return any(
             occurrence.place_in_line == place
@@ -466,7 +452,6 @@ def endless(resolved: ResolvedRecurrence) -> ResolvedRecurrence:
 
 
 __all__ = [
-    "DatedRow",
     "LineDates",
     "day_due",
     "day_put_by_hand",

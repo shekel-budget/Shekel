@@ -26,9 +26,9 @@ from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.models.statement_match import StatementMatchMember
 from app.services.account_projection import pays_a_card
-from app.services.bank_line_days import first_day_sent
 from app.services.settle_day import recorded_settle_day
 from app.services.transfer_legs import TransferLeg
+from app.utils.bank_line_days import BankDays, first_day_sent
 
 
 def days_payments_were_made(legs: Iterable[TransferLeg]) -> dict[int, date]:
@@ -48,7 +48,7 @@ def days_payments_were_made(legs: Iterable[TransferLeg]) -> dict[int, date]:
     if not record_ids:
         return {}
     payment, line = aliased(StatementMatchMember), aliased(StatementMatchMember)
-    lines: dict[int, list[BankStatementLine]] = {}
+    lines: dict[int, list[BankDays]] = {}
     for record_id, shown in (
         db.session.query(payment.transaction_entry_id, BankStatementLine)
         .join(line, line.match_id == payment.match_id)
@@ -57,7 +57,7 @@ def days_payments_were_made(legs: Iterable[TransferLeg]) -> dict[int, date]:
         )
         .filter(payment.transaction_entry_id.in_(record_ids))
     ):
-        lines.setdefault(record_id, []).append(shown)
+        lines.setdefault(record_id, []).append(shown.days)
     return {
         record_id: first_day_sent(together) for record_id, together in lines.items()
     }

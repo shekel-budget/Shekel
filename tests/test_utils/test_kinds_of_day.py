@@ -5,6 +5,7 @@ which balance holds which money a second way.
 """
 
 import operator
+from dataclasses import FrozenInstanceError
 from datetime import date
 
 import pytest
@@ -37,6 +38,14 @@ def test_neither_is_a_key(day):
     """A mapping keyed by the other kind would answer "not there", so neither goes in one."""
     with pytest.raises(TypeError, match="unhashable"):
         _ = {day: "a figure"}
+
+
+@pytest.mark.parametrize("name", ["civil", "basis", "note"])
+@pytest.mark.parametrize("day", [_MOVED, _OBSERVED], ids=["money moved", "balance"])
+def test_neither_takes_a_write(day, name):
+    """A day of either kind is a value: no name is set on one, its own field or any other."""
+    with pytest.raises(FrozenInstanceError):
+        setattr(day, name, _NEXT)
 
 
 @pytest.mark.parametrize("day", [_MOVED, _OBSERVED], ids=["money moved", "balance"])

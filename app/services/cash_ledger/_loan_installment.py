@@ -106,9 +106,9 @@ task#2649), and ``test_a_loans_price_reads_its_terms
 moves a price and that an installment before the last issues no statement
 against the payment rows.
 
-Imports no sibling, so it is the bottom of this package's pricing line:
-``_loan_installment`` -> :mod:`._loan_pricing` -> :mod:`._amount_basis` ->
-:mod:`._amount_source`.
+Imports no sibling, so it is the bottom of this package's pricing line, beside
+:mod:`._amount_basis`: both -> :mod:`._loan_pricing` -> :mod:`._definition_cash` ->
+:mod:`._rule_answers` -> :mod:`._amount_source`.
 """
 
 from collections.abc import Callable

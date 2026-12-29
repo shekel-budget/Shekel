@@ -19,7 +19,7 @@ import pytest
 
 from app import create_app
 from app.extensions import db
-from app.utils.logging_config import RequestIdFilter, RFC3339JsonFormatter
+from app.utils.logging_config import RFC3339JsonFormatter, attach_request_id
 from tests._test_helpers import LogCapture
 
 
@@ -352,8 +352,8 @@ class TestSetupLoggingDictConfig:
         )
         assert sh is not None
         assert any(
-            isinstance(f, RequestIdFilter) for f in sh.filters
-        ), "RequestIdFilter is missing from the console handler."
+            f is attach_request_id for f in sh.filters
+        ), "attach_request_id is missing from the console handler."
 
     def test_no_local_file_handler_attached(self):
         """No FileHandler is wired up under C-15.

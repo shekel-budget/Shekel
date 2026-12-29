@@ -186,7 +186,7 @@ def _moves(row: CandidateRow, line: BankLine) -> "str | None":
     """
     if line.states_impossible_days:
         return None
-    moved_to = corrected_purchase_day(row, MatchDays.of((line,)))
+    moved_to = corrected_purchase_day(row, MatchDays.of((line.days,)))
     if moved_to is None:
         return None
     before, after = day_pair_labels(row.purchased_on, moved_to)

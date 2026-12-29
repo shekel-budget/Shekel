@@ -117,9 +117,9 @@ def _unmoved(
     if creation.id in made.current:
         return True
     transfer = creation.transfer
-    pressed_on = MatchDays.of(
-        [member.line for member in creation.match.members if member.line is not None],
-    ).posts_on
+    pressed_on = MatchDays.of([
+        member.line.days for member in creation.match.members if member.line is not None
+    ]).posts_on
     if transfer.due_date != pressed_on:
         return False
     period = scope.calendar.period_containing(pressed_on)

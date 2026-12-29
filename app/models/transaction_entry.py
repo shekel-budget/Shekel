@@ -794,7 +794,7 @@ class TransactionEntry(OptimisticLockMixin, db.Model):
 
         :attr:`line_day` but for money the bank took in parts.  With :attr:`line_spent_on`,
         what is read beside :attr:`purchased_on` for the day a purchase was bought
-        (``app.services.bank_line_days.bought_day``), and never stored.
+        (``app.utils.bank_line_days.bought_day``), and never stored.
         """
         return self.__line_posted_first
 

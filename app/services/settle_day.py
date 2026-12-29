@@ -40,7 +40,7 @@ from app import ref_cache
 from app.enums import SettledDayBasisEnum
 from app.models.mixins import reject_settle_instant
 from app.models.transaction_entry import TransactionEntry
-from app.services.bank_line_days import bought_day
+from app.utils.bank_line_days import bought_day
 from app.utils.kinds_of_day import MovedOn
 
 

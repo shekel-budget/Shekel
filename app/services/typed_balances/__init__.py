@@ -29,8 +29,9 @@ from ._facts import (
     cash_anchor_facts,
     coverage_by_account,
     coverage_for,
+    statement_coverage,
 )
-from ._holding import StatementCoverage, statement_coverage
+from ._holding import StatementCoverage
 from ._openings import (
     CashOpeningFact,
     account_opening_fact,

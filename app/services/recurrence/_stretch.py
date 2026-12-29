@@ -20,7 +20,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date
-from typing import Protocol
+from typing import TYPE_CHECKING
 
 from app.enums import (
     BusinessDayShiftEnum,
@@ -43,14 +43,11 @@ from app.services.recurrence._spec import (
 )
 from app.utils.leftover import EnvelopePaychecks
 
-
-class _BeginsAtAPlace(Protocol):
-    """A set of terms, stored or resolved: what :func:`terms_in_force` reads of one."""
-
-    from_place: int
+if TYPE_CHECKING:  # pragma: no cover -- typing only: this module reads no row
+    from app.models.recurrence_stretch import RecurrenceStretch
 
 
-def terms_in_force[Terms: _BeginsAtAPlace](
+def terms_in_force[Terms: (RecurrenceStretch, ResolvedStretch)](
     stretches: Sequence[Terms], place_in_line: int,
 ) -> Terms:
     """Return the one of *stretches* that the occurrence at *place_in_line* was planned under.

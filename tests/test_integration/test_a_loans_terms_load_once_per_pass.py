@@ -221,10 +221,7 @@ class TestEveryReaderHoldsTheSameContract:
         assert ctx.loan_contract(loan) is contract
         assert resolved.params is contract.params
         assert resolved.anchor_facts is contract.anchor_facts
-        # Pylint: ``protected-access`` -- that the pricer holds this very
-        # contract is the fact under test, and nothing public says it.
-        terms = ctx.amounts().loans._terms  # pylint: disable=protected-access
-        assert terms.contract_of(loan.id) is contract
+        assert ctx.amounts().loans.contract_of(loan.id) is contract
 
     def test_an_account_that_is_no_loan_has_an_empty_contract(
         self, seed_user,

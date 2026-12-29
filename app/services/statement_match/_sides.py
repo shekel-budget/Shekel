@@ -70,7 +70,7 @@ class MatchSides:
             lines: The match's bank lines.  **Structurally typed** over
                 :class:`~app.models.statement_import.BankStatementLine` and
                 :class:`~._offers.BankLine` alike, both of which expose
-                ``amount`` -- :meth:`~._offers.MatchDays.of`'s idiom.
+                ``amount``.
             rows: The match's app rows, already priced.
 
         Returns:

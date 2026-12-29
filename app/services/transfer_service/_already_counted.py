@@ -17,8 +17,11 @@ from datetime import date
 from decimal import Decimal
 
 from app.models.account import Account
+from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import coverage_for
-from app.services.money_moved import reached_by_transfer
+from app.services.money_moved import payments_of, reached_by_transfer
+from app.services.pay_calendar import DerivedPeriod
+from app.services.transfer_legs import transfer_side_leg
 
 
 @dataclass(frozen=True)
@@ -30,17 +33,17 @@ class PaymentCounted:
         sent_on: The day it was sent, as far as the card's records say
             (:attr:`~app.services.money_moved.Side.in_balances_from`).
         paid_from_id: The account it left.
-        pay_period_id: The paycheck it is planned in.
+        paycheck: The paycheck it counts in on that account, whose cell on the grid shows it.
     """
 
     amount: Decimal
     sent_on: date
     paid_from_id: int
-    pay_period_id: int
+    paycheck: DerivedPeriod
 
 
 def already_counted(
-    card: Account, scenario_id: int, balances: Collection[int],
+    card: Account, ctx: BalanceContext, balances: Collection[int],
 ) -> "tuple[PaymentCounted, ...]":
     """Return the payments into *card* that one of *balances* is the first to hold.
 
@@ -49,7 +52,7 @@ def already_counted(
 
     Args:
         card: The card.
-        scenario_id: The budget scenario its payments are in.
+        ctx: The read pass, of the card's owner.
         balances: The ids of the balances a drop stands on
             (:attr:`~app.services.balance_at.UnexplainedDrop.balances`).
 
@@ -58,16 +61,19 @@ def already_counted(
     """
     coverage = coverage_for(card.id)
     counted = [
-        share for share in reached_by_transfer([card.id], scenario_id)
+        share for share in reached_by_transfer([card.id], ctx.scenario_id)
         if coverage.anchor_holding(share.side) in balances
     ]
     counted.sort(key=lambda share: (share.side.in_balances_from, share.side.id))
+    left = payments_of(
+        transfer_side_leg(share.plan.transfer, is_income=False) for share in counted
+    )
     return tuple(
         PaymentCounted(
             amount=share.amount,
             sent_on=share.side.in_balances_from,
-            paid_from_id=share.plan.transfer.from_account_id,
-            pay_period_id=share.plan.transfer.pay_period_id,
+            paid_from_id=paid.side.account_id,
+            paycheck=paid.counted_in(ctx.calendar()),
         )
-        for share in counted
+        for share, paid in zip(counted, left, strict=True)
     )

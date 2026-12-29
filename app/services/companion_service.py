@@ -41,7 +41,7 @@ from app.models.transaction import Transaction
 from app.models.user import User
 from app.services.balance_at import BalanceContext, unpaid
 from app.services.calendar_infrequency import is_infrequent
-from app.services.money_moved import recorded_load
+from app.services.money_moved import may_count_in, recorded_load
 from app.services.pay_calendar import DerivedPeriod
 from app.utils.balance_predicates import is_cancelled, is_projected_clause
 from app.utils.dates import display_today
@@ -152,7 +152,7 @@ def _visible_rows(
     ])
     if paid_too:
         asked_for = or_(asked_for, and_(
-            Transaction.pay_period_id.in_(period_ids),
+            may_count_in(Transaction, period_ids),
             ~is_projected_clause(Transaction),
         ))
     rows = (

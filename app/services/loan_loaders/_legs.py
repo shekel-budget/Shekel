@@ -33,6 +33,7 @@ from sqlalchemy import or_
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.money_moved import Share, reached_by_transfer
+from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
 from app.services.transfer_legs import TransferLeg, transfer_side_leg
 from app.utils.amount_relationships import transfer_period_load_option
 from app.utils.balance_predicates import (
@@ -67,6 +68,19 @@ class SettledPayment:
     def arrived_on(self) -> MovedOn | None:
         """The day this account's bank took the money in, or ``None`` where none moved."""
         return None if self.arrived is None else self.arrived.side.bank_day
+
+    def counted_in(self, calendar: PayCalendar) -> DerivedPeriod:
+        """Return the paycheck it counts in: its money's, or for a close at nothing its plan's.
+
+        Args:
+            calendar: The loan's owner's pay calendar.
+
+        Raises:
+            RuntimeError: As :meth:`~app.services.pay_calendar.PayCalendar.require_period`.
+        """
+        if self.arrived is not None:
+            return self.arrived.counted_in(calendar)
+        return calendar.require_period(FiledRow.for_row(self.leg.transfer))
 
 
 def settled_payments(account_id: int, scenario_id: int) -> list[SettledPayment]:

@@ -1,11 +1,14 @@
-"""Which figures follow the paycheck an unpaid item is IN, and which the one it was planned for.
+"""Which figures follow the paycheck an item is in, and which the one it was planned for.
 
-An unpaid item names both (:class:`app.services.unpaid_item.ItemPaychecks`, step#6533), and they
-are one paycheck on every row today.  So each case reads every figure, puts every unpaid item in
-the paycheck after the one it was planned for (:mod:`tests._another_paycheck`), and reads them
-again: what moved asked where the item is, and what did not asked what its owner planned.
+A plan is asked three things (step#6533): which paycheck it was planned for, which one it is in
+while unpaid (:class:`app.services.unpaid_item.ItemPaychecks`), and which one the money recorded
+for it counts in (:meth:`app.services.money_moved.Share.counted_in`).  They are one paycheck on
+every row today.  So each case reads figures, moves the second and the third one paycheck on
+(:mod:`tests._another_paycheck`), and reads them again: what moved asked where the item or its
+money is, and what did not asked what its owner planned.
 """
 
+from collections import Counter, defaultdict
 from decimal import Decimal
 
 import pytest
@@ -16,10 +19,13 @@ from app.extensions import db
 from app.models.account import Account
 from app.services.balance_at import BalanceContext, unpaid
 from app.services.installment_calendar import monthly_due_date
-from app.utils.dates import add_months
-from tests._another_paycheck import unpaid_items_wait_one_paycheck
+from app.services.ledger_lines import worked_out_lines
+from app.utils.dates import add_months, display_today
+from tests._another_paycheck import everything_is_one_paycheck_on
 from tests._cadences import EVERY_PERIOD
+from tests._card_charges import groceries_envelope
 from tests._cards import add_card_with_its_payoff
+from tests._events import bought
 from tests._salary_profiles import job_and_its_paycheck, one_time_raise
 from tests._test_helpers import (
     create_transfer,
@@ -33,9 +39,9 @@ from tests._test_helpers import (
 from tests.figures.families import FAMILIES, read_figures
 
 #: What an item's price, its forecast day and its loan installment are read into: each account's
-#: balance on every day, each plan's figures, the ledger's lines, the loans' payments, the cards'
-#: own figures, the bank's lines and what the reconcile list offers.
-_PLANNED = ("balance", "plan", "line", "loan", "card", "bank", "outstanding")
+#: balance on every day, each plan's figures, the loans' payments, the cards' own figures, the
+#: bank's lines and what the reconcile list offers.
+_PLANNED = ("balance", "plan", "loan", "card", "bank", "outstanding")
 
 #: The loan's own day of the month (:class:`~tests._test_helpers.LoanSpec`).
 _LOAN_DAY = 1
@@ -65,6 +71,8 @@ def _add_a_card_paid_from_two_places(seed_user, periods):
     From today's paycheck on, every paycheck holds a $30.00 bill on it and $10.00 paid into it,
     both on the payday, beside the payment of what is left.  That payment counts on the $10.00
     of its own paycheck and never on the next one's, in a saved paycheck and in a forecast's.
+    And $12.00 was bought on it today from an envelope in checking, which the card has yet to
+    show, so the card counts it on that day.
     """
     card = add_card_with_its_payoff(
         seed_user, "Store card", added_on=periods[0].start_date,
@@ -76,6 +84,10 @@ def _add_a_card_paid_from_two_places(seed_user, periods):
     for period in periods:
         generate_row_of(bill, period)
         generate_transfer_of(paid_in, period)
+    bought(
+        groceries_envelope(seed_user, periods[0], "100.00"), Decimal("12.00"), display_today(),
+        account=card,
+    )
 
 
 def _add_payments_into_the_loan(seed_user, periods, loan):
@@ -126,14 +138,63 @@ def _owner(seed_user, seed_periods_today, world, records):
     return world.user_id
 
 
-def test_waiting_moves_no_balance_price_or_day(app, monkeypatch, owner):
-    """An item that waits a paycheck keeps its price, its day and its loan installment."""
+def test_no_balance_price_or_day_follows(app, monkeypatch, owner):
+    """What waits, or whose money counts elsewhere, keeps its price, day and installment."""
     before = _read(app, _PLANNED)
 
-    unpaid_items_wait_one_paycheck(monkeypatch, owner)
+    everything_is_one_paycheck_on(monkeypatch, owner)
 
     assert all(
         item.paychecks.planned_for.start_date < item.paychecks.now_in.start_date
         for item in unpaid(BalanceContext.build(owner)).items
     )
     assert _read(app, _PLANNED) == before
+
+
+def _totals(app, total):
+    """Return each account's grid column of *total*, paycheck by paycheck, oldest first."""
+    columns = defaultdict(list)
+    for name, amount in sorted(_read(app, ("paycheck",)).items()):
+        word, *rest = name.split("/")
+        if word == "paycheck" and rest[-1] == total:
+            columns[rest[0]].append(amount)
+    return columns
+
+
+@pytest.mark.parametrize("total", ["income", "expense"])
+def test_each_paychecks_total_follows(app, monkeypatch, owner, total):
+    """Everything counts one paycheck on, so every column reads what the one before it did."""
+    before = _totals(app, total)
+
+    everything_is_one_paycheck_on(monkeypatch, owner)
+
+    assert _totals(app, total) == {
+        account: ["0.00", *amounts[:-1]] for account, amounts in before.items()
+    }
+    assert sum(amount != "0.00" for amounts in before.values() for amount in amounts) > 5
+
+
+def _lines(owner):
+    """Return how many ledger lines there are of each account, day, amount and paycheck."""
+    return Counter(
+        (line.key, line.entry_date, line.amount, line.budgeted_period_id)
+        for line in worked_out_lines(BalanceContext.build(owner))
+    )
+
+
+def test_each_ledger_line_follows(monkeypatch, owner, seed_periods_today):
+    """Each line of money recorded, a loan payment's split among them, and of a card's unpaid bill.
+
+    One in the last saved paycheck moves past it, where there is no paycheck to name, and an
+    opening or a correction names none before or after.
+    """
+    ids = [period.id for period in seed_periods_today]
+    after = dict(zip([None, *ids], [None, *ids[1:], None]))
+    before = _lines(owner)
+
+    everything_is_one_paycheck_on(monkeypatch, owner)
+
+    assert _lines(owner) == Counter({
+        (key, day, amount, after[period_id]): held
+        for (key, day, amount, period_id), held in before.items()
+    })

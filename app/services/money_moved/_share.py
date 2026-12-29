@@ -16,7 +16,8 @@ from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
 
-from app.services.transfer_legs import PlanItem
+from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
+from app.services.transfer_legs import PlanItem, parent_of
 from app.utils.kinds_of_day import MovedOn
 
 
@@ -103,8 +104,9 @@ class Share:
     Attributes:
         side: The account it moved through, and when.
         plan: What it was for: a row of the budget, or one leg of a transfer.
-            Handed over as itself, so its paycheck, direction, category and due
-            date are read where they are stored (ruling **R-BAL35**).
+            Handed over as itself, so its direction, category and due date are read
+            where they are stored (ruling **R-BAL35**), and the paycheck it was planned
+            for.  Which paycheck the MONEY counts in is :meth:`counted_in`.
         amount: What it moves the account by: positive in, negative out.  The
             sign follows the plan's type, and a refund is an expense that came
             back, so its amount is positive under an expense plan.
@@ -124,3 +126,21 @@ class Share:
     happened: HappenedDay
     name: str
     version: int
+
+    def counted_in(self, calendar: PayCalendar) -> DerivedPeriod:
+        """Return the paycheck this money counts in, whose totals and cells hold it.
+
+        **The one rule for it** (step#6533).  The paycheck its plan was planned for, until
+        step#6537 counts a payment in the one it was made in.  Asked of each share and never
+        of a plan: a transfer's two sides can come to count in different paychecks.
+
+        :func:`~._plan.may_count_in` finds in the database what this could put in a
+        paycheck, and widens with it.
+
+        Args:
+            calendar: The plan's owner's pay calendar.
+
+        Raises:
+            RuntimeError: As :meth:`~app.services.pay_calendar.PayCalendar.require_period`.
+        """
+        return calendar.require_period(FiledRow.for_row(parent_of(self.plan)))

@@ -1,20 +1,24 @@
-"""Who asks where an unpaid item IS, and who asks which paycheck it was planned for.
+"""Who asks where an item or its money IS, and who asks which paycheck it was planned for.
 
-The two are one paycheck on every row today (:class:`app.services.unpaid_item.ItemPaychecks`,
-step#6533), so each case here has every unpaid item wait one paycheck
-(:mod:`tests._another_paycheck`) and asks a reader where it finds one: a list of what is in a
-paycheck follows it, and a report by day and a link between two accounts do not.  That no
-balance, price or day follows it is graded on every figure at once
-(``tests/test_figures/test_who_asks_where_an_item_is.py``).
+They are one paycheck on every row today (step#6533), so each case here moves what is unpaid, or
+where recorded money counts, one paycheck on (:mod:`tests._another_paycheck`) and asks a reader
+where it finds one: a list of what is in a paycheck follows it, and a report by day and a link
+between two accounts do not.  That no balance, price or day follows it is graded on every figure
+at once (``tests/test_figures/test_who_asks_where_an_item_is.py``).
 """
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
 from app.extensions import db
 from app.services.account_use import bills_using
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import (
+    BalanceContext,
+    cash_moved_by_item,
+    expenses_paid_from,
+)
 from app.services.cash_flow_set import (
     AttributionSpan,
     CashFlowSet,
@@ -27,8 +31,12 @@ from app.services.cash_flow_set import (
 from app.services.companion_service import get_visible_transactions
 from app.services.recorded_contributions import transfer_linked_account_ids
 from app.services.transfer_legs import cell_key
-from tests._another_paycheck import unpaid_items_wait_one_paycheck
+from tests._another_paycheck import (
+    recorded_money_counts_one_paycheck_on,
+    unpaid_items_wait_one_paycheck,
+)
 from tests._empty import EMPTY_LIST
+from tests._events import paid
 from tests._recurring_items import empty_savings
 from tests._test_helpers import (
     create_transfer,
@@ -139,3 +147,50 @@ def test_an_account_is_linked_in_the_paycheck_its_transfer_was_planned_for(
     )
 
     assert (fourth, fifth) == (frozenset({savings.id}), frozenset())
+
+
+@pytest.fixture(name="rent_paid")
+def _rent_paid(monkeypatch, seed_user, seed_periods):
+    """The fourth paycheck's $1,200.00 rent, paid in it and counted in the fifth."""
+    rent = generate_row_of(
+        make_expense_template(
+            db.session, seed_user, companion_visible=True, amount=Decimal("1200.00"),
+        ), seed_periods[3],
+    )
+    paid(rent, on=seed_periods[3].start_date)
+    db.session.commit()
+    recorded_money_counts_one_paycheck_on(monkeypatch, seed_user["user"].id)
+    return rent
+
+
+def test_a_paid_bill_is_found_in_the_paycheck_its_money_counts_in(
+    seed_user, seed_periods, rent_paid,
+):
+    """The grid and a companion's page ask the database for the fifth paycheck's, and get it."""
+    fifth = seed_periods[4].id
+    scope = PlanScope(
+        cash_flow=CashFlowSet.single(seed_user["account"]), ctx=_pass(seed_user),
+        window=Paychecks((fifth,)), band=PlanBand.EVERY, expenses_only=False,
+        money_on_balance=True,
+    )
+
+    assert load_plan_items(scope, (), ()) == [rent_paid]
+    assert get_visible_transactions(_pass(seed_user), fifth).transactions == [rent_paid]
+
+
+def test_a_days_figure_holds_the_money_wherever_it_counts(seed_user, rent_paid):
+    """The calendar draws the rent on its day, with its whole $1,200.00."""
+    assert cash_moved_by_item([rent_paid], seed_user["account"], _pass(seed_user)) == {
+        rent_paid.id: Decimal("1200.00"),
+    }
+
+
+@pytest.mark.usefixtures("rent_paid")
+def test_what_a_paycheck_paid_out_follows_the_money(seed_user, seed_periods):
+    """The Savings page's average month adds what the fifth paycheck counts, not the fourth."""
+    fourth, fifth = (
+        expenses_paid_from(seed_user["account"], [period.id], _pass(seed_user))
+        for period in seed_periods[3:5]
+    )
+
+    assert (fourth, fifth) == (Decimal("0.00"), Decimal("1200.00"))

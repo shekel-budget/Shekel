@@ -146,7 +146,7 @@ def loan_event_stream(
                 payment.leg, calendar.payment_day,
             ),
             cash=payment.amount,
-            source=payment.leg,
+            source=payment,
             # The ONE clock, read once here: the settled day the ledger books
             # the payment's split on, and the day the fold counts the
             # principal from (plan step recurrence:R16-c-1 moved the read

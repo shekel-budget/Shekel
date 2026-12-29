@@ -4,7 +4,8 @@ The loads next door start from an account or an owner.  These start from a PLAN,
 envelope or a transfer, and answer what a screen or a forecast asks of it: what was spent on
 it (:func:`spent_on`), which purchases it holds (:func:`purchases_of`), its one payment
 (:func:`payment_of`, and :func:`payments_of` for many plans at once), the two together
-(:func:`recorded_for`), and which plans hold any (:func:`holds_money`).
+(:func:`recorded_for`), which plans hold any (:func:`holds_money`), and which could hold money
+counted in a paycheck (:func:`may_count_in`).
 
 **None of them asks the plan's state** (step#6230) **or whether the bank has taken the
 money.**  An open envelope's purchases are spent though the envelope is not paid, and a
@@ -20,7 +21,7 @@ of its two accounts that says where and when.  No plan holds both a purchase and
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from decimal import Decimal
 
 from sqlalchemy import and_
@@ -106,6 +107,27 @@ def holds_money(plan: type[Transaction] | type[Transfer]) -> ColumnElement[bool]
     if plan is Transfer:
         return and_(Transfer.settled_figure.isnot(None), Transfer.settled_figure != 0)
     return Transaction.entries.any()
+
+
+def may_count_in(
+    plan: type[Transaction] | type[Transfer], period_ids: Collection[int],
+) -> ColumnElement[bool]:
+    """Return the clause selecting the plans whose money could count in *period_ids*.
+
+    :meth:`~._share.Share.counted_in` asked of the database, for a page that loads one
+    paycheck's paid items.  **It may select too many and never too few** (a Decision on
+    step#6533): the rule is worked out from days and paycheck ends the database does not store,
+    so a page asks it of each plan loaded.  A paid plan holding no money, one closed at
+    ``$0.00``, is selected by the paycheck it was planned for.
+
+    Args:
+        plan: The table asked, a plan row's or a transfer's.
+        period_ids: The saved paychecks.
+
+    Returns:
+        A clause over *plan*.
+    """
+    return plan.pay_period_id.in_(period_ids)
 
 
 def recorded_for(plan: Transaction) -> list[Share]:

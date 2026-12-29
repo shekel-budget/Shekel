@@ -81,10 +81,14 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     "payments_of",
     "recorded_for",
     "recorded_load",
-    # Which plans hold any (step#6232), and which rows have a movement on an account
-    # (ruling#4938): SQL clauses for a loader's filter, which answer no figure.
+    # Which plans hold any (step#6232), which could hold money counted in a paycheck
+    # (step#6533), and which rows have a movement on an account (ruling#4938): SQL clauses
+    # for a loader's filter, which answer no figure.
     "holds_money",
+    "may_count_in",
     "rows_moving_money_on",
+    # Which paycheck one movement counts in (step#6533): a paycheck, and no figure.
+    "counted_in",
     # Whether a bank line already explains a record, and which lines are taken
     # (step#6233): ids and a SQL clause, and no figure.
     "explained",

@@ -133,7 +133,7 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext, EstimatedFlow, unpaid
 from app.services.definition_accounts import MoneyAccounts, accounts_on
-from app.services.money_moved import holds_money, rows_moving_money_on
+from app.services.money_moved import holds_money, may_count_in, rows_moving_money_on
 from app.services.transfer_legs import (
     PlanItem,
     PlanParent,
@@ -547,7 +547,7 @@ class Paychecks:
         Returns:
             The narrowed query.
         """
-        return query.filter(model.pay_period_id.in_(self.period_ids))
+        return query.filter(may_count_in(model, self.period_ids))
 
     def holds(self, item: UnpaidItem) -> bool:
         """Return whether unpaid *item* is in one of the paychecks."""

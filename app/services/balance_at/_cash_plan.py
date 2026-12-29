@@ -132,6 +132,19 @@ class OwnDatedItem:
         """The row the item is filed as: itself, or a purchase's envelope."""
         return parent_of(self.booked_under)
 
+    def counted_in(self, calendar: PayCalendar) -> DerivedPeriod:
+        """Return the paycheck it counts in: the one it is in, or its money's.
+
+        Args:
+            calendar: The owner's pay calendar.
+
+        Raises:
+            RuntimeError: As :meth:`~app.services.money_moved.Share.counted_in`.
+        """
+        if isinstance(self.item, Share):
+            return self.item.counted_in(calendar)
+        return self.item.item.paychecks.now_in
+
     @property
     def counts_on_top(self) -> bool:
         """Whether it counts on top of a balance typed after its day (ruling#5060).
@@ -216,7 +229,7 @@ class _CashPlan:
             here so each item is priced once and every grouping -- by landing
             day (:func:`_planned_day_nets`), by own date
             (:attr:`priced_on_their_dates`), by pay period
-            (:func:`~._item_cash.item_cash`) and the card's credits
+            (:func:`~._item_cash.item_moves`) and the card's credits
             (:func:`~._card_credits._planned_credits`) -- adds up the same
             figures (ruling#4568).  Every item of :attr:`rows` but the
             card's worked-out payments, whose price is worked out off this
@@ -270,7 +283,7 @@ class _CashPlan:
         only because ``sum_projected`` was additive over groups.  Each price is the
         plan's one answer for the item (:attr:`deltas`, ruling#4568), which
         the budget clock files by paycheck instead
-        (:func:`~._item_cash.item_cash`).
+        (:func:`~._item_cash.item_moves`).
         """
         return tuple(
             OwnDatedItem(item=item, day=day, net=self.deltas[item])
@@ -312,7 +325,7 @@ class _CashPlan:
         to-side leg's price is the read pass's card payments
         (``AmountBasis.card_payments``), worked out off the card's assembled
         fold.  Asked only by a reader of the assembled fold (the period view,
-        :func:`~._item_cash.item_cash`), never during the assembly, which would
+        :func:`~._item_cash.item_moves`), never during the assembly, which would
         have the card's fold ask itself.  ``{}`` off a card.
 
         Raises:
@@ -325,7 +338,7 @@ class _CashPlan:
         """What every item of :attr:`rows` moves the account by, read after the assembly.
 
         :attr:`deltas` with :attr:`worked_out_deltas`, so the period view
-        (:func:`~._item_cash.item_cash`) reads every item of the plan from one
+        (:func:`~._item_cash.item_moves`) reads every item of the plan from one
         map.  Asked only after the assembly, as :attr:`worked_out_deltas` is.
 
         Raises:
@@ -834,7 +847,7 @@ def _planned_day_nets(plan: _CashPlan) -> "dict[date, Decimal]":
     up :attr:`_CashPlan.deltas`, the amount model's one answer for the whole
     plan (:func:`~app.services.cash_ledger.planned_deltas`), which carries
     the entries-aware reservation for an envelope expense.  The same figures
-    are what :func:`~._item_cash.item_cash` adds up by pay period, so the two
+    are what :func:`~._item_cash.item_moves` adds up by pay period, so the two
     groupings reconcile to the cent by construction: each item is priced once
     (ruling#4568), where ``sum_projected`` priced every group apart, once
     per day here and again per period there, until task#4541.

@@ -1,5 +1,6 @@
 {% from "_money_macros.html" import money %}
 {% from "accounts/_statement_reconcile_macros.html" import act_card, line_card, nothing_on_this_tab, show_the_other, skip_card %}
+{% from "accounts/_statement_undo_macros.html" import rows_go_back %}
 
 {# THE WHOLE RECONCILE SURFACE, and the Apply door's own answer.
 
@@ -463,8 +464,8 @@
   {% endif %}
   <p class="rec-more small text-body-secondary">
     Undoing an act puts its statement line(s) back among the ones to explain.
-    It does not put the dates back -- your bank is still the best record of
-    when that money moved. It DOES remove rows the act itself created: a
+    {{ rows_go_back() }}
+    It removes rows the act itself created: a
     purchase recorded from a bank line, a recorded difference, and the budget
     line created to hold a purchase where nothing else is filed under it. It
     also removes a transfer the Transfer button made, which changes your other

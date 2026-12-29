@@ -30,11 +30,12 @@
    created, on the argument that a confirmation over a reversible act trains
    the owner to click through the one that is not.  Measured on his own data:
    0 of 221 accepted matches were in that state, so all 221 buttons fired on
-   one click.  Undoing moves no money and leaves settle days alone, and what it
-   destroys is still a record -- which bank lines ARE which rows, and whether a
-   rule filed the act rather than a person -- rebuildable only by matching it
-   again by hand.  So the dialog is always there and its WORDING is what
-   varies: the destruction it names is the one that press performs.
+   one click.  What it destroys is a record -- which bank lines ARE which rows,
+   and whether a rule filed the act rather than a person -- rebuildable only by
+   matching it again by hand.  And a row it named reads as it was entered again,
+   so a balance can change (step#7252).  So the dialog is always there and its
+   WORDING is what varies: the destruction it names is the one that press
+   performs.
 
    The one press with no dialog is the one that performs nothing: an act whose
    undo would be REFUSED destroys nothing, and a confirmation before a refusal
@@ -54,6 +55,15 @@
    group.removes, which is the release door's own planned_removals -- so the
    sentence and the confirmation still cannot promise what the button will not
    do, wherever the two are placed. #}
+{# WHAT A ROW IS LEFT WITH when the match naming it ends, for every page whose
+   button ends one: Undo here, removing a bank line, deleting an import.  A
+   match writes nothing over what was entered (step#7252), so that is what
+   shows again.  The receipts say it after the press
+   (`_statement_receipt.ROWS_GONE_BACK`). #}
+{% macro rows_go_back() -%}
+A row of your own goes back to the amount and days you had entered, which can change a balance. One a match marked Paid stays Paid, on the bank's day.
+{%- endmacro %}
+
 {% macro undo_removals(group) %}
 {% if group.removes.refusal %}
 {# The undo would be REFUSED, so the row says so instead of listing removals it
@@ -104,9 +114,9 @@
 {% macro undo_form(action, group) %}
 <form method="post" action="{{ action }}"
       {% if group.removes.rows %}
-      data-confirm="Undo this match? It puts {{ group.descriptions | length }} statement line(s) back among the unexplained, and it REMOVES {% if group.removes.made.rows %}the {{ group.removes.made.rows | length }} row(s) this match created{% if group.removes.made.moves_money %}, worth {{ money(group.removes.made.cash_amount) }} of money the app currently records{% endif %}{% endif %}{% if group.removes.made.rows and group.removes.inherited.rows %}, and {% endif %}{% if group.removes.inherited.rows %}the {{ group.removes.inherited.rows | length }} transfer(s) made by a Transfer press, since this is the last statement line still matched to each{% if group.removes.inherited.moves_money %}, worth {{ money(group.removes.inherited.cash_amount) }} of money the app currently records{% endif %}{% endif %}. Settle dates on rows the match only re-dated are NOT changed."
+      data-confirm="Undo this match? It puts {{ group.descriptions | length }} statement line(s) back among the unexplained, and it REMOVES {% if group.removes.made.rows %}the {{ group.removes.made.rows | length }} row(s) this match created{% if group.removes.made.moves_money %}, worth {{ money(group.removes.made.cash_amount) }} of money the app currently records{% endif %}{% endif %}{% if group.removes.made.rows and group.removes.inherited.rows %}, and {% endif %}{% if group.removes.inherited.rows %}the {{ group.removes.inherited.rows | length }} transfer(s) made by a Transfer press, since this is the last statement line still matched to each{% if group.removes.inherited.moves_money %}, worth {{ money(group.removes.inherited.cash_amount) }} of money the app currently records{% endif %}{% endif %}. {{ rows_go_back() }}"
       {% elif not group.removes.refusal %}
-      data-confirm="Undo this match? It destroys the record that {{ group.descriptions | length }} statement line(s) are {{ group.labels | length }} of your own row(s), and puts those lines back among the unexplained. No money moves and no settle date changes -- but the match itself is gone, and matching them again is by hand."
+      data-confirm="Undo this match? It destroys the record that {{ group.descriptions | length }} statement line(s) are {{ group.labels | length }} of your own row(s), and puts those lines back among the unexplained. {{ rows_go_back() }} The match itself is gone, and matching them again is by hand."
       {% endif %}>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="match_id" value="{{ group.match_id }}">

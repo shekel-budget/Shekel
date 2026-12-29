@@ -76,6 +76,7 @@ from app.routes.accounts._statement_receipt import (
     EVIDENCE_COPY,
     NO_CHECKED_BALANCE_LEFT,
     NOT_PLACED_COPY,
+    ROWS_GONE_BACK,
     filing_sentence,
     forgotten_merchants_sentence,
     import_flash,
@@ -521,8 +522,7 @@ def _removal_flash(account_id: int, removal) -> tuple:
     )
     released = (
         f"  {removal.matches_released} accepted match(es) were undone, so "
-        f"their rows can be matched again -- the days those matches corrected "
-        f"are unchanged."
+        f"their rows can be matched again.  {ROWS_GONE_BACK}"
         if removal.matches_released else ""
     )
     # **The one sentence on this receipt that reports MONEY** (plan step

@@ -7,18 +7,16 @@ seam is a subject rather than a line count, and it is the same seam
 :mod:`._variance` was cut on: everything here reads what an act CREATED, and
 nothing in :mod:`._accept` does.
 
-**Deleting the record does NOT put the days back, and that is the honest
-direction.**  A settle day is what the app knows about when money moved, and
-the bank is still the best evidence it has; reverting one because the owner
-unlinked a record would throw away a correction in order to tidy a relation.
-What the release restores is the QUESTION -- the bank lines become unexplained
-again and the rows become matchable again -- which is the repair door finding
-**N-302** says a refusal owes.
+**Deleting the record writes nothing on the rows it named, and each reads as it
+was entered again** (step#7252).  A match says what the bank showed of a row over
+what the owner gave it, and stores nothing in its place, so what they gave is there
+when the match goes.  The bank lines become unexplained again and the rows
+matchable again, which is the repair door finding **N-302** says a refusal owes.
+A row the match itself marked Paid had no day or amount of its own to go back to,
+so it stays Paid with the bank's.
 
-**A row the act CREATED is the exception, and it is the same argument rather
-than a departure from it.**  A settle day is a fact about money that moved and
-survives the unlinking; a row that exists only because the act recorded it
-states nothing once the act is withdrawn.  Keeping it is not conservative, it
+**A row the act CREATED goes.**  It exists only because the act recorded it, so
+it states nothing once the act is withdrawn.  Keeping it is not conservative, it
 double-counts.  Measured through these doors: one `-$57.96` bank line recorded,
 released and recorded again moved the balance **`-$115.92`** and left two
 purchases and two budget lines for one swipe (findings **N-333**, **N-340**).
@@ -29,8 +27,7 @@ is MEMBERSHIP** (ruling **R-GG**).
 * A creation the act also NAMES is what the act is ABOUT -- a group's
   residual, a purchase recorded from a bank line.  It is removed, and a row
   the owner has EDITED since REFUSES the undo instead: deleting that would
-  throw away their record in order to tidy a relation, which is the direction
-  this module already refuses to go for a settle day.
+  throw away their record in order to tidy a relation.
 * A creation the act does NOT name is a CONTAINER -- the budget line the
   create-a-purchase arm may mint to hold its purchase.  It is removed only
   when nothing is left in it and nothing has touched it since, and otherwise
@@ -95,8 +92,8 @@ existed.**  An act carries a creation record because the door that made the row
 wrote one, so the 230 acts already on the developer's database carry none and
 this door removes nothing for them.  A backfill was considered and is measured
 unsafe: the tightest available signature claims **62 purchases the app already
-had** alongside the 103 the pass created, because an accepted match writes the
-same facts onto a row it merely re-dates.  Those rows are reached instead
+had** alongside the 103 the pass created, because an accepted match wrote the
+same facts onto a row it merely re-dated (until step#7252).  Those rows are reached instead
 through ``entry_service``, whose removal rule the same step corrected at the
 root -- measured, 103 admitted and 0 refused.
 
@@ -551,8 +548,8 @@ def release_match(
 ) -> ReleasedMatch:
     """Undo one match: restore the question, and remove what the act CREATED.
 
-    The whole argument -- why the days stay, why a created row does not, and
-    why a container is decided on different terms -- is the module docstring.
+    The whole argument -- what a named row reads afterwards, why a created row
+    goes, and why a container is decided on different terms -- is the module docstring.
 
     Does NOT commit -- the route owns the session boundary.
 

@@ -51,6 +51,7 @@ from app.routes.accounts._statement_doors import (
 )
 from app.routes.accounts._statement_receipt import (
     NO_CHECKED_BALANCE_LEFT,
+    ROWS_GONE_BACK,
     forgotten_merchants_sentence,
 )
 from app.schemas.validation.statements import StatementLineRemoveSchema
@@ -139,8 +140,7 @@ def _removal_flash(account_id: int, removal: LineRemoval) -> tuple:
         if removal.freed_lines else ""
     )
     released = (
-        f"  The accepted match naming it was undone{freed}; the days that "
-        f"match corrected are unchanged."
+        f"  The accepted match naming it was undone{freed}.  {ROWS_GONE_BACK}"
         if removal.match_released else ""
     )
     # The one clause that reports MONEY (ruling R-GG): a row the review

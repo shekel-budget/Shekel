@@ -9,8 +9,8 @@ since step#6235: the writer frees the lines, by the split below.
 **A match goes whole, or the act is refused** (**ruling#563**).  It goes where the act takes
 its every record (:func:`_loses_every_row`).  Where it names another too, the writer refuses
 (``money_writer.release``) and says to undo the match first: the bank's line would be left
-explained by less than it is, and un-matching the others with it would keep on them the days
-the match gave them.
+explained by less than it is, and un-matching the others with it would move their amounts and
+days on a press that named none of them.
 
 **Which acts free a line:** a purchase, a row or a transfer deleted (ruling **R-CC75**); a
 payment undone, or corrected to ``$0.00`` (step#6229, finding **CC-358**); and a payment

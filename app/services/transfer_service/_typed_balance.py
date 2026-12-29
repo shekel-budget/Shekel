@@ -420,9 +420,7 @@ def _asked_of(
         since[0].observed_on.civil, _as_asked(since[0], asked, ctx),
         lower_by=ZERO if drop is None else drop.by,
         carried=drop is not None and drop.carried,
-        counted=() if drop is None else already_counted(
-            card, ctx.scenario_id, drop.balances,
-        ),
+        counted=() if drop is None else already_counted(card, ctx, drop.balances),
     )
 
 

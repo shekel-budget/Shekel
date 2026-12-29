@@ -282,9 +282,10 @@ def period_by_id(
     **"Still not built" is a claim about THIS FUNCTION, and plan step C4-a-3
     is what made the distinction worth stating** (adversarial review,
     2026-08-31, which read the paragraph above as refusing the shape).
-    ``routes.grid._rows._build_entry_lists`` builds a
-    ``{period_id: DerivedPeriod}`` index once per render and indexes it once
-    per envelope row -- which is not the shape refused here, it is the
+    ``routes.grid._rows._build_entry_lists`` built a
+    ``{period_id: DerivedPeriod}`` index once per render and indexed it once
+    per envelope row (until step#6533, whose parts carry their paycheck) --
+    which is not the shape refused here, it is the
     **0.019 ms** one this measurement found TEN TIMES faster than the scan.
     What is refused is the naive index INSIDE this function, rebuilt per call
     at 0.692 ms, which is worse than scanning.  A caller that holds the whole
@@ -329,8 +330,8 @@ class FiledRow:
     That signature was ``(period_id, transaction_id)``: two ``int``s in a fixed
     order, with nothing in the type system holding them to ONE row.  FOUR of
     its five call sites read both off the same object on the same line and were
-    right by inspection; the fifth
-    (``reconcile_service._assemble._block_headings``) indexes a three-column
+    right by inspection; the fifth, the reconcile list's headings until step#6533
+    (``_block_headings``, deleted), indexed a three-column
     query tuple by POSITION -- ``row[2], row[0]`` -- which is the spelling that
     can be crossed without anything failing.  A crossed pair does not raise; it
     finds *a* period and returns it.  *This paragraph said "five of its six"

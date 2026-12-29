@@ -20,7 +20,8 @@ it was a live ``get_all_periods`` reader that no request could reach.  Stated
 here rather than silently dropped because its tests went with it.
 
 Architecture:
-  - No Flask imports.  Receives plain data, and returns ORM transactions
+  - No Flask imports.  Receives plain data, and returns what each ORM
+    transaction has in a paycheck (:class:`~app.services.plan_parts.PlanPart`)
     inside a :class:`CompanionPageRead` whose three period fields are
     ``pay_calendar`` VALUE objects (plan step C2-f2b), or raises.
   - Flushes to the session but does NOT commit.  The caller owns the
@@ -30,7 +31,7 @@ Architecture:
 import logging
 from typing import NamedTuple
 
-from sqlalchemy import and_, or_
+from sqlalchemy import or_
 from sqlalchemy.orm import selectinload
 
 from app.extensions import db
@@ -41,9 +42,10 @@ from app.models.transaction import Transaction
 from app.models.user import User
 from app.services.balance_at import BalanceContext, unpaid
 from app.services.calendar_infrequency import is_infrequent
-from app.services.money_moved import recorded_load
+from app.services.money_moved import may_count_in, recorded_load
 from app.services.pay_calendar import DerivedPeriod
-from app.utils.balance_predicates import is_cancelled, is_projected_clause
+from app.services.plan_parts import PlanPart, plan_parts
+from app.utils.balance_predicates import is_cancelled
 from app.utils.dates import display_today
 from app.utils.period_projections import ONE_YEAR_MONTHS
 
@@ -59,8 +61,8 @@ class CompanionPageRead(NamedTuple):
     together, so the page searches no schedule for itself.
 
     Attributes:
-        transactions: The companion-visible rows in :attr:`period`, with
-            ``entries`` and ``template`` eager-loaded.
+        parts: What each companion-visible row has in :attr:`period`, the row
+            with its ``entries`` and ``template`` eager-loaded.
         period: The paycheck on screen.  Its ``period_id`` is never ``None``
             -- both branches that produce it answer SAVED periods only.
         previous: The paycheck opening before :attr:`period`, or ``None`` at
@@ -69,10 +71,15 @@ class CompanionPageRead(NamedTuple):
             Named around the ``next`` builtin rather than shadowing it.
     """
 
-    transactions: list[Transaction]
+    parts: list[PlanPart]
     period: DerivedPeriod
     previous: "DerivedPeriod | None"
     next_period: "DerivedPeriod | None"
+
+    @property
+    def transactions(self) -> list[Transaction]:
+        """The rows :attr:`parts` are of, in their order."""
+        return [part.item for part in self.parts]
 
 
 class PaycheckAhead(NamedTuple):
@@ -80,12 +87,12 @@ class PaycheckAhead(NamedTuple):
 
     Attributes:
         period: The paycheck, saved, so its ``period_id`` is never ``None``.
-        rows: What is still to come in it, never empty, in the order it is read
+        parts: What is still to come in it, never empty, in the order it is read
             (:func:`get_coming_up`).
     """
 
     period: DerivedPeriod
-    rows: list[Transaction]
+    parts: list[PlanPart]
 
 
 def owner_shown_to(companion_user_id: int) -> int:
@@ -122,13 +129,14 @@ def owner_shown_to(companion_user_id: int) -> int:
 
 
 def _visible_rows(
-    ctx: BalanceContext, period_ids: list[int], *, paid_too: bool,
+    ctx: BalanceContext, period_ids: list[int], *, money_too: bool,
 ) -> list[Transaction]:
     """Return the owner's rows a companion may see in *period_ids*, by name.
 
     What is still unpaid is the owner's read pass's one answer
-    (:func:`~app.services.balance_at.unpaid`, step#5219), and what is paid is asked
-    of the saved rows.
+    (:func:`~app.services.balance_at.unpaid`, step#5219), and what
+    money counts there is asked of the saved rows, paid or not: an envelope can be open
+    in one paycheck with purchases that count in another.
 
     The ONE spelling of what a companion may see, asked of each row
     (:attr:`Transaction.visible_to_companion`), for one paycheck's page and for
@@ -138,7 +146,9 @@ def _visible_rows(
     Args:
         ctx: The linked owner's read pass (:func:`owner_shown_to`).
         period_ids: The paychecks to read, each off the owner's own calendar.
-        paid_too: Whether to answer what is already paid, or only what is unpaid.
+        money_too: Whether to answer also the rows whose money could count there
+            (:func:`~app.services.money_moved.may_count_in`: too many, never too few),
+            or only what is unpaid there.
 
     Returns:
         The rows by name, and by id within a name: two rows of one definition in
@@ -147,13 +157,11 @@ def _visible_rows(
     """
     asked_for = Transaction.id.in_([
         item.saved_row.id for item in unpaid(ctx).items
-        if not item.is_transfer and item.period.period_id in period_ids
+        if not item.is_transfer
+        and item.paychecks.now_in.period_id in period_ids
     ])
-    if paid_too:
-        asked_for = or_(asked_for, and_(
-            Transaction.pay_period_id.in_(period_ids),
-            ~is_projected_clause(Transaction),
-        ))
+    if money_too:
+        asked_for = or_(asked_for, may_count_in(Transaction, period_ids))
     rows = (
         db.session.query(Transaction)
         # The purchases for what is left, and the template for the visibility rule
@@ -223,7 +231,7 @@ def get_visible_transactions(
             current period's transactions.
 
     Returns:
-        The :class:`CompanionPageRead` -- the rows, the paycheck they sit in,
+        The :class:`CompanionPageRead` -- what each row has in the paycheck, the paycheck,
         and the paychecks either side of it for the page's navigation.  The
         period's ``period_id`` is never ``None``:
         :meth:`~app.services.pay_calendar.PayCalendar.period_by_id` answers
@@ -267,7 +275,14 @@ def get_visible_transactions(
         if period is None:
             raise NotFoundError("Period not found.")
 
-    transactions = _visible_rows(ctx, [period.period_id], paid_too=True)
+    # The rows' query may find one whose money counts in another paycheck
+    # (``may_count_in``), so what each has HERE is what the page draws.
+    parts = [
+        part for part in plan_parts(
+            _visible_rows(ctx, [period.period_id], money_too=True), ctx,
+        )
+        if part.paycheck.period_id == period.period_id
+    ]
 
     # The two navigation searches, resolved HERE beside the period they flank
     # rather than left for the route to search.
@@ -276,7 +291,7 @@ def get_visible_transactions(
     # ``get_previous_period``, one rule written twice on the stored ordinal --
     # so stepping forward and back again was two answers nothing held equal.
     return CompanionPageRead(
-        transactions=transactions,
+        parts=parts,
         period=period,
         previous=calendar.period_starting_before(period.start_date),
         next_period=calendar.period_starting_after(period.start_date),
@@ -315,16 +330,19 @@ def get_coming_up(ctx: BalanceContext) -> list[PaycheckAhead]:
     ahead = calendar.window(
         now.period_index + 1, calendar.cadence.paychecks_within(ONE_YEAR_MONTHS),
     )
-    rows_of: dict[int, list[Transaction]] = {}
-    for row in _visible_rows(
-        ctx, [period.period_id for period in ahead], paid_too=False,
+    coming_in: dict[int, list[PlanPart]] = {}
+    for part in plan_parts(
+        _visible_rows(ctx, [period.period_id for period in ahead], money_too=False), ctx,
     ):
-        rows_of.setdefault(row.pay_period_id, []).append(row)
+        if part.unpaid_here:
+            coming_in.setdefault(part.paycheck.period_id, []).append(part)
     return [
         PaycheckAhead(period, sorted(
-            rows_of[period.period_id],
+            coming_in[period.period_id],
             # False sorts first, and the sort keeps the query's order by name.
-            key=lambda row: row.recurs and not is_infrequent(row, calendar.cadence),
+            key=lambda part: (
+                part.item.recurs and not is_infrequent(part.item, calendar.cadence)
+            ),
         ))
-        for period in ahead if period.period_id in rows_of
+        for period in ahead if period.period_id in coming_in
     ]

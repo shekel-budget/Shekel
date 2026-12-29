@@ -31,7 +31,6 @@ from app.services.cash_flow_set import (
 from app.services.money_moved import purchases_of, recorded_load
 from app.services.planned_and_spent import planned_and_spent
 from app.services.transfer_legs import PlanItem, cell_key
-from app.utils.amount_relationships import transfer_period_load_option
 
 
 # ── Shared bill query and render-ready bill dict ───────────────────
@@ -92,12 +91,8 @@ def _query_unpaid_expense_rows(
 
     selectinload(entries) + joinedload(template) avoid N+1 lookups when a
     consumer checks ``tracks_purchases`` or iterates purchases for the
-    entries-aware still-due / progress computation.  A transfer's one read of
-    its own is the period a bill's ``period_start_date`` reads (a leg's is its
-    transfer's, :func:`txn_to_bill_dict`), so its load is that period alone;
-    what its price reads the amount model's door loads (task#4569: the
-    loader applied a transfer's whole pricing chain to every screen until
-    then, this period among it).
+    entries-aware still-due / progress computation.  Nothing is loaded beside a
+    transfer: what its price reads the amount model's door loads (task#4569).
 
     Args:
         cash_flow: The owner's cash-flow set, whose members' items to load.
@@ -107,8 +102,8 @@ def _query_unpaid_expense_rows(
 
     Returns:
         The unpaid items: the matching :class:`Transaction` rows by id, with
-        ``category``, ``pay_period``, ``template`` and ``entries``
-        eager-loaded, then the expense legs of the matching transfers.
+        ``category``, ``template`` and ``entries`` eager-loaded, then the expense
+        legs of the matching transfers.
     """
     return load_plan_items(
         PlanScope(
@@ -121,11 +116,9 @@ def _query_unpaid_expense_rows(
         ),
         (
             joinedload(Transaction.category),
-            joinedload(Transaction.pay_period),
             joinedload(Transaction.template),
             recorded_load(),
         ),
-        (transfer_period_load_option(),),
     )
 
 
@@ -153,8 +146,8 @@ def txn_to_bill_dict(
 
     **The item is a row or a transfer leg** (leaf ``balance:X-bi-6-1b``),
     and every question below is one both shapes answer -- a leg reads its
-    ``name``, ``due_date``, ``pay_period``, ``category`` and
-    ``tracks_purchases`` off its parent, the last as ``False`` -- so there
+    ``name``, ``due_date``, ``category`` and ``tracks_purchases`` off its
+    parent, the last as ``False`` -- so there
     is no branch here on which it is.  The key ``id`` is its identity,
     :func:`~app.services.transfer_legs.cell_key` (a row's id, a leg's
     ``(transfer id, account id)``).  No key says which shape the item is:
@@ -208,7 +201,6 @@ def txn_to_bill_dict(
         "name": txn.name,
         "amount": budget if txn.tracks_purchases else contribution,
         "due_date": txn.due_date,
-        "period_start_date": txn.pay_period.start_date,
         "category_group": txn.category.group_name if txn.category else None,
         "category_item": txn.category.item_name if txn.category else None,
         "days_until_due": days_until,

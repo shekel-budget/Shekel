@@ -166,7 +166,8 @@ Refunds are left out of its payments. Counted, a $20.00 refund would make a bill
 unpaid again.
 
 **One function answers both**: for an item and a paycheck, what was planned, spent and left there,
-and which plan each part belongs to. Every reader calls it (section 9).
+and which plan each part belongs to. Every reader asks it, or one of the two rules it is built on
+(section 9).
 
 **The current paycheck** is the one holding the owner's day. An item moves on payday itself, not the
 evening before. The day its money is forecast to leave does not change: its own day, or tomorrow
@@ -434,22 +435,48 @@ design settles.
   there. A cancelled plan counts for nothing and is drawn as the grey word "Cancelled" (ruling#6683,
   ruling#6684), which opens its card to undo the cancel.
 - **A plan can be drawn in two paychecks**: what was paid in one, what waits in the next. So a cell
-  is named by plan and paycheck, where today the plan alone names it (`cell_key` in
+  is named by plan and paycheck (`cell_dom_id` in `app/services/grid_view_service.py`, step#6533).
+  Each cell, phone card and popup tells the app which paycheck it is in with every press, and is
+  drawn again for that one. A price stays the plan's (`cell_key` in
   `app/services/transfer_legs/_leg.py`).
 - **Two of one bill in one paycheck are two lines in one cell**, each with its amount, its due date
   and Paid. The cell shows no sum. The paycheck's subtotal adds both.
 - **The setting is easy to reach** where the expense is edited, and the choice on that paycheck's
   envelope, before or after payday. The owner asked for both in ruling#6458.
 
-**The readers that must ask section 4's function**, instead of a plan's pay period or status:
+**How section 4's function is built** (step#6533, which moved no figure). It is in layers, and a
+reader asks the lowest that answers its question: a card payment's price comes out of the running
+balance, which reads where the unpaid items are, so one priced function could not be what everything
+asks.
 
-| reader | today |
+| layer | the question | where |
+|---|---|---|
+| a rule | which paycheck recorded money counts in (section 5) | `Share.counted_in` in `app/services/money_moved/_share.py` |
+| a rule | which paycheck an unpaid item is in (section 4) | `waits_in` in `app/services/unpaid_item.py` |
+| the two joined | what a plan has in each paycheck | `plan_parts` in `app/services/plan_parts.py` |
+| the figures | what was planned, spent and left there | `PlanPart.against`, beside it |
+
+Both rules answer with the paycheck the plan was planned for until a later step changes one:
+step#6537 the first, step#6538 the second. An unpaid item names both its paychecks, `planned_for`
+and `now_in`. Its forecast day, its price, a loan's installment and an envelope's setting read the
+first.
+
+| reader | what it asks |
 |---|---|
-| the grid and its subtotals | the plan's pay period (`balance_at/_item_cash.py`, `_cash_periods.py`) |
-| what is still due, on the dashboard | unpaid items by the plan's pay period, the current paycheck's and the next one's (`dashboard_service/_pulse.py`) |
-| the Spending report | the plan's due date, or its paycheck's first day without one; an open envelope's purchases count since step#6232 (`spending_analysis.py`) |
-| matching a bank line | an unpaid plan is looked for near the days of its own paycheck (`statement_match/_subjects.py`) |
-| the reconcile list, the companion's page | the plan's pay period |
+| the grid, a phone's cards, the companion's pages, a purchase list | `plan_parts` |
+| the paycheck totals | the two rules, one amount at a time (`balance_at/_item_cash.py`) |
+| the ledger's lines, the link to a payment already counted | where the money counts |
+| what is still due, on the dashboard | where the unpaid item is |
+| the reconcile list's headings | where the unpaid item is, or where a leftover purchase counts |
+
+**These do not ask it:**
+
+- **The Spending report and the calendar** place an item by its due date, or by the first day of the
+  paycheck it was planned for when it has none.
+- **Matching a bank line** looks for an unpaid plan near the days of the paycheck it was planned
+  for, until step#6539 decides it (`statement_match/_subjects.py`).
+- **The mark on a purchase made outside its paycheck** compares it with the paycheck the envelope
+  was planned for.
 
 ## 10. What it replaces, and the changeover
 

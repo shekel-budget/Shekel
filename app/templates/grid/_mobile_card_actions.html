@@ -46,7 +46,7 @@
        inputs at the top, so it covers amount editing directly.
 
    The old **Edit Amount** button was removed during the C3 rebuild
-   (audit item C2): its ``hx-target="#txn-cell-<id>"`` pointed into
+   (audit item C2): its ``hx-target`` pointed into
    the CSS-hidden desktop table, so on mobile the quick-edit form
    swapped into an element the user could never see -- a confirmed
    dead control (verified live 2026-06-11) made redundant by the
@@ -78,9 +78,9 @@
        target is the card wrapper id `card-<prefix-><id>` emitted by
        `render_one_card` (the per-tab-namespaced sibling of the
        expansion id), so the in-place outerHTML swap resolves on the
-       mobile grid AND the companion page -- the old `#txn-cell-<id>`
-       target only existed in the CSS-hidden desktop table on /grid and
-       not at all on companion.  The hidden inputs tell the route to
+       mobile grid AND the companion page -- the desktop cell it once
+       targeted only existed in the CSS-hidden table on /grid and not at
+       all on companion.  The hidden inputs tell the route to
        return one re-rendered card instead of the desktop cell, with
        `HX-Trigger: balanceChanged` for the owner, whose page then draws
        its other figures again, and nothing for a companion.

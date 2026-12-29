@@ -34,6 +34,7 @@ from app.services.statement_match import (
     release_match,
     DAY_WINDOW,
 )
+from tests._another_paycheck import unpaid_items_wait_one_paycheck
 from tests._events import in_balance, payment_of
 from tests._ledger_rows import a_purchase, a_transaction, an_assertion
 from tests._match_submission import a_submission
@@ -150,6 +151,23 @@ class TestTheWindowEachRowCarries:
 
             assert row is not None
             assert row.expected_window == (period.start_date, last_covered_day(period))
+
+    def test_one_waiting_in_a_later_paycheck_carries_the_one_it_was_planned_for(
+        self, monkeypatch, seed_user,
+    ):
+        """A line is matched near the paycheck a bill was planned for, until step#6539.
+
+        The bill is in the owner's one saved paycheck and waits in the one after it.
+        """
+        period = seed_user["bootstrap_period"]
+        txn = a_transaction(seed_user, name="Electricity")
+        db.session.commit()
+        unpaid_items_wait_one_paycheck(monkeypatch, seed_user["user"].id)
+
+        row = _candidate(seed_user, txn.id, RowKind.TRANSACTION)
+
+        assert row is not None
+        assert row.expected_window == (period.start_date, last_covered_day(period))
 
     def test_a_settled_transaction_carries_the_day_it_settled(
         self, app, seed_user,

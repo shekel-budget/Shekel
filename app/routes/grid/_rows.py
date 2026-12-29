@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- Grid route package: the rows of a window, and the Plan tab's.
 
-What turns the items a request loaded (:mod:`~app.routes.grid._items`) into what a
-template lists: the row keys and matched items of a window
+What turns what each loaded item has in each paycheck (:func:`~app.services.plan_parts
+.plan_parts`) into what a template lists: the row keys and matched parts of a window
 (:func:`_build_grid_row_data`), the envelope cards' purchase lists
 (:func:`_build_entry_lists`) and the phone's Plan tab (:func:`_build_plan_view`).
 
@@ -14,13 +14,13 @@ from typing import NamedTuple
 
 from flask_login import current_user
 
-from app.models.transaction import Transaction
 from app.services import grid_view_service
 from app.services.entry_service import (
     PurchaseList,
     build_entry_lists_dict,
 )
 from app.services.grid_view_service import RowKey
+from app.services.plan_parts import PartKey, PlanPart
 from app.services.transfer_legs import PlanItem
 from app.utils.balance_predicates import is_cancelled
 from app.utils.period_projections import SIX_MONTHS
@@ -46,10 +46,10 @@ PLAN_WINDOW_MONTHS = SIX_MONTHS
 class _GridRowData(NamedTuple):
     """Row-render values produced by :func:`_build_grid_row_data`.
 
-    The four fields are the grid's per-render "row contract": they are
+    The three fields are the grid's per-render "row contract": they are
     produced together and spliced together into the ``grid/grid.html``
     render context, so carrying them as a :class:`typing.NamedTuple`
-    (rather than a four-tuple unpacked into four parallel locals) keeps
+    (rather than a tuple unpacked into parallel locals) keeps
     both :func:`index` and :func:`_build_plan_view` under pylint's
     ``R0914`` local-count threshold and names each value at the call
     site.
@@ -63,26 +63,19 @@ class _GridRowData(NamedTuple):
             ``show_all``).
         expense_row_keys: Ordered expense-section row keys.
         matched_by_row_period: ``(category_id, template_id, txn_name,
-            period_id) -> matched transactions`` index read by the cell
+            period_id) -> matched parts`` index read by the cell
             template.
-        due_captions: ``{txn_id -> the due date to caption, or None}``
-            for the cell template's "Due:" line
-            (:func:`~app.services.grid_view_service.due_captions_by_key`,
-            pay-calendar plan step C4-a-1).  The template decided it
-            itself off ``t.pay_period.start_date`` until then, which is
-            a lazy relationship load issued from inside the render.
     """
 
     income_row_keys: list[RowKey]
     expense_row_keys: list[RowKey]
-    matched_by_row_period: dict[tuple[int, int | None, str, int], list[Transaction]]
-    due_captions: dict[int, "date | None"]
+    matched_by_row_period: dict[tuple[int, int | None, str, int], list[PlanPart]]
 
 
-def _build_grid_row_data(transactions, periods, show_all, all_categories):
-    """Build row keys, the (row_key, period) match index, and the due captions.
+def _build_grid_row_data(parts, periods, show_all, all_categories):
+    """Build row keys and the (row_key, period) match index.
 
-    Row keys + the (row_key, period) -> matched-transactions dict are
+    Row keys + the (row_key, period) -> matched-parts dict are
     produced by the pure :mod:`app.services.grid_view_service`.  The
     service is also called from :func:`app.routes.companion.index` so
     the owner mobile grid and the companion view share one definition
@@ -92,64 +85,45 @@ def _build_grid_row_data(transactions, periods, show_all, all_categories):
     Row generation is scoped to the visible window by default so the
     grid stays uncluttered when planning far in advance.  ``show_all``
     opts back in to the full forward projection for full-picture
-    review.  Balance math, cell matching, and subtotals work off the
-    un-filtered ``transactions`` list -- any txn hidden from row-key
-    generation has ``pay_period_id`` outside the visible window, so
-    it contributes $0 to every visible-period subtotal and its cells
-    were never going to render.
+    review.  Cell matching works off the un-filtered ``parts`` list --
+    an item hidden from row-key generation has nothing in the visible
+    window, so its cells were never going to render.
 
     **It builds no ENTRY maps** since pay-calendar plan step C4-a-3, and
     :class:`_GridRowData` carries why: this runs twice per render and only one
     of the two runs draws a purchase list.
 
     Returns a :class:`_GridRowData` carrying ``income_row_keys``,
-    ``expense_row_keys``, ``matched_by_row_period`` and ``due_captions``.
+    ``expense_row_keys`` and ``matched_by_row_period``.
     """
-    if show_all:
-        row_source_txns = transactions
-    else:
-        visible_period_ids = {p.period_id for p in periods}
-        row_source_txns = [
-            t for t in transactions
-            if t.pay_period_id in visible_period_ids
-        ]
+    visible_period_ids = {p.period_id for p in periods}
+    row_source_items = [
+        part.item for part in parts
+        if show_all or part.paycheck.period_id in visible_period_ids
+    ]
 
     income_row_keys = grid_view_service.build_row_keys(
-        row_source_txns, all_categories, is_income_section=True,
+        row_source_items, all_categories, is_income_section=True,
     )
     expense_row_keys = grid_view_service.build_row_keys(
-        row_source_txns, all_categories, is_income_section=False,
+        row_source_items, all_categories, is_income_section=False,
     )
-    matched_by_row_period = grid_view_service.build_matched_by_row_period(
-        income_row_keys, expense_row_keys, periods, transactions,
-    )
-
-    # The caption map is built over exactly the rows that get a CELL -- the
-    # values of the match index -- rather than over ``transactions``, which
-    # carries rows outside the visible window.  That is what makes the payday
-    # lookup total: every key it needs is a period being drawn, and a row it
-    # cannot cover would raise rather than caption silently.
-    due_captions = grid_view_service.due_captions_by_key(
-        _drawn_items(matched_by_row_period),
-        {period.period_id: period.start_date for period in periods},
-    )
-
     return _GridRowData(
         income_row_keys=income_row_keys,
         expense_row_keys=expense_row_keys,
-        matched_by_row_period=matched_by_row_period,
-        due_captions=due_captions,
+        matched_by_row_period=grid_view_service.build_matched_by_row_period(
+            income_row_keys, expense_row_keys, periods, parts,
+        ),
     )
 
 
 def _drawn_items(
-    matched_by_row_period: dict[tuple[int, int | None, str, int], list[PlanItem]],
+    matched_by_row_period: dict[tuple[int, int | None, str, int], list[PlanPart]],
 ) -> list[PlanItem]:
     """Return every item the page draws a cell for: the match index's values.
 
-    The row set the cell's own maps are built over -- the due captions and
-    what the C key does (task#3114) -- rather than every loaded
-    item, which carries rows outside the visible window: a map built over
+    The row set what the C key does (task#3114) is asked of, rather than every
+    loaded item, which carries rows outside the visible window: a map built over
     the cells drawn covers each one the template indexes, and asks nothing of
     a row it never draws.
 
@@ -159,12 +133,12 @@ def _drawn_items(
     Returns:
         The items, rows and transfer sides, in the index's order.
     """
-    return [item for cell in matched_by_row_period.values() for item in cell]
+    return [part.item for cell in matched_by_row_period.values() for part in cell]
 
 
 def _build_entry_lists(
-    transactions, budgets, all_periods, owner,
-) -> dict[int, PurchaseList]:
+    parts, budgets, calendar, owner,
+) -> dict[PartKey, PurchaseList]:
     """Build the purchase list each ENVELOPE card opens onto, for the page.
 
     Called once, by :func:`~app.routes.grid.page.index`: the phone's read draws no purchase
@@ -177,33 +151,26 @@ def _build_entry_lists(
     cards over it stuck on the loading spinner.
 
     Args:
-        transactions: Every item the page loaded, rows and transfer sides
-            alike (finding#2050) -- NOT the visible-window slice.  A
+        parts: What every item the page loaded has in each paycheck, rows and transfer
+            sides alike (finding#2050) -- NOT the visible-window slice.  A
             side holds no purchase and tracks none, so the map holds none.
-            The mobile card macro indexes it by ``txn.id``
+            The mobile card macro indexes it by ``part.key``
             for any row it draws, and narrowing it to the rendered window
             is a behaviour question plan step C4-a-3 did not open (R-PC35's own
             rejected list).
-        budgets: The page's ONE ``{transaction_id: amount}`` map.
-        all_periods: The window *transactions* was LOADED by --
-            the pass's ``reported_periods()``, the value
-            :func:`~app.routes.grid._figures._read_figures` scopes the load with, so the span
-            map below cannot cover fewer paychecks than the rows it is handed.  Passing the
-            visible slice instead would be a ``KeyError`` on a live render.  The spans are
-            what the out-of-period purchase warning is judged against, keyed the way a row
-            names its paycheck.
+        budgets: The page's ONE ``{cell_key: amount}`` map.
+        calendar: The owner's pay calendar, whose spans the out-of-period purchase
+            warning is judged against.
         owner: The owner's accounts, from which
             each envelope's add-purchase picker and CC tick are derived (plan
             step ``credit_card:CC-5-2``, task#3232), and which say what is on
             a card.
 
     Returns:
-        ``{txn_id -> its PurchaseList}``.
+        ``{part.key -> its PurchaseList}``.
     """
     return build_entry_lists_dict(
-        transactions, budgets,
-        {period.period_id: period for period in all_periods},
-        owner,
+        parts, budgets, calendar, owner,
         # The OWNER is looking: the grid is owner-only, so its purchase
         # lists name the owner's bank lines (plan step
         # ``credit_card:CC-5-4a-5``).
@@ -212,7 +179,7 @@ def _build_entry_lists(
 
 
 def _build_plan_view(
-    balance_ctx, current_period, all_transactions, grid_view, all_categories,
+    balance_ctx, current_period, all_parts, grid_view, all_categories,
 ):
     """Build the read-only "Plan" tab context window.
 
@@ -233,8 +200,9 @@ def _build_plan_view(
             and This Period are two views of one schedule rather than two
             reads of the table.
         current_period: The paycheck the owner is in, the plan window's anchor.
-        all_transactions: The items (rows and legs) already loaded by
-            :func:`~app.routes.grid._items.load_grid_items`.  Re-used here instead of
+        all_parts: What the items (rows and legs) already loaded by
+            :func:`~app.routes.grid._items.load_grid_items` have in each
+            paycheck.  Re-used here instead of
             re-querying; ``_build_grid_row_data`` filters by visible
             window internally so the same list works for the wider
             Plan window.
@@ -294,7 +262,7 @@ def _build_plan_view(
     # The tab opens no card, so a cancelled item drawn here could not be
     # brought back from it: This Period draws it (ruling#6683).
     row_data = _build_grid_row_data(
-        [item for item in all_transactions if not is_cancelled(item)],
+        [part for part in all_parts if not is_cancelled(part.item)],
         plan_periods, False, all_categories,
     )
 

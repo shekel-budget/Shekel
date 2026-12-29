@@ -94,7 +94,7 @@ from app.services import (
     transfer_legs,
     transfer_service,
 )
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import BalanceContext, unpaid
 from app.services.cash_ledger import account_opening_fact
 from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.reconcile_service import _rows
@@ -462,13 +462,12 @@ def outstanding_transfers(
     payment into a card (:func:`_settle_one`, ruling#3046;
     :func:`app.services.reconcile_service._rows.record_settled`).
 
-    **It returns BLOCKS, not a map for the assembler to key**, since leaf
+    **Its blocks are whole**, since leaf
     ``balance:X-bi-6-4c-2``.  A leg holds no purchase, so its block is always
-    childless, and its heading is its OWN -- the leg's label and its transfer's
-    period -- so there is nothing to union and no parent to look up: the
-    assembler's row-keyed map and its heading query are the transaction and
-    purchase arms', and a leg's key (a pair) never enters them.  Until then this
-    arm returned ``{shadow id: offer}`` into that map, where only the table's
+    childless and there is nothing to union: the
+    assembler's row-keyed union is the transaction and
+    purchase arms', and a leg's key (a pair) never enters it.  Until then this
+    arm returned ``{shadow id: offer}`` into one map, where only the table's
     partition on ``transfer_id`` kept a shadow id from overwriting a bill's.
 
     **Every offer is CORRECTABLE, and that follows from ruling R-FF rather than
@@ -542,6 +541,7 @@ def outstanding_transfers(
     # ruling#4123: callers price a set), which loads what pricing the legs'
     # transfers reads before it prices.
     booked = transaction_service.settle_amounts_by_key(legs, ctx.amounts())
+    still_unpaid = unpaid(ctx)
     groups = []
     for leg in legs:
         amount = booked[leg.cell_key]
@@ -567,7 +567,7 @@ def outstanding_transfers(
         groups.append(OutstandingGroup(
             key=leg.cell_key,
             name=leg.name,
-            period=_rows.filed_period(statement, leg.transfer),
+            period=still_unpaid.of(leg).paychecks.now_in,
             purchases=(),
             settle=offer,
             # Resolved by the assembler once the order is known.

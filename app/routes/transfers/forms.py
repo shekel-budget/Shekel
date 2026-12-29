@@ -36,6 +36,7 @@ from app.routes._refused_press import (
     not_found,
 )
 from app.routes._render_helpers import (
+    paycheck_shown,
     render_transfer_cell,
     transfer_budgets,
     transfer_settled_amount,
@@ -240,6 +241,12 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
         # cancels (ruling#4910): empty for every other transfer.
         payoff_moves=transfer_service.payoff_moves(xfer, periods, ctx),
         leg_account_id=leg_account_id,
+        # The paycheck whose cell opened it, so its Save lands there; the
+        # transfers page draws no paycheck's cell.
+        shown_in=(
+            None if leg_account_id is None
+            else paycheck_shown(transfer_legs.leg_of(xfer, leg_account_id), ctx)
+        ),
         budgets=transfer_budgets(xfer),
         # Whether the card's typed balance already includes this payment
         # (ruling#5127, ruling#6698), and the day it is planned for, which names it

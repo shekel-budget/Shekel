@@ -544,7 +544,8 @@ class CardEstimate:
         )
         payments = [
             _payment_of(
-                template, _FiledAt(unwritten.period, unwritten.place_in_line),
+                template,
+                _FiledAt(unwritten.paychecks.planned_for, unwritten.place_in_line),
                 dated_on=_dated_on(unwritten),
                 lands_on=landing_day(_dated_on(unwritten), ctx.as_of),
                 item_key=unwritten.key,

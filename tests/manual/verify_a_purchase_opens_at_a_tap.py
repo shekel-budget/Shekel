@@ -108,7 +108,7 @@ class Purchases(AppWindow):
         """Open the page and *envelope*'s list on it."""
         self.visit("/companion" if self.place == "companion" else "/grid")
         if self.place == "computer":
-            self.page.locator(f"#txn-cell-{envelope.id} .txn-open").click()
+            self.page.locator(f'[id^="txn-cell-{envelope.id}-"] .txn-open').click()
         else:
             self.page.locator(f'[data-mobile-txn-id="{envelope.id}"]').first.tap()
         self.settle()

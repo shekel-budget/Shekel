@@ -26,7 +26,6 @@ from app.exceptions import NotFoundError, ValidationError
 from app.services import match_press, money_writer
 from app.services.money_moved import (
     Share,
-    purchases_of,
     share_owned_by,
     shares_of,
 )
@@ -611,30 +610,3 @@ def delete_entry(
     )
 
     return transaction_id
-
-
-def get_entries_for_transaction(
-    transaction_id: int, user_id: int,
-) -> list[Share]:
-    """Return a transaction's PURCHASES, in the order its list shows them.
-
-    Validates ownership before returning them.  The purchases and never the
-    row's own payment (:func:`app.services.money_moved.purchases_of`, ruling
-    **R-BAL68**): the list this feeds (``grid/_transaction_entries.html``
-    through the HTMX refresh) is what the owner reads back as what they bought.
-
-    Args:
-        transaction_id: The parent transaction ID.
-        user_id: The requesting user's ID (owner or companion).
-
-    Returns:
-        The purchases, oldest day first and one day's in the order entered.
-
-    Raises:
-        NotFoundError: Transaction not found or not accessible.
-    """
-    owner_id = resolve_owner_id(user_id)
-
-    txn = load_owned_transaction(transaction_id, owner_id)
-
-    return purchases_of(txn)

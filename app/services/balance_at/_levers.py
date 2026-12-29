@@ -247,14 +247,14 @@ class LeversInForce:
             for day, items in cash.plan.by_day.items()
             for item in items
             if is_a_transfers_side(item) and item.is_income
-            and self.replaces(item.item.definition, item.item.period.start_date)
+            and self.replaces(item.item.definition, item.item.paychecks.planned_for.start_date)
         ]
         steps.extend(
             (flow.attributed_on, -flow.signed)
             for flow in cash.estimate.flows_through(horizon_end)
             if isinstance(flow.template, TransferTemplate) and flow.is_income
             and self.replaces_transfers_on(
-                flow.priced.unwritten.period.start_date,
+                flow.priced.unwritten.paychecks.planned_for.start_date,
             )
         )
         return steps

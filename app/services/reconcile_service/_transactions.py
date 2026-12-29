@@ -52,10 +52,11 @@ from sqlalchemy.orm import selectinload
 
 from app.models.transaction import Transaction
 from app.services import cash_ledger, status_seam, transaction_service
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import BalanceContext, unpaid
 from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.reconcile_service import _rows
 from app.services.reconcile_service._offers import (
+    OutstandingGroup,
     OfferKind,
     OutstandingTransaction,
 )
@@ -260,8 +261,8 @@ ARM = _rows.Arm(
 
 def outstanding_transactions(
     statement: _rows.Statement, ctx: BalanceContext,
-) -> "dict[int, OutstandingTransaction]":
-    """Return this arm's offers, ``{transaction id: offer}``.
+) -> list[OutstandingGroup]:
+    """Return this arm's offers, a block for each row.
 
     The source rows this account is still holding forward on the day the
     balance was asserted: an envelope whose own close has not been ticked, and
@@ -269,8 +270,8 @@ def outstanding_transactions(
     moved the money by that day
     (:func:`app.services.reconcile_service._rows.record_settled`).
 
-    **It returns a MAP keyed on the PARENT, which is what lets the assembler
-    union it with the purchase arm** -- that arm keys its purchases on the same
+    **Each block is keyed on the ROW, which is what lets the assembler
+    union it with the purchase arm's** -- that arm keys its blocks on the same
     id, so an envelope with outstanding purchases AND an offerable close is ONE
     block carrying both, which is ruling **R-EW**'s shape.
 
@@ -306,8 +307,9 @@ def outstanding_transactions(
             asked the one-row form and lazy-loaded its definition's inputs.
 
     Returns:
-        ``{transaction_id: OutstandingTransaction}``, insertion-ordered by
-        landing day then id.  Empty for an account holding nothing overdue --
+        One :class:`~app.services.reconcile_service.OutstandingGroup` a row, headed
+        by the paycheck the row is in and holding no purchase, by landing day then
+        id.  Empty for an account holding nothing overdue --
         **which is NOT the steady state, and the purchase arm's twin of this
         sentence is now wrong about the panel as a whole.**  Replayed over all
         53 Checking assertion days on production, 46 would have carried at
@@ -318,11 +320,20 @@ def outstanding_transactions(
     """
     rows = ARM.load(statement, ctx, None)
     booked = transaction_service.settle_amounts_by_key(rows.values(), ctx.amounts())
-    return {
-        txn_id: _offer(statement, txn, booked[txn_id])
+    still_unpaid = unpaid(ctx)
+    return [
+        OutstandingGroup(
+            key=txn_id,
+            name=txn.name,
+            period=still_unpaid.of(txn).paychecks.now_in,
+            purchases=(),
+            settle=_offer(statement, txn, booked[txn_id]),
+            # Resolved by the assembler once the order is known.
+            section=None,
+        )
         for txn_id, txn in rows.items()
         if not has_nothing_to_pay(txn, booked[txn_id])
-    }
+    ]
 
 
 def _offer(

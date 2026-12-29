@@ -8,7 +8,8 @@ plan.  This package is the one answer (step#6231).  It speaks the words of
 which table answered and step#6237 changes the tables behind it alone.
 
 * :mod:`._share` -- the values: a :class:`Share` is how much of an event was for
-  one plan, holding the :class:`Side` it moved through.
+  one plan, holding the :class:`Side` it moved through, and says which paycheck it
+  counts in (:meth:`Share.counted_in`, step#6533).
 * :mod:`._days` -- the two days, each with one function: the day the bank took
   a side's money, and the day the event happened.
 * :mod:`._worked_out` -- the day of a transfer's side nobody gave one: as it is recorded,
@@ -25,9 +26,11 @@ which table answered and step#6237 changes the tables behind it alone.
 * :mod:`._plan` -- the same money asked of a PLAN already in hand:
   :func:`spent_on` how much, :func:`spent_from` how much of it left the accounts asked
   about, :func:`purchases_of`, :func:`payment_of` and
-  :func:`payments_of` which events, :func:`recorded_for` both kinds,
-  :func:`holds_money` the plans that hold any, and :func:`recorded_load` the one
-  option that loads them (step#6232).
+  :func:`payments_of` which events, :func:`recorded_for` and :func:`recorded_for_each`
+  both kinds,
+  :func:`holds_money` the plans that hold any, :func:`may_count_in` those that could hold
+  money counted in a paycheck, and :func:`recorded_load` the one option that loads them
+  (step#6232).
 * :mod:`._explained` -- whether a bank line already explains it: :func:`explained`
   asks it of sides, :func:`other_sides_explained` of the other side of a transfer,
   and :func:`lines_explaining_money_on` which lines are taken.
@@ -37,8 +40,9 @@ The answer lived in :mod:`app.services.cash_ledger` until step#6231, which
 imports the loan packages, so the loan loaders could not ask it and picked
 their payments by the transfer's status instead: a second rule for one fact.
 This package imports :mod:`app.services.transfer_legs`,
-:mod:`app.services.settle_day`, :mod:`app.services.typed_balances` and
-:mod:`app.services.account_projection`, and nothing higher.
+:mod:`app.services.pay_calendar`, :mod:`app.services.settle_day`,
+:mod:`app.services.typed_balances` and :mod:`app.services.account_projection`, and
+nothing higher.
 
 **It asks nothing of a plan's state** (step#6230): money the bank took moved,
 whatever became of the bill or envelope it was recorded for.  It does ask the
@@ -57,10 +61,12 @@ from ._figure import movement_cash_leg, movement_figure_for, signed_by_type
 from ._plan import (
     RECORDED_KEY,
     holds_money,
+    may_count_in,
     payment_of,
     payments_of,
     purchases_of,
     recorded_for,
+    recorded_for_each,
     recorded_load,
     spent_from,
     spent_on,
@@ -104,6 +110,7 @@ __all__ = [
     "first_day_worked_out_on",
     "holds_money",
     "lines_explaining_money_on",
+    "may_count_in",
     "moved_for_owner",
     "moved_on",
     "movement_cash_leg",
@@ -116,6 +123,7 @@ __all__ = [
     "purchases_of",
     "reached_by_transfer",
     "recorded_for",
+    "recorded_for_each",
     "recorded_load",
     "recorded_on",
     "rows_moving_money_on",

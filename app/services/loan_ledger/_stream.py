@@ -65,9 +65,9 @@ class LoanCashEvent:
             surfaces an underpayment as NEGATIVE principal rather than as
             negative cash (plan D5).  Read the moved figure off the outcome
             (:attr:`._replay.PaymentOutcome.cash`), which answers for both.
-        source: The caller's record, carried through untouched.  The settled
-            transfer's :class:`~app.services.transfer_legs.TransferLeg` for a
-            recorded payment, a ``PlannedPayment`` for a projected one.
+        source: The caller's record, carried through untouched.  The
+            :class:`~app.services.loan_loaders.SettledPayment` for a recorded
+            payment, a ``PlannedPayment`` for a projected one.
         visible_on: The day this cash COUNTS from in a balance read -- the ONE
             clock (:mod:`._visible`): a recorded payment's SETTLED day, a
             projection's effective day (``max(due, as_of + 1d)``, ruling D1).

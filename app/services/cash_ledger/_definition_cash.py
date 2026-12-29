@@ -159,7 +159,7 @@ class DefinitionRow:
             to_account_id=item.accounts.to_account_id,
             series_number=item.series_number,
             is_income=item.accounts.to_account_id is None and item.definition.is_income,
-            period=item.period,
+            period=item.paychecks.planned_for,
         )
 
     @classmethod

@@ -1,6 +1,6 @@
 """Read passes: the current pay period, a read pass over paydays or an account's owner, a
-statement's reconcile offers off a fresh one, call counters, a planted pricing basis, and what a
-test reads off the pay calendar.
+statement's reconcile offers and a plan's parts off a fresh one, call counters, a planted pricing
+basis, and what a test reads off the pay calendar.
 """
 
 import importlib
@@ -15,6 +15,8 @@ from app.services import reconcile_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import AmountBasis, amounts_by_key, derived_amount_basis
 from app.services.pay_calendar import calendar_for, PayCalendar
+from app.services.plan_parts import plan_parts
+from app.services.transfer_legs import parent_of
 from app.utils.dates import display_today
 
 from ._prices_and_rules import priced_alone
@@ -208,6 +210,20 @@ def outstanding_set_of(statement):
     return reconcile_service.outstanding_set(
         statement, BalanceContext.build(statement.owner_id),
     )
+
+
+def parts_of(*items):
+    """Return what each of *items* has in each paycheck, as a page draws it, off a fresh pass.
+
+    Args:
+        items: One owner's rows and transfer sides; none is nothing drawn.
+
+    Returns:
+        Their :class:`~app.services.plan_parts.PlanPart` values, item by item.
+    """
+    if not items:
+        return []
+    return plan_parts(items, BalanceContext.build(parent_of(items[0]).user_id))
 
 
 @contextmanager

@@ -56,7 +56,6 @@ from app.services import account_service
 from app.services.auth_service import hash_password
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
 from app.models.amount_ownership import AmountOwnership
-from app.services.grid_view_service import leg_dom_id
 from app.services.row_valuation import settled_figure
 from tests._test_helpers import (
     one_off_row_of, open_books_before_the_first_assertion, rhythm_of,
@@ -300,8 +299,9 @@ class TestTransactionsMarkDoneActualAmount:
                 },
             )
             assert resp.status_code == 422, resp.get_data(as_text=True)[:200]
-            assert leg_dom_id(xfer.id, xfer.from_account_id) in (
-                resp.get_data(as_text=True)
+            assert (
+                f'data-xfer-id="{xfer.id}" data-leg-account-id="{xfer.from_account_id}"'
+                in resp.get_data(as_text=True)
             ), "the 422 must re-render the leg the request came from"
 
             db.session.expire_all()

@@ -35,11 +35,11 @@
      undo,
      row_undo_question(txn, undo, budgets[txn.id], undone_carry, left_in_credit),
      url_for('transactions.update_transaction', txn_id=txn.id),
-     "txn-cell-" ~ txn.id, form_id, refused="change, undo or delete") }}
+     cell_id, form_id, refused="change, undo or delete") }}
 
 <form hx-patch="{{ url_for('transactions.update_transaction', txn_id=txn.id) }}"
       id="{{ form_id }}"
-      hx-target="#txn-cell-{{ txn.id }}"
+      hx-target="#{{ cell_id }}"
       hx-swap="innerHTML"
       hx-disabled-elt="#{{ form_id }} button[type=submit], button[form='{{ form_id }}']">
 

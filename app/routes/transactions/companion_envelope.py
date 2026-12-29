@@ -33,7 +33,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.routes._mobile_card import RenderTarget, render_mobile_card
-from app.routes._render_helpers import fragment_amounts
+from app.routes._render_helpers import fragment_pass, what_is_drawn
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._helpers import (
     _deleted_row_change_refusal,
@@ -43,6 +43,7 @@ from app.routes.transactions._helpers import (
 from app.routes.transactions.mutations import mark_done_regular
 from app.schemas.validation import EnvelopeCloseSchema, TransactionReopenSchema
 from app.services import status_seam, transaction_service
+from app.services.cash_ledger import amounts_by_key
 from app.services.entry_service import build_entry_sums_dict
 from app.services.movement_account import owner_accounts
 from app.utils.error_fragments import flatten_schema_errors
@@ -91,8 +92,12 @@ def _plan_and_spent(txn: Transaction) -> tuple[Decimal, Decimal | None]:
     Raises:
         AmountUnresolvable: From the resolver, for a row whose rule cannot answer.
     """
-    budgets = fragment_amounts(txn).budgets
-    sums = build_entry_sums_dict([txn], budgets, owner_accounts(txn.user_id)).get(txn.id)
+    read_pass = fragment_pass(txn)
+    part = what_is_drawn(txn, read_pass).part
+    budgets = amounts_by_key([txn], read_pass.amounts())
+    sums = build_entry_sums_dict(
+        [part], budgets, owner_accounts(txn.user_id),
+    ).get(part.key)
     return budgets[txn.id], None if sums is None else sums["total"]
 
 

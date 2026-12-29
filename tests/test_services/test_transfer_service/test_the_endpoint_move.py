@@ -514,7 +514,7 @@ class TestMovingATransferBetweenAccounts:
                 outcome for outcome in walk_loan_ledgers(
                     [loan.id], td["scenario"].id,
                 )[loan.id].payment_splits
-                if outcome.source.transfer.id == xfer.id
+                if outcome.source.leg.transfer.id == xfer.id
             ]
             assert split.cash == Decimal("250.00")
             assert (

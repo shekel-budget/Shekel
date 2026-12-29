@@ -32,6 +32,7 @@ from app.services.card_terms import load_card_term_versions
 from app.services.cash_anchor_service import answer_for_the_last_balance
 from app.services.transfer_service import PaymentAnswer, PaymentsUnanswered
 from app.utils.balance_predicates import is_projected
+from tests._another_paycheck import recorded_money_counts_one_paycheck_on
 from tests._card_charges import groceries_envelope, swipe_card
 from tests._card_payments import one_off_payment, payday_payoff
 from tests._card_terms import a_visa_with_no_terms
@@ -384,6 +385,22 @@ class TestAlreadyCounted:
         assert f"and no payment is recorded for it. {named}" in _says(box)
         assert '<a href="/grid?' in box
         assert f"payment_answer-{payment.id}" in box
+
+    @pytest.mark.usefixtures("said_too_little")
+    def test_its_link_opens_the_paycheck_it_counts_in(
+        self, monkeypatch, client, seed_user, card, bought,
+    ):
+        """Counted one paycheck on, its cell is one column on, and so is the link to it."""
+        _tick_on_the_page(client, card, bought[1])
+
+        def offset():
+            (found,) = re.findall(r'href="/grid\?[^"]*offset=(-?\d+)"', _page(client, card))
+            return int(found)
+
+        before = offset()
+        recorded_money_counts_one_paycheck_on(monkeypatch, seed_user["user"].id)
+
+        assert offset() == before + 1
 
     @pytest.mark.usefixtures("ticked")
     @pytest.mark.parametrize("one_before", [False, True], ids=["none", "one_before"])

@@ -88,6 +88,11 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
   public surface, as `app/` does (gate: `shekel-private-module-import`; a disable is a fault).
   Moving a test into the folder only to reach a name is the same reach: it goes there when the
   package is what it checks.
+- **A helper that more than one test folder uses has one home they share, under a public name**:
+  a file of the folder that holds them all, one subject a file (`tests/_card_terms.py`;
+  `tests/test_routes/_row_cards.py` for the page tests alone). Look there before writing one. A
+  leading underscore on a file, or on a name in a test file, keeps it to that folder (the same
+  gate).
 - **Money that moved is made and checked through `tests/_events/`** (`bought`, `paid`, `matched`,
   `events_of`, ...), never by naming its tables, which step#6237 replaces. The files that still name
   them are listed, one to a line, in `tests/test_events/still_name_the_tables.txt`; the test beside

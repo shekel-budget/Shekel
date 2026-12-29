@@ -11,11 +11,15 @@ not import ``P._x``, nor any name from it, in any spelling:
 * ``from P import _x`` where ``_x`` is a module of ``P``;
 * ``import P._x``, aliased or not.
 
-**A private NAME is private too, in ``app``** (step#7456). ``from app.a.b import
-_helper`` is refused outside ``app.a.b``, whether ``b`` is a module or a package:
-an underscore in a public file means "this file", so a sibling is outside it as
-much as a stranger is. In a private module every name belongs to the module's
-package, which may pass it round as it likes.
+**A private NAME is private too, in ``app`` and in ``tests``**
+(:func:`_names_owner`). In ``app`` an underscore in a public file means "this
+file" (step#7456): ``from app.a.b import _helper`` is refused outside ``app.a.b``,
+whether ``b`` is a module or a package, so a sibling is outside it as much as a
+stranger is. In ``tests`` it means "this folder" (step#7458): the tests of one
+subject are often several files side by side, and one may use another's helper,
+but a test filed anywhere else may not. What more than one folder uses has a
+public name in a file they share. In a private module every name belongs to the
+module's package, which may pass it round as it likes.
 
 Relative imports are resolved against the importing module's own dotted name
 first, so ``from . import _sibling`` is inherently intra-package and a
@@ -60,10 +64,9 @@ classification alone at plan step E1e.
 What the rule deliberately does NOT cover, stated so the boundary is known
 rather than discovered:
 
-* a private NAME defined in a public module OUTSIDE ``app`` (``scripts/``,
-  ``tools/``, ``tests/``); there the module-vs-name split is decided by astroid
-  resolution, failing CLOSED when the ``from`` target itself cannot be resolved.
-  The tests' own join when step#7458 has cleared them;
+* a private NAME defined in a public module of ``scripts/`` or ``tools/``; there
+  the module-vs-name split is decided by astroid resolution, failing CLOSED when
+  the ``from`` target itself cannot be resolved;
 * a test filed in the wrong folder: the rule reads where a test is, never what
   it is about;
 * a private path spelled as a string (a ``monkeypatch`` target);
@@ -140,19 +143,31 @@ def _is_inside(root: nodes.Module, owner: str) -> bool:
     return _importer_file_inside(root, owner)
 
 
-def _keeps_its_names(module: str) -> bool:
-    """Return whether a private name in ``module`` belongs to ``module`` alone.
+def _names_owner(root: nodes.Module, module: str) -> "str | None":
+    """Return whose a private name in ``module`` is, in the trees that keep their names.
 
     Args:
+        root: The importing module, which supplies the resolution context.
         module: Absolute dotted path of a ``from`` clause.
 
     Returns:
-        ``True`` for ``app`` and each public module or package of it. Under a
-        private module the names are the owning package's, so they are not
-        asked about again once the importer is inside that.
+        ``module`` itself for ``app`` and each public module or package of it.
+        In ``tests``, the folder: a package itself, and a file's own package; a
+        path astroid cannot resolve is taken for a package, the narrower of the
+        two. ``None`` for any other tree, and under a private module, whose
+        names are the owning package's, so they are not asked about again once
+        the importer is inside that.
     """
     top, *inner = module.split(".")
-    return top == "app" and not any(_is_private_segment(name) for name in inner)
+    if top not in ("app", "tests") or any(_is_private_segment(name) for name in inner):
+        return None
+    if top == "app":
+        return module
+    try:
+        is_file = not root.import_module(module, relative_only=False).package
+    except AstroidBuildingError:
+        is_file = False
+    return ".".join([top, *inner[:-1]]) if is_file else module
 
 
 def _privacy_crossing(root: nodes.Module, path: str) -> "tuple[str, str] | None":
@@ -280,7 +295,7 @@ def _importer_file_inside(root: nodes.Module, owner: str) -> bool:
 
 
 class ShekelPackagePrivacyChecker(BaseChecker):
-    """Forbid importing what another package, or another file of ``app``, keeps private.
+    """Forbid importing what another package, file of ``app`` or folder of tests keeps private.
 
     The boundary rule that makes structure do what the name fences policed:
     with every balance producer a private submodule of
@@ -289,8 +304,9 @@ class ShekelPackagePrivacyChecker(BaseChecker):
     outside its package -- for every package, in every import spelling, with
     no exemptions. The module docstring states who is inside, the covered forms
     and the deliberate non-goals; the checker binds at :meth:`visit_import` and
-    :meth:`visit_importfrom`. ``from P import _x`` is refused in ``app`` whatever
-    ``_x`` is, and elsewhere when astroid finds a module of ``P`` by that name.
+    :meth:`visit_importfrom`. ``from P import _x`` is refused in ``app`` and in
+    ``tests`` whatever ``_x`` is, and elsewhere when astroid finds a module of
+    ``P`` by that name.
     """
 
     name = "shekel-package-privacy"
@@ -314,17 +330,19 @@ class ShekelPackagePrivacyChecker(BaseChecker):
             "N-25's shape, so type-checking imports are deliberately not "
             "exempt). In app a private name is held the same way: 'from "
             "app.a.b import _helper' is for app.a.b alone, not for the files "
-            "beside it. A package's or a module's own tests are inside it: "
+            "beside it. In tests it is for the files of its folder. A "
+            "package's or a module's own tests are inside it: "
             "those of app.a.b are at or under tests.test_a.test_b. The rule "
             "is name-independent and fail-closed: no allowlist, no producer "
             "list, nothing to keep complete. Out of scope by design: a "
-            "private name in a public module outside app, attribute access "
+            "private name in a public module of scripts or tools, attribute access "
             "on an imported package (stock protected-access W0212 plus the "
             "10.00/10 floor cover it), and dynamic import. Fix a finding by "
             "depending on the owner's public surface; if the name you need "
             "has no public home, that is the owner telling you where its API "
             "is missing. A test that checks the inside belongs in the "
-            "owner's own test file or folder.",
+            "owner's own test file or folder, and a helper the tests of more "
+            "than one folder use has a public name in a file they share.",
         ),
     }
 
@@ -353,11 +371,11 @@ class ShekelPackagePrivacyChecker(BaseChecker):
         segment in the (resolved) base path whose owner the importer is not a
         member of is a crossing regardless of what names are imported --
         ``from P._x import anything`` leaks ``P._x``. Second, when every base
-        boundary is the importer's own but the importer is not a member of the
-        BASE itself, each imported private name the base owns is a crossing:
-        any at all where the base is a public part of ``app``
-        (:func:`_keeps_its_names`), and elsewhere one that astroid resolves to
-        a module of it. Falling through from the first check to the second is
+        boundary is the importer's own, each imported private name whose owner
+        the importer is not a member of is a crossing: any at all where the base
+        is a public part of ``app`` or ``tests`` (:func:`_names_owner`), and
+        elsewhere one that astroid resolves to a module of the base, which then
+        owns it. Falling through from the first check to the second is
         deliberate: a namespace-package sibling of ``P`` is a member of ``P``
         but not of ``P._sub``, so ``from P._sub import _deeper`` must still
         reach the name scan after the base crossing dissolves. Membership is
@@ -379,14 +397,18 @@ class ShekelPackagePrivacyChecker(BaseChecker):
             )
             return
         private = [name for name, _alias in node.names if _is_private_segment(name)]
-        if not private or _is_inside(node.root(), base):
+        if not private:
+            return
+        keeper = _names_owner(node.root(), base)
+        owner = keeper or base
+        if _is_inside(node.root(), owner):
             return
         for name in private:
-            if _keeps_its_names(base) or self._names_a_module(node, base, name):
+            if keeper or self._names_a_module(node, base, name):
                 self.add_message(
                     "shekel-private-module-import",
                     node=node,
-                    args=(f"{base}.{name}", base),
+                    args=(f"{base}.{name}", owner),
                 )
 
     def _names_a_module(
@@ -397,7 +419,7 @@ class ShekelPackagePrivacyChecker(BaseChecker):
         ``from P import _x`` binds either a private SUBMODULE of package ``P``
         or a private NAME defined in ``P``'s own code. Asked only where the
         second is out of scope: a name of a private module, or of a public one
-        outside ``app`` (:func:`_keeps_its_names`). Astroid resolution
+        outside ``app`` and ``tests`` (:func:`_names_owner`). Astroid resolution
         decides which, and each failure takes the fail-closed direction: when
         ``base`` itself cannot be resolved the target is presumed a module and
         flagged (a boundary the checker cannot see is not thereby open), while

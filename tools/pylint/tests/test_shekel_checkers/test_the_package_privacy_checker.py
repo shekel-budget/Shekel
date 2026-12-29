@@ -4,9 +4,9 @@ A package's private modules are private, the balance arc's D-gate: a module
 outside package ``P`` may not import ``P._x``, nor any name from
 it, in any spelling -- including ``from P._x import name``, the form the
 stock ``import-private-name`` extension is fail-open for (finding N-26),
-and imports under ``if TYPE_CHECKING:`` (finding N-25's shape). In ``app`` a
-private NAME of a public file is held the same way, and a package's or a file's
-own tests are inside it (step#7456). The rule
+and imports under ``if TYPE_CHECKING:`` (finding N-25's shape). A private NAME
+of a public file, and what an owner's own tests may reach, are
+``test_who_may_take_a_private_name.py``'s. The rule
 keys off the ENCLOSING module name (plus the physical-file second chance
 for namespace packages), so each case is parsed inside a named module via
 :func:`astroid.parse`. Every flagged form is paired with the conforming
@@ -18,11 +18,12 @@ from pathlib import Path
 
 import astroid
 import pytest
-from astroid import nodes
 from pylint.testutils import CheckerTestCase, MessageTest
 
 from shekel_checkers import ShekelPackagePrivacyChecker
 from shekel_checkers.package_privacy import _importer_file_inside
+
+from ._asked_of_an_import import _import_statement
 
 
 @pytest.fixture(scope="module", name="privacy_fixture_root")
@@ -96,56 +97,6 @@ def _privacy_fixture_root(tmp_path_factory: pytest.TempPathFactory):
     sys.path.remove(str(root))
 
 
-@pytest.fixture(name="app_tree")
-def _app_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """An ``app`` package on disk, for the cases that turn on real files of it.
-
-    ``app.dgate_pages`` holds two public files, ``writes`` with a private name
-    and ``closes`` beside it, a private one, ``_shared``, and a private folder,
-    ``_kept``, with a public file in it.  No real package of ``app`` has that name,
-    so nothing astroid remembers of it can stand in for one.
-
-    Returns:
-        The folder of ``app.dgate_pages``.
-    """
-    pages = tmp_path / "app" / "dgate_pages"
-    (pages / "_kept").mkdir(parents=True)
-    (tmp_path / "app" / "__init__.py").write_text("", encoding="utf-8")
-    (pages / "__init__.py").write_text("", encoding="utf-8")
-    (pages / "writes.py").write_text("_settle = object()\n", encoding="utf-8")
-    (pages / "closes.py").write_text("", encoding="utf-8")
-    (pages / "_shared.py").write_text("_card = object()\n", encoding="utf-8")
-    (pages / "_kept" / "__init__.py").write_text("", encoding="utf-8")
-    (pages / "_kept" / "leaf.py").write_text("_card = object()\n", encoding="utf-8")
-    monkeypatch.syspath_prepend(str(tmp_path))
-    return pages
-
-
-def _import_statement(
-    source: str,
-    module_name: str,
-    path: "str | None" = None,
-    is_package: bool = False,
-) -> nodes.NodeNG:
-    """Return the last statement of *source* parsed inside *module_name*.
-
-    Args:
-        source: Python source whose final statement is the import under test.
-        module_name: Dotted name given to the enclosing module.
-        path: Optional file path recorded on the module (drives the
-            physical-membership test).
-        is_package: Mark the module as a package ``__init__`` (drives
-            relative-import resolution depth).
-
-    Returns:
-        The final top-level statement node (an Import or ImportFrom).
-    """
-    module = astroid.parse(source, module_name=module_name, path=path)
-    if is_package:
-        module.package = True
-    return module.body[-1]
-
-
 class TestWhatIsRefused(CheckerTestCase):
     """A private module, or a name of one, reached from outside its package."""
 
@@ -204,8 +155,8 @@ class TestWhatIsRefused(CheckerTestCase):
 
         The spelling is ambiguous between a private submodule (fenced) and a
         private name defined in P's ``__init__`` (out of scope outside
-        ``app``); astroid resolution decides, and here ``_engine.py`` exists on
-        disk.
+        ``app`` and ``tests``); astroid resolution decides, and here
+        ``_engine.py`` exists on disk.
         """
         assert privacy_fixture_root.is_dir()
         node = _import_statement(
@@ -622,11 +573,11 @@ class TestWhatIsAllowed(CheckerTestCase):
     def test_allows_private_name_from_public_module(
         self, privacy_fixture_root: Path,
     ) -> None:
-        """Outside ``app``, a private NAME of a public module is out of scope.
+        """Outside ``app`` and ``tests``, a private NAME of a public module is out of scope.
 
         ``_module_private_name`` is a name in ``public_mod.py``, not a module,
         so the module-vs-name resolution must NOT flag it. The checker's
-        docstring records the boundary, and the trees beside ``app`` rely on it.
+        docstring records the boundary, and ``scripts/`` and ``tools/`` rely on it.
         """
         assert privacy_fixture_root.is_dir()
         node = _import_statement(
@@ -639,7 +590,7 @@ class TestWhatIsAllowed(CheckerTestCase):
     def test_allows_private_name_from_package_init(
         self, privacy_fixture_root: Path,
     ) -> None:
-        """Nor is one a package's ``__init__`` defines, outside ``app``."""
+        """Nor is one a package's ``__init__`` defines, in the same trees."""
         assert privacy_fixture_root.is_dir()
         node = _import_statement(
             "from dgate_res_pkg import _package_private_name",
@@ -728,6 +679,15 @@ class TestWhatIsAllowed(CheckerTestCase):
         assert resolved is owner
         assert _importer_file_inside(consumer, "dgate_poison_owner") is False
 
+    def test_only_a_package_has_a_folder(self, privacy_fixture_root: Path) -> None:
+        """The folder test itself says so: the same file is in the package and in no module."""
+        inside = astroid.parse(
+            "", module_name="dgate_consumer",
+            path=str(privacy_fixture_root / "dgate_res_pkg" / "_engine.py"),
+        )
+        assert _importer_file_inside(inside, "dgate_res_pkg") is True
+        assert _importer_file_inside(inside, "dgate_res_pkg.public_mod") is False
+
     def test_allows_beyond_top_level_without_private_target(self) -> None:
         """A relative import past the top level with nothing private stays silent.
 
@@ -739,167 +699,3 @@ class TestWhatIsAllowed(CheckerTestCase):
         )
         with self.assertNoMessages():
             self.checker.visit_importfrom(node)
-
-
-class _Asked(CheckerTestCase):
-    """What the checker refuses of one import, as ``(what is private, whose it is)``."""
-
-    CHECKER_CLASS = ShekelPackagePrivacyChecker
-
-    def refused(
-        self, source: str, importer: str, path: "Path | None" = None,
-    ) -> list[tuple[str, str]]:
-        """Return what is refused of the import ``source`` made in ``importer``.
-
-        Args:
-            source: Python source whose final statement is the import.
-            importer: Dotted name of the module it is in.
-            path: That module's file, for a case that turns on one.
-
-        Returns:
-            The arguments of each message, in order.
-        """
-        node = _import_statement(source, importer, str(path) if path else None)
-        if isinstance(node, nodes.Import):
-            self.checker.visit_import(node)
-        else:
-            self.checker.visit_importfrom(node)
-        return [message.args for message in self.linter.release_messages()]
-
-
-#: A private module of a package, and a name of it, as a test may reach for it.
-_KERNEL = "from app.services.balance_at._kernel import build_account_balance_map"
-_KERNEL_REFUSED = [("app.services.balance_at._kernel", "app.services.balance_at")]
-
-
-class TestAnOwnersOwnTests(_Asked):
-    """The tests of a package, or of one file, are inside it; every other test is a stranger."""
-
-    @pytest.mark.parametrize("source, importer", [
-        # The folder that has the package's name, at any depth, and its own __init__.
-        (_KERNEL, "tests.test_services.test_balance_at.test_forward"),
-        (_KERNEL, "tests.test_services.test_balance_at.test_loans.test_terms"),
-        (_KERNEL, "tests.test_services.test_balance_at"),
-        ("import app.services.balance_at._kernel",
-         "tests.test_services.test_balance_at.test_forward"),
-        ("from app.services.balance_at import _inputs_for",
-         "tests.test_services.test_balance_at.test_forward"),
-        # One test file, where that is all the owner has.
-        ("from app.utils.sign_in import _is_breached", "tests.test_utils.test_sign_in"),
-        # A private file of app.services is for every service, and so for every service's tests.
-        ("from app.services._recurrence_common import Step",
-         "tests.test_services.test_balance_at.test_forward"),
-    ])
-    def test_reach_what_it_keeps_private(self, source: str, importer: str) -> None:
-        """Each is where the app's own shape says that owner's tests are."""
-        assert not self.refused(source, importer)
-
-    @pytest.mark.parametrize("importer", [
-        "tests.test_services.test_cash_fold",
-        # A name that only begins with the owner's.
-        "tests.test_services.test_balance_at_the_horizon",
-        # The right name in another part's folder, and one level up.
-        "tests.test_routes.test_balance_at.test_forward",
-        "tests.test_balance_at",
-        # What several tests share is nobody's own test.
-        "tests._test_helpers._read_passes",
-        "tests.conftest",
-        # Tests filed by the app's name without the prefix.
-        "tests.services.balance_at",
-    ])
-    def test_elsewhere_are_refused(self, importer: str) -> None:
-        """A test of another subject asks the package's public surface, as the app does."""
-        assert self.refused(_KERNEL, importer) == _KERNEL_REFUSED
-
-    def test_a_files_tests_are_not_its_neighbours(self) -> None:
-        """A private name is for that file's tests, not for the tests of the file beside it."""
-        assert self.refused(
-            "from app.utils.sign_in import _is_breached", "tests.test_utils.test_dates",
-        ) == [("app.utils.sign_in._is_breached", "app.utils.sign_in")]
-
-    def test_the_app_itself_has_none(self) -> None:
-        """All of ``tests/`` would be the home of ``app``, so it has none and each is refused."""
-        assert self.refused("from app import _register", "tests.test_config") == [
-            ("app._register", "app")]
-
-    def test_no_other_tree_has_any(self) -> None:
-        """Only ``app`` keeps its tests under its own names in ``tests/``."""
-        assert self.refused(
-            "from tools.quill._git import run", "tests.test_quill.test_run",
-        ) == [("tools.quill._git", "tools.quill")]
-
-
-class TestAPrivateNameOfTheApp(_Asked):
-    """An underscore in a public file of ``app`` means that file, whoever asks from outside."""
-
-    @pytest.mark.parametrize("source, importer, private, owner", [
-        ("from app.utils.sign_in import _is_breached", "app.routes.auth",
-         "app.utils.sign_in._is_breached", "app.utils.sign_in"),
-        ("from app.utils.sign_in import _is_breached as asked", "app.routes.auth",
-         "app.utils.sign_in._is_breached", "app.utils.sign_in"),
-        # The file beside it is outside it too, by either spelling.
-        ("from app.utils.sign_in import _is_breached", "app.utils.dates",
-         "app.utils.sign_in._is_breached", "app.utils.sign_in"),
-        ("from .sign_in import _is_breached", "app.utils.dates",
-         "app.utils.sign_in._is_breached", "app.utils.sign_in"),
-        # A name a package's __init__ defines or passes on is the package's.
-        ("from app.routes.grid import _row_label", "app.routes.savings",
-         "app.routes.grid._row_label", "app.routes.grid"),
-        ("from app import _register", "scripts.seed_user", "app._register", "app"),
-    ])
-    def test_is_refused_outside_its_file(
-        self, source: str, importer: str, private: str, owner: str,
-    ) -> None:
-        """The message names the name and the file it belongs to."""
-        assert self.refused(source, importer) == [(private, owner)]
-
-    def test_each_one_is_reported(self) -> None:
-        """One statement can take several, and what is public beside them is left alone."""
-        assert self.refused(
-            "from app.utils.sign_in import _is_breached, sign_in, _attempts", "app.routes.auth",
-        ) == [("app.utils.sign_in._is_breached", "app.utils.sign_in"),
-              ("app.utils.sign_in._attempts", "app.utils.sign_in")]
-
-    @pytest.mark.parametrize("source, importer", [
-        ("from app.routes.grid import _row_label", "app.routes.grid.page"),
-        ("from app import _register", "app.routes.grid"),
-        ("from app.utils.sign_in import sign_in", "app.routes.auth"),
-        ("from app import __version__", "scripts.seed_user"),
-    ])
-    def test_is_its_owners_to_use(self, source: str, importer: str) -> None:
-        """A package's files use the names of its ``__init__``; public names are anyone's."""
-        assert not self.refused(source, importer)
-
-    def test_a_file_in_the_same_folder_is_outside_it(self, app_tree: Path) -> None:
-        """A module has no folder of its own, so a sibling's file is no way in.
-
-        The trap of asking one question of packages and files alike: the folder
-        ``writes.py`` is in is its package's, and read as the file's own it lets
-        ``closes.py`` take what ``writes.py`` keeps private.
-        """
-        assert self.refused(
-            "from app.dgate_pages.writes import _settle",
-            "app.dgate_pages.closes", app_tree / "closes.py",
-        ) == [("app.dgate_pages.writes._settle", "app.dgate_pages.writes")]
-
-    @pytest.mark.parametrize("private", ["_shared", "_kept.leaf"])
-    def test_a_private_files_names_are_its_packages(
-        self, app_tree: Path, private: str,
-    ) -> None:
-        """What a private file defines, the files of its package pass round freely.
-
-        So is a public file's inside a private folder: the folder is what is private.
-        """
-        assert not self.refused(
-            f"from app.dgate_pages.{private} import _card",
-            "app.dgate_pages.closes", app_tree / "closes.py",
-        )
-
-    def test_only_a_package_has_a_folder(self, privacy_fixture_root: Path) -> None:
-        """The folder test itself says so: the same file is in the package and in no module."""
-        inside = astroid.parse(
-            "", module_name="dgate_consumer",
-            path=str(privacy_fixture_root / "dgate_res_pkg" / "_engine.py"),
-        )
-        assert _importer_file_inside(inside, "dgate_res_pkg") is True
-        assert _importer_file_inside(inside, "dgate_res_pkg.public_mod") is False

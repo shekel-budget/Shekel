@@ -10,13 +10,8 @@ from app.extensions import db
 from app.services.statement_match import DIRECTORY_LIMIT, DirectoryAsk, MerchantWanted
 from app.services.statement_match._directory import NOT_SAID
 
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_merchant,
-    a_rule,
-    a_transaction,
-    an_import,
-)
+from tests._ledger_rows import a_transaction
+from tests._statement_rows import a_bank_line, a_merchant, a_rule, an_import
 
 from ._helpers import _CARD_PAYMENT, _directory, _named, _says
 

@@ -12,9 +12,9 @@ from app.services.transfer_legs import parent_of
 from app.models.amount_ownership import AmountOwnership
 from tests._events import event_of
 from tests._test_helpers import typed, amount_basis_for
-from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
+from tests.test_integration._live_loan_transfer import first_loan_payment, side_leg
 
-from ._helpers import _LIVE_PITI, _derived_loan_transfer, _plain_transfer, _sides, _side_settlement
+from ._helpers import _LIVE_PITI, _plain_transfer, _sides, _side_settlement
 
 
 class TestTheSettleFreezeIsTheSERVICEs:
@@ -36,7 +36,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
         R-BAL167 class 1).
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
 
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
@@ -48,7 +48,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
             for account_id in _sides(xfer.id):
                 # What it BOOKS -- the ledger figure, and the whole point.
                 assert settled_contribution(
-                    parent_of(_side_leg(xfer.id, account_id)),
+                    parent_of(side_leg(xfer.id, account_id)),
                 ) == _LIVE_PITI
             # What it RECORDS -- the figure that moved.
             assert event_of(xfer).amount == _LIVE_PITI
@@ -74,7 +74,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
         balance:X-bi-6-4d-2).
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
 
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
@@ -87,7 +87,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
             assert event_of(xfer).amount == Decimal("1512.44")
             for account_id in _sides(xfer.id):
                 assert settled_contribution(
-                    parent_of(_side_leg(xfer.id, account_id)),
+                    parent_of(side_leg(xfer.id, account_id)),
                 ) == Decimal("1512.44")
 
     def test_an_echoed_prefill_is_not_written(self, app, seed_user, seed_periods):
@@ -129,7 +129,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
                     MovementFigureSourceEnum.RESOLVED
                 )
                 assert settled_contribution(
-                    parent_of(_side_leg(xfer.id, account_id)),
+                    parent_of(side_leg(xfer.id, account_id)),
                 ) == Decimal("250.00")
             assert event_of(xfer).amount == Decimal("250.00")
 
@@ -166,7 +166,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
         class 1).
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
 
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
@@ -194,7 +194,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
             assert event_of(xfer).amount == Decimal("1325.00")
             for account_id in _sides(xfer.id):
                 assert settled_contribution(
-                    parent_of(_side_leg(xfer.id, account_id)),
+                    parent_of(side_leg(xfer.id, account_id)),
                 ) == Decimal("1325.00")
 
     def test_a_re_settle_does_not_rewrite_the_frozen_figure(self, app, seed_user, seed_periods):
@@ -210,7 +210,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
         row (ruling R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             done_id = ref_cache.status_id(StatusEnum.DONE)
 
             transfer_service.update_transfer(
@@ -229,7 +229,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
             assert event_of(xfer).amount == _LIVE_PITI
             for account_id in _sides(xfer.id):
                 assert settled_contribution(
-                    parent_of(_side_leg(xfer.id, account_id)),
+                    parent_of(side_leg(xfer.id, account_id)),
                 ) == _LIVE_PITI
 
     def test_settle_amount_publishes_what_a_tick_will_book(self, app, seed_user, seed_periods):
@@ -253,8 +253,8 @@ class TestTheSettleFreezeIsTheSERVICEs:
         ``settle_amount`` of the leg's parent until then.
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
-            leg = _side_leg(xfer.id, xfer.from_account_id)
+            xfer = first_loan_payment(seed_user, seed_periods)
+            leg = side_leg(xfer.id, xfer.from_account_id)
 
             offered = transaction_service.settle_amounts_by_key(
                 [leg], amount_basis_for(leg),
@@ -269,6 +269,6 @@ class TestTheSettleFreezeIsTheSERVICEs:
 
             db.session.expire_all()
             assert settled_contribution(
-                parent_of(_side_leg(xfer.id, xfer.from_account_id)),
+                parent_of(side_leg(xfer.id, xfer.from_account_id)),
             ) == offered
             assert event_of(xfer).amount == offered

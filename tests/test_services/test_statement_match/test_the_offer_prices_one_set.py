@@ -19,6 +19,7 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.services import pay_calendar
 from app.services.statement_match import RowKind, candidates_for
+from tests._review_pass import a_basis
 from tests._test_helpers import (
     capture_sql_statements,
     create_savings_account,
@@ -30,8 +31,6 @@ from tests._test_helpers import (
     table_read,
     leftover_answer_for,
 )
-
-from ._builders import a_basis
 
 
 def _a_bill(seed_user, period, name, amount):

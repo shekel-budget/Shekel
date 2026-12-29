@@ -22,9 +22,10 @@ from app.services.recurrence import (
 )
 from app.services.recurrence import _months
 
+from tests.test_services._resolved_recurrence import resolved_value
 from tests.test_services.test_recurrence_resolution import build_calendar
 
-from ._helpers import resolved_value, _empty_calendar
+from ._helpers import _empty_calendar
 
 
 class TestRefusals:

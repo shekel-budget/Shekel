@@ -9,7 +9,7 @@ from app.extensions import db
 from app.services import cash_ledger
 from app.services.scenario_resolver import get_baseline_scenario
 from tests._empty import EMPTY_LIST
-from tests.test_services.test_statement_import._placement_builder import _seed_import
+from tests._statement_rows import seed_import
 
 from ._helpers import _UNCORROBORATED, _ZERO, _settled, _agreement, _day
 
@@ -26,7 +26,7 @@ class TestWhichSideRestsOnAnAssumption:
         balance.
         """
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated=None,
                 lines=[(date(2026, 3, 2), "-60.00")],
             )
@@ -63,7 +63,7 @@ class TestWhichSideRestsOnAnAssumption:
             first, second = (
                 opening + timedelta(days=1), opening + timedelta(days=2),
             )
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="500.00",
                 effective_on=second,
                 lines=[(first, "-40.00"), (second, "-10.00")],
@@ -101,7 +101,7 @@ class TestWhichSideRestsOnAnAssumption:
                 get_baseline_scenario(seed_user["user"].id).id,
             )
             only = walk.anchor_facts[0].observed_on.civil + timedelta(days=1)
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="500.00",
                 effective_on=only,
                 lines=[(only, "-40.00")],
@@ -136,13 +136,13 @@ class TestThePageCannotClaimAWalkItDidNotPerform:
         reached from the March anchor, so the gap counts 02-01..03-13.
         """
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 1, 31), proved=True,
                 lines=[(date(2026, 1, 31), "10.00")],
                 period=(date(2026, 1, 1), date(2026, 1, 31)),
             )
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="500.00",
                 effective_on=date(2026, 3, 20),
                 file_name="march.csv",
@@ -179,7 +179,7 @@ class TestThePageCannotClaimAWalkItDidNotPerform:
         and read as a second, separate problem.
         """
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated=None,
                 lines=[(date(2026, 3, 2), "-60.00")],
             )
@@ -211,14 +211,14 @@ class TestTheReportCarriesTheRuns:
         day is a figure.
         """
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 1, 31), proved=True,
                 lines=[(date(2026, 1, 31), "10.00")],
                 period=(date(2026, 1, 1), date(2026, 1, 31)),
                 file_name="january.csv",
             )
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="500.00",
                 effective_on=date(2026, 3, 20),
                 file_name="march.csv",
@@ -252,7 +252,7 @@ class TestTheReportCarriesTheRuns:
     def test_a_checkpoint_rides_on_its_run_and_moves_no_day(self, app, seed_user):
         """The disagreeing statement is listed; the column is the anchor's walk."""
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 5), proved=True,
                 file_name="ytd.csv",
@@ -260,7 +260,7 @@ class TestTheReportCarriesTheRuns:
                        (date(2026, 3, 3), "-40.00"),
                        (date(2026, 3, 5), "25.00")],
             )
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1075.00",
                 effective_on=date(2026, 3, 3),
                 file_name="guessed.csv", lines=[],
@@ -290,13 +290,13 @@ class TestTheReportCarriesTheRuns:
         reaches it either.  (The service suite's today is 2026-03-20.)
         """
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="500.00",
                 effective_on=date(2026, 2, 20),
                 file_name="february.csv",
                 lines=[(date(2026, 2, 20), "-5.00")],
             )
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated=None, file_name="march.csv",
                 lines=[(date(2026, 3, 1), "50.00"),
                        (date(2026, 3, 5), "-20.00")],

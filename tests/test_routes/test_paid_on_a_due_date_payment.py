@@ -38,17 +38,18 @@ from app.enums import CardPaymentModeEnum, StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext, balance_at
+from tests._card_charges import plan_charge
+from tests._card_payments import (
+    due_date_transfer,
+    generate_payments,
+    payment_due,
+    worked_out_payment,
+)
+from tests._card_terms import a_visa
 from tests._events import BankDay, HowKnown, event_of, shown
+from tests._statement_forms import form_fields
 from tests._test_helpers import freeze_today
 from tests.test_routes._not_in_the_balance import says_it_is_not_in
-from tests.test_routes._statement_forms import form_fields
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _row,
-    _spend,
-    _works_out,
-)
-from tests.test_services.test_due_date_repeat_read_pass import _generate, _payment
 
 #: Today for every class but one: in the Jan 30 paycheck, after the Jan 27 due date.
 _FEB_2 = date(2026, 2, 2)
@@ -78,12 +79,12 @@ def _scheduled(seed_user, seed_periods):
     Returns:
         ``(card, the Jan 27 payment row)``, committed.
     """
-    card = _card(seed_user)
-    template = _works_out(
+    card = a_visa(seed_user)
+    template = worked_out_payment(
         seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE, on_due_dates=True,
     )
-    _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-    return card, _row(template, _JAN_27)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+    return card, payment_due(template, _JAN_27)
 
 
 def _days(row):
@@ -148,10 +149,10 @@ class TestAScheduledPaymentRecordsItsDueDate:
     ):
         """A $200.00 transfer on each due date, pressed Feb 2, is paid Jan 27."""
         with app.app_context():
-            template = _payment(seed_user, _card(seed_user))
-            _generate(seed_user, template)
+            template = due_date_transfer(seed_user, a_visa(seed_user))
+            generate_payments(seed_user, template)
             db.session.commit()
-            row = _row(template, _JAN_27)
+            row = payment_due(template, _JAN_27)
             assert row.pay_period_id == seed_periods[1].id
             says_it_is_not_in(auth_client, row)
 
@@ -207,10 +208,10 @@ class TestAPayoffRowLeavesCheckingOnTheClickDay:
         between.  No true-up falls between, so either day leaves it owing nothing now.
         """
         with app.app_context():
-            card = _card(seed_user)
-            template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-            _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-            row = _row(template, _JAN_16)
+            card = a_visa(seed_user)
+            template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+            plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+            row = payment_due(template, _JAN_16)
 
             _press_paid(auth_client, row)
 
@@ -231,10 +232,10 @@ class TestThePopoverSaysWhichDayTheCardHolds:
         caption reads "01-16 (a guess)"; it read "same as Checking, 01-16".
         """
         with app.app_context():
-            card = _card(seed_user)
-            template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-            _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-            row = _row(template, _JAN_16)
+            card = a_visa(seed_user)
+            template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+            plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+            row = payment_due(template, _JAN_16)
             shown(
                 row, Decimal("-800.00"), date(2026, 1, 20), account=seed_user["account"],
             )

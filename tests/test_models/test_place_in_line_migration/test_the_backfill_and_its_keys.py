@@ -29,6 +29,8 @@ from app.services.card_terms import load_card_term_versions, set_terms
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_history_write import set_history_opening
 from app.services.transfer_recurrence import generate_for_template
+from tests._card_payments import due_date_transfer
+from tests._card_terms import card_terms, named_card
 from tests._test_helpers import (
     constraint_name_from,
     create_savings_account,
@@ -39,7 +41,6 @@ from tests._test_helpers import (
     make_transfer_template,
     one_off_row_of,
 )
-from tests.test_services.test_due_date_repeat_read_pass import _card, _payment, _terms
 
 from ._helpers import back_to_head, below_the_places
 
@@ -149,11 +150,11 @@ class TestTheBackfill:
         The starting terms close Jan 5 and Feb 5, due Jan 27 (1st) and Feb 27 (2nd); then
         Mar 5, Apr 5 and May 5 close, due Mar 20 (3rd), Apr 20 (4th) and May 20 (5th).
         """
-        card = _card(seed_user)
+        card = named_card(seed_user)
         [starting] = load_card_term_versions(card.id)
         starting.effective_date = None
-        set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(20, 15))
-        standing = _payment(seed_user, card)
+        set_terms(card.id, card.user_id, date(2026, 3, 1), card_terms(20, 15))
+        standing = due_date_transfer(seed_user, card)
         db.session.commit()
         generate_for_template(
             standing,

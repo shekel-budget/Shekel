@@ -40,26 +40,18 @@ from app.services.balance_at._card_payment_doors import card_payment_price
 from app.services.cash_ledger import AmountRule, amounts_by_key, transfer_amount_rule
 from app.services.generation_schedule import GenerationSchedule
 from app.services.statement_match import RowKind
+from tests._card_charges import plan_charge, post_charge
+from tests._card_payments import payment_due, settle_payment, worked_out_payment
+from tests._card_terms import a_visa
 from tests._events import WhoSaid, event_of, events_of, share_for
+from tests._match_submission import a_submission
+from tests._reconcile_ticks import panel_typed_for
+from tests._review_pass import a_scope
+from tests._statement_forms import reconcile_form_fields
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import outstanding_set_of, priced_alone
 from tests.test_routes._not_in_the_balance import not_in_it
-from tests.test_routes._statement_forms import reconcile_form_fields
-from tests.test_routes.test_statement_reconcile._helpers import _open, _post, _row_tokens
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _row,
-    _settle,
-    _spend,
-    _spent,
-    _works_out,
-)
-from tests.test_services.test_reconcile_service._helpers import _reconciled
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    an_import,
-)
+from tests.test_routes._reconcile_page import opened_page, press_apply, row_tokens
 
 _JAN_10 = datetime(2026, 1, 10, 17, 0, tzinfo=timezone.utc)
 _JAN_16 = date(2026, 1, 16)
@@ -92,16 +84,16 @@ def _read_on_jan_28():
 @pytest.fixture(name="template")
 def _template(seed_user, seed_periods):
     """$500.00 on the card, and its everything-on-the-card payment each payday."""
-    card = _card(seed_user)
-    _spent(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
-    return _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+    card = a_visa(seed_user)
+    post_charge(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
+    return worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
 
 def _price(template, due):
     """What a fresh pass prices the row dated *due* at."""
     db.session.expire_all()
     return priced_alone(
-        amounts_by_key, _row(template, due),
+        amounts_by_key, payment_due(template, due),
         BalanceContext.build(template.user_id).amounts(),
     )
 
@@ -128,14 +120,14 @@ class TestTheTransferDoors:
 
     def test_the_cell_draws_the_price(self, auth_client, template):
         """GET /transfers/cell answers the worked-out $500.00."""
-        row = _row(template, _JAN_16)
+        row = payment_due(template, _JAN_16)
 
         assert "500.00" in _body(auth_client.get(f"/transfers/cell/{row.id}"))
         assert transfer_amount_rule(row) is AmountRule.CARD_PAYMENT
 
     def test_the_quick_edit_prefills_the_price(self, auth_client, template):
         """GET /transfers/quick-edit puts $500.00 in the money box a save posts."""
-        row = _row(template, _JAN_16)
+        row = payment_due(template, _JAN_16)
 
         html = _body(auth_client.get(f"/transfers/quick-edit/{row.id}"))
 
@@ -143,7 +135,7 @@ class TestTheTransferDoors:
 
     def test_the_full_edit_prefills_the_price(self, auth_client, template):
         """GET the full-edit popover puts $500.00 in its money box."""
-        row = _row(template, _JAN_16)
+        row = payment_due(template, _JAN_16)
 
         html = _body(auth_client.get(f"/transfers/{row.id}/full-edit"))
 
@@ -151,7 +143,7 @@ class TestTheTransferDoors:
 
     def test_typing_over_it_is_a_partial_payment(self, auth_client, template):
         """PATCH $300.00: the row owns it, and Jan 30 asks 500 - 300 = $200.00."""
-        row = _row(template, _JAN_16)
+        row = payment_due(template, _JAN_16)
 
         html = _body(auth_client.patch(
             f"/transfers/instance/{row.id}",
@@ -167,31 +159,31 @@ class TestTheTransferDoors:
         assert "300.00" in html
         assert _price(template, _JAN_16) == Decimal("300.00")
         assert _price(template, _JAN_30) == Decimal("200.00")
-        assert transfer_amount_rule(_row(template, _JAN_16)) is not AmountRule.CARD_PAYMENT
+        assert transfer_amount_rule(payment_due(template, _JAN_16)) is not AmountRule.CARD_PAYMENT
 
     def test_cancel_answers_with_a_cell(self, auth_client, template):
         """It committed, then raised on the redraw: both now land, and Jan 30 owes it.
 
         A cancelled row pays nothing, so Jan 30 asks the whole $500.00.
         """
-        row = _row(template, _JAN_16)
+        row = payment_due(template, _JAN_16)
 
         _body(auth_client.post(f"/transfers/instance/{row.id}/cancel"))
 
         db.session.expire_all()
-        assert _row(template, _JAN_16).status_id == ref_cache.status_id(
+        assert payment_due(template, _JAN_16).status_id == ref_cache.status_id(
             StatusEnum.CANCELLED,
         )
         assert _price(template, _JAN_30) == Decimal("500.00")
 
     def test_mark_paid_books_the_price(self, auth_client, template):
         """POST mark-done books $500.00 as the app's own figure, not a typed one."""
-        row = _row(template, _JAN_16)
+        row = payment_due(template, _JAN_16)
 
         _body(auth_client.post(f"/transfers/instance/{row.id}/mark-done"))
 
         db.session.expire_all()
-        paid = _row(template, _JAN_16)
+        paid = payment_due(template, _JAN_16)
         moved = event_of(paid)
         assert moved.amount == Decimal("500.00")
         assert share_for(moved, paid).said_by is not WhoSaid.OWNER
@@ -201,7 +193,7 @@ class TestTheTransferDoors:
         self, auth_client, seed_user, template,
     ):
         """The side's cell is ``fragment_amounts``' answer, and it reads $500.00."""
-        row = _row(template, _JAN_16)
+        row = payment_due(template, _JAN_16)
         checking_id = seed_user["account"].id
 
         html = _body(auth_client.patch(
@@ -228,7 +220,7 @@ class TestTheChooser:
         pass per row, until step#4093 (ruling#4123) priced every
         conflicted row through the set door on the edit's own read pass.
         """
-        row = _row(template, _JAN_16)
+        row = payment_due(template, _JAN_16)
 
         [choice] = build_conflict_choices(
             RecurrenceConflict(overridden=[row.id]), TRANSFER_TEMPLATE_KIND,
@@ -247,10 +239,10 @@ class TestTheReconcilePanel:
 
     def test_it_offers_the_price(self, seed_user, template):
         """Checking's panel at Jan 31 offers Jan 16's leg at the worked-out $500.00."""
-        row = _row(template, _JAN_16)
+        row = payment_due(template, _JAN_16)
 
         groups = outstanding_set_of(
-            _reconciled(seed_user, observed_on=date(2026, 1, 31)),
+            panel_typed_for(seed_user, observed_on=date(2026, 1, 31)),
         ).groups
 
         block = next(
@@ -264,14 +256,14 @@ class TestTheReconcilePanel:
 
         Paid, it leaves nothing, so the true-up's prompt has nothing to ask.
         """
-        row = _row(template, _JAN_16)
-        statement = _reconciled(seed_user, observed_on=date(2026, 2, 1))
+        row = payment_due(template, _JAN_16)
+        statement = panel_typed_for(seed_user, observed_on=date(2026, 2, 1))
 
         assert [group.key for group in outstanding_set_of(statement).groups] == [
             (row.id, seed_user["account"].id),
         ]
 
-        _settle(row, date(2026, 1, 16))
+        settle_payment(row, date(2026, 1, 16))
         db.session.expire_all()
         assert outstanding_set_of(statement).is_empty
 
@@ -283,16 +275,16 @@ class TestTheReconcilePanel:
         before the first tick, $200.00.  Each settle's own pass reads
         700 - 300 = $400.00.  Jan 16 settles first, the arm walking them by date.
         """
-        _spent(
-            seed_user, _row(template, _JAN_16).to_account,
-            db.session.get(PayPeriod, _row(template, _JAN_16).pay_period_id),
+        post_charge(
+            seed_user, payment_due(template, _JAN_16).to_account,
+            db.session.get(PayPeriod, payment_due(template, _JAN_16).pay_period_id),
             "200.00", date(2026, 1, 20),
         )
-        first = _row(template, _JAN_16)
-        second = _row(template, _JAN_30)
+        first = payment_due(template, _JAN_16)
+        second = payment_due(template, _JAN_30)
 
         reconcile_service.record_reconciliation(
-            _reconciled(seed_user, observed_on=date(2026, 2, 1)),
+            panel_typed_for(seed_user, observed_on=date(2026, 2, 1)),
             reconcile_service.Ticks(
                 entry_ids=set(),
                 transaction_ids=set(),
@@ -304,8 +296,8 @@ class TestTheReconcilePanel:
         db.session.commit()
 
         db.session.expire_all()
-        assert event_of(_row(template, _JAN_16)).amount == Decimal("300.00")
-        assert event_of(_row(template, _JAN_30)).amount == Decimal("400.00")
+        assert event_of(payment_due(template, _JAN_16)).amount == Decimal("300.00")
+        assert event_of(payment_due(template, _JAN_30)).amount == Decimal("400.00")
 
     @pytest.mark.usefixtures("read_on_feb_2")
     def test_a_tick_books_the_figure_its_box_showed(self, auth_client, seed_user, template):
@@ -315,15 +307,15 @@ class TestTheReconcilePanel:
         Feb 13's row asks 700 - 300 - 200 = $200.00.  The box's figure is recorded
         as typed, which nobody did: finding#2952.
         """
-        _spent(
-            seed_user, _row(template, _JAN_16).to_account,
-            db.session.get(PayPeriod, _row(template, _JAN_16).pay_period_id),
+        post_charge(
+            seed_user, payment_due(template, _JAN_16).to_account,
+            db.session.get(PayPeriod, payment_due(template, _JAN_16).pay_period_id),
             "200.00", date(2026, 1, 20),
         )
         checking_id = seed_user["account"].id
-        first_id = _row(template, _JAN_16).id
-        second_id = _row(template, _JAN_30).id
-        said = not_in_it(_row(template, _JAN_16))
+        first_id = payment_due(template, _JAN_16).id
+        second_id = payment_due(template, _JAN_30).id
+        said = not_in_it(payment_due(template, _JAN_16))
         _body(_true_up(auth_client, checking_id, "1000.00", "2026-02-01"))
 
         _body(auth_client.post(
@@ -337,8 +329,8 @@ class TestTheReconcilePanel:
         ))
 
         db.session.expire_all()
-        assert event_of(_row(template, _JAN_16)).amount == Decimal("300.00")
-        assert event_of(_row(template, _JAN_30)).amount == Decimal("200.00")
+        assert event_of(payment_due(template, _JAN_16)).amount == Decimal("300.00")
+        assert event_of(payment_due(template, _JAN_30)).amount == Decimal("200.00")
         assert _price(template, date(2026, 2, 13)) == Decimal("200.00")
 
     @pytest.mark.usefixtures("read_on_feb_2")
@@ -350,8 +342,8 @@ class TestTheReconcilePanel:
         after the true-up, because a statement cannot be dated ahead of today.
         """
         checking_id = seed_user["account"].id
-        first_id = _row(template, _JAN_16).id
-        said = not_in_it(_row(template, _JAN_16))
+        first_id = payment_due(template, _JAN_16).id
+        said = not_in_it(payment_due(template, _JAN_16))
         _body(_true_up(auth_client, checking_id, "1000.00", "2026-02-01"))
 
         html = _body(auth_client.post(
@@ -372,7 +364,7 @@ class TestCarryForward:
 
     def test_the_preview_names_the_price(self, seed_user, seed_periods, template):
         """The modal's transfer plan is the worked-out $500.00."""
-        row = _row(template, _JAN_16)
+        row = payment_due(template, _JAN_16)
         ctx = BalanceContext.build(seed_user["user"].id)
 
         preview = carry_forward_service.preview_carry_forward(
@@ -421,7 +413,7 @@ class TestCarryForwardThroughTheBrowser:
         A payoff row is cancelled where it is and the next paycheck's own asks
         (ruling#4909).
         """
-        row_id = _row(template, _JAN_16).id
+        row_id = payment_due(template, _JAN_16).id
         source_id = seed_periods[1].id
 
         modal = _body(auth_client.get(f"/pay-periods/{source_id}/carry-forward-preview"))
@@ -447,22 +439,22 @@ class TestTheScreensThatReadThePass:
         The page's own bytes, so a scope that could not price the leg offers no
         row to tick.
         """
-        row_id = _row(template, _JAN_16).id
+        row_id = payment_due(template, _JAN_16).id
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="-500.00",
             posted_on=date(2026, 1, 20),
         )
         db.session.commit()
-        page = _open(auth_client, seed_user, line.id)
+        page = opened_page(auth_client, seed_user, line.id)
         fields = reconcile_form_fields(page)
-        tokens = _row_tokens(page, line.id)
+        tokens = row_tokens(page, line.id)
         assert len(tokens) == 1, tokens
         ticked = (
             [] if any(name == f"rows-{line.id}" for name, _ in fields)
             else [(f"rows-{line.id}", tokens[0])]
         )
 
-        applied = _post(
+        applied = press_apply(
             auth_client, seed_user, fields + ticked + [("ok", str(line.id))], page,
         )
 
@@ -476,7 +468,7 @@ class TestTheStatementReview:
 
     def test_it_offers_the_price(self, seed_user, template):
         """Checking's review offers Jan 16's leg at -$500.00 of cash."""
-        row = _row(template, _JAN_16)
+        row = payment_due(template, _JAN_16)
 
         candidate = next(
             candidate for candidate in a_scope(seed_user).candidates.rows
@@ -487,7 +479,7 @@ class TestTheStatementReview:
 
     def test_a_match_books_the_price(self, seed_user, template):
         """A -$500.00 bank line matched to it settles it at the worked-out $500.00."""
-        row = _row(template, _JAN_16)
+        row = payment_due(template, _JAN_16)
         statement = an_import(seed_user)
         line = a_bank_line(
             seed_user, statement, amount="-500.00", posted_on=date(2026, 1, 20),
@@ -500,7 +492,7 @@ class TestTheStatementReview:
         db.session.commit()
 
         db.session.expire_all()
-        assert event_of(_row(template, _JAN_16)).amount == Decimal("500.00")
+        assert event_of(payment_due(template, _JAN_16)).amount == Decimal("500.00")
 
     @pytest.mark.usefixtures("read_on_jan_28")
     def test_an_act_that_moved_a_later_payment_refuses_the_later_match(
@@ -515,11 +507,11 @@ class TestTheStatementReview:
         and what the act left no longer explains that line.  The act rolls back:
         the row stays unpaid and the first match stands.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[1], "500.00", date(2026, 1, 20))
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[1], "500.00", date(2026, 1, 20))
         bill = db.session.query(Transaction).filter_by(account_id=card.id).one()
-        template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-        payment = _row(template, _JAN_30)
+        template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        payment = payment_due(template, _JAN_30)
         statement = an_import(seed_user, account=card)
         lines = [
             a_bank_line(
@@ -556,7 +548,7 @@ class TestTheStatementReview:
         assert [item.line_ids for item in outcome.applied] == [(lines[0].id,)], outcome
         assert [item.line_ids for item in outcome.refused] == [(lines[1].id,)]
         assert "moved one of its own rows" in outcome.refused[0].reason
-        later = _row(template, _JAN_30)
+        later = payment_due(template, _JAN_30)
         assert not later.status.is_settled
         assert later.settled_figure is None
         assert not events_of(later)

@@ -15,6 +15,7 @@ from app.services.balance_at import BalanceContext
 from app.utils.dates import add_months
 from tests._cards import add_card
 from tests._events import bought
+from tests._statement_rows import seed_import
 from tests._test_helpers import (
     add_escrow_line,
     create_account_via_service,
@@ -25,7 +26,6 @@ from tests._test_helpers import (
     LoanSpec,
     make_expense_template,
 )
-from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 
 @dataclass(frozen=True)
@@ -115,7 +115,7 @@ def _import_a_bank_file(seed_user, period, bills) -> None:
         seed_user, period, Decimal("30.00"), account=bills, name="Water",
         settled_on=opened + day,
     )
-    _seed_import(
+    seed_import(
         bills, stated="1963.00", effective_on=opened + 3 * day,
         lines=[(opened + day, "-30.00"), (opened + 2 * day, "-7.00")],
         period=(opened - day, opened + 3 * day),

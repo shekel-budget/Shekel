@@ -44,10 +44,7 @@ import re
 
 from app.extensions import db
 from app.models.statement_import import BankStatementLine, StatementImport
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    an_import,
-)
+from tests._statement_rows import a_bank_line, an_import
 
 #: The one script whose position is load-bearing.
 _GUARD = "js/confirm.js"

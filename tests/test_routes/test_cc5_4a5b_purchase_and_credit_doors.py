@@ -39,21 +39,14 @@ from app.services import (
 )
 from app.services.statement_match import release_match
 from tests._events import event, matched, purchases_of
+from tests._filed_lines import a_purchase_in_a_minted_envelope
+from tests._review_pass import accepted_acts
+from tests._statement_forms import ReconcileFormReader
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import generate_row_of, make_expense_template, typed
-from tests.test_routes._statement_forms import ReconcileFormReader
 from tests.test_routes.test_cc5_4a3_captions import (
     _claimed,
     _day,
-)
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test stages a bank line, a scope and an accepted act as the
-# app does; the convention ``test_statement_reconcile`` keeps.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_purchase_in_a_minted_envelope,
-    accepted_acts,
-    an_import,
 )
 from tests._cards import add_card
 

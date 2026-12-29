@@ -13,14 +13,8 @@ from app.services import carry_forward_service
 from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
 from tests._cards import add_card
-from tests._test_helpers import generate_row_of
-
-from ._helpers import (
-    _add_entry,
-    _assert_rolled_into,
-    _create_envelope_template,
-    _plan_of,
-)
+from tests._carried_envelopes import assert_rolled_into, envelope_item, purchase_on_jan_5
+from tests._test_helpers import generate_row_of, resolved_amount
 
 
 class TestCarryForwardEnvelopePartialSpend:
@@ -42,7 +36,7 @@ class TestCarryForwardEnvelopePartialSpend:
         Expected:
           source.status_id      == DONE
           settled_figure(source)  == 65.00
-          _plan_of(source)      == 100.00 (untouched: still the rule's)
+          resolved_amount(source)      == 100.00 (untouched: still the rule's)
           source.pay_period_id  == seed_periods[0].id (NOT moved)
           source.is_override    == False (envelope source is settled,
                                          not relocated)
@@ -52,10 +46,10 @@ class TestCarryForwardEnvelopePartialSpend:
           row count in target   == 1 (no sibling created)
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user)
+            template = envelope_item(seed_user)
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
-            _add_entry(source, "65.00")
+            purchase_on_jan_5(source, "65.00")
             db.session.commit()
 
             count = carry_forward_service.carry_forward_unpaid(
@@ -75,12 +69,12 @@ class TestCarryForwardEnvelopePartialSpend:
             # still the rule's (no figure of its own), still resolving to 100.
             assert settled_figure(source) == Decimal("65.00")
             assert source.estimated_amount is None
-            assert _plan_of(source) == Decimal("100.00")
+            assert resolved_amount(source) == Decimal("100.00")
             assert source.pay_period_id == seed_periods[0].id
             assert source.is_override is False
 
             # Target absorbed the leftover: 100 + (100 - 65) = 135.
-            _assert_rolled_into(target, "135.00", source)
+            assert_rolled_into(target, "135.00", source)
             assert target.pay_period_id == seed_periods[1].id
 
             target_rows = (
@@ -109,11 +103,11 @@ class TestCarryForwardEnvelopePartialSpend:
         Expected: leftover = 100 - 65 = 35, so the target is worth 135.
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user)
+            template = envelope_item(seed_user)
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
-            _add_entry(source, "40.00", description="Kroger debit")
-            _add_entry(
+            purchase_on_jan_5(source, "40.00", description="Kroger debit")
+            purchase_on_jan_5(
                 source, "25.00", description="Amazon on the card", account=add_card(seed_user),
             )
             db.session.commit()
@@ -128,7 +122,7 @@ class TestCarryForwardEnvelopePartialSpend:
             db.session.refresh(target)
             # 40 + 25 = 65, leftover = 100 - 65 = 35.
             assert settled_figure(source) == Decimal("65.00")
-            _assert_rolled_into(target, "135.00", source)
+            assert_rolled_into(target, "135.00", source)
 
 
 class TestCarryForwardEnvelopeZeroEntries:
@@ -144,7 +138,7 @@ class TestCarryForwardEnvelopeZeroEntries:
           the target's amount   == 200 + 200 = 400.00
         """
         with app.app_context():
-            template = _create_envelope_template(
+            template = envelope_item(
                 seed_user, amount="200.00",
             )
             source = generate_row_of(template, seed_periods[0])
@@ -163,7 +157,7 @@ class TestCarryForwardEnvelopeZeroEntries:
             assert source.status_id == done_id
             assert settled_figure(source) == Decimal("0.00")
             # 200 + (200 - 0) = 400.
-            _assert_rolled_into(target, "400.00", source)
+            assert_rolled_into(target, "400.00", source)
 
 
 class TestCarryForwardEnvelopeOverspend:
@@ -184,16 +178,16 @@ class TestCarryForwardEnvelopeOverspend:
           target.is_override    == False (untouched)
         """
         with app.app_context():
-            template = _create_envelope_template(
+            template = envelope_item(
                 seed_user, amount="100.00",
             )
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
-            _add_entry(source, "80.00")
-            _add_entry(source, "40.00", description="Overspend purchase")
+            purchase_on_jan_5(source, "80.00")
+            purchase_on_jan_5(source, "40.00", description="Overspend purchase")
             db.session.commit()
 
-            target_plan_before = _plan_of(target)
+            target_plan_before = resolved_amount(target)
             target_is_override_before = target.is_override
 
             carry_forward_service.carry_forward_unpaid(
@@ -210,7 +204,7 @@ class TestCarryForwardEnvelopeOverspend:
             # the rule's row, planning what it planned.
             assert target_plan_before == Decimal("100.00")
             assert target_is_override_before is False
-            _assert_rolled_into(target, "100.00", source)
+            assert_rolled_into(target, "100.00", source)
 
     def test_exact_spend_settles_source_without_bumping_target(self, app, seed_user, seed_periods):
         """entries_sum == estimated: leftover = 0, target unchanged.
@@ -219,13 +213,13 @@ class TestCarryForwardEnvelopeOverspend:
         Expected: source DONE at 100, target untouched.
         """
         with app.app_context():
-            template = _create_envelope_template(
+            template = envelope_item(
                 seed_user, amount="100.00",
             )
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
-            _add_entry(source, "50.00")
-            _add_entry(source, "50.00")
+            purchase_on_jan_5(source, "50.00")
+            purchase_on_jan_5(source, "50.00")
             db.session.commit()
 
             carry_forward_service.carry_forward_unpaid(
@@ -237,7 +231,7 @@ class TestCarryForwardEnvelopeOverspend:
             db.session.refresh(source)
             db.session.refresh(target)
             assert settled_figure(source) == Decimal("100.00")
-            _assert_rolled_into(target, "100.00", source)
+            assert_rolled_into(target, "100.00", source)
 
 
 class TestCarryForwardEnvelopeRefundedBelowZero:
@@ -266,12 +260,12 @@ class TestCarryForwardEnvelopeRefundedBelowZero:
     def test_a_refunded_envelope_rolls_more_than_its_budget(self, app, seed_user, seed_periods):
         """`$100.00` budget, one `-$50.00` refund: `$150.00` rolls, source `-$50.00`."""
         with app.app_context():
-            template = _create_envelope_template(
+            template = envelope_item(
                 seed_user, amount="100.00",
             )
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
-            _add_entry(source, "-50.00", description="Amazon refund")
+            purchase_on_jan_5(source, "-50.00", description="Amazon refund")
             db.session.commit()
 
             carry_forward_service.carry_forward_unpaid(
@@ -287,13 +281,13 @@ class TestCarryForwardEnvelopeRefundedBelowZero:
                 "the source records what its entries came to, refunds and all"
             )
             # 100.00 of the target's own plan plus a 150.00 leftover.
-            _assert_rolled_into(target, "250.00", source)
+            assert_rolled_into(target, "250.00", source)
             # THE CONSERVED FIGURE: what the two periods plan between them is
             # the two budgets the owner declared, unchanged by the refund
             # passing through.  A cap at the source budget would read 200.00
             # here and lose 50.00 of plan.
             assert (
-                settled_figure(source) + _plan_of(target)
+                settled_figure(source) + resolved_amount(target)
             ) == Decimal("200.00")
 
     def test_a_partly_refunded_envelope_still_rolls_its_net_leftover(
@@ -308,13 +302,13 @@ class TestCarryForwardEnvelopeRefundedBelowZero:
         one above by arithmetic accident on a source holding only a refund.
         """
         with app.app_context():
-            template = _create_envelope_template(
+            template = envelope_item(
                 seed_user, amount="100.00",
             )
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
-            _add_entry(source, "80.00")
-            _add_entry(source, "-30.00", description="Amazon refund")
+            purchase_on_jan_5(source, "80.00")
+            purchase_on_jan_5(source, "-30.00", description="Amazon refund")
             db.session.commit()
 
             carry_forward_service.carry_forward_unpaid(
@@ -327,4 +321,4 @@ class TestCarryForwardEnvelopeRefundedBelowZero:
             db.session.refresh(source)
             db.session.refresh(target)
             assert settled_figure(source) == Decimal("50.00")
-            _assert_rolled_into(target, "150.00", source)
+            assert_rolled_into(target, "150.00", source)

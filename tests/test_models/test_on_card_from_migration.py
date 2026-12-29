@@ -23,6 +23,8 @@ from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transfer_recurrence
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._card_payments import worked_out_payment
+from tests._card_terms import a_visa
 from tests._test_helpers import (
     create_account_of_type,
     load_migration_module,
@@ -32,7 +34,6 @@ from tests._test_helpers import (
     leftover_answer_for,
     with_the_envelope_flag_back,
 )
-from tests.test_services.test_card_payment_price import _card, _works_out
 
 _MIGRATION = load_migration_module("f6d3a9c1e7b4_the_day_a_row_came_onto_its_card.py")
 
@@ -115,7 +116,7 @@ class TestTheDayARowCameOntoItsCard:
         Jan 30 row is ahead of it, so it saves Jan 22.
         """
         with app.app_context():
-            card = _card(seed_user)
+            card = a_visa(seed_user)
             savings = create_account_of_type(
                 seed_user, db.session, "Savings", "Savings",
                 observed_on=date(2026, 1, 2),
@@ -125,7 +126,7 @@ class TestTheDayARowCameOntoItsCard:
             envelope = _bill(seed_user, card, "Groceries", is_envelope=True).id
             into_the_card = _standing(seed_user, card, "Extra").id
             into_savings = _standing(seed_user, savings, "Save").id
-            payoff = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE).id
+            payoff = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE).id
             once = one_off_row_of(
                 seed_periods[1], name="Gift", amount=Decimal("100.00"),
                 user_id=seed_user["user"].id, account_id=card.id,

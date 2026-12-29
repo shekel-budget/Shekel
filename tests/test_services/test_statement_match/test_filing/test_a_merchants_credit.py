@@ -10,13 +10,9 @@ from app.models.transaction import Transaction
 from app.services.statement_match import review_set
 
 from tests._events import all_events
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_purchase,
-    a_rule,
-    a_scope,
-    an_import,
-)
+from tests._ledger_rows import a_purchase
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_rule, an_import
 
 from ._helpers import MERCHANT, _groceries, _swipe, _file, _balance_on, _purchases_in, _story
 

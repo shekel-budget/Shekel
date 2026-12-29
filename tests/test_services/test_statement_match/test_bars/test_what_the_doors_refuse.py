@@ -26,17 +26,10 @@ from app.services.statement_match import (
 
 from tests._empty import EMPTY_TUPLE
 from tests._events import all_events, matches
-from tests.test_services.test_statement_match._builders import (
-    answered,
-    add_purchase,
-    a_bank_line,
-    a_merchant,
-    a_rule,
-    a_scope,
-    a_transaction,
-    an_import,
-    the_merchant_id,
-)
+from tests._filed_lines import add_purchase, answered
+from tests._ledger_rows import a_transaction
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_merchant, a_rule, an_import, the_merchant_id
 
 from ._helpers import CARD_MERCHANT, _a_card_payment, _a_swipe, the_bar
 

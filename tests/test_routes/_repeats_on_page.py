@@ -3,7 +3,9 @@
 The readers the weekday reading's route suites share: the "repeating on"
 control as the server rendered it (:func:`repeats_on_control`), the token one
 of its weekday options posts (:func:`weekday_token`), and a whole form as a
-browser posts it with the owner's changes (:func:`form_as_posted`).
+browser posts it with the owner's changes (:func:`form_as_posted`).  With them, a
+unit no form can show, for a rule a page must still refuse
+(:func:`unmodelled_unit_id`).
 
 **A browser submits every control it renders, at the value it renders**, so
 a case that hand-picks its payload grades a submission no browser sends: an
@@ -15,8 +17,11 @@ import json
 from html.parser import HTMLParser
 
 from werkzeug.datastructures import MultiDict
+from app.enums import RecurrenceUnitEnum
+from app.extensions import db
+from app.models.ref import RecurrenceUnit
 
-from tests.test_routes._statement_forms import form_fields
+from tests._statement_forms import form_fields
 
 
 class _RepeatsOn(HTMLParser):
@@ -135,3 +140,28 @@ def form_as_posted(client, page_url, action, **changes):
     return MultiDict([
         (name, changes.get(name, value)) for name, value in fields
     ])
+
+
+def unmodelled_unit_id(name="Blue Moon"):
+    """Insert and commit a ``ref.recurrence_units`` row with no enum member.
+
+    Committed rather than flushed because the route under test runs in its own
+    request and session.
+
+    **It planted a surplus ``ref.recurrence_patterns`` row until plan step
+    R7c-c**, which dropped the column a rule pointed at one with.  The state a
+    rule can still reach is a ``unit_id`` the enums do not model -- a seed the
+    enums have diverged from, a hand edit, a partial restore -- so the same
+    class of unreadable rule is manufactured on the axis that survived.
+
+    Args:
+        name: The row's name; asserted not to collide with an enum value.
+
+    Returns:
+        int: The new row's primary key.
+    """
+    assert name not in {member.value for member in RecurrenceUnitEnum}
+    row = RecurrenceUnit(name=name)
+    db.session.add(row)
+    db.session.commit()
+    return row.id

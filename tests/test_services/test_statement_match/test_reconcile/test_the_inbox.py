@@ -9,18 +9,16 @@ from app.services import statement_match
 from app.services.statement_match import Tab, Verb
 
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_purchase,
-    a_rule,
-    a_scope,
-    a_transaction,
-    an_envelope,
-    an_import,
-    an_unexplained_outflow,
+from tests._filed_lines import an_envelope, an_unexplained_outflow
+from tests._ledger_rows import a_purchase, a_transaction
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_rule, an_import
+from tests.test_services.test_statement_match._reconcile_page import (
+    CARD_PAYMENT,
+    tab_counts,
+    a_tab,
+    cards_on,
 )
-
-from ._helpers import _CARD_PAYMENT, _page, _cards, _counts
 
 
 class TestALineWithNoAvailableActNeverEntersTheInbox:
@@ -36,15 +34,15 @@ class TestALineWithNoAvailableActNeverEntersTheInbox:
         an_envelope(seed_user)
         an_unexplained_outflow(
             seed_user, merchant="Capital One Credit Card", amount="-793.23",
-            source_category=_CARD_PAYMENT,
+            source_category=CARD_PAYMENT,
         )
         db.session.commit()
 
-        counts = _counts(_page(seed_user, Tab.TO_EXPLAIN))
+        counts = tab_counts(a_tab(seed_user, Tab.TO_EXPLAIN))
 
         assert counts[Tab.TO_EXPLAIN] == 0
         assert counts[Tab.TRANSFERS] == 1
-        assert _cards(_page(seed_user, Tab.TO_EXPLAIN)) == EMPTY_LIST
+        assert cards_on(a_tab(seed_user, Tab.TO_EXPLAIN)) == EMPTY_LIST
 
     def test_the_transfer_card_offers_no_button(self, seed_user):
         """Ruling **R-HW**: a verb with no door renders no submitting control.
@@ -56,11 +54,11 @@ class TestALineWithNoAvailableActNeverEntersTheInbox:
         an_envelope(seed_user)
         an_unexplained_outflow(
             seed_user, merchant="Capital One Credit Card", amount="-793.23",
-            source_category=_CARD_PAYMENT,
+            source_category=CARD_PAYMENT,
         )
         db.session.commit()
 
-        card = _cards(_page(seed_user, Tab.TRANSFERS))[0]
+        card = cards_on(a_tab(seed_user, Tab.TRANSFERS))[0]
 
         assert card.suggested is Verb.TRANSFER
         assert card.offers_ok is False
@@ -71,11 +69,11 @@ class TestALineWithNoAvailableActNeverEntersTheInbox:
         an_envelope(seed_user)
         an_unexplained_outflow(
             seed_user, merchant="Capital One Credit Card", amount="-793.23",
-            source_category=_CARD_PAYMENT,
+            source_category=CARD_PAYMENT,
         )
         db.session.commit()
 
-        card = _cards(_page(seed_user, Tab.TRANSFERS))[0]
+        card = cards_on(a_tab(seed_user, Tab.TRANSFERS))[0]
 
         assert card.panel.notes
         assert any("Capital One" in note for note in card.panel.notes)
@@ -120,11 +118,11 @@ class TestEverySentenceALineIsOwedIsRENDERED:
         self._a_crowded_day(seed_user)
         an_unexplained_outflow(
             seed_user, merchant="Capital One Credit Card", amount="-793.23",
-            source_category=_CARD_PAYMENT,
+            source_category=CARD_PAYMENT,
         )
         db.session.commit()
 
-        card = _cards(_page(seed_user, Tab.TRANSFERS))[0]
+        card = cards_on(a_tab(seed_user, Tab.TRANSFERS))[0]
 
         assert any(
             "payment to an account you hold" in note
@@ -146,7 +144,7 @@ class TestEverySentenceALineIsOwedIsRENDERED:
         an_unexplained_outflow(seed_user, merchant="Amazon", amount="-57.96")
         db.session.commit()
 
-        card = _cards(_page(seed_user, Tab.TO_EXPLAIN))[0]
+        card = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN))[0]
 
         printed = sum(
             note.count("held too many rows for the app to search them")
@@ -181,7 +179,7 @@ class TestEveryUnexplainedLineReachesExactlyOneCard:
         # ...a line ruling R-GJ parks (a holding state, on Transfers).
         an_unexplained_outflow(
             seed_user, merchant="Capital One Credit Card", amount="-793.23",
-            source_category=_CARD_PAYMENT, sequence=1,
+            source_category=CARD_PAYMENT, sequence=1,
         )
         # ...money coming IN, which is the recordable-inflow arm.
         an_unexplained_outflow(
@@ -194,7 +192,7 @@ class TestEveryUnexplainedLineReachesExactlyOneCard:
         drawn = [
             card.line.line_id
             for tab in (Tab.TO_EXPLAIN, Tab.TRANSFERS)
-            for card in _cards(_page(seed_user, tab))
+            for card in cards_on(a_tab(seed_user, tab))
             if card.line is not None
         ]
 
@@ -244,11 +242,11 @@ class TestALineTheBankDatesImpossiblyIsSTILLInboxWork:
         self._an_impossible_line(seed_user)
         db.session.commit()
 
-        page = _page(seed_user, Tab.TO_EXPLAIN)
+        page = a_tab(seed_user, Tab.TO_EXPLAIN)
 
-        assert _counts(page)[Tab.TO_EXPLAIN] == 1
+        assert tab_counts(page)[Tab.TO_EXPLAIN] == 1
         assert page.hero.to_explain == 1
-        assert len(_cards(page)) == 1
+        assert len(cards_on(page)) == 1
 
     def test_its_add_is_shut_and_its_match_is_not(self, seed_user):
         """The card is work with one door closed, not a disposition.
@@ -268,7 +266,7 @@ class TestALineTheBankDatesImpossiblyIsSTILLInboxWork:
         db.session.commit()
 
         assert statement_match.review_set(a_scope(seed_user)).proposals == EMPTY_TUPLE
-        card = _cards(_page(seed_user, Tab.TO_EXPLAIN))[0]
+        card = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN))[0]
 
         add = card.panel.offer_for(Verb.ADD)
         assert add.is_open is False
@@ -286,7 +284,7 @@ class TestALineTheBankDatesImpossiblyIsSTILLInboxWork:
         self._an_impossible_line(seed_user)
         db.session.commit()
 
-        counts = _counts(_page(seed_user, Tab.TO_EXPLAIN))
+        counts = tab_counts(a_tab(seed_user, Tab.TO_EXPLAIN))
 
         assert counts[Tab.TO_EXPLAIN] == 1
         assert counts[Tab.TRANSFERS] == 0
@@ -304,7 +302,7 @@ class TestALineTheBankDatesImpossiblyIsSTILLInboxWork:
         self._an_impossible_line(seed_user)
         db.session.commit()
 
-        page = _page(seed_user, Tab.TO_EXPLAIN)
+        page = a_tab(seed_user, Tab.TO_EXPLAIN)
 
         assert page.unexamined == EMPTY_TUPLE
 
@@ -359,7 +357,7 @@ class TestAStandingNeverAnswerIsNotADisposition:
         """
         self._a_never_answered_swipe(seed_user)
 
-        counts = _counts(_page(seed_user, Tab.TO_EXPLAIN))
+        counts = tab_counts(a_tab(seed_user, Tab.TO_EXPLAIN))
 
         assert counts[Tab.TO_EXPLAIN] == 1
         assert counts[Tab.SKIPPED] == 0
@@ -378,18 +376,18 @@ class TestAStandingNeverAnswerIsNotADisposition:
         self._a_never_answered_swipe(seed_user)
         an_unexplained_outflow(
             seed_user, merchant="Capital One Credit Card", amount="-793.23",
-            source_category=_CARD_PAYMENT,
+            source_category=CARD_PAYMENT,
         )
         db.session.commit()
 
-        page = _page(seed_user, Tab.TO_EXPLAIN)
+        page = a_tab(seed_user, Tab.TO_EXPLAIN)
         chip = next(
             one for one in page.chips if one.tab is Tab.TRANSFERS
         )
 
         assert chip.count == 1
         assert chip.amount == Decimal("793.23")
-        assert _counts(page)[Tab.TO_EXPLAIN] == 1
+        assert tab_counts(page)[Tab.TO_EXPLAIN] == 1
 
     def test_it_reads_nothing_suggested_and_proposes_no_verb(self, seed_user):
         """The app has not worked out what this is, and says so.
@@ -401,7 +399,7 @@ class TestAStandingNeverAnswerIsNotADisposition:
         """
         self._a_never_answered_swipe(seed_user)
 
-        page = _page(seed_user, Tab.TO_EXPLAIN)
+        page = a_tab(seed_user, Tab.TO_EXPLAIN)
         section = page.sections[0]
         card = section.cards[0]
         said = " ".join(span.text or "" for span in card.sentence)
@@ -420,7 +418,7 @@ class TestAStandingNeverAnswerIsNotADisposition:
         """
         self._a_never_answered_swipe(seed_user)
 
-        card = _cards(_page(seed_user, Tab.TO_EXPLAIN))[0]
+        card = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN))[0]
         add = card.panel.offer_for(Verb.ADD)
 
         assert add.is_open is False
@@ -442,7 +440,7 @@ class TestAStandingNeverAnswerIsNotADisposition:
         a_transaction(seed_user, name="Groceries", is_envelope=True)
         self._a_never_answered_swipe(seed_user)
 
-        card = _cards(_page(seed_user, Tab.TO_EXPLAIN))[0]
+        card = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN))[0]
 
         assert card.panel.offer_for(Verb.MATCH).is_open is True
         assert card.takes_ok is True
@@ -474,7 +472,7 @@ class TestAnUNANSWEREDInflowIsNeverPreFilled:
         )
         db.session.commit()
 
-        cards = _cards(_page(seed_user, Tab.TO_EXPLAIN))
+        cards = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN))
 
         assert len(cards) == 1
         assert cards[0].suggested is None
@@ -489,6 +487,6 @@ class TestAnUNANSWEREDInflowIsNeverPreFilled:
         )
         db.session.commit()
 
-        card = _cards(_page(seed_user, Tab.TO_EXPLAIN))[0]
+        card = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN))[0]
 
         assert card.panel.offer_for(Verb.ADD).is_open

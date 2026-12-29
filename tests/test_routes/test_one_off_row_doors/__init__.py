@@ -39,5 +39,5 @@ graded against each other and not against a shape the app never writes:
 **Two shapes of rule-less row are graded**, and which each case uses is
 deliberate: ``_one_off`` is the pre-7b-1 shape (a cleared cadence, whose
 series can hold several versions -- what the restate's walk is graded on),
-``_placed`` is the shape the app writes today, through the one producer.
+``placed_one_off`` is the shape the app writes today, through the one producer.
 """

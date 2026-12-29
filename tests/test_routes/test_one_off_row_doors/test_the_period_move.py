@@ -15,8 +15,9 @@ from app.services.one_off import place_row_of
 from app.services.template_amount_service import amount_versions
 from tests._test_helpers import derived_span, resolved_amount
 from tests._definition_price import newest_price
+from tests.test_routes._row_cards import placed_one_off, submit_row_card
 
-from ._helpers import _one_off, _placed, _submit, _recurring, _rendered_companion
+from ._helpers import _one_off, _recurring, _rendered_companion
 
 
 class TestTheOverrideFlip:
@@ -73,10 +74,10 @@ class TestTheOverrideFlip:
         to protect.
         """
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0])
+            row = placed_one_off(seed_user, seed_periods_today[0])
             companion = _rendered_companion(auth_client, row)
             assert companion == "162.25"
-            resp = _submit(
+            resp = submit_row_card(
                 auth_client, row, estimated_amount="170.00",
             )
             assert resp.status_code == 200, resp.data
@@ -106,11 +107,11 @@ class TestAPeriodMoveAndTheDate:
         flat series).
         """
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0])
+            row = placed_one_off(seed_user, seed_periods_today[0])
             target = seed_periods_today[1]
             target_start = derived_span(target).start_date
             assert row.due_date == derived_span(seed_periods_today[0]).start_date
-            resp = _submit(auth_client, row, pay_period_id=str(target.id))
+            resp = submit_row_card(auth_client, row, pay_period_id=str(target.id))
             assert resp.status_code == 200, resp.data
             assert resp.headers["HX-Trigger"] == "gridRefresh"
             db.session.refresh(row)
@@ -129,9 +130,9 @@ class TestAPeriodMoveAndTheDate:
         with app.app_context():
             source_start = derived_span(seed_periods_today[0]).start_date
             stated = source_start + timedelta(days=days_in)
-            row = _placed(seed_user, seed_periods_today[0], due_date=stated)
+            row = placed_one_off(seed_user, seed_periods_today[0], due_date=stated)
             target = seed_periods_today[1]
-            resp = _submit(auth_client, row, pay_period_id=str(target.id))
+            resp = submit_row_card(auth_client, row, pay_period_id=str(target.id))
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
             assert row.pay_period_id == target.id
@@ -143,10 +144,10 @@ class TestAPeriodMoveAndTheDate:
     ):
         """One save, both controls touched: the typed day wins over the default."""
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0])
+            row = placed_one_off(seed_user, seed_periods_today[0])
             target = seed_periods_today[1]
             typed = derived_span(target).start_date + timedelta(days=4)
-            resp = _submit(
+            resp = submit_row_card(
                 auth_client, row,
                 pay_period_id=str(target.id), due_date=typed.isoformat(),
             )
@@ -171,7 +172,7 @@ class TestAMoveOntoASiblingsPaycheckOrDayIsRefused:
     ):
         """The target already holds this item's row: record into that one instead."""
         with app.app_context():
-            row = _placed(
+            row = placed_one_off(
                 seed_user, seed_periods_today[0], amount="0.00", name="Amazon",
             )
             sibling = place_row_of(
@@ -179,7 +180,7 @@ class TestAMoveOntoASiblingsPaycheckOrDayIsRefused:
                 scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
-            resp = _submit(
+            resp = submit_row_card(
                 auth_client, row, pay_period_id=str(seed_periods_today[1].id),
             )
             assert resp.status_code == 400
@@ -197,7 +198,7 @@ class TestAMoveOntoASiblingsPaycheckOrDayIsRefused:
     ):
         """An owner-stated day equal to the sibling's: pick a different day."""
         with app.app_context():
-            row = _placed(
+            row = placed_one_off(
                 seed_user, seed_periods_today[0], amount="0.00", name="Amazon",
             )
             sibling = place_row_of(
@@ -206,7 +207,7 @@ class TestAMoveOntoASiblingsPaycheckOrDayIsRefused:
             )
             db.session.commit()
             was = row.due_date
-            resp = _submit(
+            resp = submit_row_card(
                 auth_client, row, due_date=sibling.due_date.isoformat(),
             )
             assert resp.status_code == 400
@@ -222,7 +223,7 @@ class TestAMoveOntoASiblingsPaycheckOrDayIsRefused:
     ):
         """THE CONTROL: the guards refuse the collision, not the sibling."""
         with app.app_context():
-            row = _placed(
+            row = placed_one_off(
                 seed_user, seed_periods_today[0], amount="0.00", name="Amazon",
             )
             place_row_of(
@@ -231,7 +232,7 @@ class TestAMoveOntoASiblingsPaycheckOrDayIsRefused:
             )
             db.session.commit()
             target = seed_periods_today[2]
-            resp = _submit(auth_client, row, pay_period_id=str(target.id))
+            resp = submit_row_card(auth_client, row, pay_period_id=str(target.id))
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
             assert row.pay_period_id == target.id

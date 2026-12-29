@@ -22,12 +22,12 @@ from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.models.statement_import import AccountExternalIdentity
 from app.services.statement_import import record_statement
+from tests import _ofx_builder as ofx
 from tests._test_helpers import (
     create_account_of_type,
     load_migration_module,
     run_migration_callable as _run,
 )
-from tests.test_services.test_statement_import import _ofx_builder as ofx
 
 _MIGRATION = load_migration_module(
     "a7c3e15d9b42_the_card_has_a_statement_source.py",

@@ -25,6 +25,15 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transaction_service, transfer_service
+from tests._definition_edits import save_edit
+from tests._held_clock import held_at
+from tests._recurring_items import (
+    empty_savings,
+    monthly_bill,
+    monthly_transfer,
+    price_read_at,
+    row_answering,
+)
 from tests._test_helpers import (
     cadence_payload,
     clear_the_schedule,
@@ -34,15 +43,6 @@ from tests._test_helpers import (
     repriced_by_the_owner,
     transfer_repriced_by_the_owner,
 )
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _savings
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
-from tests.test_routes.test_card_repeating_row_moved import (
-    _bill,
-    _reads,
-    _row_of,
-    _standing,
-)
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _FEB_1 = date(2026, 2, 1)
 _FEB_26 = date(2026, 2, 26)
@@ -71,7 +71,7 @@ class TestAOneOffGivenASchedule:
     @pytest.fixture(name="on_feb_10_2027", autouse=True)
     def _on_feb_10_2027(self):
         """Today is Feb 10 2027, held before the owner signs in."""
-        with _held_at(date(2027, 2, 10)):
+        with held_at(date(2027, 2, 10)):
             yield
 
     @pytest.fixture(name="registration")
@@ -104,7 +104,7 @@ class TestAOneOffGivenASchedule:
         year is a new row at place 2.
         """
         template = registration.template
-        _saved(auth_client, template, **cadence_payload(
+        save_edit(auth_client, template, **cadence_payload(
             unit=RecurrenceUnitEnum.YEAR, starts_on=date(2027, 3, 1),
         ))
 
@@ -116,14 +116,14 @@ class TestAOneOffGivenASchedule:
         assert rows[0].notes == "Plates renewed online"
         # $120.00 once a year: the first year's bill is the one row, at the price
         # its definition states.
-        assert _reads(rows[0], date(2027, 2, 10)) == Decimal("120.00")
+        assert price_read_at(rows[0], date(2027, 2, 10)) == Decimal("120.00")
 
 
 def _paying(seed_user, kind):
     """A $50.00 monthly *kind* on the 1st from Feb 1: places 1 to 4 for Feb to May."""
     if kind == "transfer":
-        return _standing(seed_user, _savings(seed_user), _FEB_1, price="50.00")
-    return _bill(seed_user, seed_user["account"], _FEB_1, price="50.00")
+        return monthly_transfer(seed_user, empty_savings(seed_user), _FEB_1, price="50.00")
+    return monthly_bill(seed_user, seed_user["account"], _FEB_1, price="50.00")
 
 
 def _paid(row):
@@ -156,7 +156,7 @@ def _repriced(row, figure):
 def _cleared(client, template):
     """Clear *template*'s schedule: a transfer's through its page, a bill's as the app does."""
     if isinstance(template, TransferTemplate):
-        _saved(client, template, recurrence_unit="")
+        save_edit(client, template, recurrence_unit="")
     else:
         clear_the_schedule(template)
         db.session.commit()
@@ -166,7 +166,7 @@ def _cleared(client, template):
 
 def _added_again(client, template, starts_on, **typed):
     """Add a monthly schedule from *starts_on* through the edit page, *typed* beside it."""
-    _saved(client, template, **typed, **cadence_payload(
+    save_edit(client, template, **typed, **cadence_payload(
         unit=RecurrenceUnitEnum.MONTH, starts_on=starts_on,
     ))
     assert template.recurrence_rule is not None
@@ -186,15 +186,15 @@ class TestAClearedScheduleAddedAgain:
     @pytest.fixture(name="on_feb_26", autouse=True)
     def _on_feb_26(self):
         """Today is Feb 26, held before the owner signs in."""
-        with _held_at(_FEB_26):
+        with held_at(_FEB_26):
             yield
 
     @pytest.fixture(name="gym")
     def _gym(self, seed_user, kind):
         """The membership, Feb 1 and Mar 1 paid."""
         template = _paying(seed_user, kind)
-        _paid(_row_of(template, _FEB_1))
-        _paid(_row_of(template, _MAR_1))
+        _paid(row_answering(template, _FEB_1))
+        _paid(row_answering(template, _MAR_1))
         return template
 
     def test_from_mar_1_the_paid_row_is_marchs_place_and_april_is_owed(
@@ -205,7 +205,7 @@ class TestAClearedScheduleAddedAgain:
         March is not owed twice, and April, once.  Feb 1 is before the new line and
         holds no place.
         """
-        paid_march = _row_of(gym, _MAR_1).id
+        paid_march = row_answering(gym, _MAR_1).id
         _cleared(auth_client, gym)
         _added_again(auth_client, gym, _MAR_1)
 
@@ -213,10 +213,10 @@ class TestAClearedScheduleAddedAgain:
             (_FEB_1, None, False), (_MAR_1, 1, False),
             (_APR_1, 2, False), (_MAY_1, 3, False),
         ]
-        march = _row_of(gym, _MAR_1)
+        march = row_answering(gym, _MAR_1)
         assert march.id == paid_march
         assert march.status_id == ref_cache.status_id(StatusEnum.DONE)
-        assert _reads(_row_of(gym, _APR_1), _FEB_26) == Decimal("50.00")
+        assert price_read_at(row_answering(gym, _APR_1), _FEB_26) == Decimal("50.00")
 
     def test_from_feb_1_the_paid_row_of_an_ended_paycheck_is_the_first_place(
         self, auth_client, gym,
@@ -243,8 +243,8 @@ class TestAClearedScheduleAddedAgain:
         A row the line names takes its place, and so does a month the item remembers as
         deleted: April is not owed again, and May keeps the owner's $65.00.
         """
-        _deleted(_row_of(gym, _APR_1))
-        _repriced(_row_of(gym, _MAY_1), "65.00")
+        _deleted(row_answering(gym, _APR_1))
+        _repriced(row_answering(gym, _MAY_1), "65.00")
         _cleared(auth_client, gym)
         _added_again(auth_client, gym, _MAR_1)
 
@@ -252,6 +252,6 @@ class TestAClearedScheduleAddedAgain:
             (_FEB_1, None, False), (_MAR_1, 1, False), (_MAY_1, 3, False),
         ]
         assert months_deleted(gym) == [(2, None)]
-        may = _row_of(gym, _MAY_1)
+        may = row_answering(gym, _MAY_1)
         assert may.is_override is True
-        assert _reads(may, _FEB_26) == Decimal("65.00")
+        assert price_read_at(may, _FEB_26) == Decimal("65.00")

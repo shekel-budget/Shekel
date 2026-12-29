@@ -50,6 +50,7 @@ from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
 from tests._empty import EMPTY_LIST
 from tests._events import BankDay, HowKnown, Plan, event_of, events_of
+from tests._reconcile_ticks import OBSERVED_ON, panel_typed_for
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     create_transfer,
@@ -59,7 +60,6 @@ from tests._test_helpers import (
     refused_by_database_rule,
     settle_day_columns,
 )
-from tests.test_services.test_reconcile_service._helpers import _OBSERVED_ON, _reconciled
 
 
 def _savings(seed_user, name="Savings"):
@@ -81,7 +81,7 @@ def _settle(seed_user, *, transaction_ids=(), transfer_ids=(),
             corrections=None, transfer_corrections=None):
     """Run the write union with each arm's ticks in its own field."""
     return reconcile_service.record_reconciliation(
-        _reconciled(seed_user),
+        panel_typed_for(seed_user),
         reconcile_service.Ticks(
             entry_ids=set(),
             transaction_ids=set(transaction_ids),
@@ -147,7 +147,7 @@ class TestALegIsKeyedApartFromARow:
             )
 
             groups = outstanding_set_of(
-                _reconciled(seed_user),
+                panel_typed_for(seed_user),
             ).groups
             by_key = {group.key: group for group in groups}
 
@@ -385,9 +385,9 @@ class TestATickStatesItsOwnSide:
             db.session.expire_all()
 
             ticked, far = event_of(transfer).sides
-            assert ticked.bank_day == BankDay(_OBSERVED_ON, HowKnown.BALANCE)
+            assert ticked.bank_day == BankDay(OBSERVED_ON, HowKnown.BALANCE)
             assert ticked.in_balance_id is not None
-            assert far.bank_day == BankDay(_OBSERVED_ON, HowKnown.WORKED_OUT)
+            assert far.bank_day == BankDay(OBSERVED_ON, HowKnown.WORKED_OUT)
             assert far.in_balance_id is None
 
 
@@ -418,7 +418,7 @@ class TestTheBlockReadsTheLeg:
 
             (block,) = [
                 group for group in outstanding_set_of(
-                    _reconciled(seed_user),
+                    panel_typed_for(seed_user),
                 ).groups
                 if group.key == (transfer.id, seed_user["account"].id)
             ]
@@ -448,7 +448,7 @@ class TestTheBlockReadsTheLeg:
             db.session.commit()
 
             groups = outstanding_set_of(
-                _reconciled(seed_user, savings.id, display_today()),
+                panel_typed_for(seed_user, savings.id, display_today()),
             ).groups
             by_key = {group.key: group for group in groups}
 
@@ -484,7 +484,7 @@ class TestTheBlockReadsTheLeg:
             f"/accounts/{account_id}/true-up",
             data={
                 "anchor_balance": "4537.66",
-                "observed_on": _OBSERVED_ON.isoformat(),
+                "observed_on": OBSERVED_ON.isoformat(),
             },
         )
         assert response.status_code == 200, response.data
@@ -523,7 +523,7 @@ class TestTheBlockReadsTheLeg:
             f"/accounts/{account_id}/true-up",
             data={
                 "anchor_balance": "4537.66",
-                "observed_on": _OBSERVED_ON.isoformat(),
+                "observed_on": OBSERVED_ON.isoformat(),
             },
         )
         assert response.status_code == 200, response.data
@@ -602,7 +602,7 @@ class TestTheFormCarriesATransfersTickInItsOwnFields:
             f"/accounts/{account_id}/true-up",
             data={
                 "anchor_balance": "4537.66",
-                "observed_on": _OBSERVED_ON.isoformat(),
+                "observed_on": OBSERVED_ON.isoformat(),
             },
         )
         assert response.status_code == 200, response.data

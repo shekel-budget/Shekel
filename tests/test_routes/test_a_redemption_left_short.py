@@ -23,7 +23,7 @@ from app.extensions import db
 from app.services.balance_at import BalanceContext, cash_balance_at
 from app.utils.dates import display_today
 from tests._events import all_events, event
-from tests.test_routes._statement_forms import form_fields
+from tests._statement_forms import form_fields
 from tests.test_routes.test_card_cash_back_redeem import (
     _cash_back,
     _redeem,

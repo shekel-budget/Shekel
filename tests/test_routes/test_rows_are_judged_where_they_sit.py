@@ -15,7 +15,7 @@ inside books it does not sit on.
 
 The rows "left behind" here are made the way an account move leaves the rows
 no maintain pass reached: the definition's account column re-pointed, its
-rows where they were (``_moved_to_a_new_account``).
+rows where they were (``definition_moved_to_a_new_account``).
 
 Also here, the round-6 review's M1: the arms no test failed when broken --
 an envelope's paycheck's last day, a TRANSFER's rows at the opening door, the
@@ -24,6 +24,7 @@ review's probes; its L3 (a definition with no books floor is not walked);
 and the loader's two pre-filter halves.
 """
 
+from datetime import timedelta
 from dataclasses import replace
 from decimal import Decimal
 
@@ -57,30 +58,28 @@ from app.services.recurring_definition import resolved_rule_of
 from app.utils.books_boundary import BooksDay
 from app.utils.by_day import ByDay
 from app.utils.dates import display_today
+from tests._definition_edits import as_flashed
 from tests._empty import EMPTY_DICT
+from tests._planned_rows import (
+    account_opened_early,
+    account_with_planned_rows,
+    definition_moved_to_a_new_account,
+    paycheck_save_into,
+    planned_transfers_of,
+)
 from tests.test_routes.test_a_revert_below_the_books import _projected
 from tests.test_routes.test_an_orphan_is_judged_by_its_own_day import (
     _open_books_directly,
     _orphaned,
     _rows_of,
 )
-from tests.test_routes.test_archived_rows_bound_the_books import (
-    _flashed,
-    _fresh,
-    _monthly_save_into,
-    _restate_directly,
-    _transfers,
-)
+from tests.test_routes.test_archived_rows_bound_the_books import _fresh, _restate_directly
 from tests.test_routes.test_definition_edit_strands_no_row import (
     _a_save_made_today,
     _account_opened_on,
 )
-from tests.test_services.test_opening_restatement_planned_rows import (
-    _ONE_DAY,
-    _account_opened_early,
-    _account_with_projected_rows,
-    _moved_to_a_new_account,
-)
+
+_ONE_DAY = timedelta(days=1)
 
 #: The sentence a row only its schedule drops is refused with (R-PC99).
 _THE_PASS_WOULD_DELETE_IT = (
@@ -95,9 +94,9 @@ class TestTheOldAccountsRestatement:
     def test_is_refused_over_orphans_left_there(self, app, seed_user, seed_periods):
         """The review's probe P6: orphans on a moved-off account, restated onto the second."""
         with app.app_context():
-            old, rows = _account_with_projected_rows(seed_user, seed_periods)
+            old, rows = account_with_planned_rows(seed_user, seed_periods)
             (first, second), template = _orphaned(rows)
-            _moved_to_a_new_account(seed_user, template)
+            definition_moved_to_a_new_account(seed_user, template)
             db.session.commit()
 
             with pytest.raises(ValidationError) as refused:
@@ -117,8 +116,8 @@ class TestTheOldAccountsRestatement:
     ):
         """Its walk drops the rows, which sit on the OLD account: never "inside" these books."""
         with app.app_context():
-            _old, rows = _account_with_projected_rows(seed_user, seed_periods)
-            new = _moved_to_a_new_account(seed_user, rows[0].template)
+            _old, rows = account_with_planned_rows(seed_user, seed_periods)
+            new = definition_moved_to_a_new_account(seed_user, rows[0].template)
             first_due = min(row.due_date for row in rows)
             db.session.commit()
 
@@ -146,9 +145,9 @@ class TestTheOldAccountsRestatement:
         sitting there, and is committed.
         """
         with app.app_context():
-            old, rows = _account_with_projected_rows(seed_user, seed_periods)
+            old, rows = account_with_planned_rows(seed_user, seed_periods)
             first_due = min(row.due_date for row in rows)
-            later = _account_opened_early(seed_user, name="Later books")
+            later = account_opened_early(seed_user, name="Later books")
             _open_books_directly(later, first_due)
             rows[0].template.newest_account_id = later.id
             db.session.commit()
@@ -171,9 +170,9 @@ class TestTheOldAccountsRestatement:
         error refused it, calling the item one moving money in the account.
         """
         with app.app_context():
-            old, rows = _account_with_projected_rows(seed_user, seed_periods)
+            old, rows = account_with_planned_rows(seed_user, seed_periods)
             moved_id = rows[0].template_id
-            _moved_to_a_new_account(seed_user, rows[0].template)
+            definition_moved_to_a_new_account(seed_user, rows[0].template)
             db.session.commit()
             real = planned_rows_books.authored_line
 
@@ -209,7 +208,7 @@ class TestTheOldAccountsRestatement:
             template_id, _old, (first, _second) = _archived_then_moved(
                 auth_client, seed_user, seed_periods,
             )
-            new = _moved_to_a_new_account(seed_user, _fresh_template(template_id))
+            new = definition_moved_to_a_new_account(seed_user, _fresh_template(template_id))
             db.session.commit()
             day = first.due_date.isoformat()
 
@@ -238,8 +237,8 @@ class TestTheOldAccountsRestatement:
         every row moves none of those books, and is committed.
         """
         with app.app_context():
-            old, rows = _account_with_projected_rows(seed_user, seed_periods)
-            new = _moved_to_a_new_account(seed_user, rows[0].template)
+            old, rows = account_with_planned_rows(seed_user, seed_periods)
+            new = definition_moved_to_a_new_account(seed_user, rows[0].template)
             first_due = min(row.due_date for row in rows)
             _open_books_directly(old, first_due)
             db.session.commit()
@@ -260,7 +259,7 @@ class TestTheEditDoor:
     ):
         """The save moves it onto Later books (ruling#5375), which open on its day."""
         with app.app_context():
-            _old, rows = _account_with_projected_rows(seed_user, seed_periods)
+            _old, rows = account_with_planned_rows(seed_user, seed_periods)
             first_due = min(row.due_date for row in rows)
             later = _account_opened_on(seed_user, "Later books", first_due)
             template = rows[0].template
@@ -290,9 +289,9 @@ class TestTheEditDoor:
         owner's first payday, which this day is.
         """
         with app.app_context():
-            _old, rows = _account_with_projected_rows(seed_user, seed_periods)
+            _old, rows = account_with_planned_rows(seed_user, seed_periods)
             first_due = min(row.due_date for row in rows)
-            later = _account_opened_early(seed_user, name="Later books")
+            later = account_opened_early(seed_user, name="Later books")
             _open_books_directly(later, first_due - _ONE_DAY)
             template = rows[0].template
             template.newest_account_id = later.id
@@ -362,7 +361,7 @@ class TestTheUnarchive:
             template_id, old, (first, second) = _archived_then_moved(
                 auth_client, seed_user, seed_periods, changed_by_hand=True,
             )
-            _moved_to_a_new_account(seed_user, _fresh_template(template_id))
+            definition_moved_to_a_new_account(seed_user, _fresh_template(template_id))
             _open_books_directly(old, second.due_date)
             db.session.commit()
 
@@ -371,7 +370,7 @@ class TestTheUnarchive:
             )
 
             assert resp.status_code == 200
-            assert _flashed(
+            assert as_flashed(
                 f"2 items due {first.due_date.isoformat()} to "
                 f"{second.due_date.isoformat()} stay deleted: they fall inside "
                 f"Planned-rows account's books, which open "
@@ -387,7 +386,7 @@ class TestTheUnarchive:
             template_id, old, (first, second) = _archived_then_moved(
                 auth_client, seed_user, seed_periods,
             )
-            new = _moved_to_a_new_account(seed_user, _fresh_template(template_id))
+            new = definition_moved_to_a_new_account(seed_user, _fresh_template(template_id))
             _open_books_directly(old, second.due_date)
             db.session.commit()
 
@@ -417,7 +416,7 @@ class TestTheUnarchive:
             )
 
             assert resp.status_code == 200
-            assert _flashed(
+            assert as_flashed(
                 f"2 items due {first.due_date.isoformat()} to "
                 f"{second.due_date.isoformat()} stay deleted: they fall inside "
                 f"Later books's books, which open {second.due_date.isoformat()}."
@@ -444,7 +443,7 @@ class TestTheUnarchive:
             )
 
             assert resp.status_code == 200
-            assert _flashed(
+            assert as_flashed(
                 f"2 items due {first.due_date.isoformat()} to "
                 f"{second.due_date.isoformat()} stay deleted: their schedule "
                 "no longer produces them, since Later books's books open "
@@ -459,9 +458,9 @@ class TestEachArmOfTheDoors:
     def test_a_transfers_orphan_is_refused_at_the_opening_door(self, app, seed_user, seed_periods):
         """Probe P1: a transfer row sits on both its accounts."""
         with app.app_context():
-            savings = _account_opened_early(seed_user, name="Probe savings")
+            savings = account_opened_early(seed_user, name="Probe savings")
             ordered = _orphan_transfers(
-                _monthly_save_into(seed_user, seed_periods, savings).id,
+                paycheck_save_into(seed_user, seed_periods, savings).id,
             )
 
             with pytest.raises(ValidationError) as refused:
@@ -516,7 +515,7 @@ class TestEachArmOfTheDoors:
     def test_an_envelope_orphan_is_accepted_on_its_payday(self, app, seed_user, seed_periods):
         """Probe P3: an envelope's row is compared on its paycheck's LAST day (R-PC89)."""
         with app.app_context():
-            account, rows = _account_with_projected_rows(
+            account, rows = account_with_planned_rows(
                 seed_user, seed_periods, is_envelope=True,
             )
             (first, _second), _template = _orphaned(rows)
@@ -533,7 +532,7 @@ class TestEachArmOfTheDoors:
     ):
         """Probe P4, the other side."""
         with app.app_context():
-            account, rows = _account_with_projected_rows(
+            account, rows = account_with_planned_rows(
                 seed_user, seed_periods, is_envelope=True,
             )
             _orphaned(rows)
@@ -554,8 +553,8 @@ class TestEachArmOfTheDoors:
     ):
         """The unarchive's scope asks a transfer's rows where they sit too."""
         with app.app_context():
-            savings = _account_opened_early(seed_user, name="Probe savings")
-            template = _monthly_save_into(seed_user, seed_periods, savings)
+            savings = account_opened_early(seed_user, name="Probe savings")
+            template = paycheck_save_into(seed_user, seed_periods, savings)
             ordered = _orphan_transfers(template.id)
             for row in ordered:
                 row.is_deleted = True
@@ -575,7 +574,7 @@ class TestEachArmOfTheDoors:
     ):
         """R-PC96's carve-out at the opening door: the books move stays allowed."""
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
+            account, rows = account_with_planned_rows(seed_user, seed_periods)
             first = min(rows, key=lambda row: row.due_date)
             # An undated row answers no place either (the table refuses one).
             first.place_in_line = None
@@ -598,7 +597,7 @@ class TestAFloorlessDefinitionIsNotWalked:
     ):
         """A rule the walk could not read refuses nothing where no answer depends on it."""
         with app.app_context():
-            _account, rows = _account_with_projected_rows(seed_user, seed_periods)
+            _account, rows = account_with_planned_rows(seed_user, seed_periods)
             resolved = resolved_rule_of(
                 rows[0].template, BalanceContext.build(seed_user["user"].id),
             )
@@ -622,7 +621,7 @@ class TestTheLoadersPrefilter:
     ):
         """Its due day is past the bound; its paycheck starts before it (the second arm)."""
         with app.app_context():
-            account, rows = _account_with_projected_rows(
+            account, rows = account_with_planned_rows(
                 seed_user, seed_periods, is_envelope=True,
             )
             first = min(rows, key=lambda row: row.due_date)
@@ -643,7 +642,7 @@ class TestTheLoadersPrefilter:
     ):
         """Its paycheck starts past the bound; its due day is inside (the first arm)."""
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
+            account, rows = account_with_planned_rows(seed_user, seed_periods)
             first = min(rows, key=lambda row: row.due_date)
             _open_books_directly(account, first.due_date)
             first.pay_period_id = seed_periods[-1].id
@@ -663,12 +662,12 @@ def _cancelled_first_row_left_on_the_old_account(seed_user, seed_periods):
     Returns:
         ``(old, first)``: the account the rows were left on, and that row.
     """
-    old, rows = _account_with_projected_rows(seed_user, seed_periods)
+    old, rows = account_with_planned_rows(seed_user, seed_periods)
     first = min(rows, key=lambda row: row.due_date)
     status_seam.apply_status_change(
         first, ref_cache.status_id(StatusEnum.CANCELLED),
     )
-    _moved_to_a_new_account(seed_user, first.template)
+    definition_moved_to_a_new_account(seed_user, first.template)
     db.session.flush()
     return old, first
 
@@ -688,7 +687,7 @@ def _archived_then_moved(
     Returns:
         ``(template_id, old, (first, second))``.
     """
-    old, rows = _account_with_projected_rows(seed_user, seed_periods)
+    old, rows = account_with_planned_rows(seed_user, seed_periods)
     db.session.commit()
     template_id = rows[0].template_id
     assert auth_client.post(f"/templates/{template_id}/archive").status_code == 302
@@ -735,9 +734,9 @@ def _paid_first_transfer(auth_client, seed_user, seed_periods):
     Returns:
         ``(savings, first_id, first_due)``.
     """
-    savings = _account_opened_early(seed_user, name="Probe savings")
-    template_id = _monthly_save_into(seed_user, seed_periods, savings).id
-    first = min(_transfers(template_id), key=lambda row: row.occurs_on)
+    savings = account_opened_early(seed_user, name="Probe savings")
+    template_id = paycheck_save_into(seed_user, seed_periods, savings).id
+    first = min(planned_transfers_of(template_id), key=lambda row: row.occurs_on)
     first_id, first_due = first.id, first.due_date
     assert auth_client.post(
         f"/transfers/instance/{first_id}/mark-done",

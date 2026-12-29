@@ -31,6 +31,9 @@ from app import ref_cache
 from app.enums import CardPaymentModeEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
+from tests._card_charges import plan_charge
+from tests._card_payments import cancel_payment, due_date_payment
+from tests._recurring_items import repeating_transfer
 from tests._test_helpers import (
     freeze_today,
     make_cadence_rule,
@@ -43,14 +46,6 @@ from tests.test_routes.test_a_terms_change_moves_the_payments import _row_on
 from tests.test_routes.test_card_statement_payment import _page
 from tests.test_routes.test_card_statement_warning_words import _words
 from tests.test_routes.test_the_card_payment_door import _card, _with_its_payoff
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _cancel,
-    _scheduled,
-)
-from tests.test_services.test_card_payment_price import _spend
-from tests.test_services.test_the_recurring_page_counts_a_card_bill_once import (
-    _plain_transfer,
-)
 
 _TODAY = date(2026, 1, 8)
 _FIRST_PAYDAY = date(2026, 1, 2)
@@ -88,7 +83,7 @@ def _payoff_unpaid(seed_user, periods):
     """
     card = _card(seed_user)
     payoff = _with_its_payoff(seed_user, periods, card)
-    _cancel(_row_on(payoff, _JAN_16))
+    cancel_payment(_row_on(payoff, _JAN_16))
     return card, payoff
 
 
@@ -166,7 +161,7 @@ class TestTheEstimatedPaydayIsNamed:
         """
         with app.app_context():
             card, _payoff = _payoff_unpaid(seed_user, _saved(seed_user, 2))
-            _plain_transfer(
+            repeating_transfer(
                 seed_user, card, "100.00", MONTHLY, "A hundred to the Visa",
                 starts_on=_JAN_30,
             )
@@ -191,7 +186,7 @@ class TestTheMoneyThePaymentCounts:
         """
         with app.app_context():
             card, _payoff = _payoff_unpaid(seed_user, _saved(seed_user, 2))
-            _plain_transfer(
+            repeating_transfer(
                 seed_user, card, "800.00", MONTHLY, "Eight hundred to the Visa",
                 starts_on=date(2026, 2, 2),
             )
@@ -214,7 +209,7 @@ class TestTheMoneyThePaymentCounts:
         """
         with app.app_context():
             card, payoff = _payoff_unpaid(seed_user, _saved(seed_user, 3))
-            _cancel(_row_on(payoff, _JAN_30))
+            cancel_payment(_row_on(payoff, _JAN_30))
 
             words = _warning(auth_client, card)
 
@@ -240,9 +235,9 @@ class TestTheMoneyThePaymentCounts:
         with app.app_context():
             periods = _saved(seed_user, 2)
             card = _card(seed_user)
-            payment = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
-            _spend(seed_user, card, periods[0], "800.00", _JAN_3)
-            _cancel(_row_on(payment, _JAN_27))
+            payment = due_date_payment(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
+            plan_charge(seed_user, card, periods[0], "800.00", _JAN_3)
+            cancel_payment(_row_on(payment, _JAN_27))
             _monthly_credit_on(seed_user, card, "50.00", date(2026, 2, 10))
 
             words = _warning(auth_client, card)

@@ -49,19 +49,14 @@ from app.services.balance_at import (
 from app.services.card_payment_notes import PaymentNote, payment_notes_by_key
 from app.services.ledger_lines import category_key, linked_key, worked_out_lines
 from app.services.transfer_legs import leg_of
+from tests._card_charges import envelope_on_card
 from tests._card_items import cash_back_item_for
+from tests._card_payments import payment_due, payment_price, worked_out_payment
+from tests._card_terms import visa_earning_cash_back
 from tests._empty import EMPTY_DICT
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import _price, _row, _works_out
-from tests.test_services.test_card_rewards import (
-    _auto,
-    _bill,
-    _bought,
-    _day,
-    _period,
-    _redemption,
-    _visa,
-)
+from tests._test_helpers import paycheck_holding
+from tests._typed_balances import true_up_card
+from tests.test_services.test_card_rewards import _auto, _bill, _day, _redemption
 
 _ZERO = Decimal("0.00")
 _25 = Decimal("25.00")
@@ -157,12 +152,12 @@ def _pass(card, as_of=_FEB_10):
 
 def _happened(seed_user, seed_periods, card, case):
     """Put what *case* says happened on *card*, in its order."""
-    _bought(
+    envelope_on_card(
         seed_user, seed_periods, card,
         *((amount, on, on) for amount, on in case.bought),
     )
     for owed, on in case.typed:
-        _true_up(card, owed, on)
+        true_up_card(card, owed, on)
     for amount, on in case.recorded:
         _redemption(seed_user, card, amount, on, shown=True)
 
@@ -176,14 +171,14 @@ class TestEverythingOnTheCard:
     ):
         """Each case's three figures, worked by hand in the task's Decision."""
         case = _CASES[name]
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, _CARD)
         _happened(seed_user, seed_periods, card, case)
         ctx = _pass(card, case.read_on)
 
         assert (
             cash_balance_at(card, ctx, case.read_on),
-            _price(template, _FEB_13, case.read_on),
+            payment_price(template, _FEB_13, case.read_on),
             card_rewards(card, ctx).balance,
         ) == (-Decimal(case.owes), Decimal(case.pays), Decimal(case.cash_back))
 
@@ -196,8 +191,8 @@ class TestEverythingOnTheCard:
         $8.00 of cash back.  The payments planned to Feb 13 pay the $1,975.00 off
         between them.
         """
-        card = _visa(seed_user)
-        _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        worked_out_payment(seed_user, card, _CARD)
         _happened(seed_user, seed_periods, card, _Case(
             "", "", "", bought=(("2000.00", _day(1, 6)),),
             typed=(("1975.00", _FEB_10),),
@@ -219,12 +214,12 @@ class TestEverythingOnTheCard:
 
     def test_every_later_read_says_the_same(self, seed_user, seed_periods):
         """Read Feb 10, Feb 11 and Feb 12: $1,225.00 to pay and $3.00 of cash back each time."""
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, _CARD)
         _happened(seed_user, seed_periods, card, _CASES["typed after it"])
 
         for day in (_FEB_10, _day(2, 11), _day(2, 12)):
-            assert _price(template, _FEB_13, day) == Decimal("1225.00")
+            assert payment_price(template, _FEB_13, day) == Decimal("1225.00")
             assert card_rewards(card, _pass(card, day)).balance == Decimal("3.00")
 
 
@@ -255,14 +250,14 @@ class TestAPaymentOfAStatement:
         self, seed_user, seed_periods, mode, case,
     ):
         """Each by hand beside its case, the balance typed Feb 10."""
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, mode, on_due_dates=True)
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, mode, on_due_dates=True)
         _happened(seed_user, seed_periods, card, case)
         ctx = _pass(card)
 
         assert (
             cash_balance_at(card, ctx, _FEB_10),
-            _price(template, _FEB_27, _FEB_10),
+            payment_price(template, _FEB_27, _FEB_10),
             card_rewards(card, ctx).balance,
         ) == (-Decimal(case.owes), Decimal(case.pays), Decimal(case.cash_back))
 
@@ -273,7 +268,7 @@ class TestTheBooks:
     @pytest.fixture(name="card")
     def _card(self, seed_user, seed_periods):
         """The card with $1,250.00 posted Feb 3, no balance typed since."""
-        card = _visa(seed_user)
+        card = visa_earning_cash_back(seed_user)
         _happened(seed_user, seed_periods, card, _CASES["never typed"])
         return card
 
@@ -294,7 +289,7 @@ class TestTheBooks:
 
     def test_the_books_agree_with_the_bank_that_redeemed(self, card):
         """$1,225.00 typed Feb 10: the books come to $1,225.00 too."""
-        _true_up(card, "1225.00", _FEB_10)
+        true_up_card(card, "1225.00", _FEB_10)
 
         difference = cash_outstanding_difference(card, _pass(card))
 
@@ -308,10 +303,10 @@ class TestTheBooks:
         The $25.00 between is the redemption alone (ruling#5802): not timing, nor
         a gap between the books and the bank.
         """
-        _true_up(card, "1225.00", _FEB_10)
+        true_up_card(card, "1225.00", _FEB_10)
 
         column = grid_balance_view(card, _pass(card)).columns[
-            _period(seed_periods, _FEB_4).id
+            paycheck_holding(seed_periods, _FEB_4).id
         ]
 
         assert (column.balance, column.expense) == (
@@ -356,7 +351,7 @@ class TestTheBooks:
 
     def test_the_true_up_is_measured_with_it_in(self, card):
         """$1,225.00 typed Feb 10 over 1,250 - 25: the ledger corrects nothing."""
-        _true_up(card, "1225.00", _FEB_10)
+        true_up_card(card, "1225.00", _FEB_10)
 
         books = card_books(card, _pass(card))
 
@@ -379,12 +374,12 @@ class TestTheMarker:
 
     def test_one_already_made_is_marked_in_the_past(self, seed_user, seed_periods):
         """No balance typed: Feb 13 asks 1,250 - 25 = $1,225.00 and says the card redeemed."""
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, _CARD)
         _happened(seed_user, seed_periods, card, _CASES["never typed"])
 
         assert self._lowered(card) == {_FEB_13: (_25, (_auto(2, 4),))}
-        side = leg_of(_row(template, _FEB_13), card.id)
+        side = leg_of(payment_due(template, _FEB_13), card.id)
         assert payment_notes_by_key([side], _pass(card)) == {side.cell_key: (
             PaymentNote(
                 raises=False,
@@ -398,8 +393,8 @@ class TestTheMarker:
         self, seed_user, seed_periods,
     ):
         """$1,225.00 typed Feb 10: Feb 13 asks it with the redemption or without."""
-        card = _visa(seed_user)
-        _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        worked_out_payment(seed_user, card, _CARD)
         _happened(seed_user, seed_periods, card, _CASES["typed after it"])
 
         assert self._lowered(card) == EMPTY_DICT
@@ -412,12 +407,12 @@ class TestTheMarker:
         1,225.00 + 1,250.00 - 25.00 = $2,450.00, where $2,475.00 is asked with no
         redemption by itself.
         """
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, _CARD)
         _happened(seed_user, seed_periods, card, _CASES["typed after it"])
         _bill(seed_user, seed_periods, card, "1250.00", _day(2, 11))
 
-        assert _price(template, _FEB_13, _FEB_10) == Decimal("2450.00")
+        assert payment_price(template, _FEB_13, _FEB_10) == Decimal("2450.00")
         assert self._lowered(card) == {_FEB_13: (_25, (_auto(2, 12),))}
 
     def test_a_statement_closed_before_the_balance_typed_still_names_it(
@@ -428,8 +423,8 @@ class TestTheMarker:
         Its price is the statement's, read before the balance typed, which had the
         redemption in it.
         """
-        card = _visa(seed_user)
-        _works_out(seed_user, card, _STATEMENT, on_due_dates=True)
+        card = visa_earning_cash_back(seed_user)
+        worked_out_payment(seed_user, card, _STATEMENT, on_due_dates=True)
         _happened(seed_user, seed_periods, card, _Case(
             "", "", "", bought=(("1250.00", _FEB_3), ("500.00", _day(2, 8))),
             typed=(("1725.00", _FEB_10),),
@@ -447,11 +442,11 @@ class TestTheMarker:
         went is the same with the redemption or without (step#6524's third
         decision): $0.00, then $300.00.
         """
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, _STATEMENT, on_due_dates=True)
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, _STATEMENT, on_due_dates=True)
         _happened(seed_user, seed_periods, card, _Case(
             "", "", "", bought=(("1250.00", _FEB_3),), typed=((typed, _FEB_10),),
         ))
 
-        assert _price(template, _FEB_27, _FEB_10) == Decimal(typed)
+        assert payment_price(template, _FEB_27, _FEB_10) == Decimal(typed)
         assert self._lowered(card) == {_FEB_27: (_25, (_auto(2, 4),))}

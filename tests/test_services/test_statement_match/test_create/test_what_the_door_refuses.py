@@ -16,16 +16,10 @@ from app.models.transaction import Transaction
 from app.services import statement_match
 from app.services.statement_match import NewEnvelope
 from tests._events import all_events, events_of, matches, purchases_of
-from tests._test_helpers import open_books_before_the_first_assertion
-
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_later_period,
-    a_rule,
-    a_scope,
-    a_transaction,
-    an_import,
-)
+from tests._ledger_rows import a_transaction
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_rule, an_import
+from tests._test_helpers import a_later_period, open_books_before_the_first_assertion
 
 from ._helpers import _closed_from_purchases, _offerable, _record
 

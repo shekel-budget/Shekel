@@ -20,12 +20,12 @@ import pytest
 from app.extensions import db
 from app.models.ref import AccountType
 from app.services import account_service
+from tests._statement_rows import seed_import
 from tests._test_helpers import (
     append_balance_assertion,
     create_settled_cash_transaction,
     settle_instant_on,
 )
-from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 #: The one day each case moves money on, inside ``seed_periods``' fourth period.
 _ON = date(2026, 3, 3)
@@ -146,7 +146,7 @@ class TestBooksVsBankSaysWhichSideOwesMore:
         bank moved ``-30.00`` and the books nothing, a residue of ``30.00``.
         """
         account = _account(seed_user, type_name, opening)
-        _seed_import(
+        seed_import(
             account, stated=opening, effective_on=date(2026, 3, 2),
             proved=True,
             lines=[(date(2026, 3, 5), "-30.00")],

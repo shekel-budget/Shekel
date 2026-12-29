@@ -40,6 +40,7 @@ from app.utils.dates import display_today
 from tests._cards import add_savings
 from tests._events import events_of, payment_of
 from tests._form_controls import press
+from tests._statement_forms import ReconcileFormReader
 from tests._test_helpers import (
     create_account_of_type,
     generate_row_of,
@@ -47,7 +48,6 @@ from tests._test_helpers import (
     make_income_template,
     typed,
 )
-from tests.test_routes._statement_forms import ReconcileFormReader
 
 _PICKER = re.compile(
     r'<select name="tender_account_id" id="tender-(\d+)".*?</select>', re.S,

@@ -39,8 +39,10 @@ from app.services.statement_match._release import (
     acts_of,
 )
 from tests._empty import EMPTY_LIST
-
-from ._builders import a_bank_line, a_scope, a_submission, a_transaction, an_import
+from tests._ledger_rows import a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 
 
 def _planted_lineless(seed_user):

@@ -36,15 +36,16 @@ from app.services.card_statement import CycleWindow
 from app.services.entry_service import update_entry
 from app.services.statement_import import remove_line
 from app.services.statement_match import skip_line
+from tests._card_charges import groceries_envelope, post_charge, visa_at_29_owing_800
 from tests._card_items import charged_under, posting_days_cleared
+from tests._card_payments import cancel_payment_due, payment_price, worked_out_payment
+from tests._card_terms import a_visa
 from tests._events import bought, matched, purchases_of
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_entered_day
-from tests.test_services.test_card_interest_for_a_cycle import _bought, _charge, _paid
-from tests.test_services.test_card_interest_is_owed import _cancelled, _owes, _pass
-from tests.test_services.test_card_page_figures import _envelope
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import _card, _price, _spent, _works_out
-from tests.test_services.test_statement_match._builders import a_bank_line, an_import
+from tests._typed_balances import true_up_card
+from tests.test_services.test_card_interest_for_a_cycle import _charge, _paid
+from tests.test_services.test_card_interest_is_owed import _owes, _pass
 
 _ZERO = Decimal("0.00")
 _JAN_5 = date(2026, 1, 5)
@@ -68,14 +69,14 @@ _THE_BANKS = InterestRecorded(Decimal("19.94"))
 @pytest.fixture(name="card")
 def _missed(seed_user, seed_periods):
     """The card, nothing paid."""
-    return _bought(seed_user, seed_periods)
+    return visa_at_29_owing_800(seed_user, seed_periods)
 
 
 @pytest.fixture(name="unpriced")
 def _no_apr(seed_user, seed_periods):
     """The same card and purchase, no APR stated, so nothing it charges can be worked out."""
-    card = _card(seed_user)
-    _spent(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+    card = a_visa(seed_user)
+    post_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
     return card
 
 
@@ -183,14 +184,14 @@ class TestARecordedCharge:
         charged_under(
             seed_user, seed_periods, card, _INTEREST, ("19.94", _FEB_15, _FEB_15),
         )
-        template = _works_out(
+        template = worked_out_payment(
             seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE, on_due_dates=True,
         )
-        _cancelled(template, date(2026, 1, 27))
+        cancel_payment_due(template, date(2026, 1, 27))
 
-        assert _price(template, _FEB_27, _FEB_15) == Decimal("819.94")
+        assert payment_price(template, _FEB_27, _FEB_15) == Decimal("819.94")
         assert _charge(card, _MAR_5, _FEB_15) == Decimal("13.87")
-        assert _price(template, date(2026, 3, 27), _FEB_15) == Decimal("13.87")
+        assert payment_price(template, date(2026, 3, 27), _FEB_15) == Decimal("13.87")
 
     def test_a_balance_typed_since_is_measured_with_it(
         self, seed_user, seed_periods, card,
@@ -199,10 +200,10 @@ class TestARecordedCharge:
         charged_under(
             seed_user, seed_periods, card, _INTEREST, ("19.94", _FEB_6, _FEB_6),
         )
-        _true_up(card, "819.94", _FEB_10)
+        true_up_card(card, "819.94", _FEB_10)
         assert statement_closed_on(card, _pass(card), _FEB_5).lowered_by_true_ups is None
 
-        _true_up(card, "800.00", _FEB_10)
+        true_up_card(card, "800.00", _FEB_10)
         dropped = statement_closed_on(card, _pass(card), _FEB_5).lowered_by_true_ups
         assert dropped.by == Decimal("19.94")
 
@@ -219,7 +220,7 @@ class TestARecordedCharge:
             charged_under(
                 seed_user, seed_periods, card, _INTEREST, ("19.94", _FEB_5, _FEB_5),
             )
-        _true_up(card, "800.00", _FEB_10)
+        true_up_card(card, "800.00", _FEB_10)
 
         dropped = statement_closed_on(card, _pass(card), _JAN_5).lowered_by_true_ups
         assert (None if dropped is None else dropped.by) == (
@@ -291,10 +292,10 @@ class TestAChargeRecordedByHand:
         On top it owed $839.88, and Mar 5 charged 839.88 x 0.022486844 = $18.89.
         """
         if typed_first:
-            _true_up(card, "819.94", _FEB_10)
+            true_up_card(card, "819.94", _FEB_10)
         charged_under(seed_user, seed_periods, card, _INTEREST, ("19.94", _FEB_5, None))
         if not typed_first:
-            _true_up(card, "819.94", _FEB_10)
+            true_up_card(card, "819.94", _FEB_10)
 
         assert _owes(card, _FEB_10) == Decimal("819.94")
         assert _charge(card, _FEB_5) == _THE_BANKS
@@ -302,7 +303,7 @@ class TestAChargeRecordedByHand:
 
     def test_a_balance_typed_before_its_day_does_not(self, seed_user, seed_periods, card):
         """$800.00 typed Feb 5, $19.94 recorded for Feb 6: $819.94 from Feb 6."""
-        _true_up(card, "800.00", _FEB_5)
+        true_up_card(card, "800.00", _FEB_5)
         charged_under(seed_user, seed_periods, card, _INTEREST, ("19.94", _FEB_6, None))
 
         assert _owes(card, _FEB_6) == Decimal("819.94")
@@ -313,13 +314,13 @@ class TestAChargeRecordedByHand:
             seed_user, seed_periods, card, _INTEREST, ("19.94", _FEB_5, None),
         )
         posting_days_cleared(row)
-        _true_up(card, "819.94", _FEB_10)
+        true_up_card(card, "819.94", _FEB_10)
 
         assert _owes(card, _FEB_10) == Decimal("839.88")
 
     def test_a_fee_is_the_same(self, seed_user, seed_periods, card):
         """$829.00 typed Feb 2, then Jan 28's $29.00 late fee recorded: $829.00."""
-        _true_up(card, "829.00", date(2026, 2, 2))
+        true_up_card(card, "829.00", date(2026, 2, 2))
         charged_under(
             seed_user, seed_periods, card, _FEE, ("29.00", date(2026, 1, 28), None),
         )
@@ -328,9 +329,9 @@ class TestAChargeRecordedByHand:
 
     def test_a_purchase_on_the_card_still_waits(self, seed_user, seed_periods, card):
         """$20.00 of Groceries bought Feb 5 may not have posted: $839.94 (ruling#5060)."""
-        _true_up(card, "819.94", _FEB_10)
+        true_up_card(card, "819.94", _FEB_10)
         bought(
-            _envelope(seed_user, seed_periods[2], "20.00"), Decimal("20.00"), _FEB_5,
+            groceries_envelope(seed_user, seed_periods[2], "20.00"), Decimal("20.00"), _FEB_5,
             account=card,
         )
         db.session.commit()
@@ -341,7 +342,7 @@ class TestAChargeRecordedByHand:
         self, seed_user, seed_periods, card,
     ):
         """Recorded for Feb 27, then put right to Feb 5: the $819.94 typed Feb 10 holds it."""
-        _true_up(card, "819.94", _FEB_10)
+        true_up_card(card, "819.94", _FEB_10)
         row = charged_under(
             seed_user, seed_periods, card, _INTEREST, ("19.94", _FEB_27, None),
         )
@@ -390,7 +391,7 @@ class TestAChargeRecordedByHand:
 
     def test_a_purchase_keeps_its_own(self, seed_user, seed_periods):
         """Groceries bought and posted Feb 10, then bought Feb 7: still posted Feb 10."""
-        row = _envelope(seed_user, seed_periods[2], "20.00")
+        row = groceries_envelope(seed_user, seed_periods[2], "20.00")
         purchase = bought(row, Decimal("20.00"), _FEB_10, bank_day=_FEB_10)
 
         update_entry(purchase.ref, seed_user["user"].id, purchased_on=_FEB_7)
@@ -501,7 +502,7 @@ class TestAFileThatShowsNone:
         self, seed_user, seed_periods, card,
     ):
         """The bank's $19.94 filed as Groceries: owed as that, and no interest beside it."""
-        groceries = _envelope(seed_user, seed_periods[2], "20.00")
+        groceries = groceries_envelope(seed_user, seed_periods[2], "20.00")
         line = a_bank_line(
             seed_user, _imported(seed_user, card, date(2026, 1, 6), _MAR_5),
             amount="-19.94", posted_on=_FEB_6, description="LINE",

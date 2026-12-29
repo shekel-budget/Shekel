@@ -9,11 +9,9 @@ from app.services import statement_match
 from app.services.statement_match import PurchaseCreation, Consent, ReviewedBatch
 
 from tests._events import all_events
-from tests.test_services.test_statement_match._builders import (
-    a_scope,
-    a_submission,
-    answered,
-)
+from tests._filed_lines import answered
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
 
 
 def _batch(seed_user, matches=(), creations=(), incomes=(), skips=()):

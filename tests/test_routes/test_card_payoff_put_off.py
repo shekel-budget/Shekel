@@ -41,26 +41,22 @@ from app.services.carry_forward_service import (
 )
 from app.utils.balance_predicates import is_projected
 from app.utils.log_events import EVT_TRANSFER_UPDATED
+from tests._card_charges import plan_charge
+from tests._card_payments import (
+    checking_and_card,
+    payday_payoff,
+    settle_payment,
+    type_over_payment,
+)
+from tests._card_terms import a_visa
+from tests._held_clock import held_at
+from tests._recurring_items import monthly_transfer, price_read_at, row_answering
 from tests._test_helpers import LogCapture
 from tests.test_routes.test_card_repeating_row_moved import (
     _date_box,
-    _reads,
     _regenerate,
     _rendered,
-    _row_of,
     _save,
-    _standing,
-)
-from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _payoff,
-)
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _settle,
-    _spend,
-    _type_over,
 )
 
 _ZERO = Decimal("0.00")
@@ -91,14 +87,14 @@ _ONLY_THE_MOVE = "amount, date or status can't change in the same save"
 @pytest.fixture(name="on_feb_1")
 def _on_feb_1():
     """Today is Feb 1, inside Jan 30's paycheck, which is what Carry Forward carries to."""
-    with _held_at(_FEB_1):
+    with held_at(_FEB_1):
         yield
 
 
 @pytest.fixture(name="on_jan_22")
 def _on_jan_22():
     """Today is Jan 22, inside Jan 16's paycheck."""
-    with _held_at(_JAN_22):
+    with held_at(_JAN_22):
         yield
 
 
@@ -108,11 +104,11 @@ def _owed(seed_user, seed_periods, *, bought_jan_31=True):
     Returns:
         The card and the payment's definition, committed.
     """
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_10)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_10)
     if bought_jan_31:
-        _spend(seed_user, card, seed_periods[2], "50.00", _JAN_31)
-    return card, _payoff(seed_user, card)
+        plan_charge(seed_user, card, seed_periods[2], "50.00", _JAN_31)
+    return card, payday_payoff(seed_user, card)
 
 
 def _carry(client, period):
@@ -153,7 +149,7 @@ def _asking(payoff):
 
 def _checking(seed_user, card, as_of, *days):
     """What checking holds at the end of each of *days*, read at *as_of*."""
-    return tuple(_balances(seed_user, card, as_of, day)[0] for day in days)
+    return tuple(checking_and_card(seed_user, card, as_of, day)[0] for day in days)
 
 
 class _Captions(HTMLParser):
@@ -205,10 +201,10 @@ class TestCarryForward:
         13.  Typed over at $300, Jan 16's is cancelled the same, its $300 with it.
         """
         card, payoff = _owed(seed_user, seed_periods)
-        old = _row_of(payoff, _JAN_16)
+        old = row_answering(payoff, _JAN_16)
         if typed is not None:
             # A figure typed raises the hold; the carry adds none of its own.
-            _type_over(old, typed)
+            type_over_payment(old, typed)
 
         assert _carry(auth_client, seed_periods[1]).status_code == 200
 
@@ -217,8 +213,8 @@ class TestCarryForward:
         assert (old.due_date, old.occurs_on) == (_JAN_16, _JAN_16)
         assert old.is_override is (typed is not None)
         assert _asking(payoff)[:3] == [_JAN_2, _JAN_30, _FEB_13]
-        assert _reads(_row_of(payoff, _JAN_30), _FEB_1) == _EIGHT_HUNDRED
-        assert _reads(_row_of(payoff, _FEB_13), _FEB_1) == _FIFTY
+        assert price_read_at(row_answering(payoff, _JAN_30), _FEB_1) == _EIGHT_HUNDRED
+        assert price_read_at(row_answering(payoff, _FEB_13), _FEB_1) == _FIFTY
         assert _checking(seed_user, card, _FEB_1, _FEB_12, _FEB_26) == (
             Decimal("200.00"), Decimal("150.00"),
         )
@@ -238,10 +234,10 @@ class TestCarryForward:
         assert _carry(auth_client, seed_periods[0]).status_code == 200
 
         assert "The Jan 2 and Jan 16 payments will be cancelled, not moved." in said
-        assert _is_cancelled_at_home(_row_of(payoff, _JAN_2), seed_periods[0], _JAN_2)
-        assert _is_cancelled_at_home(_row_of(payoff, _JAN_16), seed_periods[1], _JAN_16)
+        assert _is_cancelled_at_home(row_answering(payoff, _JAN_2), seed_periods[0], _JAN_2)
+        assert _is_cancelled_at_home(row_answering(payoff, _JAN_16), seed_periods[1], _JAN_16)
         assert _asking(payoff)[:2] == [_JAN_30, _FEB_13]
-        assert _reads(_row_of(payoff, _JAN_30), _FEB_1) == _EIGHT_HUNDRED
+        assert price_read_at(row_answering(payoff, _JAN_30), _FEB_1) == _EIGHT_HUNDRED
         assert _checking(seed_user, card, _FEB_1, _FEB_12) == (Decimal("200.00"),)
 
     @pytest.mark.usefixtures("on_feb_1")
@@ -284,11 +280,11 @@ class TestCarryForward:
         Feb 13 leaves 1,000 - 800 = $200.00.
         """
         card, payoff = _owed(seed_user, seed_periods, bought_jan_31=False)
-        own = _row_of(payoff, _JAN_30)
+        own = row_answering(payoff, _JAN_30)
         if changed in ("typed", "paid"):
-            _type_over(own, "500.00")
+            type_over_payment(own, "500.00")
         if changed == "paid":
-            _settle(own, _JAN_30)
+            settle_payment(own, _JAN_30)
         elif changed == "cancelled":
             transfer_service.update_transfer(
                 own.id, own.user_id,
@@ -304,8 +300,8 @@ class TestCarryForward:
 
         assert says in said
         assert (own.status_id, own.is_deleted, own.version_id) == before
-        assert _is_cancelled_at_home(_row_of(payoff, _JAN_16), seed_periods[1], _JAN_16)
-        assert _reads(_row_of(payoff, _FEB_13), _FEB_1) == Decimal(waits)
+        assert _is_cancelled_at_home(row_answering(payoff, _JAN_16), seed_periods[1], _JAN_16)
+        assert price_read_at(row_answering(payoff, _FEB_13), _FEB_1) == Decimal(waits)
         assert _checking(seed_user, card, _FEB_1, _FEB_12, _FEB_26) == (
             Decimal(until_feb_13), Decimal("200.00"),
         )
@@ -319,8 +315,8 @@ class TestCarryForward:
         800 - 500 - 100 = $200.00, the first later row still the card's to work out.
         """
         _, payoff = _owed(seed_user, seed_periods, bought_jan_31=False)
-        _type_over(_row_of(payoff, _JAN_30), "500.00")
-        _type_over(_row_of(payoff, _FEB_13), "100.00")
+        type_over_payment(row_answering(payoff, _JAN_30), "500.00")
+        type_over_payment(row_answering(payoff, _FEB_13), "100.00")
 
         said = _window(auth_client, seed_periods[1])
         assert _carry(auth_client, seed_periods[1]).status_code == 200
@@ -329,7 +325,7 @@ class TestCarryForward:
             "The Jan 30 payment keeps the amount typed on it, and anything left waits "
             "for the Feb 27 payment."
         ) in said
-        assert _reads(_row_of(payoff, _FEB_27), _FEB_1) == Decimal("200.00")
+        assert price_read_at(row_answering(payoff, _FEB_27), _FEB_1) == Decimal("200.00")
 
     @pytest.mark.usefixtures("on_feb_1")
     def test_the_window_says_so_and_writes_nothing(
@@ -337,7 +333,7 @@ class TestCarryForward:
     ):
         """The row under its own kind, what it cancels, what asks, and its own count."""
         _, payoff = _owed(seed_user, seed_periods)
-        before = _row_of(payoff, _JAN_16).version_id
+        before = row_answering(payoff, _JAN_16).version_id
 
         said = _window(auth_client, seed_periods[1])
         preview = preview_carry_forward(
@@ -360,7 +356,7 @@ class TestCarryForward:
         assert (preview.payoff_count, preview.transfer_count) == (1, 0)
         assert preview.any_blocked is False
         db.session.expire_all()
-        assert _row_of(payoff, _JAN_16).version_id == before
+        assert row_answering(payoff, _JAN_16).version_id == before
         assert _asking(payoff)[:3] == [_JAN_2, _JAN_16, _JAN_30]
 
     @pytest.mark.usefixtures("on_jan_22")
@@ -384,7 +380,7 @@ class TestCarryForward:
         assert response.status_code == 400
         assert response.data.decode() == _EARLIER
         assert _asking(payoff) == before
-        assert _row_of(payoff, _FEB_13).pay_period_id == seed_periods[3].id
+        assert row_answering(payoff, _FEB_13).pay_period_id == seed_periods[3].id
 
     @pytest.mark.usefixtures("on_feb_1")
     def test_a_later_pass_leaves_it_cancelled_and_adds_no_row(
@@ -396,11 +392,11 @@ class TestCarryForward:
 
         assert _regenerate(payoff, seed_user["scenario"].id) is None
 
-        assert _is_cancelled_at_home(_row_of(payoff, _JAN_16), seed_periods[1], _JAN_16)
+        assert _is_cancelled_at_home(row_answering(payoff, _JAN_16), seed_periods[1], _JAN_16)
         assert db.session.query(Transfer).filter_by(
             transfer_template_id=payoff.id, pay_period_id=seed_periods[2].id,
         ).count() == 1
-        assert _reads(_row_of(payoff, _JAN_30), _FEB_1) == _EIGHT_HUNDRED
+        assert price_read_at(row_answering(payoff, _JAN_30), _FEB_1) == _EIGHT_HUNDRED
 
     @pytest.mark.usefixtures("on_feb_1")
     def test_set_back_to_projected_every_figure_is_as_it_was(
@@ -408,12 +404,12 @@ class TestCarryForward:
     ):
         """Undone from the cancelled row's own popup: it asks $800.00 again, Jan 30's the $0.00."""
         card, payoff = _owed(seed_user, seed_periods)
-        old, own = _row_of(payoff, _JAN_16), _row_of(payoff, _JAN_30)
-        before = (_reads(old, _JAN_20), _reads(own, _JAN_20))
+        old, own = row_answering(payoff, _JAN_16), row_answering(payoff, _JAN_30)
+        before = (price_read_at(old, _JAN_20), price_read_at(own, _JAN_20))
         assert before == (_EIGHT_HUNDRED, _ZERO)
         checking = _checking(seed_user, card, _JAN_20, _JAN_29, _FEB_12, _FEB_26)
         assert _carry(auth_client, seed_periods[1]).status_code == 200
-        assert _reads(own, _JAN_20) == _EIGHT_HUNDRED
+        assert price_read_at(own, _JAN_20) == _EIGHT_HUNDRED
 
         response = _save(
             auth_client, old,
@@ -422,7 +418,7 @@ class TestCarryForward:
 
         assert response.status_code == 200, response.data[:400]
         db.session.expire_all()
-        assert (_reads(old, _JAN_20), _reads(own, _JAN_20)) == before
+        assert (price_read_at(old, _JAN_20), price_read_at(own, _JAN_20)) == before
         assert _checking(seed_user, card, _JAN_20, _JAN_29, _FEB_12, _FEB_26) == checking
 
 
@@ -439,16 +435,16 @@ class TestThePopup:
         $150.00 from it.  The grid reloads, three columns having changed.
         """
         card, payoff = _owed(seed_user, seed_periods)
-        row = _row_of(payoff, _JAN_16)
+        row = row_answering(payoff, _JAN_16)
 
         response = _save(auth_client, row, pay_period_id=str(seed_periods[3].id))
 
         assert response.status_code == 200, response.data[:400]
         assert response.headers["HX-Trigger"] == "gridRefresh"
         assert _is_cancelled_at_home(row, seed_periods[1], _JAN_16)
-        assert _is_cancelled_at_home(_row_of(payoff, _JAN_30), seed_periods[2], _JAN_30)
+        assert _is_cancelled_at_home(row_answering(payoff, _JAN_30), seed_periods[2], _JAN_30)
         assert _asking(payoff)[:3] == [_JAN_2, _FEB_13, _FEB_27]
-        assert _reads(_row_of(payoff, _FEB_13), _JAN_22) == Decimal("850.00")
+        assert price_read_at(row_answering(payoff, _FEB_13), _JAN_22) == Decimal("850.00")
         assert _checking(seed_user, card, _JAN_22, _JAN_29, _FEB_12, _FEB_26) == (
             _A_THOUSAND, _A_THOUSAND, Decimal("150.00"),
         )
@@ -459,15 +455,15 @@ class TestThePopup:
     ):
         """Jan 16's moved to Jan 30's: Jan 30's asks the $800.00, Feb 13's the $50.00."""
         card, payoff = _owed(seed_user, seed_periods)
-        row = _row_of(payoff, _JAN_16)
+        row = row_answering(payoff, _JAN_16)
 
         response = _save(auth_client, row, pay_period_id=str(seed_periods[2].id))
 
         assert response.status_code == 200, response.data[:400]
         assert _is_cancelled_at_home(row, seed_periods[1], _JAN_16)
         assert _asking(payoff)[:3] == [_JAN_2, _JAN_30, _FEB_13]
-        assert _reads(_row_of(payoff, _JAN_30), _JAN_22) == _EIGHT_HUNDRED
-        assert _reads(_row_of(payoff, _FEB_13), _JAN_22) == _FIFTY
+        assert price_read_at(row_answering(payoff, _JAN_30), _JAN_22) == _EIGHT_HUNDRED
+        assert price_read_at(row_answering(payoff, _FEB_13), _JAN_22) == _FIFTY
         assert _checking(seed_user, card, _JAN_22, _JAN_29, _FEB_12) == (
             _A_THOUSAND, Decimal("200.00"),
         )
@@ -482,11 +478,11 @@ class TestThePopup:
         gone, so it stays paid, and the popup names only the two it cancels.
         """
         _, payoff = _owed(seed_user, seed_periods)
-        _type_over(_row_of(payoff, _JAN_30), "300.00")
-        paid = _row_of(payoff, _FEB_13)
-        _type_over(paid, "100.00")
-        _settle(paid, _JAN_20)
-        row = _row_of(payoff, _JAN_16)
+        type_over_payment(row_answering(payoff, _JAN_30), "300.00")
+        paid = row_answering(payoff, _FEB_13)
+        type_over_payment(paid, "100.00")
+        settle_payment(paid, _JAN_20)
+        row = row_answering(payoff, _JAN_16)
 
         words, _hidden = _captions(auth_client, row)[seed_periods[4].id]
         response = _save(auth_client, row, pay_period_id=str(seed_periods[4].id))
@@ -501,11 +497,11 @@ class TestThePopup:
     def test_each_row_it_cancels_is_logged(self, auth_client, seed_user, seed_periods):
         """Jan 16's moved to Feb 13's: one update event for it and one for Jan 30's."""
         _, payoff = _owed(seed_user, seed_periods)
-        rows = [_row_of(payoff, day).id for day in (_JAN_16, _JAN_30)]
+        rows = [row_answering(payoff, day).id for day in (_JAN_16, _JAN_30)]
 
         with LogCapture("app.services.transfer_service") as log:
             response = _save(
-                auth_client, _row_of(payoff, _JAN_16),
+                auth_client, row_answering(payoff, _JAN_16),
                 pay_period_id=str(seed_periods[3].id),
             )
 
@@ -522,7 +518,7 @@ class TestThePopup:
     def test_an_earlier_paycheck_is_refused(self, auth_client, seed_user, seed_periods):
         """Feb 13's moved to Jan 30's: a designed 400 saying what to do, and nothing written."""
         _, payoff = _owed(seed_user, seed_periods)
-        row = _row_of(payoff, _FEB_13)
+        row = row_answering(payoff, _FEB_13)
         before = (_asking(payoff), row.version_id)
 
         response = _save(auth_client, row, pay_period_id=str(seed_periods[2].id))
@@ -540,7 +536,7 @@ class TestThePopup:
     ):
         """$300 typed, or Paid picked, beside the move: refused, the row as it was."""
         _, payoff = _owed(seed_user, seed_periods)
-        row = _row_of(payoff, _JAN_16)
+        row = row_answering(payoff, _JAN_16)
         version = row.version_id
         typed = (
             {"amount": "300.00"} if stated == "amount"
@@ -564,7 +560,7 @@ class TestThePopup:
     ):
         """No date box on the row, and a crafted date is refused, beside a move or not."""
         _, payoff = _owed(seed_user, seed_periods)
-        row = _row_of(payoff, _JAN_16)
+        row = row_answering(payoff, _JAN_16)
         typed = {"pay_period_id": str(seed_periods[2].id)} if moves else {}
 
         assert _date_box(auth_client, row) is False
@@ -588,7 +584,7 @@ class TestThePopup:
         the move would cancel what the save asks to plan again.
         """
         _, payoff = _owed(seed_user, seed_periods)
-        row = _row_of(payoff, _JAN_16)
+        row = row_answering(payoff, _JAN_16)
         cancelled = str(ref_cache.status_id(StatusEnum.CANCELLED))
         assert _save(auth_client, row, status_id=cancelled).status_code == 200
         assert "pay_period_id" not in dict(_rendered(auth_client, row)[1])
@@ -608,7 +604,7 @@ class TestThePopup:
     ):
         """Cancelled is what the move writes, and a note is kept on the row it cancels."""
         _, payoff = _owed(seed_user, seed_periods)
-        row = _row_of(payoff, _JAN_16)
+        row = row_answering(payoff, _JAN_16)
 
         response = _save(
             auth_client, row, pay_period_id=str(seed_periods[3].id),
@@ -619,7 +615,7 @@ class TestThePopup:
         assert response.status_code == 200, response.data[:400]
         assert _is_cancelled_at_home(row, seed_periods[1], _JAN_16)
         assert row.notes == "Waiting on the refund"
-        assert _is_cancelled_at_home(_row_of(payoff, _JAN_30), seed_periods[2], _JAN_30)
+        assert _is_cancelled_at_home(row_answering(payoff, _JAN_30), seed_periods[2], _JAN_30)
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_a_save_in_its_own_paycheck_moves_nothing(
@@ -627,7 +623,7 @@ class TestThePopup:
     ):
         """The box posts its own paycheck on every save: a note alone leaves it unpaid."""
         _, payoff = _owed(seed_user, seed_periods)
-        row = _row_of(payoff, _JAN_16)
+        row = row_answering(payoff, _JAN_16)
 
         response = _save(auth_client, row, notes="Ask about the fee")
 
@@ -650,7 +646,7 @@ class TestThePopupSaysItFirst:
         """
         _, payoff = _owed(seed_user, seed_periods)
 
-        said = _captions(auth_client, _row_of(payoff, _JAN_30))
+        said = _captions(auth_client, row_answering(payoff, _JAN_30))
 
         assert all(hidden for _words, hidden in said.values())
         assert said[seed_periods[3].id][0] == (
@@ -674,7 +670,7 @@ class TestThePopupSaysItFirst:
     ):
         """The last saved paycheck's own row cancelled: nothing saved is left to name."""
         _, payoff = _owed(seed_user, seed_periods)
-        last = _row_of(payoff, seed_periods[-1].start_date)
+        last = row_answering(payoff, seed_periods[-1].start_date)
         transfer_service.update_transfer(
             last.id, last.user_id,
             status_id=ref_cache.status_id(StatusEnum.CANCELLED),
@@ -682,7 +678,7 @@ class TestThePopupSaysItFirst:
         db.session.commit()
 
         words, _hidden = _captions(
-            auth_client, _row_of(payoff, _JAN_30),
+            auth_client, row_answering(payoff, _JAN_30),
         )[seed_periods[-1].id]
 
         assert words.endswith(
@@ -693,15 +689,15 @@ class TestThePopupSaysItFirst:
     def test_only_a_payoff_row_has_them(self, auth_client, seed_user, seed_periods):
         """A fixed transfer into the card moves (ruling#2991), so its popup says nothing."""
         card, _payment = _owed(seed_user, seed_periods)
-        standing = _standing(seed_user, card, _JAN_30)
+        standing = monthly_transfer(seed_user, card, _JAN_30)
 
-        assert not _captions(auth_client, _row_of(standing, _JAN_30))
+        assert not _captions(auth_client, row_answering(standing, _JAN_30))
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_a_locked_box_has_none(self, auth_client, seed_user, seed_periods):
         """A cancelled row's box is disabled, so no paycheck can be picked to name."""
         _, payoff = _owed(seed_user, seed_periods)
-        row = _row_of(payoff, _JAN_30)
+        row = row_answering(payoff, _JAN_30)
         transfer_service.update_transfer(
             row.id, row.user_id, status_id=ref_cache.status_id(StatusEnum.CANCELLED),
         )

@@ -35,6 +35,16 @@ from app.services.recurrence import (
     reauthor_rule,
     recurrence_spec,
 )
+from tests._definition_edits import delete_by_its_popover, save_edit
+from tests._held_clock import held_at
+from tests._recurring_items import (
+    empty_savings,
+    every_row_of,
+    monthly_transfer,
+    row_answering,
+    schedule_of,
+)
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -43,12 +53,8 @@ from tests._test_helpers import (
     make_loan_payment_template,
     months_deleted,
 )
-from tests.test_routes._statement_forms import form_fields
-from tests.test_routes.test_a_line_re_dated import _pay, _re_date, _rows
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete, _savings
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates, _saved
-from tests.test_routes.test_card_repeating_row_moved import _row_of, _schedule, _standing
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_a_line_re_dated import _pay, _re_date
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates
 
 _FEB_15 = date(2026, 2, 15)
 _MAR_15 = date(2026, 3, 15)
@@ -68,7 +74,7 @@ _FEB_14_2023 = date(2023, 2, 14)
 @pytest.fixture(name="on_mar_20", autouse=True)
 def _on_mar_20():
     """Today is Mar 20, inside Mar 13's paycheck, before anyone signs in."""
-    with _held_at(_MAR_20):
+    with held_at(_MAR_20):
         yield
 
 
@@ -90,7 +96,7 @@ def _beside_the_payment(seed_user, loan, starts_on):
     """The loan's own payment, and a $100.00 transfer into it monthly from *starts_on*."""
     own = make_loan_payment_template(db.session, seed_user, loan)
     db.session.commit()
-    return own, _standing(seed_user, loan, starts_on, price="100.00")
+    return own, monthly_transfer(seed_user, loan, starts_on, price="100.00")
 
 
 def _press(client, definition, act):
@@ -114,30 +120,30 @@ class TestTheLoansPaymentIsArchived:
         May move to the 1st.  The four payments are the four there were.
         """
         own, extra = _beside_the_payment(seed_user, _loan(seed_user, _DEC_10), _FEB_15)
-        _pay(auth_client, _row_of(extra, _FEB_15))
-        every = set(_rows(extra))
-        may = _row_of(extra, _MAY_15).id
+        _pay(auth_client, row_answering(extra, _FEB_15))
+        every = set(every_row_of(extra))
+        may = row_answering(extra, _MAY_15).id
 
         _press(auth_client, own, "archive")
 
         assert _live_dates(extra) == [_FEB_15, _MAR_15, _APR_1, _MAY_1]
-        assert set(_rows(extra)) == every
-        assert _row_of(extra, _MAY_1).id == may
+        assert set(every_row_of(extra)) == every
+        assert row_answering(extra, _MAY_1).id == may
         assert extra.recurrence_rule.newest.starts_on == _APR_1
 
     def test_a_loan_years_older(self, auth_client, seed_user):
         """First installment Mar 18 2023: April and May move to the 18th, none beside them."""
         loan = _loan(seed_user, _FEB_14_2023, payment_day=18)
         own, extra = _beside_the_payment(seed_user, loan, _FEB_15)
-        _pay(auth_client, _row_of(extra, _FEB_15))
-        every = set(_rows(extra))
+        _pay(auth_client, row_answering(extra, _FEB_15))
+        every = set(every_row_of(extra))
 
         _press(auth_client, own, "archive")
 
         assert _live_dates(extra) == [
             _FEB_15, _MAR_15, date(2026, 4, 18), date(2026, 5, 18),
         ]
-        assert set(_rows(extra)) == every
+        assert set(every_row_of(extra)) == every
         assert extra.recurrence_rule.newest.starts_on == date(2026, 4, 18)
 
     def test_the_transfers_first_payment_is_two_months_ahead(
@@ -149,18 +155,18 @@ class TestTheLoansPaymentIsArchived:
         so its first payment moves to Apr 1 and its second is May 1.
         """
         own, extra = _beside_the_payment(seed_user, _loan(seed_user, _DEC_10), _MAY_15)
-        may = _row_of(extra, _MAY_15).id
+        may = row_answering(extra, _MAY_15).id
 
         _press(auth_client, own, "archive")
 
         assert _live_dates(extra) == [_APR_1, _MAY_1]
-        assert _row_of(extra, _APR_1).id == may
+        assert row_answering(extra, _APR_1).id == may
 
     def test_a_deleted_month_stays_deleted(self, auth_client, seed_user):
         """April deleted before the promotion: April is not owed, and May moves."""
         own, extra = _beside_the_payment(seed_user, _loan(seed_user, _DEC_10), _FEB_15)
-        _pay(auth_client, _row_of(extra, _FEB_15))
-        _delete(auth_client, _row_of(extra, _APR_15))
+        _pay(auth_client, row_answering(extra, _FEB_15))
+        delete_by_its_popover(auth_client, row_answering(extra, _APR_15))
 
         _press(auth_client, own, "archive")
 
@@ -184,7 +190,7 @@ class TestTheLoansPaymentIsArchived:
             calendar_for(extra.user_id),
         )
         db.session.commit()
-        _pay(auth_client, _row_of(extra, _FEB_15))
+        _pay(auth_client, row_answering(extra, _FEB_15))
 
         _press(auth_client, own, "archive")
 
@@ -205,16 +211,16 @@ class TestTheLoansPaymentIsArchived:
         own, extra = _beside_the_payment(
             seed_user, _loan(seed_user, _DEC_10), date(2026, 2, 1),
         )
-        _pay(auth_client, _row_of(extra, date(2026, 2, 1)))
-        _pay(auth_client, _row_of(extra, march))
-        aprils = _row_of(extra, april).id
-        _saved(auth_client, extra, starts_on="2026-03-28")
-        assert _row_of(extra, date(2026, 3, 28)).id == aprils
+        _pay(auth_client, row_answering(extra, date(2026, 2, 1)))
+        _pay(auth_client, row_answering(extra, march))
+        aprils = row_answering(extra, april).id
+        save_edit(auth_client, extra, starts_on="2026-03-28")
+        assert row_answering(extra, date(2026, 3, 28)).id == aprils
 
         _press(auth_client, own, "archive")
 
         assert _live_dates(extra) == [date(2026, 2, 1), march, april, _MAY_1]
-        assert _row_of(extra, april).id == aprils
+        assert row_answering(extra, april).id == aprils
 
     def test_payments_still_ahead_from_the_older_dates_move_too(
         self, auth_client, seed_user,
@@ -225,14 +231,14 @@ class TestTheLoansPaymentIsArchived:
         the 15th, fourteen days late (step#5218).
         """
         own, extra = _beside_the_payment(seed_user, _loan(seed_user, _DEC_10), _FEB_15)
-        _pay(auth_client, _row_of(extra, _FEB_15))
-        april, may = _row_of(extra, _APR_15).id, _row_of(extra, _MAY_15).id
+        _pay(auth_client, row_answering(extra, _FEB_15))
+        april, may = row_answering(extra, _APR_15).id, row_answering(extra, _MAY_15).id
         _re_date(extra, date(2026, 6, 10), 5)
 
         _press(auth_client, own, "archive")
 
         assert _live_dates(extra) == [_FEB_15, _MAR_15, _APR_1, _MAY_1]
-        assert (_row_of(extra, _APR_1).id, _row_of(extra, _MAY_1).id) == (april, may)
+        assert (row_answering(extra, _APR_1).id, row_answering(extra, _MAY_1).id) == (april, may)
         newest = extra.recurrence_rule.newest
         assert (newest.starts_on, newest.from_place) == (_APR_1, 3)
 
@@ -243,14 +249,14 @@ class TestTheLoansPaymentIsArchived:
         out.  So April's keeps its 15th and the loan's day starts with the fourth, on Jun 1.
         """
         own, extra = _beside_the_payment(seed_user, _loan(seed_user, _DEC_10), _FEB_15)
-        _pay(auth_client, _row_of(extra, _FEB_15))
-        april = _row_of(extra, _APR_15).id
+        _pay(auth_client, row_answering(extra, _FEB_15))
+        april = row_answering(extra, _APR_15).id
         _re_date(extra, date(2026, 6, 10), 4)
 
         _press(auth_client, own, "archive")
 
         assert _live_dates(extra) == [_FEB_15, _MAR_15, _APR_15]
-        assert _row_of(extra, _APR_15).id == april
+        assert row_answering(extra, _APR_15).id == april
         newest = extra.recurrence_rule.newest
         assert (newest.starts_on, newest.from_place) == (date(2026, 6, 1), 4)
 
@@ -262,7 +268,7 @@ class TestAPaymentEveryPaycheck:
     def _every_paycheck(self, seed_user, loan, first):
         """The loan's own payment, and a transfer into it every paycheck from *first*."""
         own, extra = _beside_the_payment(seed_user, loan, first)
-        for row in _rows(extra).values():
+        for row in every_row_of(extra).values():
             db.session.delete(row)
         rule = extra.recurrence_rule
         reauthor_rule(
@@ -271,7 +277,7 @@ class TestAPaymentEveryPaycheck:
             calendar_for(extra.user_id),
         )
         transfer_recurrence.generate_for_template(
-            extra, _schedule(extra.user_id), seed_user["scenario"].id,
+            extra, schedule_of(extra.user_id), seed_user["scenario"].id,
         )
         db.session.commit()
         return own, extra
@@ -289,12 +295,12 @@ class TestAPaymentEveryPaycheck:
         )
         paydays = _live_dates(extra)
         assert paydays == [date(2026, 4, 10), date(2026, 4, 24), date(2026, 5, 8)]
-        every = {day: _row_of(extra, day).id for day in paydays}
+        every = {day: row_answering(extra, day).id for day in paydays}
 
         _press(auth_client, own, "archive")
 
         assert _live_dates(extra) == paydays[1:]
-        assert [_row_of(extra, day).id for day in paydays[1:]] == [
+        assert [row_answering(extra, day).id for day in paydays[1:]] == [
             every[day] for day in paydays[:-1]
         ]
 
@@ -303,14 +309,14 @@ class TestAPaymentEveryPaycheck:
         own, extra = self._every_paycheck(
             seed_user, _loan(seed_user, _DEC_10), date(2026, 2, 13),
         )
-        paydays, every = _live_dates(extra), set(_rows(extra))
-        _pay(auth_client, _row_of(extra, date(2026, 2, 13)))
-        _pay(auth_client, _row_of(extra, date(2026, 2, 27)))
+        paydays, every = _live_dates(extra), set(every_row_of(extra))
+        _pay(auth_client, row_answering(extra, date(2026, 2, 13)))
+        _pay(auth_client, row_answering(extra, date(2026, 2, 27)))
 
         _press(auth_client, own, "archive")
 
         assert _live_dates(extra) == paydays
-        assert set(_rows(extra)) == every
+        assert set(every_row_of(extra)) == every
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -322,7 +328,7 @@ class TestTheOtherDoorsThatWriteTheStart:
     ):
         """February paid, then archived, and brought back once it is alone."""
         own, extra = _beside_the_payment(seed_user, _loan(seed_user, _DEC_10), _FEB_15)
-        _pay(auth_client, _row_of(extra, _FEB_15))
+        _pay(auth_client, row_answering(extra, _FEB_15))
         _press(auth_client, extra, "archive")
         _press(auth_client, own, "archive")
         assert _live_dates(extra) == [_FEB_15]
@@ -342,8 +348,8 @@ class TestTheOtherDoorsThatWriteTheStart:
             anchor_balance=Decimal("0.00"), observed_on=date(2026, 1, 2),
         )
         db.session.commit()
-        extra = _standing(seed_user, account, _FEB_15, price="100.00")
-        _delete(auth_client, _row_of(extra, _MAR_15))
+        extra = monthly_transfer(seed_user, account, _FEB_15, price="100.00")
+        delete_by_its_popover(auth_client, row_answering(extra, _MAR_15))
         response = auth_client.post(f"/accounts/{account.id}/loan/setup", data={
             "original_principal": "200000.00", "anchor_balance": "199000.00",
             "anchor_date": "2026-03-20", "interest_rate": "5.000",
@@ -360,12 +366,12 @@ class TestTheOtherDoorsThatWriteTheStart:
         loan = _loan(seed_user, date(2026, 1, 10))
         own = make_loan_payment_template(db.session, seed_user, loan)
         transfer_recurrence.generate_for_template(
-            own, _schedule(own.user_id), seed_user["scenario"].id,
+            own, schedule_of(own.user_id), seed_user["scenario"].id,
         )
         db.session.commit()
         february, march = date(2026, 2, 1), date(2026, 3, 1)
-        _pay(auth_client, _row_of(own, february))
-        _pay(auth_client, _row_of(own, march))
+        _pay(auth_client, row_answering(own, february))
+        _pay(auth_client, row_answering(own, march))
         url = f"/accounts/{loan.id}/loan"
         page = auth_client.get(url).data.decode()
         posted = MultiDict(
@@ -387,16 +393,16 @@ class TestTheOtherDoorsThatWriteTheStart:
         February's and March's went to savings and stay.  Apr 15 is before the loan's
         first installment, so nothing is owed that day: its payment moves to May 1.
         """
-        extra = _standing(seed_user, _savings(seed_user), _FEB_15, price="100.00")
+        extra = monthly_transfer(seed_user, empty_savings(seed_user), _FEB_15, price="100.00")
         loan = _loan(seed_user, date(2026, 4, 5))
-        april = _row_of(extra, _APR_15).id
-        _pay(auth_client, _row_of(extra, _FEB_15))
-        _pay(auth_client, _row_of(extra, _MAR_15))
+        april = row_answering(extra, _APR_15).id
+        _pay(auth_client, row_answering(extra, _FEB_15))
+        _pay(auth_client, row_answering(extra, _MAR_15))
 
-        _saved(auth_client, extra, to_account_id=str(loan.id))
+        save_edit(auth_client, extra, to_account_id=str(loan.id))
 
         assert _live_dates(extra) == [_FEB_15, _MAR_15, _MAY_1]
-        assert _row_of(extra, _MAY_1).id == april
+        assert row_answering(extra, _MAY_1).id == april
         assert extra.recurrence_rule.newest.starts_on == _MAY_1
 
 
@@ -414,6 +420,6 @@ def test_the_next_due_box_opens_on_the_date_the_loan_gave(
     _press(auth_client, own, "unarchive")
     assert _live_dates(extra) == [_APR_1, _MAY_1]
 
-    _saved(auth_client, extra, starts_on="2026-04-05")
+    save_edit(auth_client, extra, starts_on="2026-04-05")
 
     assert _live_dates(extra) == [date(2026, 4, 5), date(2026, 5, 5)]

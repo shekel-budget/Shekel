@@ -53,18 +53,13 @@ from app.services.statement_import._reads import (
     orphan_merchants_by_import,
 )
 
+from tests import _csv_builder as build
 from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import matched
+from tests._ledger_rows import a_transaction
+from tests._statement_rows import a_bank_line, a_merchant, a_sighting, an_import
 from tests._test_helpers import create_account_of_type, create_custom_debt
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_merchant,
-    a_sighting,
-    a_transaction,
-    an_import,
-)
 
-from . import _csv_builder as build
 
 _SOURCE = StatementSourceEnum.SECU_CHECKING_CSV
 

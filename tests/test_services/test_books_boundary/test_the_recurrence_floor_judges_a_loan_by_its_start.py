@@ -35,20 +35,14 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import account_opening_fact, books_start
 from app.services.recurring_definition import resolved_rule_of
 from app.utils.by_day import ByDay
+from tests._definition_edits import as_flashed
+from tests._planned_rows import account_opened_early, paycheck_save_into, planned_transfers_of
 from tests._test_helpers import (
     create_loan_account,
     create_loan_with_a_late_opening_record,
     loan_params_for,
     LoanSpec,
     months_deleted,
-)
-from tests.test_routes.test_archived_rows_bound_the_books import (
-    _flashed,
-    _monthly_save_into,
-    _transfers,
-)
-from tests.test_services.test_opening_restatement_planned_rows import (
-    _account_opened_early,
 )
 
 #: The loan's origination, the day its books start.
@@ -99,13 +93,13 @@ class TestTheFloorIsTheLoansStart:
         with app.app_context():
             loan = _a_loan_recorded_late(seed_user)
 
-            template = _monthly_save_into(seed_user, seed_periods, loan)
+            template = paycheck_save_into(seed_user, seed_periods, loan)
 
             resolved = resolved_rule_of(
                 template, BalanceContext.build(seed_user["user"].id),
             )
             assert resolved.books_opened == ByDay(_ORIGINATED)
-            assert _due_days(_transfers(template.id, deleted=False)) == [
+            assert _due_days(planned_transfers_of(template.id, deleted=False)) == [
                 period.start_date for period in seed_periods
             ]
 
@@ -124,8 +118,8 @@ class TestTheUnarchiveJudgesTheLoanByItsStart:
         """
         with app.app_context():
             loan = _a_loan_recorded_late(seed_user)
-            template = _monthly_save_into(seed_user, seed_periods, loan)
-            every = {row.id for row in _transfers(template.id)}
+            template = paycheck_save_into(seed_user, seed_periods, loan)
+            every = {row.id for row in planned_transfers_of(template.id)}
             # The control: every paycheck got its row, so the unarchive is
             # asked about the six in the window.
             assert len(every) == len(seed_periods) == 10
@@ -135,7 +129,7 @@ class TestTheUnarchiveJudgesTheLoanByItsStart:
             db.session.expire_all()
             # The control: the archive hid every row.
             assert {
-                row.id for row in _transfers(template.id, deleted=True)
+                row.id for row in planned_transfers_of(template.id, deleted=True)
             } == every
 
             resp = auth_client.post(
@@ -146,7 +140,7 @@ class TestTheUnarchiveJudgesTheLoanByItsStart:
             assert b"deleted:" not in resp.data
             db.session.expire_all()
             assert {
-                row.id for row in _transfers(template.id, deleted=False)
+                row.id for row in planned_transfers_of(template.id, deleted=False)
             } == every
 
 
@@ -184,8 +178,8 @@ class TestALoanStartingAfterEveryRecord:
                 seed_user, db.session,
                 LoanSpec(principal=_PRINCIPAL, origination_date=_ORIGINATED),
             )
-            savings = _account_opened_early(seed_user, name="Savings")
-            template = _monthly_save_into(seed_user, seed_periods, loan)
+            savings = account_opened_early(seed_user, name="Savings")
+            template = paycheck_save_into(seed_user, seed_periods, loan)
             assert auth_client.post(
                 f"/transfers/{template.id}/archive",
             ).status_code == 302
@@ -210,7 +204,7 @@ class TestALoanStartingAfterEveryRecord:
             loan_params_for(db.session, loan.id).origination_date = later
             # The definition moves; its hidden rows stay where they sit, each changed by
             # hand, which no unarchive moves unasked.
-            for row in _transfers(template.id):
+            for row in planned_transfers_of(template.id):
                 row.is_override = True
             template = db.session.get(TransferTemplate, template.id)
             template.newest_to_account_id = savings.id
@@ -220,12 +214,12 @@ class TestALoanStartingAfterEveryRecord:
             assert (latest_row, later) == (date(2026, 3, 20), date(2026, 3, 27))
             assert books_start(loan.id).opened_on == later
             held = {
-                row.id for row in _transfers(template.id)
+                row.id for row in planned_transfers_of(template.id)
                 if row.due_date <= later
             }
             # Jan 2, Jan 16, Jan 30, Feb 13, Feb 27, Mar 13 and Mar 27.
             assert len(held) == 7
-            assert {row.to_account_id for row in _transfers(template.id)} == {
+            assert {row.to_account_id for row in planned_transfers_of(template.id)} == {
                 loan.id,
             }
 
@@ -236,10 +230,10 @@ class TestALoanStartingAfterEveryRecord:
             assert resp.status_code == 200
             # Checking's books open 2024-01-04, so the sentence names only the
             # account whose books open on the day that holds the rows.
-            assert _flashed(
+            assert as_flashed(
                 "7 items due 2026-01-02 to 2026-03-27 stay deleted: they fall "
                 "inside Test Loan's books, which open 2026-03-27."
             ) in resp.data
             db.session.expire_all()
-            assert not held & {row.id for row in _transfers(template.id)}
+            assert not held & {row.id for row in planned_transfers_of(template.id)}
             assert months_deleted(template) == [(place, None) for place in range(1, 8)]

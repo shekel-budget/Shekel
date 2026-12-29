@@ -25,11 +25,11 @@ from app.services.balance_at import BalanceContext, balance_at
 from app.services.cash_ledger import account_opening_fact
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
+from tests._held_clock import held_at
+from tests._statement_forms import reconcile_form_fields, reconcile_offerable
 from tests._test_helpers import create_account_via_service, create_transfer
-from tests.test_routes._statement_forms import reconcile_form_fields, reconcile_offerable
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_cc5_4a5c_reconcile_panel import _panel, _post
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
 
 _JAN_16, _JAN_19 = date(2026, 1, 16), date(2026, 1, 19)
 
@@ -39,7 +39,7 @@ _ASKS = "Is this transfer already in the $1,000.00 you opened Savings with on Ja
 @pytest.fixture(name="today", autouse=True)
 def _on_jan_19():
     """Today is Jan 19, from before the client signs in."""
-    with _held_at(_JAN_19):
+    with held_at(_JAN_19):
         yield
 
 
@@ -59,7 +59,7 @@ class _List:
             amount=Decimal("200.00"), due_date=planned,
         )
         db.session.commit()
-        _true_up(self.checking, "-500.00", _JAN_19)
+        true_up_card(self.checking, "-500.00", _JAN_19)
         self.page = _panel(client, self.checking.id)
 
     @property
@@ -189,7 +189,7 @@ def test_savings_own_list_asks_of_both_accounts(ticks, seed_user, was_out, holds
     )
     ticks.transfer.from_account = holiday
     db.session.commit()
-    _true_up(ticks.savings, "900.00", _JAN_19)
+    true_up_card(ticks.savings, "900.00", _JAN_19)
     ticks.shows, ticks.page = ticks.savings, _panel(ticks.client, ticks.savings.id)
     opened_with = account_opening_fact(holiday.id).balance_id
     assert "Was it already out of the $500.00 you opened Holiday with on Jan 16?" in _words(

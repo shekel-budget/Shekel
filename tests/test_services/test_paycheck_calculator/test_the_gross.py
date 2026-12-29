@@ -15,20 +15,16 @@ from app.services.payroll_basis import PayrollBasis
 from tests._empty import EMPTY_LIST
 from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
-
-from ._helpers import (
-    TWO_PLACES,
-    FakeRaise,
-    _period,
-    FakeRule,
-    twelve_rule,
+from tests.test_services._paycheck_stand_ins import (
     FakeDeduction,
     FakeFicaRules,
     FakeProfile,
-    _WALK_OPENS,
-    _walked_pay,
+    FakeRaise,
+    FakeRule,
     wages_before,
 )
+
+from ._helpers import TWO_PLACES, _period, twelve_rule, _WALK_OPENS, _walked_pay
 
 
 class TestTheGrossIsARateAndNotAShareOfAYear:

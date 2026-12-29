@@ -33,30 +33,24 @@ from app.services import cash_anchor_service, cash_ledger, transfer_service
 from app.services.liability_sign import owed
 from app.services.opening_service import BooksOpening, apply_opening_restatement
 from app.utils.balance_predicates import is_projected
+from tests._card_charges import plan_charge
+from tests._card_payments import checking_and_card, one_off_payment
+from tests._card_terms import a_visa
 from tests._events import BankDay, HowKnown, event_of, events_of, matched
+from tests._held_clock import held_at
+from tests._reconcile_ticks import panel_of, sides_of, tick_and_save
 from tests._test_helpers import create_account_via_service
 from tests._form_controls import BrowserHoldsThePress, press
+from tests._typed_balances import balance_it_is_not_in, say_checking_holds
+from tests.test_routes._reconcile_page import payment_on_the_cards_statement
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _answer,
-    _checking_typed,
     _List,
-    _not_yet_in,
     _said,
     _typed,
     _words,
 )
 from tests.test_routes.test_card_repeating_row_moved import _save
-from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_payment import (
-    _cards_line,
-)
-from tests.test_services.test_card_payment_follows_what_is_owed import _balances
-from tests.test_services.test_card_payment_price import _card, _one_off, _spend
-from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
-    _sides,
-    _statement,
-    _tick,
-)
 
 _JAN_2 = date(2026, 1, 2)
 _JAN_3 = date(2026, 1, 3)
@@ -84,7 +78,7 @@ _WAITS = (
 @pytest.fixture(name="on_jan_17", autouse=True)
 def _on_jan_17():
     """Today is Jan 17, the day the balance is typed, from before the client signs in."""
-    with _held_at(_JAN_17):
+    with held_at(_JAN_17):
         yield
 
 
@@ -97,15 +91,15 @@ def _client(request):
 @pytest.fixture(name="card")
 def _the_card(seed_user, seed_periods):
     """The module's card: $800.00 bought on it Jan 3."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
     return card
 
 
 @pytest.fixture(name="extra")
 def _the_payment(seed_user, seed_periods, card):
     """The module's payment: $200.00 from checking, planned for Jan 16."""
-    return _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_16)
+    return one_off_payment(seed_user, card, seed_periods[1], "200.00", _JAN_16)
 
 
 @pytest.fixture(name="balance")
@@ -131,7 +125,7 @@ def _opened(seed_user, owes, on):
 def _ends_at(seed_user, card, on=_JAN_30):
     """``(checking, what the card owes)`` on *on*, read on Jan 17."""
     db.session.expire_all()
-    checking, held = _balances(seed_user, card, _JAN_17, on)
+    checking, held = checking_and_card(seed_user, card, _JAN_17, on)
     return checking, -held
 
 
@@ -155,7 +149,7 @@ def _pressed(client, row, says, *, query="", **typed):
 
 def _days(row):
     """The day and basis of each side of *row*, the paying account's first."""
-    sides = _sides(row)
+    sides = sides_of(row)
     return [sides[account][:2] for account in (row.from_account_id, row.to_account_id)]
 
 
@@ -209,7 +203,7 @@ class TestOneClickPaidAsks:
         assert response.status_code == 200
         assert response.headers["HX-Trigger"] == "gridRefresh"
         assert extra.status_id == ref_cache.status_id(StatusEnum.DONE)
-        assert _not_yet_in(extra, card) == (None if already_in else balance)
+        assert balance_it_is_not_in(extra, card) == (None if already_in else balance)
         assert _ends_at(seed_user, card) == (_IN_IT if already_in else _NOT_IN_IT)
         assert _ends_at(seed_user, card, _JAN_17) == (
             _IN_IT if already_in else _NOT_IN_IT
@@ -232,7 +226,7 @@ class TestOneClickPaidAsks:
 
         assert response.status_code == 200
         db.session.expire_all()
-        assert _not_yet_in(extra, card) == balance
+        assert balance_it_is_not_in(extra, card) == balance
         assert _ends_at(seed_user, card, _JAN_17) == _NOT_IN_IT
 
 
@@ -306,7 +300,7 @@ class TestTheQuestionInThePopup:
         _pressed(client, extra, "Paid", balance_answer=_said(balance, False))
 
         assert not is_projected(extra)
-        assert _not_yet_in(extra, card) == balance
+        assert balance_it_is_not_in(extra, card) == balance
         assert _ends_at(seed_user, card, _JAN_17) == _NOT_IN_IT
 
     @pytest.mark.parametrize("paycheck,due,filled", [
@@ -319,7 +313,7 @@ class TestTheQuestionInThePopup:
         self, client, seed_user, seed_periods, card, paycheck, due, filled,
     ):
         """Its own date while its paycheck runs on Jan 17, else Jan 17; undated, its first day."""
-        row = _one_off(seed_user, card, seed_periods[paycheck], "200.00", due)
+        row = one_off_payment(seed_user, card, seed_periods[paycheck], "200.00", due)
         _typed(card, "800.00")
 
         assert f'value="{filled}" max="2026-01-17"' in _words(_popup(client, row))
@@ -368,7 +362,7 @@ class TestTheQuestionInThePopup:
     def test_sent_before_the_card_was_kept_here(self, client, seed_user, seed_periods):
         """The card's records start with Jan 2's balance, so a Jan 2 payment has no place."""
         card = _opened(seed_user, "0.00", _JAN_2)
-        row = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
+        row = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_5)
         balance = _typed(card, "800.00")
         response = _save(
             client, row, balance_answer=_said(balance, True),
@@ -391,7 +385,7 @@ class TestTheDayTheCardsRecordsStart:
     ):
         """No date, so planned for Jan 2, the first day of its paycheck and of the card."""
         card = _opened(seed_user, "0.00", _JAN_2)
-        row = _one_off(seed_user, card, seed_periods[0], "200.00", None)
+        row = one_off_payment(seed_user, card, seed_periods[0], "200.00", None)
 
         assert "Is this payment already in the $0.00 you typed for Jan 2?" in (
             _words(_popup(client, row))
@@ -409,7 +403,7 @@ class TestTheDayTheCardsRecordsStart:
         cash_anchor_service.apply_anchor_true_up(
             account=card, new_balance=Decimal("-800.00"), observed_on=_JAN_5,
         )
-        row = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_4)
+        row = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_4)
         assert [
             owed(fact.anchor_balance) for fact in cash_ledger.cash_anchor_facts(card.id)
         ] == [Decimal("700.00"), Decimal("800.00")]
@@ -426,7 +420,7 @@ class TestTheRecordsStartMovedBack:
     def _first_balance(self, seed_user, seed_periods):
         """``(card, payment, the first balance's id)``: $200.00 planned for Jan 5."""
         card = _opened(seed_user, "800.00", _JAN_10)
-        row = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
+        row = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_5)
         apply_opening_restatement(
             account=card, opening=BooksOpening(_JAN_2, Decimal("-100.00"), rewards=None),
         )
@@ -464,7 +458,7 @@ class TestThePayingAccountsList:
         Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (6/5) -- the
         scenario's fixtures and the answer.
         """
-        _checking_typed(seed_user, "800.00")
+        say_checking_holds(seed_user, "800.00")
         listed = _List(client, seed_user["account"])
         assert _ASKS in _words(listed.page)
         assert "data-asks-of-tick=" in _words(listed.page)
@@ -488,9 +482,9 @@ class TestThePayingAccountsList:
         With no date of its own it took checking's day, Jan 17, after the balance: $600.00.
         The card counts it from its paycheck's first day instead.
         """
-        row = _one_off(seed_user, card, seed_periods[0], "200.00", None)
+        row = one_off_payment(seed_user, card, seed_periods[0], "200.00", None)
         balance = _typed(card, "800.00", _JAN_10)
-        _checking_typed(seed_user, "800.00")
+        say_checking_holds(seed_user, "800.00")
         response = _List(client, seed_user["account"]).saved(
             row, **{f"transfer_balance_answer__{row.id}": _said(balance, True)},
         )
@@ -510,7 +504,7 @@ class TestTheCardsOwnList:
         comes off after, so the card owes 800 - 200 = $600.00 from Jan 10 on, which is what
         he typed for Jan 17.  Forgotten, it read $800.00 up to Jan 16.
         """
-        row = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
+        row = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_5)
         first = _typed(card, "800.00", _JAN_10)
         transfer_service.update_transfer(
             row.id, row.user_id,
@@ -518,10 +512,10 @@ class TestTheCardsOwnList:
         )
         db.session.commit()
         _typed(card, "600.00")
-        assert _tick(_statement(seed_user, card), transfers={row.id}) == 1
+        assert tick_and_save(panel_of(seed_user, card), transfers={row.id}) == 1
 
         db.session.expire_all()
-        assert _not_yet_in(row, card) == first
+        assert balance_it_is_not_in(row, card) == first
         assert [day for day, _basis in _days(row)] == [_JAN_10, _JAN_10]
         assert [
             _ends_at(seed_user, card, day)[1] for day in (_JAN_10, _JAN_16, _JAN_17)
@@ -544,8 +538,8 @@ class TestTheCardsOwnLine:
         scenario's fixtures, the day and the answer.
         """
         _pressed(client, extra, "Paid", balance_answer=_said(balance, False))
-        matched(_cards_line(seed_user, card, line_day), extra)
+        matched(payment_on_the_cards_statement(seed_user, card, line_day), extra)
         db.session.commit()
 
         assert _ends_at(seed_user, card) == reads
-        assert _not_yet_in(db.session.get(Transfer, extra.id), card) == balance
+        assert balance_it_is_not_in(db.session.get(Transfer, extra.id), card) == balance

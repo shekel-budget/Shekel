@@ -39,24 +39,16 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from tests._card_charges import plan_charge
+from tests._card_payments import cancel_payment, due_date_payment, one_off_payment
+from tests._card_terms import TERMS_FROM, a_visa_with_no_terms, terms_in_force
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import freeze_today
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import _answered, _no
 from tests.test_routes.test_a_terms_change_moves_the_payments import _row_on
 from tests.test_routes.test_anchor_save_answers_its_surface import _open_editor, _save
 from tests.test_routes.test_the_card_payment_door import _card, _with_its_payoff
-from tests.test_services.test_card_page_figures import _terms_from
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _cancel,
-    _scheduled,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import (
-    _dormant_card,
-    _one_off,
-    _spend,
-)
-from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_4 = date(2026, 1, 4)
@@ -94,7 +86,7 @@ def _paid_by_payoff(seed_user, seed_periods):
     """
     card = _card(seed_user)
     template = _with_its_payoff(seed_user, seed_periods, card)
-    _spend(seed_user, card, seed_periods[0], "100.00", _JAN_12)
+    plan_charge(seed_user, card, seed_periods[0], "100.00", _JAN_12)
     return card, template
 
 
@@ -255,8 +247,8 @@ class TestTheHero:
         dated its Jan 27 due date pays.  It falls on a due date, not a payday.
         """
         card = _card(seed_user)
-        _scheduled(seed_user, card)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        due_date_payment(seed_user, card)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
         page = _page(auth_client, card)
 
@@ -269,7 +261,7 @@ class TestTheHero:
     ):
         """A card no payment names: the hero and its caption, and no payment line."""
         card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
         page = _page(auth_client, card)
 
@@ -366,7 +358,7 @@ class TestThePaymentLinesOnAPayday:
         $300.00 at the end of Jan 29, which the Jan 30 row pays.
         """
         card, _template = _paid_by_payoff(seed_user, seed_periods)
-        _spend(seed_user, card, seed_periods[1], "300.00", _JAN_20)
+        plan_charge(seed_user, card, seed_periods[1], "300.00", _JAN_20)
 
         page = _page(auth_client, card)
 
@@ -395,9 +387,9 @@ class TestThePaymentLinesOfAPaymentOnTheDueDate:
         5 statement, that $100.00.
         """
         card = _card(seed_user)
-        _scheduled(seed_user, card)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _spend(seed_user, card, seed_periods[0], "100.00", _JAN_12)
+        due_date_payment(seed_user, card)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        plan_charge(seed_user, card, seed_periods[0], "100.00", _JAN_12)
 
         page = _page(auth_client, card)
 
@@ -424,10 +416,10 @@ class TestThePaymentLinesOnThePaychecksLastDay:
         The row reaches the card tomorrow (ruling R-G), so the $800.00 owed
         at the end of today is not net of it: one line, no payment above it.
         """
-        card = _dormant_card(seed_user)
-        _terms_from(card, _TERMS_FROM, 29, 24)
-        _scheduled(seed_user, card)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        card = a_visa_with_no_terms(seed_user)
+        terms_in_force(card, TERMS_FROM, 29, 24)
+        due_date_payment(seed_user, card)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
         page = _page(auth_client, card)
 
@@ -475,7 +467,7 @@ class TestTheChipsBeforeTheDueDate:
         owes at the end of Jan 29, $800 + $100 = $900.00.
         """
         card, template = _paid_by_payoff(seed_user, seed_periods)
-        _cancel(_row_on(template, _JAN_16))
+        cancel_payment(_row_on(template, _JAN_16))
 
         page = _page(auth_client, card)
 
@@ -507,7 +499,7 @@ class TestTheChipsAfterTheDueDate:
         The latest statement is still the Jan 5 one: the next closes Feb 5.
         """
         card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
         page = _page(auth_client, card)
 
@@ -535,9 +527,9 @@ class TestTheChipsAfterTheDueDate:
         so grace is lost.  "met" alone: the due date has passed.
         """
         card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _one_off(seed_user, card, seed_periods[1], "300.00", _JAN_20)
-        _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_29)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        one_off_payment(seed_user, card, seed_periods[1], "300.00", _JAN_20)
+        one_off_payment(seed_user, card, seed_periods[1], "200.00", _JAN_29)
 
         page = _page(auth_client, card)
 
@@ -560,8 +552,8 @@ class TestTheChipsAfterTheDueDate:
         the $25.00 minimum was missed and grace lost (ruling#5785).
         """
         card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _one_off(seed_user, card, seed_periods[1], "800.00", _JAN_29)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        one_off_payment(seed_user, card, seed_periods[1], "800.00", _JAN_29)
 
         page = _page(auth_client, card)
 
@@ -600,7 +592,7 @@ class TestTheChipsBesideATrueUp:
         states it above.
         """
         card, _template = _paid_by_payoff(seed_user, seed_periods)
-        _true_up(card, "0.00", _JAN_17)
+        true_up_card(card, "0.00", _JAN_17)
 
         page = _page(auth_client, card)
 
@@ -639,10 +631,10 @@ class TestTheCreditUsedChip:
 
     def _limited(self, seed_user, seed_periods, limit):
         """A card with a *limit* credit limit, $800 Jan 3 and $100 Jan 12 on it."""
-        card = _dormant_card(seed_user)
-        _terms_from(card, _TERMS_FROM, 27, 22, credit_limit=Decimal(limit))
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _spend(seed_user, card, seed_periods[0], "100.00", _JAN_12)
+        card = a_visa_with_no_terms(seed_user)
+        terms_in_force(card, TERMS_FROM, 27, 22, credit_limit=Decimal(limit))
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        plan_charge(seed_user, card, seed_periods[0], "100.00", _JAN_12)
         return card
 
     def test_within_the_limit(self, auth_client, seed_user, seed_periods):
@@ -692,7 +684,7 @@ class TestACardInCredit:
         $0.00 and nothing is left to pay.
         """
         card = _card(seed_user)
-        _true_up(card, "-50.00", _JAN_4)
+        true_up_card(card, "-50.00", _JAN_4)
 
         page = _page(auth_client, card)
 
@@ -766,8 +758,8 @@ class TestTheDayPath:
         "Jan 5 statement $800.00 owed", until then.
         """
         card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _one_off(seed_user, card, seed_periods[0], "300.00", _JAN_4)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        one_off_payment(seed_user, card, seed_periods[0], "300.00", _JAN_4)
 
         page = _page(auth_client, card)
         chart = _chart(page)
@@ -780,8 +772,8 @@ class TestTheDayPath:
 
     def test_a_dormant_card_has_no_statement(self, auth_client, seed_user, seed_periods):
         """No terms: the hero, and in place of the chips and the path, where to save them."""
-        card = _dormant_card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        card = a_visa_with_no_terms(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
         page = _page(auth_client, card)
 

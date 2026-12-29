@@ -35,17 +35,16 @@ from app.enums import RecurrenceUnitEnum, StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
+from tests._definition_edits import delete_by_its_popover, save_edit
+from tests._held_clock import held_at
+from tests._recurring_items import every_row_of, monthly_item, row_answering
 from tests._test_helpers import (
     cadence_payload,
     months_deleted,
     transfer_amount,
     transfer_repriced_by_the_owner,
 )
-from tests.test_routes.test_a_line_re_dated import _monthly, _pay, _rows
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
-from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_a_line_re_dated import _pay
 
 _JAN_25 = date(2026, 1, 25)
 _FEB_16 = date(2026, 2, 16)
@@ -60,7 +59,7 @@ _PAID = StatusEnum.DONE
 @pytest.fixture(name="on_feb_16", autouse=True)
 def _on_feb_16():
     """Today is Feb 16, inside Feb 13's paycheck, held before the owner signs in."""
-    with _held_at(_FEB_16):
+    with held_at(_FEB_16):
         yield
 
 
@@ -71,7 +70,7 @@ def _line(paying):
         (
             (row.occurs_on, row.place_in_line,
              None if row.is_deleted else states[row.status_id])
-            for row in _rows(paying).values()
+            for row in every_row_of(paying).values()
         ),
         key=lambda entry: (entry[0], entry[1] or 0, entry[2] is not None, str(entry[2])),
     )
@@ -84,10 +83,10 @@ def _pair(request, auth_client, seed_user):
     ``seed_periods`` saves the paychecks the rows land in.
     """
     request.getfixturevalue("seed_periods")
-    paying = _monthly(seed_user, "transfer", _JAN_25)
-    _delete(auth_client, _row_of(paying, _FEB_25))
-    _pay(auth_client, _row_of(paying, _MAR_25))
-    _saved(auth_client, paying, starts_on=_FEB_25.isoformat())
+    paying = monthly_item(seed_user, "transfer", _JAN_25)
+    delete_by_its_popover(auth_client, row_answering(paying, _FEB_25))
+    _pay(auth_client, row_answering(paying, _MAR_25))
+    save_edit(auth_client, paying, starts_on=_FEB_25.isoformat())
     assert _line(paying) == [
         (_JAN_25, 1, _OWED), (_FEB_25, 4, _OWED),
         (_MAR_25, 3, _PAID), (_MAR_25, 5, _OWED), (_APR_25, 6, _OWED),
@@ -99,7 +98,7 @@ def _pair(request, auth_client, seed_user):
 def _owed_on(paying, day):
     """The one transfer still to be paid on *day*."""
     (row,) = [
-        row for row in _rows(paying).values()
+        row for row in every_row_of(paying).values()
         if row.occurs_on == day and not row.is_deleted
         and row.status_id == ref_cache.status_id(_OWED)
     ]
@@ -110,7 +109,7 @@ def _paid_on(paying, day):
     """The paid transfers on *day*, oldest first."""
     return sorted(
         (
-            row for row in _rows(paying).values()
+            row for row in every_row_of(paying).values()
             if row.occurs_on == day and row.status_id == ref_cache.status_id(_PAID)
         ),
         key=lambda row: row.id,
@@ -127,14 +126,14 @@ def _repriced(paying, day, figure):
 
 def _cleared(client, paying):
     """Choose "Does not repeat" on the edit page and save it."""
-    _saved(client, paying, recurrence_unit="")
+    save_edit(client, paying, recurrence_unit="")
     assert paying.recurrence_rule is None
-    assert all(row.place_in_line is None for row in _rows(paying).values())
+    assert all(row.place_in_line is None for row in every_row_of(paying).values())
 
 
 def _added_again(client, paying, starts_on):
     """Add a monthly schedule from *starts_on* through the edit page."""
-    _saved(client, paying, **cadence_payload(
+    save_edit(client, paying, **cadence_payload(
         unit=RecurrenceUnitEnum.MONTH, starts_on=starts_on,
     ))
     assert paying.recurrence_rule is not None
@@ -307,11 +306,11 @@ def test_a_permanent_delete_keeps_two_paid_ones(auth_client, seed_user, monkeypa
     (``ck_transfers_adhoc_owns_amount``), on a day of its own or not; step#1189 makes this
     arm a refusal.
     """
-    paying = _monthly(seed_user, "transfer", _JAN_25)
-    _delete(auth_client, _row_of(paying, _FEB_25))
+    paying = monthly_item(seed_user, "transfer", _JAN_25)
+    delete_by_its_popover(auth_client, row_answering(paying, _FEB_25))
     _repriced(paying, _MAR_25, "110.00")
-    _pay(auth_client, _row_of(paying, _MAR_25))
-    _saved(auth_client, paying, starts_on=_FEB_25.isoformat())
+    _pay(auth_client, row_answering(paying, _MAR_25))
+    save_edit(auth_client, paying, starts_on=_FEB_25.isoformat())
     _repriced(paying, _MAR_25, "120.00")
     _pay(auth_client, _owed_on(paying, _MAR_25))
     definition = paying.id

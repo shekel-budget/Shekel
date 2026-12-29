@@ -33,8 +33,14 @@ from app.services.balance_at import BalanceContext
 from app.services.grid_view_service import draws_blank
 from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.transfer_legs import cell_key, leg_of
+from tests._carried_envelopes import (
+    envelope_item,
+    purchase_on_jan_5,
+    repeats_in_no_seeded_paycheck,
+)
 from tests._empty import EMPTY_LIST
 from tests._events import bought, purchases_of
+from tests._reconcile_ticks import panel_typed_for
 from tests._test_helpers import (
     add_txn,
     bare_expense_template,
@@ -48,12 +54,6 @@ from tests._test_helpers import (
     state_template_price,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
-from tests.test_services.test_carry_forward_service._helpers import (
-    _add_entry,
-    _create_envelope_template,
-    _fires_in_no_seed_paycheck,
-)
-from tests.test_services.test_reconcile_service._helpers import _reconciled
 
 _ZERO = Decimal("0.00")
 _JAN_16 = date(2026, 1, 16)
@@ -62,11 +62,11 @@ _JAN_20 = date(2026, 1, 20)
 
 def _envelope(seed_user, period, *purchases):
     """Return a yearly ``$100.00`` Father's Day envelope in *period* holding *purchases*."""
-    template = _create_envelope_template(seed_user, name="Father's Day")
+    template = envelope_item(seed_user, name="Father's Day")
     row = generate_row_of(template, period)
-    _fires_in_no_seed_paycheck(template)
+    repeats_in_no_seeded_paycheck(template)
     for amount in purchases:
-        _add_entry(row, amount)
+        purchase_on_jan_5(row, amount)
     db.session.commit()
     return row
 
@@ -117,7 +117,7 @@ def _drawn(seed_user, month, day):
 
 def _offered(seed_user, day):
     """The statement typed for *day*, and what Reconcile offers to settle against it."""
-    statement = _reconciled(seed_user, observed_on=day)
+    statement = panel_typed_for(seed_user, observed_on=day)
     return statement, {
         group.name: group.settle for group in outstanding_set_of(statement).groups
         if group.settle is not None

@@ -14,11 +14,9 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from tests._recurring_items import repeating_transfer
 from tests._test_helpers import create_account_of_type, create_savings_account
 from tests.oracles.recurrence_baseline import MONTHLY
-from tests.test_services.test_the_recurring_page_counts_a_card_bill_once import (
-    _plain_transfer,
-)
 
 _NOTE = "Not in the totals: it pays the card's bills, which the totals count"
 
@@ -37,8 +35,8 @@ def test_the_card_payment_says_it_is_not_in_the_totals(auth_client, seed_user):
     savings = create_savings_account(
         seed_user, db.session, "Savings", Decimal("500.00"),
     )
-    _plain_transfer(seed_user, card, "500.00", MONTHLY, "Extra to the card", fires_on_day=15)
-    _plain_transfer(seed_user, savings, "75.00", MONTHLY, "To savings", fires_on_day=15)
+    repeating_transfer(seed_user, card, "500.00", MONTHLY, "Extra to the card", fires_on_day=15)
+    repeating_transfer(seed_user, savings, "75.00", MONTHLY, "To savings", fires_on_day=15)
 
     html = auth_client.get("/templates").data.decode()
 

@@ -26,7 +26,7 @@ import sqlalchemy
 
 from app.extensions import db
 from app.services.generation_schedule import GenerationSchedule
-from tests.test_routes.test_retirement._helpers import (
+from tests.test_routes._retirement_page import (
     raise_row,
     save_end_year,
     seed_saveable_raise,

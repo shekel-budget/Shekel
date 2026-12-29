@@ -20,36 +20,12 @@ from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import (
-    carry_forward_service,
-    entry_service,
-    transaction_service,
-)
-from app.services.balance_at import BalanceContext
+from app.services import entry_service, transaction_service
 from app.services.row_valuation import settled_figure
 from app.utils.balance_predicates import is_projected
+from tests._carried_envelopes import assert_rolled_into, envelope_carried, press_carry_forward
 from tests._events import purchases_of
-from tests._test_helpers import (
-    an_entered_day,
-    generate_row_of,
-    repriced_by_the_owner,
-)
-
-from ._helpers import (
-    _add_entry,
-    _assert_rolled_into,
-    _create_envelope_template,
-    _plan_of,
-)
-
-
-def _carry(seed_user, source_period, target_period):
-    """Carry *source_period*'s unpaid rows into *target_period* and commit."""
-    carry_forward_service.carry_forward_unpaid(
-        source_period.id, target_period.id, seed_user["scenario"].id,
-        balance_ctx=BalanceContext.build(seed_user["user"].id),
-    )
-    db.session.commit()
+from tests._test_helpers import an_entered_day, generate_row_of, resolved_amount
 
 
 def _set_back(row):
@@ -57,23 +33,6 @@ def _set_back(row):
     transaction_service.apply_requested_status(
         row, ref_cache.status_id(StatusEnum.PROJECTED),
     )
-
-
-def _carried(seed_user, seed_periods, *purchases, budget="157.60"):
-    """Return ``(source, target)``: an envelope of *budget* carried onto a `$100.00` one.
-
-    The card's own case by default: `$157.60` with nothing spent rolls onto the
-    next paycheck's `$100.00`, which is then worth `$257.60`.
-    """
-    template = _create_envelope_template(seed_user)
-    source = generate_row_of(template, seed_periods[0])
-    target = generate_row_of(template, seed_periods[1])
-    repriced_by_the_owner(source, budget)
-    for amount in purchases:
-        _add_entry(source, amount)
-    db.session.commit()
-    _carry(seed_user, seed_periods[0], seed_periods[1])
-    return source, target
 
 
 class TestTheBudgetComesBackWhole:
@@ -86,31 +45,31 @@ class TestTheBudgetComesBackWhole:
         so the target's loaded ``carried_from`` must follow the cleared link.
         """
         with app.app_context():
-            source, target = _carried(seed_user, seed_periods)
-            _assert_rolled_into(target, "257.60", source)
+            source, target = envelope_carried(seed_user, seed_periods)
+            assert_rolled_into(target, "257.60", source)
 
             _set_back(source)
 
-            _assert_rolled_into(target, "100.00")
-            assert _plan_of(source) == Decimal("157.60")
+            assert_rolled_into(target, "100.00")
+            assert resolved_amount(source) == Decimal("157.60")
 
             db.session.commit()
             assert is_projected(source)
             assert source.closed_on is None
             assert source.rolled_into_id is None
-            _assert_rolled_into(target, "100.00")
+            assert_rolled_into(target, "100.00")
 
     def test_carrying_it_again_rolls_the_budget_once(self, app, seed_user, seed_periods):
         """``100.00 + 157.60 = $257.60``, never ``257.60 + 157.60 = $415.20``."""
         with app.app_context():
-            source, target = _carried(seed_user, seed_periods)
+            source, target = envelope_carried(seed_user, seed_periods)
             _set_back(source)
             db.session.commit()
 
-            _carry(seed_user, seed_periods[0], seed_periods[1])
+            press_carry_forward(seed_user, seed_periods[0], seed_periods[1])
 
             assert settled_figure(source) == Decimal("0.00")
-            _assert_rolled_into(target, "257.60", source)
+            assert_rolled_into(target, "257.60", source)
 
     def test_marking_it_paid_books_the_budget_once(self, app, seed_user, seed_periods):
         """The source books `$157.60` and the target stays at `$100.00`: `$257.60` in all.
@@ -119,7 +78,7 @@ class TestTheBudgetComesBackWhole:
         off the target, or the budget paid in both.
         """
         with app.app_context():
-            source, target = _carried(seed_user, seed_periods)
+            source, target = envelope_carried(seed_user, seed_periods)
             _set_back(source)
             db.session.commit()
 
@@ -128,7 +87,7 @@ class TestTheBudgetComesBackWhole:
 
             assert settled_figure(source) == Decimal("157.60")
             assert source.rolled_into is None
-            _assert_rolled_into(target, "100.00")
+            assert_rolled_into(target, "100.00")
 
     def test_a_partly_spent_envelope_keeps_its_purchases(self, app, seed_user, seed_periods):
         """`$65.00` of `$100.00` spent: `$135.00` falls to `$100.00`, the purchase stays.
@@ -137,16 +96,16 @@ class TestTheBudgetComesBackWhole:
         unspent `$35.00` goes nowhere, which is what Paid on an envelope means.
         """
         with app.app_context():
-            source, target = _carried(
+            source, target = envelope_carried(
                 seed_user, seed_periods, "65.00", budget="100.00",
             )
-            _assert_rolled_into(target, "135.00", source)
+            assert_rolled_into(target, "135.00", source)
 
             _set_back(source)
             db.session.commit()
 
-            _assert_rolled_into(target, "100.00")
-            assert _plan_of(source) == Decimal("100.00")
+            assert_rolled_into(target, "100.00")
+            assert resolved_amount(source) == Decimal("100.00")
             assert [one.amount for one in purchases_of(source)] == [
                 Decimal("65.00"),
             ]
@@ -154,7 +113,7 @@ class TestTheBudgetComesBackWhole:
             transaction_service.settle_transaction(source)
             db.session.commit()
             assert settled_figure(source) == Decimal("65.00")
-            _assert_rolled_into(target, "100.00")
+            assert_rolled_into(target, "100.00")
 
 
 class TestItIsRefusedOnceTheMoneyWasSpent:
@@ -165,7 +124,7 @@ class TestItIsRefusedOnceTheMoneyWasSpent:
     ):
         """Refused with nothing changed; the target set back first, it goes through."""
         with app.app_context():
-            source, target = _carried(seed_user, seed_periods)
+            source, target = envelope_carried(seed_user, seed_periods)
             transaction_service.settle_transaction(target)
             db.session.commit()
             assert settled_figure(target) == Decimal("257.60")
@@ -183,13 +142,13 @@ class TestItIsRefusedOnceTheMoneyWasSpent:
             db.session.commit()
             assert source.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert source.closed_on is not None
-            _assert_rolled_into(target, "257.60", source)
+            assert_rolled_into(target, "257.60", source)
 
             _set_back(target)
             _set_back(source)
             db.session.commit()
-            _assert_rolled_into(target, "100.00")
-            assert _plan_of(source) == Decimal("157.60")
+            assert_rolled_into(target, "100.00")
+            assert resolved_amount(source) == Decimal("157.60")
 
     def test_a_chain_unwinds_from_its_latest_paycheck(self, app, seed_user, seed_periods):
         """Carried twice: the first is refused until the second is set back.
@@ -202,23 +161,23 @@ class TestItIsRefusedOnceTheMoneyWasSpent:
         `$100.00`.
         """
         with app.app_context():
-            first, second = _carried(seed_user, seed_periods)
+            first, second = envelope_carried(seed_user, seed_periods)
             third = generate_row_of(first.template, seed_periods[2])
             db.session.commit()
-            _carry(seed_user, seed_periods[1], seed_periods[2])
-            _assert_rolled_into(third, "357.60", second)
+            press_carry_forward(seed_user, seed_periods[1], seed_periods[2])
+            assert_rolled_into(third, "357.60", second)
 
             with pytest.raises(ValidationError, match="already paid"):
                 _set_back(first)
 
             _set_back(second)
             db.session.commit()
-            _assert_rolled_into(third, "100.00")
-            _assert_rolled_into(second, "257.60", first)
+            assert_rolled_into(third, "100.00")
+            assert_rolled_into(second, "257.60", first)
 
             _set_back(first)
             db.session.commit()
-            _assert_rolled_into(second, "100.00")
+            assert_rolled_into(second, "100.00")
 
 
 class TestAnEnvelopeThatCarriedNothingComesBack:
@@ -237,12 +196,12 @@ class TestAnEnvelopeThatCarriedNothingComesBack:
         `$100.00` payment stands.
         """
         with app.app_context():
-            source, target = _carried(
+            source, target = envelope_carried(
                 seed_user, seed_periods, spent, budget="100.00",
             )
             transaction_service.settle_transaction(target)
             db.session.commit()
-            _assert_rolled_into(target, "100.00", source)
+            assert_rolled_into(target, "100.00", source)
 
             _set_back(source)
             db.session.commit()
@@ -250,8 +209,8 @@ class TestAnEnvelopeThatCarriedNothingComesBack:
             assert is_projected(source)
             assert source.closed_on is None
             assert source.rolled_into is None
-            assert _plan_of(source) == Decimal("100.00")
-            _assert_rolled_into(target, "100.00")
+            assert resolved_amount(source) == Decimal("100.00")
+            assert_rolled_into(target, "100.00")
             assert settled_figure(target) == Decimal("100.00")
 
     def test_a_purchase_removed_since_made_it_money(self, app, seed_user, seed_periods):
@@ -261,12 +220,12 @@ class TestAnEnvelopeThatCarriedNothingComesBack:
         first back would hold that `$40.00` in both, and is refused.
         """
         with app.app_context():
-            source, target = _carried(
+            source, target = envelope_carried(
                 seed_user, seed_periods, "60.00", "40.00", budget="100.00",
             )
             transaction_service.settle_transaction(target)
             db.session.commit()
-            _assert_rolled_into(target, "100.00", source)
+            assert_rolled_into(target, "100.00", source)
             errant = next(
                 one for one in purchases_of(source)
                 if one.amount == Decimal("40.00")
@@ -280,7 +239,7 @@ class TestAnEnvelopeThatCarriedNothingComesBack:
 
             db.session.commit()
             assert source.closed_on is not None
-            _assert_rolled_into(target, "140.00", source)
+            assert_rolled_into(target, "140.00", source)
 
 
 class TestATargetThatLeftThePlanRefusesNothing:
@@ -290,7 +249,7 @@ class TestATargetThatLeftThePlanRefusesNothing:
     def test_a_deleted_target(self, app, seed_user, seed_periods, paid_first):
         """Deleted while planned or after it was paid, the source still comes back."""
         with app.app_context():
-            source, target = _carried(seed_user, seed_periods)
+            source, target = envelope_carried(seed_user, seed_periods)
             target_id = target.id
             if paid_first:
                 transaction_service.settle_transaction(target)
@@ -303,12 +262,12 @@ class TestATargetThatLeftThePlanRefusesNothing:
             db.session.commit()
 
             assert source.rolled_into is None
-            assert _plan_of(source) == Decimal("157.60")
+            assert resolved_amount(source) == Decimal("157.60")
 
     def test_a_cancelled_target(self, app, seed_user, seed_periods):
         """The owner's Clothes case: the cancelled envelope stays cancelled."""
         with app.app_context():
-            source, target = _carried(seed_user, seed_periods)
+            source, target = envelope_carried(seed_user, seed_periods)
             cancelled = ref_cache.status_id(StatusEnum.CANCELLED)
             transaction_service.apply_requested_status(target, cancelled)
             db.session.commit()
@@ -318,7 +277,7 @@ class TestATargetThatLeftThePlanRefusesNothing:
 
             assert source.rolled_into is None
             assert target.status_id == cancelled
-            assert _plan_of(source) == Decimal("157.60")
+            assert resolved_amount(source) == Decimal("157.60")
 
 
 class TestOnlyARevertUndoesIt:
@@ -331,7 +290,7 @@ class TestOnlyARevertUndoesIt:
         so a paid next envelope has no say in it.
         """
         with app.app_context():
-            source, target = _carried(seed_user, seed_periods)
+            source, target = envelope_carried(seed_user, seed_periods)
             transaction_service.settle_transaction(target)
             db.session.commit()
 
@@ -342,4 +301,4 @@ class TestOnlyARevertUndoesIt:
             db.session.commit()
 
             assert source.closed_on == date(2026, 1, 7)
-            _assert_rolled_into(target, "257.60", source)
+            assert_rolled_into(target, "257.60", source)

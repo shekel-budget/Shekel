@@ -8,16 +8,16 @@ from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.services.statement_match import CreationBar, SOURCE_WORDS
 
-from tests.test_services.test_statement_match._builders import (
+from tests._ledger_rows import a_transaction
+from tests._statement_rows import (
     a_bank_line,
-    a_bars,
     a_merchant,
     a_rule,
     a_sighting,
-    a_transaction,
     an_import,
     the_merchant_id,
 )
+from tests.test_services.test_statement_match._builders import a_bars
 
 from ._helpers import (
     CARD_MERCHANT,

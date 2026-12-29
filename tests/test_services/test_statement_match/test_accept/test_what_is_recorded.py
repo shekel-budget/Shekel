@@ -14,13 +14,8 @@ from app.models.transaction import Transaction
 from app.services import statement_match
 
 from tests._events import event, in_balance, match_on, matches, payment_of
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_purchase,
-    a_transaction,
-    an_assertion,
-    an_import,
-)
+from tests._ledger_rows import a_purchase, a_transaction, an_assertion
+from tests._statement_rows import a_bank_line, an_import
 
 from ._helpers import _submit
 

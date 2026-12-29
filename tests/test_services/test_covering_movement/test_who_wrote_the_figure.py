@@ -38,6 +38,9 @@ from tests._events import (
     shown,
     unmatched,
 )
+from tests._filed_lines import add_purchase
+from tests._ledger_rows import an_assertion
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
     one_off_row_of,
@@ -45,15 +48,6 @@ from tests._test_helpers import (
     settle_day_columns,
     typed,
     leftover_answer_for,
-)
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank line and a
-# balance, and presses Add on a line (``tests/_matched_payment.py`` imports them so too).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    add_purchase,
-    an_assertion,
-    an_import,
 )
 
 from ._helpers import (

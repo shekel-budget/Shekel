@@ -28,21 +28,26 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.services import transfer_service
 from app.utils.balance_predicates import is_projected
+from tests._card_charges import plan_charge
+from tests._card_payments import (
+    checking_and_card,
+    due_date_payment,
+    due_date_transfer,
+    generate_payments,
+    payment_due,
+    payment_price,
+)
+from tests._card_terms import a_visa
 from tests._events import event_of
+from tests._held_clock import held_at
+from tests._recurring_items import row_answering
 from tests.test_routes._not_in_the_balance import not_in_it
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _answer,
     _typed,
     _words,
 )
-from tests.test_routes.test_card_repeating_row_moved import _row_of, _save
-from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _scheduled,
-)
-from tests.test_services.test_card_payment_price import _card, _price, _row, _spend
-from tests.test_services.test_due_date_repeat_read_pass import _generate, _payment
+from tests.test_routes.test_card_repeating_row_moved import _save
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_13 = date(2026, 1, 13)
@@ -72,7 +77,7 @@ def _today():
 @pytest.fixture(name="held", autouse=True)
 def _held(today):
     """Today, from before the client signs in."""
-    with _held_at(today):
+    with held_at(today):
         yield
 
 
@@ -85,15 +90,15 @@ def _client(request):
 @pytest.fixture(name="card")
 def _the_card(seed_user, seed_periods):
     """The module's card: $800.00 bought on it Jan 3."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
     return card
 
 
 @pytest.fixture(name="due")
 def _due(seed_user, card):
     """The card's statement balance, scheduled on each due date."""
-    return _scheduled(seed_user, card)
+    return due_date_payment(seed_user, card)
 
 
 def _paid():
@@ -109,8 +114,8 @@ def _early(seed_periods):
 def _ends_at(seed_user, card, due, today=_JAN_14):
     """:data:`_CAME_TRUE`'s three figures, read on *today*."""
     db.session.expire_all()
-    checking, held = _balances(seed_user, card, today, _JAN_30)
-    return checking, -held, _price(due, _FEB_27, today)
+    checking, held = checking_and_card(seed_user, card, today, _JAN_30)
+    return checking, -held, payment_price(due, _FEB_27, today)
 
 
 def _days(row):
@@ -136,7 +141,7 @@ class TestPaidMakesThePlanComeTrue:
         scenario's fixtures, and the two ways the change is made.
         """
         _typed(card, "800.00", _JAN_14)
-        row = _row_of(due, _JAN_27)
+        row = row_answering(due, _JAN_27)
         change = _early(seed_periods)
         if dated is not None:
             assert _save(client, row, **change).status_code == 200
@@ -165,7 +170,7 @@ class TestThePressIsTheDayItLeaves:
 
     def _moved(self, row, period):
         """*row* moved into *period* on Jan 14, before today's sign-in."""
-        with _held_at(_JAN_14):
+        with held_at(_JAN_14):
             transfer_service.update_transfer(
                 row.id, row.user_id, pay_period_id=period.id, is_override=True,
             )
@@ -177,7 +182,7 @@ class TestThePressIsTheDayItLeaves:
         self, client, seed_user, seed_periods, card, due,
     ):
         """$800.00 typed Jan 15, then Paid: he had not sent it, so it comes off that."""
-        row = _row_of(due, _JAN_27)
+        row = row_answering(due, _JAN_27)
         self._moved(row, seed_periods[0])
         _typed(card, "800.00", _JAN_15)
         assert _ends_at(seed_user, card, due, _JAN_15) == _CAME_TRUE
@@ -192,7 +197,7 @@ class TestThePressIsTheDayItLeaves:
         self, client, seed_user, seed_periods, card, due,
     ):
         """Checking on the press, the card on the payment's own date (ruling#4906)."""
-        row = _row_of(due, _JAN_27)
+        row = row_answering(due, _JAN_27)
         self._moved(row, seed_periods[0])
 
         assert _save(client, row, **_paid()).status_code == 200
@@ -208,16 +213,16 @@ class TestThePressIsTheDayItLeaves:
         On Jan 30 checking holds 1,000 - 200 = $800.00 and the card owes 800 - 200 =
         $600.00.
         """
-        fixed = _payment(seed_user, card)
-        _generate(seed_user, fixed)
+        fixed = due_date_transfer(seed_user, card)
+        generate_payments(seed_user, fixed)
         db.session.commit()
-        row = _row(fixed, _JAN_27)
+        row = payment_due(fixed, _JAN_27)
         self._moved(row, seed_periods[0])
 
         assert _save(client, row, **_paid(), **not_in_it(row)).status_code == 200
 
         assert _days(row) == (_JAN_15, _JAN_14)
-        checking, held = _balances(seed_user, card, _JAN_15, _JAN_30)
+        checking, held = checking_and_card(seed_user, card, _JAN_15, _JAN_30)
         assert (checking, -held) == (Decimal("800.00"), Decimal("600.00"))
 
 
@@ -233,7 +238,7 @@ class TestAnAmountHeTypes:
         (ruling#7164).  Checking holds 1,000 - 300 = $700.00 and Feb 27 asks the $500.00 left.
         """
         balance = _typed(card, "800.00", _JAN_14)
-        row = _row_of(due, _JAN_27)
+        row = row_answering(due, _JAN_27)
         change = {"amount": "300.00", **_early(seed_periods)}
 
         response = _save(client, row, **change, **_paid())

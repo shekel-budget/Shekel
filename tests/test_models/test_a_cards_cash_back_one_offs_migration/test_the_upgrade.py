@@ -29,6 +29,8 @@ from app.services.one_off import place_row_of
 from app.services.statement_match._rules import is_inflow
 from tests._card_items import CASH_BACK_ITEM_NAME, held_cash_back_item
 from tests._empty import EMPTY_LIST
+from tests._review_pass import a_scope, an_answers
+from tests._statement_rows import a_bank_line, a_sighting, an_import
 from tests._test_helpers import (
     create_account_of_type,
     give_the_bill_row_its_day_back,
@@ -39,16 +41,9 @@ from tests._test_helpers import (
     resolved_amount,
     run_migration_callable,
     is_an_envelope,
+    a_later_period,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_later_period,
-    a_scope,
-    a_sighting,
-    an_answers,
-    an_import,
-)
 
 from ._helpers import (
     _CASH_BACK,

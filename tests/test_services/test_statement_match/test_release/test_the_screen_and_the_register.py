@@ -16,22 +16,16 @@ from app.services.statement_match import RowKind, accept_match
 
 from tests._empty import EMPTY_TUPLE
 from tests._events import event, payment_of
+from tests._ledger_rows import a_purchase, a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope, accepted_acts
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     capture_sql_statements,
     create_savings_account,
     create_settled_transfer,
     leftover_answer_for,
     typed,
-)
-
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_purchase,
-    a_scope,
-    a_submission,
-    a_transaction,
-    accepted_acts,
-    an_import,
 )
 
 from ._helpers import _record, _a_new_envelope, _release, _a_swipe, _a_submission

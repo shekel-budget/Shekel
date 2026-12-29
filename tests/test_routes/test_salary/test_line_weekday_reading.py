@@ -20,15 +20,10 @@ from app.extensions import db
 from app.models.paycheck_line import PaycheckLine
 from app.services.pay_calendar import calendar_for
 from app.services.payroll_basis import PayrollBasis
+from tests._salary_profiles import day_job_profile, paycheck_line_form
 from tests.test_routes._repeats_on_page import weekday_token
 
-from ._helpers import (
-    _authored_columns,
-    _cadence_payload,
-    _create_profile,
-    _line_form,
-    _prefill_attributes,
-)
+from ._helpers import _authored_columns, _cadence_payload, _prefill_attributes
 
 #: Every payday from the opening through June 2026, with whether a monthly
 #: third-Tuesday line from Jan 20 is taken on it: the paycheck CONTAINING
@@ -65,11 +60,11 @@ class TestALineReadByItsWeekday:
 
     def _add_third_tuesday_line(self, auth_client, seed_user):
         """Add the line through the line form, its weekday token read off the page."""
-        profile = _create_profile(seed_user)
+        profile = day_job_profile(seed_user)
         page = auth_client.get(f"/salary/{profile.id}/edit").data.decode()
         response = auth_client.post(
             f"/salary/{profile.id}/lines",
-            data=_line_form(
+            data=paycheck_line_form(
                 "Union dues",
                 **_cadence_payload(
                     RecurrenceUnitEnum.MONTH,
@@ -129,7 +124,7 @@ class TestALineReadByItsWeekday:
         assert before["weekday_reading"] == "from_start"
         rule_id = line.recurrence_rule.id
         if posts_the_cadence:
-            payload = _line_form(
+            payload = paycheck_line_form(
                 "Union dues", amount="125.00",
                 **_cadence_payload(
                     RecurrenceUnitEnum.MONTH,
@@ -142,7 +137,7 @@ class TestALineReadByItsWeekday:
         else:
             payload = {
                 key: value
-                for key, value in _line_form("Union dues", amount="125.00").items()
+                for key, value in paycheck_line_form("Union dues", amount="125.00").items()
                 if key not in {
                     "starts_on", "repeats_on", "recurrence_end_mode", "end_date",
                     "max_occurrences",
@@ -201,11 +196,11 @@ class TestAReadingBesideABlankStart:
         ceiling box (``None`` for the disabled one beside a monthly unit).
         """
         unit, placement, interval, ceiling = cadence
-        profile = _create_profile(seed_user)
+        profile = day_job_profile(seed_user)
 
         response = auth_client.post(
             f"/salary/{profile.id}/lines",
-            data=_line_form(
+            data=paycheck_line_form(
                 "Crafted",
                 **_cadence_payload(unit, placement, interval=interval, ceiling=ceiling),
                 repeats_on="from_start",

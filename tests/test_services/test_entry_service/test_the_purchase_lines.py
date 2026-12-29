@@ -21,11 +21,8 @@ from app.services.movement_account import owner_accounts
 from app.services.pay_calendar import FiledRow, calendar_for
 from tests._cards import add_card
 from tests._events import bought
+from tests._plans import a_plan, day_of, savings_of
 from tests._test_helpers import capture_sql_statements
-
-# Pylint: ``shekel-private-module-import`` -- the plans the event package's own tests are made on.
-# pylint: disable=shekel-private-module-import
-from tests.test_events._plans import a_plan, day_of, savings_of
 
 
 def _lists(envelopes):

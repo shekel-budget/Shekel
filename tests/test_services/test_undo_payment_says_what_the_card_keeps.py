@@ -35,10 +35,11 @@ from app.services.balance_at import (
     cash_balance_at,
     cash_balance_without_movement,
 )
+from tests._card_payments import payday_payoff, payment_due, settle_payment
+from tests._card_terms import a_visa
 from tests._cards import tick_the_purchases
 from tests._events import payment_of
-from tests.test_services.test_card_payment_follows_what_is_owed import _payoff, _true_up
-from tests.test_services.test_card_payment_price import _card, _row, _settle
+from tests._typed_balances import true_up_card
 from tests.test_services.test_credit_puts_the_row_on_the_card import _groceries, _press
 
 _ZERO = Decimal("0.00")
@@ -58,8 +59,8 @@ def _pass(seed_user):
 
 def _on_the_visa(seed_user, seed_periods):
     """The Visa with its payoff, and the $800 groceries put on it by Credit."""
-    card = _card(seed_user)
-    template = _payoff(seed_user, card)
+    card = a_visa(seed_user)
+    template = payday_payoff(seed_user, card)
     row = _press(_groceries(seed_user, seed_periods[0]))
     return card, template, row
 
@@ -93,7 +94,7 @@ class TestTheLineSaysWhatTheCardKeeps:
         (task#3095's figures).
         """
         card, template, row = _on_the_visa(seed_user, seed_periods)
-        _settle(_row(template, _JAN_16), _JAN_16)
+        settle_payment(payment_due(template, _JAN_16), _JAN_16)
         ctx = _pass(seed_user)
         assert cash_balance_at(card, ctx, _JAN_20) == _ZERO
 
@@ -122,8 +123,8 @@ class TestTheLineSaysWhatTheCardKeeps:
         press: $800.00 owed before it and the same $0.00 after.
         """
         card, template, row = _on_the_visa(seed_user, seed_periods)
-        _settle(_row(template, _JAN_16), _JAN_16)
-        _true_up(card, "0.00", _JAN_18)
+        settle_payment(payment_due(template, _JAN_16), _JAN_16)
+        true_up_card(card, "0.00", _JAN_18)
         if ticked:
             tick_the_purchases(card)
         ctx = _pass(seed_user)
@@ -173,7 +174,7 @@ class TestTheReadChangesNothing:
         row is still Paid on the Visa from Jan 3: the read wrote nothing.
         """
         card, template, row = _on_the_visa(seed_user, seed_periods)
-        _settle(_row(template, _JAN_16), _JAN_16)
+        settle_payment(payment_due(template, _JAN_16), _JAN_16)
         ctx = _pass(seed_user)
         movement_id = payment_of(row).ref
 
@@ -206,7 +207,7 @@ class TestTheReadChangesNothing:
     ):
         """A pass built for another owner cannot read this owner's card."""
         _card_account, template, row = _on_the_visa(seed_user, seed_periods)
-        _settle(_row(template, _JAN_16), _JAN_16)
+        settle_payment(payment_due(template, _JAN_16), _JAN_16)
 
         with pytest.raises(ForeignAccountError):
             transaction_service.payment_leaves_in_credit(
@@ -226,12 +227,12 @@ class TestABillThatLivesOnTheCard:
     @staticmethod
     def _paid_there(seed_user, seed_periods):
         """The Visa, and its own $800 groceries paid on it Jan 3, the payoff Paid Jan 16."""
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
         row = _groceries(seed_user, seed_periods[0], account=card)
         transaction_service.settle_transaction(row)
         db.session.commit()
-        _settle(_row(template, _JAN_16), _JAN_16)
+        settle_payment(payment_due(template, _JAN_16), _JAN_16)
         ctx = _pass(seed_user)
         assert cash_balance_at(card, ctx, _JAN_20) == _ZERO, "CONTROL: -800 + 800"
         return card, row, transaction_service.payment_leaves_in_credit(row, ctx)
@@ -270,14 +271,14 @@ class TestNoLineWhereNothingIsOnACard:
 
     def test_a_row_not_paid(self, seed_user, seed_periods):
         """$800 still Projected on checking: nothing is on a card."""
-        _card(seed_user)
+        a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0])
 
         assert transaction_service.payment_leaves_in_credit(row, _pass(seed_user)) is None
 
     def test_a_row_paid_from_checking(self, seed_user, seed_periods):
         """$800 paid from checking: its payment is on no card."""
-        _card(seed_user)
+        a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0])
         transaction_service.settle_transaction(row)
         db.session.commit()

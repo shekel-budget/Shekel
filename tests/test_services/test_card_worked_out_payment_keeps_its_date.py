@@ -20,15 +20,14 @@ from app.services import cash_ledger, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_anchor_service import answer_for_the_last_balance
 from app.services.transfer_service import still_asked
+from tests._card_charges import plan_charge
+from tests._card_payments import due_date_payment, payday_payoff, payment_due
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_LIST
 from tests._events import HowKnown
+from tests._reconcile_ticks import panel_of, sides_of, tick_and_save
 from tests._test_helpers import freeze_today, outstanding_set_of
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _payoff,
-    _scheduled,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import _card, _row, _spend
+from tests._typed_balances import true_up_card
 from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
     _FEB_1,
     _FEB_2,
@@ -44,9 +43,6 @@ from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
     _MODULE_TODAY,
     _card_at,
     _checking_at,
-    _sides,
-    _statement,
-    _tick,
 )
 
 
@@ -92,7 +88,7 @@ class TestAWorkedOutPaymentIntoTheCard:
     def _books(seed_user, card, transfer, days, as_of=_JAN_21):
         """How each side of *transfer* is dated, and both balances at the end of *days*."""
         db.session.expire_all()
-        sides = _sides(transfer)
+        sides = sides_of(transfer)
         return (
             {side: sides[side][:2] for side in sides},
             [_card_at(seed_user, card, day, as_of) for day in days],
@@ -101,11 +97,11 @@ class TestAWorkedOutPaymentIntoTheCard:
 
     def _payoff_of_jan_16(self, seed_user, seed_periods, typed):
         """The payoff's card, with *typed* for Jan 20; ``(card, its statement)``."""
-        card = _card(seed_user)
-        _payoff(seed_user, card)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _true_up(card, typed, _JAN_20)
-        return card, _statement(seed_user, card)
+        card = a_visa(seed_user)
+        payday_payoff(seed_user, card)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        true_up_card(card, typed, _JAN_20)
+        return card, panel_of(seed_user, card)
 
     def _row_moved_to_jan_30(self, seed_user, seed_periods, monkeypatch, typed):
         """The Jan 27 scheduled row moved Jan 22 into Jan 30's paycheck, *typed* for Feb 1.
@@ -117,10 +113,10 @@ class TestAWorkedOutPaymentIntoTheCard:
         Returns:
             ``(card, its statement, the row)``.
         """
-        card = _card(seed_user)
-        template = _scheduled(seed_user, card)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        row = _row(template, _JAN_27)
+        card = a_visa(seed_user)
+        template = due_date_payment(seed_user, card)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        row = payment_due(template, _JAN_27)
         freeze_today(monkeypatch, date(2026, 1, 22))
         transfer_service.update_transfer(
             row.id, row.user_id, pay_period_id=seed_periods[2].id,
@@ -128,8 +124,8 @@ class TestAWorkedOutPaymentIntoTheCard:
         db.session.commit()
         freeze_today(monkeypatch, _MODULE_TODAY)
         assert (row.due_date, row.occurs_on) == (_JAN_30, _JAN_27)
-        _true_up(card, typed, _FEB_1)
-        return card, _statement(seed_user, card), row
+        true_up_card(card, typed, _FEB_1)
+        return card, panel_of(seed_user, card), row
 
     def test_the_payoff_row_keeps_its_date(self, seed_user, seed_periods):
         """The Jan 16 payoff row, $800 typed for Jan 20, ticked at $500: dated Jan 16.
@@ -144,7 +140,7 @@ class TestAWorkedOutPaymentIntoTheCard:
         [(transfer_id, offer)] = _worked_out_offers(statement)
         assert offer == (_JAN_16, Decimal("800.00"))
 
-        assert _tick(
+        assert tick_and_save(
             statement, transfers={transfer_id},
             typed={transfer_id: Decimal("500.00")},
         ) == 1
@@ -217,7 +213,7 @@ class TestAWorkedOutPaymentIntoTheCard:
             (row.id, (_JAN_30, Decimal("800.00"))),
         ]
 
-        assert _tick(
+        assert tick_and_save(
             statement, transfers={row.id}, typed={row.id: Decimal("500.00")},
         ) == 1
         assert self._books(

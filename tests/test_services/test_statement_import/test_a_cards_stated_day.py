@@ -40,9 +40,9 @@ from app.services.statement_import import (
     import_history,
     record_statement,
 )
+from tests import _ofx_builder as ofx
 from tests._test_helpers import create_account_of_type
 
-from . import _ofx_builder as ofx
 
 _CORROBORATED = StatementBalanceEvidenceEnum.CORROBORATED
 _UNCORROBORATED = StatementBalanceEvidenceEnum.UNCORROBORATED

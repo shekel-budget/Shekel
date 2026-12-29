@@ -38,22 +38,15 @@ from app.services.transaction_service import settle_transaction
 from tests._cards import add_savings
 from tests._events import event_of, matched, matches, payment_of, side_on
 from tests._explained import lines_explained_on
+from tests._ledger_rows import a_transaction
+from tests._statement_forms import ReconcileFormReader, with_the_banks_boxes_open
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
     create_transfer,
 )
-from tests.test_routes._statement_forms import ReconcileFormReader, with_the_banks_boxes_open
 from tests.test_routes._undo_button import said
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test stages a bank line, a scope and an accepted act as the
-# app does; the convention ``test_statement_reconcile`` keeps.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_transaction,
-    an_import,
-)
 
 
 def _day(seed_user):

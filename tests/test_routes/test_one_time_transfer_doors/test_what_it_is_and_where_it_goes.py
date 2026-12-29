@@ -22,8 +22,9 @@ from app.models.transfer_template import TransferTemplate
 from app.services import carry_forward_service, pay_period_admin, transfer_service
 from app.services.balance_at import BalanceContext
 from tests._test_helpers import create_loan_account, freeze_today, LoanSpec, transfer_amount
+from tests.test_routes._row_cards import one_time_transfer, submit_transfer_card
 
-from ._helpers import _savings, _one_time, _recurring, _submit, _future
+from ._helpers import _savings, _recurring, _future
 
 
 class TestTheAccessors:
@@ -35,7 +36,7 @@ class TestTheAccessors:
         """A one-time transfer does not recur and is placed; a recurring one is the reverse."""
         with app.app_context():
             savings = _savings(seed_user)
-            one_time = _one_time(
+            one_time = one_time_transfer(
                 auth_client, seed_user, savings, _future(seed_periods_today)[0],
             )
             recurring = _recurring(seed_user, savings, seed_periods_today[0])
@@ -87,7 +88,7 @@ class TestBirth:
         with app.app_context():
             savings = _savings(seed_user)
             period = _future(seed_periods_today)[0]
-            xfer = _one_time(auth_client, seed_user, savings, period)
+            xfer = one_time_transfer(auth_client, seed_user, savings, period)
             assert xfer.due_date == period.start_date
             assert xfer.stated_due_date is None
             assert xfer.occurs_on is None
@@ -114,7 +115,7 @@ class TestTheDiscardableCount:
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
-            _one_time(auth_client, seed_user, savings, future[2])
+            one_time_transfer(auth_client, seed_user, savings, future[2])
             user_id = seed_user["user"].id
             with pytest.raises(PayPeriodDiscardRequired) as excinfo:
                 pay_period_admin.truncate_pay_periods(
@@ -148,7 +149,7 @@ class TestCarryForward:
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
-            xfer = _one_time(auth_client, seed_user, savings, future[0])
+            xfer = one_time_transfer(auth_client, seed_user, savings, future[0])
             count = carry_forward_service.carry_forward_unpaid(
                 future[0].id, future[1].id, seed_user["scenario"].id,
                 balance_ctx=BalanceContext.build(seed_user["user"].id),
@@ -198,12 +199,12 @@ class TestAOneTimePaymentIntoALoan:
             before = seed_periods[7]
             assert after.start_date == date(2026, 5, 8)
             assert before.start_date == date(2026, 4, 10)
-            xfer = _one_time(
+            xfer = one_time_transfer(
                 auth_client, seed_user, mortgage, after, name="Extra principal",
             )
             assert xfer.due_date == date(2026, 5, 8)
 
-            resp = _submit(auth_client, xfer, pay_period_id=str(before.id))
+            resp = submit_transfer_card(auth_client, xfer, pay_period_id=str(before.id))
 
             assert resp.status_code == 400, resp.data
             assert b"before it originates" in resp.data
@@ -236,7 +237,7 @@ class TestTheDoorsKeepTheAdHocShape:
                 ),
             )
             db.session.commit()
-            resp = _submit(auth_client, xfer, amount="80.00")
+            resp = submit_transfer_card(auth_client, xfer, amount="80.00")
             assert resp.status_code == 200, resp.data
             db.session.refresh(xfer)
             assert xfer.amount == Decimal("80.00")

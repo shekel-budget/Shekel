@@ -12,14 +12,9 @@ from app.services.statement_match import import_filed_acts
 
 from tests._empty import EMPTY_LIST
 from tests._events import BankDay, HowKnown, payment_of
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_later_period,
-    a_rule,
-    a_transaction,
-    an_import,
-)
-from tests._test_helpers import resolved_amount
+from tests._ledger_rows import a_transaction
+from tests._statement_rows import a_bank_line, a_rule, an_import
+from tests._test_helpers import a_later_period, resolved_amount
 
 from ._helpers import _file, _balance_on, _story
 

@@ -22,9 +22,10 @@ from app.services.recurrence import (
 # Pylint: ``shekel-private-module-import`` -- the walk under test, asked for what the
 # package does not publish: its raw dates and the month arithmetic they step by.
 from app.services.recurrence import _months, _occurrence  # pylint: disable=shekel-private-module-import
+from tests.test_services._resolved_recurrence import resolved_value
 from tests.test_services.test_recurrence_resolution import build_calendar
 
-from ._helpers import resolved_value, dates_through, placed_indices
+from ._helpers import dates_through, placed_indices
 
 
 class TestThePeriodUnit:

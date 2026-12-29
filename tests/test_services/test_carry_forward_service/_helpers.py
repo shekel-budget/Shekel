@@ -2,7 +2,6 @@
 ``tests/test_services/test_carry_forward_service.py``, moved verbatim by ``tools/split``.
 """
 
-from datetime import date
 from decimal import Decimal
 
 from app.enums import StatusEnum
@@ -10,16 +9,7 @@ from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.ref import Status
 from app.services import transfer_service
-from tests._events import bought
-from tests._test_helpers import (
-    add_txn,
-    create_account_of_type,
-    make_cadence_rule,
-    make_expense_template,
-    resolved_amount,
-)
-from tests._test_helpers import clear_the_schedule
-from tests.oracles.recurrence_baseline import ANNUAL
+from tests._test_helpers import add_txn, create_account_of_type, make_expense_template
 
 
 def _create_transaction(seed_user, seed_periods, *,
@@ -109,100 +99,3 @@ def _create_template(seed_user, name="Recurring Bill",
 
 
 # ── Envelope Carry Forward (Phase 4) ───────────────────────────────
-
-
-def _create_envelope_template(
-    seed_user, *, name="Spending Money",
-    amount="100.00", category_key="Groceries",
-):
-    """Create a PRICED, every-paycheck envelope definition.
-
-    The shared builder (:func:`make_expense_template`), so the definition is
-    one the engine can generate from and its rows are the engine's own
-    (:func:`generate_row_of`, plan step balance:X-cf-3b).  It took a
-    ``with_rule=False`` switch until that step; the "missing target
-    canonical" cases then CLEARED the rule after generating the source, and
-    since plan step balance:X-bi-7a that no longer reaches the rollover at
-    all -- a rule-less definition's row is a one-off and moves whole
-    (``Transaction.recurs`` gates the envelope branch) -- so those cases
-    re-author the cadence to one that RECURS but fires in no seed paycheck
-    (:func:`_fires_in_no_seed_paycheck`).
-    """
-    return make_expense_template(
-        db.session, seed_user, amount=amount,
-        name=name, category_key=category_key, is_envelope=True,
-    )
-
-
-def _fires_in_no_seed_paycheck(template):
-    """Re-author *template*'s cadence to a June-15 ANNUAL rule, and flush.
-
-    The Father's Day shape: the definition RECURS, so its rows take the
-    envelope rollover, and against a schedule that runs January to May the
-    engine places nothing in any seed paycheck -- so the CREATE branch of
-    ``_classify_leftover_target`` is the only one reachable.  Cleared as
-    the app leaves a definition with no schedule (``clear_the_schedule``:
-    the rule deleted, no row holding a place), then re-authored, the idiom
-    ``TestACarriedForwardLeftoverRowIsDated`` uses.
-    """
-    clear_the_schedule(template)
-    make_cadence_rule(template, ANNUAL, fires_on_day=15, fires_in_month=6)
-    db.session.refresh(template)
-
-
-def _plan_of(txn):
-    """Return what *txn* PLANS -- its amount as the amount model resolves it.
-
-    A row of a definition stores no figure (plan step X-au-e), so "the
-    target's estimate is untouched" is a question to the resolver, not to the
-    ``estimated_amount`` column -- which reads ``None`` before AND after any
-    change to the definition's price.  A row a carry-forward landed in is worth
-    its own amount plus what each linked source did not spend (plan step
-    balance:X-ax, ruling#3973), which is stored nowhere, so this is the
-    only place its total can be read; :func:`_assert_rolled_into` asserts that
-    and who the money came from together.  Until that step the carry wrote the
-    total on the row and the cases read the column.
-
-    Asked of the amounts door with the row a set of one
-    (:func:`resolved_amount`) since step#4093 (ruling#4123:
-    callers price a set); it asked the one-row resolver until then.
-    """
-    return resolved_amount(txn)
-
-
-def _assert_rolled_into(target, total, *sources, own=None):
-    """Assert *target* is worth *total*, and that *sources* are why.
-
-    The state a carry leaves (plan step balance:X-ax, ruling#3973), whole:
-    the total the owner is shown, the figure the target holds of its OWN, and
-    the link from each source.  The three are asserted together because a total
-    alone cannot tell the link from the fold it replaced.
-
-    Args:
-        target: The row the carry landed in.
-        total: What it must be worth, carried money included (a string).
-        sources: Every row that must be linked into it, and no other may be.
-        own: ``None`` for a topped-up or generated target, which still takes
-            its definition's price: no figure stored, no override flag.  A
-            string for a row the carry CREATED, which holds that figure as its
-            own and carries the flag.
-    """
-    assert _plan_of(target) == Decimal(total)
-    assert {row.id for row in target.carried_from} == {row.id for row in sources}
-    if own is None:
-        assert target.estimated_amount is None
-        assert target.is_override is False
-    else:
-        assert target.estimated_amount == Decimal(own)
-        assert target.is_override is True
-
-
-def _add_entry(txn, amount, *, description="Test purchase", account=None):
-    """Record a purchase on *txn* and return it.
-
-    *account* is the account the purchase's money moved on, the row's
-    when ``None``; a card puts it on the card.
-    """
-    return bought(
-        txn, Decimal(amount), date(2026, 1, 5), account=account, description=description,
-    )

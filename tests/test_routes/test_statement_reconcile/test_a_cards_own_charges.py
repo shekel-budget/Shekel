@@ -24,22 +24,17 @@ from app.services.statement_match import RuleAnswer
 from app.services.statement_match._item_lines import item_token
 from tests._card_items import charged_under
 from tests._events import purchases_of
-from tests._test_helpers import create_account_of_type
-from tests.test_routes._statement_forms import (
+from tests._ledger_rows import a_transaction
+from tests._statement_forms import (
     form_fields,
     reconcile_form_fields,
     reconcile_offerable,
     rule_form_controls,
 )
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    a_transaction,
-    an_import,
-    the_merchant_id,
-)
+from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
+from tests._test_helpers import create_account_of_type
+from tests.test_routes._reconcile_page import choosing, press_apply, reconcile_url
 
-from ._helpers import _choosing, _post, _url
 
 _INTEREST = CardItemKindEnum.INTEREST
 _FEE = CardItemKindEnum.FEE
@@ -93,15 +88,15 @@ def _list_named(page, name):
 
 def _added_as(page, line, kind):
     """Return the whole form with *line* OK'd to be added as *kind*."""
-    fields = _choosing(
+    fields = choosing(
         reconcile_form_fields(page), f"destination-{line.id}", item_token(kind),
     )
-    return _choosing(fields, f"verb-{line.id}", "add") + [("ok", str(line.id))]
+    return choosing(fields, f"verb-{line.id}", "add") + [("ok", str(line.id))]
 
 
 def _pressed(auth_client, seed_user, card, page, fields):
     """Press Apply on *card*'s page and return the page that answers."""
-    response = _post(auth_client, seed_user, fields, page, account=card)
+    response = press_apply(auth_client, seed_user, fields, page, account=card)
     assert response.status_code == 200
     return response.get_data(as_text=True)
 
@@ -121,7 +116,7 @@ class TestTheTwoChoices:
         db.session.commit()
 
         drawn = _list_named(
-            _rendered(auth_client, _url(card.id)), f"destination-{line.id}",
+            _rendered(auth_client, reconcile_url(card.id)), f"destination-{line.id}",
         )
 
         assert re.findall(r">([^<>]*?)</option>", drawn)[:3] == [
@@ -137,7 +132,7 @@ class TestTheTwoChoices:
         line = _line(seed_user, checking)
 
         drawn = _list_named(
-            _rendered(auth_client, _url(checking.id)), f"destination-{line.id}",
+            _rendered(auth_client, reconcile_url(checking.id)), f"destination-{line.id}",
         )
 
         assert "This card's own charges" not in drawn
@@ -149,7 +144,7 @@ class TestTheTwoChoices:
     ):
         """The page's own bytes: $19.94 under the card's item, said once on the receipt."""
         line = _line(seed_user, card)
-        page = _rendered(auth_client, _url(card.id))
+        page = _rendered(auth_client, reconcile_url(card.id))
 
         answered = _pressed(
             auth_client, seed_user, card, page, _added_as(page, line, kind),
@@ -179,7 +174,7 @@ class TestTheTwoChoices:
             seed_user, [seed_user["bootstrap_period"]], card, _INTEREST,
             ("19.94", line.posted_on, None),
         )
-        page = _rendered(auth_client, _url(card.id))
+        page = _rendered(auth_client, reconcile_url(card.id))
 
         def drawn(kind):
             """What the page is handed below the list once *kind* is picked."""
@@ -203,7 +198,7 @@ class TestTheTwoChoices:
         line = _line(seed_user, card)
         db.session.commit()
 
-        page = _rendered(auth_client, _url(card.id))
+        page = _rendered(auth_client, reconcile_url(card.id))
 
         assert (f"destination-{line.id}", item_token(_INTEREST)) in (
             reconcile_form_fields(page)
@@ -219,7 +214,7 @@ class TestAPressTheAppRefuses:
     def test_it_comes_back_with_the_choice_still_picked(self, auth_client, seed_user, card):
         """Asked about the $19.94 now under Interest, and the list still says Interest."""
         line = _line(seed_user, card, "-20.10")
-        page = _rendered(auth_client, _url(card.id))
+        page = _rendered(auth_client, reconcile_url(card.id))
         by_hand = charged_under(
             seed_user, [seed_user["bootstrap_period"]], card, _INTEREST,
             ("19.94", line.posted_on, None),
@@ -258,7 +253,7 @@ class TestTheReceiptOffersTheRule:
     ):
         """Its own words, its own radio, and the rule it writes names the item."""
         line = _line(seed_user, card)
-        page = _rendered(auth_client, _url(card.id))
+        page = _rendered(auth_client, reconcile_url(card.id))
         answered = _pressed(
             auth_client, seed_user, card, page, _added_as(page, line, _INTEREST),
         )
@@ -274,7 +269,7 @@ class TestTheReceiptOffersTheRule:
         assert f"rule_name-{merchant_id}" not in dict(offered)
 
         response = auth_client.post(action, data=dict(
-            _choosing(offered, f"rule-{merchant_id}", item_token(_INTEREST)),
+            choosing(offered, f"rule-{merchant_id}", item_token(_INTEREST)),
             csrf_token="x",
         ))
 

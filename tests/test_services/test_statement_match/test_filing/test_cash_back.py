@@ -31,21 +31,13 @@ from app.services.statement_match import (
     import_filed_acts,
 )
 from app.utils.dates import display_today
-from tests._card_items import held_cash_back_item
+from tests._card_items import held_cash_back_item, redeemed_by_hand
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, WhoSaid, all_events, event, matches
-from tests._test_helpers import create_account_of_type
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_later_period,
-    a_rule,
-    a_scope,
-    a_sighting,
-    a_transaction,
-    accepted_acts,
-    an_import,
-    redeemed_by_hand,
-)
+from tests._ledger_rows import a_transaction
+from tests._review_pass import a_scope, accepted_acts
+from tests._statement_rows import a_bank_line, a_rule, a_sighting, an_import
+from tests._test_helpers import a_later_period, create_account_of_type
 
 from ._helpers import _story
 

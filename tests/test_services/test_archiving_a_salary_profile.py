@@ -50,14 +50,13 @@ from app.services.cash_ledger import (
 )
 from app.utils.dates import display_today
 from tests._events import paid
+from tests._salary_profiles import archive_profile, job_and_its_paycheck
 from tests._test_helpers import (
     capture_sql_statements,
     generate_row_of,
-    make_every_period_rule,
     NO_TAX_LAW,
     repriced_by_the_owner,
     start_test_pay_list,
-    leftover_answer_for,
 )
 
 #: The price the wrong order states as the template's, standing in for the
@@ -66,75 +65,6 @@ from tests._test_helpers import (
 #: one are never the same number by accident -- which is what makes every
 #: assertion below able to fail.
 _VESTIGIAL = Decimal("11.11")
-
-
-def _salary_profile(seed_user):
-    """Return an ACTIVE salary profile and the template it prices.
-
-    A real profile with a real annual salary, because the whole subject is the
-    difference between what the paycheck engine answers and what the template's
-    scalar does -- a planted derivation could not express it.
-
-    Args:
-        seed_user: The seeded owner bundle.
-
-    Returns:
-        ``(profile, template)``, both flushed.
-    """
-    template = TransactionTemplate(
-        user_id=seed_user["user"].id,
-        newest_account_id=seed_user["account"].id,
-        category_id=next(iter(seed_user["categories"].values())).id,
-        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.INCOME),
-        leftover_answer_id=leftover_answer_for(),
-        name="Paycheck",
-    )
-    db.session.add(template)
-    db.session.flush()
-    # The CADENCE onto the definition (plan step R-F6).  Without it the
-    # template names no rule, ``resolve_generation_plan`` answers ``None`` and
-    # a regeneration maintains nothing -- which is a fixture that could not
-    # grade the reactivation case below, and which an early run of this file
-    # proved by passing the archive cases and failing that one.
-    make_every_period_rule(template)
-    profile = SalaryProfile(
-        period_end_days_before_payday=6,
-        user_id=seed_user["user"].id,
-        scenario_id=seed_user["scenario"].id,
-        filing_status_id=db.session.query(FilingStatus).first().id,
-        template_id=template.id,
-        name="N-261 Salary",
-        state_code="NC",
-        is_active=True,
-    )
-    db.session.add(profile)
-    start_test_pay_list(profile, Decimal("4000.00"))  # $104,000.00 a year / 26
-    db.session.flush()
-    return profile, template
-
-
-def _archive(auth_client, profile):
-    """Archive *profile* through the DOOR, and return its response.
-
-    **It drives the route rather than reproducing its body**, which an
-    adversarial review of this step required: a fixture that re-spelled
-    ``delete_profile``'s sequence would grade the fixture's ordering, and two
-    spellings of one sequence with no reconciler is the shape (``CLAUDE.md``
-    rule 14) this whole file is about.  The service's order-sensitivity is
-    demonstrated separately, on the service, by
-    :class:`TestArchivingFreezesWhatItWasPricing`'s
-    ``test_freezing_after_the_flag_would_record_the_vestigial_scalar``.
-
-    Args:
-        auth_client: The authenticated test client.
-        profile: The profile to archive.
-
-    Returns:
-        The route's response.
-    """
-    return auth_client.post(
-        f"/salary/{profile.id}/delete", follow_redirects=True,
-    )
 
 
 class TestArchivingFreezesWhatItWasPricing:
@@ -172,7 +102,7 @@ class TestArchivingFreezesWhatItWasPricing:
         before it.
         """
         with app.app_context():
-            profile, template = _salary_profile(seed_user)
+            profile, template = job_and_its_paycheck(seed_user)
             rows = [
                 generate_row_of(template, period)
                 for period in seed_periods[:4]
@@ -187,7 +117,7 @@ class TestArchivingFreezesWhatItWasPricing:
                 figure > _VESTIGIAL for figure in before.values()
             ), "the paycheck must differ from the scalar or nothing is graded"
 
-            assert _archive(auth_client, profile).status_code == 200
+            assert archive_profile(auth_client, profile).status_code == 200
 
             after_basis = derived_amount_basis(
                 seed_user["user"].id, seed_user["scenario"].id,
@@ -226,7 +156,7 @@ class TestArchivingFreezesWhatItWasPricing:
             DECLARED and unpriceable.
         """
         with app.app_context():
-            profile, template = _salary_profile(seed_user)
+            profile, template = job_and_its_paycheck(seed_user)
             row = generate_row_of(template, seed_periods[0])
             between = generate_row_of(template, seed_periods[1])
             db.session.flush()
@@ -267,7 +197,7 @@ class TestArchivingFreezesWhatItWasPricing:
         paycheck really paid, which is the one thing this act must never do.
         """
         with app.app_context():
-            profile, template = _salary_profile(seed_user)
+            profile, template = job_and_its_paycheck(seed_user)
             settled = generate_row_of(template, seed_periods[0])
             # Paid while no tax was taken, so at its $4,000.00 plan; the tax law
             # then lowers the plan, so the record and the plan are two figures.
@@ -279,7 +209,7 @@ class TestArchivingFreezesWhatItWasPricing:
             planned = amounts_by_key([settled], basis)[settled.id]
             recorded = sum(contributions_by_key([settled], basis).values())
 
-            _archive(auth_client, profile)
+            archive_profile(auth_client, profile)
             db.session.refresh(settled)
 
             assert settled.estimated_amount == planned
@@ -328,7 +258,7 @@ class TestArchivingFreezesWhatItWasPricing:
         would be a second writer of a column a human owns.
         """
         with app.app_context():
-            profile, template = _salary_profile(seed_user)
+            profile, template = job_and_its_paycheck(seed_user)
             # The engine's row, re-priced by its owner: the re-price door's
             # two acts on the definition's own row.
             owned = repriced_by_the_owner(
@@ -351,7 +281,7 @@ class TestArchivingFreezesWhatItWasPricing:
         profile prices.
         """
         with app.app_context():
-            profile, template = _salary_profile(seed_user)
+            profile, template = job_and_its_paycheck(seed_user)
             first, refused, last = [
                 generate_row_of(template, period)
                 for period in seed_periods[:3]
@@ -396,7 +326,7 @@ class TestTheFreezeResolvesOneBasisPerScenario:
         shape it exists to forbid.
         """
         with app.app_context():
-            profile, template = _salary_profile(seed_user)
+            profile, template = job_and_its_paycheck(seed_user)
             for period in seed_periods[:6]:
                 generate_row_of(template, period)
             db.session.commit()
@@ -443,7 +373,7 @@ class TestReactivationNeedsNoCounterpart:
         asserts that rather than assuming it.
         """
         with app.app_context():
-            profile, template = _salary_profile(seed_user)
+            profile, template = job_and_its_paycheck(seed_user)
             future = seed_periods_today[8]
             row = generate_row_of(template, future)
             assert row.occurs_on == future.start_date, (
@@ -478,7 +408,7 @@ class TestReactivationNeedsNoCounterpart:
         reader to move a frozen 2024 row would find it had not come back.
         """
         with app.app_context():
-            profile, template = _salary_profile(seed_user)
+            profile, template = job_and_its_paycheck(seed_user)
             past = seed_periods_today[0]
             row = generate_row_of(template, past)
             assert row.occurs_on == past.start_date
@@ -515,7 +445,7 @@ class TestTheArchiveRouteFreezes:
         called from the door would pass every case above.
         """
         with app.app_context():
-            profile, template = _salary_profile(seed_user)
+            profile, template = job_and_its_paycheck(seed_user)
             rows = [
                 generate_row_of(template, period)
                 for period in seed_periods[:3]
@@ -567,7 +497,7 @@ class TestTheArchiveOpensTheSeriesAtTodaysPaycheck:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            profile, template = _salary_profile(seed_user)
+            profile, template = job_and_its_paycheck(seed_user)
             today = display_today()
             todays_period = BalanceContext.build(
                 user_id, as_of=today,
@@ -586,7 +516,7 @@ class TestTheArchiveOpensTheSeriesAtTodaysPaycheck:
             shown = todays_price([template], before)[template].amount
             assert shown == paycheck
 
-            assert _archive(auth_client, profile).status_code == 200
+            assert archive_profile(auth_client, profile).status_code == 200
 
             db.session.expire_all()
             template = db.session.get(TransactionTemplate, template.id)

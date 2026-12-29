@@ -21,13 +21,13 @@ from decimal import Decimal
 import pytest
 
 from app.enums import RecurrenceUnitEnum
+from tests._held_clock import signed_in_on
+from tests._recurring_items import recurring_item, row_answering
 from tests._test_helpers import rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
-from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
+from tests.test_routes.test_a_change_of_rhythm import _repeats
 from tests.test_routes.test_a_date_typed_after_a_new_rhythm import _each, _on, _typed
 from tests.test_routes.test_a_line_re_dated import _pay
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _row_of
 
 _EVERY_WEEK = replace(EVERY_PERIOD, unit=RecurrenceUnitEnum.WEEK)
 _EVERY_2_MONTHS = replace(MONTHLY, interval_n=2)
@@ -78,9 +78,9 @@ def _kind(request):
 @pytest.fixture(name="moved_to_the_10th")
 def _moved_to_the_10th(auth_client, seed_user, kind):
     """$100.00 on the 25th, January's paid, moved to the 10th on Feb 16, which stays today."""
-    bill = _made(seed_user, kind, MONTHLY, _JAN_25, "100.00")
-    with _later(auth_client, _FEB_16):
-        _pay(auth_client, _row_of(bill, _JAN_25))
+    bill = recurring_item(seed_user, kind, MONTHLY, _JAN_25, "100.00")
+    with signed_in_on(auth_client, _FEB_16):
+        _pay(auth_client, row_answering(bill, _JAN_25))
         assert _typed(auth_client, bill, _FEB_16, starts_on="2026-02-10") == _each(
             [_FEB_25, *_on(10, 3, 4, 5, 6, 7)], _HUNDRED,
         )
@@ -111,10 +111,10 @@ class TestTheDayIsTheSchedulesOwn:
         Feb 10, the date Feb 25's would have had, is a Tuesday, and no bill is due on it.
         Feb 25's covers February and March.
         """
-        bill = _made(seed_user, kind, _EVERY_2_MONTHS, _DEC_25, "100.00")
+        bill = recurring_item(seed_user, kind, _EVERY_2_MONTHS, _DEC_25, "100.00")
         fridays = [_APR_3 + timedelta(weeks=week) for week in range(18)]
-        with _later(auth_client, _FEB_16):
-            _pay(auth_client, _row_of(bill, _DEC_25))
+        with signed_in_on(auth_client, _FEB_16):
+            _pay(auth_client, row_answering(bill, _DEC_25))
             assert _typed(auth_client, bill, _FEB_16, starts_on="2026-02-10") == _each(
                 [_FEB_25, *_on(10, 4, 6)], _HUNDRED,
             )
@@ -128,8 +128,8 @@ class TestTheDayIsTheSchedulesOwn:
 
         Feb 6's is kept, and Feb 16's and Feb 23's, due already, cover the rest of February.
         """
-        bill = _made(seed_user, kind, _EVERY_WEEK, _FEB_6, "100.00")
-        with _later(auth_client, _FEB_16):
+        bill = recurring_item(seed_user, kind, _EVERY_WEEK, _FEB_6, "100.00")
+        with signed_in_on(auth_client, _FEB_16):
             _typed(auth_client, bill, _FEB_16, starts_on="2026-02-09")
 
             assert _typed(auth_client, bill, _FEB_16, **_repeats(_MONTH)) == _each(
@@ -153,10 +153,10 @@ class TestTheDayIsTheSchedulesOwn:
 
     def test_a_weekday_of_the_month(self, auth_client, seed_user, kind):
         """Moved to the second Tuesday, Feb 10's: every 2 months is Mar 10, May 12, Jul 14."""
-        bill = _made(seed_user, kind, MONTHLY, _JAN_25, "100.00")
+        bill = recurring_item(seed_user, kind, MONTHLY, _JAN_25, "100.00")
         tuesdays = [date(2026, 3, 10), date(2026, 5, 12), date(2026, 7, 14)]
-        with _later(auth_client, _FEB_16):
-            _pay(auth_client, _row_of(bill, _JAN_25))
+        with signed_in_on(auth_client, _FEB_16):
+            _pay(auth_client, row_answering(bill, _JAN_25))
             _typed(
                 auth_client, bill, _FEB_16, starts_on="2026-02-10", repeats_on="from_start",
             )
@@ -167,8 +167,8 @@ class TestTheDayIsTheSchedulesOwn:
 
     def test_two_kept(self, auth_client, seed_user, kind):
         """January's unpaid too, so the 25th of both stays: then Mar 10, May 10, Jul 10."""
-        bill = _made(seed_user, kind, MONTHLY, _JAN_25, "100.00")
-        with _later(auth_client, _FEB_16):
+        bill = recurring_item(seed_user, kind, MONTHLY, _JAN_25, "100.00")
+        with signed_in_on(auth_client, _FEB_16):
             _typed(auth_client, bill, _FEB_16, starts_on="2026-02-10")
 
             assert _typed(auth_client, bill, _FEB_16, **_repeats(_MONTH, 2)) == _each(
@@ -181,8 +181,8 @@ class TestTheDayIsTheSchedulesOwn:
         The date read is Apr 30, which means the 31st.  Apr 30's is this month's and stays
         (**ruling#5684**), then May 31; Aug 31 is past the last paycheck.
         """
-        bill = _made(seed_user, kind, MONTHLY, _MAR_25, "100.00")
-        with _later(auth_client, _APR_2):
+        bill = recurring_item(seed_user, kind, MONTHLY, _MAR_25, "100.00")
+        with signed_in_on(auth_client, _APR_2):
             assert _typed(auth_client, bill, _APR_2, starts_on="2026-03-31") == _each(
                 [_MAR_25, _APR_30, _MAY_31, _JUN_30, _JUL_31], _HUNDRED,
             )
@@ -197,11 +197,11 @@ class TestTheDayIsTheSchedulesOwn:
         Apr 30's, paid, is a date of the new schedule too, and a Thursday.  Jun 30's covers
         June, so the first is Jul 7.
         """
-        bill = _made(seed_user, kind, MONTHLY, _MAR_30, "100.00")
+        bill = recurring_item(seed_user, kind, MONTHLY, _MAR_30, "100.00")
         tuesdays = [_JUL_7 + timedelta(weeks=week) for week in range(5)]
-        with _later(auth_client, _JUN_2):
+        with signed_in_on(auth_client, _JUN_2):
             for day in (_MAR_30, _APR_30):
-                _pay(auth_client, _row_of(bill, day))
+                _pay(auth_client, row_answering(bill, day))
             assert _typed(
                 auth_client, bill, _JUN_2, starts_on="2026-05-31", repeats_on="",
             ) == _each([_MAY_30, _JUN_30, _JUL_31], _HUNDRED)
@@ -212,9 +212,9 @@ class TestTheDayIsTheSchedulesOwn:
 
     def test_one_kept_on_the_31st(self, auth_client, seed_user, kind):
         """Due the 31st, "Jan 10" typed on Jan 20: Jan 31's stays, then Feb 10, Apr 10."""
-        bill = _made(seed_user, kind, MONTHLY, _DEC_31, "100.00")
-        with _later(auth_client, _JAN_20):
-            _pay(auth_client, _row_of(bill, _DEC_31))
+        bill = recurring_item(seed_user, kind, MONTHLY, _DEC_31, "100.00")
+        with signed_in_on(auth_client, _JAN_20):
+            _pay(auth_client, row_answering(bill, _DEC_31))
             _typed(auth_client, bill, _JAN_20, starts_on="2026-01-10", repeats_on="")
 
             assert _typed(auth_client, bill, _JAN_20, **_repeats(_MONTH, 2)) == _each(
@@ -230,10 +230,10 @@ class TestABillOnItsScheduleIsUnchanged:
 
         Feb 20's and Feb 27's stay due and cover February, so the first is Mar 20.
         """
-        bill = _made(seed_user, kind, _EVERY_WEEK, _FEB_6, "100.00")
-        with _later(auth_client, _FEB_16):
+        bill = recurring_item(seed_user, kind, _EVERY_WEEK, _FEB_6, "100.00")
+        with signed_in_on(auth_client, _FEB_16):
             for day in (_FEB_6, _FEB_13):
-                _pay(auth_client, _row_of(bill, day))
+                _pay(auth_client, row_answering(bill, day))
 
             assert _typed(auth_client, bill, _FEB_16, **_repeats(_MONTH)) == _each(
                 [_FEB_20, _FEB_27, *_on(20, 3, 4, 5, 6, 7)], _HUNDRED,

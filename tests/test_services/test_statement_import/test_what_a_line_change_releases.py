@@ -36,9 +36,9 @@ from app.services.statement_import._balance import (
 )
 
 from tests._empty import EMPTY_DICT
+from tests._statement_rows import seed_import
 from tests._test_helpers import capture_sql_statements
 
-from ._placement_builder import _seed_import
 from .test_worked_back_opening import (
     _MARCH_1,
     _MARCH_5,
@@ -126,7 +126,7 @@ class TestTheDaysAPlacementWasWorkedOutOver:
             (_march(5, 10), 10), (_march(1, 4), 4),
             (_march(20, 25), 19), (_march(11, 19), 15),
         ):
-            _seed_import(
+            seed_import(
                 account, stated="100.00",
                 effective_on=date(2026, 3, placed_on), period=(first, last),
                 file_name=f"{first.day}.csv",

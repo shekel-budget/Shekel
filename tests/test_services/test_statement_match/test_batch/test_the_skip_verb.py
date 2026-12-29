@@ -10,7 +10,7 @@ from app.extensions import db
 from app.models.statement_line_skip import StatementLineSkip
 from app.services.statement_match import Consent, ReviewedBatch, SkipRequest
 
-from tests.test_services.test_statement_match._builders import an_unexplained_outflow, an_envelope
+from tests._filed_lines import an_envelope, an_unexplained_outflow
 
 from ._helpers import _batch
 

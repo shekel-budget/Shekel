@@ -27,18 +27,11 @@ from app.services.balance_at import BalanceContext
 from app.services.card_figures import CardNextPayment, CardPaymentLines
 from app.services.card_page import card_page_figures
 from app.services.card_terms import load_card_term_versions
+from tests._card_charges import plan_charge
+from tests._card_payments import due_date_payment, payday_payoff, payment_due, type_over_payment
+from tests._card_terms import a_visa
 from tests._test_helpers import freeze_today
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _payoff,
-    _scheduled,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _row,
-    _spend,
-    _type_over,
-)
+from tests._typed_balances import true_up_card
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_12 = date(2026, 1, 12)
@@ -70,8 +63,8 @@ def _payment(seed_user, dated_on, amount, *, on_paydays):
 
 def _bought(seed_user, card, seed_periods):
     """$800 on *card* Jan 3 and $100 Jan 12, both in the Jan 2 paycheck."""
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-    _spend(seed_user, card, seed_periods[0], "100.00", _JAN_12)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    plan_charge(seed_user, card, seed_periods[0], "100.00", _JAN_12)
 
 
 class TestOnAPayday:
@@ -88,10 +81,10 @@ class TestOnAPayday:
         20, the card owes 900 - 900 + 300 = $300.00, which the Jan 30 row pays:
         what the card owes at the end of Jan 29.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         _bought(seed_user, card, seed_periods)
-        _spend(seed_user, card, seed_periods[1], "300.00", _JAN_20)
-        _payoff(seed_user, card)
+        plan_charge(seed_user, card, seed_periods[1], "300.00", _JAN_20)
+        payday_payoff(seed_user, card)
 
         figures = _figures(card, _JAN_16)
 
@@ -116,9 +109,9 @@ class TestOnTheCardsDueDates:
         800 + 100 - 800 = $100.00.  Feb 27's pays the Feb 5 statement, what
         the card owed at the end of Feb 5: the same $100.00.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         _bought(seed_user, card, seed_periods)
-        _scheduled(seed_user, card)
+        due_date_payment(seed_user, card)
 
         figures = _figures(card, _JAN_18)
 
@@ -144,11 +137,11 @@ class TestTheDayTheCardTakesItIn:
         the card owes at the end of today, $800.00, is not net of it, and it is
         the payment that pays that figure.
         """
-        card = _card(seed_user, due_day=29)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        template = _scheduled(seed_user, card)
-        _type_over(_row(template, _JAN_29), "800.00")
-        _true_up(card, "800.00", _JAN_29)
+        card = a_visa(seed_user, due_day=29)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        template = due_date_payment(seed_user, card)
+        type_over_payment(payment_due(template, _JAN_29), "800.00")
+        true_up_card(card, "800.00", _JAN_29)
 
         figures = _figures(card, _JAN_29)
 
@@ -172,16 +165,16 @@ class TestTheDayTheCardTakesItIn:
         R-G), one payment of 300 + 500 = $800.00 that day.
         """
         freeze_today(monkeypatch, _JAN_29)
-        card = _card(seed_user, due_day=29)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        template = _scheduled(seed_user, card)
-        _type_over(_row(template, _JAN_29), "300.00")
-        moved = _row(template, _FEB_28)
+        card = a_visa(seed_user, due_day=29)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        template = due_date_payment(seed_user, card)
+        type_over_payment(payment_due(template, _JAN_29), "300.00")
+        moved = payment_due(template, _FEB_28)
         transfer_service.update_transfer(
             moved.id, moved.user_id, pay_period_id=seed_periods[1].id,
         )
         db.session.commit()
-        _true_up(card, "800.00", _JAN_29)
+        true_up_card(card, "800.00", _JAN_29)
 
         figures = _figures(card, _JAN_29)
 

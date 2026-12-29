@@ -20,15 +20,15 @@ import sqlalchemy
 from app.extensions import db
 from app.services import cash_ledger, money_writer, transfer_service
 from app.services.transfer_legs import transfer_sides
+from tests._card_payments import one_off_payment
+from tests._card_terms import a_visa
 from tests._events import event_of
 from tests._test_helpers import (
     freeze_today,
     load_migration_module,
     run_migration_callable,
 )
-from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import _checking_typed
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import _card, _one_off
+from tests._typed_balances import say_checking_holds, true_up_card
 
 _MIGRATION = load_migration_module(
     "e1f7a3c95b28_the_balance_a_payment_was_not_yet_out_of.py",
@@ -62,10 +62,10 @@ def _a_payment_not_yet_out(app, seed_user, seed_periods, monkeypatch):
     """$200.00 paid on Jan 13 and not yet out of the $2,000.00 typed for checking that day."""
     with app.app_context():
         freeze_today(monkeypatch, _JAN_13)
-        card = _card(seed_user)
-        row = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_13)
-        _checking_typed(seed_user, "2000.00", _JAN_13)
-        _true_up(card, "0.00", _JAN_13)
+        card = a_visa(seed_user)
+        row = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_13)
+        say_checking_holds(seed_user, "2000.00", _JAN_13)
+        true_up_card(card, "0.00", _JAN_13)
         transfer_service.settle_transfer(row.id, row.user_id)
         money_writer.not_in_balance(
             transfer_sides(row)[0].record.id,

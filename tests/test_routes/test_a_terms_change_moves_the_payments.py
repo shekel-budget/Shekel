@@ -49,6 +49,9 @@ from app.services.cash_ledger import amounts_by_key
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceSpec, author_rule
+from tests._card_payments import DUE_ON_THE_27TH, due_date_transfer
+from tests._card_terms import TERMS_FROM, named_card, named_card_with_no_terms
+from tests._definition_edits import save_edit
 from tests._events import transferred
 from tests._test_helpers import (
     freeze_today,
@@ -59,20 +62,12 @@ from tests._test_helpers import (
 )
 from tests.test_routes._card_terms_page import emitted_form, terms_form
 from tests.test_routes._notices import LEFT_IN_PLACE
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_card_payment_doors import _flashes
-from tests.test_services.test_due_date_repeat_read_pass import (
-    _DUE_ON_27,
-    _TERMS_FROM,
-    _card,
-    _dormant_card,
-    _payment,
-)
 
 #: The form's every control, due on the 20th from the first version's own day: the
 #: two dates say the 20th and 15 days, so it still closes on the 5th.
 _DUE_ON_20_FORM = {
-    "effective_date": _TERMS_FROM.isoformat(),
+    "effective_date": TERMS_FROM.isoformat(),
     "statement_closes_on": "2026-01-05",
     "payment_due_on": "2026-01-20",
     "min_payment_percent": "2.00",
@@ -117,8 +112,8 @@ def _generated(seed_user, template):
 
 def _card_with_payment(seed_user, starts_on=date(2026, 1, 2)):
     """A card and one payment on its due dates from *starts_on*, its rows generated."""
-    card = _card(seed_user)
-    template = _payment(seed_user, card, starts_on=starts_on)
+    card = named_card(seed_user)
+    template = due_date_transfer(seed_user, card, starts_on=starts_on)
     _generated(seed_user, template)
     return card, template
 
@@ -214,14 +209,14 @@ class TestTheUnpaidPaymentsMove:
         """
         with app.app_context():
             card, template = _card_with_payment(seed_user)
-            assert _live_dates(template) == _DUE_ON_27
+            assert _live_dates(template) == DUE_ON_THE_27TH
             february = _row_on(template, date(2026, 2, 27)).id
 
             assert _corrected(auth_client, card) == [
                 "Pay the Visa: The next payment is due Jan 20, 2026.",
             ]
 
-            assert _due_days(card) == [(_TERMS_FROM, 20)]
+            assert _due_days(card) == [(TERMS_FROM, 20)]
             assert _live_dates(template) == _DUE_ON_20
             moved = _row_on(template, date(2026, 2, 20))
             assert moved.id == february
@@ -230,7 +225,7 @@ class TestTheUnpaidPaymentsMove:
             assert moved.is_override is False
 
     @pytest.mark.parametrize(("effective_date", "due"), [
-        (_TERMS_FROM.isoformat(), "Jan 20, 2026"), ("2026-03-01", "Jan 27, 2026"),
+        (TERMS_FROM.isoformat(), "Jan 20, 2026"), ("2026-03-01", "Jan 27, 2026"),
     ])
     @pytest.mark.usefixtures("seed_periods")
     def test_the_save_names_the_next_statement_by_the_terms_it_left(
@@ -263,7 +258,7 @@ class TestTheUnpaidPaymentsMove:
         """
         with app.app_context():
             card, template = _card_with_payment(seed_user, date(2026, 1, 21))
-            assert _live_dates(template) == _DUE_ON_27
+            assert _live_dates(template) == DUE_ON_THE_27TH
             january = _row_on(template, date(2026, 1, 27)).id
 
             _corrected(auth_client, card)
@@ -383,8 +378,8 @@ class TestTheUnpaidPaymentsMove:
             )
 
             assert response.status_code == 302
-            assert _due_days(card) == [(_TERMS_FROM, 27)]
-            assert _live_dates(template) == _DUE_ON_27
+            assert _due_days(card) == [(TERMS_FROM, 27)]
+            assert _live_dates(template) == DUE_ON_THE_27TH
 
 
 class TestAPaymentItsEndHasStopped:
@@ -408,7 +403,7 @@ class TestAPaymentItsEndHasStopped:
         """
         with app.app_context():
             card, template = _card_with_payment(seed_user, date(2026, 1, 21))
-            _saved(
+            save_edit(
                 auth_client, template,
                 recurrence_end_mode="on_date", end_date="2026-01-31",
             )
@@ -419,7 +414,7 @@ class TestAPaymentItsEndHasStopped:
 
             assert _live_dates(template) == left
             assert _starts(template) == (date(2026, 1, 20), 1)
-            _saved(auth_client, template, recurrence_end_mode="never")
+            save_edit(auth_client, template, recurrence_end_mode="never")
             assert _row_on(template, date(2026, 4, 20)).place_in_line == 4
 
 
@@ -469,15 +464,15 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
         """The Visa's change of terms reaches no payment into the Amex."""
         with app.app_context():
             visa, _template = _card_with_payment(seed_user)
-            amex = _card(seed_user, name="Amex")
-            into_amex = _payment(seed_user, amex, name="Pay the Amex")
+            amex = named_card(seed_user, name="Amex")
+            into_amex = due_date_transfer(seed_user, amex, name="Pay the Amex")
             _generated(seed_user, into_amex)
 
             auth_client.post(
                 f"/accounts/{visa.id}/card/terms", data=_DUE_ON_20_FORM,
             )
 
-            assert _live_dates(into_amex) == _DUE_ON_27
+            assert _live_dates(into_amex) == DUE_ON_THE_27TH
 
     @pytest.mark.usefixtures("seed_periods")
     def test_an_archived_payment_is_not_regenerated(
@@ -510,7 +505,7 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
             assert response.status_code == 302
             _the_archive, terms_saved = _flashes(auth_client)
             assert terms_saved.startswith("Card terms saved. Your next statement closes ")
-            assert _due_days(card) == [(_TERMS_FROM, 20)]
+            assert _due_days(card) == [(TERMS_FROM, 20)]
             db.session.expire_all()
             assert sorted(
                 (r.id, r.occurs_on, r.is_deleted)
@@ -552,7 +547,7 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
                 account_id=card.id,
             ).one()
             assert version.credit_limit == Decimal("9000.00")
-            assert _live_dates(template) == _DUE_ON_27
+            assert _live_dates(template) == DUE_ON_THE_27TH
 
     @pytest.mark.usefixtures("seed_periods")
     def test_an_owner_with_no_baseline_scenario_still_saves(
@@ -570,8 +565,8 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
             )
 
             assert response.status_code == 302
-            assert _due_days(card) == [(_TERMS_FROM, 20)]
-            assert _live_dates(template) == _DUE_ON_27
+            assert _due_days(card) == [(TERMS_FROM, 20)]
+            assert _live_dates(template) == DUE_ON_THE_27TH
             assert _starts(template) == (date(2026, 1, 20), 1)
 
     @pytest.mark.usefixtures("seed_periods")
@@ -580,7 +575,7 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
     ):
         """No terms, so no repeat could follow them: the save only saves."""
         with app.app_context():
-            dormant = _dormant_card(seed_user)
+            dormant = named_card_with_no_terms(seed_user)
             db.session.commit()
 
             response = auth_client.post(
@@ -588,7 +583,7 @@ class TestOnlyThePaymentsFollowingTheseDatesMove:
             )
 
             assert response.status_code == 302
-            assert _due_days(dormant) == [(_TERMS_FROM, 20)]
+            assert _due_days(dormant) == [(TERMS_FROM, 20)]
 
 
 class TestATypedAmountMovesWithItsPayment:
@@ -608,7 +603,7 @@ class TestATypedAmountMovesWithItsPayment:
                 "The next payment is due Jan 20, 2026.",
             ]
 
-            assert _due_days(card) == [(_TERMS_FROM, 20)]
+            assert _due_days(card) == [(TERMS_FROM, 20)]
             assert _live_dates(template) == _DUE_ON_20
             assert _row_on(template, date(2026, 2, 20)).id == typed
             assert _figure(typed, seed_user) == Decimal("300.00")
@@ -674,7 +669,7 @@ class TestATypedAmountMovesWithItsPayment:
                 "The next payment is due Jan 22, 2026.",
             ]
 
-            assert _due_days(card) == [(_TERMS_FROM, 22)]
+            assert _due_days(card) == [(TERMS_FROM, 22)]
             assert _row_on(template, date(2026, 2, 22)).id == typed
             assert _figure(typed, seed_user) == Decimal("300.00")
             assert _live_dates(template) == [
@@ -700,8 +695,8 @@ class TestATypedAmountMovesWithItsPayment:
                 "Pay the Visa: Your $300.00 payment is now due Apr 27, 2026. "
                 "The next payment is due Jan 27, 2026.",
             ]
-            assert _due_days(card) == [(_TERMS_FROM, 27)]
-            assert _live_dates(template) == _DUE_ON_27
+            assert _due_days(card) == [(TERMS_FROM, 27)]
+            assert _live_dates(template) == DUE_ON_THE_27TH
             assert _row_on(template, date(2026, 4, 27)).id == typed
             assert _figure(typed, seed_user) == Decimal("300.00")
 
@@ -712,7 +707,7 @@ class TestATypedAmountMovesWithItsPayment:
         """Two payments into one card: $300.00 to Feb 20 and $111.00 to Mar 20."""
         with app.app_context():
             card, first = _card_with_payment(seed_user)
-            second = _payment(seed_user, card, name="Second payment")
+            second = due_date_transfer(seed_user, card, name="Second payment")
             _generated(seed_user, second)
             february = _typed_over(seed_user, first, date(2026, 2, 27))
             march = _typed_over(seed_user, second, date(2026, 3, 27), "111.00")
@@ -832,7 +827,7 @@ class TestAPaymentThatKeepsItsDay:
                 "May 27, 2026, is after your last saved paycheck. "
                 "The next payment is due Jan 27, 2026.",
             ]
-            assert _live_dates(template) == [*_DUE_ON_27, date(2026, 5, 20)]
+            assert _live_dates(template) == [*DUE_ON_THE_27TH, date(2026, 5, 20)]
             assert _figure(typed, seed_user) == Decimal("300.00")
 
 
@@ -996,5 +991,5 @@ class TestRecordsAndRefusals:
                 name: text for name, text in emitted_form(form).items()
                 if name in _DUE_ON_20_FORM
             } == _DUE_ON_20_FORM
-            assert _due_days(card) == [(_TERMS_FROM, 27)]
-            assert _live_dates(template) == _DUE_ON_27
+            assert _due_days(card) == [(TERMS_FROM, 27)]
+            assert _live_dates(template) == DUE_ON_THE_27TH

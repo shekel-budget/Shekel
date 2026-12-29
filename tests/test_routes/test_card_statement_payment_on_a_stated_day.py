@@ -22,6 +22,7 @@ from decimal import Decimal
 import pytest
 
 from tests._test_helpers import freeze_today
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_a_terms_change_moves_the_payments import _figure, _row_on
 from tests.test_routes.test_card_statement_payment import (
     _NAME,
@@ -32,7 +33,6 @@ from tests.test_routes.test_card_statement_payment import (
     _press,
     _unpaid,
 )
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
 
 _JAN_16 = date(2026, 1, 16)
 _JAN_27 = date(2026, 1, 27)
@@ -57,7 +57,7 @@ class TestADueDateWhoseBalanceIsStated:
         """
         with app.app_context():
             card, _payoff = _unpaid(seed_user, seed_periods)
-            _true_up(card, "800.00", _JAN_27)
+            true_up_card(card, "800.00", _JAN_27)
 
             page = _page(auth_client, card)
             shown = dict(_form(page, card.id))
@@ -79,7 +79,7 @@ class TestADueDateWhoseBalanceIsStated:
         with app.app_context():
             card, payoff = _unpaid(seed_user, seed_periods)
             page = _page(auth_client, card)
-            _true_up(card, "800.00", _JAN_27)
+            true_up_card(card, "800.00", _JAN_27)
 
             _press(auth_client, card, page, "statement")
 
@@ -99,7 +99,7 @@ class TestADueDateWhoseBalanceIsStated:
         with app.app_context():
             card, payoff = _unpaid(seed_user, seed_periods)
             page = _page(auth_client, card)
-            _true_up(card, "800.00", _JAN_27)
+            true_up_card(card, "800.00", _JAN_27)
 
             _press(auth_client, card, page, "typed", "100.00")
 

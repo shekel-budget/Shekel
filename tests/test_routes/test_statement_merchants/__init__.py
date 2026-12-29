@@ -18,7 +18,7 @@ in a browser.
 
 **The address half was added 2026-08-31, after this module shipped a defect
 green.**  Three cases scraped the controls with
-:func:`~tests.test_routes._statement_forms.rule_form_controls` and then posted
+:func:`~tests._statement_forms.rule_form_controls` and then posted
 them to a URL built by ``_url(..., edit=...)`` -- which the template never
 emits.  The real save action carried no ``edit``, so every refusal re-rendered
 with the row CLOSED while the case asserting it stayed open passed.  The same

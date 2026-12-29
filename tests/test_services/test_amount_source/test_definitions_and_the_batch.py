@@ -26,8 +26,9 @@ from app.services.cash_ledger import (
 )
 from app.services.cash_ledger import transfer_amount_rule
 from app.services.row_valuation import settled_contribution
+from tests._card_payments import worked_out_payment
+from tests._card_terms import a_visa
 from tests._test_helpers import add_txn, priced_alone
-from tests.test_services.test_card_payment_price import _card, _works_out
 
 from ._helpers import (
     _OLD_PRICE,
@@ -169,8 +170,8 @@ class TestTheDefinitionPriceIsTheRowsOwnRule:
         reader acts on: what was priced, which definition and card, and where
         the figure lives.
         """
-        card = _card(seed_user)
-        template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        card = a_visa(seed_user)
+        template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
         jan_16 = date(2026, 1, 16)
         row = DefinitionRow(
             template=template, due_date=jan_16, period_start=jan_16,

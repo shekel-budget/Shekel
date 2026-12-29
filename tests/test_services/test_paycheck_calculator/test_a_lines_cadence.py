@@ -14,17 +14,9 @@ from app.services.paycheck_calculator._lines import _LineContext, _priced_lines
 from app.services.pay_calendar import DerivedPeriod
 from app.services.payroll_basis import _basis, _line_cadence
 from tests._test_helpers import payroll_basis
+from tests.test_services._paycheck_stand_ins import FakeDeduction, FakeProfile, FakeRule
 
-from ._helpers import (
-    TWO_PLACES,
-    _timing_id,
-    _period,
-    FakeRule,
-    twenty_four_rule,
-    twelve_rule,
-    FakeDeduction,
-    FakeProfile,
-)
+from ._helpers import TWO_PLACES, _timing_id, _period, twenty_four_rule, twelve_rule
 
 
 class TestThirdPaycheckDetection:

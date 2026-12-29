@@ -13,12 +13,8 @@ from app.services import balance_at, statement_match
 from app.services.balance_at import BalanceContext
 
 from tests._events import WhoSaid, event, events_of, match_on, payment_of, share_for
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    accepted_acts,
-    an_import,
-)
+from tests._review_pass import a_scope, accepted_acts
+from tests._statement_rows import a_bank_line, an_import
 
 from ._helpers import _closed_from_purchases, _record
 

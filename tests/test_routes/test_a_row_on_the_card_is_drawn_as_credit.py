@@ -31,8 +31,8 @@ from app.services.grid_view_service import DrawnStatus, drawn_status
 from app.utils.dates import display_today
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_card, add_savings
 from tests._events import payment_of
+from tests._statement_forms import ReconcileFormReader
 from tests._test_helpers import add_txn
-from tests.test_routes._statement_forms import ReconcileFormReader
 from tests.test_routes._undo_button import undo_button
 
 _EIGHT_HUNDRED = Decimal("800.00")

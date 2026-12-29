@@ -22,6 +22,8 @@ from app.enums import PaycheckLineKindEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.pay_era import PayEra
 from app.services.recurrence import EndsOnDate
+from tests._held_clock import held_at, signed_in_on
+from tests._recurring_items import recurring_item, row_answering
 from tests._test_helpers import (
     make_cadence_rule,
     make_flat_paycheck_line,
@@ -30,13 +32,10 @@ from tests._test_helpers import (
     shift_form_value,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
-from tests.test_routes.test_a_change_of_rhythm import _made, _starts
+from tests.test_routes.test_a_change_of_rhythm import _starts
 from tests.test_routes.test_a_line_re_dated import _re_date
 from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import _line, _on_its_payday
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _type_over
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _DEC_5 = date(2025, 12, 5)
 _DEC_25 = date(2025, 12, 25)
@@ -64,7 +63,7 @@ pytestmark = pytest.mark.usefixtures("seed_periods")
 @pytest.fixture(name="on_dec_28", autouse=True)
 def _on_dec_28(auth_client):
     """Today is Dec 28, before the first paycheck starts."""
-    with _later(auth_client, _DEC_28):
+    with signed_in_on(auth_client, _DEC_28):
         yield
 
 
@@ -86,8 +85,8 @@ def _by_paycheck(seed_user, kind, starts_on):
     Made on Jan 2: the savings account a transfer goes to states its balance that day, and
     its books opened before every payday here.
     """
-    with _held_at(_JAN_2):
-        item = _made(
+    with held_at(_JAN_2):
+        item = recurring_item(
             seed_user, "transfer" if kind == "transfer" else "bill", EVERY_PERIOD, starts_on,
             "100.00",
         )
@@ -158,11 +157,11 @@ def test_a_paycheck_line_starts_there_too(auth_client, seed_user, door):
 def test_a_bill_kept_by_the_rebuild_keeps_what_was_typed(auth_client, seed_user):
     """Jan 30's typed as $75.00 is the third paycheck's still, Jan 27's."""
     bill = _by_paycheck(seed_user, "bill", _JAN_2)
-    _type_over(auth_client, _row_of(bill, _JAN_30), "75.00")
+    _type_over(auth_client, row_answering(bill, _JAN_30), "75.00")
 
     _corrected(auth_client, "regenerate", _DEC_30)
 
-    third = _row_of(bill, date(2026, 1, 27))
+    third = row_answering(bill, date(2026, 1, 27))
     assert (third.place_in_line, third.estimated_amount) == (3, Decimal("75.00"))
 
 

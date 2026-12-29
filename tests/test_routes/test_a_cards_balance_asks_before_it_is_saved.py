@@ -39,46 +39,38 @@ from app.services.balance_at import BalanceContext, cash_anchor_history
 from app.services.transfer_service import PaymentAnswer
 from app.utils.balance_predicates import is_projected
 from app.utils.dates import display_today
+from tests._card_charges import only_row_on, plan_charge
+from tests._card_payments import (
+    cancel_payment,
+    checking_and_card,
+    generated_on_a_fresh_pass,
+    one_off_payment,
+    payday_payoff,
+    type_over_payment,
+)
+from tests._card_terms import a_visa
+from tests._definition_edits import post_edit
 from tests._events import HowKnown, event_of
 from tests._form_controls import press
+from tests._held_clock import held_at
+from tests._reconcile_ticks import panel_of, sides_of, tick_and_save
+from tests._recurring_items import price_read_at, row_answering
+from tests._statement_forms import reconcile_offerable
 from tests._test_helpers import (
     make_every_period_rule,
     restate_opening_equity,
     state_template_price,
 )
+from tests._typed_balances import balance_it_is_not_in, say_checking_holds
 from tests.test_routes._card_terms_page import whole_div
-from tests.test_routes._statement_forms import reconcile_offerable
+from tests.test_routes._row_cards import one_time_transfer, submit_transfer_card
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
-    _checking_typed,
     _List,
-    _not_yet_in,
     _press_paid,
     _said,
     _saved,
     _status,
     _typed,
-)
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit
-from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_routes.test_one_time_transfer_doors._helpers import _one_time, _submit
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _cancel,
-    _payoff,
-)
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _generated,
-    _one_off,
-    _spend,
-    _type_over,
-)
-from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
-    _sides,
-    _statement,
-    _the_row,
-    _tick,
 )
 
 _JAN_2 = date(2026, 1, 2)
@@ -107,7 +99,7 @@ _ON_JAN_10 = pytest.mark.parametrize("today", [_JAN_10], indirect=True)
 def _today(request):
     """Today, held from before the client signs in: Jan 17 unless a case says another day."""
     day = getattr(request, "param", _JAN_17)
-    with _held_at(day):
+    with held_at(day):
         yield day
 
 
@@ -120,13 +112,13 @@ def _client(request):
 @pytest.fixture(name="card")
 def _the_card(seed_user):
     """A card owing nothing."""
-    return _card(seed_user)
+    return a_visa(seed_user)
 
 
 @pytest.fixture(name="extra")
 def _the_extra_payment(seed_user, seed_periods, card):
     """$200.00 from checking to the card, planned for Jan 5."""
-    return _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
+    return one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_5)
 
 
 def _says(html):
@@ -180,7 +172,7 @@ def _shown(row, of=None):
 
     *of* is the figure filled in for one the card works out, where that is not its price.
     """
-    return f"{row.version_id}-{_reads(row, display_today()) if of is None else of}"
+    return f"{row.version_id}-{price_read_at(row, display_today()) if of is None else of}"
 
 
 def _yes(row, sent_on=None, of=None):
@@ -258,24 +250,24 @@ def _each_payday(seed_user, card, amount):
     state_template_price(template, Decimal(amount))
     make_every_period_rule(template)
     db.session.flush()
-    _generated(seed_user, transfer_recurrence.generate_for_template, template)
+    generated_on_a_fresh_pass(seed_user, transfer_recurrence.generate_for_template, template)
     for other in db.session.query(Transfer).filter(
         Transfer.transfer_template_id == template.id, Transfer.due_date != _JAN_30,
     ).all():
-        _cancel(other)
-    return _row_of(template, _JAN_30)
+        cancel_payment(other)
+    return row_answering(template, _JAN_30)
 
 
 def _set_price(client, template, amount):
     """Save *template*'s edit page with *amount* from Jan 2 typed over what it renders."""
-    page = _edit(client, template, amount=amount, effective_from=_JAN_2.isoformat())
+    page = post_edit(client, template, amount=amount, effective_from=_JAN_2.isoformat())
     assert page.status_code == 200, page.data[:400]
 
 
 def _ends_at(seed_user, card, as_of):
     """``(checking, what the card owes)`` on Jan 30, read on *as_of*."""
     db.session.expire_all()
-    checking, held = _balances(seed_user, card, as_of, _JAN_30)
+    checking, held = checking_and_card(seed_user, card, as_of, _JAN_30)
     return checking, -held
 
 
@@ -290,7 +282,7 @@ class TestBothExamples:
         """ruling#6503: 2,000 - 200 - 800 where it was sent, 2,000 - 200 - 600 where not."""
         (already_in, payoff_asks, checking), card = ruled, extra.to_account
         restate_opening_equity(db.session, seed_user["account"], Decimal("2000.00"))
-        payoff = _payoff(seed_user, card)
+        payoff = payday_payoff(seed_user, card)
 
         window = _window(client, card, "800.00")
         response = _answered(client, window, **(_yes if already_in else _no)(extra))
@@ -298,15 +290,15 @@ class TestBothExamples:
         assert response.status_code == 200
         assert _stored(card)[-1] == (_JAN_10, Decimal("-800.00"))
         assert is_projected(extra) is not already_in
-        assert _reads(_row_of(payoff, _JAN_16), _JAN_10) == Decimal(payoff_asks)
+        assert price_read_at(row_answering(payoff, _JAN_16), _JAN_10) == Decimal(payoff_asks)
         assert _ends_at(seed_user, card, _JAN_10) == (Decimal(checking), Decimal("0.00"))
 
     @pytest.fixture(name="typed_over")
     def _a_payoff_typed_over(self, seed_user, seed_periods, card):
         """Jan 16's payoff at $300.00, with $800.00 bought on the card on Jan 3."""
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        row = _row_of(_payoff(seed_user, card), _JAN_16)
-        _type_over(row, "300.00")
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        row = row_answering(payday_payoff(seed_user, card), _JAN_16)
+        type_over_payment(row, "300.00")
         return row
 
     @pytest.mark.parametrize("ruled", [("800.00", False), ("500.00", True)])
@@ -319,7 +311,7 @@ class TestBothExamples:
         response = _answered(client, window, **(_yes if already_in else _no)(typed_over))
 
         assert response.status_code == 200
-        assert _reads(_row_of(payoff, _JAN_30), _JAN_17) == Decimal("500.00")
+        assert price_read_at(row_answering(payoff, _JAN_30), _JAN_17) == Decimal("500.00")
         assert _ends_at(seed_user, card, _JAN_17) == (Decimal("200.00"), Decimal("0.00"))
 
 
@@ -367,7 +359,7 @@ class TestTheWindow:
         self, client, seed_user, seed_periods, card, extra,
     ):
         """$50.00 for Jan 4 before the $200.00 for Jan 5, and the cursor on the first."""
-        earlier = _one_off(seed_user, card, seed_periods[0], "50.00", _JAN_4)
+        earlier = one_off_payment(seed_user, card, seed_periods[0], "50.00", _JAN_4)
         window = _window(client, card, "800.00")
 
         asked = re.findall(r'id="payment-question-(\d+)-in"', window)
@@ -395,7 +387,7 @@ class TestTheWindow:
 
     def test_nothing_to_ask(self, client, seed_user, seed_periods, card):
         """A payment planned past the paycheck after the balance's: Enter saves."""
-        _one_off(seed_user, card, seed_periods[3], "200.00", _FEB_13)
+        one_off_payment(seed_user, card, seed_periods[3], "200.00", _FEB_13)
 
         assert _enter(client, card, "800.00").status_code == 200
         assert _stored(card)[-1] == (_JAN_17, Decimal("-800.00"))
@@ -452,7 +444,7 @@ class TestAnsweredShort:
 
     def test_one_of_two(self, client, seed_user, seed_periods, card, extra):
         """Told so in the window's words, the Yes and its day kept, the cursor on the other."""
-        other = _one_off(seed_user, card, seed_periods[0], "50.00", _JAN_10)
+        other = one_off_payment(seed_user, card, seed_periods[0], "50.00", _JAN_10)
         window = _window(client, card, "800.00")
 
         again = _refused(client, card, window, **_yes(extra, "2026-01-07"))
@@ -470,7 +462,7 @@ class TestAnsweredShort:
 
     def test_a_day_after_the_balance(self, client, seed_user, seed_periods, card, extra):
         """Refused beside the payment it is about, the cursor on its day, the other's No kept."""
-        other = _one_off(seed_user, card, seed_periods[0], "50.00", _JAN_4)
+        other = one_off_payment(seed_user, card, seed_periods[0], "50.00", _JAN_4)
         window = _window(client, card, "800.00", _JAN_10)
 
         again = _refused(client, card, window, **_yes(extra, "2026-01-11"), **_no(other))
@@ -496,7 +488,7 @@ class TestAnsweredShort:
         """Another amount typed over it in another tab: asked again of the new one."""
         window = _window(client, card, "800.00")
         said = _yes(extra)
-        _type_over(extra, "500.00")
+        type_over_payment(extra, "500.00")
 
         again = _refused(client, card, window, **said)
 
@@ -525,10 +517,10 @@ class TestAnsweredShort:
         """
         paychecks = request.getfixturevalue("seed_periods")
         if request.param == "its popup":
-            row = _one_time(client, seed_user, card, paychecks[2], amount="200.00")
+            row = one_time_transfer(client, seed_user, card, paychecks[2], amount="200.00")
 
             def make_it_500():
-                assert _submit(client, row, amount="500.00").status_code == 200
+                assert submit_transfer_card(client, row, amount="500.00").status_code == 200
         else:
             row = _each_payday(seed_user, card, "200.00")
 
@@ -551,7 +543,7 @@ class TestAnsweredShort:
         said, version = (_yes if already_in else _no)(row), row.version_id
         make_it_500()
         db.session.expire_all()
-        assert (_reads(row, _JAN_17), row.version_id) == (Decimal("500.00"), version)
+        assert (price_read_at(row, _JAN_17), row.version_id) == (Decimal("500.00"), version)
 
         again = _refused(client, card, window, **said)
 
@@ -615,12 +607,12 @@ class TestYourRecords:
 
         Jan 16's, unless a case names another payday.
         """
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        payoff = _payoff(seed_user, card)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        payoff = payday_payoff(seed_user, card)
         _typed(card, "800.00", _JAN_10)
-        assert _tick(_statement(seed_user, card), rows={_the_row(card).id}) == 1
-        row = _row_of(payoff, getattr(request, "param", _JAN_16))
-        _type_over(row, "300.00")
+        assert tick_and_save(panel_of(seed_user, card), rows={only_row_on(card).id}) == 1
+        row = row_answering(payoff, getattr(request, "param", _JAN_16))
+        type_over_payment(row, "300.00")
         return row
 
     @pytest.mark.usefixtures("payment")
@@ -634,7 +626,7 @@ class TestYourRecords:
     @pytest.mark.usefixtures("payment")
     def test_the_form_counts_what_it_will_ask(self, client, seed_user, seed_periods, card):
         """A second payment into the card, for Jan 17."""
-        _one_off(seed_user, card, seed_periods[1], "20.00", _JAN_17)
+        one_off_payment(seed_user, card, seed_periods[1], "20.00", _JAN_17)
 
         assert _compared(client, _editor(client, card), anchor_balance="500.00") == (
             "Your records show once you answer: Save asks whether 2 unpaid payments are already "
@@ -664,7 +656,7 @@ class TestYourRecords:
 
         $300.00 is filled in, of the $500.00 it was set to pay.
         """
-        card, payoff = payment.to_account, _row_of(payment.template, _JAN_30)
+        card, payoff = payment.to_account, row_answering(payment.template, _JAN_30)
         window = _window(client, card, "500.00")
         assert f"payment_answer-{payoff.id}" not in window
 
@@ -679,7 +671,7 @@ class TestYourRecords:
     def test_the_save_counts_every_yes(self, client, seed_user, seed_periods, payment):
         """Two of them: 800 - 300 - 20 = $480.00."""
         card = payment.to_account
-        other = _one_off(seed_user, card, seed_periods[1], "20.00", _JAN_17)
+        other = one_off_payment(seed_user, card, seed_periods[1], "20.00", _JAN_17)
         window = _window(client, card, "480.00")
 
         assert _answered(client, window, **_yes(payment), **_yes(other)).status_code == 200
@@ -708,7 +700,7 @@ class TestTheListBesideTheQuestion:
     @pytest.fixture(name="to_tick")
     def _a_bill_to_tick(self, seed_user, seed_periods, card):
         """$800.00 bought on the card on Jan 3."""
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
     @pytest.mark.usefixtures("to_tick")
     @pytest.mark.parametrize("already_in", [True, False])
@@ -718,7 +710,7 @@ class TestTheListBesideTheQuestion:
         The card's page then leaves a No out by name, and says nothing of a Yes.
         """
         window = _window(client, card, "800.00")
-        assert ("transaction_ids", str(_the_row(card).id)) in reconcile_offerable(window)
+        assert ("transaction_ids", str(only_row_on(card).id)) in reconcile_offerable(window)
         assert ("transfer_ids", str(extra.id)) not in reconcile_offerable(window)
 
         saved = _answered(client, window, **(_yes if already_in else _no)(extra))
@@ -726,7 +718,7 @@ class TestTheListBesideTheQuestion:
         assert saved.status_code == 200
         assert "modal-mount" not in saved.get_data(as_text=True)
         panel = client.get(f"/accounts/{card.id}/reconcile").get_data(as_text=True)
-        assert ("transaction_ids", str(_the_row(card).id)) in reconcile_offerable(panel)
+        assert ("transaction_ids", str(only_row_on(card).id)) in reconcile_offerable(panel)
         assert ("transfer_ids", str(extra.id)) not in reconcile_offerable(panel)
         assert (self._LEFT_OUT in _says(panel)) is not already_in
 
@@ -747,8 +739,8 @@ class TestTheListBesideTheQuestion:
         (ruling#4906), and set back to Projected it keeps that.  With nothing bought the
         card owed $0.00 on Jan 15, so there is no payment to say is missing (ruling#7018).
         """
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        row = _row_of(_payoff(seed_user, card), _JAN_16)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        row = row_answering(payday_payoff(seed_user, card), _JAN_16)
         balance = _typed(card, "800.00")
         _press_paid(client, row)
         _saved(client, row, status_id=_status(StatusEnum.PROJECTED))
@@ -757,18 +749,18 @@ class TestTheListBesideTheQuestion:
             "The $800.00 payment from Checking (Jan 16) is not listed"
         ) in _says(client.get(panel).get_data(as_text=True))
 
-        bill = _the_row(card)
+        bill = only_row_on(card)
         bill.status_id = ref_cache.status_id(StatusEnum.CANCELLED)
         db.session.commit()
         db.session.expire_all()
 
-        assert (_reads(row, _JAN_17), row.after_balance_id) == (Decimal("0.00"), balance)
+        assert (price_read_at(row, _JAN_17), row.after_balance_id) == (Decimal("0.00"), balance)
         assert "is not listed" not in _says(client.get(panel).get_data(as_text=True))
 
     def test_the_list_for_checking_still_offers_it(self, client, seed_user, card, extra):
         """Not in the card's balance says nothing of what checking's bank has taken."""
         _answered(client, _window(client, card, "800.00"), **_no(extra))
-        _checking_typed(seed_user, "800.00")
+        say_checking_holds(seed_user, "800.00")
 
         listed = _List(client, seed_user["account"]).page.get_data(as_text=True)
 
@@ -787,7 +779,7 @@ class TestTheListBesideTheQuestion:
     def test_a_tick_from_a_page_drawn_before_the_no(self, client, seed_user, seed_periods, card):
         """The balance stands, the payment is added, its list is drawn; then he answers No."""
         _typed(card, "800.00")
-        late = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
+        late = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_5)
         drawn = _List(client, card)
         assert "is not listed" not in _says(drawn.page.get_data(as_text=True))
         _answered(client, _window(client, card, "800.00"), **_no(late))
@@ -818,26 +810,26 @@ class TestAYesTakenBack:
     @pytest.fixture(name="bought", autouse=True)
     def _what_was_bought(self, seed_user, seed_periods, card):
         """$800.00 bought on the card on Jan 3."""
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
     def _yes_on_jan_10(self, client, card, extra):
         """Type $800.00 for Jan 10 with Yes to the payment; return that balance's id."""
         saved = _answered(client, _window(client, card, "800.00", _JAN_10), **_yes(extra))
         assert saved.status_code == 200
         balance = cash_ledger.governing_anchor(card.id).anchor_id
-        assert _sides(extra)[card.id][2] == balance
+        assert sides_of(extra)[card.id][2] == balance
         return balance
 
     def test_of_the_same_balance(self, client, seed_user, card, extra):
         """The balance is no longer said to have shown it, so the next one's list has it."""
         balance = self._yes_on_jan_10(client, card, extra)
         assert _ends_at(seed_user, card, _JAN_17) == self._IN_IT
-        before = _sides(extra)
+        before = sides_of(extra)
 
         _saved(client, extra, balance_answer=_said(balance, False))
 
-        assert _not_yet_in(extra, card) == balance
-        checking, now = extra.from_account_id, _sides(extra)
+        assert balance_it_is_not_in(extra, card) == balance
+        checking, now = extra.from_account_id, sides_of(extra)
         assert now[card.id] == (before[card.id][0], HowKnown.OWNER, None)
         assert now[checking][:2] == before[checking][:2]
         assert _ends_at(seed_user, card, _JAN_17) == self._NOT_IN_IT
@@ -857,7 +849,7 @@ class TestAYesTakenBack:
 
         _saved(client, extra, balance_answer=_said(after, False))
 
-        assert (_not_yet_in(extra, card), _sides(extra)[card.id][2]) == (after, None)
+        assert (balance_it_is_not_in(extra, card), sides_of(extra)[card.id][2]) == (after, None)
         assert _ends_at(seed_user, card, _JAN_17) == self._NOT_IN_IT
 
     def test_a_yes_after_a_no_stands(self, client, card, extra):
@@ -866,9 +858,9 @@ class TestAYesTakenBack:
         first = cash_ledger.governing_anchor(card.id).anchor_id
         _answered(client, _window(client, card, "600.00"), **_yes(extra, "2026-01-12"))
         last = cash_ledger.governing_anchor(card.id).anchor_id
-        assert (_not_yet_in(extra, card), _sides(extra)[card.id][2]) == (first, last)
+        assert (balance_it_is_not_in(extra, card), sides_of(extra)[card.id][2]) == (first, last)
 
         _saved(client, extra, notes="Sent from the phone")
 
         assert extra.notes == "Sent from the phone"
-        assert (_not_yet_in(extra, card), _sides(extra)[card.id][2]) == (first, last)
+        assert (balance_it_is_not_in(extra, card), sides_of(extra)[card.id][2]) == (first, last)

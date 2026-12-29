@@ -34,8 +34,8 @@ from app.models.transaction import Transaction
 from app.services.one_off import OneOffToPlace, place_one_off
 from tests._events import bought
 from tests._ledger_reads import budgeted_nets_by_period
+from tests._statement_forms import form_fields
 from tests._test_helpers import derived_span, leftover_answer_for
-from tests.test_routes._statement_forms import form_fields
 
 #: The two controls a client must send for the PATCH to be accepted at all:
 #: the row's and its definition's optimistic-lock versions.

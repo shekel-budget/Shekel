@@ -59,6 +59,7 @@ from app import login_gate
 from app.login_gate import PUBLIC_ENDPOINTS, TWO_FACTOR_SETUP_ENDPOINTS
 from tests._configurations import suite_app_with
 from tests._empty import EMPTY_LIST
+from tests._limited_app import disable_limiter
 from tests._route_table import route_table_app
 from tests._seed_owner_fixtures import OWNERS_PAGE, SEED_USER_EMAIL, SEED_USER_PASSWORD
 from tests._two_factor_sign_in import (
@@ -66,7 +67,6 @@ from tests._two_factor_sign_in import (
     sign_in_by_password,
     sign_in_seed_companion_by_password,
 )
-from tests.test_integration.test_rate_limiter import _disable_limiter
 
 #: The eleven views an anonymous visitor may reach, plus Flask's own static
 #: route -- the front door and what it needs.  **A second spelling on
@@ -563,7 +563,7 @@ class TestWhereTheGateSitsInTheRequest:
                 "_refresh_last_activity",
             ], names
         finally:
-            _disable_limiter(ordered_app)
+            disable_limiter(ordered_app)
 
 
 class TestTheTwoFactorHold:

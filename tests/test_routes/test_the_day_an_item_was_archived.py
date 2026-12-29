@@ -16,14 +16,12 @@ from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
+from tests._held_clock import held_at
+from tests._recurring_items import every_row_of, monthly_item
+from tests._salary_profiles import day_job_profile
 from tests._seed_owner_fixtures import log_in_seed_user
-from tests.test_routes.test_a_line_re_dated import _monthly, _pay, _rows
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_a_line_re_dated import _pay
 
-# Pylint: ``shekel-private-module-import`` -- the salary tests' own profile, made as its page
-# makes one, so a second copy of it is not kept here.
-# pylint: disable=shekel-private-module-import
-from tests.test_routes.test_salary._helpers import _create_profile
 # pylint: enable=shekel-private-module-import
 
 _MAR_15, _MAR_20 = date(2026, 3, 15), date(2026, 3, 20)
@@ -38,14 +36,14 @@ def _kind(request):
 @pytest.fixture(autouse=True)
 def _on_mar_15():
     """Today is Mar 15, held before the owner signs in."""
-    with _held_at(_MAR_15):
+    with held_at(_MAR_15):
         yield
 
 
 @contextmanager
 def _on_mar_20(client):
     """Hold both clocks at Mar 20, the owner signed in again: five days end a session."""
-    with _held_at(_MAR_20):
+    with held_at(_MAR_20):
         log_in_seed_user(client)
         yield
 
@@ -66,7 +64,7 @@ class TestTheDay:
 
     def test_archive_stores_it_and_a_second_press_keeps_it(self, auth_client, seed_user, kind):
         """Archived Mar 15 and pressed again Mar 20 from a second tab: still Mar 15."""
-        item = _monthly(seed_user, kind, date(2026, 1, 10))
+        item = monthly_item(seed_user, kind, date(2026, 1, 10))
         assert (item.archived_on, item.is_active) == (None, True)
 
         _press(auth_client, item, "archive")
@@ -78,7 +76,7 @@ class TestTheDay:
 
     def test_bringing_it_back_clears_it(self, auth_client, seed_user, kind):
         """Unarchived Mar 20 it holds no day, and archived again that day it holds Mar 20."""
-        item = _monthly(seed_user, kind, date(2026, 1, 10))
+        item = monthly_item(seed_user, kind, date(2026, 1, 10))
         _press(auth_client, item, "archive")
 
         with _on_mar_20(auth_client):
@@ -90,7 +88,7 @@ class TestTheDay:
 
     def test_it_is_the_owners_day_and_not_the_servers(self, auth_client, seed_user, kind):
         """10 PM on Mar 15 in New York is Mar 16 in UTC: archived Mar 15."""
-        item = _monthly(seed_user, kind, date(2026, 1, 10))
+        item = monthly_item(seed_user, kind, date(2026, 1, 10))
         with time_machine.travel(datetime(2026, 3, 16, 2, tzinfo=timezone.utc), tick=False):
             _press(auth_client, item, "archive")
 
@@ -98,9 +96,9 @@ class TestTheDay:
 
     def test_a_delete_that_archives_instead(self, auth_client, seed_user, kind):
         """January's is paid, so deleting for good archives it: on Mar 15, then and later."""
-        item = _monthly(seed_user, kind, date(2026, 1, 10))
+        item = monthly_item(seed_user, kind, date(2026, 1, 10))
         january = next(
-            row for row in _rows(item).values() if row.occurs_on == date(2026, 1, 10)
+            row for row in every_row_of(item).values() if row.occurs_on == date(2026, 1, 10)
         )
         _pay(auth_client, january)
 
@@ -115,7 +113,7 @@ class TestTheDay:
 @pytest.mark.usefixtures("seed_periods")
 def test_a_salary_profile_takes_its_definition_with_it(auth_client, seed_user):
     """Deactivated Mar 15, its paychecks' definition holds the day; reactivated, none."""
-    profile = _create_profile(seed_user)
+    profile = day_job_profile(seed_user)
     profile_id, item_id = profile.id, profile.template_id
 
     auth_client.post(f"/salary/{profile_id}/delete")
@@ -140,13 +138,13 @@ def test_no_writer_can_archive_one_without_its_day(model):
 @pytest.mark.usefixtures("seed_periods")
 def test_a_query_reads_it_as_the_item_does(auth_client, seed_user, kind):
     """One archived, one not: ``is_active`` as a filter finds each, both ways round."""
-    kept = _monthly(seed_user, kind, date(2026, 1, 10))
+    kept = monthly_item(seed_user, kind, date(2026, 1, 10))
     # A second transfer goes to a savings account of its own, the first's renamed.
     kept.name = "Kept"
     if kind == "transfer":
         kept.newest_to_account.name = "Kept savings"
     db.session.commit()
-    away = _monthly(seed_user, kind, date(2026, 1, 10))
+    away = monthly_item(seed_user, kind, date(2026, 1, 10))
     _press(auth_client, away, "archive")
     model = type(kept)
 

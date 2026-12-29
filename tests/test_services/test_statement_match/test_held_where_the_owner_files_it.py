@@ -18,16 +18,11 @@ from app.services.statement_match import (
     review_set,
     AddAct,
 )
+from tests._filed_lines import a_one_off_envelope, an_envelope
+from tests._ledger_rows import a_purchase
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_rule, an_import
 
-from ._builders import (
-    a_bank_line,
-    a_one_off_envelope,
-    a_purchase,
-    a_rule,
-    a_scope,
-    an_envelope,
-    an_import,
-)
 
 MERCHANT = "Food Lion"
 

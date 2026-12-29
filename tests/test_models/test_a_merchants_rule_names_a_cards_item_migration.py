@@ -20,11 +20,9 @@ from app.extensions import db
 from app.models.merchant_rule import MerchantRule
 from app.services.statement_match import RuleAnswer
 from tests._card_items import RULE_KIND_MIGRATION
+from tests._ledger_rows import a_transaction
+from tests._statement_rows import a_rule
 from tests._test_helpers import run_migration_callable
-from tests.test_services.test_statement_match._builders import (
-    a_rule,
-    a_transaction,
-)
 
 #: What each rule holds but for the column this revision is about.
 _RULES = text(

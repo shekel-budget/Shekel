@@ -30,24 +30,13 @@ from app.services.balance_at import (
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.balance_at._cash_periods import period_view_of
 from app.services.cash_ledger import _flows, walk_cash_ledger
+from tests._card_charges import groceries_envelope, plan_charge, post_charge, swipe_card
+from tests._card_payments import one_off_payment, payday_payoff
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import add_txn, make_its_typed_balance_set_it
-from tests.test_services.test_card_bill_counts_from_its_date import (
-    _envelope,
-    _named_lines,
-    _pass,
-    _swipe,
-)
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _payoff,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _one_off,
-    _spend,
-    _spent,
-)
+from tests._typed_balances import true_up_card
+from tests.test_services.test_card_bill_counts_from_its_date import _named_lines, _pass
 
 _ZERO = Decimal("0.00")
 _JAN_1 = date(2026, 1, 1)
@@ -70,13 +59,13 @@ def _days_and_nets(books):
 @pytest.fixture(name="example")
 def _example(seed_user, seed_periods):
     """The module's one example; returns ``(card, bill, extra, envelope)``."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
     bill = db.session.query(Transaction).filter_by(account_id=card.id).one()
-    extra = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
-    envelope = _envelope(seed_user, seed_periods[0], "60.00")
-    _swipe(seed_user, envelope, card, "60.00", _JAN_5)
-    _true_up(card, "600.00", _JAN_10)
+    extra = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_5)
+    envelope = groceries_envelope(seed_user, seed_periods[0], "60.00")
+    swipe_card(seed_user, envelope, card, "60.00", _JAN_5)
+    true_up_card(card, "600.00", _JAN_10)
     return card, bill, extra, envelope
 
 
@@ -114,8 +103,8 @@ class TestTheItemsACardCountsFromTheirDates:
 
     def test_a_day_after_the_readers_is_handed_over_too(self, seed_user, seed_periods):
         """$60.00 dated Jan 20, read Jan 10: in the books on Jan 20 (ruling#4580)."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[1], "60.00", _JAN_20)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[1], "60.00", _JAN_20)
 
         books = card_books(card, _pass(seed_user, _JAN_10))
 
@@ -123,23 +112,23 @@ class TestTheItemsACardCountsFromTheirDates:
 
     @pytest.mark.parametrize("plant", [
         pytest.param(
-            lambda user, card, period: _spent(user, card, period, "100.00", _JAN_5),
+            lambda user, card, period: post_charge(user, card, period, "100.00", _JAN_5),
             id="a recorded purchase, which is a movement",
         ),
         pytest.param(
-            lambda user, card, period: _envelope(user, period, "60.00", on_card=card),
+            lambda user, card, period: groceries_envelope(user, period, "60.00", on_card=card),
             id="an envelope's unspent budget, which has no date",
         ),
         pytest.param(
-            lambda user, card, period: _spend(user, card, period, "70.00", _JAN_1),
+            lambda user, card, period: plan_charge(user, card, period, "70.00", _JAN_1),
             id="a row dated by the books' opening, which holds it",
         ),
         pytest.param(
-            lambda user, card, period: _one_off(user, card, period, "200.00", _JAN_5),
+            lambda user, card, period: one_off_payment(user, card, period, "200.00", _JAN_5),
             id="a payment not marked paid, which lands tomorrow",
         ),
         pytest.param(
-            lambda user, card, period: _payoff(user, card),
+            lambda user, card, period: payday_payoff(user, card),
             id="the worked-out payment, priced off the balance itself",
         ),
     ])
@@ -147,8 +136,8 @@ class TestTheItemsACardCountsFromTheirDates:
         self, seed_user, seed_periods, plant,
     ):
         """$800.00 dated Jan 3 beside each other thing a card can hold: the $800.00 alone."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         plant(seed_user, card, seed_periods[0])
         db.session.commit()
 
@@ -232,7 +221,7 @@ class TestAnItemIsPricedOnce:
         rows pay what is left, so the card holds $0.00 on Jan 30.
         """
         card, bill, extra, _envelope_row = example
-        _payoff(seed_user, card)
+        payday_payoff(seed_user, card)
         valued = []
         value = _flows._planned_delta
 

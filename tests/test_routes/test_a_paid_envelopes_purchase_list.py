@@ -32,13 +32,13 @@ from app.services import (
 from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
 from tests._events import WhoSaid, bought, event, matches, share_for, shown, unmatched
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     resolved_amount,
     typed,
 )
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes._undo_button import undo_button
 
 

@@ -15,8 +15,9 @@ from app.services.statement_match import (
     review_set,
 )
 from tests._empty import EMPTY_TUPLE
+from tests._review_pass import a_scope, as_shown
+from tests._statement_rows import a_bank_line, an_import
 
-from ._builders import a_bank_line, a_scope, an_import, as_shown
 
 MERCHANT = "Food Lion"
 

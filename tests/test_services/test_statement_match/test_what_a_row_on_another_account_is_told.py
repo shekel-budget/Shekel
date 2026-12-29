@@ -28,17 +28,13 @@ from app.services.statement_match import file_new_swipes, review_set
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_card, add_savings
 from tests._empty import EMPTY_TUPLE
+from tests._filed_lines import an_envelope
+from tests._ledger_rows import a_purchase, a_transaction, an_unpriced_bill
+from tests._made_transfers import make_transfer
+from tests._review_pass import a_scope
+from tests._statement_rows import a_rule, an_import
 from tests._test_helpers import an_entered_day
 
-from ._builders import (
-    a_purchase,
-    a_rule,
-    a_scope,
-    a_transaction,
-    an_envelope,
-    an_import,
-    an_unpriced_bill,
-)
 from ._on_two_accounts import (
     DAY,
     MERCHANT,
@@ -48,7 +44,6 @@ from ._on_two_accounts import (
     press,
     refusal_of,
 )
-from .test_transfer._helpers import make
 
 
 def _change_it_to(account_name):
@@ -245,7 +240,7 @@ class TestARefusal:
         db.session.commit()
 
         with pytest.raises(ValidationError) as caught:
-            make(seed_user, line, card)
+            make_transfer(seed_user, line, card)
         db.session.rollback()
 
         assert str(caught.value) == (

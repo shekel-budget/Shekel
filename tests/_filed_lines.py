@@ -1,40 +1,109 @@
-"""The envelopes a purchase joins, the acts that file a bank line, and the review pass.
+"""Bank lines filed as purchases and income, through the doors a page's press goes through,
+and the envelopes they are filed in.
 
-The acts go through the create door.  With them, an unexplained outflow, the owner's pay
-periods, the review pass itself and its creation bars, amount basis and merchant answers,
-and the register's accepted acts.
+A page states the day it showed for a line and the rows its owner said the line is not
+(step#4856), and the doors refuse an ADD that states neither, so a case whose subject is
+something else sends what a page drawn now would (:func:`answered`).
 """
 
-from datetime import timedelta
+from dataclasses import replace
 from decimal import Decimal
 
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
-from app.models.pay_period import PayPeriod
-from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import derived_amount_basis
+from app.models.statement_import import BankStatementLine
 from app.services import statement_match
+from app.services.one_off import OneOffToPlace, place_one_off
+from app.services.pay_calendar import calendar_for
 from app.services.statement_match import (
     AddPass,
-    CreationBars,
-    MerchantAnswers,
     MintedEnvelopes,
     NewEnvelope,
     PurchaseCreation,
-    ReviewScope,
-    RuleView,
-    ReviewedLine,
+    as_reviewed,
+    review_set,
 )
-from app.services.statement_match._accounts import PassAccounts
-from app.services.statement_match._cash_back_lines import CashBackLines
-from app.services.statement_match._vocabulary import FiledMerchants
-from app.services.one_off import OneOffToPlace, place_one_off
-from app.services.pay_calendar import calendar_for
 from tests._ledger_rows import a_transaction
+from tests._review_pass import a_scope, as_shown
 from tests._statement_rows import a_bank_line, an_import
-from tests._test_helpers import last_covered_day, leftover_answer_for
+from tests._test_helpers import leftover_answer_for
 
+
+def answered(scope, *adds):
+    """Return *adds* as a page drawn from *scope* sends them, every box ticked.
+
+    The day is the bank's day now, and every row the page would list is
+    answered for.  A line the page draws no card for (another account's, one
+    already matched) states its day all the same, because a case about such a
+    line is about the refusal that names it.
+
+    Args:
+        scope: The pass the page was drawn from.
+        *adds: :class:`PurchaseCreation` and :class:`IncomeCreation` values
+            naming a line and where it goes.
+
+    Returns:
+        Them, in the same order.
+    """
+    review = review_set(scope)
+
+    def sent(add):
+        """*add* as its page would send it: the line drawn, and the rows it is told apart from."""
+        line = db.session.get(BankStatementLine, add.line_id)
+        held = review.held_if_added(add)
+        return replace(
+            add,
+            reviewed_line=None if line is None else as_shown(line),
+            separate_from=frozenset(
+                () if held is None else (as_reviewed(row) for row in held.rows)
+            ),
+        )
+
+    return tuple(sent(add) for add in adds)
+
+
+def add_purchase(seed_user, creation, *, account=None, minted=None, scope=None):
+    """Run the purchase door on *creation*, answered for as its page would.
+
+    Args:
+        seed_user: The seeded user bundle.
+        creation: The line, and where it goes.
+        account: The account whose statement it is; the checking one if
+            ``None``.
+        minted: What this press has already created, or ``None`` for a press
+            holding this one line.
+        scope: The pass, or ``None`` to derive one that sees the rows staged so
+            far.
+
+    Returns:
+        The :class:`~app.services.statement_match.CreatedPurchase`.
+    """
+    scope = a_scope(seed_user, account) if scope is None else scope
+    (sent,) = answered(scope, creation)
+    return statement_match.create_purchase_from_line(
+        sent, AddPass.after_the_matches(scope, filed_at_import=False),
+        MintedEnvelopes.none_yet() if minted is None else minted,
+    )
+
+
+def add_income(seed_user, creation, *, account=None):
+    """Run the income door on *creation*, answered for as its page would.
+
+    Args:
+        seed_user: The seeded user bundle.
+        creation: The line.
+        account: The account whose statement it is; the checking one if
+            ``None``.
+
+    Returns:
+        The :class:`~app.services.statement_match.RecordedIncome`.
+    """
+    scope = a_scope(seed_user, account)
+    (sent,) = answered(scope, creation)
+    return statement_match.record_income_from_line(
+        sent, AddPass.after_the_matches(scope, filed_at_import=False),
+    )
 
 
 def a_one_off_envelope(
@@ -126,18 +195,6 @@ def an_unexplained_outflow(
         merchant=merchant, sequence_in_group=sequence,
         source_category=source_category,
     )
-
-
-def as_shown(line):
-    """Return *line* as a page drawn now would send it back: its id and its day.
-
-    Args:
-        line: The bank line row.
-
-    Returns:
-        The :class:`~app.services.statement_match.ReviewedLine`.
-    """
-    return ReviewedLine(line_id=line.id, happened_on=line.days.made_on)
 
 
 def filed_by(seed_user, line, envelope, *, by_rule, adds=None):
@@ -267,233 +324,6 @@ def filed_acts(seed_user, how_many, *, by_rule):
     return purchases
 
 
-def a_later_period(seed_user):
-    """Stage and return the pay period AFTER the bootstrap one.
-
-    On the owner's own calendar, because a period the calendar does not know is
-    not a period the offer set can reach -- a case built on one would pass for
-    the wrong reason.
-
-    Args:
-        seed_user: The seeded user bundle.
-
-    Returns:
-        The staged :class:`~app.models.pay_period.PayPeriod`.
-    """
-    bootstrap = seed_user["bootstrap_period"]
-    period = PayPeriod(
-        user_id=seed_user["user"].id,
-        start_date=last_covered_day(bootstrap) + timedelta(days=1),
-    )
-    db.session.add(period)
-    db.session.flush()
-    return period
-
-
-def a_payday_on(seed_user, start_date):
-    """Stage and return one pay period of the owner's, OPENING on *start_date*.
-
-    :func:`a_later_period`'s general form, and it exists for the shape that
-    helper cannot build: it opens the next period the day after the bootstrap's
-    stored ``end_date``, where the derived end (the day before the NEXT payday)
-    and the stored one COINCIDE -- so a case asserting on a derived span and
-    built on it would pass against the stored column it is meant to catch.
-
-    Its own stored ``end_date`` is a fortnight, which is what keeps the owner's
-    cadence at 14 while this row is the last one: no seeded owner has a
-    ``budget.pay_schedule`` row, so
-    ``pay_schedule_service.resolve_schedule`` infers the cadence from the last
-    period's stored LENGTH.
-
-    ``period_index`` is the next free one rather than a position, because the
-    derivation renumbers by payday order anyway and the column only has to
-    satisfy ``uq_pay_periods_user_index`` -- which is what lets a caller stage
-    paydays whose id order and date order disagree.
-
-    Args:
-        seed_user: The seeded user bundle.
-        start_date: The payday this period opens on.
-
-    Returns:
-        The staged :class:`~app.models.pay_period.PayPeriod`.
-    """
-    period = PayPeriod(user_id=seed_user["user"].id, start_date=start_date)
-    db.session.add(period)
-    db.session.flush()
-    return period
-
-
-def a_scope(seed_user, account=None):
-    """Return the derived pass these doors act inside.
-
-    **Built at the point of USE, never once per test**, and that is the
-    property under test as much as a convenience:
-    :class:`~app.services.statement_match.ReviewScope` holds the account's rows
-    and their prices as they stood when it was derived, so a case that stages a
-    row and then re-uses an older scope is asserting against a state the app
-    would never have.  Every call here therefore re-derives.
-
-    Args:
-        seed_user: The seeded user bundle.
-        account: The account being reviewed; the seeded checking one by
-            default.
-
-    Returns:
-        The :class:`~app.services.statement_match.ReviewScope`.
-    """
-    return ReviewScope.build(
-        BalanceContext.build(seed_user["user"].id),
-        (account or seed_user["account"]).id,
-    )
-
-
-def the_accounts(seed_user, account=None):
-    """Return whose statement a pass reads and where its spending is budgeted.
-
-    Args:
-        seed_user: The seeded user bundle.
-        account: The account the statement is for; the seeded checking one by
-            default.
-
-    Returns:
-        The :class:`~app.services.statement_match._accounts.PassAccounts` the
-        pass itself derives.
-    """
-    return PassAccounts.of(
-        seed_user["user"].id, (account or seed_user["account"]).id,
-    )
-
-
-def accepted_acts(seed_user, account=None):
-    """Return the accepted acts the REGISTER lists, whole and unbounded.
-
-    Plan step ``bank_import:X-gf-2``.  These were ``review_set(scope).accepted``
-    until the register took them off the review screen (ruling
-    **bank_import:R-GX**), and going through the settled tabs' own reader
-    rather than around it is the point: it is what the surface renders, bound
-    and ordered as the surface orders it.  *It went through
-    ``register_set(...).accepted`` until plan step ``bank_import:X-gi-3``
-    deleted that assembly with the register's model; ``accepted_register`` is
-    the half it was assembled from, and the value returned is unchanged.*
-
-    **Unbounded on purpose.**  A case here stages two or three acts, so the
-    bound could never fire -- and passing ``None`` says the assertion is about
-    the acts and not about the cut, which is
-    ``TestTheRegisterBoundsWhatItRenders``'s own subject.
-
-    Args:
-        seed_user: The seeded user bundle.
-        account: The account being reviewed; the seeded checking one by
-            default.
-
-    Returns:
-        The :class:`~app.services.statement_match.AcceptedGroup` values, every
-        act that no longer holds first and then newest first.  **That ORDER is
-        not what ``review_set(scope).accepted`` gave**, which was plain
-        newest-first: a case staging several acts and indexing ``[0]`` is
-        asking for a different one than it used to.  No case does today, and
-        the register's order is the one the screen renders.
-    """
-    return statement_match.accepted_register(
-        seed_user["user"].id, (account or seed_user["account"]).id, None,
-    ).shown
-
-
-def a_bars(seed_user, account=None):
-    """Return the pass's creation BARS, for a test calling the door directly.
-
-    Ruling **R-GJ**, plan step ``bank_import:X-ga``.
-    :func:`~app.services.statement_match.apply_reviewed` derives one per
-    REQUEST and threads it, so a case calling
-    :func:`~app.services.statement_match.create_purchase_from_line` on its own
-    is standing in for that caller and must supply the same thing.
-
-    **DERIVED rather than an empty value**, and that is the property under test
-    as much as a convenience: a helper that handed the door a
-    ``CreationBars`` with nothing in it would make every case here blind to the
-    refusal the step exists to add, which is exactly the *fixture that bypasses
-    the production door* shape this suite has been burned by before.  Built at
-    the point of USE, for the reason :func:`a_scope` is.
-
-    Args:
-        seed_user: The seeded user bundle.
-        account: The account being reviewed; the seeded checking one by
-            default.
-
-    Returns:
-        The :class:`~app.services.statement_match.CreationBars`.
-    """
-    return CreationBars.build(
-        seed_user["user"].id, (account or seed_user["account"]).id,
-    )
-
-
-def no_bars():
-    """Return bars that bar nothing, for a case whose subject is not a bar.
-
-    Returns:
-        A :class:`~app.services.statement_match.CreationBars` over an account
-        that is not a card, whose merchants nobody has answered *never* for and
-        no source says anything about.
-    """
-    return CreationBars(
-        never=frozenset(),
-        filed=FiledMerchants(
-            account_payments=frozenset(), payments_received=frozenset(),
-            cash_back=frozenset(),
-        ),
-        on_a_card=False,
-    )
-
-
-def no_cash_back():
-    """Return the cash-back rule of a statement with no such line.
-
-    Returns:
-        A :class:`~app.services.statement_match._cash_back_lines.CashBackLines`
-        under which every line may be matched to every row.  It never reads
-        its account's item, since no line of it is cash back.
-    """
-    return CashBackLines(filed=no_bars().filed, account_id=0)
-
-
-def nothing_said():
-    """Return the answers of an owner who has given none, over :func:`no_bars`.
-
-    Returns:
-        A :class:`~app.services.statement_match.MerchantAnswers` holding no
-        rule and barring nothing.
-    """
-    return MerchantAnswers(
-        view=RuleView(
-            rules={}, template_names={}, active_categories={},
-            stale_templates={}, stale_categories={},
-            placeable={}, item_choices={},
-        ),
-        bars=no_bars(),
-    )
-
-
-def an_answers(seed_user, account=None):
-    """Return what the owner has said about this account's merchants.
-
-    The :class:`~app.services.statement_match.MerchantAnswers` the pass derives
-    once and every act reads -- the stated rules AND ruling **R-GJ**'s bars,
-    from one read.  :func:`a_bars` is still here for the cases that assert on
-    the bars alone; this is what the write doors take (plan step
-    ``bank_import:X-gj-2b-2``).
-
-    Args:
-        seed_user: The seeded user bundle.
-        account: The account being reviewed; the seeded checking one by
-            default.
-
-    Returns:
-        The :class:`~app.services.statement_match.MerchantAnswers`.
-    """
-    return MerchantAnswers.build(the_accounts(seed_user, account))
-
-
 def a_purchase_in_a_minted_envelope(seed_user, amount="-25.00", statement=None):
     """Record one bank line as a purchase in an envelope the create door mints.
 
@@ -530,21 +360,3 @@ def a_purchase_in_a_minted_envelope(seed_user, amount="-25.00", statement=None):
     )
     db.session.flush()
     return line, created
-
-
-def a_basis(seed_user):
-    """Return the pass's amount basis, for a test calling a producer directly.
-
-    :meth:`~app.services.statement_match.ReviewScope.build` derives one per
-    pass and threads it (plan step X-au-j); a case that calls
-    :func:`~app.services.statement_match.candidates_for` on its own is standing
-    in for that caller and must supply the same thing.  Built from the seeded
-    scenario rather than resolved, because these fixtures own it.
-
-    Args:
-        seed_user: The seeded user bundle.
-
-    Returns:
-        The :class:`~app.services.cash_ledger.AmountBasis` for that owner.
-    """
-    return derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)

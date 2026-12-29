@@ -6,7 +6,7 @@ arriving under Capital One's own name for a payment, and checking's (an import
 of ``secu_checking_csv``) shows the same figure leaving, filed under SECU's own
 category for a line that paid another account the owner holds.  The lines are
 built through the ORM by the statement builders
-(``tests.test_services.test_statement_match._builders``), as an import records
+(:mod:`tests._statement_rows`), as an import records
 them, so no door under test builds its own fixture.
 
 **The migration runs below step#1034's column drop.**  The suite's database
@@ -50,17 +50,11 @@ from app.services.one_time_transfer import (
 )
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import accept_match
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import load_migration_module, run_migration_callable
 
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
-# line, a scope and an accepted match as the app does (``tests._matched_payment``'s).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    an_import,
-)
 
 #: The revision under test.
 M = load_migration_module("078c307c3932_the_real_card_payments_become_transfers.py")

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_scripts._shell import function_text, run_bash
+from tests._shell import function_text, run_bash
 
 from ._helpers import (
     _CONTAINER_LIB,

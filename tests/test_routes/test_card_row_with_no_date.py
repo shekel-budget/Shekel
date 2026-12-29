@@ -26,24 +26,15 @@ from app.enums import StatementSourceEnum, StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.services.statement_match import IncomeCreation
+from tests._card_payments import checking_and_card, payday_payoff, payment_price
+from tests._card_terms import a_visa
 from tests._events import events_of
+from tests._filed_lines import add_income
+from tests._held_clock import held_at
+from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import create_account_of_type, leftover_answer_for
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _payoff,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import _card, _price
-
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
-# line and records income from it (``test_an_undo_names_the_line_it_frees``'s).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    an_import,
-)
-from tests.test_services.test_statement_match.test_income._helpers import _record
+from tests._typed_balances import true_up_card
 
 _ZERO = Decimal("0.00")
 _JAN_10 = date(2026, 1, 10)
@@ -64,31 +55,24 @@ _THE_CELL = "/transactions/inline"
 _THE_ADD_FORM = "/transactions"
 
 
-def _held_at(day):
-    """Hold both clocks at noon Eastern on *day*."""
-    return time_machine.travel(
-        datetime(day.year, day.month, day.day, 17, tzinfo=timezone.utc), tick=False,
-    )
-
-
 @pytest.fixture(name="on_jan_10")
 def _on_jan_10():
     """Today is Jan 10, ahead of Jan 16's paycheck."""
-    with _held_at(_JAN_10):
+    with held_at(_JAN_10):
         yield
 
 
 @pytest.fixture(name="on_jan_22")
 def _on_jan_22():
     """Today is Jan 22, inside Jan 16's paycheck and after a Jan 20 true-up."""
-    with _held_at(_JAN_22):
+    with held_at(_JAN_22):
         yield
 
 
 @pytest.fixture(name="on_jan_25")
 def _on_jan_25():
     """Today is Jan 25, after a bank line posted Jan 22."""
-    with _held_at(_JAN_25):
+    with held_at(_JAN_25):
         yield
 
 
@@ -102,14 +86,14 @@ def _on_the_night_of_jan_21():
 @pytest.fixture(name="on_feb_10")
 def _on_feb_10():
     """Today is Feb 10, after Jan 16's paycheck has ended."""
-    with _held_at(_FEB_10):
+    with held_at(_FEB_10):
         yield
 
 
 @pytest.fixture(name="on_feb_13")
 def _on_feb_13():
     """Today is Feb 13, a payday."""
-    with _held_at(_FEB_13):
+    with held_at(_FEB_13):
         yield
 
 
@@ -167,19 +151,19 @@ class TestABillOnTheCard:
         Dated Jan 16 the true-up holds it: the card $0.00, Jan 30 $0.00, checking
         $1,000.00, which is this test's failing control.
         """
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
-        _true_up(card, "0.00", _JAN_20)
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
+        true_up_card(card, "0.00", _JAN_20)
 
         row = _add_bill(auth_client, seed_user, card, seed_periods[1], door=door)
 
         assert row.due_date == _JAN_22
         assert row.occurs_on is None
-        assert _price(template, _JAN_30, _JAN_22) == Decimal("100.00")
-        assert _balances(seed_user, card, _JAN_22, _JAN_29) == (
+        assert payment_price(template, _JAN_30, _JAN_22) == Decimal("100.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_29) == (
             Decimal("1000.00"), Decimal("-100.00"),
         )
-        assert _balances(seed_user, card, _JAN_22, _JAN_30) == (
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_30) == (
             Decimal("900.00"), _ZERO,
         )
 
@@ -193,15 +177,15 @@ class TestABillOnTheCard:
         Jan 16's row pays what the card owed at the end of Jan 15, which is nothing
         yet.  Dated today instead, Jan 10, Jan 16's row would pay the $100.00.
         """
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
 
         row = _add_bill(auth_client, seed_user, card, seed_periods[1], door=door)
 
         assert row.due_date == _JAN_16
         assert row.occurs_on is None
-        assert _price(template, _JAN_16, _JAN_10) == _ZERO
-        assert _price(template, _JAN_30, _JAN_10) == Decimal("100.00")
+        assert payment_price(template, _JAN_16, _JAN_10) == _ZERO
+        assert payment_price(template, _JAN_30, _JAN_10) == Decimal("100.00")
 
     @pytest.mark.usefixtures("on_feb_10")
     @pytest.mark.parametrize("door", [_THE_CELL, _THE_ADD_FORM])
@@ -214,16 +198,16 @@ class TestABillOnTheCard:
         through Feb 9 and $100.00 from Feb 10, so Feb 13 pays $100.00 and checking
         ends at $900.00.
         """
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
 
         row = _add_bill(auth_client, seed_user, card, seed_periods[1], door=door)
 
         assert row.due_date == _FEB_10
-        assert _balances(seed_user, card, _FEB_10, _FEB_9)[1] == _ZERO
-        assert _balances(seed_user, card, _FEB_10, _FEB_10)[1] == Decimal("-100.00")
-        assert _price(template, _FEB_13, _FEB_10) == Decimal("100.00")
-        assert _balances(seed_user, card, _FEB_10, _FEB_13) == (
+        assert checking_and_card(seed_user, card, _FEB_10, _FEB_9)[1] == _ZERO
+        assert checking_and_card(seed_user, card, _FEB_10, _FEB_10)[1] == Decimal("-100.00")
+        assert payment_price(template, _FEB_13, _FEB_10) == Decimal("100.00")
+        assert checking_and_card(seed_user, card, _FEB_10, _FEB_13) == (
             Decimal("900.00"), _ZERO,
         )
 
@@ -237,9 +221,9 @@ class TestABillOnTheCard:
         today's, the row would be dated Jan 22 and Jan 30 would pay $100.00.  The schema
         takes a date its form does not render; the next test is how a browser types one.
         """
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
-        _true_up(card, "0.00", _JAN_20)
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
+        true_up_card(card, "0.00", _JAN_20)
 
         row = _add_bill(
             auth_client, seed_user, card, seed_periods[1],
@@ -247,8 +231,8 @@ class TestABillOnTheCard:
         )
 
         assert row.due_date == _JAN_18
-        assert _price(template, _JAN_30, _JAN_22) == _ZERO
-        assert _balances(seed_user, card, _JAN_22, _JAN_30) == (
+        assert payment_price(template, _JAN_30, _JAN_22) == _ZERO
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_30) == (
             Decimal("1000.00"), _ZERO,
         )
 
@@ -262,11 +246,11 @@ class TestABillOnTheCard:
         Trued up to $0 on Jan 20, so the row dated Jan 22 makes Jan 30 pay $100.00,
         and dated Jan 18 the true-up holds it and Jan 30 pays $0.00.
         """
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
-        _true_up(card, "0.00", _JAN_20)
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
+        true_up_card(card, "0.00", _JAN_20)
         row = _add_bill(auth_client, seed_user, card, seed_periods[1])
-        assert _price(template, _JAN_30, _JAN_22) == Decimal("100.00")
+        assert payment_price(template, _JAN_30, _JAN_22) == Decimal("100.00")
 
         response = auth_client.patch(f"/transactions/{row.id}", data={
             "due_date": _JAN_18.isoformat(),
@@ -278,7 +262,7 @@ class TestABillOnTheCard:
         db.session.refresh(row)
         assert row.due_date == _JAN_18
         assert row.occurs_on == _JAN_18
-        assert _price(template, _JAN_30, _JAN_22) == _ZERO
+        assert payment_price(template, _JAN_30, _JAN_22) == _ZERO
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_added_the_day_of_a_true_up_it_is_inside_it(
@@ -289,15 +273,15 @@ class TestABillOnTheCard:
         A true-up closes its own day (the ruling's "on or before it"), so checking
         stays $1,000.00.  This is the rule's stated cost, in ``due_days.day_on_a_card``.
         """
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
-        _true_up(card, "0.00", _JAN_22)
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
+        true_up_card(card, "0.00", _JAN_22)
 
         row = _add_bill(auth_client, seed_user, card, seed_periods[1])
 
         assert row.due_date == _JAN_22
-        assert _price(template, _JAN_30, _JAN_22) == _ZERO
-        assert _balances(seed_user, card, _JAN_22, _JAN_30) == (
+        assert payment_price(template, _JAN_30, _JAN_22) == _ZERO
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_30) == (
             Decimal("1000.00"), _ZERO,
         )
 
@@ -306,7 +290,7 @@ class TestABillOnTheCard:
         self, auth_client, seed_user, seed_periods,
     ):
         """At 11:30 pm Eastern on Jan 21, already Jan 22 in UTC: dated Jan 21."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
 
         row = _add_bill(auth_client, seed_user, card, seed_periods[1])
 
@@ -322,7 +306,7 @@ class TestABillOnTheCard:
         the day its leftover is placed on in Feb 13's paycheck, and the carry-forward
         would be refused with a 400 where it answers 200.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
 
         row = _add_bill(
             auth_client, seed_user, card, seed_periods[1],
@@ -353,9 +337,9 @@ class TestABankLinesRow:
         1,000 - 400 = $600.00.  Dated its paycheck's first day, Jan 16, the true-up
         would hold the undone row: Jan 30 $500.00, checking $500.00.
         """
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
-        _true_up(card, "500.00", _JAN_20)
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
+        true_up_card(card, "500.00", _JAN_20)
         line = a_bank_line(
             seed_user,
             an_import(seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX),
@@ -366,13 +350,15 @@ class TestABankLinesRow:
             seed_user, "Corner Market", account=card,
             income_category_id=seed_user["categories"]["Salary"].id,
         )
-        recorded = _record(seed_user, line, account=card)
+        recorded = add_income(
+            seed_user, IncomeCreation(line_id=line.id), account=card,
+        )
         row = db.session.get(Transaction, recorded.transaction_id)
         db.session.commit()
         assert row.pay_period_id == seed_periods[1].id
         assert row.due_date == _JAN_22
         assert row.occurs_on == _JAN_22
-        assert _price(template, _JAN_30, _JAN_25) == Decimal("400.00")
+        assert payment_price(template, _JAN_30, _JAN_25) == Decimal("400.00")
 
         response = auth_client.patch(f"/transactions/{row.id}", data={
             "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
@@ -385,8 +371,8 @@ class TestABankLinesRow:
         assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
         assert not events_of(row)
         assert row.due_date == _JAN_22
-        assert _price(template, _JAN_30, _JAN_25) == Decimal("400.00")
-        assert _balances(seed_user, card, _JAN_25, _JAN_30) == (
+        assert payment_price(template, _JAN_30, _JAN_25) == Decimal("400.00")
+        assert checking_and_card(seed_user, card, _JAN_25, _JAN_30) == (
             Decimal("600.00"), _ZERO,
         )
 
@@ -402,23 +388,25 @@ class TestABankLinesRow:
         checking ends 1,000 - 400 = $600.00.  Counted from its row's day the true-up
         would hold it and Jan 30 would pay $500.00.
         """
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
-        _true_up(card, "500.00", _JAN_20)
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
+        true_up_card(card, "500.00", _JAN_20)
         line = a_bank_line(
             seed_user,
             an_import(seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX),
             amount="100.00", posted_on=_JAN_22,
             description="CASH BACK", merchant="CASH BACK",
         )
-        recorded = _record(seed_user, line, account=card)
+        recorded = add_income(
+            seed_user, IncomeCreation(line_id=line.id), account=card,
+        )
         row = db.session.get(Transaction, recorded.transaction_id)
         db.session.commit()
 
         assert row.pay_period_id == seed_periods[1].id
         assert row.due_date == _JAN_16
-        assert _price(template, _JAN_30, _JAN_25) == Decimal("400.00")
-        assert _balances(seed_user, card, _JAN_25, _JAN_30) == (
+        assert payment_price(template, _JAN_30, _JAN_25) == Decimal("400.00")
+        assert checking_and_card(seed_user, card, _JAN_25, _JAN_30) == (
             Decimal("600.00"), _ZERO,
         )
 
@@ -435,7 +423,7 @@ class TestABillOnChecking:
 
         Overdue, it lands tomorrow (ruling R-G): $1,000.00 on Jan 22, $900.00 on Jan 23.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
 
         row = _add_bill(
             auth_client, seed_user, seed_user["account"], seed_periods[1], door=door,
@@ -443,8 +431,8 @@ class TestABillOnChecking:
 
         assert row.due_date == _JAN_16
         assert row.occurs_on is None
-        assert _balances(seed_user, card, _JAN_22, _JAN_22)[0] == Decimal("1000.00")
-        assert _balances(seed_user, card, _JAN_22, _JAN_23)[0] == Decimal("900.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_22)[0] == Decimal("1000.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_23)[0] == Decimal("900.00")
 
 
 class TestAnExtraPayment:
@@ -462,19 +450,19 @@ class TestAnExtraPayment:
         the true-up holds it: Jan 30 pays $800.00 and checking ends $0.00, $200.00 too
         low, which is this test's failing control.
         """
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
-        _true_up(card, "800.00", _JAN_20)
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
+        true_up_card(card, "800.00", _JAN_20)
 
         row = _add_extra_payment(auth_client, seed_user, card, seed_periods[1])
 
         assert row.due_date == _JAN_22
         assert row.occurs_on is None
-        assert _price(template, _JAN_30, _JAN_22) == Decimal("600.00")
-        assert _balances(seed_user, card, _JAN_22, _JAN_29) == (
+        assert payment_price(template, _JAN_30, _JAN_22) == Decimal("600.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_29) == (
             Decimal("800.00"), Decimal("-600.00"),
         )
-        assert _balances(seed_user, card, _JAN_22, _JAN_30) == (
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_30) == (
             Decimal("200.00"), _ZERO,
         )
 
@@ -483,7 +471,7 @@ class TestAnExtraPayment:
         self, auth_client, seed_user, seed_periods,
     ):
         """Added Jan 10 to Jan 16's paycheck: dated Jan 16, not today."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
 
         row = _add_extra_payment(auth_client, seed_user, card, seed_periods[1])
 
@@ -521,7 +509,7 @@ class TestARowMovedBetweenPaychecks:
 
         Today reads as passed, and a bill whose date has passed keeps it.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _add_bill(auth_client, seed_user, card, seed_periods[1])
 
         response = auth_client.patch(f"/transactions/{row.id}", data={

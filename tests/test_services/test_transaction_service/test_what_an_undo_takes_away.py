@@ -13,6 +13,7 @@ from app.services.row_valuation import settled_contribution, settled_figure
 from app.services.amount_ownership import state_own_amount
 from tests._empty import EMPTY_LIST
 from tests._events import in_balance
+from tests._ledger_rows import an_assertion
 from tests._test_helpers import (
     amount_basis_for,
     generate_row_of,
@@ -20,10 +21,6 @@ from tests._test_helpers import (
     settlement_if_settling,
     typed,
 )
-# Pylint: ``shekel-private-module-import`` -- the one way a test types a balance for a day
-# (``tests/_matched_payment.py`` imports it so too).
-# pylint: disable-next=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import an_assertion
 
 from ._helpers import _make_entry, _make_template
 

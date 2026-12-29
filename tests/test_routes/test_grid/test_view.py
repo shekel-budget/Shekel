@@ -9,8 +9,7 @@ from app.extensions import db
 from app.models.ref import TransactionType
 
 from tests._test_helpers import current_pay_period, freeze_today, one_off_row_of
-
-from ._helpers import _row_figures
+from tests.test_routes._grid_rows import row_figures
 
 
 class TestGridView:
@@ -216,8 +215,8 @@ class TestGridRowScoping:
             assert "HIDDEN_SUBTOTAL_PROBE" not in after
 
             for total in ("Total Income", "Total Expenses", "Net Cash Flow"):
-                assert _row_figures(baseline, total) == ["$0"] * 6
-                assert _row_figures(after, total) == ["$0"] * 6
-            assert _row_figures(baseline, "Projected End Balance") == ["$1,000"] * 6
-            assert _row_figures(after, "Projected End Balance") == ["$1"] * 6
-            assert _row_figures(after, "Period timing") == ["-$999"] + ["$0"] * 5
+                assert row_figures(baseline, total) == ["$0"] * 6
+                assert row_figures(after, total) == ["$0"] * 6
+            assert row_figures(baseline, "Projected End Balance") == ["$1,000"] * 6
+            assert row_figures(after, "Projected End Balance") == ["$1"] * 6
+            assert row_figures(after, "Period timing") == ["-$999"] + ["$0"] * 5

@@ -47,9 +47,9 @@ from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
 from app.services import account_service
 from tests._empty import EMPTY_LIST
+from tests._salary_profiles import day_job_profile
 from tests._stub_period import stub_period_on
 from tests._test_helpers import freeze_today
-from tests.test_routes.test_salary._helpers import _create_profile
 
 
 @pytest.fixture(autouse=True)
@@ -57,7 +57,7 @@ def _freeze_today_inside_seed_range(monkeypatch):
     """Freeze today inside the seeded period range.
 
     Matches the same freeze used by ``test_salary/conftest.py`` so the
-    ``_create_profile`` helper and ``seed_periods`` fixture cooperate
+    ``day_job_profile`` helper and ``seed_periods`` fixture cooperate
     deterministically regardless of wall-clock date.
     """
     freeze_today(monkeypatch, date(2026, 3, 20))
@@ -135,7 +135,7 @@ class TestSalaryNarrowCatch:
     def test_update_profile_data_error_handled(self, app, auth_client, seed_user):
         """``DataError`` on ``update_profile`` commit triggers narrow catch."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             # The update takes no salary since plan step salary:X-av-3a, so
             # the rollback's witness is the name the POST changes.
             original_name = profile.name
@@ -174,7 +174,7 @@ class TestSalaryNarrowCatch:
         the narrow catch.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(
                 name="merit",
             ).one()
@@ -206,7 +206,7 @@ class TestSalaryNarrowCatch:
     def test_delete_raise_data_error_handled(self, app, auth_client, seed_user):
         """``DataError`` on ``delete_raise`` commit triggers narrow catch."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(
                 name="merit",
             ).one()
@@ -241,7 +241,7 @@ class TestSalaryNarrowCatch:
     def test_update_raise_data_error_handled(self, app, auth_client, seed_user):
         """``DataError`` (non-Integrity) on ``update_raise`` commit triggers narrow catch."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(
                 name="merit",
             ).one()
@@ -286,7 +286,7 @@ class TestSalaryNarrowCatch:
     def test_add_deduction_data_error_handled(self, app, auth_client, seed_user):
         """``DataError`` (non-Integrity) on ``add_line`` commit triggers narrow catch."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(
                 name="pre_tax_deduction",
             ).one()
@@ -322,7 +322,7 @@ class TestSalaryNarrowCatch:
     def test_delete_deduction_data_error_handled(self, app, auth_client, seed_user):
         """``DataError`` on ``delete_line`` commit triggers narrow catch."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(
                 name="pre_tax_deduction",
             ).one()
@@ -361,7 +361,7 @@ class TestSalaryNarrowCatch:
     def test_update_deduction_data_error_handled(self, app, auth_client, seed_user):
         """``DataError`` (non-Integrity) on ``update_line`` commit triggers narrow catch."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(
                 name="pre_tax_deduction",
             ).one()
@@ -444,7 +444,7 @@ class TestRegenerateHelperNarrowCatch:
         the re-raised error into the standard flash + redirect.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             filing_status = db.session.query(FilingStatus).filter_by(
                 name="single",
             ).one()

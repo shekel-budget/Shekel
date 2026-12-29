@@ -14,13 +14,15 @@ from app.models.account import Account
 from app.models.statement_import import BankStatementLine, StatementImport
 from app.models.user import User, UserSettings
 from app.services import auth_service
+from tests import _csv_builder as build, _ofx_builder as ofx
 from tests._events import Plan, all_events, events_of, matches
+from tests._ledger_rows import a_transaction
+from tests._review_pass import accepted_acts
+from tests._statement_rows import a_rule
 from tests._test_helpers import create_account_of_type, create_custom_debt
-from tests.test_services.test_statement_import import _csv_builder as build
-from tests.test_services.test_statement_import import _ofx_builder as ofx
-from tests.test_services.test_statement_match._builders import a_rule, a_transaction, accepted_acts
+from tests.test_routes._statement_upload import upload_statement
 
-from ._helpers import _ENTRIES, _payload, _flash_toasts, _upload
+from ._helpers import _ENTRIES, _payload, _flash_toasts
 
 
 class TestThePageReadsForItsOwner:
@@ -143,7 +145,7 @@ class TestThePageReadsForItsOwner:
 
     def test_recorded_lines_are_rendered(self, auth_client, seed_user):
         """What the bank said, back on the page that recorded it."""
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
 
         response = auth_client.get(
             f"/accounts/{seed_user['account'].id}/statements"
@@ -225,7 +227,7 @@ class TestTheImportPost:
         )
         db.session.commit()
 
-        response = _upload(
+        response = upload_statement(
             auth_client, card.id,
             ofx.build([
                 ofx.line(date(2026, 3, 9), "-7.50", "CORNER BOOKSHOP #0042"),
@@ -246,7 +248,7 @@ class TestTheImportPost:
 
     def test_it_records_the_file_and_says_what_it_did(self, auth_client, seed_user):
         """The happy path, with the count in the flash."""
-        response = _upload(auth_client, seed_user["account"].id, _payload())
+        response = upload_statement(auth_client, seed_user["account"].id, _payload())
 
         assert response.status_code == 200
         assert b"Recorded 2 new line" in response.data
@@ -254,16 +256,16 @@ class TestTheImportPost:
 
     def test_a_second_identical_upload_reports_nothing_new(self, auth_client, seed_user):
         """Idempotency, as the user experiences it."""
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
 
-        response = _upload(auth_client, seed_user["account"].id, _payload())
+        response = upload_statement(auth_client, seed_user["account"].id, _payload())
 
         assert b"Nothing new" in response.data
         assert db.session.query(BankStatementLine).count() == 2
 
     def test_the_import_is_committed_not_merely_staged(self, auth_client, seed_user):
         """The route owns the unit of work, so the rows survive the request."""
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
 
         db.session.expire_all()
         assert db.session.query(StatementImport).count() == 1
@@ -289,7 +291,7 @@ class TestTheImportPost:
             envelope_id = envelope.id
             db.session.commit()
 
-        response = _upload(
+        response = upload_statement(
             auth_client, seed_user["account"].id,
             _payload(entries=[
                 (date(2024, 1, 8), "-25.00",
@@ -331,7 +333,7 @@ class TestTheImportPost:
             )
             a_rule(seed_user, "Coffee", template_id=envelope.template_id)
             db.session.commit()
-        response = _upload(
+        response = upload_statement(
             auth_client, seed_user["account"].id,
             _payload(entries=[
                 (date(2024, 1, 8), "-25.00",
@@ -404,7 +406,7 @@ class TestTheImportPost:
             )
             a_rule(seed_user, "Coffee", template_id=envelope.template_id)
             db.session.commit()
-        page = _upload(
+        page = upload_statement(
             auth_client, seed_user["account"].id,
             _payload(entries=[
                 (date(2024, 1, 8), "-25.00",
@@ -441,7 +443,7 @@ class TestTheImportPost:
         and a receipt claiming a filing pass on every upload would be noise on
         the one screen whose sentences have to be read.
         """
-        response = _upload(auth_client, seed_user["account"].id, _payload())
+        response = upload_statement(auth_client, seed_user["account"].id, _payload())
 
         toasts = _flash_toasts(response.get_data(as_text=True))
         assert toasts, "the import receipt itself is missing"
@@ -470,7 +472,7 @@ class TestTheImportPost:
             a_rule(seed_user, "Coffee", template_id=envelope.template_id)
             db.session.commit()
 
-        _upload(
+        upload_statement(
             auth_client, seed_user["account"].id,
             _payload(entries=[
                 (date(2024, 1, 8), "-25.00",
@@ -518,7 +520,7 @@ class TestTheImportPost:
             seed_user["scenario"].is_baseline = False
             db.session.commit()
 
-        response = _upload(
+        response = upload_statement(
             auth_client, seed_user["account"].id,
             _payload(entries=[
                 (date(2024, 1, 8), "-25.00",
@@ -540,7 +542,7 @@ class TestTheImportPost:
 
     def test_a_missing_file_is_refused_without_a_500(self, auth_client, seed_user):
         """Submitting the form with no file chosen."""
-        response = _upload(auth_client, seed_user["account"].id, None)
+        response = upload_statement(auth_client, seed_user["account"].id, None)
 
         assert response.status_code == 200
         assert b"Choose a file" in response.data
@@ -548,7 +550,7 @@ class TestTheImportPost:
 
     def test_an_unknown_source_is_refused(self, auth_client, seed_user):
         """A submitted source with no adapter, e.g. a tampered form."""
-        response = _upload(
+        response = upload_statement(
             auth_client, seed_user["account"].id, _payload(),
             source="not_a_real_source",
         )
@@ -559,7 +561,7 @@ class TestTheImportPost:
 
     def test_a_file_that_is_not_a_statement_shows_the_refusal(self, auth_client, seed_user):
         """The service's own sentence reaches the user, not a generic error."""
-        response = _upload(
+        response = upload_statement(
             auth_client, seed_user["account"].id, b"not,a,statement\r\n1,2,3\r\n",
         )
 
@@ -577,7 +579,7 @@ class TestTheImportPost:
         rows[0][10] = "9999.00"
         payload = build.build(rows)
 
-        response = _upload(auth_client, seed_user["account"].id, payload)
+        response = upload_statement(auth_client, seed_user["account"].id, payload)
 
         assert b"does not add up" in response.data
         assert db.session.query(BankStatementLine).count() == 0
@@ -586,9 +588,9 @@ class TestTheImportPost:
         self, auth_client, seed_user,
     ):
         """The rollback must not take the previous request's work with it."""
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
 
-        _upload(
+        upload_statement(
             auth_client, seed_user["account"].id,
             _payload(account_number="******9999"), filename="wrong.csv",
         )
@@ -599,9 +601,9 @@ class TestTheImportPost:
 
     def test_a_wrong_account_file_shows_the_refusal(self, auth_client, seed_user):
         """R-FP's mapping check, through HTTP."""
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
 
-        response = _upload(
+        response = upload_statement(
             auth_client, seed_user["account"].id,
             _payload(account_number="******9999"), filename="wrong.csv",
         )
@@ -639,7 +641,7 @@ class TestWhichDaysThePageSaysAreCovered:
     @staticmethod
     def _send(auth_client, card_id, name, lines, days):
         """Import one card file over *days* and return the page it answers with."""
-        return _upload(
+        return upload_statement(
             auth_client, card_id,
             ofx.build(
                 lines, start=days[0], end=days[1], balance="-100.00",

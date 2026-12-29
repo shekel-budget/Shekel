@@ -45,23 +45,21 @@ from app.services.balance_at import (
     card_rewards,
 )
 from app.services.balance_at._cash_fold import assembled_fold
-from app.services.card_terms import set_terms
-from app.services.cash_ledger import account_opening_fact
-from app.services.opening_service import BooksOpening, apply_opening_restatement
-from tests._card_items import charged_under, held_cash_back_item
+from tests._card_charges import envelope_on_card
+from tests._card_items import charged_under, held_cash_back_item, redeemed_by_hand
+from tests._card_payments import one_off_payment
+from tests._card_terms import visa_earning_cash_back
 from tests._empty import EMPTY_TUPLE
-from tests._events import all_events, bought, event, shown as shown_by_the_bank
+from tests._events import all_events, event, shown as shown_by_the_bank
 from tests._test_helpers import (
     add_txn,
     create_account_of_type,
     make_expense_template,
+    paycheck_holding,
 )
-from tests.test_services.test_card_payment_price import _one_off
-from tests.test_services.test_statement_match._builders import redeemed_by_hand
 
 _ZERO = Decimal("0.00")
 _THRESHOLD = Decimal("25.00")
-_DEC_1_2025 = date(2025, 12, 1)
 _FEB_1 = date(2026, 2, 1)
 
 
@@ -70,69 +68,10 @@ def _day(month, day):
     return date(2026, month, day)
 
 
-def _terms(rate, threshold):
-    """A whole terms version: due 27, 22 days, minimum 2% or $25, the rate and threshold given."""
-    return {
-        "payment_due_day": 27, "days_from_close_to_due": 22,
-        "min_payment_percent": Decimal("0.0200"),
-        "min_payment_floor": Decimal("25.00"),
-        "cashback_rate": Decimal(rate), "auto_redeem_threshold": threshold,
-        "credit_limit": None,
-    }
-
-
-def _visa(seed_user, *, opening="3.00", threshold_from_feb=True):
-    """The module's card, committed: books open Jan 1 holding *opening* of cash back.
-
-    *opening* ``None`` leaves the figure unstated; *threshold_from_feb* ``False``
-    keeps the card on its December terms alone, redeemed by hand.
-    """
-    card = create_account_of_type(
-        seed_user, db.session, "Credit Card", "Visa",
-        anchor_balance=_ZERO, observed_on=_day(1, 2),
-    )
-    db.session.flush()
-    set_terms(card.id, card.user_id, _DEC_1_2025, _terms("0.0150", None))
-    if threshold_from_feb:
-        set_terms(card.id, card.user_id, _FEB_1, _terms("0.0200", _THRESHOLD))
-    db.session.commit()
-    standing = account_opening_fact(card.id)
-    assert standing.opened_on == _day(1, 1)
-    if opening is not None:
-        apply_opening_restatement(account=card, opening=BooksOpening(
-            standing.opened_on, standing.opening_equity, rewards=Decimal(opening),
-        ))
-        db.session.commit()
-    return card
-
-
-def _period(seed_periods, day):
-    """The saved paycheck holding *day*: the last to start by it."""
-    return [period for period in seed_periods if period.start_date <= day][-1]
-
-
-def _bought(seed_user, seed_periods, card, *purchases):
-    """One envelope on *card* holding each purchase ``(amount, made_on, posted_on)``, committed.
-
-    Budgeted at what they net to, so it holds nothing back and only its
-    movements move the card.  A negative amount is a refund; ``posted_on``
-    ``None`` is a purchase the bank has not been seen to take.
-    """
-    made_on = purchases[0][1]
-    row = add_txn(
-        db.session, seed_user, _period(seed_periods, made_on), "Groceries",
-        sum((Decimal(amount) for amount, _, _ in purchases), _ZERO),
-        due_date=made_on, account=card, is_envelope=True,
-    )
-    for amount, on, posted_on in purchases:
-        bought(row, Decimal(amount), on, bank_day=posted_on)
-    db.session.commit()
-
-
 def _bill(seed_user, seed_periods, card, amount, on):
     """A projected bill of *amount* on *card* dated *on*, committed."""
     add_txn(
-        db.session, seed_user, _period(seed_periods, on), "Insurance",
+        db.session, seed_user, paycheck_holding(seed_periods, on), "Insurance",
         Decimal(amount), due_date=on, account=card,
     )
     db.session.commit()
@@ -165,8 +104,8 @@ class TestEachPurchaseEarnsItsOwnFigure:
         3.00 + 0.15 + 0.15 + 0.15 = $3.45.  Rounded once over the sum, 30.90 x
         1.5% = 0.4635 would read $0.46, so $3.46: the cent this case is for.
         """
-        card = _visa(seed_user)
-        _bought(
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(
             seed_user, seed_periods, card,
             ("10.30", _day(1, 6), _day(1, 6)),
             ("10.30", _day(1, 8), _day(1, 8)),
@@ -185,8 +124,8 @@ class TestEachPurchaseEarnsItsOwnFigure:
         3.76 - 0.15 = $3.61.  Once over the net, 40.20 x 1.5% = 0.603 would
         read $3.60.
         """
-        card = _visa(seed_user)
-        _bought(
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(
             seed_user, seed_periods, card,
             ("50.50", _day(1, 7), _day(1, 7)),
             ("-10.30", _day(1, 12), _day(1, 14)),
@@ -208,8 +147,8 @@ class TestTheRateAndTheDay:
         A second $50.50 bought Feb 2, posted Feb 3, earns 2.00%: 1.01, so Feb 3
         reads $4.77.
         """
-        card = _visa(seed_user)
-        _bought(
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(
             seed_user, seed_periods, card,
             ("50.50", _day(1, 30), _day(2, 2)),
             ("50.50", _day(2, 2), _day(2, 3)),
@@ -228,8 +167,8 @@ class TestTheRateAndTheDay:
         $25.00 at its close, so the card redeems $25.00 on Feb 12.  Earned on the
         day it was made, today would read $25.00 and the redemption fall Feb 11.
         """
-        card = _visa(seed_user)
-        _bought(seed_user, seed_periods, card, ("1100.00", _day(2, 9), None))
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(seed_user, seed_periods, card, ("1100.00", _day(2, 9), None))
 
         rewards = _read(seed_user, card, _day(2, 10))
 
@@ -247,8 +186,8 @@ class TestRedemptions:
 
         Jan 19: 3.00 + 3.00 = $6.00.  Jan 25: 6.00 - 2.00 = $4.00.
         """
-        card = _visa(seed_user)
-        _bought(seed_user, seed_periods, card, ("200.00", _day(1, 6), _day(1, 6)))
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(seed_user, seed_periods, card, ("200.00", _day(1, 6), _day(1, 6)))
         _redemption(seed_user, card, "2.00", _day(1, 20), shown=True)
 
         assert _read(seed_user, card, _day(1, 19)).balance == Decimal("6.00")
@@ -258,8 +197,8 @@ class TestRedemptions:
         self, seed_user, seed_periods,
     ):
         """$1.00 redeemed Jan 22, on no statement yet: $6.00 on Jan 21, $5.00 on Jan 25."""
-        card = _visa(seed_user)
-        _bought(seed_user, seed_periods, card, ("200.00", _day(1, 6), _day(1, 6)))
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(seed_user, seed_periods, card, ("200.00", _day(1, 6), _day(1, 6)))
         _redemption(seed_user, card, "1.00", _day(1, 22), shown=False)
 
         assert _read(seed_user, card, _day(1, 21)).balance == Decimal("6.00")
@@ -275,8 +214,8 @@ class TestRedemptions:
         as a purchase of $2.00 it would earn 2.00 x 1.5% = $0.03 and put
         nothing back, so $4.03.
         """
-        card = _visa(seed_user)
-        _bought(seed_user, seed_periods, card, ("200.00", _day(1, 6), _day(1, 6)))
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(seed_user, seed_periods, card, ("200.00", _day(1, 6), _day(1, 6)))
         _redemption(seed_user, card, "2.00", _day(1, 20), shown=True)
         _redemption(seed_user, card, "-2.00", _day(1, 23), shown=shown)
 
@@ -289,22 +228,22 @@ class TestRedemptions:
         Neither is under the Cash back item, so neither redeems, and neither is
         a purchase, so neither earns.
         """
-        card = _visa(seed_user)
-        _bought(seed_user, seed_periods, card, ("200.00", _day(1, 6), _day(1, 6)))
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(seed_user, seed_periods, card, ("200.00", _day(1, 6), _day(1, 6)))
         add_txn(
             db.session, seed_user, seed_periods[0], "Statement credit",
             Decimal("15.00"), status_enum=StatusEnum.RECEIVED, is_income=True,
             due_date=_day(1, 9), account=card, settled_on=_day(1, 9),
         )
         db.session.commit()
-        _one_off(seed_user, card, seed_periods[0], "100.00", _day(1, 9))
+        one_off_payment(seed_user, card, seed_periods[0], "100.00", _day(1, 9))
 
         assert _read(seed_user, card, _day(1, 25)).balance == Decimal("6.00")
 
     def test_they_are_found_by_the_item_not_by_a_name(self, seed_user, seed_periods):
         """Renamed, the item's entry is still a redemption: $5.00 on Jan 25."""
-        card = _visa(seed_user)
-        _bought(seed_user, seed_periods, card, ("200.00", _day(1, 6), _day(1, 6)))
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(seed_user, seed_periods, card, ("200.00", _day(1, 6), _day(1, 6)))
         _redemption(seed_user, card, "1.00", _day(1, 22), shown=True)
         held_cash_back_item(card.id).name = "Venture rewards"
         db.session.commit()
@@ -326,8 +265,8 @@ class TestInterestAndFeesEarnNothing:
         given back Jan 26 leaves $4.50; as a refund it would take back 40.00 x
         1.5% = $0.60 and read $3.90.
         """
-        card = _visa(seed_user)
-        _bought(seed_user, seed_periods, card, ("100.00", _day(1, 20), _day(1, 20)))
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(seed_user, seed_periods, card, ("100.00", _day(1, 20), _day(1, 20)))
         charged_under(
             seed_user, seed_periods, card, kind,
             ("100.00", _day(1, 20), _day(1, 20)),
@@ -345,7 +284,7 @@ class TestInterestAndFeesEarnNothing:
         As a purchase it would earn 1,100 x 2% = $22.00 on Feb 11, reach $25.00
         and be redeemed on Feb 12 (:class:`TestTheRateAndTheDay`'s case).
         """
-        card = _visa(seed_user)
+        card = visa_earning_cash_back(seed_user)
         charged_under(
             seed_user, seed_periods, card, kind, ("1100.00", _day(2, 9), None),
         )
@@ -368,7 +307,7 @@ class TestAutomaticRedemptions:
         the threshold, so $25.00 on Feb 21, $0.00.  Mar 5: $1,300 earns 26.00,
         so $25.00 on Mar 6, $1.00 left.
         """
-        card = _visa(seed_user)
+        card = visa_earning_cash_back(seed_user)
         _bill(seed_user, seed_periods, card, "600.00", _day(2, 10))
         _bill(seed_user, seed_periods, card, "500.00", _day(2, 20))
         _bill(seed_user, seed_periods, card, "1300.00", _day(3, 5))
@@ -383,7 +322,7 @@ class TestAutomaticRedemptions:
 
     def test_twice_the_threshold_redeems_on_two_days(self, seed_user, seed_periods):
         """$2,600 Feb 10 earns 52.00: $55.00, then $25.00 Feb 11 and Feb 12, $5.00 left."""
-        card = _visa(seed_user)
+        card = visa_earning_cash_back(seed_user)
         _bill(seed_user, seed_periods, card, "2600.00", _day(2, 10))
 
         assert _read(seed_user, card, _day(2, 5)).automatic == (
@@ -392,7 +331,7 @@ class TestAutomaticRedemptions:
 
     def test_a_card_redeemed_by_hand_works_out_none(self, seed_user, seed_periods):
         """December's terms alone: $2,600 at 1.50% earns 39.00, and nothing is redeemed."""
-        card = _visa(seed_user, threshold_from_feb=False)
+        card = visa_earning_cash_back(seed_user, threshold_from_feb=False)
         _bill(seed_user, seed_periods, card, "2600.00", _day(2, 10))
 
         rewards = _read(seed_user, card, _day(2, 5))
@@ -408,8 +347,8 @@ class TestAutomaticRedemptions:
         Feb 1's terms set $25.00, so the close of Feb 1 is at or above it and the
         card redeems $25.00 on Feb 2, $8.00 left.
         """
-        card = _visa(seed_user)
-        _bought(seed_user, seed_periods, card, ("2000.00", _day(1, 6), _day(1, 6)))
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(seed_user, seed_periods, card, ("2000.00", _day(1, 6), _day(1, 6)))
 
         rewards = _read(seed_user, card, _day(1, 20))
 
@@ -425,8 +364,8 @@ class TestAutomaticRedemptions:
         No line says so yet, and the card redeemed all the same: 28.00 - 25.00 =
         $3.00 is left, and nothing more is due to be redeemed.
         """
-        card = _visa(seed_user)
-        _bought(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
 
         rewards = _read(seed_user, card, _day(2, 10))
 
@@ -443,8 +382,8 @@ class TestAutomaticRedemptions:
         78.00 - 75.00 = $3.00 is left.  Both on Feb 4, with the record covered
         (78.00 - 50.00 = $28.00), would leave Feb 5's the last.
         """
-        card = _visa(seed_user)
-        _bought(seed_user, seed_periods, card, ("3750.00", _day(2, 3), _day(2, 3)))
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(seed_user, seed_periods, card, ("3750.00", _day(2, 3), _day(2, 3)))
         _redemption(seed_user, card, "25.00", _day(2, 4), shown=True)
 
         rewards = _read(seed_user, card, _day(2, 10))
@@ -458,8 +397,8 @@ class TestAutomaticRedemptions:
         Feb 4's would leave Feb 6 at 28.00 - 25.00 - 25.00 = -$22.00, so the
         record is what became of it.
         """
-        card = _visa(seed_user)
-        _bought(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
         _redemption(seed_user, card, "25.00", _day(2, 6), shown=True)
 
         rewards = _read(seed_user, card, _day(2, 10))
@@ -476,8 +415,8 @@ class TestAutomaticRedemptions:
         28.00 - 25.00 - 3.00 = $0.00 on Feb 6.  $3.01 by hand would leave
         -$0.01, so none would be worked out and 28.00 - 3.01 = $24.99 is left.
         """
-        card = _visa(seed_user)
-        _bought(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
         _redemption(seed_user, card, "3.00", _day(2, 6), shown=True)
 
         rewards = _read(seed_user, card, _day(2, 10))
@@ -496,8 +435,8 @@ class TestAutomaticRedemptions:
         Feb 6 leaves 28.00 - 25.00 = $3.00; Feb 8 earns 22.00, $25.00, at the
         threshold with no record after it.
         """
-        card = _visa(seed_user)
-        _bought(
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(
             seed_user, seed_periods, card,
             ("1250.00", _day(2, 3), _day(2, 3)), ("1100.00", _day(2, 8), _day(2, 8)),
         )
@@ -516,8 +455,8 @@ class TestTheOpening:
         self, seed_user, seed_periods,
     ):
         """No figure stated: $200 posted Jan 6 reads $3.00, the opening ``None``."""
-        card = _visa(seed_user, opening=None)
-        _bought(seed_user, seed_periods, card, ("200.00", _day(1, 6), _day(1, 6)))
+        card = visa_earning_cash_back(seed_user, opening=None)
+        envelope_on_card(seed_user, seed_periods, card, ("200.00", _day(1, 6), _day(1, 6)))
 
         rewards = _read(seed_user, card, _day(1, 20))
 
@@ -551,7 +490,7 @@ class TestPastTheSavedSchedule:
         $25.00 at the close of May 22, so $25.00 on May 23, $0.00; Jun 5 brings
         $22.00; Jun 19 $44.00, so $25.00 on Jun 20, $19.00 left.
         """
-        card = _visa(seed_user)
+        card = visa_earning_cash_back(seed_user)
         make_expense_template(
             db.session, seed_user, amount="1100.00", name="Rent on the card",
             account=card,
@@ -585,8 +524,8 @@ class TestARedemptionTheCashBackDoesNotCover:
         $33.00 redeemed on Jan 20 ends the day at $0.00, $33.01 at -$0.01 and
         $34.00 at -$1.00, each the page's own figure for the day.
         """
-        card = _visa(seed_user, threshold_from_feb=False)
-        _bought(seed_user, seed_periods, card, ("2000.00", _day(1, 6), _day(1, 6)))
+        card = visa_earning_cash_back(seed_user, threshold_from_feb=False)
+        envelope_on_card(seed_user, seed_periods, card, ("2000.00", _day(1, 6), _day(1, 6)))
         _redemption(seed_user, card, redeemed, _day(1, 20), shown=False)
 
         rewards = _read(seed_user, card, _day(1, 20))
@@ -602,8 +541,8 @@ class TestARedemptionTheCashBackDoesNotCover:
         Read Jan 20 the purchase earns nothing yet: 3.00 - 33.00 = -$30.00.
         Shown posted Jan 19 it earns 30.00 that day, and Jan 20 ends at $0.00.
         """
-        card = _visa(seed_user, threshold_from_feb=False)
-        _bought(seed_user, seed_periods, card, ("2000.00", _day(1, 18), None))
+        card = visa_earning_cash_back(seed_user, threshold_from_feb=False)
+        envelope_on_card(seed_user, seed_periods, card, ("2000.00", _day(1, 18), None))
         _redemption(seed_user, card, "33.00", _day(1, 20), shown=True)
 
         assert _read(seed_user, card, _day(1, 20)).short == CashBackShort(
@@ -625,8 +564,8 @@ class TestARedemptionTheCashBackDoesNotCover:
         Jan 20 is covered (33.00 - 10.00 = $23.00) and Jan 25 ends at 23.00 -
         33.00 = -$10.00: the same redemption recorded twice.
         """
-        card = _visa(seed_user, threshold_from_feb=False)
-        _bought(seed_user, seed_periods, card, ("2000.00", _day(1, 6), _day(1, 6)))
+        card = visa_earning_cash_back(seed_user, threshold_from_feb=False)
+        envelope_on_card(seed_user, seed_periods, card, ("2000.00", _day(1, 6), _day(1, 6)))
         _redemption(seed_user, card, "33.00", _day(1, 25), shown=True)
         assert _read(seed_user, card, _day(1, 28)).short is None
 
@@ -647,10 +586,10 @@ class TestARedemptionTheCashBackDoesNotCover:
         the cash back to $27.00, and Jan 8 is still said: $5.00 was more than
         this app knows the card held.
         """
-        card = _visa(seed_user, threshold_from_feb=False)
+        card = visa_earning_cash_back(seed_user, threshold_from_feb=False)
         _redemption(seed_user, card, "5.00", _day(1, 8), shown=True)
         _redemption(seed_user, card, "1.00", _day(1, 10), shown=True)
-        _bought(seed_user, seed_periods, card, ("2000.00", _day(1, 12), _day(1, 12)))
+        envelope_on_card(seed_user, seed_periods, card, ("2000.00", _day(1, 12), _day(1, 12)))
 
         rewards = _read(seed_user, card, _day(1, 20))
 
@@ -666,8 +605,8 @@ class TestARedemptionTheCashBackDoesNotCover:
         then takes the cash back to -$15.00, which the issuer holds; no
         redemption follows it, so nothing is short.
         """
-        card = _visa(seed_user, threshold_from_feb=False)
-        _bought(
+        card = visa_earning_cash_back(seed_user, threshold_from_feb=False)
+        envelope_on_card(
             seed_user, seed_periods, card,
             ("2000.00", _day(1, 6), _day(1, 6)),
             ("-1000.00", _day(1, 22), _day(1, 24)),
@@ -687,8 +626,8 @@ class TestARedemptionTheCashBackDoesNotCover:
         Jan 26 ends at 0.00 - 15.00 + 5.00 = -$10.00, which is the refund's
         doing: nothing is redeemed that day, so nothing is short.
         """
-        card = _visa(seed_user, threshold_from_feb=False)
-        _bought(
+        card = visa_earning_cash_back(seed_user, threshold_from_feb=False)
+        envelope_on_card(
             seed_user, seed_periods, card,
             ("2000.00", _day(1, 6), _day(1, 6)),
             ("-1000.00", _day(1, 22), _day(1, 24)),
@@ -715,8 +654,8 @@ class TestARedemptionTheCashBackDoesNotCover:
         10 leaves Feb 15 at 28.00 - 10.00 - 18.00 = $0.00: covered.  $28.00 by
         hand on Feb 11 ends that day at $0.00 and Feb 15 at -$18.00.
         """
-        card = _visa(seed_user)
-        _bought(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
         _redemption(seed_user, card, "18.00", _day(2, 15), shown=False)
         rewards = _read(seed_user, card, _day(2, 11))
         assert rewards.automatic == EMPTY_TUPLE
@@ -738,8 +677,8 @@ class TestARedemptionTheCashBackDoesNotCover:
         The $25.00 may be the one being recorded, so it gives way: 28.00 - 28.00
         = $0.00, and $28.01 is a cent more than the card ever held.
         """
-        card = _visa(seed_user)
-        _bought(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
         before = _read(seed_user, card, _day(2, 10))
         assert (before.automatic[0], before.balance) == (_auto(2, 4), Decimal("3.00"))
 

@@ -29,12 +29,11 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.routes._mobile_card import render_mobile_card
 from app.services.transfer_legs import leg_of
+from tests._card_charges import post_charge
+from tests._card_payments import cancel_payment_due, payment_due, worked_out_payment
+from tests._card_terms import at_29_percent, visa_earning_cash_back
 from tests._test_helpers import add_txn, freeze_today
 from tests.test_routes.test_grid.test_a_payoff_with_nothing_to_pay import _cell, _opener
-from tests.test_services.test_card_interest_for_a_cycle import _at_29
-from tests.test_services.test_card_interest_is_owed import _cancelled
-from tests.test_services.test_card_payment_price import _row, _spent, _works_out
-from tests.test_services.test_card_rewards import _visa
 
 _RAISED = "$19.94 more: interest the card charged on Feb 5."
 _LOWERED = "$25.00 less: the card redeems $25.00 of cash back by itself on Feb 11."
@@ -49,17 +48,17 @@ def _frozen(monkeypatch):
 @pytest.fixture(name="payments")
 def _payments(seed_user, seed_periods):
     """The module's card, and its payments of Feb 13 and Feb 27."""
-    card = _at_29(_visa(seed_user))
-    _spent(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-    template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+    card = at_29_percent(visa_earning_cash_back(seed_user))
+    post_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+    template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
     for payday in (date(2026, 1, 2), date(2026, 1, 16), date(2026, 1, 30)):
-        _cancelled(template, payday)
+        cancel_payment_due(template, payday)
     add_txn(
         db.session, seed_user, seed_periods[2], "Insurance", Decimal("1100.00"),
         due_date=date(2026, 2, 10), account=card,
     )
     db.session.commit()
-    return card, _row(template, date(2026, 2, 13)), _row(template, date(2026, 2, 27))
+    return card, payment_due(template, date(2026, 2, 13)), payment_due(template, date(2026, 2, 27))
 
 
 def _page(client, url):

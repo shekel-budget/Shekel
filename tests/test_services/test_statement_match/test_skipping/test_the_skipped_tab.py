@@ -8,7 +8,7 @@ from app.services.statement_match import REGISTER_LIMIT, skip_line, unskip_line
 from app.services.statement_match._skipping import skipped_acts, skipped_count
 
 from tests._empty import EMPTY_TUPLE
-from tests.test_services.test_statement_match._builders import a_bank_line, a_sighting, an_import
+from tests._statement_rows import a_bank_line, a_sighting, an_import
 
 from ._helpers import _owner, _skip
 

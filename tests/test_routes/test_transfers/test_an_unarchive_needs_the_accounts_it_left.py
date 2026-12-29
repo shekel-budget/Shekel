@@ -17,12 +17,12 @@ import pytest
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
+from tests._definition_edits import save_edit
+from tests._held_clock import signed_in_on
+from tests._recurring_items import recurring_item
 from tests._test_helpers import create_account_of_type, rebuild_calendar
 from tests.oracles.recurrence_baseline import MONTHLY
-from tests.test_routes.test_a_change_of_rhythm import _made
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _type_over
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
 
 _NOV_28 = date(2025, 11, 28)
 _REFUSED = (
@@ -45,8 +45,8 @@ def _joint(seed_user):
 def _transfer(auth_client, seed_user, joint):
     """The transfer, before any change.  Today is Dec 10."""
     assert joint.is_active
-    transfer = _made(seed_user, "transfer", MONTHLY, date(2025, 12, 5), "300.00")
-    with _later(auth_client, date(2025, 12, 10)):
+    transfer = recurring_item(seed_user, "transfer", MONTHLY, date(2025, 12, 5), "300.00")
+    with signed_in_on(auth_client, date(2025, 12, 10)):
         yield transfer
 
 
@@ -82,7 +82,7 @@ def _archive_both(client, transfer):
 
 def test_one_that_leaves_it_from_a_later_day(auth_client, joint, transfer):
     """Refused by name; with Savings back it returns, paying Savings until March."""
-    _saved(
+    save_edit(
         auth_client, transfer, to_account_id=str(joint.id), effective_from="2026-03-01",
     )
     transfer_id, savings_id = _archive_both(auth_client, transfer)
@@ -102,7 +102,7 @@ def test_one_that_leaves_it_from_a_later_day(auth_client, joint, transfer):
 
 def test_one_with_no_row_there_yet(auth_client, joint, transfer):
     """Its rows are gone, and what it would plan in Savings until March still holds it up."""
-    _saved(
+    save_edit(
         auth_client, transfer, to_account_id=str(joint.id), effective_from="2026-03-01",
     )
     transfer_id, _savings_id = _archive_both(auth_client, transfer)
@@ -116,7 +116,7 @@ def test_one_with_no_row_there_yet(auth_client, joint, transfer):
 def test_one_whose_account_changed_while_it_was_archived(auth_client, joint, transfer):
     """Its hidden rows come back on Joint, so Savings holds nothing up."""
     transfer_id, _savings_id = _archive_both(auth_client, transfer)
-    _saved(
+    save_edit(
         auth_client, db.session.get(TransferTemplate, transfer_id),
         to_account_id=str(joint.id),
     )
@@ -135,7 +135,7 @@ def test_one_changed_by_hand_that_stays_there(auth_client, joint, transfer):
     ).one()
     _type_over(auth_client, january, "250.00")
     transfer_id, _savings_id = _archive_both(auth_client, transfer)
-    _saved(
+    save_edit(
         auth_client, db.session.get(TransferTemplate, transfer_id),
         to_account_id=str(joint.id),
     )
@@ -149,7 +149,7 @@ def test_one_that_has_left_it_for_good(auth_client, joint, transfer):
 
     Archived Dec 10 and back Jan 20, so Jan 5's is not owed (ruling#5206) and Feb 5's is next.
     """
-    _saved(
+    save_edit(
         auth_client, transfer, to_account_id=str(joint.id), effective_from="2026-01-01",
     )
     transfer_id, _savings_id = _archive_both(auth_client, transfer)
@@ -158,7 +158,7 @@ def test_one_that_has_left_it_for_good(auth_client, joint, transfer):
     ).delete()
     db.session.commit()
 
-    with _later(auth_client, date(2026, 1, 20)):
+    with signed_in_on(auth_client, date(2026, 1, 20)):
         assert _REFUSED not in _press(auth_client, f"/transfers/{transfer_id}/unarchive")
 
     assert db.session.get(TransferTemplate, transfer_id).is_active is True

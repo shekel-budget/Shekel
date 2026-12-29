@@ -25,8 +25,7 @@ from tests._test_helpers import (
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests._repo_root import REPO_ROOT
-
-from ._helpers import _create_template
+from tests.test_routes._priced_items import priced_template
 
 
 # ── Negative Path Tests ─────────────────────────────────────────────
@@ -39,7 +38,7 @@ class TestTemplateNegativePaths:
     def test_archive_already_archived_template(self, app, auth_client, seed_user):
         """Archiving an already-archived template is idempotent."""
         with app.app_context():
-            template = _create_template(seed_user, cadence=EVERY_PERIOD)
+            template = priced_template(seed_user, cadence=EVERY_PERIOD)
             template.archive(display_today())
             db.session.commit()
 
@@ -68,7 +67,7 @@ class TestTemplateNegativePaths:
         (2026-09-23); the rest of the test is as written.
         """
         with app.app_context():
-            template = _create_template(seed_user, cadence=EVERY_PERIOD)
+            template = priced_template(seed_user, cadence=EVERY_PERIOD)
             assert template.is_active is True
 
             resp = auth_client.post(
@@ -768,7 +767,7 @@ class TestThePerMonthCeilingOnTheTemplateForm:
         (step#4991).
         """
         with app.app_context():
-            template = _create_template(seed_user, cadence=MONTHLY)
+            template = priced_template(seed_user, cadence=MONTHLY)
             db.session.commit()
 
             body = auth_client.get(

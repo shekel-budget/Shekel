@@ -34,8 +34,8 @@ from app.services.statement_match._pairing import (
     signed_days_outside,
 )
 from tests._empty import EMPTY_TUPLE
+from tests._ledger_rows import the_bank_day
 
-from ._builders import the_bank_day
 
 #: The paycheck entry 68 is budgeted in.
 _PERIOD = DerivedPeriod(

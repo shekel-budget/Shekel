@@ -30,11 +30,9 @@ from app.services.statement_import._reads import (
 )
 
 from tests._empty import EMPTY_LIST
+from tests._filed_lines import filed_acts
+from tests._statement_rows import an_import
 from tests._test_helpers import create_account_of_type
-from tests.test_services.test_statement_match._builders import (
-    an_import,
-    filed_acts,
-)
 
 
 def _page(seed_user, page, account=None):

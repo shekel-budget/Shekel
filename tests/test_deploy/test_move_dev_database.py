@@ -25,14 +25,21 @@ import pytest
 
 from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
-from tests.test_scripts._shell import every_function_text
+from tests._shell import every_function_text
+from tests.test_deploy._stub_database import (
+    DATABASE,
+    FAKE_DATABASE,
+    ROOM,
+    ROWS,
+    STARTS,
+    VOLUME,
+    make_clusters,
+    write_fake_database,
+)
 
 from .test_provision_roles import (
     _APP, _APP_SHAPED_SCHEMA, _DATABASE, _OWNER, _SUPERUSER, _Cluster, _docker, _password,
     _started,
-)
-from .test_shekel_deploy_behaviour._stub_database import (
-    DATABASE, FAKE_DATABASE, ROOM, ROWS, STARTS, VOLUME, make_clusters, write_fake_database,
 )
 
 #: The tool, by its path in a checkout, and the files of the checkout it reads.

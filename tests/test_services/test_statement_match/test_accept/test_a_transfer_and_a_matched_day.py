@@ -12,17 +12,13 @@ from app.models.transfer import Transfer
 from app.services import account_service, transaction_service, transfer_service
 
 from tests._events import BankDay, HowKnown, event_of, match_on, payment_of, side_on
+from tests._ledger_rows import a_transaction
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
     create_transfer,
     on_both_sides,
     open_books_before_the_first_assertion,
-)
-
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_transaction,
-    an_import,
 )
 
 from ._helpers import _submit

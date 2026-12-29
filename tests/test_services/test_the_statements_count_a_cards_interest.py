@@ -31,10 +31,11 @@ from app.services.ledger_report_service import (
     compute_balance_sheet,
     compute_income_statement,
 )
+from tests._card_charges import post_charge, visa_at_29_owing_800
+from tests._card_payments import worked_out_payment
 from tests._ledger_reads import route_pass
-from tests.test_services.test_card_interest_for_a_cycle import _bought, _paid, _spent
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import _works_out
+from tests._typed_balances import true_up_card
+from tests.test_services.test_card_interest_for_a_cycle import _paid
 
 _ZERO = Decimal("0.00")
 _JAN_3 = date(2026, 1, 3)
@@ -56,7 +57,7 @@ def _lines(card, read_on=_MAR_10):
 @pytest.fixture(name="card")
 def _missed(seed_user, seed_periods):
     """The card, nothing paid."""
-    return _bought(seed_user, seed_periods)
+    return visa_at_29_owing_800(seed_user, seed_periods)
 
 
 def test_each_charge_is_two_lines_on_its_closing_day(card):
@@ -126,7 +127,7 @@ def test_the_balance_sheet_owes_it_and_balances(card, as_of, owed):
 
 def test_a_balance_typed_since_corrects_nothing(card):
     """$819.94 typed Feb 10 over $819.94: no line that day, and the charge still an expense."""
-    _true_up(card, "819.94", _FEB_10)
+    true_up_card(card, "819.94", _FEB_10)
     lines = _lines(card)
 
     assert not [line for line in lines if line.entry_date == _FEB_10]
@@ -143,28 +144,28 @@ def _nothing_paid(_seed_user, _seed_periods, _card):
 
 def _minimum_unmarked(seed_user, _seed_periods, card):
     """The minimum on each due date, no row marked."""
-    _works_out(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT, on_due_dates=True)
+    worked_out_payment(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT, on_due_dates=True)
 
 
 def _statement_part_paid(seed_user, seed_periods, card):
     """The statement on each due date, unmarked, $500.00 recorded and $100.00 bought since."""
-    _works_out(
+    worked_out_payment(
         seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE, on_due_dates=True,
     )
     _paid(seed_user, card, seed_periods[1], ("500.00", _JAN_20, _JAN_20))
-    _spent(seed_user, card, seed_periods[2], "100.00", _FEB_10)
+    post_charge(seed_user, card, seed_periods[2], "100.00", _FEB_10)
 
 
 def _minimum_and_a_balance_typed(seed_user, seed_periods, card):
     """The minimum, unmarked, and $850.00 typed Feb 20."""
     _minimum_unmarked(seed_user, seed_periods, card)
-    _true_up(card, "850.00", _FEB_20)
+    true_up_card(card, "850.00", _FEB_20)
 
 
 def _everything_each_payday_and_paid_late(seed_user, seed_periods, card):
     """Everything on the card each payday, unmarked, and $300.00 recorded Feb 20."""
-    _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-    _spent(seed_user, card, seed_periods[2], "100.00", _FEB_4)
+    worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+    post_charge(seed_user, card, seed_periods[2], "100.00", _FEB_4)
     _paid(seed_user, card, seed_periods[3], ("300.00", _FEB_20, _FEB_20))
 
 

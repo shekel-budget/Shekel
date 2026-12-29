@@ -44,6 +44,7 @@ from app.extensions import db
 from app.rate_limits import limiter
 from app.utils.log_events import EVT_RATE_LIMIT_EXCEEDED
 from tests._configurations import suite_app_with
+from tests._limited_app import disable_limiter
 from tests._other_user_fixtures import SEED_SECOND_USER_EMAIL, SEED_SECOND_USER_PASSWORD
 from tests._seed_owner_fixtures import OWNERS_PAGE, SEED_USER_EMAIL, SEED_USER_PASSWORD
 from tests._two_factor_sign_in import sign_in_from_a_trusted_browser
@@ -68,7 +69,7 @@ def _enable_limiter_on_fresh_app():
 
     Returns the (app, rate_client) pair; the limiter is the module-level
     one, which ``init_app`` points at the new app.  Caller is responsible
-    for calling ``_disable_limiter(app)`` when done to dispose the engine
+    for calling ``disable_limiter(app)`` when done to dispose the engine
     and reset the module-level limiter state for subsequent tests.
 
     The fresh-app pattern is required because the suite's configuration
@@ -85,36 +86,6 @@ def _enable_limiter_on_fresh_app():
 
     rate_client = rate_app.test_client()
     return rate_app, rate_client
-
-
-def _disable_limiter(rate_app):
-    """Tear down the per-test limiter / app state.
-
-    Disposes the secondary app's SQLAlchemy engine to release database
-    connections, clears the rate-limit storage's counter state so a
-    later test cannot inherit stale counts via the module-level
-    singleton, then disables the limiter so the *next* test starts
-    with rate-limiting off (the suite's default).
-
-    Counter reset rationale: ``limiter.init_app(rate_app)`` gave the
-    limiter a fresh MemoryStorage for the test's
-    rate_app.  Calling ``init_app`` again on a *different* fresh app
-    in a later test would build a brand-new MemoryStorage, so the
-    counters do not normally bleed across tests.  But the module-
-    level limiter is a singleton, and a future test that flipped
-    ``limiter.enabled = True`` *without* calling ``init_app`` would
-    inherit the storage left here -- including any non-zero counters
-    from this test's requests.  ``limiter.reset()`` clears those
-    counters defensively so that pattern (currently unused but
-    architecturally possible) cannot reintroduce the order-dependent
-    false-confidence failure mode the testing-standards "zero
-    tolerance for failing tests" rule is designed to prevent.  See
-    shekel-audits/security-2026-04-15/c-38-followups.md Issue 2a.
-    """
-    with rate_app.app_context():
-        db.engine.dispose()
-    limiter.reset()
-    limiter.enabled = False
 
 
 class TestDefaultLimitCeiling:
@@ -171,7 +142,7 @@ class TestDefaultLimitCeiling:
                 assert last_response is not None
                 assert last_response.status_code == 429
         finally:
-            _disable_limiter(rate_app)
+            disable_limiter(rate_app)
 
     @pytest.mark.usefixtures("seed_user")
     def test_default_limit_emits_retry_after_header(self):
@@ -220,7 +191,7 @@ class TestDefaultLimitCeiling:
                 # a non-empty positive integer here.
                 assert int(retry_after_value) > 0
         finally:
-            _disable_limiter(rate_app)
+            disable_limiter(rate_app)
 
 
 class TestHealthEndpointExemption:
@@ -259,7 +230,7 @@ class TestHealthEndpointExemption:
                     assert body is not None
                     assert body["status"] == "healthy"
         finally:
-            _disable_limiter(rate_app)
+            disable_limiter(rate_app)
 
 
 class TestFailClosedOnStorageOutage:
@@ -352,7 +323,7 @@ class TestFailClosedOnStorageOutage:
                     "swallowed -- audit F-034 regression."
                 )
         finally:
-            _disable_limiter(rate_app)
+            disable_limiter(rate_app)
 
 
 def _through_nginx(client_address, arrived_with=None):
@@ -412,7 +383,7 @@ class TestEachClientHasItsOwnCounter:
         """
         rate_app, client = _enable_limiter_on_fresh_app()
         yield client
-        _disable_limiter(rate_app)
+        disable_limiter(rate_app)
 
     def test_two_clients_through_nginx_do_not_share_a_counter(self, rate_client):
         """One client spending the login limit leaves another's untouched.
@@ -530,7 +501,7 @@ class TestEachAccountHasItsOwnCounter:
             return "ok", 200
 
         yield rate_app
-        _disable_limiter(rate_app)
+        disable_limiter(rate_app)
 
     @staticmethod
     def _signed_in(counted_app, email, password, client_address):
@@ -648,7 +619,7 @@ class TestRateLimitHeaders:
                 assert int(response.headers["X-RateLimit-Limit"]) == 5
                 assert int(response.headers["X-RateLimit-Remaining"]) == 4
         finally:
-            _disable_limiter(rate_app)
+            disable_limiter(rate_app)
 
 
 class TestStorageBackendIsConfigDriven:
@@ -684,7 +655,7 @@ class TestStorageBackendIsConfigDriven:
             client = limiter.storage.get_connection()
             assert client.get_connection_kwargs()["path"] == socket
         finally:
-            # Not ``_disable_limiter``: its reset would ask this store.
+            # Not ``disable_limiter``: its reset would ask this store.
             with rate_app.app_context():
                 db.engine.dispose()
             limiter.enabled = False
@@ -723,7 +694,7 @@ class TestStorageBackendIsConfigDriven:
                 "a MemoryStorage instance."
             )
         finally:
-            _disable_limiter(rate_app)
+            disable_limiter(rate_app)
 
 
 # Pytest module marker -- conftest.py's seed_user fixture is required

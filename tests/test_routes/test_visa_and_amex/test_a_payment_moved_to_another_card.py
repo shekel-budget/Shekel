@@ -26,27 +26,24 @@ from app.extensions import db
 from app.models.account import Account
 from app.services.balance_at import BalanceContext, balance_at
 from app.utils.account_validation import DUE_DATE_PAYMENTS_KEEP_THEIR_CARD
+from tests._card_terms import named_card
+from tests._definition_edits import delete_by_its_popover, save_edit
+from tests._held_clock import signed_in_on
+from tests._recurring_items import every_row_of, row_answering
 from tests._test_helpers import create_account_of_type, restate_account_opening
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes._not_in_the_balance import says_it_is_not_in
 from tests.test_routes.test_a_change_of_rhythm import _repeats
-from tests.test_routes.test_a_line_re_dated import _pay, _rows
+from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_terms_change_moves_the_payments import _corrected
 from tests.test_routes.test_a_transfer_move_asks_about_rows_changed_by_hand import _where
 from tests.test_routes.test_an_account_change_has_a_start import (
     _add_paychecks,
     _remove_the_later_paychecks,
 )
-from tests.test_routes.test_an_answer_takes_the_whole_edit import (
-    _answered,
-    _delete,
-    _type_over,
-)
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
+from tests.test_routes.test_an_answer_takes_the_whole_edit import _answered, _type_over
 from tests.test_routes.test_card_payment_doors import _store_credit_type
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _row_of, _save
-from tests.test_services.test_due_date_repeat_read_pass import _card
+from tests.test_routes.test_card_repeating_row_moved import _save
 
 from ._helpers import _another, _paying
 
@@ -75,7 +72,7 @@ def _sent(template):
     """``(due date, the account it goes to)`` of each live payment, in order of date."""
     names = {account.id: account.name for account in db.session.query(Account)}
     return sorted(
-        (row.due_date, names[row.to_account_id]) for row in _rows(template).values()
+        (row.due_date, names[row.to_account_id]) for row in every_row_of(template).values()
         if not row.is_deleted
     )
 
@@ -84,7 +81,7 @@ def _answered_dates(template):
     """``(the date it answers, the account it goes to)`` of each live payment, in order."""
     names = {account.id: account.name for account in db.session.query(Account)}
     return sorted(
-        (row.occurs_on, names[row.to_account_id]) for row in _rows(template).values()
+        (row.occurs_on, names[row.to_account_id]) for row in every_row_of(template).values()
         if not row.is_deleted
     )
 
@@ -97,9 +94,9 @@ def _moved(client, template, card, **typed):
     typed = {"to_account_id": str(card.id), **typed}
     listing = listed_by(client, template, **typed)
     assert listing.refusal is None
-    _saved(client, template, **typed)
+    save_edit(client, template, **typed)
     assert [one.due_after for one in listing.still_due if one.paycheck is not None] == sorted(
-        row.due_date for row in _rows(template).values()
+        row.due_date for row in every_row_of(template).values()
         if not row.is_deleted and not row.status.is_settled
     ), "the page listed other dates than the save left"
     return _sent(template)
@@ -125,17 +122,17 @@ class TestWithNoDateTyped:
         """
         payment = _paying(auth_client, seed_user, visa, starts_on)
         amex = _another(auth_client, seed_user, "Amex", due_day)
-        with _later(auth_client, _JAN_28):
-            says_it_is_not_in(auth_client, _row_of(payment, _JAN_27))
-            _pay(auth_client, _row_of(payment, _JAN_27))
-        with _later(auth_client, _FEB_1):
+        with signed_in_on(auth_client, _JAN_28):
+            says_it_is_not_in(auth_client, row_answering(payment, _JAN_27))
+            _pay(auth_client, row_answering(payment, _JAN_27))
+        with signed_in_on(auth_client, _FEB_1):
             assert _moved(auth_client, payment, amex) == [
                 (_JAN_27, "Visa"), *((day, "Amex") for day in days),
             ]
 
     def test_one_already_gone_by_is_not_planned(self, auth_client, payment, amex):
         """Moved on Feb 15: Feb 10 has passed, so the first is Mar 10."""
-        with _later(auth_client, _FEB_15):
+        with signed_in_on(auth_client, _FEB_15):
             assert _moved(auth_client, payment, amex) == [
                 (_JAN_27, "Visa"),
                 (_MAR_10, "Amex"), (_APR_10, "Amex"), (_MAY_10, "Amex"),
@@ -147,21 +144,21 @@ class TestWithNoDateTyped:
         The Amex counts it from Mar 1, the day it came there, as a card does any row put on
         it (**ruling#4836**).
         """
-        late = _row_of(payment, _FEB_27)
-        with _later(auth_client, _MAR_1):
+        late = row_answering(payment, _FEB_27)
+        with signed_in_on(auth_client, _MAR_1):
             assert _moved(auth_client, payment, amex) == [
                 (_JAN_27, "Visa"), (_MAR_1, "Amex"),
                 (_MAR_10, "Amex"), (_APR_10, "Amex"), (_MAY_10, "Amex"),
             ]
-            _saved(auth_client, payment, name="Pay the Amex")
+            save_edit(auth_client, payment, name="Pay the Amex")
 
-            assert _row_of(payment, _FEB_27).id == late.id
+            assert row_answering(payment, _FEB_27).id == late.id
         assert _sent(payment)[1:3] == [(_MAR_1, "Amex"), (_MAR_10, "Amex")], "saved again"
 
     def test_one_paid_ahead_is_not_asked_for_again(self, auth_client, payment, amex):
         """Feb 27's paid on Feb 1: the Amex's first is the one after it, Mar 10."""
-        with _later(auth_client, _FEB_1):
-            _pay(auth_client, _row_of(payment, _FEB_27))
+        with signed_in_on(auth_client, _FEB_1):
+            _pay(auth_client, row_answering(payment, _FEB_27))
 
             assert _moved(auth_client, payment, amex) == [
                 (_JAN_27, "Visa"), (_FEB_27, "Visa"),
@@ -177,8 +174,8 @@ class TestWithNoDateTyped:
         before it.  Begun at the one paid, Feb 28 would be that one's and planned nowhere.
         """
         amex = _another(auth_client, seed_user, "Amex", 28)
-        with _later(auth_client, _FEB_1):
-            _pay(auth_client, _row_of(payment, _FEB_27))
+        with signed_in_on(auth_client, _FEB_1):
+            _pay(auth_client, row_answering(payment, _FEB_27))
 
             assert _moved(auth_client, payment, amex) == [
                 (_JAN_27, "Visa"), (_FEB_27, "Visa"), (date(2026, 2, 28), "Amex"),
@@ -193,8 +190,8 @@ class TestWithNoDateTyped:
         Its opening is what it owed at the end of Feb 10.  Three payments in all: January's to
         the Visa, then Mar 10 and Apr 10, since a date the opening holds takes no place.
         """
-        with _later(auth_client, _FEB_10):
-            amex = _card(seed_user, "Amex", due_day=10)
+        with signed_in_on(auth_client, _FEB_10):
+            amex = named_card(seed_user, "Amex", due_day=10)
             # The helper opens every account's books before the calendar.
             restate_account_opening(db.session, amex, _FEB_10)
             db.session.commit()
@@ -206,8 +203,8 @@ class TestWithNoDateTyped:
 
     def test_a_deleted_one_stays_deleted(self, auth_client, payment, amex):
         """Feb 27's deleted on Feb 1: nothing is due until Mar 10."""
-        with _later(auth_client, _FEB_1):
-            _delete(auth_client, _row_of(payment, _FEB_27))
+        with signed_in_on(auth_client, _FEB_1):
+            delete_by_its_popover(auth_client, row_answering(payment, _FEB_27))
 
             assert _moved(auth_client, payment, amex) == [
                 (_JAN_27, "Visa"),
@@ -219,14 +216,14 @@ class TestWithNoDateTyped:
     ):
         """Set to start Feb 15: moved on Feb 1, it does not pay the Amex on Feb 10."""
         payment = _paying(auth_client, seed_user, visa, _FEB_15)
-        with _later(auth_client, _FEB_1):
+        with signed_in_on(auth_client, _FEB_1):
             assert _moved(auth_client, payment, amex) == [
                 (_MAR_10, "Amex"), (_APR_10, "Amex"), (_MAY_10, "Amex"),
             ]
 
     def test_an_end_is_read_on_the_new_dates(self, auth_client, payment, amex):
         """Ended Mar 15 in the same save: Feb 10 and Mar 10 are due, and Apr 10 is not."""
-        with _later(auth_client, _FEB_1):
+        with signed_in_on(auth_client, _FEB_1):
             assert _moved(
                 auth_client, payment, amex,
                 recurrence_end_mode="on_date", end_date="2026-03-15",
@@ -248,9 +245,9 @@ class TestTheDaysTheOldCardGave:
         """Moved on Apr 1 with each unpaid: the 31st is Feb 28 and then Mar 31, not Mar 28."""
         card = _another(auth_client, seed_user, "Discover", due_day)
         payment = _paying(auth_client, seed_user, card, starts_on)
-        with _later(auth_client, _APR_1):
+        with signed_in_on(auth_client, _APR_1):
             _moved(auth_client, payment, amex)
-            _saved(auth_client, payment, name="Pay the Amex")
+            save_edit(auth_client, payment, name="Pay the Amex")
 
         assert _answered_dates(payment) == [
             *((day, "Amex") for day in days), (_APR_10, "Amex"), (_MAY_10, "Amex"),
@@ -263,7 +260,7 @@ class TestTheDaysTheOldCardGave:
         Both unpaid on Mar 1, each answers its own day once they go to the Amex.
         """
         payment = _paying(auth_client, seed_user, visa)
-        with _later(auth_client, _JAN_28):
+        with signed_in_on(auth_client, _JAN_28):
             _corrected(
                 auth_client, visa, effective_date="2026-01-28",
                 statement_closes_on="2026-02-05", payment_due_on="2026-02-15",
@@ -271,9 +268,9 @@ class TestTheDaysTheOldCardGave:
             assert _sent(payment)[:3] == [
                 (_JAN_27, "Visa"), (_FEB_15, "Visa"), (date(2026, 3, 15), "Visa"),
             ], "the case's premise"
-        with _later(auth_client, _MAR_1):
+        with signed_in_on(auth_client, _MAR_1):
             _moved(auth_client, payment, amex)
-            _saved(auth_client, payment, name="Pay the Amex")
+            save_edit(auth_client, payment, name="Pay the Amex")
 
         assert _answered_dates(payment) == [
             (_JAN_27, "Amex"), (_FEB_15, "Amex"),
@@ -286,7 +283,7 @@ class TestFromADateTyped:
 
     def test_each_card_gives_its_own_days(self, auth_client, payment, amex):
         """From Apr 1: the Visa's Feb 27 and Mar 27, then the Amex's Apr 10."""
-        with _later(auth_client, _FEB_1):
+        with signed_in_on(auth_client, _FEB_1):
             assert _moved(auth_client, payment, amex, **_FROM_APR_1) == [
                 (_JAN_27, "Visa"), (_FEB_27, "Visa"), (_MAR_27, "Visa"),
                 (_APR_10, "Amex"), (_MAY_10, "Amex"),
@@ -307,7 +304,7 @@ class TestFromADateTyped:
                 for card in (visa, amex)
             ]
 
-        with _later(auth_client, _FEB_1):
+        with signed_in_on(auth_client, _FEB_1):
             _moved(auth_client, payment, amex, **_FROM_APR_1)
             assert paid_down() == [Decimal("600.00"), Decimal("400.00")]
 
@@ -326,23 +323,23 @@ class TestFromADateTyped:
         self, auth_client, payment, visa, amex,
     ):
         """The Visa due the 20th since Feb 5: Feb 20 and Mar 20, and the Amex's stay."""
-        with _later(auth_client, _FEB_1):
+        with signed_in_on(auth_client, _FEB_1):
             _moved(auth_client, payment, amex, **_FROM_APR_1)
-        with _later(auth_client, _FEB_5):
+        with signed_in_on(auth_client, _FEB_5):
             _corrected(auth_client, visa)
 
             assert _sent(payment) == [
                 (_JAN_27, "Visa"), (_FEB_20, "Visa"), (_MAR_20, "Visa"),
                 (_APR_10, "Amex"), (_MAY_10, "Amex"),
             ]
-            _saved(auth_client, payment, name="Pay the cards")
+            save_edit(auth_client, payment, name="Pay the cards")
         assert _sent(payment)[1:3] == [(_FEB_20, "Visa"), (_MAR_20, "Visa")], "saved again"
 
     def test_a_correction_of_the_card_still_to_come(self, auth_client, payment, amex):
         """The Amex due the 20th since Feb 5: Apr 20, May 20, and the Visa's stay."""
-        with _later(auth_client, _FEB_1):
+        with signed_in_on(auth_client, _FEB_1):
             _moved(auth_client, payment, amex, **_FROM_APR_1)
-        with _later(auth_client, _FEB_5):
+        with signed_in_on(auth_client, _FEB_5):
             _corrected(auth_client, amex)
 
         assert _sent(payment) == [
@@ -353,7 +350,7 @@ class TestFromADateTyped:
     def test_a_third_card_before_it(self, auth_client, seed_user, payment, amex):
         """The Amex from Apr 1, then a Discover due the 20th from Mar 1 instead."""
         discover = _another(auth_client, seed_user, "Discover", 20)
-        with _later(auth_client, _FEB_1):
+        with signed_in_on(auth_client, _FEB_1):
             _moved(auth_client, payment, amex, **_FROM_APR_1)
 
             assert _moved(
@@ -365,7 +362,7 @@ class TestFromADateTyped:
 
     def test_taken_back(self, auth_client, payment, visa, amex):
         """The Amex from Apr 1, then the Visa again: every one is on the 27th."""
-        with _later(auth_client, _FEB_1):
+        with signed_in_on(auth_client, _FEB_1):
             _moved(auth_client, payment, amex, **_FROM_APR_1)
 
             assert _moved(auth_client, payment, visa) == [
@@ -377,7 +374,7 @@ class TestFromADateTyped:
     ):
         """February's and March's are for the Visa's statements, whatever April's are for."""
         store_credit = _store_credit_type(seed_user)
-        with _later(auth_client, _FEB_1):
+        with signed_in_on(auth_client, _FEB_1):
             _moved(auth_client, payment, amex, **_FROM_APR_1)
             page = auth_client.post(f"/accounts/{visa.id}", data={
                 "account_type_id": str(store_credit.id),
@@ -391,9 +388,9 @@ class TestFromADateTyped:
 
     def test_made_every_month_while_the_move_waits(self, auth_client, payment, amex):
         """On the 15th of each month from Mar 15: the Visa's until Apr 1, then the Amex's."""
-        with _later(auth_client, _FEB_1):
+        with signed_in_on(auth_client, _FEB_1):
             _moved(auth_client, payment, amex, **_FROM_APR_1)
-            _saved(
+            save_edit(
                 auth_client, payment, starts_on="2026-03-15",
                 **_repeats(RecurrenceUnitEnum.MONTH),
             )
@@ -467,9 +464,9 @@ class TestADueDayCorrectedAcrossTheMove:
             "Visa": (visa, {"statement_closes_on": "2026-01-05", "payment_due_on": "2026-01-27"}),
             "Amex": (amex, {"statement_closes_on": "2026-01-19", "payment_due_on": "2026-02-10"}),
         }[case.card]
-        with _later(auth_client, _FEB_1):
+        with signed_in_on(auth_client, _FEB_1):
             before = _moved(auth_client, payment, amex, effective_from=case.start.isoformat())
-        with _later(auth_client, _FEB_5):
+        with signed_in_on(auth_client, _FEB_5):
             _corrected(
                 auth_client, card,
                 statement_closes_on=case.closed_on, payment_due_on=case.due_on,
@@ -477,7 +474,7 @@ class TestADueDayCorrectedAcrossTheMove:
             db.session.expire_all()
             assert _sent(payment) == january + case.left
 
-            _saved(auth_client, payment, name="Pay the cards")
+            save_edit(auth_client, payment, name="Pay the cards")
             assert _sent(payment) == january + case.left, "saved again"
 
             _corrected(auth_client, card, **first)
@@ -492,11 +489,11 @@ class TestADueDayCorrectedAcrossTheMove:
         Those statements' new dates are Mar 2 and Apr 2, and both are paid.  Apr 2 is a day
         the payment is the Amex's, so the Visa has one date fewer: the next is still Apr 10.
         """
-        with _later(auth_client, _FEB_1):
-            _pay(auth_client, _row_of(payment, _FEB_27))
-            _pay(auth_client, _row_of(payment, _MAR_27))
+        with signed_in_on(auth_client, _FEB_1):
+            _pay(auth_client, row_answering(payment, _FEB_27))
+            _pay(auth_client, row_answering(payment, _MAR_27))
             _moved(auth_client, payment, amex, **_FROM_APR_1)
-        with _later(auth_client, _FEB_5):
+        with signed_in_on(auth_client, _FEB_5):
             _corrected(auth_client, visa, payment_due_on="2026-02-02")
             db.session.expire_all()
 
@@ -513,8 +510,8 @@ class TestOneChangedByHand:
     ])
     def test_each_answer(self, auth_client, payment, amex, answer, february):
         """Followed, it is the Amex's Feb 10; kept, it stays the Visa's Feb 27."""
-        with _later(auth_client, _FEB_1):
-            row = _row_of(payment, _FEB_27)
+        with signed_in_on(auth_client, _FEB_1):
+            row = row_answering(payment, _FEB_27)
             _type_over(auth_client, row, "350.00")
 
             _answered(
@@ -535,13 +532,13 @@ class TestOneChangedByHand:
         The Amex's own three move, and the page names the Visa's as the next one due alone, not
         as one that could not follow.
         """
-        with _later(auth_client, _FEB_1):
-            row = _row_of(payment, _FEB_27)
+        with signed_in_on(auth_client, _FEB_1):
+            row = row_answering(payment, _FEB_27)
             _type_over(auth_client, row, "350.00")
             _answered(
                 auth_client, payment, _where(row, "keep"), to_account_id=str(amex.id),
             )
-        with _later(auth_client, _FEB_5):
+        with signed_in_on(auth_client, _FEB_5):
             said = _corrected(auth_client, amex)
 
         assert _sent(payment) == [
@@ -552,9 +549,9 @@ class TestOneChangedByHand:
 
     def test_one_holding_a_note_stays_on_its_cards_day(self, auth_client, payment, amex):
         """Feb 27's holds a note: a save keeps it on the Visa, so it is due Feb 27 still."""
-        with _later(auth_client, _FEB_1):
+        with signed_in_on(auth_client, _FEB_1):
             assert _save(
-                auth_client, _row_of(payment, _FEB_27), notes="Call them first",
+                auth_client, row_answering(payment, _FEB_27), notes="Call them first",
             ).status_code == 200
 
             assert _moved(auth_client, payment, amex) == [
@@ -573,14 +570,14 @@ class TestToAnAccountThatIsNoCard:
         *payment* is asked for only so the paychecks exist.
         """
         request.getfixturevalue("payment")
-        with _later(auth_client, _JAN_3):
+        with signed_in_on(auth_client, _JAN_3):
             account = create_account_of_type(seed_user, db.session, "Savings", "Savings")
             db.session.commit()
         return account
 
     def test_every_unpaid_one(self, auth_client, payment, savings):
         """On Mar 1, monthly on the 15th: Feb 27's goes to Savings and keeps its day."""
-        with _later(auth_client, _MAR_1):
+        with signed_in_on(auth_client, _MAR_1):
             assert _moved(
                 auth_client, payment, savings, starts_on="2026-03-15",
                 **_repeats(RecurrenceUnitEnum.MONTH),
@@ -588,7 +585,7 @@ class TestToAnAccountThatIsNoCard:
                 (_JAN_27, "Visa"), (_FEB_27, "Savings"), (date(2026, 3, 15), "Savings"),
                 (date(2026, 4, 15), "Savings"), (date(2026, 5, 15), "Savings"),
             ]
-            _saved(auth_client, payment, name="To Savings")
+            save_edit(auth_client, payment, name="To Savings")
 
         assert _sent(payment)[1] == (_FEB_27, "Savings"), "saved again"
 
@@ -599,7 +596,7 @@ class TestToAnAccountThatIsNoCard:
 
         Its day corrected to the 20th on Feb 5, they are due Feb 20 and Mar 20.
         """
-        with _later(auth_client, _FEB_1):
+        with signed_in_on(auth_client, _FEB_1):
             assert _moved(
                 auth_client, payment, savings, starts_on="2026-04-15",
                 **_repeats(RecurrenceUnitEnum.MONTH), **_FROM_APR_1,
@@ -607,7 +604,7 @@ class TestToAnAccountThatIsNoCard:
                 (_JAN_27, "Visa"), (_FEB_27, "Visa"), (_MAR_27, "Visa"),
                 (date(2026, 4, 15), "Savings"), (date(2026, 5, 15), "Savings"),
             ]
-        with _later(auth_client, _FEB_5):
+        with signed_in_on(auth_client, _FEB_5):
             _corrected(auth_client, visa)
 
         assert _sent(payment)[1:3] == [(_FEB_20, "Visa"), (_MAR_20, "Visa")]

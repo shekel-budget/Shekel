@@ -14,17 +14,15 @@ import pytest
 from sqlalchemy import text
 
 from app.extensions import db
+from tests._definition_edits import delete_by_its_popover, edit_door, save_edit
+from tests._held_clock import signed_in_on
+from tests._recurring_items import recurring_item, row_answering
 from tests._test_helpers import rebuild_calendar
 from tests.figures.names import figures_text
 from tests.figures.page import parsed
 from tests.figures.pages import amounts_on
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_figures._expecting import MODULES, expect
-from tests.test_routes.test_a_change_of_rhythm import _made
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved, _url
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _row_of
 
 _LISTED = MODULES / "a_page_lists_what_you_deleted.py"
 _MAR_15 = date(2026, 3, 15)
@@ -40,20 +38,20 @@ def test_each_deleted_month_is_on_its_items_page(auth_client, seed_user, kind, t
     """
     rebuild_calendar(seed_user["user"].id, date(2026, 1, 2), 26, 14)
     rent, water = (
-        _made(seed_user, of, MONTHLY, date(2026, 1, 10), "50.00") for of in (kind, "bill")
+        recurring_item(seed_user, of, MONTHLY, date(2026, 1, 10), "50.00") for of in (kind, "bill")
     )
 
     def said(item):
         """The amounts on *item*'s page now."""
-        page = auth_client.get(f"{_url(item)}/edit").get_data(as_text=True)
+        page = auth_client.get(f"{edit_door(item)}/edit").get_data(as_text=True)
         return figures_text(amounts_on(parsed(page)))
 
-    with _later(auth_client, _MAR_15):
-        _saved(auth_client, rent, amount="60.00", effective_from="2026-06-01")
-        rent_page, water_page = (f"page{_url(item)}/edit" for item in (rent, water))
+    with signed_in_on(auth_client, _MAR_15):
+        save_edit(auth_client, rent, amount="60.00", effective_from="2026-06-01")
+        rent_page, water_page = (f"page{edit_door(item)}/edit" for item in (rent, water))
         figures = {rent_page: said(rent), water_page: said(water), "balance/1/x": "500.00"}
-        gone = [_row_of(rent, day) for day in _DELETED]
-        hidden = [*gone, *(_row_of(water, day) for day in _DELETED)]
+        gone = [row_answering(rent, day) for day in _DELETED]
+        hidden = [*gone, *(row_answering(water, day) for day in _DELETED)]
         _as_the_version_before(hidden, archived=water)
 
         done, written = expect(tmp_path, _LISTED.read_text(encoding="utf-8"), figures)
@@ -67,7 +65,7 @@ def test_each_deleted_month_is_on_its_items_page(auth_client, seed_user, kind, t
             row.is_deleted = False
         db.session.commit()
         for row in gone:
-            _delete(auth_client, row)
+            delete_by_its_popover(auth_client, row)
         assert said(rent) == json.loads(written.read_text(encoding="utf-8"))[rent_page]
 
 

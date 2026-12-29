@@ -24,8 +24,9 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.status_seam import apply_status_change
-from tests.test_routes.test_card_repeating_row_moved import _bill, _regenerate, _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests._held_clock import held_at
+from tests._recurring_items import monthly_bill, row_answering
+from tests.test_routes.test_card_repeating_row_moved import _regenerate
 
 _FEB_1 = date(2026, 2, 1)
 _MAR_1 = date(2026, 3, 1)
@@ -35,7 +36,7 @@ _APR_1 = date(2026, 4, 1)
 @pytest.fixture(name="on_feb_26", autouse=True)
 def _on_feb_26():
     """Today is Feb 26, inside Feb 13's paycheck."""
-    with _held_at(date(2026, 2, 26)):
+    with held_at(date(2026, 2, 26)):
         yield
 
 
@@ -47,8 +48,8 @@ def test_a_row_on_a_held_places_date_keeps_answering_its_date(seed_user):
     status Cancelled, the shape the migration left on the 7th.  The pass writes April
     again at its place 3, which nothing holds now.
     """
-    bill = _bill(seed_user, seed_user["account"], _FEB_1, price="50.00")
-    leftover = _row_of(bill, _APR_1)
+    bill = monthly_bill(seed_user, seed_user["account"], _FEB_1, price="50.00")
+    leftover = row_answering(bill, _APR_1)
     leftover.occurs_on = _MAR_1
     leftover.stated_due_date = _MAR_1
     leftover.place_in_line = None

@@ -29,6 +29,7 @@ from tests._events import (
 from tests._ledger_reads import (
     net_booked_by_day,
 )
+from tests._ledger_rows import an_assertion
 from tests._test_helpers import (
     an_asserted_day,
     an_entered_day,
@@ -37,11 +38,6 @@ from tests._test_helpers import (
     on_both_sides,
     typed,
 )
-
-# Pylint: ``shekel-private-module-import`` -- the one way a test types a balance for a day
-# (``tests/_matched_payment.py`` imports it so too).
-# pylint: disable-next=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import an_assertion
 
 from ._helpers import _create_savings_account, _create_transfer
 

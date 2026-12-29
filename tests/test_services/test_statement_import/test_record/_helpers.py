@@ -3,18 +3,14 @@
 """
 
 from datetime import date
-from decimal import Decimal
 
 from sqlalchemy import text
 
 from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.models.statement_import import StatementLineSighting
-from app.services import account_service
 from app.services.statement_import import record_statement
-from app.models.ref import AccountType
-
-from tests.test_services.test_statement_import import _csv_builder as build
+from tests import _csv_builder as build
 
 
 _SOURCE = StatementSourceEnum.SECU_CHECKING_CSV
@@ -105,22 +101,6 @@ def _record(
         source=source,
         file_name=file_name,
         payload=payload,
-    )
-
-
-def _second_account(seed_user):
-    """Create a second cash account for the same owner."""
-    checking_type = (
-        db.session.query(AccountType).filter_by(name="Checking").one()
-    )
-    return account_service.create_account(
-        account_service.AccountSpec(
-            user_id=seed_user["user"].id,
-            account_type_id=checking_type.id,
-            name="Second Checking",
-            anchor_balance=Decimal("0.00"),
-            observed_on=date(2024, 1, 5),
-        )
     )
 
 

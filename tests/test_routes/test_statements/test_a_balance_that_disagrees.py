@@ -21,11 +21,11 @@ import pytest
 
 from app.extensions import db
 from app.models.statement_import import StatementImport
+from tests import _csv_builder as build, _ofx_builder as ofx
 from tests._test_helpers import create_account_of_type
-from tests.test_services.test_statement_import import _csv_builder as build
-from tests.test_services.test_statement_import import _ofx_builder as ofx
+from tests.test_routes._statement_upload import upload_statement
 
-from ._helpers import _flash_toasts, _placed_on, _upload
+from ._helpers import _flash_toasts, _placed_on
 
 
 def _receipt(response):
@@ -77,7 +77,7 @@ def _send_card(auth_client, card_id, name, lines, days, balance, as_of):
     *days* is the first and last it covers, and *as_of* the balance's moment, in
     UTC as the bank writes it.
     """
-    return _receipt(_upload(
+    return _receipt(upload_statement(
         auth_client, card_id,
         ofx.build(
             lines, start=days[0], end=days[1], balance=balance, as_of=as_of,
@@ -208,7 +208,7 @@ class TestACheckingExportsFirstBalanceIsACentOut:
         }
 
         def _send(name):
-            return _receipt(_upload(
+            return _receipt(upload_statement(
                 auth_client, account_id, files[name], filename=name,
             ))
 
@@ -263,7 +263,7 @@ class TestTheBalanceItDisagreedWithIsNotInDoubt:
         """965.00 is proved by its own file's lines.  962.01 on 03-12 is a cent
         from the 962.00 it comes to, and it is not the 965.00 that is wrong."""
         account_id = seed_user["account"].id
-        _upload(
+        upload_statement(
             auth_client, account_id,
             _csv(
                 [_on(5, "-10.00", "Big Cheese"), _on(10, "-5.00", "Shell")],
@@ -272,7 +272,7 @@ class TestTheBalanceItDisagreedWithIsNotInDoubt:
             filename="proved.csv",
         )
 
-        category, message = _receipt(_upload(
+        category, message = _receipt(upload_statement(
             auth_client, account_id,
             _csv([_on(12, "-3.00", "Lowes")], "962.01"),
             filename="next.csv",
@@ -282,7 +282,7 @@ class TestTheBalanceItDisagreedWithIsNotInDoubt:
         assert category == "warning"
         assert "Importing the span that is missing" in message
 
-        category, message = _receipt(_upload(
+        category, message = _receipt(upload_statement(
             auth_client, account_id,
             _csv([_on(10, "-5.00", "Shell"), _on(12, "-3.00", "Lowes")], "962.01"),
             filename="overlaps.csv",
@@ -301,7 +301,7 @@ class TestTheBalanceItDisagreedWithIsNotInDoubt:
         worked out over, so that balance goes with this very import.  Telling
         the owner to delete the file would be an act with nothing to gain."""
         account_id = seed_user["account"].id
-        _upload(
+        upload_statement(
             auth_client, account_id,
             _csv([_on(2, "-1.00", "A"), _on(3, "-2.00", "B")], "97.00"),
             filename="one.csv",
@@ -312,7 +312,7 @@ class TestTheBalanceItDisagreedWithIsNotInDoubt:
         )
 
         category, message = _receipt(
-            _upload(auth_client, account_id, two, filename="two.csv"),
+            upload_statement(auth_client, account_id, two, filename="two.csv"),
         )
 
         # 97.00 on 03-03 less its -2.00 is 99.00 on 03-02 over the lines one.csv
@@ -327,7 +327,7 @@ class TestTheBalanceItDisagreedWithIsNotInDoubt:
 
         # And that is the way out.
         _category, message = _receipt(
-            _upload(auth_client, account_id, two, filename="two.csv"),
+            upload_statement(auth_client, account_id, two, filename="two.csv"),
         )
         assert "Nothing has confirmed its stated balance" in message
         assert _placed_on(
@@ -353,11 +353,11 @@ class TestAGuessedDayNeverSaysTheDaysBeforeItAreMissing:
                 "50.00",
             ),
         ):
-            _upload(
+            upload_statement(
                 auth_client, account_id, _csv(entries, stated), filename=name,
             )
 
-        category, message = _receipt(_upload(
+        category, message = _receipt(upload_statement(
             auth_client, account_id, _csv([_on(4, "-3.00", "C")], "40.00"),
             filename="three.csv",
         ))
@@ -381,7 +381,7 @@ class TestABalanceDatedBeforeTheFilesOwnDays:
     def _refuses_nothing_and_says_so(self, auth_client, account_id, sent):
         """Import *sent* and check the receipt, the lines and the page."""
         category, message = _receipt(
-            _upload(auth_client, account_id, **sent),
+            upload_statement(auth_client, account_id, **sent),
         )
 
         assert category == "warning"

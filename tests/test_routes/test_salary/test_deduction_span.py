@@ -21,15 +21,14 @@ from app.services.payroll_basis import PayrollBasis
 from app.services.balance_at import BalanceContext
 from app.services.recurrence import end_bound_before_start_message
 
+from tests._salary_profiles import day_job_profile, paycheck_line_form
 from tests._test_helpers import rebuild_calendar
 
 from ._helpers import (
-    _create_profile,
     _cadence_payload,
     _prefill_attributes,
     _authored_columns,
     _a_line,
-    _line_form,
     _TestDeductionCadenceFormMembers,
 )
 
@@ -51,11 +50,11 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
         the input that shape does not need and is dropped by the compose.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             response = auth_client.post(
                 f"/salary/{profile.id}/lines",
                 data={
-                    **_line_form(
+                    **paycheck_line_form(
                         "Spanned",
                         **_cadence_payload(
                             RecurrenceUnitEnum.MONTH,
@@ -96,10 +95,10 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
         A rule-less line's edit button carries no date.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             auth_client.post(
                 f"/salary/{profile.id}/lines",
-                data=_line_form(
+                data=paycheck_line_form(
                     "Monthly", **_cadence_payload(
                         RecurrenceUnitEnum.MONTH,
                         PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
@@ -110,7 +109,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             )
             response = auth_client.post(
                 f"/salary/{profile.id}/lines",
-                data=_line_form("Every", **_cadence_payload(
+                data=paycheck_line_form("Every", **_cadence_payload(
                     RecurrenceUnitEnum.PERIOD, PeriodPlacementEnum.CONTAINING_DATE,
                 )),
                 follow_redirects=True,
@@ -140,11 +139,11 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
         paydays inside the span.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             response = auth_client.post(
                 f"/salary/{profile.id}/lines",
                 data={
-                    **_line_form("Bounded", **_cadence_payload(
+                    **paycheck_line_form("Bounded", **_cadence_payload(
                         RecurrenceUnitEnum.PERIOD, PeriodPlacementEnum.CONTAINING_DATE,
                     )),
                     "starts_on": "2026-02-01",
@@ -193,11 +192,11 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
         refusal was a 500), and the flushed line is rolled back with it.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             response = auth_client.post(
                 f"/salary/{profile.id}/lines",
                 data={
-                    **_line_form("Stopped", **_cadence_payload(
+                    **paycheck_line_form("Stopped", **_cadence_payload(
                         RecurrenceUnitEnum.PERIOD, PeriodPlacementEnum.CONTAINING_DATE,
                     )),
                     "recurrence_end_mode": "on_date",
@@ -226,11 +225,11 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
         crafted POST carries it).
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             response = auth_client.post(
                 f"/salary/{profile.id}/lines",
                 data={
-                    **_line_form("Crafted", **_cadence_payload(
+                    **paycheck_line_form("Crafted", **_cadence_payload(
                         RecurrenceUnitEnum.MONTH,
                         PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
                         ceiling=None,
@@ -253,14 +252,14 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
     ):
         """A stated start cleared on an edit re-derives the unit's zero at the opening."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             monthly = _cadence_payload(
                 RecurrenceUnitEnum.MONTH, PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
                 ceiling=None,
             )
             auth_client.post(
                 f"/salary/{profile.id}/lines",
-                data={**_line_form("Spanned", **monthly), "starts_on": "2026-04-01"},
+                data={**paycheck_line_form("Spanned", **monthly), "starts_on": "2026-04-01"},
                 follow_redirects=True,
             )
             line = db.session.query(PaycheckLine).filter_by(name="Spanned").one()
@@ -268,7 +267,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             assert line.recurrence_rule.newest.starts_on == date(2026, 4, 1)
             auth_client.post(
                 f"/salary/lines/{line.id}/edit",
-                data=_line_form("Spanned", **monthly),
+                data=paycheck_line_form("Spanned", **monthly),
                 follow_redirects=True,
             )
             db.session.expire_all()
@@ -284,20 +283,20 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
     ):
         """A rule-less every-paycheck line given a stop is a rule from the opening."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             every = _cadence_payload(
                 RecurrenceUnitEnum.PERIOD, PeriodPlacementEnum.CONTAINING_DATE,
             )
             auth_client.post(
                 f"/salary/{profile.id}/lines",
-                data=_line_form("Ending", **every), follow_redirects=True,
+                data=paycheck_line_form("Ending", **every), follow_redirects=True,
             )
             line = db.session.query(PaycheckLine).filter_by(name="Ending").one()
             assert line.recurrence_rule is None
             response = auth_client.post(
                 f"/salary/lines/{line.id}/edit",
                 data={
-                    **_line_form("Ending", **every),
+                    **paycheck_line_form("Ending", **every),
                     "recurrence_end_mode": "on_date",
                     "end_date": "2026-03-01",
                 },
@@ -340,11 +339,11 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
         developer's question, reported with this leaf.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             auth_client.post(
                 f"/salary/{profile.id}/lines",
                 data={
-                    **_line_form("Typed", **_cadence_payload(
+                    **paycheck_line_form("Typed", **_cadence_payload(
                         RecurrenceUnitEnum.PERIOD, PeriodPlacementEnum.CONTAINING_DATE,
                     )),
                     "starts_on": "2026-01-02",
@@ -372,14 +371,14 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
         the opening, as it does on any edit.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             every = _cadence_payload(
                 RecurrenceUnitEnum.PERIOD, PeriodPlacementEnum.CONTAINING_DATE,
             )
             auth_client.post(
                 f"/salary/{profile.id}/lines",
                 data={
-                    **_line_form("Bounded", **every),
+                    **paycheck_line_form("Bounded", **every),
                     "starts_on": "2026-02-01",
                     "recurrence_end_mode": "on_date",
                     "end_date": "2026-03-01",
@@ -389,7 +388,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             line = db.session.query(PaycheckLine).filter_by(name="Bounded").one()
             rule_id = line.recurrence_rule.id
             assert line.recurrence_rule.newest.starts_on == date(2026, 1, 30)
-            payload = {**_line_form("Bounded", amount="110.00", **every)}
+            payload = {**paycheck_line_form("Bounded", amount="110.00", **every)}
             for key in ("recurrence_end_mode", "end_date", "max_occurrences"):
                 del payload[key]
             auth_client.post(
@@ -409,10 +408,10 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
     ):
         """A unit with no interval is refused with the schema's own sentence."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             response = auth_client.post(
                 f"/salary/{profile.id}/lines",
-                data=_line_form(
+                data=paycheck_line_form(
                     "Half",
                     **_cadence_payload(
                         RecurrenceUnitEnum.PERIOD, PeriodPlacementEnum.CONTAINING_DATE,
@@ -432,12 +431,12 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
     ):
         """The pair the write door refuses is a field error here, and nothing is written."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             line = _a_line(profile, "Health", 24)
             before = _authored_columns(line.recurrence_rule)
             response = auth_client.post(
                 f"/salary/lines/{line.id}/edit",
-                data=_line_form(
+                data=paycheck_line_form(
                     "Health",
                     **_cadence_payload(
                         RecurrenceUnitEnum.MONTH, PeriodPlacementEnum.CONTAINING_DATE,
@@ -473,14 +472,14 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
         regeneration prices nothing and the paycheck is priced live.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             ctx = BalanceContext.build(seed_user["user"].id)
             current = ctx.calendar().period_containing(date(2026, 3, 20))
             net_without = ctx.paychecks().for_profile(profile).at(current).earnings.net_pay
 
             auth_client.post(
                 f"/salary/{profile.id}/lines",
-                data=_line_form(
+                data=paycheck_line_form(
                     "Health",
                     **_cadence_payload(
                         RecurrenceUnitEnum.PERIOD, PeriodPlacementEnum.CONTAINING_DATE,
@@ -514,10 +513,10 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
         """
         with app.app_context():
             rebuild_calendar(seed_user["user"].id, date(2026, 3, 13), 10, 14)
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             auth_client.post(
                 f"/salary/{profile.id}/lines",
-                data=_line_form(
+                data=paycheck_line_form(
                     "Dues",
                     **_cadence_payload(
                         RecurrenceUnitEnum.MONTH,
@@ -549,7 +548,7 @@ class TestDeductionCadenceForm(_TestDeductionCadenceFormMembers):
             assert prefill["interval"] == "1"
             auth_client.post(
                 f"/salary/lines/{line.id}/edit",
-                data=_line_form(
+                data=paycheck_line_form(
                     "Dues", amount="120.00",
                     **_cadence_payload(
                         RecurrenceUnitEnum.YEAR,

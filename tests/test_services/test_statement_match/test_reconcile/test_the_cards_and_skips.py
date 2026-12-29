@@ -11,17 +11,14 @@ from app.services.statement_match._cards import CardKind
 from app.services.statement_match._sentence import for_skip
 
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    an_envelope,
-    an_import,
-    an_unexplained_outflow,
-    filed_acts,
-    filed_by,
+from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_acts, filed_by
+from tests._statement_rows import a_bank_line, a_rule, an_import
+from tests.test_services.test_statement_match._reconcile_page import (
+    CARD_PAYMENT,
+    tab_counts,
+    a_tab,
+    cards_on,
 )
-
-from ._helpers import _CARD_PAYMENT, _page, _cards, _counts
 
 
 class TestWhichKindOfCARDAPageHoldsIsSTATEDByWhatBuiltThem:
@@ -93,7 +90,7 @@ class TestWhichKindOfCARDAPageHoldsIsSTATEDByWhatBuiltThem:
         # nothing at all -- the loop below says so and would pass vacuously.
         an_unexplained_outflow(
             seed_user, merchant="Capital One Credit Card", amount="-793.23",
-            sequence=3, source_category=_CARD_PAYMENT,
+            sequence=3, source_category=CARD_PAYMENT,
         )
         db.session.commit()
         filed_by(seed_user, settled, envelope, by_rule=False)
@@ -111,8 +108,8 @@ class TestWhichKindOfCARDAPageHoldsIsSTATEDByWhatBuiltThem:
             CardKind.SKIP: "skip",
         }
         for tab in Tab:
-            page = _page(seed_user, tab)
-            cards = _cards(page)
+            page = a_tab(seed_user, tab)
+            cards = cards_on(page)
 
             assert cards, f"{tab} must hold a card, or this grades nothing"
             for card in cards:
@@ -151,7 +148,7 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
 
         holders = {
             tab: [
-                card for card in _cards(_page(seed_user, tab))
+                card for card in cards_on(a_tab(seed_user, tab))
                 if getattr(card, "skip", None) is not None
             ]
             for tab in Tab
@@ -164,8 +161,8 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
         for tab in Tab:
             if tab is not Tab.SKIPPED:
                 assert not holders[tab], tab
-        assert _counts(_page(seed_user, Tab.TO_EXPLAIN))[Tab.SKIPPED] == 1
-        assert _cards(_page(seed_user, Tab.TO_EXPLAIN)) == EMPTY_LIST
+        assert tab_counts(a_tab(seed_user, Tab.TO_EXPLAIN))[Tab.SKIPPED] == 1
+        assert cards_on(a_tab(seed_user, Tab.TO_EXPLAIN)) == EMPTY_LIST
 
     def test_a_line_a_standing_never_answer_bars_is_not_on_this_tab(self, seed_user):
         """Ruling **R-JH**, asked of the tab it names.
@@ -189,14 +186,14 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
         )
         db.session.commit()
 
-        page = _page(seed_user, Tab.SKIPPED)
-        inbox = _cards(_page(seed_user, Tab.TO_EXPLAIN))
+        page = a_tab(seed_user, Tab.SKIPPED)
+        inbox = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN))
 
-        assert [card.skip.line.line_id for card in _cards(page)] == [
+        assert [card.skip.line.line_id for card in cards_on(page)] == [
             skipped.id
         ]
         assert [card.line.line_id for card in inbox] == [barred.id]
-        assert _counts(page)[Tab.SKIPPED] == 1
+        assert tab_counts(page)[Tab.SKIPPED] == 1
 
     def test_the_tab_is_empty_with_no_section_when_nothing_is_skipped(self, seed_user):
         """An empty section is ABSENT rather than rendered empty.
@@ -207,10 +204,10 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
         an_unexplained_outflow(seed_user, merchant="Target")
         db.session.commit()
 
-        page = _page(seed_user, Tab.SKIPPED)
+        page = a_tab(seed_user, Tab.SKIPPED)
 
         assert page.sections == EMPTY_TUPLE
-        assert _counts(page)[Tab.SKIPPED] == 0
+        assert tab_counts(page)[Tab.SKIPPED] == 0
 
     def test_the_caption_equals_rendered_plus_withheld_at_every_size(self, seed_user):
         """The count and the cards, over an account with several skips.
@@ -239,14 +236,14 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
             skip_line(line.id, owner_id, account_id)
             db.session.commit()
 
-            page = _page(seed_user, Tab.SKIPPED)
+            page = a_tab(seed_user, Tab.SKIPPED)
 
-            rendered = len(_cards(page))
+            rendered = len(cards_on(page))
             withheld = sum(one.withheld for one in page.sections)
 
             assert rendered == how_many
             assert withheld == 0
-            assert rendered + withheld == _counts(page)[Tab.SKIPPED]
+            assert rendered + withheld == tab_counts(page)[Tab.SKIPPED]
 
     def test_the_card_carries_the_banks_facts_and_the_past_tense_sentence(self, seed_user):
         """What the card renders, from the line and from nothing else.
@@ -262,7 +259,7 @@ class TestTheSkippedTabIsWhereARecordedSkipIsFoundAndUndone:
         skip_line(line.id, seed_user["user"].id, seed_user["account"].id)
         db.session.commit()
 
-        card = _cards(_page(seed_user, Tab.SKIPPED))[0]
+        card = cards_on(a_tab(seed_user, Tab.SKIPPED))[0]
 
         assert card.skip.line.merchant == "Target"
         assert card.skip.line.amount == Decimal("-9.99")
@@ -333,9 +330,9 @@ class TestADoublyAnsweredLineIsTHECOSTTwoRefusalsBUY:
         ))
         db.session.commit()
 
-        explained = _cards(_page(seed_user, Tab.EXPLAINED))
-        skipped = _cards(_page(seed_user, Tab.SKIPPED))
-        counts = _counts(_page(seed_user, Tab.TO_EXPLAIN))
+        explained = cards_on(a_tab(seed_user, Tab.EXPLAINED))
+        skipped = cards_on(a_tab(seed_user, Tab.SKIPPED))
+        counts = tab_counts(a_tab(seed_user, Tab.TO_EXPLAIN))
 
         assert [card.skip.line.line_id for card in skipped] == [line.id]
         assert len(explained) == 1
@@ -343,7 +340,7 @@ class TestADoublyAnsweredLineIsTHECOSTTwoRefusalsBUY:
         assert counts[Tab.EXPLAINED] == 1
         assert counts[Tab.SKIPPED] == 1
         assert counts[Tab.TO_EXPLAIN] == 0
-        assert _cards(_page(seed_user, Tab.TO_EXPLAIN)) == EMPTY_LIST
+        assert cards_on(a_tab(seed_user, Tab.TO_EXPLAIN)) == EMPTY_LIST
 
 
 class TestTheSettledBoundIsLIFTABLE:
@@ -366,8 +363,8 @@ class TestTheSettledBoundIsLIFTABLE:
         """
         filed_acts(seed_user, REGISTER_LIMIT + 1, by_rule=False)
 
-        bounded = _page(seed_user, Tab.EXPLAINED)
-        everything = _page(seed_user, Tab.EXPLAINED, limit=None)
+        bounded = a_tab(seed_user, Tab.EXPLAINED)
+        everything = a_tab(seed_user, Tab.EXPLAINED, limit=None)
 
         assert sum(one.count for one in bounded.sections) == REGISTER_LIMIT
         assert sum(one.withheld for one in bounded.sections) == 1
@@ -387,13 +384,13 @@ class TestTheSettledBoundIsLIFTABLE:
         filed_acts(seed_user, REGISTER_LIMIT + 1, by_rule=False)
 
         for page in (
-            _page(seed_user, Tab.EXPLAINED),
-            _page(seed_user, Tab.EXPLAINED, limit=None),
+            a_tab(seed_user, Tab.EXPLAINED),
+            a_tab(seed_user, Tab.EXPLAINED, limit=None),
         ):
             rendered = sum(one.count for one in page.sections)
             withheld = sum(one.withheld for one in page.sections)
 
-            assert _counts(page)[Tab.EXPLAINED] == REGISTER_LIMIT + 1
+            assert tab_counts(page)[Tab.EXPLAINED] == REGISTER_LIMIT + 1
             assert rendered + withheld == REGISTER_LIMIT + 1
 
 
@@ -421,9 +418,9 @@ class TestTheChipsNameOnlyATabThatCanRenderThem:
         filed_by(seed_user, line, envelope, by_rule=False)
         db.session.commit()
 
-        page = _page(seed_user, Tab.TO_EXPLAIN)
+        page = a_tab(seed_user, Tab.TO_EXPLAIN)
 
-        assert _counts(page)[Tab.EXPLAINED] == 1, (
+        assert tab_counts(page)[Tab.EXPLAINED] == 1, (
             "there must BE a settled act, or the deleted chip is absent for "
             "the wrong reason"
         )
@@ -441,12 +438,12 @@ class TestTheChipsNameOnlyATabThatCanRenderThem:
             posted_on=seed_user["bootstrap_period"].start_date,
             description="ACH DEBIT CAPITAL ONE MOBILE PMT",
             merchant="Capital One Credit Card",
-            source_category=_CARD_PAYMENT,
+            source_category=CARD_PAYMENT,
         )
         db.session.commit()
 
-        page = _page(seed_user, Tab.TO_EXPLAIN)
-        counts = _counts(page)
+        page = a_tab(seed_user, Tab.TO_EXPLAIN)
+        counts = tab_counts(page)
 
         assert [chip.tab for chip in page.chips] == [Tab.TRANSFERS]
         for chip in page.chips:

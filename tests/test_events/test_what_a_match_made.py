@@ -16,20 +16,12 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.statement_match import accept_match, release_match
 from tests._events import Made, Plan, all_made, made_by, matched, purchases_of
-
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank line and presses
-# Add or Transfer on it (``tests/_events/_acts.py`` imports the first so too).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_purchase_in_a_minted_envelope,
-    a_scope,
-    a_submission,
-    an_import,
-)
-from tests.test_services.test_statement_match.test_transfer._helpers import a_line, make
-
-from ._plans import a_plan, day_of, savings_of
+from tests._filed_lines import a_purchase_in_a_minted_envelope
+from tests._made_transfers import a_transfer_line, make_transfer
+from tests._match_submission import a_submission
+from tests._plans import a_plan, day_of, savings_of
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 
 
 def _pressed(seed_user):
@@ -38,8 +30,8 @@ def _pressed(seed_user):
     Returns:
         ``(savings, line, act, transfer)``.
     """
-    savings, line = savings_of(seed_user), a_line(seed_user)
-    act = make(seed_user, line, savings)
+    savings, line = savings_of(seed_user), a_transfer_line(seed_user)
+    act = make_transfer(seed_user, line, savings)
     db.session.commit()
     return savings, line, act, db.session.query(Transfer).one()
 
@@ -100,7 +92,9 @@ def test_a_change_to_one_column_changes_that_fact_alone(seed_user, fact, column)
 def test_a_record_handed_on_is_found_by_the_line_that_has_it(seed_user):
     """Checking's match made the transfer; undone, its record is on savings' line."""
     savings, line, act, transfer = _pressed(seed_user)
-    theirs = a_line(seed_user, account=savings, amount="500.00", posted_on=day_of(seed_user, 7))
+    theirs = a_transfer_line(
+        seed_user, account=savings, amount="500.00", posted_on=day_of(seed_user, 7),
+    )
     matched(theirs, transfer)
     db.session.commit()
     [before] = made_by(line.id)
@@ -141,8 +135,8 @@ def test_a_match_of_two_lines_answers_for_each(seed_user):
 def test_every_record_is_told_oldest_first(seed_user):
     """Two transfers made one after the other, the later on the earlier day."""
     savings, line, _, _ = _pressed(seed_user)
-    later = a_line(seed_user, amount="-75.00", posted_on=day_of(seed_user, 1))
-    make(seed_user, later, savings)
+    later = a_transfer_line(seed_user, amount="-75.00", posted_on=day_of(seed_user, 1))
+    make_transfer(seed_user, later, savings)
     db.session.commit()
 
     assert all_made() == made_by(line.id) + made_by(later.id)

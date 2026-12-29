@@ -30,8 +30,9 @@ from tests._test_helpers import (
     make_income_template,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
+from tests.test_routes._priced_items import priced_template
 
-from ._helpers import _create_template, _create_other_user_with_template
+from ._helpers import _create_other_user_with_template
 
 
 #: Whose statement the answer is given on: Checking's own, or a card's, whose
@@ -59,7 +60,7 @@ class TestTemplateArchive:
     def test_archive_and_soft_deletes(self, app, auth_client, seed_user):
         """POST /templates/<id>/archive archives template and soft-deletes projected txns."""
         with app.app_context():
-            template = _create_template(seed_user, cadence=EVERY_PERIOD)
+            template = priced_template(seed_user, cadence=EVERY_PERIOD)
 
             # Generate projected transactions.
             scenario = seed_user["scenario"]
@@ -126,7 +127,7 @@ class TestTemplateUnarchive:
     def test_unarchive_restores_transactions(self, app, auth_client, seed_user):
         """POST /templates/<id>/unarchive restores soft-deleted txns."""
         with app.app_context():
-            template = _create_template(seed_user, cadence=EVERY_PERIOD)
+            template = priced_template(seed_user, cadence=EVERY_PERIOD)
 
             # Generate and then delete.
             scenario = seed_user["scenario"]
@@ -182,7 +183,7 @@ class TestTemplateHardDelete:
     def test_hard_delete_template_no_history(self, app, auth_client, seed_user):
         """C-5A.5-11: Template with only Projected txns is permanently deleted."""
         with app.app_context():
-            template = _create_template(seed_user, cadence=EVERY_PERIOD)
+            template = priced_template(seed_user, cadence=EVERY_PERIOD)
 
             # Generate projected transactions.
             scenario = seed_user["scenario"]
@@ -217,7 +218,7 @@ class TestTemplateHardDelete:
     def test_hard_delete_template_no_transactions(self, app, auth_client, seed_user):
         """C-5A.5-11b: Template with zero transactions is permanently deleted."""
         with app.app_context():
-            template = _create_template(seed_user)
+            template = priced_template(seed_user)
             template_id = template.id
 
             resp = auth_client.post(
@@ -243,7 +244,7 @@ class TestTemplateHardDelete:
         spending is budgeted on, and Second Checking is not one of Checking's.
         """
         with app.app_context():
-            template = _create_template(seed_user)
+            template = priced_template(seed_user)
             template_id = template.id
             origin = template.newest_account_id
             elsewhere = Account(
@@ -288,7 +289,7 @@ class TestTemplateHardDelete:
         every account change, which is an ordinary edit the form offers.
         """
         with app.app_context():
-            template = _create_template(seed_user)
+            template = priced_template(seed_user)
             template_id = template.id
             elsewhere = Account(
                 user_id=seed_user["user"].id,
@@ -332,7 +333,7 @@ class TestTemplateHardDelete:
         was already closed and this one was not.
         """
         with app.app_context():
-            template = _create_template(seed_user)
+            template = priced_template(seed_user)
             template_id = template.id
             statement_id = _statement_account_id(seed_user, on_a_card)
             merchant = Merchant(account_id=statement_id, name="Food Lion")
@@ -369,7 +370,7 @@ class TestTemplateHardDelete:
     def test_hard_delete_template_with_history(self, app, auth_client, seed_user):
         """C-5A.5-12: Template with Paid txn is blocked and archived instead."""
         with app.app_context():
-            template = _create_template(seed_user, cadence=EVERY_PERIOD)
+            template = priced_template(seed_user, cadence=EVERY_PERIOD)
 
             scenario = seed_user["scenario"]
             periods_list = all_periods(seed_user["user"].id)
@@ -418,7 +419,7 @@ class TestTemplateHardDelete:
         re-archiving.
         """
         with app.app_context():
-            template = _create_template(seed_user, cadence=EVERY_PERIOD)
+            template = priced_template(seed_user, cadence=EVERY_PERIOD)
 
             scenario = seed_user["scenario"]
             periods_list = all_periods(seed_user["user"].id)
@@ -452,7 +453,7 @@ class TestTemplateHardDelete:
     def test_hard_delete_template_already_archived(self, app, auth_client, seed_user):
         """C-5A.5-13: Pre-archived template with no history is permanently deleted."""
         with app.app_context():
-            template = _create_template(seed_user, cadence=EVERY_PERIOD)
+            template = priced_template(seed_user, cadence=EVERY_PERIOD)
 
             scenario = seed_user["scenario"]
             periods_list = all_periods(seed_user["user"].id)
@@ -661,13 +662,13 @@ class TestTemplateHardDelete:
     def test_list_separates_active_and_archived(self, app, auth_client, seed_user):
         """C-5A.5-15: List page shows active and archived in separate sections."""
         with app.app_context():
-            _create_template(
+            priced_template(
                 seed_user, name="Active One", amount="100.00", cadence=EVERY_PERIOD,
             )
-            _create_template(
+            priced_template(
                 seed_user, name="Active Two", amount="200.00", cadence=EVERY_PERIOD,
             )
-            archived = _create_template(
+            archived = priced_template(
                 seed_user, name="Archived One", amount="300.00", cadence=EVERY_PERIOD,
             )
             archived.archive(display_today())
@@ -689,7 +690,7 @@ class TestTemplateHardDelete:
     def test_archive_label_in_flash(self, app, auth_client, seed_user):
         """C-5A.5-16: Archive flash message says 'archived' not 'deactivated'."""
         with app.app_context():
-            template = _create_template(seed_user, cadence=EVERY_PERIOD)
+            template = priced_template(seed_user, cadence=EVERY_PERIOD)
 
             scenario = seed_user["scenario"]
             periods_list = all_periods(seed_user["user"].id)

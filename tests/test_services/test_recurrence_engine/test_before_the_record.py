@@ -11,6 +11,7 @@ paycheck funds now writes none.  What the edge IS is
 
 from collections import Counter
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -22,14 +23,26 @@ from app.services import pay_period_admin, recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.period_population import populate_periods_from_active_templates
-from tests._test_helpers import cadence_payload
+from tests._test_helpers import (
+    bare_expense_template,
+    cadence_payload,
+    make_cadence_rule,
+    state_template_price,
+)
 from tests.oracles.recurrence_baseline import MONTHLY_FIRST
-from tests.test_services.test_generation_schedule._helpers import _make_template
 
 #: Eighty-four months before the record opens: 2019-01 to 2025-12.
 _BILLED_SINCE = date(2019, 1, 1)
 
 _FIRST_PAYDAY = date(2026, 1, 2)
+
+
+def _phone_allowance(seed_user):
+    """A $39.54 bill of the first paycheck on or after each 1st, since 2019, no row made yet."""
+    template = bare_expense_template(db.session, seed_user, name="Phone Allowance")
+    state_template_price(template, Decimal("39.54"))
+    make_cadence_rule(template, MONTHLY_FIRST, starts_on=_BILLED_SINCE)
+    return template
 
 
 def _generate(seed_user, template):
@@ -62,7 +75,7 @@ class TestABillFromBeforeTheRecord:
         eighty-four months and January's.  The rest are each month's first
         payday on the record: 02-13, 03-13, 04-10 and 05-08.
         """
-        template = _make_template(seed_user, MONTHLY_FIRST, starts_on=_BILLED_SINCE)
+        template = _phone_allowance(seed_user)
         _generate(seed_user, template)
         assert _filed(template) == {
             date(2026, 1, 1): _FIRST_PAYDAY,
@@ -79,7 +92,7 @@ class TestABillFromBeforeTheRecord:
         so it is still on none, and every row written before stays where it is.
         """
         user_id = seed_user["user"].id
-        template = _make_template(seed_user, MONTHLY_FIRST, starts_on=_BILLED_SINCE)
+        template = _phone_allowance(seed_user)
         _generate(seed_user, template)
         before = _filed(template)
         added = pay_period_admin.add_earlier_pay_periods(user_id, 2)
@@ -96,7 +109,7 @@ class TestABillFromBeforeTheRecord:
         edit is not what removes it (ruling#4960).  Nor does the pass write the
         others back.
         """
-        template = _make_template(seed_user, MONTHLY_FIRST, starts_on=_BILLED_SINCE)
+        template = _phone_allowance(seed_user)
         _generate(seed_user, template)
         piled = db.session.query(Transaction).filter_by(
             template_id=template.id, occurs_on=date(2026, 1, 1),

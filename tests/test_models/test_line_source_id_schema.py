@@ -25,12 +25,7 @@ from app.extensions import db
 from app.models.line_source_id import LineSourceId
 from app.models.statement_import import BankStatementLine, StatementImport
 from tests._empty import EMPTY_LIST
-from tests.test_services.test_statement_import._id_builder import an_id
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_sighting,
-    an_import,
-)
+from tests._statement_rows import a_bank_line, a_line_id, a_sighting, an_import
 
 _DAY = date(2026, 3, 2)
 
@@ -66,10 +61,10 @@ class TestASourceNamesOneLinePerId:
         second = a_bank_line(
             seed_user, statement, posted_on=date(2026, 3, 3), amount="-42.17",
         )
-        an_id(first, _secu(), "TRN-881")
+        a_line_id(first, _secu(), "TRN-881")
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            an_id(second, _secu(), "TRN-881")
+            a_line_id(second, _secu(), "TRN-881")
 
         assert "uq_line_source_ids_account_source_external" in str(caught.value)
 
@@ -80,8 +75,8 @@ class TestASourceNamesOneLinePerId:
         second = a_bank_line(seed_user, statement, posted_on=_DAY, amount="-2.00")
         other = _another_source()
 
-        an_id(first, _secu(), "TRN-881")
-        an_id(second, other, "TRN-881")
+        a_line_id(first, _secu(), "TRN-881")
+        a_line_id(second, other, "TRN-881")
 
         assert _ids() == sorted([
             (_secu(), "TRN-881", first.id), (other, "TRN-881", second.id),
@@ -96,8 +91,8 @@ class TestASourceNamesOneLinePerId:
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement, posted_on=_DAY, amount="-42.17")
 
-        an_id(line, _secu(), "TRN-881")
-        an_id(line, _secu(), "TRN-999")
+        a_line_id(line, _secu(), "TRN-881")
+        a_line_id(line, _secu(), "TRN-999")
 
         assert _ids() == [
             (_secu(), "TRN-881", line.id), (_secu(), "TRN-999", line.id),
@@ -119,7 +114,7 @@ class TestTheIdFollowsItsLine:
         later = an_import(seed_user)
         line = a_bank_line(seed_user, first, posted_on=_DAY, amount="-42.17")
         a_sighting(seed_user, later, line, description="COFFEE")
-        an_id(line, _secu(), "TRN-881")
+        a_line_id(line, _secu(), "TRN-881")
         line_id = line.id
 
         db.session.delete(db.session.get(StatementImport, first.id))
@@ -133,7 +128,7 @@ class TestTheIdFollowsItsLine:
         """Deleting the last import that shows a line takes the line and its id."""
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement, posted_on=_DAY, amount="-42.17")
-        an_id(line, _secu(), "TRN-881")
+        a_line_id(line, _secu(), "TRN-881")
         line_id = line.id
 
         db.session.delete(db.session.get(StatementImport, statement.id))
@@ -162,7 +157,7 @@ class TestTheIdFollowsItsLine:
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement, posted_on=_DAY, amount="-42.17")
         other = _another_source()
-        an_id(line, other, "TRN-881")
+        a_line_id(line, other, "TRN-881")
 
         with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
             db.session.execute(
@@ -180,7 +175,7 @@ class TestTheTable:
         """``budget.line_source_ids`` is in ``AUDITED_TABLES`` and its trigger fires."""
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement, posted_on=_DAY, amount="-42.17")
-        row = an_id(line, _secu(), "TRN-881")
+        row = a_line_id(line, _secu(), "TRN-881")
 
         logged = db.session.execute(text(
             "SELECT operation FROM system.audit_log "

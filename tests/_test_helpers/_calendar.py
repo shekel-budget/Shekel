@@ -3,7 +3,7 @@ counting the pay periods a block hydrates.
 """
 
 from contextlib import contextmanager
-from datetime import date as _real_date
+from datetime import date as _real_date, timedelta
 
 from sqlalchemy import event
 from sqlalchemy.orm import Session
@@ -22,7 +22,7 @@ from app.services import (
 
 from ._users_and_eras import rhythm_of
 from ._anchors import _governing_opening_day
-from ._read_passes import all_periods
+from ._read_passes import all_periods, last_covered_day
 
 
 def paycheck_holding(periods, day):
@@ -432,3 +432,59 @@ def pay_periods_hydrated():
         yield loaded
     finally:
         event.remove(Session, "loaded_as_persistent", _record)
+
+
+def a_later_period(seed_user):
+    """Stage and return the pay period AFTER the bootstrap one.
+
+    On the owner's own calendar, because a period the calendar does not know is
+    not a period the offer set can reach -- a case built on one would pass for
+    the wrong reason.
+
+    Args:
+        seed_user: The seeded user bundle.
+
+    Returns:
+        The staged :class:`~app.models.pay_period.PayPeriod`.
+    """
+    bootstrap = seed_user["bootstrap_period"]
+    period = PayPeriod(
+        user_id=seed_user["user"].id,
+        start_date=last_covered_day(bootstrap) + timedelta(days=1),
+    )
+    db.session.add(period)
+    db.session.flush()
+    return period
+
+
+def a_payday_on(seed_user, start_date):
+    """Stage and return one pay period of the owner's, OPENING on *start_date*.
+
+    :func:`a_later_period`'s general form, and it exists for the shape that
+    helper cannot build: it opens the next period the day after the bootstrap's
+    stored ``end_date``, where the derived end (the day before the NEXT payday)
+    and the stored one COINCIDE -- so a case asserting on a derived span and
+    built on it would pass against the stored column it is meant to catch.
+
+    Its own stored ``end_date`` is a fortnight, which is what keeps the owner's
+    cadence at 14 while this row is the last one: no seeded owner has a
+    ``budget.pay_schedule`` row, so
+    ``pay_schedule_service.resolve_schedule`` infers the cadence from the last
+    period's stored LENGTH.
+
+    ``period_index`` is the next free one rather than a position, because the
+    derivation renumbers by payday order anyway and the column only has to
+    satisfy ``uq_pay_periods_user_index`` -- which is what lets a caller stage
+    paydays whose id order and date order disagree.
+
+    Args:
+        seed_user: The seeded user bundle.
+        start_date: The payday this period opens on.
+
+    Returns:
+        The staged :class:`~app.models.pay_period.PayPeriod`.
+    """
+    period = PayPeriod(user_id=seed_user["user"].id, start_date=start_date)
+    db.session.add(period)
+    db.session.flush()
+    return period

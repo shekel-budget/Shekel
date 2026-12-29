@@ -33,8 +33,12 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.old_card_payment import is_an_old_payment
 from app.services.payoff_row import is_payoff_row
+from tests._card_charges import plan_charge
+from tests._card_payments import checking_and_card, due_date_payment
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import events_of
+from tests._held_clock import held_at
 from tests.test_routes._not_in_the_balance import says_it_is_not_in
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_routes.test_a_line_re_dated import _pay
@@ -45,17 +49,11 @@ from tests.test_routes.test_a_terms_change_moves_the_payments import (
 )
 from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_routes.test_card_repeating_row_moved import _move, _save
-from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_routes.test_the_card_payment_door import (
     _apply,
     _read_chooser,
     _switch,
 )
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _scheduled,
-)
-from tests.test_services.test_card_payment_price import _card, _spend
 
 _ZERO = Decimal("0.00")
 _EIGHT_HUNDRED = Decimal("800.00")
@@ -83,16 +81,16 @@ def _today():
 @pytest.fixture(name="clock", autouse=True)
 def _clock(today):
     """Hold both clocks on *today*, ahead of the login."""
-    with _held_at(today):
+    with held_at(today):
         yield
 
 
 @pytest.fixture(name="owed")
 def _owed(seed_user, seed_periods):
     """The module's card and its payment on each due date, committed."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-    return card, _scheduled(seed_user, card)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+    return card, due_date_payment(seed_user, card)
 
 
 def _status(row):
@@ -177,7 +175,7 @@ class TestWhatTheSwitchTakesOff:
         assert not _is_there(old)
         _asks_once(payment)
         # 1,000 - 800 on Jan 16's payday, and the card is clear.
-        assert _balances(seed_user, card, _JAN_22, _FEB_27) == (Decimal("200.00"), _ZERO)
+        assert checking_and_card(seed_user, card, _JAN_22, _FEB_27) == (Decimal("200.00"), _ZERO)
 
     @pytest.mark.parametrize("moved, named", [(False, "Jan 27"), (True, "Feb 20")])
     def test_one_with_a_note_is_cancelled_and_keeps_it(
@@ -210,7 +208,7 @@ class TestWhatTheSwitchTakesOff:
         beside it, asked the $50.00 and checking read $150.00 on Jan 29.
         """
         card, payment = owed
-        _spend(seed_user, card, seed_periods[1], "50.00", date(2026, 1, 24))
+        plan_charge(seed_user, card, seed_periods[1], "50.00", date(2026, 1, 24))
         assert _save(
             auth_client, _row_on(payment, _JAN_27), notes="call them",
         ).status_code == 200
@@ -218,10 +216,10 @@ class TestWhatTheSwitchTakesOff:
         _switched(auth_client, card)
 
         assert _figure(_row_on(payment, _JAN_30).id, seed_user) == Decimal("50.00")
-        assert _balances(seed_user, card, _JAN_22, _JAN_29) == (
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_29) == (
             Decimal("200.00"), Decimal("-50.00"),
         )
-        assert _balances(seed_user, card, _JAN_22, _JAN_30) == (Decimal("150.00"), _ZERO)
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_30) == (Decimal("150.00"), _ZERO)
 
     def test_two_of_a_kind_are_named_in_one_sentence(
         self, owed, auth_client, seed_periods,
@@ -331,7 +329,7 @@ class TestOneTypedOver:
         assert _flashes(auth_client) == [_SAVED]
         assert _is_there(typed) is (answer == "keep")
         assert _figure(_row_on(payment, _JAN_16).id, seed_user) == Decimal(asks)
-        assert _balances(seed_user, card, _JAN_22, _JAN_29) == (Decimal(checking), _ZERO)
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_29) == (Decimal(checking), _ZERO)
 
     def test_kept_it_is_no_part_of_a_payday_put_off(
         self, owed, auth_client, seed_user, seed_periods,
@@ -424,7 +422,7 @@ class TestAnOldOneFinishedBeforeTheSwitch:
         assert _status(row) is StatusEnum.CANCELLED
         assert events_of(row) == EMPTY_TUPLE
         assert _figure(_row_on(payment, _JAN_16).id, seed_user) == _EIGHT_HUNDRED
-        assert _balances(seed_user, card, _JAN_22, _JAN_29) == (Decimal("200.00"), _ZERO)
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_29) == (Decimal("200.00"), _ZERO)
         _asks_once(payment)
 
     @pytest.mark.parametrize("moved", [False, True])

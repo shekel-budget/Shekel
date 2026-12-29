@@ -25,6 +25,17 @@ from app.utils.dates import display_today
 from app.utils.log_events import EVT_STATEMENT_BATCH_APPLIED
 from tests._empty import EMPTY_LIST
 from tests._events import matches
+from tests._made_transfers import (
+    MOVED,
+    a_card,
+    a_savings,
+    a_savings_opening_after,
+    a_transfer_line,
+    other_books_refusal,
+    transfers_of,
+)
+from tests._plans import day_of
+from tests._statement_forms import reconcile_form_fields
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
@@ -33,19 +44,8 @@ from tests._test_helpers import (
     LoanSpec,
     transfer_amount,
 )
-from tests.test_routes._statement_forms import reconcile_form_fields
-from tests.test_services.test_statement_match.test_transfer._helpers import (
-    MOVED,
-    a_card,
-    a_day,
-    a_line,
-    a_savings,
-    a_savings_opening_after,
-    other_books_refusal,
-    transfers_of,
-)
+from tests.test_routes._reconcile_page import choosing, press_apply, reconcile_page
 
-from ._helpers import _choosing, _page, _post
 
 #: The loan case's dates (``test_transfer/test_into_a_loan.py``'s worked
 #: figures): January paid, $400.00 leaving Checking on February 19, three
@@ -86,8 +86,8 @@ def _pressed(page, line, other_id, pane=None):
     fields = reconcile_form_fields(page)
     if pane is not None:
         fields += reconcile_form_fields(pane)
-    fields = _choosing(fields, f"verb-{line.id}", Verb.TRANSFER.value)
-    fields = _choosing(fields, f"other_account-{line.id}", str(other_id))
+    fields = choosing(fields, f"verb-{line.id}", Verb.TRANSFER.value)
+    fields = choosing(fields, f"other_account-{line.id}", str(other_id))
     return fields + [("ok", str(line.id))]
 
 
@@ -99,10 +99,10 @@ class TestThePickerOffersTheAccountsATransferMayName:
     ):
         """Savings and the card, never Checking itself, opening on neither (R-HS)."""
         savings, card = a_savings(seed_user), a_card(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         db.session.commit()
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         assert "Which account did it go to?" in page
         assert sorted(_options(page, line)) == sorted([
@@ -116,10 +116,10 @@ class TestThePickerOffersTheAccountsATransferMayName:
         """No transfer may leave either, so only Savings is offered."""
         savings = a_savings(seed_user)
         a_card(seed_user)
-        line = a_line(seed_user, amount=str(MOVED))
+        line = a_transfer_line(seed_user, amount=str(MOVED))
         db.session.commit()
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         assert "Which account did it come from?" in page
         assert _options(page, line) == [
@@ -134,12 +134,12 @@ class TestThePickerOffersTheAccountsATransferMayName:
         create_transfer(
             seed_user, seed_user["account"], savings,
             seed_user["bootstrap_period"], amount=MOVED,
-            due_date=a_day(seed_user),
+            due_date=day_of(seed_user, 5),
         )
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         db.session.commit()
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         assert TRANSFER_SHUT_BY_A_PROPOSAL.split("  ", 1)[0] in page
         assert f'name="other_account-{line.id}"' not in page
@@ -152,7 +152,7 @@ class TestWhatPickingAnAccountAsks:
     def test_no_account_picked_draws_nothing(self, auth_client, seed_user):
         """The placeholder option clears what an earlier pick drew."""
         a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         db.session.commit()
 
         response = _ask(auth_client, seed_user, line, "")
@@ -163,7 +163,7 @@ class TestWhatPickingAnAccountAsks:
     def test_an_account_with_no_transfer_near_asks_nothing(self, auth_client, seed_user):
         """Savings is not a loan and holds nothing the line could be."""
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         db.session.commit()
 
         response = _ask(auth_client, seed_user, line, savings.id)
@@ -177,9 +177,9 @@ class TestWhatPickingAnAccountAsks:
         create_transfer(
             seed_user, seed_user["account"], savings,
             seed_user["bootstrap_period"], amount=Decimal("450.00"),
-            due_date=a_day(seed_user),
+            due_date=day_of(seed_user, 5),
         )
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         db.session.commit()
 
         response = _ask(auth_client, seed_user, line, savings.id)
@@ -196,7 +196,7 @@ class TestWhatPickingAnAccountAsks:
         # Savings opens the tab (task#5698: a shut line has no pane, 404).
         a_savings(seed_user)
         card = a_card(seed_user)
-        line = a_line(seed_user, amount=str(MOVED))
+        line = a_transfer_line(seed_user, amount=str(MOVED))
         db.session.commit()
 
         response = _ask(auth_client, seed_user, line, card.id)
@@ -208,7 +208,7 @@ class TestWhatPickingAnAccountAsks:
 
     def test_another_owners_account_is_not_found(self, auth_client, seed_user, seed_second_user):
         """Its id answers as an account since deleted would: 404."""
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         db.session.commit()
 
         response = _ask(
@@ -226,7 +226,7 @@ class TestWhatPickingAnAccountAsks:
         ownership check's, not the URL map's.
         """
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         db.session.commit()
 
         assert _ask(
@@ -244,11 +244,11 @@ class TestThePressFromThePagesOwnBytes:
     def test_it_makes_the_transfer_settled_and_matches_the_line(self, auth_client, seed_user):
         """$500.00 from Checking to Savings, settled, the line matched to it."""
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         db.session.commit()
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
-        response = _post(
+        response = press_apply(
             auth_client, seed_user, _pressed(page, line, savings.id), page,
         )
 
@@ -271,12 +271,12 @@ class TestThePressFromThePagesOwnBytes:
         a pass of one TRANSFER is one item and one transfer, nothing else.
         """
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         db.session.commit()
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         with caplog.at_level(logging.INFO):
-            response = _post(
+            response = press_apply(
                 auth_client, seed_user, _pressed(page, line, savings.id), page,
             )
 
@@ -295,11 +295,11 @@ class TestThePressFromThePagesOwnBytes:
     def test_with_no_account_picked_it_writes_nothing(self, auth_client, seed_user):
         """An OK on a pane with nothing chosen records nothing, as on ADD."""
         a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         db.session.commit()
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
-        response = _post(auth_client, seed_user, _pressed(page, line, ""), page)
+        response = press_apply(auth_client, seed_user, _pressed(page, line, ""), page)
 
         assert response.status_code == 200
         assert transfers_of(seed_user) == EMPTY_LIST
@@ -315,17 +315,17 @@ class TestThePressFromThePagesOwnBytes:
         create_transfer(
             seed_user, seed_user["account"], savings,
             seed_user["bootstrap_period"], amount=Decimal("450.00"),
-            due_date=a_day(seed_user),
+            due_date=day_of(seed_user, 5),
         )
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         db.session.commit()
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         pane = _ask(
             auth_client, seed_user, line, savings.id,
         ).get_data(as_text=True)
         fields = _pressed(page, line, savings.id, pane)
 
-        refused = _post(auth_client, seed_user, fields, page, pane=pane)
+        refused = press_apply(auth_client, seed_user, fields, page, pane=pane)
         # A refused line is one entry of the pass's receipt, not the request's
         # failure: the page answers 200 and names it, and writes nothing.
         assert refused.status_code == 200
@@ -336,7 +336,7 @@ class TestThePressFromThePagesOwnBytes:
         assert len(transfers_of(seed_user)) == 1
 
         (separate,) = _separate_boxes(pane, line)
-        made = _post(
+        made = press_apply(
             auth_client, seed_user, fields + [separate], page, pane=pane,
         )
         assert made.status_code == 200
@@ -366,17 +366,17 @@ class TestThePressFromThePagesOwnBytes:
             seed_user, seed_user["account"], loan, seed_periods[1],
             amount=Decimal("401.50"), settled_on=JANUARY, due_date=JANUARY,
         )
-        line = a_line(seed_user, amount="-400.00", posted_on=BANK_DAY)
+        line = a_transfer_line(seed_user, amount="-400.00", posted_on=BANK_DAY)
         db.session.commit()
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         pane = _ask(auth_client, seed_user, line, loan.id).get_data(as_text=True)
 
         assert f'value="{FEBRUARY.isoformat()}" checked' in " ".join(pane.split())
         assert "Extra toward principal" in pane
         fields = _pressed(page, line, loan.id, pane)
         if answer is not None:
-            fields = _choosing(fields, f"loan_month-{line.id}", answer)
-        response = _post(auth_client, seed_user, fields, page, pane=pane)
+            fields = choosing(fields, f"loan_month-{line.id}", answer)
+        response = press_apply(auth_client, seed_user, fields, page, pane=pane)
 
         assert response.status_code == 200
         (_january, paid) = transfers_of(seed_user)
@@ -410,10 +410,10 @@ class TestALineTheDoorRefusesWhateverIsPickedHasNoPane:
         """A pending item three days out: nothing has moved to record."""
         savings = a_savings(seed_user)
         day = display_today() + timedelta(days=3)
-        line = a_line(seed_user, posted_on=day)
+        line = a_transfer_line(seed_user, posted_on=day)
         db.session.commit()
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         assert _said(
             f"Your bank posts this line on {day.isoformat()}, which has not "
@@ -430,10 +430,10 @@ class TestALineTheDoorRefusesWhateverIsPickedHasNoPane:
             days=400,
         )
         assert beyond < display_today()
-        line = a_line(seed_user, posted_on=beyond)
+        line = a_transfer_line(seed_user, posted_on=beyond)
         db.session.commit()
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         assert _said(
             f"No pay period covers {beyond.isoformat()}, so there is no "
@@ -452,10 +452,10 @@ class TestALineTheDoorRefusesWhateverIsPickedHasNoPane:
         (``TestWhatPickingAnAccountAsks``).
         """
         card = a_card(seed_user)
-        line = a_line(seed_user, amount=str(MOVED))
+        line = a_transfer_line(seed_user, amount=str(MOVED))
         db.session.commit()
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         assert _said(TRANSFER_SHUT_NO_OTHER_END) in _said(page)
         assert f'name="other_account-{line.id}"' not in page
@@ -468,8 +468,8 @@ class TestAnAccountWhoseBooksStartAfterTheLine:
     @staticmethod
     def _rainy_day_opening_after(seed_user):
         """Return Savings opening the day after the line, the line, and the sentence."""
-        day = a_day(seed_user)
-        line = a_line(seed_user, posted_on=day)
+        day = day_of(seed_user, 5)
+        line = a_transfer_line(seed_user, posted_on=day)
         savings, opened = a_savings_opening_after(seed_user, day)
         db.session.commit()
         return savings, line, other_books_refusal(day, opened)
@@ -495,9 +495,9 @@ class TestAnAccountWhoseBooksStartAfterTheLine:
         page answers rather than failing.
         """
         savings, line, sentence = self._rainy_day_opening_after(seed_user)
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
-        response = _post(
+        response = press_apply(
             auth_client, seed_user, _pressed(page, line, savings.id), page,
         )
         answer = response.get_data(as_text=True)

@@ -44,20 +44,13 @@ from app.services.pay_calendar import calendar_for
 from app.services.statement_match._verbs import TRANSFER_SHUT_PAYMENT_RETURNED
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import all_events, event
+from tests._filed_lines import add_income, add_purchase
+from tests._ledger_rows import a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope, an_answers
+from tests._statement_rows import a_bank_line, a_rule, a_statement, an_import
 from tests._the_only import the_only
 from tests._test_helpers import create_account_of_type, create_transfer
-from tests.test_services.test_statement_match._builders import (
-    add_purchase,
-    add_income,
-    a_bank_line,
-    a_rule,
-    a_scope,
-    a_statement,
-    a_submission,
-    a_transaction,
-    an_answers,
-    an_import,
-)
 
 #: Capital One's own names, off the three real files.
 _PAYMENT = "CAPITAL ONE MOBILE PYMT"

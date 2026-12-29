@@ -26,23 +26,16 @@ from tests._cards import add_card
 from tests._empty import EMPTY_LIST
 from tests._events import event
 from tests._legacy_credit import flag_old_purchase, plant_old_credit
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
+    a_later_period,
     an_entered_day,
     create_account_via_service,
     leave_a_kept_payment,
     run_migration_callable,
     typed,
-)
-
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
-# line, a scope and an accepted match as the app does (``tests._matched_payment``'s).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_later_period,
-    a_scope,
-    a_submission,
-    an_import,
 )
 
 from ._helpers import (

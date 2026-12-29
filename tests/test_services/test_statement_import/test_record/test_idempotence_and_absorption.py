@@ -7,7 +7,7 @@ from app.extensions import db
 from app.models.merchant import Merchant
 from app.models.statement_import import BankStatementLine, StatementImport, StatementLineSighting
 
-from tests.test_services.test_statement_import import _csv_builder as build
+from tests import _csv_builder as build
 
 from ._helpers import _ENTRIES, _file, _counts, _record
 

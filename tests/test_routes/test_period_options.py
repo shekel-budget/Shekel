@@ -40,16 +40,21 @@ from app.services.pay_calendar import (
     calendar_for,
 )
 from tests._empty import EMPTY_LIST
+from tests._plans import savings_of
 from tests._test_helpers import (
+    create_transfer,
     derived_span,
     last_covered_day,
     add_txn as _add_txn,
     select_option_values as _select_option_values,
 )
-from tests.test_routes.test_transfers._helpers import (
-    _create_savings_account,
-    _create_transfer,
-)
+
+
+def _planned(seed_user, period, savings):
+    """A planned $100.00 from checking to *savings* in *period*, committed."""
+    transfer = create_transfer(seed_user, seed_user["account"], savings, period)
+    db.session.commit()
+    return transfer
 
 
 @pytest.fixture(name="frozen_today")
@@ -295,13 +300,13 @@ class TestTheRenderedSelect:
     ):
         """The transfer twin, whose own period is ended for the same reason.
 
-        ``_create_transfer`` seats the transfer in period 0, which today has
+        ``_planned`` seats the transfer in period 0, which today has
         left; the force is what keeps it selectable, and without it the save
         would re-point the transfer at period 4.
         """
         with app.app_context():
-            savings = _create_savings_account(seed_user)
-            xfer = _create_transfer(seed_user, seed_periods_today, savings)
+            savings = savings_of(seed_user)
+            xfer = _planned(seed_user, seed_periods_today[0], savings)
 
             resp = auth_client.get(f"/transfers/{xfer.id}/full-edit")
             assert resp.status_code == 200
@@ -333,8 +338,8 @@ class TestTheRenderedSelect:
         plan step balance:X-bi-6-4d-2).
         """
         with app.app_context():
-            savings = _create_savings_account(seed_user)
-            xfer = _create_transfer(seed_user, seed_periods_today, savings)
+            savings = savings_of(seed_user)
+            xfer = _planned(seed_user, seed_periods_today[0], savings)
 
             resp = auth_client.get(
                 f"/transfers/{xfer.id}/full-edit?leg_account_id={xfer.from_account_id}",

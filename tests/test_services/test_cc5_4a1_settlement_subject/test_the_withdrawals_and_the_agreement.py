@@ -27,12 +27,9 @@ from app.services.transaction_service import settle_transaction
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import match_on, matches
 from tests._explained import lines_explained_on
+from tests._ledger_rows import a_transaction
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_entered_day, generate_row_of, make_expense_template
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_transaction,
-    an_import,
-)
 
 from ._helpers import (
     _HOTEL,

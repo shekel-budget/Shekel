@@ -19,6 +19,9 @@ from app.services import transaction_service
 from app.services.statement_match import accept_match
 from app.utils.dates import display_today
 from tests._events import in_balance, matched, paid, payment_of, transferred
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
@@ -33,15 +36,6 @@ from tests.figures.names import figures_text
 from tests.figures.page import parsed
 from tests.figures.pages import amounts_on
 from tests.test_figures._expecting import MODULES, amounts, expect
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are the one way a
-# test stages a bank line, a scope and an accepted act as the app does.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    an_import,
-)
 
 _NOT_OFFERED = MODULES / "a_ticked_bill_is_not_offered_nothing.py"
 _LOCKED = MODULES / "a_matched_items_boxes_are_locked.py"

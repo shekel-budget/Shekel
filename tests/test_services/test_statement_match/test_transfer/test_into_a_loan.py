@@ -29,6 +29,7 @@ from app.services.statement_match import (
     LoanMonthQuestion,
     loan_month_question,
 )
+from tests._made_transfers import a_savings, a_transfer_line, make_transfer, transfers_of
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
@@ -36,7 +37,7 @@ from tests._test_helpers import (
     LoanSpec,
 )
 
-from ._helpers import a_line, a_savings, make, nothing_written, transfers_of
+from ._helpers import nothing_written
 
 #: The loan's day of the month, and the months the cases name.
 PAYMENT_DAY = 22
@@ -80,14 +81,14 @@ def _a_loan(seed_user, seed_periods, *, origination=date(2025, 12, 22)):
 
 def _line(seed_user, posted_on=BANK_DAY):
     """Stage $400.00 leaving Checking on *posted_on*."""
-    line = a_line(seed_user, amount=str(-PAID), posted_on=posted_on)
+    line = a_transfer_line(seed_user, amount=str(-PAID), posted_on=posted_on)
     db.session.commit()
     return line
 
 
 def _press(seed_user, line, loan, answer):
     """Press TRANSFER on *line* naming *loan*, answering *answer*, and commit."""
-    made = make(seed_user, line, loan, loan_month=answer)
+    made = make_transfer(seed_user, line, loan, loan_month=answer)
     db.session.commit()
     db.session.expire_all()
     return made
@@ -263,7 +264,7 @@ class TestWhatItRefuses:
         """Press, assert the refusal, and that nothing new was written."""
         before = len(transfers_of(seed_user))
         with pytest.raises(ValidationError, match=match):
-            make(seed_user, line, other, loan_month=answer)
+            make_transfer(seed_user, line, other, loan_month=answer)
         db.session.rollback()
         assert len(transfers_of(seed_user)) == before
 

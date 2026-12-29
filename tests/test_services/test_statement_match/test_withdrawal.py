@@ -10,7 +10,7 @@ request.
 
 It lives in this package's test folder rather than beside ``match_withdrawal``
 because every fixture it needs -- an account, an import, a line, an accepted
-act -- is :mod:`._builders`, and the SUBJECT under test is what a match means
+act -- is the statement helpers', and the SUBJECT under test is what a match means
 once its subject has gone.
 
 **Three presses are exercised here**: the delete verb, the purchase delete
@@ -60,19 +60,12 @@ from app.services import (
 from app.models.amount_ownership import AmountOwnership
 from tests._events import Plan, all_made, event, events_of, match_on, matches, payment_of
 from tests._explained import lines_explained_on
+from tests._filed_lines import a_purchase_in_a_minted_envelope
+from tests._ledger_rows import a_purchase, a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope, accepted_acts
+from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import open_books_before_the_first_assertion, typed
-
-from ._builders import (
-    a_bank_line,
-    a_purchase,
-    a_purchase_in_a_minted_envelope,
-    a_rule,
-    a_scope,
-    a_submission,
-    a_transaction,
-    accepted_acts,
-    an_import,
-)
 
 
 def _submit(

@@ -71,6 +71,7 @@ from ._accounts import (
     create_account_of_type,
     create_custom_debt,
     make_its_typed_balance_set_it,
+    create_second_checking,
 )
 from ._migrations import (
     _C4C_REVISION_FILE,
@@ -288,6 +289,8 @@ from ._calendar import (
     rebuild_calendar_on,
     rebuild_calendar_from_spans,
     pay_periods_hydrated,
+    a_later_period,
+    a_payday_on,
 )
 from ._matches import (
     _A_MATCHED_GROUP,

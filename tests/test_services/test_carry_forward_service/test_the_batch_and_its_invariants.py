@@ -18,6 +18,7 @@ from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.cash_ledger import contributions_by_key, derived_amount_basis
 from app.services.row_valuation import settled_figure
+from tests._carried_envelopes import assert_rolled_into, envelope_item, purchase_on_jan_5
 from tests._events import payment_of
 from tests._test_helpers import (
     generate_row_of,
@@ -25,14 +26,7 @@ from tests._test_helpers import (
     moved_by_the_owner,
 )
 
-from ._helpers import (
-    _create_transaction,
-    _create_transfer_in_period,
-    _create_template,
-    _create_envelope_template,
-    _add_entry,
-    _assert_rolled_into,
-)
+from ._helpers import _create_transaction, _create_transfer_in_period, _create_template
 
 
 class TestCarryForwardEnvelopeMixedBatch:
@@ -57,13 +51,13 @@ class TestCarryForwardEnvelopeMixedBatch:
         with no sibling.
         """
         with app.app_context():
-            envelope_template = _create_envelope_template(
+            envelope_template = envelope_item(
                 seed_user, name="Envelope Spending",
                 amount="100.00", category_key="Groceries",
             )
             envelope_source = generate_row_of(envelope_template, seed_periods[0])
             envelope_target = generate_row_of(envelope_template, seed_periods[1])
-            _add_entry(envelope_source, "40.00")
+            purchase_on_jan_5(envelope_source, "40.00")
 
             # Discrete template: is_envelope defaults to False.
             discrete_template = _create_template(
@@ -106,7 +100,7 @@ class TestCarryForwardEnvelopeMixedBatch:
             assert settled_figure(envelope_source) == Decimal("40.00")
             assert envelope_source.pay_period_id == seed_periods[0].id
             # 100 + (100 - 40) = 160.
-            _assert_rolled_into(envelope_target, "160.00", envelope_source)
+            assert_rolled_into(envelope_target, "160.00", envelope_source)
 
             # Discrete source moved with is_override=True.
             db.session.refresh(discrete_source)
@@ -145,7 +139,7 @@ class TestCarryForwardEnvelopeMixedBatch:
         this test verifies the atomicity contract end-to-end.
         """
         with app.app_context():
-            envelope_template = _create_envelope_template(
+            envelope_template = envelope_item(
                 seed_user, name="Envelope Spending",
                 amount="100.00", category_key="Groceries",
             )
@@ -156,7 +150,7 @@ class TestCarryForwardEnvelopeMixedBatch:
                 generate_row_of(envelope_template, seed_periods[2]),
                 into=seed_periods[1],
             )
-            _add_entry(envelope_source, "40.00")
+            purchase_on_jan_5(envelope_source, "40.00")
 
             discrete_template = _create_template(
                 seed_user, name="Recurring Bill",
@@ -227,10 +221,10 @@ class TestCarryForwardEnvelopeBalanceInvariant:
         Both subtotal and balance reduction agree at $135.
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user)
+            template = envelope_item(seed_user)
             source = generate_row_of(template, seed_periods[0])
             generate_row_of(template, seed_periods[1])
-            _add_entry(source, "65.00")
+            purchase_on_jan_5(source, "65.00")
             db.session.commit()
 
             carry_forward_service.carry_forward_unpaid(
@@ -380,10 +374,10 @@ class TestCarryForwardEnvelopeRecurrenceSkip:
         balance:X-ax.)
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user)
+            template = envelope_item(seed_user)
             source = generate_row_of(template, seed_periods[0])
             generate_row_of(template, seed_periods[1])
-            _add_entry(source, "20.00")
+            purchase_on_jan_5(source, "20.00")
             db.session.commit()
 
             carry_forward_service.carry_forward_unpaid(

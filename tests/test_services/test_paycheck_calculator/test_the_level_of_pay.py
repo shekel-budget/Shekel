@@ -25,12 +25,10 @@ from app.services.paycheck_calculator import (
     year_at_terms_of,
 )
 from tests._tax_configs import hand_built_law, payroll_on
+from tests.test_services._paycheck_stand_ins import FakeDeduction, FakeFicaRules, FakeRaise
 
 from ._helpers import (
     JOB_OPENS,
-    FakeDeduction,
-    FakeFicaRules,
-    FakeRaise,
     fixed_days_era,
     job_basis,
     job_calendar,

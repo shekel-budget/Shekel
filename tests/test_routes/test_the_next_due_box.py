@@ -23,16 +23,13 @@ import pytest
 
 from app.extensions import db
 from app.models.transfer_template import TransferTemplate
-from tests.test_routes._statement_forms import form_fields
-from tests.test_routes.test_a_line_re_dated import _monthly, _pay, _rows
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete, _url
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import (
-    _edit,
-    _live_dates,
-    _saved,
-)
-from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests._definition_edits import delete_by_its_popover, post_edit, save_edit
+from tests._held_clock import held_at
+from tests._recurring_items import every_row_of, monthly_item, row_answering
+from tests._statement_forms import form_fields
+from tests.test_routes.test_a_line_re_dated import _pay
+from tests.test_routes.test_an_answer_takes_the_whole_edit import _url
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates
 
 _JAN_10 = date(2026, 1, 10)
 _FEB_10 = date(2026, 2, 10)
@@ -52,7 +49,7 @@ _LEFT_AS_IT_WAS = "The next due date was not changed"
 @pytest.fixture(name="on_feb_16", autouse=True)
 def _on_feb_16():
     """Today is Feb 16, inside Feb 13's paycheck."""
-    with _held_at(_FEB_16):
+    with held_at(_FEB_16):
         yield
 
 
@@ -80,7 +77,7 @@ def _refused_with(client, definition, sentence, **typed):
     """Save the edit, and assert it changed nothing and says *sentence*."""
     before = _starts(definition), _live_dates(definition)
     page = " ".join(
-        html.unescape(_edit(client, definition, **typed).data.decode()).split(),
+        html.unescape(post_edit(client, definition, **typed).data.decode()).split(),
     )
     assert sentence in page
     assert (_starts(definition), _live_dates(definition)) == before
@@ -94,31 +91,31 @@ class TestTheDateTypedIsTheNextOnes:
         self, auth_client, seed_user, kind,
     ):
         """finding#1565: Feb 25 unpaid, the 10th typed for March: February keeps Feb 25."""
-        paying = _monthly(seed_user, kind, _FEB_25)
-        ids = set(_rows(paying))
+        paying = monthly_item(seed_user, kind, _FEB_25)
+        ids = set(every_row_of(paying))
 
-        _saved(auth_client, paying, starts_on="2026-03-10")
+        save_edit(auth_client, paying, starts_on="2026-03-10")
 
         assert _live_dates(paying) == [_FEB_25, _MAR_10, _APR_10, _MAY_10]
-        assert ids <= set(_rows(paying))
+        assert ids <= set(every_row_of(paying))
         assert _starts(paying) == (_MAR_10, 2)
 
     def test_a_past_day_typed_states_the_day_alone(self, auth_client, seed_user, kind):
         """Feb 10 typed on Feb 16 is "the 10th": February has passed it, so March is first."""
-        paying = _monthly(seed_user, kind, _FEB_25)
+        paying = monthly_item(seed_user, kind, _FEB_25)
 
-        _saved(auth_client, paying, starts_on="2026-02-10")
+        save_edit(auth_client, paying, starts_on="2026-02-10")
 
         assert _live_dates(paying) == [_FEB_25, _MAR_10, _APR_10, _MAY_10]
         assert _starts(paying) == (_MAR_10, 2)
 
     def test_a_paid_month_is_not_owed_again(self, auth_client, seed_user, kind):
         """finding#5196: Feb 10 paid and Mar 25 typed: February owes nothing more."""
-        paying = _monthly(seed_user, kind, _FEB_10)
-        _pay(auth_client, _row_of(paying, _FEB_10))
+        paying = monthly_item(seed_user, kind, _FEB_10)
+        _pay(auth_client, row_answering(paying, _FEB_10))
         assert _box(auth_client, paying) == ("2026-03-10", "2")
 
-        _saved(auth_client, paying, starts_on="2026-03-25")
+        save_edit(auth_client, paying, starts_on="2026-03-25")
 
         assert _live_dates(paying) == [_FEB_10, _MAR_25, _APR_25]
 
@@ -126,14 +123,14 @@ class TestTheDateTypedIsTheNextOnes:
         self, auth_client, seed_user, kind,
     ):
         """Feb 10 paid and Feb 25 typed: March's bill is due early, and April's follows."""
-        paying = _monthly(seed_user, kind, _FEB_10)
-        _pay(auth_client, _row_of(paying, _FEB_10))
-        march = _row_of(paying, _MAR_10).id
+        paying = monthly_item(seed_user, kind, _FEB_10)
+        _pay(auth_client, row_answering(paying, _FEB_10))
+        march = row_answering(paying, _MAR_10).id
 
-        _saved(auth_client, paying, starts_on="2026-02-25")
+        save_edit(auth_client, paying, starts_on="2026-02-25")
 
         assert _live_dates(paying) == [_FEB_10, _FEB_25, _MAR_25, _APR_25]
-        assert _row_of(paying, _FEB_25).id == march
+        assert row_answering(paying, _FEB_25).id == march
         assert _starts(paying) == (_FEB_25, 2)
 
     def test_a_date_in_a_month_with_one_paid_and_one_not(
@@ -144,11 +141,11 @@ class TestTheDateTypedIsTheNextOnes:
         Feb 27 is the nearer, and paid: read as its, the date would go to April's, which
         would be due in February while Feb 20 stayed due beside it.
         """
-        paying = _monthly(seed_user, kind, date(2026, 2, 20))
-        _saved(auth_client, paying, starts_on="2026-02-27", next_due_taken_by="2")
-        _pay(auth_client, _row_of(paying, date(2026, 2, 27)))
+        paying = monthly_item(seed_user, kind, date(2026, 2, 20))
+        save_edit(auth_client, paying, starts_on="2026-02-27", next_due_taken_by="2")
+        _pay(auth_client, row_answering(paying, date(2026, 2, 27)))
 
-        _saved(auth_client, paying, starts_on="2026-02-26")
+        save_edit(auth_client, paying, starts_on="2026-02-26")
 
         assert _live_dates(paying) == [
             date(2026, 2, 26), date(2026, 2, 27), date(2026, 4, 26),
@@ -157,10 +154,10 @@ class TestTheDateTypedIsTheNextOnes:
 
     def test_a_deleted_month_stays_deleted(self, auth_client, seed_user, kind):
         """finding#5196: March deleted, then the 20th typed for February: none in March."""
-        paying = _monthly(seed_user, kind, _FEB_25)
-        _delete(auth_client, _row_of(paying, _MAR_25))
+        paying = monthly_item(seed_user, kind, _FEB_25)
+        delete_by_its_popover(auth_client, row_answering(paying, _MAR_25))
 
-        _saved(auth_client, paying, starts_on="2026-02-20")
+        save_edit(auth_client, paying, starts_on="2026-02-20")
 
         assert _live_dates(paying) == [date(2026, 2, 20), _APR_20, _MAY_20]
 
@@ -168,9 +165,9 @@ class TestTheDateTypedIsTheNextOnes:
         self, auth_client, seed_user, kind,
     ):
         """Apr 20 typed with Feb 25 and Mar 25 unpaid: both stay, and April's moves."""
-        paying = _monthly(seed_user, kind, _FEB_25)
+        paying = monthly_item(seed_user, kind, _FEB_25)
 
-        _saved(auth_client, paying, starts_on="2026-04-20")
+        save_edit(auth_client, paying, starts_on="2026-04-20")
 
         assert _live_dates(paying) == [_FEB_25, _MAR_25, _APR_20, _MAY_20]
         # The box still opens on what is owed first, not on the date just typed.
@@ -178,10 +175,10 @@ class TestTheDateTypedIsTheNextOnes:
 
     def test_an_overdue_month_is_the_next_one_due(self, auth_client, seed_user, kind):
         """Feb 10 unpaid on Feb 16 is what the box opens on; typed as Feb 25, it moves."""
-        paying = _monthly(seed_user, kind, _FEB_10)
+        paying = monthly_item(seed_user, kind, _FEB_10)
         assert _box(auth_client, paying) == ("2026-02-10", "1")
 
-        _saved(auth_client, paying, starts_on="2026-02-25")
+        save_edit(auth_client, paying, starts_on="2026-02-25")
 
         assert _live_dates(paying) == [_FEB_25, _MAR_25, _APR_25]
 
@@ -192,14 +189,14 @@ class TestAYearlyBill:
 
     def _yearly(self, client, seed_user, kind, first):
         """A yearly *kind* whose first occurrence, *first*, is paid."""
-        paying = _monthly(seed_user, kind, first)
+        paying = monthly_item(seed_user, kind, first)
         paying.recurrence_rule.newest.interval_n = 12
         db.session.flush()
-        for row in _rows(paying).values():
+        for row in every_row_of(paying).values():
             if row.occurs_on != first:
                 db.session.delete(row)
         db.session.commit()
-        _pay(client, _row_of(paying, first))
+        _pay(client, row_answering(paying, first))
         return paying
 
     def test_insurance_paid_in_march_is_due_the_february_typed(
@@ -210,7 +207,7 @@ class TestAYearlyBill:
         paying = self._yearly(auth_client, seed_user, kind, first)
         assert _box(auth_client, paying) == ("2027-03-01", "2")
 
-        _saved(auth_client, paying, starts_on="2027-02-01")
+        save_edit(auth_client, paying, starts_on="2027-02-01")
 
         assert _live_dates(paying) == [first]
         assert _starts(paying) == (date(2027, 2, 1), 2)
@@ -227,7 +224,7 @@ class TestAYearlyBill:
         paying = self._yearly(auth_client, seed_user, kind, _JAN_10)
         assert _box(auth_client, paying) == ("2027-01-10", "2")
 
-        _saved(auth_client, paying, starts_on="2026-02-20")
+        save_edit(auth_client, paying, starts_on="2026-02-20")
 
         assert _live_dates(paying) == [_JAN_10, date(2026, 2, 20)]
         assert _starts(paying) == (date(2026, 2, 20), 2)
@@ -239,10 +236,10 @@ class TestASaveThatChangesNoDate:
 
     def test_a_rename_after_a_later_date_was_typed(self, auth_client, seed_user, kind):
         """The rule starts at April while the box shows Feb 25: the rename moves neither."""
-        paying = _monthly(seed_user, kind, _FEB_25)
-        _saved(auth_client, paying, starts_on="2026-04-20")
+        paying = monthly_item(seed_user, kind, _FEB_25)
+        save_edit(auth_client, paying, starts_on="2026-04-20")
 
-        _saved(auth_client, paying, name="Renamed")
+        save_edit(auth_client, paying, name="Renamed")
 
         assert _live_dates(paying) == [_FEB_25, _MAR_25, _APR_20, _MAY_20]
         assert _starts(paying) == (_APR_20, 3)
@@ -251,10 +248,10 @@ class TestASaveThatChangesNoDate:
         self, auth_client, seed_user, kind,
     ):
         """The page opened on Feb 25, which is then paid: its date is still unchanged."""
-        paying = _monthly(seed_user, kind, _FEB_25)
+        paying = monthly_item(seed_user, kind, _FEB_25)
         url = _url(paying)
         opened = dict(form_fields(auth_client.get(f"{url}/edit").data.decode(), url))
-        _pay(auth_client, _row_of(paying, _FEB_25))
+        _pay(auth_client, row_answering(paying, _FEB_25))
         db.session.expire_all()
         # The version the page holds is still the stored one: paying a row edits no bill.
         assert opened["version_id"] == str(paying.version_id)
@@ -275,8 +272,8 @@ class TestADateTheScheduleCannotTake:
 
     def test_the_day_of_one_already_paid(self, auth_client, seed_user, kind):
         """April's is paid early and Apr 25 typed: May's would be due on its very day."""
-        paying = _monthly(seed_user, kind, _FEB_25)
-        _pay(auth_client, _row_of(paying, _APR_25))
+        paying = monthly_item(seed_user, kind, _FEB_25)
+        _pay(auth_client, row_answering(paying, _APR_25))
 
         _refused_with(
             auth_client, paying,
@@ -285,7 +282,7 @@ class TestADateTheScheduleCannotTake:
 
     def test_past_the_end_date_the_save_sets(self, auth_client, seed_user, kind):
         """Stopping on Mar 31 with Apr 20 typed: the two say different things."""
-        paying = _monthly(seed_user, kind, _FEB_25)
+        paying = monthly_item(seed_user, kind, _FEB_25)
 
         _refused_with(
             auth_client, paying,
@@ -296,7 +293,7 @@ class TestADateTheScheduleCannotTake:
 
     def test_past_the_number_of_times_it_repeats(self, auth_client, seed_user, kind):
         """Twice, in February and March: April's date has no occurrence to take it."""
-        paying = _monthly(seed_user, kind, _FEB_25)
+        paying = monthly_item(seed_user, kind, _FEB_25)
 
         _refused_with(
             auth_client, paying,
@@ -307,16 +304,16 @@ class TestADateTheScheduleCannotTake:
 
     def test_a_past_date_with_nothing_due_after_it(self, auth_client, seed_user, kind):
         """Once, on Feb 10, and paid: a past date has nothing to move, and the page says so."""
-        paying = _monthly(seed_user, kind, _FEB_10)
-        _pay(auth_client, _row_of(paying, _FEB_10))
-        _saved(
+        paying = monthly_item(seed_user, kind, _FEB_10)
+        _pay(auth_client, row_answering(paying, _FEB_10))
+        save_edit(
             auth_client, paying, recurrence_end_mode="after_occurrences",
             max_occurrences="1",
         )
         assert _live_dates(paying) == [_FEB_10]
         assert _box(auth_client, paying) == ("", None)
 
-        page = _saved(auth_client, paying, starts_on="2026-02-05")
+        page = save_edit(auth_client, paying, starts_on="2026-02-05")
 
         assert _LEFT_AS_IT_WAS in " ".join(html.unescape(page).split())
         assert _live_dates(paying) == [_FEB_10]
@@ -329,10 +326,10 @@ class TestADateTheScheduleCannotTake:
         dates still begin (task#6411's Decision; they went back to February before it, and
         "Never" then planned February's day again from there).
         """
-        paying = _monthly(seed_user, kind, _FEB_25)
-        _saved(auth_client, paying, starts_on="2026-04-20")
+        paying = monthly_item(seed_user, kind, _FEB_25)
+        save_edit(auth_client, paying, starts_on="2026-04-20")
 
-        _saved(
+        save_edit(
             auth_client, paying, recurrence_end_mode="on_date", end_date="2026-02-28",
         )
 
@@ -346,11 +343,11 @@ class TestTheReadingBesideTheBox:
 
     def test_the_31st_shown_as_feb_28_stays_the_31st(self, auth_client, seed_user, kind):
         """Jan 31 paid: the box shows Feb 28, and a rename leaves March on the 31st."""
-        paying = _monthly(seed_user, kind, date(2026, 1, 31))
-        _pay(auth_client, _row_of(paying, date(2026, 1, 31)))
+        paying = monthly_item(seed_user, kind, date(2026, 1, 31))
+        _pay(auth_client, row_answering(paying, date(2026, 1, 31)))
         assert _box(auth_client, paying) == ("2026-02-28", "2")
 
-        _saved(auth_client, paying, name="Renamed")
+        save_edit(auth_client, paying, name="Renamed")
 
         assert _live_dates(paying) == [
             date(2026, 1, 31), date(2026, 2, 28), date(2026, 3, 31), date(2026, 4, 30),
@@ -363,7 +360,7 @@ class TestWhichFormsAsk:
 
     def test_an_edit_asks_when_it_is_next_due(self, auth_client, seed_user, kind):
         """The label, the place and the sentence that says what a change does."""
-        paying = _monthly(seed_user, kind, _FEB_25)
+        paying = monthly_item(seed_user, kind, _FEB_25)
 
         page = " ".join(auth_client.get(f"{_url(paying)}/edit").data.decode().split())
 
@@ -383,8 +380,8 @@ class TestWhichFormsAsk:
         self, auth_client, seed_user,
     ):
         """A transfer whose repeat was cleared has no dates either."""
-        paying = _monthly(seed_user, "transfer", _FEB_25)
-        _saved(auth_client, paying, recurrence_unit="")
+        paying = monthly_item(seed_user, "transfer", _FEB_25)
+        save_edit(auth_client, paying, recurrence_unit="")
         assert isinstance(paying, TransferTemplate) and paying.recurrence_rule is None
 
         page = " ".join(auth_client.get(f"{_url(paying)}/edit").data.decode().split())

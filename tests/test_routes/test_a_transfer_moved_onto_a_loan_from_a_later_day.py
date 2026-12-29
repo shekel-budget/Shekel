@@ -22,6 +22,9 @@ from app.extensions import db
 from app.models.account import Account
 from app.services.balance_at import BalanceContext
 from app.services.obligations_aggregator import todays_price
+from tests._definition_edits import post_edit, save_edit
+from tests._held_clock import signed_in_on
+from tests._recurring_items import every_row_of, price_read_at, recurring_item
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
@@ -31,12 +34,8 @@ from tests._test_helpers import (
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests._cadences import ShapeCadence
 from tests.test_routes._coming_dates_list import listed_by
-from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
-from tests.test_routes.test_a_line_re_dated import _rows
+from tests.test_routes.test_a_change_of_rhythm import _repeats
 from tests.test_routes.test_a_transfer_move_asks_about_rows_changed_by_hand import _said
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _saved
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _reads
 from tests.test_routes.test_what_a_loans_start_leaves_alone import _set_payment_day
 
 _NOV_28 = date(2025, 11, 28)
@@ -69,9 +68,9 @@ def _loan(seed_user):
 @pytest.fixture(name="transfer")
 def _transfer(auth_client, seed_user, loan):
     """The transfer, moved onto the loan from Mar 1.  Today is Dec 10."""
-    transfer = _made(seed_user, "transfer", MONTHLY, _DEC_5, "300.00")
-    with _later(auth_client, _DEC_10):
-        _saved(auth_client, transfer, to_account_id=str(loan.id), **_FROM_MAR_1)
+    transfer = recurring_item(seed_user, "transfer", MONTHLY, _DEC_5, "300.00")
+    with signed_in_on(auth_client, _DEC_10):
+        save_edit(auth_client, transfer, to_account_id=str(loan.id), **_FROM_MAR_1)
         yield transfer
 
 
@@ -82,7 +81,7 @@ def _into_the_loan(*days):
 
 def _in_order(transfer):
     """The transfer's rows, the earliest due first."""
-    return sorted(_rows(transfer).values(), key=lambda row: row.due_date)
+    return sorted(every_row_of(transfer).values(), key=lambda row: row.due_date)
 
 
 def _due(transfer):
@@ -92,7 +91,7 @@ def _due(transfer):
 
 def _priced(transfer):
     """What each of the transfer's rows is worth on Dec 10, the earliest due first."""
-    return [_reads(row, _DEC_10) for row in _in_order(transfer)]
+    return [price_read_at(row, _DEC_10) for row in _in_order(transfer)]
 
 
 def _press(client, loan, transfer, door, **typed):
@@ -120,10 +119,10 @@ class TestItsDates:
         Mar 3 is a day the transfer still goes to Savings, so March's is paid into the loan
         once, on Mar 5, and no month is left out (a Decision on step#5218).
         """
-        transfer = _made(seed_user, "transfer", MONTHLY, _DEC_5, "300.00")
-        with _later(auth_client, _DEC_10):
+        transfer = recurring_item(seed_user, "transfer", MONTHLY, _DEC_5, "300.00")
+        with signed_in_on(auth_client, _DEC_10):
             _set_payment_day(auth_client, loan, 3)
-            _saved(
+            save_edit(
                 auth_client, transfer, to_account_id=str(loan.id), effective_from="2026-03-04",
             )
 
@@ -133,8 +132,8 @@ class TestItsDates:
 
     def test_the_edit_page_lists_them_before_the_save(self, auth_client, seed_user, loan):
         """The list shows what the save then leaves."""
-        transfer = _made(seed_user, "transfer", MONTHLY, _DEC_5, "300.00")
-        with _later(auth_client, _DEC_10):
+        transfer = recurring_item(seed_user, "transfer", MONTHLY, _DEC_5, "300.00")
+        with signed_in_on(auth_client, _DEC_10):
             listing = listed_by(
                 auth_client, transfer, to_account_id=str(loan.id), **_FROM_MAR_1,
             )
@@ -153,7 +152,7 @@ class TestItsDates:
 
     def test_made_every_paycheck_while_the_move_waits(self, auth_client, transfer):
         """The loan is paid each payday from Mar 6, and Savings as it was until then."""
-        _saved(auth_client, transfer, **_repeats(RecurrenceUnitEnum.PERIOD))
+        save_edit(auth_client, transfer, **_repeats(RecurrenceUnitEnum.PERIOD))
 
         assert _due(transfer) == _TO_SAVINGS + _into_the_loan(
             date(2026, 3, 6), date(2026, 3, 20), date(2026, 4, 3), date(2026, 4, 17),
@@ -166,13 +165,13 @@ class TestItsDates:
         It pays neither, so it stays: the loan's first is Mar 6, on its every second payday
         from Dec 12, the paycheck its first installment is in.
         """
-        transfer = _made(
+        transfer = recurring_item(
             seed_user, "transfer",
             ShapeCadence(2, RecurrenceUnitEnum.PERIOD, PeriodPlacementEnum.CONTAINING_DATE),
             date(2025, 12, 26), "300.00",
         )
-        with _later(auth_client, _DEC_10):
-            _saved(auth_client, transfer, to_account_id=str(loan.id), **_FROM_MAR_1)
+        with signed_in_on(auth_client, _DEC_10):
+            save_edit(auth_client, transfer, to_account_id=str(loan.id), **_FROM_MAR_1)
 
         assert _due(transfer) == [
             (date(2025, 12, 26), "Savings"), (date(2026, 1, 23), "Savings"),
@@ -236,17 +235,17 @@ def test_one_that_leaves_a_loan_pays_it_no_longer_than_it_lasts(auth_client, see
         seed_user, db.session, "Savings", "Holiday Fund",
         anchor_balance=Decimal("0.00"), observed_on=_NOV_28,
     )
-    payment = _made(seed_user, "transfer", MONTHLY, _DEC_5, "300.00")
+    payment = recurring_item(seed_user, "transfer", MONTHLY, _DEC_5, "300.00")
     # The helper names every transfer and its savings account alike.
     payment.name = "Car payment"
     db.session.get(Account, payment.newest_to_account_id).name = "Emergency Fund"
     db.session.commit()
-    extra = _made(seed_user, "transfer", MONTHLY, _JAN_5, "100.00")
-    with _later(auth_client, _DEC_10):
-        _saved(auth_client, payment, to_account_id=str(loan.id))
-        _saved(auth_client, extra, to_account_id=str(loan.id))
+    extra = recurring_item(seed_user, "transfer", MONTHLY, _JAN_5, "100.00")
+    with signed_in_on(auth_client, _DEC_10):
+        save_edit(auth_client, payment, to_account_id=str(loan.id))
+        save_edit(auth_client, extra, to_account_id=str(loan.id))
 
-        _saved(
+        save_edit(
             auth_client, extra, to_account_id=str(holiday_fund.id),
             effective_from="2026-05-01",
         )
@@ -270,15 +269,15 @@ def test_onto_a_loan_taken_out_after_an_unpaid_one(auth_client, seed_user):
             origination_date=date(2025, 12, 8), payment_day=15,
         ),
     )
-    transfer = _made(seed_user, "transfer", MONTHLY, _DEC_5, "300.00")
-    with _later(auth_client, date(2025, 12, 14)):
-        page = _said(_edit(auth_client, transfer, to_account_id=str(loan.id)))
+    transfer = recurring_item(seed_user, "transfer", MONTHLY, _DEC_5, "300.00")
+    with signed_in_on(auth_client, date(2025, 12, 14)):
+        page = _said(post_edit(auth_client, transfer, to_account_id=str(loan.id)))
         assert (
             'This change cannot be saved: "Rent" is still projected and due 2025-12-05, '
             "and Car loan's books open 2025-12-08."
         ) in page
         assert {name for _day, name in _due(transfer)} == {"Savings"}
 
-        _saved(auth_client, transfer, to_account_id=str(loan.id), **_FROM_MAR_1)
+        save_edit(auth_client, transfer, to_account_id=str(loan.id), **_FROM_MAR_1)
 
     assert _due(transfer)[:4] == _TO_SAVINGS + _into_the_loan(_MAR_15)

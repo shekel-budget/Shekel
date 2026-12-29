@@ -15,6 +15,7 @@ from app.extensions import db
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from tests._definition_edits import save_edit
 from tests._empty import EMPTY_LIST
 from tests._events import Plan, event, purchases_of, share_for
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
@@ -25,7 +26,6 @@ from tests._test_helpers import (
     state_template_price,
 )
 from tests._test_helpers import clear_the_schedule
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 
 from ._helpers import _TestRegenerateForTemplateMembers
 
@@ -122,7 +122,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
             payday = {period.id: period.start_date for period in seed_periods}
             original = {payday[row.pay_period_id]: row.id for row in created}
 
-            _saved(auth_client, template, **cadence_payload(
+            save_edit(auth_client, template, **cadence_payload(
                 unit=RecurrenceUnitEnum.MONTH,
                 placement=PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
                 starts_on=date(2026, 4, 1),

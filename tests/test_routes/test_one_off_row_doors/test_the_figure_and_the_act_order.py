@@ -21,8 +21,9 @@ from tests._test_helpers import (
     is_an_envelope,
 )
 from tests._definition_price import newest_price
+from tests.test_routes._row_cards import placed_one_off, submit_row_card
 
-from ._helpers import _placed, _submit, _recurring, _rendered_companion
+from ._helpers import _recurring, _rendered_companion
 
 
 class TestTheRestate:
@@ -40,15 +41,15 @@ class TestTheRestate:
         first price, saying the new figure.
         """
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0])
+            row = placed_one_off(seed_user, seed_periods_today[0])
             born_on = row.due_date
             moved_to = born_on + timedelta(days=3)
-            resp = _submit(auth_client, row, due_date=moved_to.isoformat())
+            resp = submit_row_card(auth_client, row, due_date=moved_to.isoformat())
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
             assert row.due_date == moved_to
 
-            resp = _submit(auth_client, row, estimated_amount="170.00")
+            resp = submit_row_card(auth_client, row, estimated_amount="170.00")
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
             versions = amount_versions(row.template)
@@ -59,7 +60,7 @@ class TestTheRestate:
 
             # And moving the date BACK reads the corrected figure, not an
             # older one: the failure mode the ruling names.
-            resp = _submit(auth_client, row, due_date=born_on.isoformat())
+            resp = submit_row_card(auth_client, row, due_date=born_on.isoformat())
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
             assert resolved_amount(row) == Decimal("170.00")
@@ -79,7 +80,7 @@ class TestTheRestate:
         `$162.25`.
         """
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0])
+            row = placed_one_off(seed_user, seed_periods_today[0])
             # The interim's shape, as the door wrote it then.
             state_own_amount(row, Decimal("170.00"))
             row.is_override = True
@@ -88,7 +89,7 @@ class TestTheRestate:
             assert resolved_amount(row) == Decimal("170.00")
             assert resolved_amount(row) != newest_price(row.template)
 
-            resp = _submit(auth_client, row, estimated_amount="180.00")
+            resp = submit_row_card(auth_client, row, estimated_amount="180.00")
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
             assert row.estimated_amount is None
@@ -108,7 +109,7 @@ class TestTheRestate:
         bumps ONCE: the restate and the fields flush together.
         """
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0])
+            row = placed_one_off(seed_user, seed_periods_today[0])
             state_own_amount(row, Decimal("170.00"))
             row.is_override = True
             db.session.commit()
@@ -118,7 +119,7 @@ class TestTheRestate:
             )
             definition_version = row.template.version_id
 
-            resp = _submit(
+            resp = submit_row_card(
                 auth_client, row,
                 estimated_amount="180.00", category_id=str(other.id),
             )
@@ -144,7 +145,7 @@ class TestTheRestate:
         typed on one paycheck re-budgeted every paycheck's (BAL-499).
         """
         with app.app_context():
-            row = _placed(
+            row = placed_one_off(
                 seed_user, seed_periods_today[0], amount="0.00", name="Amazon",
             )
             sibling = place_row_of(
@@ -154,7 +155,7 @@ class TestTheRestate:
             db.session.commit()
             assert sibling.template_id == row.template_id
 
-            resp = _submit(auth_client, sibling, estimated_amount="100.00")
+            resp = submit_row_card(auth_client, sibling, estimated_amount="100.00")
             assert resp.status_code == 200, resp.data
             db.session.expire_all()
             row = db.session.get(Transaction, row.id)
@@ -175,7 +176,7 @@ class TestTheRestate:
             recurring = _recurring(seed_user, seed_periods_today)
             companion = _rendered_companion(auth_client, recurring)
             assert companion == "100.00"
-            resp = _submit(auth_client, recurring, estimated_amount="120.00")
+            resp = submit_row_card(auth_client, recurring, estimated_amount="120.00")
             assert resp.status_code == 200, resp.data
             db.session.refresh(recurring)
             assert str(recurring.estimated_amount) == "120.00"
@@ -199,7 +200,7 @@ class TestAFigureAndACategoryOnASiblingsCard:
     ):
         """One save: the figure is the row's own AND the category lands on it."""
         with app.app_context():
-            row = _placed(
+            row = placed_one_off(
                 seed_user, seed_periods_today[0], amount="0.00", name="Amazon",
             )
             sibling = place_row_of(
@@ -211,7 +212,7 @@ class TestAFigureAndACategoryOnASiblingsCard:
                 cat for key, cat in seed_user["categories"].items()
                 if key != "Groceries"
             )
-            resp = _submit(
+            resp = submit_row_card(
                 auth_client, sibling,
                 estimated_amount="100.00", category_id=str(other.id),
             )
@@ -235,7 +236,7 @@ class TestAFigureAndACategoryOnASiblingsCard:
         reported, and the grid drew one item as two lines until then.
         """
         with app.app_context():
-            row = _placed(
+            row = placed_one_off(
                 seed_user, seed_periods_today[0], amount="0.00", name="Amazon",
             )
             sibling = place_row_of(
@@ -243,13 +244,13 @@ class TestAFigureAndACategoryOnASiblingsCard:
                 scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
-            resp = _submit(auth_client, sibling, estimated_amount="100.00")
+            resp = submit_row_card(auth_client, sibling, estimated_amount="100.00")
             assert resp.status_code == 200, resp.data
             other = next(
                 cat for key, cat in seed_user["categories"].items()
                 if key != "Groceries"
             )
-            resp = _submit(auth_client, row, category_id=str(other.id))
+            resp = submit_row_card(auth_client, row, category_id=str(other.id))
             assert resp.status_code == 200, resp.data
             db.session.expire_all()
             row = db.session.get(Transaction, row.id)
@@ -280,7 +281,7 @@ class TestUnlockEditLock:
     ):
         """The crafted pair (the card disables the select on a locked row)."""
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0])
+            row = placed_one_off(seed_user, seed_periods_today[0])
             resp = auth_client.post(f"/transactions/{row.id}/mark-done")
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
@@ -289,7 +290,7 @@ class TestUnlockEditLock:
                 cat for key, cat in seed_user["categories"].items()
                 if key != "Groceries"
             )
-            resp = _submit(
+            resp = submit_row_card(
                 auth_client, row,
                 status_id=str(ref_cache.status_id(StatusEnum.PROJECTED)),
                 category_id=str(other.id),
@@ -314,7 +315,7 @@ class TestUnlockEditLock:
         step#1034 left no row stored in Credit (ruling#5552).
         """
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0])
+            row = placed_one_off(seed_user, seed_periods_today[0])
             resp = auth_client.post(f"/transactions/{row.id}/cancel")
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
@@ -324,7 +325,7 @@ class TestUnlockEditLock:
                 cat for key, cat in seed_user["categories"].items()
                 if key != "Groceries"
             )
-            resp = _submit(
+            resp = submit_row_card(
                 auth_client, row,
                 status_id=str(ref_cache.status_id(StatusEnum.PROJECTED)),
                 category_id=str(other.id),
@@ -346,9 +347,9 @@ class TestUnlockEditLock:
         envelope's purchases (none) and books `$0.00`.
         """
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0], is_envelope=True)
+            row = placed_one_off(seed_user, seed_periods_today[0], is_envelope=True)
             assert row.tracks_purchases is True
-            resp = _submit(
+            resp = submit_row_card(
                 auth_client, row,
                 status_id=str(ref_cache.status_id(StatusEnum.DONE)),
                 leftover_answer_id=leftover_answer_for(),

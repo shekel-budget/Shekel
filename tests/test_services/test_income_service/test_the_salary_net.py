@@ -10,6 +10,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.services import balance_at, income_service, paycheck_calculator, salary_row_pricing
 from app.services.balance_at import BalanceContext
 from tests._empty import EMPTY_DICT
+from tests._salary_profiles import job_paying, paycheck_of
 from tests._tax_configs import payroll_on, tax_configs_for
 from tests._test_helpers import (
     NO_TAX_LAW,
@@ -19,7 +20,7 @@ from tests._test_helpers import (
     leftover_answer_for,
 )
 
-from ._helpers import _create_profile, _make_salary_template, _make_txn, _net_map, _derived
+from ._helpers import _make_txn, _net_map, _derived
 
 
 class TestSalaryNetFor:
@@ -56,8 +57,8 @@ class TestSalaryNetFor:
         with app.app_context():
             user_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
-            profile = _create_profile(user_id, scenario_id)
-            template = _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario_id)
+            template = paycheck_of(seed_user, profile)
             db.session.commit()
 
             period = all_periods(user_id)[5]
@@ -100,8 +101,8 @@ class TestSalaryNetFor:
         with app.app_context():
             user_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
-            profile = _create_profile(user_id, scenario_id)
-            _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario_id)
+            paycheck_of(seed_user, profile)
             db.session.commit()
 
             foreign_period_id = all_periods(seed_second_user["user"].id)[0].id
@@ -140,8 +141,8 @@ class TestSalaryNetFor:
         with app.app_context():
             user_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
-            profile = _create_profile(user_id, scenario_id)
-            template = _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario_id)
+            template = paycheck_of(seed_user, profile)
             income_type = (
                 db.session.query(TransactionType).filter_by(name="Income").one()
             )
@@ -265,8 +266,8 @@ class TestLiveIncomeThroughBalanceResolver:
             scenario = seed_user["scenario"]
             bctx = BalanceContext.build(seed_user["user"].id)
             account = seed_user["account"]
-            profile = _create_profile(user_id, scenario.id)
-            template = _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario.id)
+            template = paycheck_of(seed_user, profile)
             db.session.commit()
 
             periods = all_periods(user_id)
@@ -332,8 +333,8 @@ class TestLiveIncomeThroughBalanceResolver:
             scenario = seed_user["scenario"]
             bctx = BalanceContext.build(seed_user["user"].id)
             account = seed_user["account"]
-            profile = _create_profile(user_id, scenario.id)
-            template = _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario.id)
+            template = paycheck_of(seed_user, profile)
             db.session.commit()
 
             period = all_periods(user_id)[5]

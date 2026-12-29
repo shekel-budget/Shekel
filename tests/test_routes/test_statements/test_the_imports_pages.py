@@ -14,7 +14,8 @@ import pytest
 from app.extensions import db
 from app.models.statement_import import StatementImport
 from app.services.statement_import._reads import IMPORTS_PER_PAGE
-from tests.test_services.test_statement_match._builders import an_import
+
+from tests._statement_rows import an_import
 
 from ._helpers import _flash_toasts
 

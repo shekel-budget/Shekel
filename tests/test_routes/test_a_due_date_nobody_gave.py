@@ -22,9 +22,13 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
+from tests._card_payments import checking_and_card, payday_payoff
+from tests._card_terms import a_visa
+from tests._definition_edits import save_edit
+from tests._held_clock import held_at
 from tests._seed_owner_fixtures import log_in_seed_user
 from tests._test_helpers import create_account_of_type, leftover_answer_for
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_card_row_moved import (
     _carry,
     _move,
@@ -34,16 +38,9 @@ from tests.test_routes.test_card_row_moved import (
 from tests.test_routes.test_card_row_with_no_date import (
     _add_bill,
     _add_extra_payment,
-    _held_at,
     _THE_ADD_FORM,
     _THE_CELL,
 )
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _payoff,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import _card
 
 _ZERO = Decimal("0.00")
 _JAN_10 = date(2026, 1, 10)
@@ -60,14 +57,14 @@ _FEB_13 = date(2026, 2, 13)
 @pytest.fixture(name="on_jan_22")
 def _on_jan_22():
     """Today is Jan 22, inside Jan 16's paycheck."""
-    with _held_at(_JAN_22):
+    with held_at(_JAN_22):
         yield
 
 
 @pytest.fixture(name="on_feb_1")
 def _on_feb_1():
     """Today is Feb 1, inside Jan 30's paycheck, which is what Carry Forward carries to."""
-    with _held_at(_FEB_1):
+    with held_at(_FEB_1):
         yield
 
 
@@ -185,13 +182,13 @@ class TestABillOnTheCard:
         1,000 - 200 = $800.00.  The move writes Jan 16 as its day, so it counts once: Jan
         30 pays the $100.00 owed and checking holds 1,000 - 100 = $900.00 on Feb 13.
         """
-        card = _card(seed_user)
-        _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payday_payoff(seed_user, card)
         row = _add_bill(auth_client, seed_user, card, seed_periods[1])
         row.on_card_from = _JAN_10
         db.session.commit()
         assert _held(row) == (None, None, _JAN_16)
-        _true_up(card, "100.00", _JAN_20)
+        true_up_card(card, "100.00", _JAN_20)
 
         if carried:
             response = _carry(auth_client, seed_periods[1])
@@ -201,7 +198,7 @@ class TestABillOnTheCard:
 
         assert _held(row) == (_JAN_16, _JAN_16, _JAN_16)
         assert row.pay_period_id == seed_periods[2].id
-        assert _balances(seed_user, card, _FEB_1, _FEB_13) == (Decimal("900.00"), _ZERO)
+        assert checking_and_card(seed_user, card, _FEB_1, _FEB_13) == (Decimal("900.00"), _ZERO)
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_made_an_envelope_and_a_bill_again_it_is_due_the_day_it_became_one(
@@ -213,13 +210,13 @@ class TestABillOnTheCard:
         envelope from its date, so the bill comes onto the card on Jan 27, and is due then
         (**ruling#2965**).
         """
-        row = _add_bill(auth_client, seed_user, _card(seed_user), seed_periods[1])
+        row = _add_bill(auth_client, seed_user, a_visa(seed_user), seed_periods[1])
         assert _held(row) == (None, None, _JAN_22)
 
         for day, is_envelope, due in (
             (_JAN_24, True, _JAN_22), (_JAN_27, False, _JAN_27),
         ):
-            with _held_at(day):
+            with held_at(day):
                 response = _save_row(
                     log_in_seed_user(app.test_client()), row,
                     leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
@@ -261,7 +258,7 @@ class TestATransfer:
             auth_client, seed_user, _savings(seed_user), seed_periods[1],
         )
 
-        _saved(auth_client, xfer.template, name="For the roof")
+        save_edit(auth_client, xfer.template, name="For the roof")
         assert xfer.template.name == "For the roof"
         assert _held(xfer) == (None, None, _JAN_16)
 
@@ -274,7 +271,7 @@ class TestATransfer:
     ):
         """Due Jan 22 in the paycheck that has begun, a note saved or not."""
         xfer = _add_extra_payment(
-            auth_client, seed_user, _card(seed_user), seed_periods[1],
+            auth_client, seed_user, a_visa(seed_user), seed_periods[1],
         )
         assert _held(xfer) == (None, None, _JAN_22)
 

@@ -31,8 +31,9 @@ from tests._test_helpers import (
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
 from tests.test_routes._notices import LEFT_IN_PLACE
+from tests.test_routes._priced_items import last_row_repriced, priced_template
 
-from ._helpers import _create_template, _future_override_txn, _create_other_user_with_template
+from ._helpers import _create_other_user_with_template
 
 
 # ── Update Tests ─────────────────────────────────────────────────────
@@ -44,7 +45,7 @@ class TestTemplateUpdate:
     def test_edit_template_form(self, app, auth_client, seed_user):
         """GET /templates/<id>/edit renders the edit form."""
         with app.app_context():
-            template = _create_template(seed_user)
+            template = priced_template(seed_user)
 
             resp = auth_client.get(f"/templates/{template.id}/edit")
             assert resp.status_code == 200
@@ -54,7 +55,7 @@ class TestTemplateUpdate:
     def test_update_template_success(self, app, auth_client, seed_user):
         """POST /templates/<id> updates template fields."""
         with app.app_context():
-            template = _create_template(seed_user, cadence=EVERY_PERIOD)
+            template = priced_template(seed_user, cadence=EVERY_PERIOD)
 
             resp = auth_client.post(f"/templates/{template.id}", data={
                 "name": "Updated Rent",
@@ -81,7 +82,7 @@ class TestTemplateUpdate:
         untouched while a legitimate field still updates.
         """
         with app.app_context():
-            template = _create_template(seed_user)
+            template = priced_template(seed_user)
             assert template.is_active is True
             assert template.sort_order == 0
 
@@ -102,7 +103,7 @@ class TestTemplateUpdate:
     def test_update_template_validation_error(self, app, auth_client, seed_user):
         """POST /templates/<id> with invalid data shows the error out loud."""
         with app.app_context():
-            template = _create_template(seed_user)
+            template = priced_template(seed_user)
 
             # ``repeats_on`` names no option.  It replaced ``nominal_day``
             # here at plan step recurrence:R8-c (developer ruling 2026-11-02),
@@ -159,10 +160,10 @@ class TestTemplateUpdate:
         conflict chooser and does NOT commit the edit (the pending change is
         rolled back until Apply)."""
         with app.app_context():
-            template = _create_template(
+            template = priced_template(
                 seed_user, cadence=EVERY_PERIOD, amount="1200.00",
             )
-            _future_override_txn(seed_user, template, amount="1500.00")
+            last_row_repriced(seed_user, template, amount="1500.00")
             tid = template.id
 
             resp = auth_client.post(f"/templates/{tid}", data={
@@ -209,10 +210,10 @@ class TestTemplateUpdate:
         amount; the template edit commits.  Every-Period amount is the
         template default, so the realigned instance reads $1,400.00."""
         with app.app_context():
-            template = _create_template(
+            template = priced_template(
                 seed_user, cadence=EVERY_PERIOD, amount="1200.00",
             )
-            txn = _future_override_txn(seed_user, template, amount="1500.00")
+            txn = last_row_repriced(seed_user, template, amount="1500.00")
             tid, txn_id = template.id, txn.id
 
             resp = auth_client.post(f"/templates/{tid}", data={
@@ -251,10 +252,10 @@ class TestTemplateUpdate:
         derived already and this page changes nothing about them.
         """
         with app.app_context():
-            template = _create_template(
+            template = priced_template(
                 seed_user, cadence=EVERY_PERIOD, amount="1200.00",
             )
-            _future_override_txn(seed_user, template, amount="1500.00")
+            last_row_repriced(seed_user, template, amount="1500.00")
             tid = template.id
 
             resp = auth_client.post(f"/templates/{tid}", data={
@@ -279,10 +280,10 @@ class TestTemplateUpdate:
         """Apply with 'keep' leaves the override untouched at its hand-edited
         $1,500.00; the template amount edit still commits."""
         with app.app_context():
-            template = _create_template(
+            template = priced_template(
                 seed_user, cadence=EVERY_PERIOD, amount="1200.00",
             )
-            txn = _future_override_txn(seed_user, template, amount="1500.00")
+            txn = last_row_repriced(seed_user, template, amount="1500.00")
             tid, txn_id = template.id, txn.id
 
             resp = auth_client.post(f"/templates/{tid}", data={
@@ -306,11 +307,11 @@ class TestTemplateUpdate:
         even with an override present: it commits, keeping the override's
         amount and propagating the new name to it."""
         with app.app_context():
-            template = _create_template(
+            template = priced_template(
                 seed_user, name="Rent", cadence=EVERY_PERIOD,
                 amount="1200.00",
             )
-            txn = _future_override_txn(seed_user, template, amount="1500.00")
+            txn = last_row_repriced(seed_user, template, amount="1500.00")
             tid, txn_id = template.id, txn.id
 
             resp = auth_client.post(f"/templates/{tid}", data={
@@ -340,7 +341,7 @@ class TestTemplateUpdate:
         ``TestTheChooserAsksWhetherThePriceHistoryChanged``).
         """
         with app.app_context():
-            template = _create_template(seed_user, txn_type="Income")
+            template = priced_template(seed_user, txn_type="Income")
             assert is_salary_linked_template(template) is False
 
             profile = make_salary_profile(seed_user, db.session)
@@ -360,7 +361,7 @@ class TestTemplateUpdate:
         stale-named.  Until step#5217 the conflict chooser's "use" brought one
         back too, with these same two answers."""
         with app.app_context():
-            template = _create_template(
+            template = priced_template(
                 seed_user, name="Rent", cadence=EVERY_PERIOD,
                 amount="1200.00",
             )
@@ -415,7 +416,7 @@ class TestTemplateUpdate:
         So the edit must COMMIT, and the notice must name what was skipped.
         """
         with app.app_context():
-            template = _create_template(
+            template = priced_template(
                 seed_user, name="Groceries", cadence=EVERY_PERIOD,
                 amount="500.00",
             )
@@ -508,7 +509,7 @@ class TestTemplateUpdate:
         and future periods alike.
         """
         with app.app_context():
-            template = _create_template(
+            template = priced_template(
                 seed_user, name="Rent", cadence=EVERY_PERIOD,
             )
 
@@ -559,7 +560,7 @@ class TestTemplateUpdate:
         to displaying the old label for the overridden period.
         """
         with app.app_context():
-            template = _create_template(
+            template = priced_template(
                 seed_user, name="Rent", cadence=EVERY_PERIOD,
             )
 
@@ -597,7 +598,7 @@ class TestTemplateUpdate:
         after a rename, and the new label must render as a row header.
         """
         with app.app_context():
-            template = _create_template(
+            template = priced_template(
                 seed_user, name="Rent", cadence=EVERY_PERIOD,
             )
 
@@ -644,7 +645,7 @@ class TestGridRowKeyBuilder:
     def test_row_key_collapses_template_instances_with_drifted_names(self, app, seed_user):
         """Stale txn.name values must not split a template into two rows."""
         with app.app_context():
-            template = _create_template(
+            template = priced_template(
                 seed_user, name="Rent", cadence=EVERY_PERIOD,
             )
 

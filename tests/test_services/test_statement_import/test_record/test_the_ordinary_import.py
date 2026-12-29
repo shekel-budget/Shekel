@@ -21,11 +21,10 @@ from app.services.statement_import import (
 from app.services.ledger_lines import linked_key
 from app.services.row_valuation import settled_figure
 
+from tests import _csv_builder as build
 from tests._events import all_events, payment_of
 from tests._ledger_reads import nets_by_key_and_day
 from tests._test_helpers import create_settled_cash_transaction
-
-from tests.test_services.test_statement_import import _csv_builder as build
 
 from ._helpers import (
     _SOURCE,

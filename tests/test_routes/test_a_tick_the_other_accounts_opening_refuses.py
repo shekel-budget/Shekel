@@ -30,14 +30,15 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import transfer_service
+from tests._card_terms import a_visa
 from tests._events import events_of
+from tests._held_clock import held_at
 from tests._test_helpers import create_account_of_type, restate_account_opening
+from tests._typed_balances import true_up_card
 from tests.test_routes._not_in_the_balance import not_in_it, says_it_is_not_in
 from tests.test_routes.test_card_repeating_row_moved import _save
-from tests.test_routes.test_card_row_with_no_date import _add_bill, _held_at
+from tests.test_routes.test_card_row_with_no_date import _add_bill
 from tests.test_routes.test_cc5_4a5c_reconcile_panel import _panel, _payload, _post
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import _card
 
 _JAN_5 = date(2026, 1, 5)
 _JAN_10 = date(2026, 1, 10)
@@ -52,7 +53,7 @@ pytestmark = pytest.mark.usefixtures("on_jan_22")
 @pytest.fixture(name="on_jan_22")
 def _on_jan_22():
     """Today is Jan 22, inside Jan 16's paycheck."""
-    with _held_at(_JAN_22):
+    with held_at(_JAN_22):
         yield
 
 
@@ -74,7 +75,7 @@ def _second(request, seed_user):
 def _the_card(request, seed_user):
     """The Visa, owing nothing."""
     request.getfixturevalue("second")
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     db.session.commit()
     return card
 
@@ -122,7 +123,7 @@ def test_the_cards_list_names_the_account_and_the_payment(
 ):
     """The $50.00 bill ticked beside it is not saved either, and the words say so."""
     bill = _add_bill(auth_client, seed_user, card, seed_periods[1])
-    _true_up(card, "50.00", _JAN_22)
+    true_up_card(card, "50.00", _JAN_22)
 
     offered, response = _tick_all(auth_client, card)
 
@@ -145,7 +146,7 @@ def test_dated_after_that_day_the_same_ticks_save(
 ):
     """What the words say to do is what works: dated Jan 11, both ticks are kept."""
     bill = _add_bill(auth_client, seed_user, card, seed_periods[1])
-    _true_up(card, "50.00", _JAN_22)
+    true_up_card(card, "50.00", _JAN_22)
     assert _save(auth_client, payment, due_date="2026-01-11").status_code == 200
 
     _, response = _tick_all(auth_client, card)
@@ -166,7 +167,7 @@ def test_paid_still_records_it_today(auth_client, payment):
 
 def test_the_paying_accounts_own_list_still_records_it(auth_client, second, payment):
     """Ticked on Second Checking's list it settles there by that statement's day."""
-    _true_up(second, "-800.00", _JAN_21)
+    true_up_card(second, "-800.00", _JAN_21)
 
     offered, response = _tick_all(auth_client, second, **{
         f"transfer_balance_answer-{payment.id}": not_in_it(payment)["balance_answer"],

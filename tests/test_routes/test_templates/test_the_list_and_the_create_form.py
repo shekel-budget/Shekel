@@ -19,8 +19,9 @@ from tests._test_helpers import (
     LoanSpec,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
+from tests.test_routes._priced_items import priced_template
 
-from ._helpers import _TODAYS_PERIOD_INDEX, _create_template, _create_other_user_with_template
+from ._helpers import _TODAYS_PERIOD_INDEX, _create_other_user_with_template
 
 
 # ── List Tests ───────────────────────────────────────────────────────
@@ -35,7 +36,7 @@ class TestTemplateList:
             # A definition WITH a rule: the list shows those and only those
             # since plan step balance:X-bi-7b (R-BAL23); a rule-less one is a
             # one-off's, graded absent in ``TestTheListShowsDefinitionsWithARule``.
-            _create_template(seed_user, name="Car Payment", cadence=EVERY_PERIOD)
+            priced_template(seed_user, name="Car Payment", cadence=EVERY_PERIOD)
 
             resp = auth_client.get("/templates")
             assert resp.status_code == 200

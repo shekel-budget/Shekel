@@ -30,8 +30,8 @@ from app.utils.balance_predicates import is_balance_contributing
 from app.utils.dates import display_today
 from tests._cards import add_card
 from tests._events import events_of
+from tests._statement_forms import ReconcileFormReader
 from tests._test_helpers import add_txn, unheld_status_id
-from tests.test_routes._statement_forms import ReconcileFormReader
 
 _EIGHT_HUNDRED = Decimal("800.00")
 # The paycheck ``seed_periods_today`` puts today in.

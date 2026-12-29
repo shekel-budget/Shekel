@@ -14,8 +14,8 @@ from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.utils.dates import display_today
 from tests._events import bought, purchases_of
+from tests._statement_forms import form_fields
 from tests._test_helpers import one_off_row_of
-from tests.test_routes._statement_forms import form_fields
 
 
 def _edit_form(client, row, purchase):

@@ -43,7 +43,7 @@ from app.services.pay_rhythm import Era, FixedDays, Monthly, Rhythm, SemiMonthly
 from app.services.payroll_basis import PayrollBasis, RhythmChangeWithoutPay
 from app.services.salary_raises import RaiseTerms
 from app.utils.business_days import SATURDAY
-from tests.test_services.test_paycheck_calculator._helpers import wages_before
+from tests.test_services._paycheck_stand_ins import wages_before
 
 _NONE = BusinessDayShiftEnum.NONE
 

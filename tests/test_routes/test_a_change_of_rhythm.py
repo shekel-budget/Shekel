@@ -21,37 +21,20 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import RecurrenceUnitEnum, TxnTypeEnum
+from app.enums import RecurrenceUnitEnum
 from app.extensions import db
-from app.models.transaction_template import TransactionTemplate
-from app.models.transfer_template import TransferTemplate
-from app.services import recurrence_engine, transfer_recurrence
 from app.services.new_rhythm import end_the_old_line
 from app.services.recurrence import recurrence_spec
-from tests._test_helpers import (
-    leftover_answer_for,
-    make_cadence_rule,
-    rebuild_calendar,
-    state_template_price,
-)
+from tests._definition_edits import delete_by_its_popover, edit_door, save_edit
+from tests._held_clock import signed_in_on
+from tests._recurring_items import every_row_of, price_read_at, recurring_item, row_answering
+from tests._statement_forms import form_fields
+from tests._test_helpers import rebuild_calendar
 from tests.oracles.recurrence_baseline import ANNUAL, EVERY_PERIOD, MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
-from tests.test_routes._statement_forms import form_fields
-from tests.test_routes.test_a_line_re_dated import _pay, _rows
-from tests.test_routes.test_an_answer_takes_the_whole_edit import (
-    _answered,
-    _delete,
-    _follow,
-    _savings,
-    _type_over,
-)
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import (
-    _live_dates,
-    _saved,
-    _url,
-)
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of, _schedule
+from tests.test_routes.test_a_line_re_dated import _pay
+from tests.test_routes.test_an_answer_takes_the_whole_edit import _answered, _follow, _type_over
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates
 
 _DEC_1 = date(2025, 12, 1)
 _DEC_10 = date(2025, 12, 10)
@@ -89,39 +72,6 @@ def _kind(request):
     return request.param
 
 
-def _made(seed_user, kind, cadence, starts_on, price, **rule):
-    """A *kind* repeating at *cadence* from *starts_on* at *price*, its rows generated.
-
-    *rule* is anything else the rule states (``make_cadence_rule``).
-    """
-    if kind == "transfer":
-        definition = TransferTemplate(
-            user_id=seed_user["user"].id, name="Rent",
-            newest_from_account_id=seed_user["account"].id,
-            newest_to_account_id=_savings(seed_user).id,
-        )
-        engine = transfer_recurrence
-    else:
-        definition = TransactionTemplate(
-            user_id=seed_user["user"].id, name="Rent",
-            newest_account_id=seed_user["account"].id,
-            category_id=seed_user["categories"]["Rent"].id,
-            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-            leftover_answer_id=leftover_answer_for(),
-        )
-        engine = recurrence_engine
-    db.session.add(definition)
-    db.session.flush()
-    state_template_price(definition, Decimal(price), effective_on=date(2025, 11, 28))
-    make_cadence_rule(definition, cadence, starts_on=starts_on, **rule)
-    db.session.flush()
-    engine.generate_for_template(
-        definition, _schedule(definition.user_id), seed_user["scenario"].id,
-    )
-    db.session.commit()
-    return definition
-
-
 def _repeats(unit, interval_n=1):
     """What the form posts for a repeat every *interval_n* *unit*."""
     return {
@@ -140,7 +90,7 @@ def _taken_over(definition, place, day):
 def _still_to_pay(definition):
     """The date of each live unpaid row of *definition*, in order."""
     return sorted(
-        row.occurs_on for row in _rows(definition).values()
+        row.occurs_on for row in every_row_of(definition).values()
         if not row.is_deleted and not row.status.is_settled
     )
 
@@ -149,7 +99,7 @@ def _listed_and_saved(client, definition, **typed):
     """Save *definition*'s edit with *typed* and return the list read before it."""
     listed = listed_by(client, definition, **typed)
     assert listed.refusal is None
-    _saved(client, definition, **typed)
+    save_edit(client, definition, **typed)
     return listed
 
 
@@ -178,7 +128,7 @@ def _starts(definition):
 def _places(definition):
     """``{place: date}`` of each live row of *definition*."""
     return {
-        row.place_in_line: row.occurs_on for row in _rows(definition).values()
+        row.place_in_line: row.occurs_on for row in every_row_of(definition).values()
         if not row.is_deleted
     }
 
@@ -192,20 +142,22 @@ class TestTheRulingsTwoCases:
         December's rent covers December, so Dec 12 and Dec 26 owe nothing.  Through Jan 23:
         1,200 + 600 + 600 = $2,400.00.
         """
-        rent = _made(seed_user, kind, MONTHLY, _DEC_1, "1200.00")
-        with _later(auth_client, _DEC_10):
-            _pay(auth_client, _row_of(rent, _DEC_1))
+        rent = recurring_item(seed_user, kind, MONTHLY, _DEC_1, "1200.00")
+        with signed_in_on(auth_client, _DEC_10):
+            _pay(auth_client, row_answering(rent, _DEC_1))
 
             _change(auth_client, rent, amount="600.00", **_repeats(_EVERY_PAYCHECK))
 
             assert _live_dates(rent)[:4] == [_DEC_1, _JAN_9, _JAN_23, _FEB_6]
             assert sum(
-                _reads(_row_of(rent, day), _DEC_10) for day in (_DEC_1, _JAN_9, _JAN_23)
+                price_read_at(row_answering(rent, day), _DEC_10) for day in (
+                    _DEC_1, _JAN_9, _JAN_23,
+                )
             ) == Decimal("2400.00")
             assert _places(rent)[1] == _DEC_1
             assert _places(rent)[2] == _JAN_9
 
-            _saved(auth_client, rent, name="Rent, by the paycheck")
+            save_edit(auth_client, rent, name="Rent, by the paycheck")
 
             assert _live_dates(rent)[:4] == [_DEC_1, _JAN_9, _JAN_23, _FEB_6]
 
@@ -218,10 +170,10 @@ class TestTheRulingsTwoCases:
         February costs 100 + 100 = $200.00.  "The 25th" said by a date gone by proposes
         Mar 25, and typing Mar 25 is the same edit.
         """
-        paying = _made(seed_user, kind, EVERY_PERIOD, _FEB_6, "100.00")
-        with _later(auth_client, _FEB_21):
+        paying = recurring_item(seed_user, kind, EVERY_PERIOD, _FEB_6, "100.00")
+        with signed_in_on(auth_client, _FEB_21):
             for day in (_FEB_6, _FEB_20):
-                _pay(auth_client, _row_of(paying, day))
+                _pay(auth_client, row_answering(paying, day))
 
             _change(
                 auth_client, paying, amount="200.00", starts_on=typed.isoformat(),
@@ -232,14 +184,14 @@ class TestTheRulingsTwoCases:
             assert _places(paying) == {
                 1: _FEB_6, 2: _FEB_20, 3: _MAR_25, 4: _APR_25, 5: _MAY_25,
             }
-            assert _reads(_row_of(paying, _MAR_25), _FEB_21) == Decimal("200.00")
+            assert price_read_at(row_answering(paying, _MAR_25), _FEB_21) == Decimal("200.00")
 
     def test_the_owner_may_start_it_sooner(self, auth_client, seed_user, kind):
         """The same edit with Feb 25 typed on Feb 21: a date ahead is the first, as typed."""
-        paying = _made(seed_user, kind, EVERY_PERIOD, _FEB_6, "100.00")
-        with _later(auth_client, _FEB_21):
+        paying = recurring_item(seed_user, kind, EVERY_PERIOD, _FEB_6, "100.00")
+        with signed_in_on(auth_client, _FEB_21):
             for day in (_FEB_6, _FEB_20):
-                _pay(auth_client, _row_of(paying, day))
+                _pay(auth_client, row_answering(paying, day))
 
             _change(
                 auth_client, paying, starts_on=_FEB_25.isoformat(),
@@ -259,9 +211,9 @@ class TestWhatStaysDue:
 
         "After the current month": Mar 25 as well would have March pay twice over.
         """
-        paying = _made(seed_user, kind, EVERY_PERIOD, _MAR_6, "100.00")
-        with _later(auth_client, date(2026, 3, 10)):
-            _pay(auth_client, _row_of(paying, _MAR_6))
+        paying = recurring_item(seed_user, kind, EVERY_PERIOD, _MAR_6, "100.00")
+        with signed_in_on(auth_client, date(2026, 3, 10)):
+            _pay(auth_client, row_answering(paying, _MAR_6))
 
             _change(
                 auth_client, paying, starts_on="2026-02-25", **_repeats(_EVERY_MONTH),
@@ -274,8 +226,8 @@ class TestWhatStaysDue:
         self, auth_client, seed_user, kind,
     ):
         """Yearly, due Dec 15 and unpaid, made monthly from Mar 1 on Dec 10: both are owed."""
-        yearly = _made(seed_user, kind, ANNUAL, _DEC_15, "1200.00")
-        with _later(auth_client, _DEC_10):
+        yearly = recurring_item(seed_user, kind, ANNUAL, _DEC_15, "1200.00")
+        with signed_in_on(auth_client, _DEC_10):
             _change(
                 auth_client, yearly, starts_on="2026-03-01", **_repeats(_EVERY_MONTH),
             )
@@ -292,9 +244,9 @@ class TestWhatStaysDue:
 
         January's is paid.  Feb 6 is February's first payday, so February is $600.00 twice.
         """
-        rent = _made(seed_user, kind, MONTHLY, _JAN_1, "1200.00")
-        with _later(auth_client, date(2026, 1, 25)):
-            _pay(auth_client, _row_of(rent, _JAN_1))
+        rent = recurring_item(seed_user, kind, MONTHLY, _JAN_1, "1200.00")
+        with signed_in_on(auth_client, date(2026, 1, 25)):
+            _pay(auth_client, row_answering(rent, _JAN_1))
 
             _change(
                 auth_client, rent, amount="600.00", starts_on=_FEB_6.isoformat(),
@@ -305,10 +257,10 @@ class TestWhatStaysDue:
 
     def test_a_deleted_one_holds_nothing_back(self, auth_client, seed_user, kind):
         """December paid and January's rent deleted: the first is still Jan 9, and is owed."""
-        rent = _made(seed_user, kind, MONTHLY, _DEC_1, "1200.00")
-        with _later(auth_client, _DEC_10):
-            _pay(auth_client, _row_of(rent, _DEC_1))
-            _delete(auth_client, _row_of(rent, _JAN_1))
+        rent = recurring_item(seed_user, kind, MONTHLY, _DEC_1, "1200.00")
+        with signed_in_on(auth_client, _DEC_10):
+            _pay(auth_client, row_answering(rent, _DEC_1))
+            delete_by_its_popover(auth_client, row_answering(rent, _JAN_1))
 
             _change(auth_client, rent, **_repeats(_EVERY_PAYCHECK))
 
@@ -320,8 +272,8 @@ class TestABillThePaychecksDoNotReachYet:
 
     def test_the_new_schedule_starts_with_it(self, auth_client, seed_user, kind):
         """Made monthly on May 31 with no date typed: Jun 15, not Jun 15 of next year."""
-        yearly = _made(seed_user, kind, ANNUAL, _JUN_15, "1200.00")
-        with _later(auth_client, date(2026, 5, 31)):
+        yearly = recurring_item(seed_user, kind, ANNUAL, _JUN_15, "1200.00")
+        with signed_in_on(auth_client, date(2026, 5, 31)):
             listed = _listed_and_saved(auth_client, yearly, **_repeats(_EVERY_MONTH))
 
             assert [one.due_after for one in listed.dates[:2]] == [
@@ -331,8 +283,8 @@ class TestABillThePaychecksDoNotReachYet:
 
     def test_a_date_typed_past_it_leaves_it_due(self, auth_client, seed_user, kind):
         """Monthly from Aug 1 typed: Jun 15's is still to come, as one in the plan would be."""
-        yearly = _made(seed_user, kind, ANNUAL, _JUN_15, "1200.00")
-        with _later(auth_client, date(2026, 5, 31)):
+        yearly = recurring_item(seed_user, kind, ANNUAL, _JUN_15, "1200.00")
+        with signed_in_on(auth_client, date(2026, 5, 31)):
             listed = _listed_and_saved(
                 auth_client, yearly, starts_on="2026-08-01", **_repeats(_EVERY_MONTH),
             )
@@ -348,8 +300,8 @@ class TestStartingWithABillStillDue:
 
     def test_the_yearly_bill_is_the_first_monthly_one(self, auth_client, seed_user, kind):
         """Yearly, due Dec 15, made monthly: Dec 15 of next year, or this one by its dot."""
-        yearly = _made(seed_user, kind, ANNUAL, _DEC_15, "1200.00")
-        with _later(auth_client, _DEC_10):
+        yearly = recurring_item(seed_user, kind, ANNUAL, _DEC_15, "1200.00")
+        with signed_in_on(auth_client, _DEC_10):
             listed = listed_by(auth_client, yearly, **_repeats(_EVERY_MONTH))
 
             assert "does the new schedule start with?" in listed.title
@@ -376,17 +328,17 @@ class TestStartingWithABillStillDue:
         The form's date is left out, as a locked box posts it, so the sentence names the
         date proposed: with Dec 15's paid for the year, Dec 15, 2026.
         """
-        yearly = _made(seed_user, kind, ANNUAL, _DEC_15, "1200.00")
-        with _later(auth_client, _DEC_10):
-            page = auth_client.get(f"{_url(yearly)}/edit").data.decode()
-            _pay(auth_client, _row_of(yearly, _DEC_15))
+        yearly = recurring_item(seed_user, kind, ANNUAL, _DEC_15, "1200.00")
+        with signed_in_on(auth_client, _DEC_10):
+            page = auth_client.get(f"{edit_door(yearly)}/edit").data.decode()
+            _pay(auth_client, row_answering(yearly, _DEC_15))
             payload = {
-                name: value for name, value in form_fields(page, _url(yearly))
+                name: value for name, value in form_fields(page, edit_door(yearly))
                 if name != "starts_on"
             } | {"next_due_taken_by": "1", **_repeats(_EVERY_MONTH)}
 
             response = auth_client.post(
-                _url(yearly), data=payload, follow_redirects=True,
+                edit_door(yearly), data=payload, follow_redirects=True,
             )
 
             assert response.status_code == 200
@@ -406,10 +358,10 @@ class TestTheOldBillsLeaveTheLine:
 
         Followed, it goes, and no paycheck's payment reads $1,250.00.
         """
-        rent = _made(seed_user, kind, MONTHLY, _DEC_1, "1200.00")
-        with _later(auth_client, _DEC_10):
-            _pay(auth_client, _row_of(rent, _DEC_1))
-            february = _row_of(rent, _FEB_1)
+        rent = recurring_item(seed_user, kind, MONTHLY, _DEC_1, "1200.00")
+        with signed_in_on(auth_client, _DEC_10):
+            _pay(auth_client, row_answering(rent, _DEC_1))
+            february = row_answering(rent, _FEB_1)
             _type_over(auth_client, february, "1250.00")
 
             _answered(
@@ -419,15 +371,15 @@ class TestTheOldBillsLeaveTheLine:
 
             assert _live_dates(rent)[:4] == [_DEC_1, _JAN_9, _JAN_23, _FEB_6]
             assert {
-                _reads(_row_of(rent, day), _DEC_10) for day in _live_dates(rent)[1:]
+                price_read_at(row_answering(rent, day), _DEC_10) for day in _live_dates(rent)[1:]
             } == {Decimal("600.00")}
 
     def test_one_kept_stays_beside_the_new_ones(self, auth_client, seed_user, kind):
         """The same edit answered "keep": Feb 1 stays, $1,250.00, and takes no paycheck's place."""
-        rent = _made(seed_user, kind, MONTHLY, _DEC_1, "1200.00")
-        with _later(auth_client, _DEC_10):
-            _pay(auth_client, _row_of(rent, _DEC_1))
-            february = _row_of(rent, _FEB_1)
+        rent = recurring_item(seed_user, kind, MONTHLY, _DEC_1, "1200.00")
+        with signed_in_on(auth_client, _DEC_10):
+            _pay(auth_client, row_answering(rent, _DEC_1))
+            february = row_answering(rent, _FEB_1)
             _type_over(auth_client, february, "1250.00")
 
             _answered(
@@ -437,7 +389,9 @@ class TestTheOldBillsLeaveTheLine:
 
             assert _live_dates(rent)[:5] == [_DEC_1, _JAN_9, _JAN_23, _FEB_1, _FEB_6]
             assert [
-                _reads(_row_of(rent, day), _DEC_10) for day in (_JAN_23, _FEB_1, _FEB_6)
+                price_read_at(row_answering(rent, day), _DEC_10) for day in (
+                    _JAN_23, _FEB_1, _FEB_6,
+                )
             ] == [Decimal("600.00"), Decimal("1250.00"), Decimal("600.00")]
 
     def test_two_bills_on_one_date_both_leave(self, seed_user):
@@ -445,8 +399,8 @@ class TestTheOldBillsLeaveTheLine:
 
         A date typed for a later one can put two there, each a real bill (task#6406).
         """
-        rent = _made(seed_user, "bill", MONTHLY, _DEC_1, "1200.00")
-        march = _row_of(rent, date(2026, 3, 1))
+        rent = recurring_item(seed_user, "bill", MONTHLY, _DEC_1, "1200.00")
+        march = row_answering(rent, date(2026, 3, 1))
         march.occurs_on = _FEB_1
         db.session.commit()
 
@@ -454,8 +408,8 @@ class TestTheOldBillsLeaveTheLine:
         db.session.commit()
 
         assert [
-            row.place_in_line for row in _rows(rent).values() if row.occurs_on == _FEB_1
+            row.place_in_line for row in every_row_of(rent).values() if row.occurs_on == _FEB_1
         ] == [None] * 2
         assert [
-            row.place_in_line for row in _rows(rent).values() if row.occurs_on > _FEB_1
+            row.place_in_line for row in every_row_of(rent).values() if row.occurs_on > _FEB_1
         ] == [None] * 3

@@ -34,6 +34,8 @@ from app.services import transaction_service
 from app.services.cash_ledger import account_opening_fact
 from app.services.grid_view_service import drawn_status
 from app.utils.dates import display_today
+from tests._card_payments import due_date_payment, payment_price
+from tests._card_terms import a_visa
 from tests._cards import (
     DRAWN_CREDIT,
     DRAWN_PAID,
@@ -42,8 +44,6 @@ from tests._cards import (
 )
 from tests._events import events_of, payment_of
 from tests._test_helpers import add_txn, generate_row_of, make_expense_template
-from tests.test_services.test_card_payment_follows_what_is_owed import _scheduled
-from tests.test_services.test_card_payment_price import _card, _price
 from tests.test_services.test_credit_puts_the_row_on_the_card import _groceries
 
 _EIGHT_HUNDRED = Decimal("800.00")
@@ -92,7 +92,7 @@ class TestPaidWithItsCardPicked:
         "Paid from" is preselected with the bill's own account, the Visa
         (``status_seam.tender_account_id_of``), so a one-click Paid picks it.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _paid(_groceries(seed_user, seed_periods[0], account=card))
 
         assert row.status_id == _status(StatusEnum.DONE)
@@ -101,7 +101,7 @@ class TestPaidWithItsCardPicked:
 
     def test_the_card_named_records_the_same_day(self, seed_user, seed_periods):
         """The Visa picked by name, as the popover's Paid posts it: the same Jan 3."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0], account=card)
         row = _paid(row, tender_account_id=card.id)
 
@@ -116,19 +116,21 @@ class TestPaidWithItsCardPicked:
         $0.00.  Dated today, the $800 would leave the Jan 5 statement for
         today's, and Jan 27 would read $0.00.
         """
-        card = _card(seed_user)
-        template = _scheduled(seed_user, card)
+        card = a_visa(seed_user)
+        template = due_date_payment(seed_user, card)
         row = _groceries(seed_user, seed_periods[0], account=card)
-        assert _price(template, _JAN_27, _JAN_6) == _EIGHT_HUNDRED, "precondition: marked or not"
+        assert payment_price(template, _JAN_27, _JAN_6) == _EIGHT_HUNDRED, (
+            "precondition: marked or not"
+        )
 
         _paid(row)
 
-        assert _price(template, _JAN_27, _JAN_6) == _EIGHT_HUNDRED
-        assert _price(template, _FEB_27, _JAN_6) == Decimal("0.00")
+        assert payment_price(template, _JAN_27, _JAN_6) == _EIGHT_HUNDRED
+        assert payment_price(template, _FEB_27, _JAN_6) == Decimal("0.00")
 
     def test_a_date_that_has_not_come_is_today(self, seed_user, seed_periods):
         """Dated ten days ahead: today, since money cannot move in the future."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         ahead = display_today() + timedelta(days=10)
         row = _paid(_groceries(seed_user, seed_periods[0], account=card, due_date=ahead))
 
@@ -142,7 +144,7 @@ class TestPaidWithItsCardPicked:
         A bill's own account is always one it may be paid from, so archiving the
         card neither refuses the bill nor sends it to checking.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0], account=card)
         card.is_active = False
         db.session.commit()
@@ -160,7 +162,7 @@ class TestPaidWithItsCardPicked:
         a Credit press is, which it was not until step#4602: what to do if the
         balance typed left the bill out.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         opened_on = account_opening_fact(card.id).opened_on
         row = _groceries(seed_user, seed_periods[0], account=card, due_date=opened_on)
 
@@ -212,7 +214,7 @@ class TestPaidWithItsCardPicked:
         it by ruling R-G), and dated by its due date a true-up on or after
         that day would absorb the $200.00 (the review of task#3234).
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         template = make_expense_template(
             db.session, seed_user, amount="200.00", name="Gas",
             category_key=next(iter(seed_user["categories"])), is_envelope=True, account=card,
@@ -234,7 +236,7 @@ class TestPaidWithCashPicked:
 
         Checking pays it that month, so nothing changes from a checking row.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         checking = seed_user["account"]
         row = _groceries(seed_user, seed_periods[0], account=card)
         row = _paid(row, tender_account_id=checking.id)
@@ -244,7 +246,7 @@ class TestPaidWithCashPicked:
 
     def test_a_bill_on_checking_is_today(self, seed_user, seed_periods):
         """A Groceries row on Checking dated Jan 3, Paid: today, with a Visa in the app."""
-        _card(seed_user)
+        a_visa(seed_user)
         checking = seed_user["account"]
         row = _paid(_groceries(seed_user, seed_periods[0], account=checking))
 
@@ -256,7 +258,7 @@ class TestMoneyComingInOntoTheCard:
 
     def test_a_refund_living_on_the_card_keeps_its_date(self, seed_user, seed_periods):
         """A $25.00 refund on the Visa dated Jan 3, Received: dated Jan 3, on the Visa."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _paid(_refund(seed_user, seed_periods[0], card))
 
         assert row.status_id == _status(StatusEnum.RECEIVED)
@@ -266,7 +268,7 @@ class TestMoneyComingInOntoTheCard:
         self, seed_user, seed_periods,
     ):
         """A $25.00 refund on Checking, Received into the Visa (ruling#3310): Jan 3."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         refund = _refund(seed_user, seed_periods[0], seed_user["account"])
         row = _paid(refund, tender_account_id=card.id)
 

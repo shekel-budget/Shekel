@@ -29,13 +29,19 @@ from app.services.recurrence import (
     reauthor_rule,
     recurrence_spec,
 )
+from tests._definition_edits import save_edit
+from tests._held_clock import held_at, signed_in_on
+from tests._recurring_items import (
+    dates_by_place,
+    every_row_of,
+    monthly_item,
+    row_answering,
+    terms_by_place,
+)
 from tests.test_routes._coming_dates_list import listed_by
-from tests.test_routes.test_a_line_re_dated import _monthly, _pay, _rows
+from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_an_end_before_the_current_dates import _NEVER, _ends
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates, _saved
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates
 from tests.test_routes.test_what_a_loans_start_leaves_alone import (
     _loan,
     _own_payment,
@@ -59,31 +65,10 @@ def _gives_up(definition, after_place, goes_on_at, day):
         kept_through=after_place,
     ), calendar_for(definition.user_id))
     db.session.commit()
-    for row in _rows(definition).values():
+    for row in every_row_of(definition).values():
         if after_place < row.place_in_line < goes_on_at:
             db.session.delete(row)
     db.session.commit()
-
-
-def _sets(definition):
-    """``[(first place, last place, first date)]`` of each set of terms, read back."""
-    db.session.expire_all()
-    line = authored_line(definition.recurrence_rule)
-    return [
-        *(
-            (terms.spec.starts_at_place, terms.through_place, terms.spec.stated_day)
-            for terms in line.earlier
-        ),
-        (line.newest.starts_at_place, None, line.newest.stated_day),
-    ]
-
-
-def _by_place(definition):
-    """``{place: the date it answers}`` of *definition*'s live rows."""
-    return {
-        row.place_in_line: row.occurs_on for row in _rows(definition).values()
-        if not row.is_deleted
-    }
 
 
 def _due_after(client, definition, **typed):
@@ -106,17 +91,17 @@ class TestABillFromBeforeTheBreak:
     @pytest.fixture(autouse=True)
     def _on_apr_20(self):
         """Today is Apr 20, inside Apr 10's paycheck."""
-        with _held_at(date(2026, 4, 20)):
+        with held_at(date(2026, 4, 20)):
             yield
 
     @pytest.fixture(name="gym")
     def _gym(self, auth_client, seed_user, kind):
         """The gym, goes on from May 10 at the 5th place."""
-        gym = _monthly(seed_user, kind, date(2026, 1, 10))
+        gym = monthly_item(seed_user, kind, date(2026, 1, 10))
         for month in (1, 2):
-            _pay(auth_client, _row_of(gym, date(2026, month, 10)))
+            _pay(auth_client, row_answering(gym, date(2026, month, 10)))
         _gives_up(gym, 3, 5, date(2026, 5, 10))
-        assert _by_place(gym) == {
+        assert dates_by_place(gym) == {
             1: date(2026, 1, 10), 2: date(2026, 2, 10), 3: date(2026, 3, 10),
             5: date(2026, 5, 10),
         }
@@ -124,26 +109,26 @@ class TestABillFromBeforeTheBreak:
 
     def test_the_later_bills_follow_and_the_break_stays(self, auth_client, gym):
         """May 20 for March's: May's bill is Jun 20, past the saved paychecks, and no April."""
-        march = _row_of(gym, date(2026, 3, 10)).id
+        march = row_answering(gym, date(2026, 3, 10)).id
         typed = {"starts_on": "2026-05-20", "next_due_taken_by": "3"}
 
         assert _due_after(auth_client, gym, **typed)[:3] == [
             date(2026, month, 20) for month in (5, 6, 7)
         ]
-        _saved(auth_client, gym, **typed)
+        save_edit(auth_client, gym, **typed)
 
-        assert _by_place(gym) == {
+        assert dates_by_place(gym) == {
             1: date(2026, 1, 10), 2: date(2026, 2, 10), 3: date(2026, 5, 20),
         }
-        assert _row_of(gym, date(2026, 5, 20)).id == march
-        assert _sets(gym) == [
+        assert row_answering(gym, date(2026, 5, 20)).id == march
+        assert terms_by_place(gym) == [
             (1, 2, date(2026, 1, 10)), (3, 3, date(2026, 5, 20)),
             (5, None, date(2026, 6, 20)),
         ]
 
     def test_an_end_after_a_count_adds_no_bill(self, auth_client, gym):
         """Ending after 6, March's, May's and June's are left, and three stay left."""
-        _saved(auth_client, gym, **_AFTER_SIX)
+        save_edit(auth_client, gym, **_AFTER_SIX)
         assert recurrence_spec(gym.recurrence_rule).end_bound == EndsAfterOccurrences(6)
         assert _due_after(auth_client, gym) == [
             date(2026, 3, 10), date(2026, 5, 10), date(2026, 6, 10),
@@ -155,27 +140,27 @@ class TestABillFromBeforeTheBreak:
 
     def test_a_day_gone_by_moves_both_sides_of_the_break(self, auth_client, gym):
         """March's put off to May 20, then "Apr 5" typed: every bill left is on the 5th."""
-        _saved(auth_client, gym, starts_on="2026-05-20", next_due_taken_by="3")
+        save_edit(auth_client, gym, starts_on="2026-05-20", next_due_taken_by="3")
         typed = {"starts_on": "2026-04-05"}
 
         assert _due_after(auth_client, gym, **typed)[:3] == [
             date(2026, month, 5) for month in (5, 6, 7)
         ]
-        _saved(auth_client, gym, **typed)
+        save_edit(auth_client, gym, **typed)
 
-        assert _sets(gym) == [
+        assert terms_by_place(gym) == [
             (1, 2, date(2026, 1, 10)), (3, 3, date(2026, 5, 5)),
             (5, None, date(2026, 6, 5)),
         ]
 
     def test_a_bill_after_the_break_moves_alone(self, auth_client, gym):
         """May 20 with no pick is May's: March's stays overdue on Mar 10, and no April."""
-        _saved(auth_client, gym, starts_on="2026-05-20")
+        save_edit(auth_client, gym, starts_on="2026-05-20")
 
         assert _live_dates(gym) == [
             date(2026, 1, 10), date(2026, 2, 10), date(2026, 3, 10), date(2026, 5, 20),
         ]
-        assert _sets(gym) == [
+        assert terms_by_place(gym) == [
             (1, 3, date(2026, 1, 10)), (5, None, date(2026, 5, 20)),
         ]
 
@@ -188,20 +173,20 @@ def test_a_bill_ended_and_started_again(auth_client, seed_user, kind):
     Mar 20 for February's then leaves April's paid on Apr 25, which stands for Apr 20, and May's
     is May 20.  Before, March's was planned again on Apr 20.
     """
-    with _later(auth_client, date(2026, 2, 16)):
-        rent = _monthly(seed_user, kind, date(2026, 2, 25))
-        _pay(auth_client, _row_of(rent, date(2026, 4, 25)))
-        _saved(auth_client, rent, **_ends(date(2026, 2, 28)))
-        _saved(auth_client, rent, starts_on="2026-05-25", **_NEVER)
-        assert _by_place(rent) == {1: date(2026, 2, 25), 3: date(2026, 4, 25)}
+    with signed_in_on(auth_client, date(2026, 2, 16)):
+        rent = monthly_item(seed_user, kind, date(2026, 2, 25))
+        _pay(auth_client, row_answering(rent, date(2026, 4, 25)))
+        save_edit(auth_client, rent, **_ends(date(2026, 2, 28)))
+        save_edit(auth_client, rent, starts_on="2026-05-25", **_NEVER)
+        assert dates_by_place(rent) == {1: date(2026, 2, 25), 3: date(2026, 4, 25)}
         typed = {"starts_on": "2026-03-20", "next_due_taken_by": "1"}
 
         assert _due_after(auth_client, rent, **typed)[:2] == [
             date(2026, 3, 20), date(2026, 5, 20),
         ]
-        _saved(auth_client, rent, **typed)
+        save_edit(auth_client, rent, **typed)
 
-    assert _by_place(rent) == {
+    assert dates_by_place(rent) == {
         1: date(2026, 3, 20), 3: date(2026, 4, 25), 4: date(2026, 5, 20),
     }
 
@@ -214,14 +199,14 @@ def test_a_card_payment_sent_to_another_card(auth_client, payment, amex):
     down as the Visa's 27th.
     """
     _gives_up(payment, 2, 4, date(2026, 4, 27))
-    with _later(auth_client, date(2026, 2, 1)):
+    with signed_in_on(auth_client, date(2026, 2, 1)):
         _moved(auth_client, payment, amex)
 
-    assert _by_place(payment) == {
+    assert dates_by_place(payment) == {
         1: date(2026, 1, 27), 2: date(2026, 2, 10), 4: date(2026, 3, 10),
         5: date(2026, 4, 10), 6: date(2026, 5, 10),
     }
-    assert _sets(payment)[-2:] == [
+    assert terms_by_place(payment)[-2:] == [
         (2, 2, date(2026, 2, 10)), (4, None, date(2026, 3, 10)),
     ]
     assert {spec.unit for spec in authored_line(payment.recurrence_rule).specs[-2:]} == {
@@ -236,7 +221,7 @@ def test_a_loans_payment_from_before_the_break_stays(auth_client, seed_user):
     On Mar 10 March's is the 37th.  It stays on Mar 18 and May's, the 39th, is May 20: a start
     at March's owed April's again.
     """
-    with _later(auth_client, date(2026, 3, 10)):
+    with signed_in_on(auth_client, date(2026, 3, 10)):
         loan = _loan(seed_user, date(2023, 2, 14), 18)
         own = _own_payment(seed_user, loan)
         _gives_up(own, 37, 39, date(2026, 5, 18))
@@ -244,5 +229,5 @@ def test_a_loans_payment_from_before_the_break_stays(auth_client, seed_user):
         _set_payment_day(auth_client, loan, 20)
 
     assert {
-        place: day for place, day in _by_place(own).items() if place >= 37
+        place: day for place, day in dates_by_place(own).items() if place >= 37
     } == {37: date(2026, 3, 18), 39: date(2026, 5, 20)}

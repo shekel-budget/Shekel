@@ -72,19 +72,13 @@ from app.services.statement_match import (
 
 from app.services.statement_match import _resolve
 
+from tests._filed_lines import an_envelope, an_unexplained_outflow, answered, filed_by
+from tests._ledger_rows import a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import capture_sql_statements, create_account_of_type
 
-from ._builders import (
-    answered,
-    a_bank_line,
-    a_scope,
-    a_submission,
-    a_transaction,
-    an_envelope,
-    an_import,
-    an_unexplained_outflow,
-    filed_by,
-)
 
 # The same bound ``test_user_write_lock`` grades its blocking with: long
 # enough that a free lock is never mistaken for a held one, short enough that

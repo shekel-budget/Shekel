@@ -39,10 +39,37 @@ def limited_app():
     try:
         yield limited
     finally:
-        with limited.app_context():
-            db.engine.dispose()
-        limiter.reset()
-        limiter.enabled = False
+        disable_limiter(limited)
+
+
+def disable_limiter(rate_app):
+    """Tear down the per-test limiter / app state.
+
+    Disposes the secondary app's SQLAlchemy engine to release database
+    connections, clears the rate-limit storage's counter state so a
+    later test cannot inherit stale counts via the module-level
+    singleton, then disables the limiter so the *next* test starts
+    with rate-limiting off (the suite's default).
+
+    Counter reset rationale: ``limiter.init_app(rate_app)`` gave the
+    limiter a fresh MemoryStorage for the test's
+    rate_app.  Calling ``init_app`` again on a *different* fresh app
+    in a later test would build a brand-new MemoryStorage, so the
+    counters do not normally bleed across tests.  But the module-
+    level limiter is a singleton, and a future test that flipped
+    ``limiter.enabled = True`` *without* calling ``init_app`` would
+    inherit the storage left here -- including any non-zero counters
+    from this test's requests.  ``limiter.reset()`` clears those
+    counters defensively so that pattern (currently unused but
+    architecturally possible) cannot reintroduce the order-dependent
+    false-confidence failure mode the testing-standards "zero
+    tolerance for failing tests" rule is designed to prevent.  See
+    shekel-audits/security-2026-04-15/c-38-followups.md Issue 2a.
+    """
+    with rate_app.app_context():
+        db.engine.dispose()
+    limiter.reset()
+    limiter.enabled = False
 
 
 def through_nginx(client_address):

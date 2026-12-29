@@ -28,8 +28,9 @@ from tests._events import event_of
 from tests._every_balance import every_balance
 from tests._form_controls import enabled_form_controls
 from tests._test_helpers import derived_span, field_is_disabled
+from tests.test_routes._row_cards import placed_one_off, row_card, submit_row_card
 
-from ._helpers import _card, _placed, _recurring, _submit
+from ._helpers import _recurring
 
 # The paychecks of ``seed_periods_today``: the one holding today, and the two after it.
 _NOW, _NEXT, _AFTER = 4, 5, 6
@@ -47,7 +48,7 @@ def _rent(seed_user):
 
 def _pharmacy(seed_user, period, *, paid=True):
     """The $80.00 one-off in *period* under Groceries, *paid* from checking or not, committed."""
-    row = _placed(seed_user, period, name="Pharmacy", amount="80.00")
+    row = placed_one_off(seed_user, period, name="Pharmacy", amount="80.00")
     if paid:
         transaction_service.settle_transaction(row)
         db.session.commit()
@@ -116,8 +117,8 @@ class TestAPaidOneOff:
         assert paid != without, "CONTROL: the balances read the payment"
         before = event_of(row)
 
-        assert not field_is_disabled(_card(auth_client, row), "category_id")
-        response = _submit(auth_client, row, category_id=str(_rent(seed_user)))
+        assert not field_is_disabled(row_card(auth_client, row), "category_id")
+        response = submit_row_card(auth_client, row, category_id=str(_rent(seed_user)))
 
         assert response.status_code == 200
         assert response.headers["HX-Trigger"] == "gridRefresh", "it moves to another line"
@@ -140,7 +141,7 @@ class TestAPaidOneOff:
         db.session.commit()
         balances = every_balance(seed_user, seed_periods_today)
 
-        response = _submit(auth_client, row, category_id=str(_rent(seed_user)))
+        response = submit_row_card(auth_client, row, category_id=str(_rent(seed_user)))
 
         assert response.status_code == 200
         assert _filed(row, waiting, cancelled, deleted) == (
@@ -155,7 +156,7 @@ class TestAPaidOneOff:
         row = _pharmacy(seed_user, seed_periods_today[_NOW])
         waiting = _another_row_of(row, seed_user, seed_periods_today[_NEXT])
 
-        response = _submit(auth_client, waiting, category_id=str(_rent(seed_user)))
+        response = submit_row_card(auth_client, waiting, category_id=str(_rent(seed_user)))
 
         assert response.status_code == 200
         assert _filed(row, waiting) == ([_rent(seed_user)] * 2, _rent(seed_user))
@@ -176,7 +177,7 @@ class TestAPaidOneOff:
         waiting.category_id = _rent(seed_user)
         db.session.commit()
 
-        response = _submit(auth_client, row, notes="for the cold")
+        response = submit_row_card(auth_client, row, notes="for the cold")
 
         assert response.status_code == 200
         assert _fresh(row).notes == "for the cold"
@@ -189,7 +190,7 @@ class TestAPaidOneOff:
         row = _pharmacy(seed_user, seed_periods_today[_NOW])
         waiting = _another_row_of(row, seed_user, seed_periods_today[_NEXT])
         drawn = waiting.version_id
-        assert _submit(
+        assert submit_row_card(
             auth_client, row, category_id=str(_rent(seed_user)),
         ).status_code == 200
 
@@ -213,7 +214,7 @@ class TestAPaidOneOff:
         db.session.add(theirs)
         db.session.commit()
 
-        response = _submit(auth_client, row, category_id=str(theirs.id))
+        response = submit_row_card(auth_client, row, category_id=str(theirs.id))
 
         assert response.status_code == 404
         assert _filed(row) == ([groceries], groceries)
@@ -261,9 +262,9 @@ class TestWhereItStaysShut:
         transaction_service.apply_requested_status(row, _status(StatusEnum.CANCELLED))
         db.session.commit()
         groceries = row.category_id
-        assert 'name="category_id"' not in _card(auth_client, row)
+        assert 'name="category_id"' not in row_card(auth_client, row)
 
-        response = _submit(auth_client, row, category_id=str(_rent(seed_user)))
+        response = submit_row_card(auth_client, row, category_id=str(_rent(seed_user)))
 
         assert response.status_code == 400
         assert (
@@ -286,4 +287,4 @@ class TestWhereItStaysShut:
             transaction_service.apply_requested_status(row, _status(status))
         db.session.commit()
 
-        assert 'name="category_id"' not in _card(auth_client, row)
+        assert 'name="category_id"' not in row_card(auth_client, row)

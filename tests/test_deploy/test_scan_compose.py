@@ -6,7 +6,7 @@ own python, holding nothing of the host and on no network.
 
 Text-based, as the base compose file's hardening tests are (``test_container_hardening.py``):
 the file is parsed, never run.  What Grype does under these settings was measured on the
-rootless daemon 2026-11-13 (task#3715), and again at v0.122.1 2026-12-16 (task#4736): a run
+rootless daemon 2026-11-13 (task#3715), and again at v0.124.0 2026-12-28 (task#7521): a run
 on a real image's file exits 0 with its JSON on standard output; an update source it cannot
 reach, a database older than the age allowed, a file that is no image and an unset
 ``SCAN_IMAGE`` each exit 1 with nothing there.  And

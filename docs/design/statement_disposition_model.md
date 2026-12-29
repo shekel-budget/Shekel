@@ -14,6 +14,11 @@ written down.
 
 Last evaluated: 2026-09-04, against `origin/dev` at `029c36ed`.
 
+**Settled since, as of 2026-12-29: a match that names no app row cannot exist.** The keys from a
+match to its payments and purchases stopped cascading (migration `c4a4e7d1b9f2`), which deleted
+`act_still_names_a_row`, and a record a match names is not removed until that match is undone
+(step#7253), which deleted `match_withdrawal`. Each place below that rested on either says so.
+
 ## Method
 
 - Read in full: `app/services/statement_match/` `_verbs.py`, `_panel.py`, `_cards.py`, `_batch.py`,
@@ -79,7 +84,7 @@ column. TRANSFER lands nowhere.
 | what it costs | site | in its own words |
 |---|---|---|
 | Exclusivity is not a key | `_skipping.py` | *"no CHECK can carry it"* -- the pair spans two tables, so it is held by two app-tier reads (`matched_among`, `skipped_among`) plus a `FOR NO KEY UPDATE` lock in both doors, because at `READ COMMITTED` two tabs otherwise interleave into a line carrying both answers with nothing raising |
-| Explained is not a row's existence | `_candidates.act_still_names_a_row` | deleting the app rows a match names leaves the act holding its line forever, so every read filters on an `EXISTS`, and `match_withdrawal` cleans up at five enumerated doors: *"a sixth door written next year will not know to call it"* |
+| Explained is not a row's existence | `_candidates.act_still_names_a_row` | deleting the app rows a match names leaves the act holding its line forever, so every read filters on an `EXISTS`, and `match_withdrawal` cleans up at five enumerated doors: *"a sixth door written next year will not know to call it"*. **Settled since**: both are deleted, and no act can hold a line and no row |
 | Authorship is per-store | `statement_line_skip.py` | the column ruling **R-GT** requires exists on one store and not the other |
 | The rule receipt cannot itemise a skip | `_filing.import_filed_acts` | it selects `StatementMatch.filed_at_import.is_(True)`; a skip leaves no `StatementMatch`, so it gets no receipt item and no one-click undo -- which is exactly what rulings **R-GH** and **R-GG** promise |
 | Undisposed is two anti-joins | `_undisposed.undisposed` | *"two acts are two facts"* |
@@ -184,7 +189,7 @@ Not "simplifies". Deletes.
 | `_skipping._line_on`'s `FOR NO KEY UPDATE` lock, and the interleaving argument beside it | the app-tier half of `R-HP` under concurrency |
 | `_undisposed.matched_among` and `_undisposed.skipped_among` | the two directions of the same exclusivity |
 | one of the two `NOT IN` terms in `_undisposed.undisposed` | *"two acts are two facts"* |
-| `_candidates.act_still_names_a_row` and most of `app/services/match_withdrawal` | see section 5: conditional |
+| `_candidates.act_still_names_a_row` and `app/services/match_withdrawal` | deleted since, without this design: see section 5 |
 | the second undo door, its schema and its route | one act, one undo |
 | `_cards.CardKind`'s third arm | one card, with a verb-keyed argument block |
 | `AddAct` | `LinePipeline` is the same partition, and the disposition names it |
@@ -239,30 +244,19 @@ Three further rules for the surface, each with a reason:
 Stated because a design that claims a fence is deleted, and leaves it standing, is worse than one
 that keeps it.
 
-**The UNIQUE key in 2.1 replaces the exclusivity fence only if a disposition that has stopped
-claiming is DELETED rather than filtered.** Today a match whose app rows were cascade-deleted
-survives as a zombie and `act_still_names_a_row` filters it out of every read. Under the new shape
-the same cascade must remove the disposition, or a stale MATCH row will block a later SKIP on a line
-that is genuinely unanswered. A per-line foreign key does not do it, because a group names several
-rows and losing one of them diminishes the act rather than ending it; what is needed is that a group
-holding NO app-row member ceases to exist, which is an `AFTER DELETE` trigger on the members.
-
-That is a fence in the database rather than an absence of one. It is still strictly better than what
-is there -- it is TOTAL where `match_withdrawal`'s five enumerated doors are not, and its own
-docstring names the three doors it cannot cover -- but it is a trigger, and this document does not
-pretend otherwise.
-
-Without that piece the design still buys authorship, one receipt, one undo, one card kind and one
-vocabulary. It does not buy the key.
+**The UNIQUE key in 2.1 replaces the exclusivity fence only if no disposition outlives its claim.**
+A match whose app rows were gone would block a later SKIP on a line that is genuinely unanswered. On
+2026-09-04 one could be left so by a cascade, a filter hid it from every read, and this section
+asked for an `AFTER DELETE` trigger to end it. **None can be left so now**: the members' keys to a
+payment and a purchase are `NO ACTION`, and the one act that takes a record off the books refuses
+while a match names it (`money_writer.remove`, step#7253). So the key needs no trigger and no
+filter.
 
 ## 6. The forks still owed a ruling
 
-1. **Does the trigger in section 5 ship with the container, or is the zombie filter kept?** The
-   first costs a trigger and a migration; the second keeps `act_still_names_a_row` and gives up the
-   key, which is most of the reason to do the work.
-   **A third option since `bank_import:R-BI18` (2026-09-18): neither** -- `X-hc` makes the state
-   unrepresentable (the members' row-side keys NO ACTION, every moving door refusing while the act
-   stands), so there is nothing for a trigger or a filter to catch; `X-gl-2` waits on `X-hc`.
+1. **Did the trigger in section 5 ship with the container, or was the zombie filter kept?** Neither,
+   by ruling#563 (2026-09-18): the state cannot be stored, as section 5 says, so there is nothing
+   for a trigger or a filter to catch.
 2. **Does `never a purchase` migrate to a refusal flag, or is it re-stated per merchant?** On the
    measured data (2026-08-19) the developer holds 30 standing rules and the answer is load-bearing
    on the Capital One family; a migration is mechanical, but if those merchants become TRANSFER
@@ -317,8 +311,7 @@ that this document and the cards cannot describe different work.
 - **The store.** `budget.line_dispositions`, its migration and its backfill from the two existing
   act tables, with the readers repointed. It is the whole of section 2.1 and it moves no money: a
   disposition records what already happened.
-- **The zombie cascade** (fork 2). The trigger of section 5 and the deletion of
-  `act_still_names_a_row` and most of `match_withdrawal`.
+- **The zombie cascade** (fork 1). Built outside this design (section 5): nothing of it is left.
 - **The rule.** Section 2.2: the disposition column, the refusal flag, the migration off
   `never_a_purchase`, and `RuleAnswer`'s replacement by the verb set.
 - **The consent.** Section 2.3: two batch types, and `__post_init__` deleted.

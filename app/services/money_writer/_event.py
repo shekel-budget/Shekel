@@ -204,7 +204,7 @@ def edit(
     **The amount a matched bank line says is restated by every save of its page and never
     stored** (step#7252): put down as $40.00 and matched to a line of $41.50, a purchase is
     shown at $41.50, and a save that renames it says $41.50 again.  A bought day posted back
-    is the save's to drop (``entry_service.update_entry``): the CC tick frees the line first.
+    is the save's to drop (``entry_service.update_entry``).
 
     **A purchase changed here is changed by a person**: its list is the one door that asks, and a
     purchase a match made is then theirs (:mod:`._by_hand`).

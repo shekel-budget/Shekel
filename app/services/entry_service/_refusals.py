@@ -39,7 +39,7 @@ def purchases_are_closed(txn: Transaction) -> bool:
     **One rule for every act and every reader** (**ruling#4901**): the
     purchase doors refuse an add, an edit and a delete on it, the purchase list
     prints :func:`closed_purchases_refusal`'s sentence where the add form would
-    stand (:class:`~app.services.entry_service._removals.PurchaseControls`),
+    stand (:class:`~app.services.entry_service._controls.PurchaseControls`),
     and the statement matcher asks it before it offers a row a purchase.
 
     **What decides it is what the row RECORDS, never that it has settled.**  A

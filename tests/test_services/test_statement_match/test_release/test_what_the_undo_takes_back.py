@@ -7,14 +7,13 @@ from decimal import Decimal
 
 import pytest
 
-from app.exceptions import ValidationError
+from app.exceptions import MatchedToABankLine
 from app.extensions import db
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import (
     entry_service,
-    match_press,
     statement_match,
     transaction_service,
 )
@@ -356,14 +355,13 @@ class TestWhatTheUndoLEAVESStanding:
         assert released.removed_cash == Decimal("-57.96")
         assert _balance_on(seed_user, read_on) == before
 
-    def test_a_leftover_goes_to_no_other_account_while_its_line_is_shared(self, seed_user):
+    def test_a_leftover_goes_to_no_other_account_while_it_is_matched(self, seed_user):
         """The undo asks no account, and this is what makes that safe (step#6233).
 
         Two bills of $100.00 and $80.00 against one line of -$190.00 leave
         $10.00, which the match records as a row of its own.  The owner says it was
-        paid from Savings: refused, since the two bills alone are not the $190.00
-        (ruling#563).  So the undo finds it where the match put it, and takes that
-        -$10.00 back.
+        paid from Savings: refused until the match is undone (ruling#563).  So the undo
+        finds it where the match put it, and takes that -$10.00 back.
         """
         opened = seed_user["bootstrap_period"].start_date
         savings = add_savings(seed_user, observed_on=opened)
@@ -387,15 +385,13 @@ class TestWhatTheUndoLEAVESStanding:
             Transaction.category_id.is_(None),
         ).one()
 
-        with pytest.raises(ValidationError, match="with 2 other items"):
-            with match_press.Press(match_press.Shown(frozenset())) as press:
-                transaction_service.apply_requested_status(
-                    leftover, leftover.status_id,
-                    stated=transaction_service.StatedRecord(
-                        tender_account_id=savings.id,
-                    ),
-                    press=press,
-                )
+        with pytest.raises(MatchedToABankLine, match="undo the match first"):
+            transaction_service.apply_requested_status(
+                leftover, leftover.status_id,
+                stated=transaction_service.StatedRecord(
+                    tender_account_id=savings.id,
+                ),
+            )
         db.session.rollback()
         assert paid_on(leftover, savings.id) == Decimal("0.00")
         assert paid_on(leftover, seed_user["account"].id) == Decimal("-10.00")

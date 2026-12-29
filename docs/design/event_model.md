@@ -499,8 +499,8 @@ refused above the writer, but for that one move, and step#6240 settles each.
 - `transfer_service/`: what is said of an unpaid transfer's two accounts, `after_balance_id` and
   `paying_after_balance_id`, which stay the transfer's. A few reads in the middle of a save, where a
   query would save the transfer half-made, go at step#6237.
-- `statement_match/`, `statement_import/` and `match_withdrawal.py`: the match's own record of which
-  lines and which records it joined, which step#6237 moves onto the side.
+- `statement_match/` and `statement_import/`: the match's own record of which lines and which
+  records it joined, which step#6237 moves onto the side.
 - `card_cash_back.py`: `form_key`, by which a form sent twice records one redemption.
 
 There is no value for the event itself yet, since nothing reads one: its day and its name are on the

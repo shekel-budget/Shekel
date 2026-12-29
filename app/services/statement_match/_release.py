@@ -9,7 +9,7 @@ order (step#7253):
    record of what a match made passes to the match still showing it, and what stays as the
    owner's own is written as his;
 3. each payment that only a match said was made is undone, as its own Undo button undoes it.
-   After the matches, since a matched payment may not be undone;
+   After the matches, since a matched payment is not undone (``money_writer._matched``);
 4. what they made goes, each thing through the door that owns it: purchases, then the envelopes
    that held them and the items made whole, then transfers with their one-time item;
 5. an envelope left standing that closed on an ended line's day closes on the latest day of what
@@ -97,10 +97,7 @@ def release_matches(
     if plan.refusal is not None:
         raise ValidationError(plan.refusal)
 
-    release(
-        [share.side.id for match in matches for share in named[match.id]],
-        hand_on=plan.handed_on, his=plan.his,
-    )
+    release(asked, hand_on=plan.handed_on, his=plan.his)
     for item in plan.unpaid:
         _unpay(item, owner_id)
     for item in sorted(plan.removed, key=_removal_order):

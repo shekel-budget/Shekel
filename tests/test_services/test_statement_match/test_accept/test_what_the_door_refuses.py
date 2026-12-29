@@ -15,13 +15,13 @@ from app.services import entry_service, statement_match, transaction_service
 from app.services.row_valuation import settled_figure
 from app.services.statement_match import ReviewedLine
 
-from tests._events import event, matches, payment_of
+from tests._events import event, matches, payment_of, unmatched
 from tests._cards import add_card
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._match_submission import a_submission
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_sighting, an_import
-from tests._test_helpers import an_entered_day, undo_payment, typed
+from tests._test_helpers import an_entered_day, typed
 
 from ._helpers import _submit
 
@@ -457,12 +457,10 @@ class TestEveryOtherRefusalFires:
     def test_a_purchase_under_an_undone_matched_envelope_matches(self, seed_user):
         """An envelope matched WHOLE, undone, then given a purchase: the purchase matches.
 
-        An EMPTY envelope is worth its plan and is matched whole.  The undo
-        takes its payment and the match away, so the `-$100.00` line is
-        unexplained again and the `$25.00` purchase is matched to its own.
-        A purchase beside the match a revert left standing was refused, "would
-        count the same money twice", until finding **CC-385** (plan step
-        ``credit_card:CC-5-4a-5``, leaf 5c-2b) measured that false.
+        An EMPTY envelope is worth its plan and is matched whole, which pays
+        it.  Undoing the match takes that payment back, so the `-$100.00`
+        line is unexplained again and the `$25.00` purchase is matched to its
+        own.
         """
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date
@@ -476,7 +474,9 @@ class TestEveryOtherRefusalFires:
         assert envelope.status.is_settled
         db.session.commit()
 
-        undo_payment(envelope)
+        (whole,) = matches()
+        unmatched(whole)
+        assert payment_of(envelope) is None
         assert not matches()
         purchase = a_purchase(
             seed_user, envelope, amount="25.00", purchased_on=bank_day,

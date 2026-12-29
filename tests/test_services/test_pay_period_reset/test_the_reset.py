@@ -560,11 +560,7 @@ class TestResetRefusals:
             # in that order, because the database refuses a payment written
             # under a hidden row (R-CC89) and a row hidden holding one
             # (R-CC92).  Rule-5 re-expressions, developer-confirmed 2026-09-23.
-            money_writer.remove(
-                [entry.id for entry in deleted.entries], user_id,
-                because=money_writer.LEFT_THE_BOOKS,
-                press=None,
-            )
+            money_writer.remove([entry.id for entry in deleted.entries])
             deleted.is_deleted = True
             db.session.commit()
 

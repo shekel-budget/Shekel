@@ -1,20 +1,21 @@
 """A record and the bank lines that show it: joining them, and letting them go.
 
-**One function joins and one frees** (step#6235's Decision).  A match goes whole: undoing it
-takes every record it names, and a removal or a move of one frees the line only where it is
-the line's one record (**ruling#563**).  The database holds both to the same end: a match naming
-no record is unrepresentable (ruling **R-CC54**).
-
-**Neither checks what a page showed.**  Undo is asked of the bank line itself, so its page
-names no line to compare; removing a record and moving one do, and each checks before it
-writes.
+**One function joins and one frees** (step#6235's Decision), and undoing the match is the one
+act that frees: no other changes or removes a record while a line is matched to it
+(:mod:`._matched`).  **A match goes whole**, so it is matches that are let go and never
+records: taking one item out of a line it shares would leave the others explaining more than
+they moved (**ruling#563**), and nothing here can be asked to.  The database holds both to the
+same end: a match naming no record is unrepresentable (ruling **R-CC54**).
 
 **What a match brought into existence is recorded with it**, because undoing the match takes the
 thing back, unless a person has changed it since (:mod:`._by_hand`).
 """
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.extensions import db
 from app.models.statement_match import (
@@ -24,10 +25,8 @@ from app.models.statement_match import (
 )
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.services.match_withdrawal import matches_split
 
 from ._line_goes import AsShown, end_the_banks_day
-from ._matched import reject_leaving_others
 from ._records import records, transfer_of
 
 
@@ -145,47 +144,36 @@ def attach(joined: Joined, *, rest_side_id: int) -> int:
 
 
 def release(
-    side_ids: Collection[int], *, hand_on: Mapping[int, int] | None = None,
-    his: Collection[int] = (),
+    match_ids: Collection[int], *, hand_on: Mapping[int, int], his: Collection[int],
 ) -> None:
-    """Let go of whatever matches hold these records: each goes, and its lines are free.
+    """Let these matches go: each ends, and its lines are free.
 
-    A match goes whole.  Where it names another record too, taking these out would leave
-    that one explaining more than it moved, so it is refused (**ruling#563**).
+    What that takes back is asked and said first, by the undo
+    (:mod:`app.services.statement_match`).
 
-    What would come free is asked first, by the caller that must check it or say it
-    (:mod:`app.services.match_withdrawal`, which splits the matches by the same rule).
-
-    Flushes only when a match named one of them, so the status code inside a caller's
-    ``no_autoflush`` block writes no earlier for an unmatched record; and before it
-    returns, because the keys refuse a record's removal or move while a match names it.
+    Flushes before it returns, because a record is not removed or moved while a match names it.
 
     Args:
-        side_ids: The records leaving (``money_moved.Side.id``), the whole set one press
-            takes, so a match naming two of them goes once.
+        match_ids: The matches, already proven the caller's.
         hand_on: ``{a record of what a match made: the match that takes it over}``, for a
             thing another match still shows: a transfer by its other side (ruling#5259), an
             envelope by another purchase in it (step#7253).
         his: Those of the records a match made that the owner has made his own, which stay
             and are written as his (:mod:`._line_goes`).
-
-    Raises:
-        ValidationError: When a match names one of them and another record.  Nothing is
-            written.
     """
-    going = set(side_ids)
-    emptied, surviving = matches_split(going)
-    reject_leaving_others(surviving, going)
+    ending = db.session.scalars(
+        select(StatementMatch).where(StatementMatch.id.in_(match_ids)).options(
+            selectinload(StatementMatch.members), selectinload(StatementMatch.creations),
+        )
+    ).all()
     if hand_on:
-        _pass_on(emptied, hand_on)
-    if not emptied:
-        return
+        _pass_on(ending, hand_on)
     freed = records([
-        member.transaction_entry_id for match in emptied for member in match.members
+        member.transaction_entry_id for match in ending for member in match.members
         if member.transaction_entry_id is not None
     ])
     kept = [AsShown.of(record) for record in freed if record.id in his]
-    for match in emptied:
+    for match in ending:
         db.session.delete(match)
     db.session.flush()
     _forget_what_lines_said(freed)
@@ -211,7 +199,7 @@ def _forget_what_lines_said(matched: Collection[TransactionEntry]) -> None:
             db.session.expire(transfer, Transfer.READS_OFF_ITS_LINE)
 
 
-def _pass_on(emptied: list[StatementMatch], hand_on: Mapping[int, int]) -> None:
+def _pass_on(ending: Sequence[StatementMatch], hand_on: Mapping[int, int]) -> None:
     """Give each record of what a match made to the match that takes it over.
 
     Before its own match goes, since a match's records go with it.  It joins the other
@@ -220,10 +208,10 @@ def _pass_on(emptied: list[StatementMatch], hand_on: Mapping[int, int]) -> None:
     autoflush deletes it (measured 2026-12-21).
 
     Args:
-        emptied: The matches about to go, their records loaded.
+        ending: The matches about to go, their records loaded.
         hand_on: As :func:`release` takes it.
     """
-    for match in emptied:
+    for match in ending:
         for record in [one for one in match.creations if one.id in hand_on]:
             # Named, so that it is held while the record joins it: the session's own hold on
             # a match nothing has changed is weak, and the loading of its list can lose it.

@@ -13,6 +13,9 @@ from datetime import datetime, timezone
 from app.extensions import db
 from tests._production_child import production_env
 from tests._repo_root import REPO_ROOT
+from tests.figures.names import figures_text
+from tests.figures.page import parsed
+from tests.figures.pages import amounts_on
 
 #: Where each step that moves a figure says what it moves.
 MODULES = REPO_ROOT / "tests" / "figures" / "moves"
@@ -34,6 +37,11 @@ def expect(tmp_path, module, figures):
         cwd=REPO_ROOT, capture_output=True, text=True, timeout=25, check=False,
     )
     return done, written
+
+
+def page_says(client, address):
+    """Return the amounts the page at *address* says now, as the reader writes them."""
+    return figures_text(amounts_on(parsed(client.get(address).get_data(as_text=True))))
 
 
 def amounts(*parts):

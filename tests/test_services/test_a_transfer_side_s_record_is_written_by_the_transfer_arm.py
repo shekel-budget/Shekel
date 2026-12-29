@@ -32,7 +32,7 @@ from sqlalchemy import event, or_
 
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
-from app.exceptions import ValidationError
+from app.exceptions import MatchedToABankLine
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.transaction_entry import TransactionEntry
@@ -432,8 +432,6 @@ class TestTheRemovalActsListIsTheSidesCollection:
             try:
                 money_writer.remove(
                     [payment_id, *(other.id for other in transfer.income_movements)],
-                    _owner(seed_user),
-                    because=money_writer.RE_RECORDED, press=None,
                 )
                 assert payment not in transfer.expense_movements
                 assert transfer.expense_movements is family
@@ -458,18 +456,16 @@ class TestTheRemovalActsListIsTheSidesCollection:
 
 
 class TestTheOccurrenceDeleteTakesTheRecordsOff:
-    """Finding BAL-532, ruling R-CC75 ("Same as a one-off"), under the page check (R-BAL229)."""
+    """Finding BAL-532, ruling R-CC75 ("Same as a one-off")."""
 
-    def test_a_matched_record_with_no_page_refuses_and_writes_nothing(
-        self, app, seed_user,
-    ):
-        """No page named the line, so the delete is refused and the match and records stand."""
+    def test_a_matched_record_refuses_and_writes_nothing(self, app, seed_user):
+        """Its match is undone first (ruling#563), so the match and the records stand."""
         with app.app_context():
             xfer = _transfer(seed_user)
             match = _matched(seed_user, xfer)
             before = event_of(xfer)
 
-            with pytest.raises(ValidationError, match="out of date"):
+            with pytest.raises(MatchedToABankLine):
                 transfer_service.delete_transfer(xfer.id, _owner(seed_user))
             db.session.rollback()
 

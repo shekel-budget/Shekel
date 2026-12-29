@@ -1,21 +1,18 @@
 """
 Shekel Budget App -- How a refused press is answered
 
-ONE decision for the doors of a full-edit popover that can free a bank line or
-delete a purchase -- the transaction popover's Save, Delete and Undo
-(``routes/transactions``) and the transfer popover's Save and Undo
-(``routes/transfers``): whether a refusal REDRAWS the popover or is the
-surface's ordinary error.  Their Paid and Received free nothing (step#6229),
-so a refusal of one is the ordinary error, but for a payment into a card nobody
-has been asked about (**ruling#6698**): Paid in its popover redraws it on the
-question, and the one-click Paid opens it there
-(:func:`~app.routes.transfers.forms.open_the_question`).
+ONE decision for the presses of a full-edit popover that name what it showed -- the
+transaction popover's Delete (``routes/transactions``) and the transfer popover's
+Save, Paid and Undo (``routes/transfers``): whether a refusal REDRAWS the popover or
+is the surface's ordinary error.  A payment into a card nobody has been asked about
+(**ruling#6698**) is one: Paid in its popover redraws it on the question, and the
+one-click Paid opens it there (:func:`~app.routes.transfers.forms.open_the_question`).
 
 **The redraw is ruling R-CC128's** (developer 2026-10-04, "Redraw all"): a
-press refused because its page named other things than the press would take
-(:class:`~app.exceptions.PageOutOfDate`: the removal act over the bank lines,
-ruling **R-CC127**, or the row delete over its dialog's purchases, ruling
-**R-CC131**) is answered with the WHOLE popover drawn from what is true now,
+press refused because its page named other things than the press would take or
+answer (:class:`~app.exceptions.PageOutOfDate`: the row delete over its dialog's
+purchases, ruling **R-CC131**, or an answer about a typed balance that is no longer
+the one asked about) is answered with the WHOLE popover drawn from what is true now,
 the refusal above it, so every box and every caption on it -- and what it
 posts back -- come from one moment, and pressing again goes ahead.  It is swapped into the card
 the press came from (:func:`~app.utils.error_fragments.designed_error`'s
@@ -42,7 +39,6 @@ from sqlalchemy.orm.exc import ObjectDeletedError
 
 from app.exceptions import PageOutOfDate, ShekelError
 from app.extensions import db
-from app.routes._shown_lines import Posted
 from app.utils.error_fragments import designed_error
 
 
@@ -142,8 +138,8 @@ class RedrawnCard(NamedTuple):
 
 def answer_refused_press(
     exc: ShekelError,
-    posted: Posted,
     *,
+    from_popup: bool,
     redraw: "Callable[[str], RedrawnCard | None]",
     refuse: "Callable[[], ResponseReturnValue]",
     gone_says: str,
@@ -152,7 +148,7 @@ def answer_refused_press(
 
     Args:
         exc: What the service raised.
-        posted: What the request said about its page (``read_posted``).
+        from_popup: Whether the press came from a popover, which its form says.
         redraw: Re-reads the press's object and draws its popover with the
             refusal's facts above it, AFTER this has rolled the press back;
             ``None`` when there is no card to draw.
@@ -181,7 +177,7 @@ def answer_refused_press(
     transfer as live, which the card's own rule answers "not found"
     (``routes.transfers.forms._drawable_card``).
     """
-    if not (isinstance(exc, PageOutOfDate) and posted.from_popover):
+    if not (isinstance(exc, PageOutOfDate) and from_popup):
         return refuse()
     db.session.rollback()
     db.session.expire_all()

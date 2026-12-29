@@ -17,9 +17,9 @@ from app.enums import (
     StatusEnum,
     TxnTypeEnum,
 )
-from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.card_item import CardItem
+from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
@@ -326,8 +326,11 @@ class TestTheUndoAfterTheUpgrade:
             # -800.00 + 40.00.
             assert _balance(seed_user, card) == Decimal("-760.00")
 
-    def test_one_the_owner_had_edited_is_still_refused(self, app, seed_user, card, books):
-        """A note on the one-off since its act: the undo refuses before and after."""
+    def test_one_the_owner_had_edited_is_kept(self, app, seed_user, card, books):
+        """A note on the one-off since its act makes it his, before the upgrade and after.
+
+        Its line's $15.00 stays with its row, and no line is matched to it (step#7253).
+        """
         with app.app_context():
             (first, _second) = books["cash_back"]
             edited = db.session.get(Transaction, first)
@@ -339,10 +342,17 @@ class TestTheUndoAfterTheUpgrade:
             _run(_MIGRATION.upgrade)
 
             db.session.expire_all()
-            with pytest.raises(ValidationError, match="edited"):
-                statement_match.release_match(
-                    match_id, seed_user["user"].id, card.id,
-                )
+            statement_match.release_match(match_id, seed_user["user"].id, card.id)
+            db.session.commit()
+
+            db.session.expire_all()
+            assert db.session.get(StatementMatch, match_id) is None
+            (row,) = held_cash_back_item(card.id).transactions
+            assert {entry.id: entry.amount for entry in row.entries} == dict(zip(
+                books["payments"], (Decimal("-15.00"), Decimal("-25.00")), strict=True,
+            ))
+            # -800.00 + 15.00 + 25.00 + 40.00.
+            assert _balance(seed_user, card) == Decimal("-720.00")
 
     def test_there_and_back_the_older_app_still_reads_the_edit(self, app, books):
         """Its record's version is not its row's, which is how that app told an edit."""

@@ -100,7 +100,7 @@ class TestABillPaidFromAnotherCashAccount:
         db.session.commit()
         assert move_account(
             _payment(txn).ref, account.id,
-            day=_payment(txn).happened_on, press=None,
+            day=_payment(txn).happened_on,
         )
         db.session.commit()
         return _payment(txn)

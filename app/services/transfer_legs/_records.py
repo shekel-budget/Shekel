@@ -370,9 +370,8 @@ def movement_parent(movement: TransactionEntry) -> PlanItem:
     its second half, ruling **R-BAL106**): a plan row, or for a transfer
     movement the LEG, whose period, owner, scenario, contributing gate and
     side are its TRANSFER's (:class:`TransferLeg`), never the shadow row's.
-    The stored ledger's writer typed each movement's legs off it, at every
-    door that booked one, until task#3133 deleted it; the match
-    withdrawal, the entry refusals and the statement matcher ask it now.
+    The one reader of what was recorded asks it (:mod:`app.services.money_moved`),
+    for every door.
 
     **Read off the movement's side links** (plan step ``balance:X-bi-6-4d-2``,
     :func:`_side_of`), the Python twin of :func:`_movement_link` and

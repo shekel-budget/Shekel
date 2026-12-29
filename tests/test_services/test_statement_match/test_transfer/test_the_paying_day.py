@@ -25,7 +25,7 @@ from app.services.one_time_transfer import (
 from app.utils.dates import display_today
 
 from tests._by_hand import saved_by_hand
-from tests._events import BankDay, HowKnown, all_made, matches, shown
+from tests._events import BankDay, HowKnown, all_made, matches, shown, unmatched
 from tests._made_transfers import (
     MOVED,
     a_card,
@@ -286,12 +286,15 @@ class TestWhatAMatchLeavesWhereItIs:
     def test_one_undone_stays(self, seed_user, seed_periods):
         """Set back to Projected, it is the owner's plan: Checking's line pays it where it is.
 
-        The undo takes the press's act away with the payment (step#6229), so
-        nothing says the button made it.  While a revert kept the act, the
-        match moved it to 01-29.  The card's side has no day of its own left,
-        so it borrows Checking's.
+        He had noted something on it, so the undo of the match that made it
+        leaves it, and nothing says the button made it any more; then he
+        undoes its payment.  The card's side has no day of its own left, so it
+        borrows Checking's.
         """
         card, transfer = _pressed_on_the_cards_line(seed_user)
+        saved_by_hand(transfer, notes="for the hotel")
+        (match,) = matches()
+        unmatched(match)
         undo_payment(transfer)
         assert not matches()
 

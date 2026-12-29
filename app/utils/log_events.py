@@ -508,27 +508,6 @@ EVT_STATEMENT_MATCH_RELEASED = _register(
     "went.",
 )
 
-EVT_STATEMENT_MATCH_WITHDRAWN = _register(
-    "statement_match_withdrawn", BUSINESS,
-    "A movement the accepted matches named left them -- taken off the books "
-    "with its row, as a purchase, or as a payment a $0.00 / purchases record "
-    "withdrew, or moved onto another account -- so the acts it was the last "
-    "app row of were withdrawn and their bank lines are unexplained again; "
-    "the message says which (plan steps bank_import:X-gb, "
-    "credit_card:CC-5-4a-1, credit_card:CC-5-4a-3).  The SIBLING of "
-    "statement_match_released and not the same act: a release is the owner "
-    "undoing a decision, and this is the decision losing its subject.  It "
-    "moves NO money of its own -- a removal's act takes the movement off "
-    "the books itself, and a moved movement keeps its money -- and rows the "
-    "withdrawn acts had CREATED are LEFT standing, which kept_row_count "
-    "reports.  transaction_ids names the "
-    "rows involved, transfer_ids the transfers whose payments left (since "
-    "balance:X-bi-6-4c-4; a transfer's payment was listed under its shadow "
-    "row's id in transaction_ids until then), transaction_entry_ids the "
-    "movements, freed_line_ids the "
-    "lines (transaction_entry_id, singular, until CC-5-4a-3).",
-)
-
 EVT_STATEMENT_MATCH_LINELESS = _register(
     "statement_match_lineless", ERROR,
     "An accepted match names NO bank line, which the schema forbids: it "
@@ -569,7 +548,7 @@ EVT_STATEMENT_IMPORT_DELETED = _register(
     "source.  It MOVES MONEY where the review had CREATED a row from one of "
     "those lines (ruling R-GG): the row goes with the line, and rows_removed "
     "and cash_removed say how many and how much.  What the owner had put down "
-    "shows again, and a row only the match marked Paid stays Paid on that day.  "
+    "shows again, and a payment only the match said was made is undone.  "
     "It destroys what the "
     "BANK said, which is the fact this whole arc exists to hold; "
     "anchors_released counts the other imports whose placed balance rested "
@@ -584,8 +563,8 @@ EVT_STATEMENT_LINE_REMOVED = _register(
     "every placed balance worked out over its day was withdrawn.  It MOVES "
     "MONEY where the review had CREATED a row from that match (ruling R-GG): "
     "rows_removed and cash_removed say how many and how much.  What the owner "
-    "had put down shows again, and a row only the match marked Paid stays Paid "
-    "on that day.  Its own event beside "
+    "had put down shows again, and a payment only the match said was made is "
+    "undone.  Its own event beside "
     "statement_import_deleted because the two acts destroy different things: "
     "one line every import had shown, against one import and only the lines "
     "no other import showed.",

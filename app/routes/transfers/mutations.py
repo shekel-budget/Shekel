@@ -35,7 +35,6 @@ from app.services import (
     transfer_legs,
     transfer_service,
 )
-from app.services.match_press import Press
 from app.services.money_writer import HandEdit
 from app.services.one_time_transfer import remove_one_time_transfer
 from app.exceptions import NotFoundError, ValidationError as ShekelValidationError
@@ -59,7 +58,6 @@ from app.routes._refused_press import (
     not_found,
 )
 from app.routes._render_helpers import render_transfer_cell, transfer_side_boxes
-from app.routes._shown_lines import Posted, read_posted
 from app.utils.rendered_figure import as_rendered_field
 from app.routes.transfers._bp import transfers_bp
 from app.routes.transfers._gates import (
@@ -469,13 +467,9 @@ def delete_transfer(xfer_id):
         )
         return _stale_transfer_response(xfer_id)
     except ShekelValidationError as exc:
-        # **No page names what this door frees** -- no template renders it --
-        # so the service is told nothing was shown, and a delete (ruling
-        # **R-BAL229**) that
-        # would leave a matched bank line unexplained again is refused (plan
-        # step ``credit_card:CC-5-4a-5``, ruling **R-CC127**: "A button with
-        # no warning sends nothing").  Uncaught until then, it was a 500 with
-        # nothing to roll the press back; the fragment's rollback does.
+        # A bank line is matched to a side of it, the one refusal a delete of a
+        # transfer has.  No template renders this door, so a hand-built request alone
+        # meets it, and the fragment's rollback takes back what the press staged.
         return _error_transfer_response(xfer_id, str(exc))
     logger.info("user_id=%d deleted transfer %d", current_user.id, xfer_id)
     return "", 200, {"HX-Trigger": "balanceChanged"}
@@ -602,7 +596,7 @@ def cancel_transfer(xfer_id):
     )
 
 
-def _refused(xfer_id, exc, posted: Posted):
+def _refused(xfer_id, exc, *, from_popup: bool):
     """Answer a press a service refused, on the surface the press came from.
 
     The transfer Save's call of the one decision
@@ -614,15 +608,15 @@ def _refused(xfer_id, exc, posted: Posted):
     Args:
         xfer_id: The transfer the press named.
         exc: What the service raised.
-        posted: What the request said about its page.
+        from_popup: Whether the press came from the popover, which its form says.
 
     Returns:
         A Flask response tuple.
     """
-    if isinstance(exc, transfer_service.OpeningUnanswered) and posted.from_popover:
+    if isinstance(exc, transfer_service.OpeningUnanswered) and from_popup:
         return ask_in_the_popup(xfer_id, exc)
     return answer_refused_press(
-        exc, posted,
+        exc, from_popup=from_popup,
         redraw=lambda _facts: redraw_full_edit(xfer_id, exc),
         refuse=lambda: _error_transfer_response(xfer_id, str(exc)),
         gone_says=TRANSFER_NO_LONGER_EXISTS_MSG,
@@ -740,7 +734,7 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
             (``definition_price``, **R-BAL92**) -- and an echoed one becomes
             no statement about the amount at all.
         undoes: Whether the press was a paid transfer's Undo payment, whose verb
-            (``transfer_service.undo_transfer``) runs first, in the one press, so
+            (``transfer_service.undo_transfer``) runs first, in the one save, so
             the fields in *data* are written to a transfer that is planned again.
 
     Returns:
@@ -823,23 +817,14 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
     actual = typed_figure(data.pop("settled_amount", None))
     if actual is not None:
         data["figure"] = actual
-    # **What the popover's captions named** (plan step
-    # ``credit_card:CC-5-4a-5``, ruling **R-CC127**), taken out of the bag the
-    # service reads as keywords and handed to it as its own: the removal act
-    # refuses a save whose page named other lines than it frees, and a
-    # request with no field named none.  Read HERE, beside the one call that
-    # uses it; none of the gates above reads it.  ONE press for the pair
-    # (ruling R-CC135), compared whole at its close, before the commit.
-    posted = read_posted(data)
+    # Taken out of the bag the service reads as keywords: it says where the press
+    # came from, and nothing of the transfer.
+    from_popup = data.pop("from_popup", False)
     try:
-        with HandEdit.before(xfer), Press(posted.shown) as one_save:
+        with HandEdit.before(xfer):
             if undoes:
-                transfer_service.undo_transfer(
-                    xfer.id, current_user.id, press=one_save,
-                )
-            transfer_service.update_transfer(
-                xfer.id, current_user.id, press=one_save, **data,
-            )
+                transfer_service.undo_transfer(xfer.id, current_user.id)
+            transfer_service.update_transfer(xfer.id, current_user.id, **data)
         db.session.commit()
     except StaleDataError:
         logger.info("Stale-data conflict on update_transfer id=%d", xfer.id)
@@ -851,7 +836,7 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
         # transition from the grid transfer card) render as designed
         # fragments so the reason is visible (grid audit D2); a popover out
         # of date is redrawn (ruling **R-CC128**).
-        return _refused(xfer.id, exc, posted)
+        return _refused(xfer.id, exc, from_popup=from_popup)
     except IntegrityError:
         return _error_transfer_response(xfer.id, INVALID_REFERENCE_MSG)
     logger.info("user_id=%d updated transfer %d", current_user.id, xfer.id)

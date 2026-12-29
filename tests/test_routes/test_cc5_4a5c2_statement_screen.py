@@ -21,7 +21,6 @@ from werkzeug.datastructures import MultiDict
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.services import match_press
 from app.services.statement_match import RowKind
 from app.services.transaction_service import (
     StatedRecord,
@@ -186,11 +185,10 @@ class TestAPageDrawnBeforeThePaymentMovedIsRefused:
                 f"settlement:{payment.ref}:-120.00:"
                 f"{payment.record.version + hotel.version_id}",
             ], "Checking's page did not propose the payment, so this grades nothing"
-            with match_press.Press(match_press.Shown(frozenset())) as press:
-                apply_requested_status(
-                    hotel, hotel.status_id, press=press,
-                    stated=StatedRecord(tender_account_id=savings.id),
-                )
+            apply_requested_status(
+                hotel, hotel.status_id,
+                stated=StatedRecord(tender_account_id=savings.id),
+            )
             db.session.commit()
             after = payment_of(hotel)
             assert (after.ref, after.side.account_id) == (payment.ref, savings.id)

@@ -46,12 +46,9 @@ door's own precondition, asked before the sequence starts.
 2. **Take the movements off the books through the ONE act**
    (:func:`app.services.money_writer.remove`, plan step ``credit_card:CC-5-4a-3``,
    ruling **R-CC54**) -- the row's purchases and payment, because all of them
-   go in this one commit.  The act
-   takes them out of every match, withdrawing one left naming no app row
-   (developer ruling 2026-08-25): a match asserts that a bank line IS these
-   rows, and when the last of them stops existing the line is unexplained
-   again.  Over the WHOLE set in one call, so the dialog's figure and the
-   receipt's are one derivation.  A month of a repeating item gives up what it
+   go in this one commit.  **The act refuses where a bank line is matched to any
+   of them** (**ruling#563**): the match is undone first, and the card says which
+   in the button's place.  A month of a repeating item gives up what it
    held exactly as a one-off does (ruling **R-CC75**).
 3. **The row's live CC payback chain went down here until step#1034's
    task#5693**, with its movements in step 2's set and its names in the
@@ -101,12 +98,9 @@ from app.models.transaction import Transaction
 from app.services import (
     carry_link,
     definition_delete,
-    match_withdrawal,
     money_writer,
 )
 from app.services.deleted_occurrences import remember
-from app.services.match_press import Press
-from app.services.match_withdrawal import MatchWithdrawal
 from app.services.money_moved import purchases_of, recorded_for
 from app.services.transaction_service._row_rules import deletion_refusal
 
@@ -118,20 +112,12 @@ class RowDeletion:
     **The dialog prints this and the press performs it**, which is the shape
     :class:`~app.services.statement_match.UndoPlan` already has one door
     over: two derivations would let a destructive control promise one thing and
-    do another.  A first build derived the dialog from the ROW alone while the
-    press also tore down the row's CC-payback chain -- measured at a `$200.00`
-    card payment silently un-explained, over a dialog that named no bank line
-    at all and a log line reading ``matches_withdrawn=0`` (adversarial review,
-    2026-08-25).
+    do another.
 
     Attributes:
         is_remembered: Whether the row is a month of a repeating item
             (``Transaction.recurs``), which its item remembers as deleted while the
             schedule goes on with the others.  Asked of the row before it goes.
-        withdrawn: The matches withdrawn across the row's movements
-            (:class:`~app.services.match_withdrawal.MatchWithdrawal`), so a
-            receipt can name the bank lines that are unexplained again without
-            asking a relation the delete has already destroyed.
         purchase_ids: The row's own PURCHASES that go with it
             (``Transaction.purchases``, the one reading of them) -- what the
             dialog's question counts and posts back, and what the press
@@ -145,7 +131,6 @@ class RowDeletion:
     """
 
     is_remembered: bool
-    withdrawn: MatchWithdrawal
     purchase_ids: "frozenset[int]"
     disposes_definition: bool
 
@@ -172,7 +157,6 @@ def preview_deletion(
         last_row_of_definition = definition_delete.is_last_row_of_its_definition(txn)
     return RowDeletion(
         is_remembered=txn.recurs,
-        withdrawn=match_withdrawal.pending_for_rows([txn]),
         purchase_ids=_purchase_ids(txn),
         disposes_definition=last_row_of_definition,
     )
@@ -198,8 +182,8 @@ def _refuse_unnamed_purchases(
     Ruling **R-CC131** (developer 2026-10-04, "Refuse and redraw"):
     *"The dialog also sends back the purchases it named. At 10:02 they
     differ, so nothing is deleted and the popover redraws under your 'Redraw
-    all' ruling ... You decide with it in view."*  Equality both ways, as the
-    bank-line comparison is (ruling **R-CC127**): a purchase added since the
+    all' ruling ... You decide with it in view."*  Equality both ways: a
+    purchase added since the
     dialog was drawn would leave the books unnamed, and one named and gone was
     removed elsewhere.
 
@@ -254,7 +238,7 @@ def _refuse_unnamed_purchases(
 
 
 def delete_transaction(
-    txn: Transaction, owner_id: int, *, press: Press | None = None,
+    txn: Transaction, owner_id: int, *,
     purchases_named: "frozenset[int]" = frozenset(),
 ) -> RowDeletion:
     """Remove *txn* from the books, with everything it holds.
@@ -265,19 +249,10 @@ def delete_transaction(
     the whole sequence land atomically with whatever else that request writes.
 
     Args:
-        txn: The row to delete.  Must still be flushed (``txn.id`` set) so its
-            movements' match members can be read back.
+        txn: The row to delete, flushed (``txn.id`` set).
         owner_id: The user the caller proved owns it, recorded on the events
             AND reconciled against the row (step 0 of the module docstring's
             order, finding **N-373**).
-        press: The save's :class:`~app.services.match_press.Press` (ruling **R-CC135**), over
-            the bank lines the delete dialog named
-            (:func:`preview_deletion`'s ``withdrawn``), posted back with it;
-            the act refuses a press freeing other lines (plan step
-            ``credit_card:CC-5-4a-5``, ruling **R-CC127**).  The match
-            Undo's ``_release`` passes the default, ``None``: it deletes and
-            flushes the act before it reaches here, so nothing is left to
-            free.
         purchases_named: The row's purchases the dialog named
             (:func:`preview_deletion`'s ``purchase_ids``), posted back with
             the press (ruling **R-CC131**).  The default names none, which is
@@ -308,13 +283,11 @@ def delete_transaction(
             reason this row may not be deleted -- a standing merchant rule
             naming the definition it is the last row of.  It fires BEFORE
             anything is written, so a refused delete leaves the database
-            exactly as it was.  Also when the
-            lines the press frees differ from what its page named (ruling **R-CC127**):
-            that one is raised inside the removal act, and the route's
-            rollback undoes whatever the save had written before it.  And as
-            :class:`~app.exceptions.PageOutOfDate` when the row holds other
-            purchases than *purchases_named* (ruling **R-CC131**), before
-            anything is written.
+            exactly as it was.  As :class:`~app.exceptions.PageOutOfDate` when
+            the row holds other purchases than *purchases_named* (ruling
+            **R-CC131**), and as :class:`~app.exceptions.MatchedToABankLine` when a
+            bank line is matched to its payment or a purchase under it, each
+            before anything is written too.
     """
     if txn.user_id != owner_id:
         raise NotFoundError(f"Transaction {txn.id} not found.")
@@ -334,9 +307,8 @@ def delete_transaction(
     # relationship may not be loaded yet, and a lazy load on an instance the
     # session has already deleted is not a read this door may rely on.
     definition = txn.template if last_row_of_definition else None
-    withdrawn = money_writer.remove(
-        [share.side.id for share in recorded_for(txn)], owner_id,
-        because=money_writer.LEFT_THE_BOOKS, press=press, plans_leaving=[txn],
+    money_writer.remove(
+        [share.side.id for share in recorded_for(txn)], plans_leaving=[txn],
     )
 
     if is_remembered:
@@ -350,7 +322,6 @@ def delete_transaction(
         # is left to remove is the definition and its series.
         definition_delete.permanently_delete_definition(definition)
     return RowDeletion(
-        is_remembered=is_remembered, withdrawn=withdrawn,
-        purchase_ids=purchase_ids,
+        is_remembered=is_remembered, purchase_ids=purchase_ids,
         disposes_definition=last_row_of_definition,
     )

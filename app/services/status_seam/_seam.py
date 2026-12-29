@@ -18,9 +18,8 @@ Split out of the single ``status_seam`` module at plan step **X-au-c3**; see
 :mod:`._record` for the ground the split was made on.
 
 Mutates the passed row in place and does NOT commit -- the caller owns the
-session boundary.  It flushes EXPLICITLY only where the covering movement's
-own writes must (``_covering``: a payment re-pointed, or taken off the books
-through ``money_writer.remove``); a lazy load of ``row.entries`` may autoflush
+session boundary.  It flushes EXPLICITLY only a payment the same save made,
+which has no id until then (``_covering``); a lazy load of ``row.entries`` may autoflush
 outside a caller's ``no_autoflush``.  No Flask imports.
 """
 
@@ -33,7 +32,6 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import pay_period_service
-from app.services.match_press import Press
 from app.services.planned_rows_books import reject_revert_below_the_books
 from app.services.settle_day import SettleDay, submitted_settle_day
 from app.services.state_machine import verify_transition
@@ -367,7 +365,6 @@ def apply_status_change(
     *,
     settle_day: Optional[SettleDay] = None,
     settlement: Optional[Settlement] = None,
-    press: Press | None = None,
 ) -> None:
     """Apply a status transition -- the single status seam, for either row type.
 
@@ -421,17 +418,7 @@ def apply_status_change(
     ledger at the END of its handler, never at the status flip (Build-Order
     Step 3, Commit 6), until task#3097 deleted those reconciles,
     and a transfer's did (``transfer_service.update_transfer``) until
-    task#3075.  **The two
-    exceptions are the covering movement's own**, and each may FLUSH: a
-    payment a ``$0.00`` or ``purchases`` record takes off the books has its
-    matches withdrawn before it is deleted (``_covering._withdraw`` through
-    ``money_writer.remove``, plan step
-    ``credit_card:CC-5-4a-3``), as has one an undo takes off (step#6229),
-    because those members must go while the
-    rows they link still exist; and a payment re-pointed by a named
-    tender leaves its matches before its account moves
-    (``money_writer.move_account``), because the member's composite key would
-    refuse the account change while it stands.
+    task#3075.
 
     Args:
         row: The :class:`~app.models.transaction.Transaction` or
@@ -531,16 +518,6 @@ def apply_status_change(
             correction mean.  A row LEAVING the band records nothing: its day,
             its clearing link and its payment all go (step#6229; the comment
             at that assignment carries the argument).
-        press: The save's :class:`~app.services.match_press.Press` (ruling **R-CC135**), over
-            what the door's page NAMED -- the bank lines an undo, a ``$0.00``
-            record or a re-point would free (plan step ``credit_card:CC-5-4a-5``, rulings
-            **R-CC81** / **R-CC127**).  It rides to the act that takes the
-            payment out of its matches, which refuses a line the page did not
-            name, and the save's close compares the rest.  It is a PRESS
-            argument and not a field of *settlement*, which is also a value
-            read back off a movement.  Defaults to ``None``, Josh's own
-            words: *"A button with no warning sends nothing"* -- so a door
-            that says nothing frees nothing, and is refused if it would.
 
     Raises:
         ValidationError: If the transition is illegal for *row*'s workflow
@@ -560,13 +537,13 @@ def apply_status_change(
             ruling **R-PC97**) or undoes a carry already spent
             (:func:`~._refusals.reject_revert_of_a_spent_carry`,
             **ruling#3977**) or reopens a card's Cash back row
-            (:func:`~._way_back.reject_reopening_a_card_item`), if a cancel is of
+            (:func:`~._way_back.reject_reopening_a_card_item`), or if a cancel is of
             a ``Transaction`` holding a purchase
             (:func:`~._refusals.reject_cancelling_held_purchases`,
-            **ruling#2033**),
-            or if the payment this act takes out of its
-            matches would free other bank lines than *press*'s page named (ruling
-            **R-CC127**).
+            **ruling#2033**).
+        MatchedToABankLine: If a bank line is matched to the ``Transaction``'s payment
+            and this would take it away, move it, or change its figure or its day
+            (**ruling#563**).
         ValueError: If a ``Transaction`` ENTERS the settled band with no
             *settlement*.  A programming error at the call site -- no form can
             express it -- so it is not a ``ValidationError``.
@@ -758,7 +735,6 @@ def apply_status_change(
                 row,
                 day=day,
                 settlement=settlement,
-                press=press,
                 off_the_card=off_the_card,
             )
 

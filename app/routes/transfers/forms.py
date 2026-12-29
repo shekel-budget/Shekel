@@ -159,7 +159,7 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
 
     **ONE render for the popover's GET and for its REDRAW** (plan step
     ``credit_card:CC-5-4a-5``, ruling **R-CC128**, developer 2026-10-04,
-    "Redraw all"): a Save or Paid the removal act refuses as out of date
+    "Redraw all"): a Save or Paid refused as out of date
     answers with this same card, drawn from what is true now, the refusal
     above it -- the transaction popover's
     (:func:`app.routes.transactions.forms.render_full_edit`) twin over the
@@ -191,11 +191,10 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
     periods = period_move_options(calendar, xfer.pay_period_id)
     question = transfer_service.balance_question(xfer, ctx)
     # The sides' records, loaded ONCE for their readers below -- what an opening
-    # balance is asked, the two day boxes, what an undo takes away and the lines it
-    # is matched to (ledger row **BAL-530**: the figures and the caption each loaded
-    # them) -- into the transfer's own lists, which each side's record is read off
-    # (**ruling#1984**).  The figures read none since plan step
-    # ``balance:X-bi-6-4d-2``: both are the transfer's.
+    # balance is asked, the two day boxes and what an undo takes away (ledger row
+    # **BAL-530**: two readers each loaded them) -- into the transfer's own lists,
+    # which each side's record is read off (**ruling#1984**).  The figures read none
+    # since plan step ``balance:X-bi-6-4d-2``: both are the transfer's.
     transfer_legs.preload_side_records((xfer,))
     # What each account was opened with, by account (step#7251).
     openings = {
@@ -223,9 +222,9 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
         paid_waits=paid_waits,
         openings=openings,
         # What a paid transfer's popover says of undoing it (step#6229), with the bank
-        # line each side is matched to, which locks the amount and that side's day
-        # (ruling#7314), and ``None`` for one that is not paid, whose body is the
-        # planned one.
+        # line each side is matched to, which locks the amount, that side's day and the
+        # undo (ruling#7314, ruling#7558), and ``None`` for one that is not paid, whose
+        # body is the planned one.
         undo=transfer_undo(xfer, ctx),
         # Why a cancelled one may not be planned again, or ``None``: the
         # transaction card's rule (ruling#6686).

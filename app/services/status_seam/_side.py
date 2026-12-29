@@ -12,7 +12,7 @@ twins carried nothing a side needs: a transfer's status is ONE column on the
 transfer, and a side's day is its record's.  So this arm asks
 ``money_writer`` for both sides' records at once, and the transfer writer
 (``transfer_service._status.apply_status_to_all_three``) calls it once per act
-for both sides, under ONE press.
+for both sides.
 
 **What it writes, and the row arm's rule it follows for each fact:**
 
@@ -34,9 +34,8 @@ for both sides, under ONE press.
   records and kept them until then, ruling **R-BAL61**), and a close at
   ``$0.00`` (rulings **R-BAL82**, **R-BAL141**).  Both sides' records are taken
   off the books through the one removal act
-  (:func:`app.services.money_writer.remove`) in ONE call under the save's press, so
-  a matched line is freed only where the page named it (rulings **R-CC127**,
-  **R-CC135**).
+  (:func:`app.services.money_writer.remove`) in ONE call, which refuses where a bank
+  line is matched to either (**ruling#563**).
 
 **The transfer's version rises whenever its figure, or a side's record or day,
 nets a change** (developer ruling 2026-08-18, the ``$214.37`` two-tab lost
@@ -48,8 +47,7 @@ side's endpoint by the side key, so a transfer settle names no tender and a
 new record books on the endpoint.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask imports;
-mutates in place and never commits; the removal act's match step FLUSHES when
-a match named a movement, and the caller owns the session boundary.
+mutates in place and never commits; the caller owns the session boundary.
 """
 
 from __future__ import annotations
@@ -61,7 +59,6 @@ from typing import TYPE_CHECKING, Optional
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import money_writer
-from app.services.match_press import Press
 from app.services.settle_day import SettleDay
 from app.services.status_seam._record import Settlement
 from app.services.status_seam._refusals import (
@@ -101,7 +98,6 @@ def sync_side_records(
     *,
     days: SideDays,
     settlement: Optional[Settlement],
-    press: Press | None,
 ) -> None:
     """Keep a transfer's two side records in step with the act its writer is applying.
 
@@ -128,9 +124,10 @@ def sync_side_records(
     boundary: a day the second side's books do not reach is refused before
     the first side is written (the cp2a review's L1, measured: a settle naming
     the from-side's day onto a to-side whose books open later left the new
-    from-side record staged when the to-side was refused).  The removal act
-    is the exception: it refuses a line the press did not name before taking
-    either record off, and the transfer's figure is written after it.
+    from-side record staged when the to-side was refused).  What a matched bank
+    line refuses is the writer's own to say (``money_writer``), so it comes from
+    the act itself: before either record is taken off, and before the figure or
+    that side's day is written.
 
     Args:
         legs: The transfer's ``(expense, income)`` legs
@@ -145,17 +142,16 @@ def sync_side_records(
         settlement: WHAT moved, when the act records a settle; ``None``
             states no figure, so a transfer staying in the band keeps the one
             it stores and one leaving it holds none.
-        press: The save's :class:`~app.services.match_press.Press`, or
-            ``None`` when its door named nothing -- asked by the one removal
-            act an undo and a ``$0.00`` close run.
 
     Raises:
         ValidationError: When a day is stated beside a status that settles
             nothing, a day is in the future (ruling **R-EJ**) or on or before
             its side's books (graded here, before any write), a record is handed over
-            beside a status that settles nothing, a record would be written
-            under a deleted transfer (ruling **R-CC89**), or the removal act
-            would free a line the press's page did not name.
+            beside a status that settles nothing, or a record would be written
+            under a deleted transfer (ruling **R-CC89**).
+        MatchedToABankLine: When a bank line is matched to either side and the act
+            would change what it says: the figure, that side's day, or that the
+            money moved.
         ValueError: When the transfer ENTERS the settled band with no
             *settlement* -- a programming error, as for a row.
     """
@@ -181,7 +177,7 @@ def sync_side_records(
         # A ``$0.00`` close holds none to date.
         _state_days(held, days.given)
     elif settlement is None or settlement.amount == 0:
-        _withdraw_sides(transfer, held, settlement, press)
+        _take_sides_off(transfer, held, settlement)
     elif held:
         _state_days(held, days.given)
         money_writer.edit(held[0], figure=_figure_of(settlement))
@@ -232,32 +228,23 @@ def _state_days(
         money_writer.state_bank_day(dict(zip(held, days, strict=True)))
 
 
-def _withdraw_sides(
+def _take_sides_off(
     transfer: Transfer, held: list[int], settlement: Settlement | None,
-    press: Press | None,
 ) -> None:
     """Take both sides' records off the books: the payment is undone, or moved nothing.
 
     A payment undone keeps none (step#6229), and nor does a ``$0.00`` close
     (rulings **R-BAL82**, **R-BAL141**: no day and no link either).  Both in ONE
-    call of the one removal act, under the save's press, and then what the transfer
-    says of a close at nothing: who said so, or that it is unpaid again.
+    call of the one removal act, and then what the transfer says of a close at
+    nothing: who said so, or that it is unpaid again.
 
     Args:
         transfer: The transfer.
         held: Its sides' records: none where it was closed at ``$0.00``.
         settlement: The ``$0.00`` close, or ``None`` where the payment is undone.
-        press: The save's press, or ``None`` when its door named nothing.
     """
     if held:
-        money_writer.remove(
-            held, transfer.user_id,
-            because=(
-                money_writer.UNDONE if settlement is None
-                else money_writer.RE_RECORDED
-            ),
-            press=press,
-        )
+        money_writer.remove(held)
     money_writer.close_at_nothing(
         transfer, None if settlement is None else settlement.source,
     )

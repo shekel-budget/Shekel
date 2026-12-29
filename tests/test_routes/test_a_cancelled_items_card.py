@@ -114,7 +114,8 @@ class TestTheCard:
         ) in said(page)
         assert "<select" not in page, "no Status box, no paycheck and no category to pick"
         assert press(page, "Save").posted == {
-            "version_id": [str(item.version_id)], "shown_lines": [""], "notes": [""],
+            "version_id": [str(item.version_id)], "notes": [""],
+            **({"from_popup": ["true"]} if kind == "transfer" else {}),
         }
         assert undo_button(page) is None, "a payment's undo is not a cancel's"
 

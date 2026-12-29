@@ -31,7 +31,15 @@ from app.services.statement_match import (
     as_reviewed,
 )
 from tests._empty import EMPTY_LIST
-from tests._events import BankDay, HowKnown, WhoSaid, event_of, matches, share_for
+from tests._events import (
+    BankDay,
+    HowKnown,
+    WhoSaid,
+    event_of,
+    matches,
+    share_for,
+    unmatched,
+)
 from tests._ledger_rows import a_transaction
 from tests._made_transfers import (
     MOVED,
@@ -47,7 +55,6 @@ from tests._review_pass import a_scope
 from tests._test_helpers import (
     an_entered_day,
     create_transfer,
-    undo_payment,
     transfer_amount,
 )
 
@@ -185,12 +192,11 @@ class TestYesIsAMatchAtTheBanksAmount:
         assert len(matches()) == 1
 
     def test_undone_after_the_cards_match_it_takes_the_banks_figure_again(self, seed_user):
-        """The undo takes the card's match with the payment, so nothing disagrees any more.
+        """What the refusal above says to do: the card's match undone, nothing disagrees.
 
-        Undone, the transfer is planned at $450.00 with no statement showing
-        either half, so the -$500.00 line with its -$50.00 difference pays it
-        at the bank's figure.  Until step#6229 the card's match outlived the
-        undo and this was refused, as the paid transfer above is.
+        The card's match had paid the transfer, so undone it is planned at
+        $450.00 with no statement showing either half, and the -$500.00 line
+        with its -$50.00 difference pays it at the bank's figure.
         """
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
@@ -199,7 +205,8 @@ class TestYesIsAMatchAtTheBanksAmount:
         )
         _match(seed_user, cards_line, transfer, account=card)
         db.session.commit()
-        undo_payment(transfer)
+        (cards_match,) = matches()
+        unmatched(cards_match)
         line = a_transfer_line(seed_user)
         assert _held_side(seed_user, transfer).other_side_matched is False
 

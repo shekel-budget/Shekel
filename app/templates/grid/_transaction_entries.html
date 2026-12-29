@@ -1,5 +1,5 @@
 {% from "_money_macros.html" import money %}
-{% from "_withdrawal_macros.html" import line_figures, other_items, padlock, page_refusal_banner, shown_line_ids, undo_the_match, unexplained_again %}
+{% from "_match_macros.html" import line_figures, match_url, other_items, padlock, undo_the_match %}
 {% from "grid/_refusal_banner.html" import refusal_banner %}
 {# Entry list with inline add/edit forms for entry-capable transactions.
 
@@ -14,10 +14,6 @@
                           purchase date on (ruling R-M), or the form could
                           offer a value the service rejects.
      editing_id        -- int or None -- entry ID to show inline edit form
-     page_refusal      -- str, optional -- ``PageOutOfDate.facts`` when the
-                          last X or edit was refused because this list named
-                          other bank lines than the press would free (ruling
-                          R-CC127); the list below is what is true now.
      conflict          -- bool, optional -- when True, surface a warning
                           banner because a previous PATCH submission
                           was rejected by the optimistic-lock check.
@@ -60,39 +56,22 @@
     R-CC132): `owner_viewing`, decided by the producer from the session's
     user.  This list renders for the row's OWNER (the grid, the phone card,
     the popover) and for a COMPANION (the companion page, ruling R-CC11).
-    Only the owner may be shown the owner's bank lines, so only the owner's
-    controls name them; a companion's X is withheld over a purchase whose own
-    line it would free.  The doors re-ask it of the request
-    (``routes.entries._entry_shown``) -- this decides what is drawn, never
-    what is allowed. -#}
-{#- What the form calls its card tick, on its label and in the notes that name it: a
-    phone has the room to say it whole (ruling#7416). -#}
-{% set the_tick %}<span class="d-none d-md-inline">CC</span><span class="d-md-none">Credit card</span>{% endset %}
+    Only the owner may be shown the owner's bank lines and undo a match, so only
+    the owner's lock names a line and leads to its match.  This decides what is
+    drawn, never what is allowed: no one's X or CC tick goes through over a
+    matched purchase (``money_writer``, ruling#563). -#}
 {#- The press that deletes *line*, its words or icon the caller's: the X of a computer's
-    row, or the Delete in what a phone's row opens (ruling#7416).
-
-    **It says what it frees first, and sends it back** (plan step
-    credit_card:CC-5-4a-5).  The owner's confirmation names the bank lines deleting
-    this purchase leaves unexplained -- its own -- in ruling R-CC80's words, and the
-    press posts them back for the removal act to compare (R-CC127). -#}
+    row, or the Delete in what a phone's row opens (ruling#7416). -#}
 {% macro delete_press(line, look, label=none) %}
 <button type="button" class="btn {{ look }}"
         hx-delete="{{ url_for('entries.delete_entry', txn_id=txn.id, entry_id=line.id, host=entry_list_host) }}"
         hx-target="#{{ entry_list_host_id }}"
         hx-swap="outerHTML"
-        {%- if owner_viewing %}
-        hx-vals='{"shown_lines": "{{ shown_line_ids(line.removal) }}"}'
-        {%- endif %}
-        hx-confirm="{% if owner_viewing and line.removal.frees_a_line %}Delete {{ line.name }} {{ money(line.amount) }}? {{ unexplained_again(line.removal) }}{% else %}Delete this entry?{% endif %}"
+        hx-confirm="Delete this entry?"
         {%- if label %} aria-label="{{ label }}"{% endif %}>{{ caller() }}</button>
 {% endmacro %}
 <div id="{{ entry_list_host_id }}"{% if on_phone %} class="px-3"{% endif %}>
-  {% if page_refusal is defined and page_refusal %}
-  {#- The last press was refused because this list was out of date (ruling
-      R-CC127); everything below is drawn from what is true now, so pressing
-      again goes ahead -- the full-edit popovers' redraw shape (R-CC128). -#}
-  {{ page_refusal_banner(page_refusal) }}
-  {% elif error is defined and error %}
+  {% if error is defined and error %}
   {# Designed rejection banner: the route re-rendered this list with
      current data plus the reason the last submission was refused. #}
   {{ refusal_banner(error, "mb-2") }}
@@ -121,15 +100,11 @@
   {% endif %}
   {% set locks = namespace(drawn=false) %}
   {% for line in purchase_list.lines %}
-  {% set removal = line.removal %}
-  {% set match = removal.named[0] if removal.named else none %}
-  {#- **There is no Delete where it would be refused.**  For the owner that is over a
-      purchase that shares its line with others, which nothing takes out of it
-      (ruling#563, ruling#7314), and the row's last line says so.  For a COMPANION
-      there is none over any matched one, since she is never shown the owner's lines,
-      and the sentence of ruling R-CC132 ("Refuse, shown first") is said once below
-      the list, where a lock stands for it on each (ruling#7345). -#}
-  {% set withheld = match and (match.others or not owner_viewing) %}
+  {#- **There is no Delete over a purchase a bank line is matched to** (ruling#563): a
+      lock stands where the X would, and what it means is said once below the list.  The
+      owner's leads to the match (ruling#7558); a companion is never shown the owner's
+      lines, and is told only the owner can (rulings R-CC132, ruling#7345). -#}
+  {% set match = line.match %}
   {% if editing_id == line.id %}
   {# Inline edit form -- replaces the display row for the entry being edited.  Each
      day with its label, and the two buttons, are wrapped for a phone's layout alone
@@ -152,41 +127,28 @@
           untouched Save posts back what it drew and moves nothing.  Drawn
           where there is a card it could mean and where the purchase is on a
           card already.  It posts as `is_credit`, loaded as `on_card`, as
-          the add tick does.
+          the add tick does.  A phone has the room to say its name whole
+          (ruling#7416).
 
-          **What the save would FREE is named below the button row and posted
-          back** (rulings R-CC80 / R-CC127): a move takes the purchase out of
-          every match naming it (`line.removal`).  The owner's form always posts
-          the field, empty when it names nothing; a companion's names no bank
-          line (R-CC132).
-
-          **Matched to a bank line, its amount and the day it posted are the
-          line's** (ruling#7314): their boxes stay where they are, turned off
-          behind a padlock, and post nothing, which the door reads as "leave it
-          alone".  The tick is not drawn where its move would be refused: a
-          purchase that shares its line, which nothing takes out of it
-          (ruling#563), or a companion's, who may not free the owner's line. -#}
+          **Matched to a bank line, its amount, the day it posted and its card
+          are the line's** (ruling#7314, ruling#7558): the boxes stay where they
+          are, turned off behind a padlock, and post nothing, which the door
+          reads as "leave it alone"; the tick is not drawn. -#}
       {% set could_move = tick_cards or line.on_a_card %}
-      {% set draws_tick = could_move and (not match or (owner_viewing and not match.others)) %}
+      {% set draws_tick = could_move and not match %}
       {% set draws_pick = draws_tick and tick_cards | length > 1 %}
       {% set line_note = 'from-the-bank-' ~ entry_list_host_id ~ '-' ~ line.id %}
-      {% set move_caption = draws_tick and match %}
       {#- **A move clears the Posted day** (`settle_day_after_move`), so the form says
           so before the Save (ruling#7061), naming the account it can go to where
           there is one alone. -#}
-      {% set day_caption = draws_tick and not match and line.posted_on is not none %}
+      {% set day_caption = draws_tick and line.posted_on is not none %}
+      {% set day_note = 'cc-clears-' ~ entry_list_host_id ~ '-' ~ line.id %}
       {% if draws_pick %}
       {% set moves_to = 'the new account' %}
       {% elif line.on_a_card %}
       {% set moves_to = accounts[0].name %}
       {% elif draws_tick %}
       {% set moves_to = tick_cards[0].name %}
-      {% endif %}
-      {% set tick_notes = [] %}
-      {% if day_caption %}{% set _ = tick_notes.append('cc-clears-' ~ entry_list_host_id ~ '-' ~ line.id) %}{% endif %}
-      {% if move_caption %}{% set _ = tick_notes.append('cc-withdraws-' ~ entry_list_host_id ~ '-' ~ line.id) %}{% endif %}
-      {% if owner_viewing %}
-      <input type="hidden" name="shown_lines" value="{{ shown_line_ids(removal) if move_caption else '' }}">
       {% endif %}
       {#- The store has a line of its own (ruling#6691): beside the amount and
           the direction it showed about eight letters in the popover. -#}
@@ -278,14 +240,14 @@
         <div class="form-check form-check-inline mb-0">
           <input type="checkbox" name="is_credit" value="true"
                  class="form-check-input" id="edit-cc-{{ entry_list_host_id }}-{{ line.id }}"
-                 {%- if tick_notes %} aria-describedby="{{ tick_notes | join(' ') }}"{% endif %}
+                 {%- if day_caption %} aria-describedby="{{ day_note }}"{% endif %}
                  {{ 'checked' if line.on_a_card else '' }}>
           <input type="hidden" name="is_credit" value="false">
           {#- The form's word that the box is drawn as the purchase IS, not as
               the old CC flag alone (the schema's `tick_drawn`). -#}
           <input type="hidden" name="tick_drawn" value="true">
           <label class="form-check-label small" for="edit-cc-{{ entry_list_host_id }}-{{ line.id }}"
-                 title="{% if line.on_a_card %}On {{ line.account_name }}{% else %}Bought on {{ tick_cards[0].name if tick_cards | length == 1 else 'a credit card' }}{% endif %}">{{ the_tick }}</label>
+                 title="{% if line.on_a_card %}On {{ line.account_name }}{% else %}Bought on {{ tick_cards[0].name if tick_cards | length == 1 else 'a credit card' }}{% endif %}"><span class="d-none d-md-inline">CC</span><span class="d-md-none">Credit card</span></label>
         </div>
         {#- The pick names the card the purchase is on; with none of the
             offered cards its own (an archived card), its prompt stands and
@@ -320,36 +282,25 @@
       {%- if match %}
       <div class="form-text" id="{{ line_note }}">
         {%- if owner_viewing %}
-        The amount and the day it posted come from the bank's {{ line_figures(match) }}{% if match.others %}, which this shares with {{ other_items(match) }}{% endif %}. To change them{% if could_move and not draws_tick %}, or to move this {{ 'off ' ~ line.account_name if line.on_a_card else 'to a card' }}{% endif %}, {{ undo_the_match(match) }} first.
+        The amount and the day it posted come from the bank's {{ line_figures(match) }}{% if match.others %}, which this shares with {{ other_items(match) }}{% endif %}. To change them{% if could_move %}, {{ 'take this off ' ~ line.account_name if line.on_a_card else 'put this on a card' }}{% endif %} or delete it, {{ undo_the_match(match) }} first.
         {%- else %}
         Matched to the bank statement: only the account owner can change its amount or the day it posted.
         {%- endif %}
       </div>
       {%- endif %}
       {%- if day_caption %}
-      <div class="form-text" id="cc-clears-{{ entry_list_host_id }}-{{ line.id }}">
+      <div class="form-text" id="{{ day_note }}">
         Moving this to another account clears its Posted day ({{ line.posted_on.strftime('%b %-d') }}), because that day was {{ line.account_name }}'s. If you know when {{ moves_to }} took it, type that day.
-      </div>
-      {%- endif %}
-      {%- if move_caption and line.on_a_card %}
-      <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ line.id }}">
-        Moving this off {{ line.account_name }}, by un-ticking {{ the_tick }}{{ ' or picking another card' if draws_pick }}, unmatches it from that line, and clears the day it posted, because that day was {{ line.account_name }}'s. If you had entered a different amount or day bought, it goes back to yours. You can type {{ moves_to }}'s day after you save.
-      </div>
-      {%- elif move_caption %}
-      <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ line.id }}">
-        Ticking {{ the_tick }} puts this on {{ tick_cards[0].name if tick_cards | length == 1 else 'the card you pick' }}, unmatches it from that line, and clears the day it posted, because that day was {{ line.account_name }}'s. If you had entered a different amount or day bought, it goes back to yours. You can type {{ moves_to }}'s day after you save.
       </div>
       {%- endif %}
     </form>
     {#- A phone's row has no X (ruling#7416).  Outside the form, or htmx would send
-        its boxes with the DELETE. -#}
-    {% if not withheld %}
+        its boxes with the DELETE.  The owner's note above says it for a matched one. -#}
+    {% if not match %}
     {% call delete_press(line, "btn-outline-danger btn-touch-44 w-100 mt-3 mb-2 d-md-none") %}
     <i class="bi bi-trash" aria-hidden="true"></i> Delete this {{ card_item.entry if card_item else "purchase" }}
     {% endcall %}
-    {% elif owner_viewing %}
-    <div class="txn-card-meta mt-2 d-md-none">To delete it, {{ undo_the_match(match) }} first.</div>
-    {% else %}
+    {% elif not owner_viewing %}
     <div class="txn-card-meta mt-2 d-md-none">Only the account owner can delete it.</div>
     {% endif %}
   </div>
@@ -437,11 +388,14 @@
                 aria-label="Edit entry">
           <i class="bi bi-pencil"></i>
         </button>
-        {% if withheld %}
-        {% if owner_viewing %}
-        <i class="bi bi-lock text-muted" aria-hidden="true"></i>
-        {% else %}
+        {% if match %}
         {% set locks.drawn = true %}
+        {% if owner_viewing %}
+        <a class="btn btn-link btn-sm border-0 p-0 text-muted d-none d-md-block"
+           href="{{ match_url(match) }}" title="Matched to a bank line"
+           aria-label="{{ line.name }} is matched to a bank line: undo the match"><i class="bi bi-lock-fill" aria-hidden="true"></i></a>
+        <i class="bi bi-lock-fill text-muted d-md-none" role="img" aria-label="{{ line.name }} is matched to a bank line"></i>
+        {% else %}
         <i class="bi bi-lock text-muted" role="img" aria-label="Only the account owner can delete {{ line.name }}"></i>
         {% endif %}
         {% else %}
@@ -451,15 +405,14 @@
         {% endif %}
       </div>
     </div>
-    {% if withheld and owner_viewing %}
-    <div class="txn-card-meta" id="matched-{{ entry_list_host_id }}-{{ line.id }}">
-      Shares the bank's {{ line_figures(match) }} with {{ other_items(match) }}.<span class="d-none d-md-inline"> To delete it, {{ undo_the_match(match) }} first.</span>
-    </div>
-    {% endif %}
   </div>
   {% endif %}
   {% endfor %}
-  {% if locks.drawn %}
+  {% if locks.drawn and owner_viewing %}
+  <div class="txn-card-meta py-1">
+    {{ padlock() }} Matched to a bank line. To delete one{{ ' or put it on a card' if tick_cards }}, undo its match first: <span class="d-none d-md-inline">press its lock.</span><span class="d-md-none">open it for the link.</span>
+  </div>
+  {% elif locks.drawn %}
   <div class="txn-card-meta py-1">
     <i class="bi bi-lock" aria-hidden="true"></i> A lock means the bank has it, so only the account owner can delete it.
   </div>

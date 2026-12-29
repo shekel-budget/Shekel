@@ -152,11 +152,11 @@ def reopened(plan: Transaction | Transfer) -> None:
     envelope's purchases stay.
 
     Args:
-        plan: The paid bill, paycheck, envelope or transfer.  A bank line its payment is
-            matched to is free again.
+        plan: The paid bill, paycheck, envelope or transfer.
 
     Raises:
-        ValidationError: The door refuses it, a plan that is not paid among them.
+        ValidationError: The door refuses it, a plan that is not paid and a payment a bank
+            line is matched to among them (:func:`unmatched` first).
     """
     press_undo(plan)
     db.session.flush()

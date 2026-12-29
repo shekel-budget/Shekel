@@ -29,7 +29,7 @@ class TestAMatchMayNotLoseItsBankLines:
     Losing APP ROWS was visible, so those keys still cascaded when this was
     written, and refusing there would have refused an ordinary delete because of
     a record the user cannot see from the row they are deleting.  They are NO
-    ACTION now, and the act that takes a row off the books withdraws the match.
+    ACTION now, and the act that takes a record off the books refuses one a match names.
 
     Losing BANK LINES was not visible.  A match with no line asserts nothing
     about a bank, so ``accepted_groups`` cannot render it and no release button

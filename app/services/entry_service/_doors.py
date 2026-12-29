@@ -23,7 +23,7 @@ from app.extensions import db
 from app.models.user import User
 from app.enums import LeftoverAnswerEnum
 from app.exceptions import NotFoundError, ValidationError
-from app.services import match_press, money_writer
+from app.services import money_writer
 from app.services.money_moved import (
     Share,
     purchases_of,
@@ -139,9 +139,6 @@ def create_entry(
             stating one has looked it up first
             (``card_cash_back.redeem_by_hand``): the database refuses a second
             entry with it.
-
-    **It takes no press**: the purchase it writes is new, so no match names
-    it, and an add takes nothing else off the books.
 
     Returns:
         The purchase as recorded, flushed: its id and version are the stored ones.
@@ -357,11 +354,7 @@ def _posting_day_after(
     return resulting.day if resulting is not None else None
 
 
-def update_entry(
-    entry_id: int, user_id: int, *,
-    press: match_press.Press | None = None,
-    **kwargs,
-) -> None:
+def update_entry(entry_id: int, user_id: int, **kwargs) -> None:
     """Update an existing entry.
 
     Allowed fields: figure, description, purchased_on, settle_day, on_card,
@@ -372,8 +365,8 @@ def update_entry(
     the owner's card, back to its row's account, or to another card -- through
     the one write of a movement's account
     (``money_writer.move_account``): the day it ends with graded on
-    the new account's books, every match naming it withdrawn under *press*,
-    its clearing link released.  The posting day the save left unmoved goes
+    the new account's books, its clearing link released, and one a bank line is
+    matched to refused (**ruling#563**).  The posting day the save left unmoved goes
     with the old account (``_details.settle_day_after_move``).  What the tick
     asks is ``_details.tick_edit``'s.
 
@@ -404,12 +397,6 @@ def update_entry(
     Args:
         entry_id: The entry to update.
         user_id: The requesting user's ID (owner or companion).
-        press: The save's press over the lines the edit form's CC caption
-            named (plan step
-            ``credit_card:CC-5-4a-5``, ruling **R-CC80**), or a companion's
-            ``OwnerOnly`` (ruling **R-CC132**), for the one place this door
-            can free a line: the tick's move, which takes the purchase out of
-            its own matches (task#3142).
         **kwargs: Fields to update (must be a subset of allowed fields).
 
     Raises:
@@ -422,8 +409,8 @@ def update_entry(
             (:func:`~._refusals.closed_purchases_refusal`), the CC tick's
             move included.  The tick's own refusals (``_details.tick_edit``),
             and a moved day the new account's books do not reach.
-        PageOutOfDate: When the save frees other bank lines than *press*'s
-            page named.
+        MatchedToABankLine: When a bank line is matched to the purchase and the save
+            would change its figure, its posting day or its account.
     """
     unknown = set(kwargs) - _UPDATABLE_FIELDS
     if unknown:
@@ -465,9 +452,8 @@ def update_entry(
         entry, valid_updates.get("on_card"), valid_updates.get("card_account_id"),
     )
     # A bought day posted back as the page showed it is no change, and a bank line
-    # matched to the purchase can be what gave it (step#7252).  Asked here, since the
-    # tick's move frees that line and nothing then says whose day it was: bought Jan 6
-    # by his word and shown as its line's Jan 4, the card owes it from Jan 6.
+    # matched to the purchase can be what gave it (step#7252): bought Jan 6 by his word
+    # and shown as its line's Jan 4, it is Jan 6 again once the match is undone.
     if valid_updates.get("purchased_on") == entry.happened.day:
         del valid_updates["purchased_on"]
     # The posting day the save's other changes leave, BEFORE the two day rules
@@ -503,17 +489,11 @@ def update_entry(
 
     # **The tick's MOVE, first** (task#3142): through the
     # one write of a movement's account, which grades the day the purchase
-    # ends with on the new account's books, withdraws every match naming it
-    # under the save's press (the edit form named those lines first, ruling
-    # **R-CC80**, and posts them back, **R-CC127**) and releases its clearing
-    # link.  First, so the posting day below is checked against the account the
-    # purchase is then on.  CC-380's case: a tick on a purchase matched to a checking line
-    # moves it onto the card and frees that line, where it was admitted with
-    # the match standing.
+    # ends with on the new account's books, refuses one a bank line is matched
+    # to and releases its clearing link.  First, so the posting day below is
+    # checked against the account the purchase is then on.
     if moves_to is not None:
-        money_writer.move_account(
-            entry_id, moves_to, day=resulting_posting_day, press=press,
-        )
+        money_writer.move_account(entry_id, moves_to, day=resulting_posting_day)
     figure = valid_updates.get("figure")
     made_on = valid_updates.get("purchased_on")
     money_writer.edit(
@@ -547,10 +527,7 @@ def update_entry(
     )
 
 
-def delete_entry(
-    entry_id: int, user_id: int, *,
-    press: match_press.Press | None = None,
-) -> int:
+def delete_entry(entry_id: int, user_id: int) -> int:
     """Hard-delete an entry.
 
     Re-validates ownership before deleting, and returns the parent
@@ -559,12 +536,6 @@ def delete_entry(
     Args:
         entry_id: The entry to delete.
         user_id: The requesting user's ID (owner or companion).
-        press: The save's press over the lines the X's confirmation named
-            (plan step ``credit_card:CC-5-4a-5``, rulings **R-CC80** /
-            **R-CC127**) -- the purchase's own -- or a companion's
-            ``OwnerOnly`` (ruling **R-CC132**).  The default, ``None``, is the match Undo's:
-            ``statement_match._release`` removes a purchase its act CREATED
-            after withdrawing that act.
 
     Returns:
         int -- the parent transaction_id.
@@ -572,10 +543,8 @@ def delete_entry(
     Raises:
         NotFoundError: Entry not found or not accessible.
         ValidationError: If the parent row has settled at a fixed figure
-            (:func:`~._refusals.closed_purchases_refusal`), or a companion's
-            press would free a line (ruling **R-CC132**).
-        PageOutOfDate: When the press would free other bank lines than
-            *press*'s page named.
+            (:func:`~._refusals.closed_purchases_refusal`).
+        MatchedToABankLine: When a bank line is matched to it.
     """
     owner_id = resolve_owner_id(user_id)
     entry = _recorded_for(entry_id, owner_id)
@@ -587,21 +556,12 @@ def delete_entry(
 
     transaction_id = entry.plan.id
     # Off the books through the ONE act every door that removes a movement
-    # calls (plan step ``credit_card:CC-5-4a-3``, ruling **R-CC54**): out of
-    # the matches naming it -- a bank line matched to this purchase is no
-    # longer explained by it once it goes, so an act left naming no app row
-    # is withdrawn and the line is unexplained again (developer ruling
-    # 2026-08-25, plan step ``bank_import:X-gb``) -- then deleted out of its
-    # envelope's ``entries``.  The act reversed its stored cash leg first and
-    # re-checked the anchor corrections after until task#3097.  Its
-    # PARENT is untouched:
-    # removing one purchase leaves the envelope and every other purchase in it
-    # asserting exactly what they did.  The X names the line first since plan
-    # step ``credit_card:CC-5-4a-5`` (ruling **R-CC80**, closing finding
-    # **CC-367**), and the act compares what it named (ruling **R-CC127**).
-    money_writer.remove(
-        [entry_id], owner_id, because=money_writer.LEFT_THE_BOOKS, press=press,
-    )
+    # calls (plan step ``credit_card:CC-5-4a-3``, ruling **R-CC54**), which
+    # refuses one a bank line is matched to (**ruling#563**), and deletes it out
+    # of its envelope's ``entries``.  Its PARENT is untouched: removing one
+    # purchase leaves the envelope and every other purchase in it asserting
+    # exactly what they did.
+    money_writer.remove([entry_id])
     db.session.flush()
 
     log_event(

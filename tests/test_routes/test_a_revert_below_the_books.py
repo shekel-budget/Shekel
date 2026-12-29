@@ -301,7 +301,7 @@ def _refused_in_place(client, page, door, item):
     assert "undo the payment first" not in said(html)
 
     response = client.patch(
-        door, data={"act": "undo", "version_id": str(item.version_id), "shown_lines": ""},
+        door, data={"act": "undo", "version_id": str(item.version_id)},
     )
 
     assert response.status_code == 400

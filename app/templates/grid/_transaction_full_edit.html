@@ -1,7 +1,7 @@
 {% from "_cancelled_item_macros.html" import cancelled_card %}
 {% from "_due_date_box.html" import due_date_box %}
 {% from "_money_macros.html" import carried_in_lines, money %}
-{% from "_withdrawal_macros.html" import page_refusal_banner %}
+{% from "grid/_refusal_banner.html" import page_refusal_banner %}
 {# Anchored action card -- renders inside the #txn-popover container
    (rebuild decision 2, docs/design/grid_audit.md): ONE card replaces
    the old three-tier edit system.  Layout, top to bottom: header +
@@ -86,7 +86,7 @@
     names the form by this id and its act in a field of its own, so no button
     lists the boxes it sends and none can leave one out. -#}
 {% set form_id = "txn-edit-" ~ txn.id %}
-{#- The card's root carries an id because a press refused as out of date
+{#- The card's root carries an id because a delete refused as out of date
     REDRAWS it whole, retargeted here (ruling R-CC128, "Redraw all");
     `card_id` is the route's one spelling of it. -#}
 <div class="txn-full-edit-content" id="{{ card_id }}">
@@ -268,12 +268,6 @@
        txn.version_id and short-circuits with 409 when the form is
        stale (commit C-18 / F-010). #}
     <input type="hidden" name="version_id" value="{{ txn.version_id }}">
-    {#- **This card NAMES no bank line** (plan step credit_card:CC-5-4a-5,
-        rulings R-CC81 / R-CC127), and says so: only a paid row holds a
-        payment (step#6229), so nothing saved here frees one unless the page
-        is out of date, which this field's empty value is how the save
-        learns. -#}
-    <input type="hidden" name="shown_lines" value="">
     {# The DEFINITION's pin too, for a placed row: its price, name, category
        and flags are edited here and live there, so a save that touches only
        them bumps the definition's counter and not the row's (plan step

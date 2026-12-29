@@ -144,7 +144,7 @@ class ShekelMoneyMovedWriteChecker(BaseChecker):
             "shekel-money-moved-write",
             "A purchase, a payment, a transfer's side and what a bank line is matched to have "
             "one writer, app.services.money_writer. Its acts raise the version an open page "
-            "compares, free or keep the matched bank line, and move the balance the money "
+            "compares, refuse what a matched bank line denies, and move the balance the money "
             "was in; a bare write forgets all three. The modules that write a "
             "plan's own column of the same name are listed in the checker.",
         ),

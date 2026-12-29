@@ -5,21 +5,17 @@ and match the line to it in one act.  Before any door writes such a record,
 this pins what one holds and what each reader of a record answers for it: the
 one writer names the transfer (``money_writer.attach``), the register calls the
 act a TRANSFER and its card opens *Transferred* (``_accepted_view``,
-``_sentence``), and a withdrawal never reports a transfer its own press
-deletes as kept (``match_withdrawal.pending_for_removal``).
+``_sentence``).
 
 The act is built through ``record_match``, told what it made as the door tells
 it.  What the undo does with the record is task#5270's; what the schema refuses
 is ``test_statement_match_schema``'s.
 """
 
-import logging
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.transaction import Transaction
-from app.services import match_press, match_withdrawal, money_writer
-from app.services import statement_match, transfer_service
+from app.services import statement_match
 from app.services.money_writer import Made
 from app.services.one_time_transfer import (
     OneTimeTransferToPlace,
@@ -30,7 +26,6 @@ from app.services.statement_match import accepted_register, Verb
 from app.services.statement_match._accept import MatchContent, record_match
 from app.services.statement_match._resolve import resolve_lines, resolve_rows
 from app.services.statement_match._sentence import for_accepted
-from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
 from tests._events import Plan, made_by
 from tests._match_submission import a_submission
 from tests._review_pass import a_scope
@@ -83,13 +78,6 @@ def _an_act_that_made(seed_user, transfer):
     )
     db.session.flush()
     return line
-
-
-def _side_records(transfer):
-    """Both sides' records of *transfer*, by its own side links."""
-    return [
-        *transfer.expense_movements, *transfer.income_movements,
-    ]
 
 
 class TestTheWriterRecordsTheTransfer:
@@ -158,71 +146,3 @@ class TestTheRegisterSaysTransferred:
         assert group.verb is Verb.MATCH
         assert group.created_every_row is False
         assert for_accepted(group)[0].text == "Matched"
-
-
-class TestAWithdrawalCountsWhatStays:
-    """``kept_rows``: a transfer the press deletes is not reported as kept."""
-
-    def test_the_transfers_delete_reports_nothing_kept(self, seed_user, caplog):
-        """Through the door, its press naming the line it frees.
-
-        The delete hands its transfer over as leaving (``plans_leaving``), so
-        the record that the act made it is counted with the going set: the
-        event says one act withdrawn and nothing kept.
-        """
-        transfer = _a_transfer(seed_user, a_savings_account(seed_user))
-        line = _an_act_that_made(seed_user, transfer)
-
-        with caplog.at_level(
-            logging.INFO, logger="app.services.money_writer._freeing",
-        ):
-            with match_press.Press(
-                match_press.Shown(frozenset({line.id})),
-            ) as press:
-                transfer_service.delete_transfer(
-                    transfer.id, seed_user["user"].id, press=press,
-                )
-
-        (event,) = [
-            record for record in caplog.records
-            if getattr(record, "event", None) == EVT_STATEMENT_MATCH_WITHDRAWN
-        ]
-        assert (event.match_count, event.kept_row_count) == (1, 0)
-
-    def test_a_close_that_keeps_the_transfer_reports_it_kept(self, seed_user):
-        """The positive control: the sides' records go and the transfer stays.
-
-        What the transfer's ``$0.00`` close reads before its press
-        (``pending_for_movements``).  Without it the case above could pass on
-        a count that never counts a transfer.
-        """
-        transfer = _a_transfer(seed_user, a_savings_account(seed_user))
-        _an_act_that_made(seed_user, transfer)
-
-        pending = match_withdrawal.pending_for_movements(
-            [record.id for record in _side_records(transfer)],
-        )
-
-        assert (pending.matches, pending.kept_rows) == (1, 1)
-
-    def test_a_row_sharing_the_transfers_id_does_not_take_it(self, seed_user):
-        """The two parent tables' ids are kept apart: a row may share the number.
-
-        A budget row leaving whose id is the transfer's says nothing about the
-        transfer, which stays and is counted kept.  The row is a stand-in
-        never added to the session: the count reads only its table and id.
-        """
-        transfer = _a_transfer(seed_user, a_savings_account(seed_user))
-        line = _an_act_that_made(seed_user, transfer)
-
-        with match_press.Press(
-            match_press.Shown(frozenset({line.id})),
-        ) as press:
-            withdrawn = money_writer.remove(
-                [record.id for record in _side_records(transfer)],
-                seed_user["user"].id,
-                because=money_writer.LEFT_THE_BOOKS, press=press,
-                plans_leaving=[Transaction(id=transfer.id)],
-            )
-
-        assert (withdrawn.matches, withdrawn.kept_rows) == (1, 1)

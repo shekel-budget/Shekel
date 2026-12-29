@@ -23,9 +23,8 @@ shape was already there --
   the phone card.  It does not;
 * :mod:`._lines` -- the purchase list: one whole line per purchase and what
   stands around them (step#6232).  It does not;
-* :mod:`._removals` -- what removing each purchase would withdraw from the
-  statement matches, the purchase list's captions (plan step
-  ``credit_card:CC-5-4a-5``).  It reads and never writes;
+* :mod:`._controls` -- what the purchase list's controls may do and say, and to
+  whom: which purchases a bank line is matched to.  It reads and never writes;
 * :mod:`._details` -- what one new purchase says, and which account that
   names (the CC tick's card since task#2930).  It reads and never
   writes.
@@ -47,6 +46,7 @@ Architecture:
     database transaction boundary.
 """
 
+from ._controls import PurchaseControls, purchase_controls
 from ._details import EntryDetails
 from ._doors import (
     _resolve_owner_id,
@@ -67,11 +67,6 @@ from ._refusals import (
     deleted_row_purchase_refusal,
     hand_purchase_refusal,
     purchases_are_closed,
-)
-from ._removals import (
-    PurchaseControls,
-    purchase_controls,
-    purchase_removals,
 )
 from ._sums import (
     build_entry_sums_dict,
@@ -102,7 +97,6 @@ __all__ = [
     "PurchaseLine",
     "PurchaseList",
     "purchase_controls",
-    "purchase_removals",
     "resolve_owner_id",
     "spent_on_a_card",
     "update_entry",

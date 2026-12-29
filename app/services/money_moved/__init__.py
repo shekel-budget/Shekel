@@ -31,6 +31,8 @@ which table answered and step#6237 changes the tables behind it alone.
 * :mod:`._explained` -- whether a bank line already explains it: :func:`explained`
   asks it of sides, :func:`other_sides_explained` of the other side of a transfer,
   and :func:`lines_explaining_money_on` which lines are taken.
+* :mod:`._matches` -- which match, and the lines it names: :func:`matches_of`, a
+  :class:`NamedMatch` for each record in one.
 * :mod:`._beneath` -- what is stored beneath a bank line's word: :func:`only_a_line_says_so`,
   whether anybody else said the money moved, and :func:`put_down`, a purchase as he entered it.
 
@@ -57,6 +59,7 @@ from ._explained import (
     other_sides_explained,
 )
 from ._figure import movement_cash_leg, movement_figure_for, signed_by_type
+from ._matches import NamedLine, NamedMatch, matches_of
 from ._plan import (
     RECORDED_KEY,
     holds_money,
@@ -95,6 +98,8 @@ from ._worked_out import (
 __all__ = [
     "DayKnown",
     "HappenedDay",
+    "NamedLine",
+    "NamedMatch",
     "PairMoved",
     "RECORDED_KEY",
     "SaidOfATransfer",
@@ -107,6 +112,7 @@ __all__ = [
     "first_day_worked_out_on",
     "holds_money",
     "lines_explaining_money_on",
+    "matches_of",
     "moved_for_owner",
     "moved_on",
     "movement_cash_leg",

@@ -32,9 +32,7 @@ from app.routes._refused_press import (
     POPUP_OVER_CARD_HEADER,
     answer_refused_press,
 )
-from app.routes._shown_lines import Posted
 from app.services import transfer_service
-from app.services.match_press import NOTHING_SHOWN
 from app.utils.dates import display_today
 from app.utils.error_fragments import (
     DESIGNED_FRAGMENT_HEADER,
@@ -374,7 +372,7 @@ def test_a_page_out_of_date_with_no_popup_left_to_draw(app, headers, body):
     with app.test_request_context(headers=headers):
         answer = answer_refused_press(
             PageOutOfDate("The page is out of date."),
-            Posted(shown=NOTHING_SHOWN, from_popover=True),
+            from_popup=True,
             redraw=lambda facts: None,
             refuse=lambda: pytest.fail("the door's own error is for other refusals"),
             gone_says=ROW_NO_LONGER_EXISTS_MSG,

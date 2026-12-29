@@ -271,9 +271,8 @@ class StatementMatchMember(db.Model):
     (finding **CC-363**).  Both ends are closed now, so there is nothing for
     that predicate to catch and it is deleted: an ordinary delete never
     reaches this key, because the ONE act that takes a movement off the books
-    (:func:`app.services.money_writer.remove`) first withdraws an act that
-    names no other app row, saying which line it freed, and refuses to take
-    one of several out of an act (**ruling#563**) -- and
+    (:func:`app.services.money_writer.remove`) refuses one an act names, and
+    says to undo the match first (**ruling#563**) -- and
     the doors that deleted rows as a side effect keep a row holding a
     movement instead.  So an act naming only lines is unrepresentable rather
     than filtered, and the key refusing is a defect's loud failure, never a

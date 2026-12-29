@@ -12,6 +12,7 @@ import pytest
 from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.models.loan_features import RateHistory
+from app.models.scenario import Scenario
 from app.services import balance_at, liability_sign, property_equity_chart
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._resolution import resolved_loan
@@ -149,9 +150,6 @@ class TestLoanTermsAreScenarioIndependent:
 
     def _drop_baseline(self, seed_user):
         """Remove the user's baseline scenario -- the state baseline_service repairs."""
-        # Pylint: ``import-outside-toplevel`` -- model import local to the one
-        # helper that needs it, matching this suite's convention.
-        from app.models.scenario import Scenario  # pylint: disable=import-outside-toplevel
         db.session.query(Scenario).filter_by(
             user_id=seed_user["user"].id, is_baseline=True,
         ).delete()

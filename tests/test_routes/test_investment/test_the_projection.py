@@ -11,6 +11,7 @@ import pytest
 from app.extensions import db
 from app.services import balance_at, growth_engine, investment_dashboard_service
 from app.services.balance_at import BalanceContext
+from app.services.investment_dashboard_service import compute_dashboard_data
 from app.services.investment_dashboard_service._chart import _projection_start
 from app.services.investment_dashboard_service._context import (
     _load_chart_context,
@@ -58,10 +59,6 @@ class TestTheProjectionAppliesEachContributionOnce:
         period to come as if it recurred.  ruling#4198 took that average
         out of the projection.
         """
-        from app.services.investment_dashboard_service import (  # pylint: disable=import-outside-toplevel
-            compute_dashboard_data,
-        )
-
         acct = _create_investment_account(
             seed_user, db.session, type_name="401(k)",
             name="Double-count 401k", balance="10000.00",

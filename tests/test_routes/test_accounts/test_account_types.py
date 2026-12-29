@@ -5,6 +5,7 @@ paths.
 from decimal import Decimal
 
 import pytest
+from werkzeug.datastructures import MultiDict
 
 from app import ref_cache
 from app.enums import AcctCategoryEnum
@@ -349,8 +350,6 @@ class TestAccountTypeMetadataValidation:
         Regression test for a bug where Flask's MultiDict.items() returned
         only the first value, making all booleans always False.
         """
-        from werkzeug.datastructures import MultiDict
-
         with app.app_context():
             asset_id = ref_cache.acct_category_id(AcctCategoryEnum.ASSET)
             new_type = AccountType(
@@ -397,8 +396,6 @@ class TestAccountTypeMetadataValidation:
         Starts with all flags True, then submits a form where every
         checkbox is unchecked (only hidden 'false' values sent).
         """
-        from werkzeug.datastructures import MultiDict
-
         with app.app_context():
             asset_id = ref_cache.acct_category_id(AcctCategoryEnum.ASSET)
             new_type = AccountType(

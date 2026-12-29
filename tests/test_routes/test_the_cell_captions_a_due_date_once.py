@@ -34,7 +34,9 @@ Four properties:
 
 from datetime import date, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
+import jinja2
 import pytest
 
 from app.extensions import db
@@ -253,10 +255,6 @@ class TestTheCaptionMapIsREQUIRED:
         TEMPLATE's contract: every route that draws it publishes the map, so no
         route can reach this state and no route test could grade it.
         """
-        from types import SimpleNamespace  # pylint: disable=import-outside-toplevel
-
-        import jinja2  # pylint: disable=import-outside-toplevel
-
         txn = SimpleNamespace(
             id=1, name="Rent", settled_amount=None,
             estimated_amount=Decimal("1200.00"), due_date=date(2026, 1, 8),

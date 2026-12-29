@@ -4,8 +4,22 @@ transfer, a settled cash transaction, and the default grid account.
 
 from decimal import Decimal
 
+from app import ref_cache
+from app.enums import StatusEnum, TxnTypeEnum
+from app.extensions import db
+from app.models.account import Account
 from app.models.amount_ownership import AmountOwnership
-
+from app.models.scenario import Scenario
+from app.models.user import UserSettings
+from app.services import balance_at, transfer_service
+# Pylint: ``shekel-private-module-import`` -- the seam publishes the contract line's projections
+# over a stored loan alone (``balance_at.loan_contract_installments``), so the line replayed with
+# an extra is replayed by the seam module's own what-if, as the contract line's own tests do.
+from app.services.balance_at._loan_stream import (  # pylint: disable=shekel-private-module-import
+    replayed_with,
+)
+from app.services.loan_ledger import contract_line
+from tests._events import paid, transferred
 from tests._settle_days import press_paid_on_transfer
 
 from ._rows import one_off_row_of
@@ -31,14 +45,6 @@ def seam_confirmed_rows(loan_account_id, scenario_id, as_of):
     Returns:
         The rows in walk order; empty when the loan has no record to read.
     """
-    # Pylint: import-outside-toplevel -- helper-local, matching this module's
-    # convention of importing app symbols inside the helper that needs them,
-    # ``AmountOwnership`` alone excepted.
-    from app.extensions import db  # pylint: disable=import-outside-toplevel
-    from app.models.account import Account  # pylint: disable=import-outside-toplevel
-    from app.models.scenario import Scenario  # pylint: disable=import-outside-toplevel
-    from app.services import balance_at  # pylint: disable=import-outside-toplevel
-
     loan = db.session.get(Account, loan_account_id)
     return balance_at.loan_confirmed_rows(loan, balance_at.BalanceContext(
         user_id=loan.user_id,
@@ -92,27 +98,6 @@ def contract_forward_references(loan_params, scenario_id, as_of, extra):
         same line's replayed with *extra* (each a list of ``PaymentOutcome``,
         in installment order).
     """
-    # Pylint: import-outside-toplevel -- helper-local, matching this module's
-    # convention of importing app symbols inside the helper that needs them,
-    # ``AmountOwnership`` alone excepted.
-    from app.extensions import db  # pylint: disable=import-outside-toplevel
-    # Pylint: import-outside-toplevel -- as above: the pass's loan and scenario.
-    from app.models.account import Account  # pylint: disable=import-outside-toplevel
-    # Pylint: import-outside-toplevel -- as above.
-    from app.models.scenario import Scenario  # pylint: disable=import-outside-toplevel
-    # Pylint: import-outside-toplevel -- as above: the seam.
-    from app.services import balance_at  # pylint: disable=import-outside-toplevel
-    # Pylint: import-outside-toplevel, shekel-private-module-import -- as
-    # above, and the seam publishes the contract line's projections over a
-    # stored loan alone (``balance_at.loan_contract_installments``), so the
-    # line replayed with an extra is replayed by the seam module's own
-    # what-if, as the contract line's own tests do.
-    from app.services.balance_at._loan_stream import (  # pylint: disable=import-outside-toplevel,shekel-private-module-import
-        replayed_with,
-    )
-    # Pylint: import-outside-toplevel -- as above: the line itself, the leaf's.
-    from app.services.loan_ledger import contract_line  # pylint: disable=import-outside-toplevel
-
     loan = db.session.get(Account, loan_params.account_id)
     pass_ctx = balance_at.BalanceContext(
         user_id=loan.user_id,
@@ -167,11 +152,6 @@ def seam_cash_balance_at(account, scenario_id, as_of):
     Returns:
         The cent-quantized ``Decimal`` cash-flow balance at *as_of*.
     """
-    # Pylint: import-outside-toplevel -- helper-local, matching this module's
-    # convention of importing app symbols inside the helper that needs them,
-    # ``AmountOwnership`` alone excepted.
-    from app.services import balance_at  # pylint: disable=import-outside-toplevel
-
     ctx = balance_at.BalanceContext.build(account.user_id)
     assert ctx.scenario_id == scenario_id, (
         f"seam_cash_balance_at probes the BASELINE scenario "
@@ -226,14 +206,6 @@ def create_transfer(
     Returns:
         The created (Projected) :class:`~app.models.transfer.Transfer`.
     """
-    # Pylint: ``import-outside-toplevel`` -- same lazy-app-import
-    # convention every helper in this module follows, ``AmountOwnership``
-    # alone excepted.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import StatusEnum
-    from app.services import transfer_service
-
     scenario_id = (
         seed_user["scenario"].id if scenario is None else scenario.id
     )
@@ -322,12 +294,6 @@ def create_settled_transfer(
     Returns:
         The settled (Paid) parent :class:`~app.models.transfer.Transfer`.
     """
-    # Pylint: ``import-outside-toplevel`` -- same lazy-app-import
-    # convention every helper in this module follows, ``AmountOwnership``
-    # alone excepted.
-    # pylint: disable=import-outside-toplevel
-    from tests._events import transferred
-
     transfer = create_transfer(
         seed_user, from_account, to_account, period,
         amount=amount, name=name, scenario=scenario, due_date=due_date,
@@ -385,12 +351,6 @@ def create_settled_cash_transaction(  # pylint: disable=too-many-arguments
     Returns:
         The settled :class:`~app.models.transaction.Transaction`, flushed.
     """
-    # Pylint: ``import-outside-toplevel`` -- the module convention.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import TxnTypeEnum
-    from tests._events import paid
-
     account = seed_user["account"] if account is None else account
     scenario = seed_user["scenario"] if scenario is None else scenario
     type_id = ref_cache.txn_type_id(
@@ -428,11 +388,6 @@ def set_default_grid_account(db_session, user_id, account_id):
     Returns:
         The live :class:`~app.models.user.UserSettings` row, updated.
     """
-    # Pylint: ``import-outside-toplevel`` -- same lazy-app-import
-    # convention the account factories in ``_accounts.py`` follow.
-    # pylint: disable=import-outside-toplevel
-    from app.models.user import UserSettings
-
     settings = (
         db_session.query(UserSettings).filter_by(user_id=user_id).first()
     )

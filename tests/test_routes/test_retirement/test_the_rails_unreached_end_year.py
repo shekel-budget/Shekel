@@ -20,8 +20,7 @@ after it.
 
 It sits in the retirement routes' package beside the rail's save and probe
 tests (task#3776), whose seeding and reading helpers it shares from the
-package's ``_helpers.py``: the classes' member mixins, which are not ``Test*``
-classes, so binding them here collects nothing a second time.
+package's ``_helpers.py``.
 """
 
 import re
@@ -36,15 +35,7 @@ from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
 from tests._seed_owner_fixtures import log_in_seed_user
 from tests._test_helpers import freeze_today, make_recurring_raise
 
-from ._helpers import (
-    _seed_underfunded,
-    _TestTheRailProbesARaisesEndYearMembers,
-    _TestTheRailSavesARaisesEndYearMembers,
-)
-
-#: The rail-save and rail-probe tests' own reading helpers.
-_SAVES = _TestTheRailSavesARaisesEndYearMembers
-_PROBES = _TestTheRailProbesARaisesEndYearMembers
+from ._helpers import _seed_underfunded, rail_controls, raise_row, stored_end_year
 
 #: ruling#3492's words for the made-up case: the year saved, and the
 #: payday of the entry holding the raise's last application.
@@ -84,11 +75,7 @@ def _the_rows_controls_ending_after(auth_client, raise_id: int, year: int) -> di
     Read off the dashboard, so the Save posts what the row's form submits,
     with the owner's two edits: "ends after" chosen and the year typed.
     """
-    # Pylint: protected-access -- the reader is the rail-probe tests' own,
-    # shared rather than spelled a second time.
-    controls = _PROBES._rail_controls(  # pylint: disable=protected-access
-        auth_client.get("/retirement").data.decode(),
-    )
+    controls = rail_controls(auth_client.get("/retirement").data.decode())
     assert controls == {
         f"raise_end_mode_{raise_id}": "none",
         f"raise_end_year_{raise_id}": "",
@@ -102,10 +89,6 @@ def _the_rows_controls_ending_after(auth_client, raise_id: int, year: int) -> di
 class TestTheRailRefusesAnEndYearNoPaycheckGets:
     """The Save refuses an end year recorded pay wholly holds, and saves one reaching pay."""
 
-    # Pylint: protected-access -- the reading helpers are the rail-save
-    # class's own, shared rather than spelled a second time.
-    # pylint: disable=protected-access
-
     def test_an_end_year_recorded_pay_holds_is_refused_on_the_year_control(
         self, auth_client, seed_user, monkeypatch,
     ):
@@ -116,7 +99,7 @@ class TestTheRailRefusesAnEndYearNoPaycheckGets:
         row's end year and its optimistic-lock counter are as they were.
         """
         raise_id = _seed_the_rulings_case(auth_client, seed_user, monkeypatch)
-        before = _SAVES._stored(raise_id)
+        before = stored_end_year(raise_id)
 
         resp = auth_client.post(
             "/retirement/settings",
@@ -126,7 +109,7 @@ class TestTheRailRefusesAnEndYearNoPaycheckGets:
 
         assert resp.status_code == 422
         assert resp.headers.get(DESIGNED_FRAGMENT_HEADER) == "1"
-        row = _SAVES._row(resp.data.decode(), raise_id)
+        row = raise_row(resp.data.decode(), raise_id)
         assert _REFUSED in row
         year_input = re.search(
             rf'<input[^>]*name="raise_end_year_{raise_id}"[^>]*>', row, re.S,
@@ -136,7 +119,7 @@ class TestTheRailRefusesAnEndYearNoPaycheckGets:
         select = re.search(r"<select[^>]*>", row).group(0)
         assert "is-invalid" not in select, "the refusal landed on the mode control"
         assert '<option value="year" selected>' in row, "the posted mode was not echoed"
-        assert _SAVES._stored(raise_id) == before, "a refused end year was written"
+        assert stored_end_year(raise_id) == before, "a refused end year was written"
 
     def test_an_end_year_still_reaching_pay_is_saved(self, auth_client, seed_user, monkeypatch):
         """Ending it after 2026 is saved: 2026-06-01 lands after the entry's paycheck opens.
@@ -152,8 +135,8 @@ class TestTheRailRefusesAnEndYearNoPaycheckGets:
         )
 
         assert resp.status_code == 200
-        assert _SAVES._stored(raise_id)[0] == 2026
-        row = _SAVES._row(resp.data.decode(), raise_id)
+        assert stored_end_year(raise_id)[0] == 2026
+        row = raise_row(resp.data.decode(), raise_id)
         assert "is-invalid" not in row
         assert 'value="2026"' in row
 
@@ -167,7 +150,7 @@ class TestTheRailRefusesAnEndYearNoPaycheckGets:
         422, and the row is unchanged.
         """
         raise_id = _seed_the_rulings_case(auth_client, seed_user, monkeypatch)
-        before = _SAVES._stored(raise_id)
+        before = stored_end_year(raise_id)
 
         resp = auth_client.get(
             "/retirement/readiness",
@@ -177,4 +160,4 @@ class TestTheRailRefusesAnEndYearNoPaycheckGets:
 
         assert resp.status_code == 200
         assert _REFUSED not in resp.data.decode()
-        assert _SAVES._stored(raise_id) == before
+        assert stored_end_year(raise_id) == before

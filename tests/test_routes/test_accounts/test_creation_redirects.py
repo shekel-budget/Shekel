@@ -7,7 +7,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import CompoundingFrequencyEnum, EmployerContributionTypeEnum
+from app.enums import AcctCategoryEnum, CompoundingFrequencyEnum, EmployerContributionTypeEnum
 from app.exceptions import RequiredRecordMissing
 from app.extensions import db
 from app.models.account import Account
@@ -565,8 +565,6 @@ class TestInvestmentDispatch:
     ):
         """A user-created Retirement type with has_parameters=True auto-creates
         InvestmentParams and redirects to the investment dashboard."""
-        from app.enums import AcctCategoryEnum
-
         with app.app_context():
             custom_type = AccountType(
                 name="TestSEPIRA",

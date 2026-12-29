@@ -14,20 +14,19 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models.user import User, UserSettings
 from app.models.scenario import Scenario
 from app.models.category import Category
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.models.savings_goal import SavingsGoal
 from app.models.ref import AccountType, Status, TransactionType
-from app.services.auth_service import hash_password
-from app.services import balance_at
+from app.services import balance_at, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services import account_service
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.row_valuation import settled_contribution
 from app.models.amount_ownership import AmountOwnership
+from tests._other_user_fixtures import add_other_owner
 from tests._test_helpers import (
     cadence_payload, one_off_row_of, priced_alone, state_template_price,
     leftover_answer_for,
@@ -39,23 +38,7 @@ from tests._test_helpers import (
 
 def _create_other_user():
     """Create a second user with their own account and scenario."""
-    other = User(
-        email="other@shekel.local",
-        password_hash=hash_password("otherpass"),
-        display_name="Other User",
-    )
-    db.session.add(other)
-    db.session.flush()
-
-
-    # The account_service factory requires the user to have at least one pay
-    # period to anchor against.
-    # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
-    from datetime import date as _date
-    from tests._test_helpers import open_owner_calendar as _open_calendar
-    _bootstrap = _open_calendar(other.id, _date(2024, 1, 5))[0]
-    settings = UserSettings(user_id=other.id)
-    db.session.add(settings)
+    other = add_other_owner()
 
     checking_type = db.session.query(AccountType).filter_by(name="Checking").one()
     savings_type = db.session.query(AccountType).filter_by(name="Savings").one()
@@ -489,8 +472,6 @@ class TestBalanceWithTransfers:
 
     def test_outgoing_transfer_reduces_balance(self, seed_user, seed_periods):
         """A Projected transfer reduces its source account's balance by its amount."""
-        from app.services import transfer_service
-
         projected = db.session.query(Status).filter_by(name="Projected").one()
         savings_acct = _create_savings_account(seed_user["user"].id)
         account = seed_user["account"]
@@ -530,8 +511,6 @@ class TestBalanceWithTransfers:
 
     def test_incoming_transfer_increases_balance(self, seed_user, seed_periods):
         """A Projected transfer increases its destination account's balance by its amount."""
-        from app.services import transfer_service
-
         projected = db.session.query(Status).filter_by(name="Projected").one()
         savings_acct = _create_savings_account(seed_user["user"].id)
         account = seed_user["account"]
@@ -571,8 +550,6 @@ class TestBalanceWithTransfers:
 
     def test_cancelled_transfer_no_effect(self, seed_user, seed_periods):
         """A Cancelled transfer does not move its source account's balance."""
-        from app.services import transfer_service
-
         projected = db.session.query(Status).filter_by(name="Projected").one()
         cancelled = db.session.query(Status).filter_by(name="Cancelled").one()
         savings_acct = _create_savings_account(seed_user["user"].id)

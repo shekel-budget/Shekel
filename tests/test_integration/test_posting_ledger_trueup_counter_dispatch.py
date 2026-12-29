@@ -38,12 +38,14 @@ from app.enums import (
     LedgerAccountKindEnum,
 )
 from app.extensions import db
-from app.models.account import Account
+from app.models.account import Account, AccountAnchorHistory
+from app.models.ref import AccountType
 from app.services import ledger_report_service
 from app.services.cash_ledger import account_opening_fact
 from app.services.ledger_report_service import StatementWindow
 from app.utils.dates import display_today
 from app.services.ledger_lines import (
+    _chart,
     account_counter_key,
     chart_record_type,
     linked_key,
@@ -131,12 +133,6 @@ def _true_up(account, balance, days_after_opening=None):
     makes this a true-up; ``created_at`` only breaks a same-day tie and is
     nudged forward to keep that tie deterministic.
     """
-    # Pylint: ``import-outside-toplevel`` -- the model is loaded lazily here
-    # for the same collection-time-safety reason ``tests/_test_helpers``
-    # documents; this module is otherwise app-symbol free at import.
-    # pylint: disable=import-outside-toplevel
-    from app.models.account import AccountAnchorHistory
-
     opening = (
         db.session.query(AccountAnchorHistory)
         .filter_by(account_id=account.id)
@@ -201,10 +197,6 @@ def _retype(account, type_name):
     ``sync_account_anchor_postings_all_scenarios`` on the stored ledger, until
     task#3076 and task#3132.)
     """
-    # Pylint: ``import-outside-toplevel`` -- lazy app import, as above.
-    # pylint: disable=import-outside-toplevel
-    from app.models.ref import AccountType
-
     account.account_type_id = (
         db.session.query(AccountType).filter_by(name=type_name).one().id
     )
@@ -684,13 +676,8 @@ class TestTheDispatchIsNotVacuous:
         must make the Roth IRA case fail; if it does not, that case is
         asserting something the old code already satisfied.
         """
-        # Pylint: ``import-outside-toplevel`` -- lazy app import, as above.
-        # pylint: disable=import-outside-toplevel
-        # The dispatch table lives in the worked-out chart since
-        # task#2526 (it was ``ledger_account_service._counters``), so the
-        # planted regression is planted there.
-        from app.services.ledger_lines import _chart
-
+        # The dispatch table lives in the worked-out chart since task#2526, so
+        # the planted regression is planted there.
         monkeypatch.setattr(
             _chart, "_TRUEUP_COUNTER_KINDS",
             dict.fromkeys(

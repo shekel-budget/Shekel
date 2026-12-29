@@ -5,6 +5,9 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import pytest
+from alembic import op
+from alembic.operations import Operations
+from alembic.runtime.migration import MigrationContext
 
 from app.extensions import db
 
@@ -33,11 +36,6 @@ class TestUpgradeIdempotent:
         indicate the test template is in an unexpected pre-migration
         state and would surface as a template-rebuild bug.
         """
-        # pylint: disable=import-outside-toplevel
-        from alembic import op
-        from alembic.operations import Operations
-        from alembic.runtime.migration import MigrationContext
-
         with app.app_context():
             bind = db.session.connection()
             ctx = MigrationContext.configure(connection=bind)
@@ -59,11 +57,6 @@ class TestUpgradeIdempotent:
         the CASCADE path of the helper (every spec in REF_FK_SPECS
         uses RESTRICT).
         """
-        # pylint: disable=import-outside-toplevel
-        from alembic import op
-        from alembic.operations import Operations
-        from alembic.runtime.migration import MigrationContext
-
         with app.app_context():
             bind = db.session.connection()
             ctx = MigrationContext.configure(connection=bind)
@@ -87,11 +80,6 @@ class TestUpgradeIdempotent:
         after.  Catches a regression where the migration's idempotency
         helpers report no-op but the upgrade() body issues DDL anyway.
         """
-        # pylint: disable=import-outside-toplevel
-        from alembic import op
-        from alembic.operations import Operations
-        from alembic.runtime.migration import MigrationContext
-
         with app.app_context():
             # Pre-condition: every artifact in place.
             for spec in _M_C43.REF_FK_SPECS:
@@ -154,11 +142,6 @@ class TestUpgradeRecreatesDriftedArtifacts:
         prove the migration's drop+recreate path works on a drifted
         DB.  One round trip suffices.
         """
-        # pylint: disable=import-outside-toplevel
-        from alembic import op
-        from alembic.operations import Operations
-        from alembic.runtime.migration import MigrationContext
-
         spec = _M_C43.REF_FK_SPECS[0]  # ref.account_types.category_id
         (
             source_schema, source_table, source_column,
@@ -204,11 +187,6 @@ class TestUpgradeRecreatesDriftedArtifacts:
         other nine recreations target RESTRICT).  A dedicated test
         proves the CASCADE path of the helper recovers from drift.
         """
-        # pylint: disable=import-outside-toplevel
-        from alembic import op
-        from alembic.operations import Operations
-        from alembic.runtime.migration import MigrationContext
-
         (
             source_schema, source_table, source_column,
             target_schema, target_table, target_column,
@@ -261,11 +239,6 @@ class TestDowngradeReversesUpgrade:
         the convention name pre-C-43, the name is unchanged but the
         ondelete reverts from RESTRICT to NO ACTION.
         """
-        # pylint: disable=import-outside-toplevel
-        from alembic import op
-        from alembic.operations import Operations
-        from alembic.runtime.migration import MigrationContext
-
         with app.app_context():
             ctx = MigrationContext.configure(
                 connection=db.session.connection(),
@@ -309,11 +282,6 @@ class TestDowngradeReversesUpgrade:
     @pytest.mark.usefixtures("restore_c43_state")
     def test_downgrade_restores_transfers_pay_period_to_restrict(self, app):
         """After downgrade, transfers.pay_period_id is RESTRICT under legacy name."""
-        # pylint: disable=import-outside-toplevel
-        from alembic import op
-        from alembic.operations import Operations
-        from alembic.runtime.migration import MigrationContext
-
         (
             source_schema, _, _, _, _, _,
             legacy_name, new_name, _new_ondelete,
@@ -354,11 +322,6 @@ class TestDowngradeReversesUpgrade:
         no orphaned constraints) and that upgrade is rerunnable
         after a downgrade.
         """
-        # pylint: disable=import-outside-toplevel
-        from alembic import op
-        from alembic.operations import Operations
-        from alembic.runtime.migration import MigrationContext
-
         with app.app_context():
             ctx = MigrationContext.configure(
                 connection=db.session.connection(),

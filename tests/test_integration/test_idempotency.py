@@ -12,12 +12,14 @@ route test files: accounts, salary profiles, transfers, savings goals,
 categories, and pay periods. This file covers the remaining cases.
 """
 
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 
 from app.extensions import db
 from app.models.category import Category
+from app.models.pay_period import PayPeriod
 from app.models.paycheck_line import PaycheckLine
 from app.models.ref import (
     CalcMethod, PaycheckLineKind, FilingStatus, RaiseType,
@@ -27,6 +29,7 @@ from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
+from app.services import carry_forward_service, pay_period_write
 from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
 from tests._seed_owner_fixtures import SEED_USER_EMAIL, SEED_USER_PASSWORD, log_in_seed_user
@@ -438,17 +441,13 @@ class TestPayPeriodGenerationIdempotency:
         exist. A second generation with the same parameters should produce
         0 new periods (all skipped as duplicates).
         """
-        from app.services import pay_period_write
-        from datetime import date as dt_date
-        from app.models.pay_period import PayPeriod
-
         with app.app_context():
             user_id = bare_user["user"].id
 
             # First generation: 10 periods starting 2026-06-01.
             periods1 = pay_period_write.record_paydays(
                 user_id=user_id,
-                first_payday=dt_date(2026, 6, 1),
+                first_payday=date(2026, 6, 1),
                 num_periods=10,
                 rhythm=rhythm_of(14),
             )
@@ -458,7 +457,7 @@ class TestPayPeriodGenerationIdempotency:
             # Second generation: same parameters.
             periods2 = pay_period_write.record_paydays(
                 user_id=user_id,
-                first_payday=dt_date(2026, 6, 1),
+                first_payday=date(2026, 6, 1),
                 num_periods=10,
                 rhythm=rhythm_of(14),
             )
@@ -478,8 +477,7 @@ class TestPayPeriodGenerationIdempotency:
                 .order_by(PayPeriod.start_date)
                 .all()
             )
-            from datetime import timedelta
-            expected_start = dt_date(2026, 6, 1)
+            expected_start = date(2026, 6, 1)
             for i, period in enumerate(all_periods):
                 assert period.start_date == expected_start + timedelta(days=14 * i)
                 assert last_covered_day(period) == expected_start + timedelta(days=14 * i + 13)
@@ -495,17 +493,13 @@ class TestPayPeriodGenerationIdempotency:
         off-grid start would interleave and is rejected by the forward-only
         invariant (DH-#39), covered separately in test_pay_period_service.
         """
-        from app.services import pay_period_write
-        from datetime import date as dt_date, timedelta
-        from app.models.pay_period import PayPeriod
-
         with app.app_context():
             user_id = bare_user["user"].id
 
             # First generation: 10 periods starting 2026-06-01.
             periods1 = pay_period_write.record_paydays(
                 user_id=user_id,
-                first_payday=dt_date(2026, 6, 1),
+                first_payday=date(2026, 6, 1),
                 num_periods=10,
                 rhythm=rhythm_of(14),
             )
@@ -513,8 +507,8 @@ class TestPayPeriodGenerationIdempotency:
             assert len(periods1) == 10
 
             # Compute which start dates from batch 2 overlap with batch 1.
-            batch1_starts = {dt_date(2026, 6, 1) + timedelta(days=14 * i) for i in range(10)}
-            batch2_starts = {dt_date(2026, 8, 10) + timedelta(days=14 * i) for i in range(10)}
+            batch1_starts = {date(2026, 6, 1) + timedelta(days=14 * i) for i in range(10)}
+            batch2_starts = {date(2026, 8, 10) + timedelta(days=14 * i) for i in range(10)}
             overlapping = batch1_starts & batch2_starts
             assert overlapping  # the on-grid tail genuinely overlaps
             expected_new = len(batch2_starts - batch1_starts)
@@ -522,7 +516,7 @@ class TestPayPeriodGenerationIdempotency:
             # Second generation: 10 periods starting 2026-08-10 (on-grid).
             periods2 = pay_period_write.record_paydays(
                 user_id=user_id,
-                first_payday=dt_date(2026, 8, 10),
+                first_payday=date(2026, 8, 10),
                 num_periods=10,
                 rhythm=rhythm_of(14),
             )
@@ -598,8 +592,6 @@ class TestCarryForwardDoubleSubmit:
         transactions, so the second carry-forward moves nothing. Target
         period has exactly N transactions (not 2N).
         """
-        from app.services import carry_forward_service
-
         with app.app_context():
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 

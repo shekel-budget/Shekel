@@ -9,6 +9,7 @@ from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.transaction_template import TransactionTemplate
 from app.utils.kinds_of_day import MovedOn
+from tests._events import bought, paid
 from tests._test_helpers import (
     an_entered_day,
     generate_row_of,
@@ -80,11 +81,6 @@ def a_transaction(
     Returns:
         The staged :class:`~app.models.transaction.Transaction`.
     """
-    # Pylint: ``import-outside-toplevel`` -- the package's acts import this package's
-    # statement builders.
-    # pylint: disable=import-outside-toplevel
-    from tests._events import paid
-
     type_id = ref_cache.txn_type_id(
         TxnTypeEnum.INCOME if income else TxnTypeEnum.EXPENSE,
     )
@@ -181,11 +177,6 @@ def a_purchase(
         returns: a case reads it again after an act, with
         ``event(purchase.ref)``.
     """
-    # Pylint: ``import-outside-toplevel`` -- the package's acts import this package's
-    # statement builders.
-    # pylint: disable=import-outside-toplevel
-    from tests._events import bought
-
     return bought(
         parent, Decimal(amount), purchased_on or seed_user["bootstrap_period"].start_date,
         bank_day=settled_on, description=description, account=account,

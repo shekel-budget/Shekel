@@ -18,10 +18,9 @@ from app.services import statement_match, transfer_service
 from app.services.statement_import import delete_import
 from app.services.statement_match._acts import shares_named
 from app.services.statement_match._release import planned_removals
-from app.services.statement_match._subjects import RowKind
-from app.services.statement_match._removals import ReleasedMatch
 from app.services.template_amount_service import amount_versions
 from app.routes.accounts._statement_release import _release_report
+from app.services.statement_match import ReleasedMatch, RowKind
 
 from tests._empty import EMPTY_LIST
 from tests._events import Plan, all_made, matches

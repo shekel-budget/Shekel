@@ -2,7 +2,19 @@
 basis and its pricing, windows of pay periods, and the dashboard's section context.
 """
 
+from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
+
+from app import ref_cache
+from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
+from app.routes._recurrence_form_render import new_definition_starts_on
+from app.services import dashboard_service
+from app.services.balance_at import BalanceContext
+from app.services.income_service import paycheck_pricing
+from app.services.pay_calendar import calendar_for, PayCalendar, PeriodWindow
+from app.services.payroll_basis import PayrollBasis
+from app.services.recurrence import MonthReading, NEVER_ENDS
+from app.utils.dates import display_today
 
 from ._users_and_eras import eras_of
 
@@ -75,16 +87,6 @@ def validated_cadence(
         A dict of deserialized payload values, ready to splat into the ``data``
         a helper is called with.
     """
-    # Imported inside the function rather than at module scope: this helpers
-    # module is imported by tests that run before the Flask app, and therefore
-    # the ref cache, exists.
-    # Pylint: ``import-outside-toplevel`` is the point, not an oversight.
-    # pylint: disable=import-outside-toplevel
-    from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
-    from app.routes._recurrence_form_render import new_definition_starts_on
-    from app.services.recurrence import MonthReading
-    from app.utils.dates import display_today
-
     payload = {
         "recurrence_unit": (
             unit if unit is not None else RecurrenceUnitEnum.PERIOD
@@ -123,11 +125,6 @@ def end_bound_payload(bound=None):
     Returns:
         A dict of form values -- strings, as an HTML form submits them.
     """
-    # Pylint: ``import-outside-toplevel`` -- see :func:`validated_cadence`.
-    from app.services.recurrence import (  # pylint: disable=import-outside-toplevel
-        NEVER_ENDS,
-    )
-
     stated = NEVER_ENDS if bound is None else bound
     payload = {"recurrence_end_mode": stated.token}
     if stated.end_date is not None:
@@ -172,9 +169,6 @@ def cadence_payload(
         A dict of form values -- strings, as an HTML form submits them -- ready
         to splat into a POST payload.
     """
-    # Pylint: ``import-outside-toplevel`` -- see :func:`validated_cadence`.
-    from app import ref_cache  # pylint: disable=import-outside-toplevel
-
     loaded = validated_cadence(
         unit, interval_n, placement, starts_on, nominal_day, states_a_start,
         max_per_month,
@@ -270,10 +264,6 @@ def payroll_basis(profile, periods, cadence_days=14, history_opens_on=None):
             ``ck_pay_schedule_cadence_range`` refuses in the database, or two
             of *periods* share a payday.
     """
-    from app.services.payroll_basis import (  # pylint: disable=import-outside-toplevel
-        PayrollBasis,
-    )
-
     return PayrollBasis(profile, derived_calendar(
         [period.start_date for period in periods], cadence_days=cadence_days,
         user_id=profile.user_id, history_opens_on=history_opens_on,
@@ -300,11 +290,6 @@ def pricing_over(calendar):
     Returns:
         The empty pricer.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app or ORM
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services.income_service import paycheck_pricing
-
     return paycheck_pricing(calendar.user_id, lambda: calendar)
 
 
@@ -337,10 +322,6 @@ def derived_calendar(
     Returns:
         The :class:`~app.services.pay_calendar.PayCalendar`.
     """
-    from app.services.pay_calendar import (  # pylint: disable=import-outside-toplevel
-        PayCalendar,
-    )
-
     pairs = [(index + 1, payday) for index, payday in enumerate(sorted(paydays))]
     return PayCalendar.from_paydays(
         pairs,
@@ -386,11 +367,6 @@ def derived_window(paydays, cadence_days):
             payday, a cadence outside 1..365, a payday that is not a plain
             ``date``.
     """
-    from app.services.pay_calendar import (  # pylint: disable=import-outside-toplevel
-        PayCalendar,
-        PeriodWindow,
-    )
-
     pairs = [
         (index + 1, payday) for index, payday in enumerate(sorted(paydays))
     ]
@@ -417,8 +393,6 @@ def biweekly_window(first_payday, count):
     Returns:
         The :class:`~app.services.pay_calendar.PeriodWindow`.
     """
-    from datetime import timedelta  # pylint: disable=import-outside-toplevel
-
     return derived_window(
         [first_payday + timedelta(days=14 * step) for step in range(count)],
         14,
@@ -498,11 +472,6 @@ def period_window(periods):
             real answer, not a helper limitation: a gapped column set renders
             a balance row that does not add up.
     """
-    from app.services.pay_calendar import (  # pylint: disable=import-outside-toplevel
-        PeriodWindow,
-        calendar_for,
-    )
-
     wanted = {period.id for period in periods}
     calendar = calendar_for(next(iter(periods)).user_id)
     return PeriodWindow(
@@ -541,12 +510,6 @@ def dashboard_section(user_id, as_of=None):
         ``None`` when the owner has no resolvable grid account -- the same
         ``None`` the route passes straight through to the producers.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dependency
-    # avoidance as the factories in ``_accounts.py`` and ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app.services import dashboard_service
-    from app.services.balance_at import BalanceContext
-
     return dashboard_service.resolve_section(
         BalanceContext.build(user_id, as_of=as_of),
     )

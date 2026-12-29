@@ -62,6 +62,7 @@ from app.models.ref import TransactionType
 from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
+from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay, recorded_settle_day, submitted_settle_day
 from app.services.status_seam import (
     Settlement, apply_status_change, day_on_record, recorded_settlement,
@@ -629,9 +630,6 @@ class TestTheDayBasisMovesNoMoney:
 
     def test_every_basis_values_the_row_identically(self, app, seed_user, seed_periods):
         """One row, three bases, one figure."""
-        # pylint: disable-next=import-outside-toplevel
-        from app.services.row_valuation import settled_figure
-
         with app.app_context():
             day = seed_periods[0].start_date
             txn = _make_transaction(seed_user, seed_periods)

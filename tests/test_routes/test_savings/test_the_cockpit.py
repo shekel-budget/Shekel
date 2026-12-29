@@ -3,14 +3,17 @@ its refresh fragment and its inline balance cell.
 """
 
 import re
+from datetime import date
 from decimal import Decimal
 
 import pytest
 
 from app.extensions import db
+from app.routes.savings import _milestone_axis_x, _serialize_horizon, _serialize_sparklines
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
 from tests._empty import EMPTY_DICT
+from tests._test_helpers import make_investment_account
 
 from ._helpers import _create_small_loan
 
@@ -28,9 +31,6 @@ class TestHorizonSerialization:
 
     def test_maps_decimals_dates_and_milestones(self):
         """Decimals become floats, dates become labels, milestone dates ISO."""
-        # pylint: disable=import-outside-toplevel
-        from datetime import date
-        from app.routes.savings import _serialize_horizon
         horizon = {
             "dates": [date(2026, 7, 12), date(2026, 12, 31)],
             "net": [Decimal("236184.51"), Decimal("240000.00")],
@@ -72,8 +72,6 @@ class TestHorizonSerialization:
 
     def test_none_passes_through(self):
         """A ``None`` horizon (no pay periods) serializes to ``None``."""
-        # pylint: disable=import-outside-toplevel
-        from app.routes.savings import _serialize_horizon
         assert _serialize_horizon(None) is None
 
     def test_every_published_key_is_read(self, app, seed_user, seed_periods):
@@ -113,9 +111,6 @@ class TestHorizonSerialization:
         ``TestNetWorthHorizon.test_debt_free_milestone_at_payoff`` pins the
         MILESTONE set over a fixture that plants one.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.routes.savings import _serialize_horizon
-        from tests._test_helpers import make_investment_account
         with app.app_context():
             _create_small_loan(
                 seed_user, name="Mortgage",
@@ -207,17 +202,11 @@ class TestMilestoneAxisX:
         2027-07-01 falls in the index-1..2 bracket, 182 of the 365 days from
         the index-1 sample, so x = 1 + 182 / 365.
         """
-        # pylint: disable=import-outside-toplevel
-        from datetime import date
-        from app.routes.savings import _milestone_axis_x
         dates = [date(2026, 1, 1), date(2026, 12, 31), date(2027, 12, 31)]
         assert _milestone_axis_x(dates, date(2027, 7, 1)) == 1 + 182 / 365
 
     def test_exact_sample_and_out_of_range_dates_clamp(self):
         """A date on a sample lands on its index; out-of-range dates clamp."""
-        # pylint: disable=import-outside-toplevel
-        from datetime import date
-        from app.routes.savings import _milestone_axis_x
         dates = [date(2026, 1, 1), date(2026, 12, 31), date(2027, 12, 31)]
         # The last sample -> the last index; the middle sample -> index 1.
         assert _milestone_axis_x(dates, date(2027, 12, 31)) == 2.0
@@ -237,8 +226,6 @@ class TestSparklines:
         high value sits at the top (y 0) and the low at the bottom (y 28),
         with x evenly spaced across the 100-wide box.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.routes.savings import _serialize_sparklines
         result = _serialize_sparklines({
             7: [Decimal("100"), Decimal("50"), Decimal("0")],
         })
@@ -250,8 +237,6 @@ class TestSparklines:
 
     def test_empty_sparklines_serialize_to_empty(self):
         """No informative accounts -> no polylines."""
-        # pylint: disable=import-outside-toplevel
-        from app.routes.savings import _serialize_sparklines
         assert _serialize_sparklines({}) == EMPTY_DICT
 
 

@@ -5,9 +5,7 @@ Its callers are the route-helper suites under ``tests/test_routes/``
 so it lives beside them rather than in ``tests/_test_helpers.py``, which stood
 past the 1,000-line ceiling (10,083 lines on 2026-11-10) and took no new lines
 (rulings R-IR, R-BAL301).  Plan step R7e added it there; task#3414 moved
-it here, with its import at module scope.  That module defers its app imports
-because some of its importers run before the Flask app exists; the route
-suites this one serves import app modules at module scope themselves.
+it here.
 
 The payload it reads is :func:`~tests._test_helpers.validated_cadence`'s shape.
 """

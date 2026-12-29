@@ -34,10 +34,8 @@ from app.services import (
     savings_goal_service,
 )
 from app.services.balance_at import BalanceContext
-from app.services.savings_dashboard_service._tile import (
-    first_tile_day_owing_at_most,
-    tile_balance_on,
-)
+from app.services.savings_dashboard_service import tile_balance_on
+from app.services.savings_dashboard_service._tile import first_tile_day_owing_at_most
 from app.services.savings_dashboard_service._types import ArchivedDebt
 from app.services.savings_goal_door import GoalProposal
 from tests._test_helpers import (

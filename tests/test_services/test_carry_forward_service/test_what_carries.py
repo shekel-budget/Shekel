@@ -5,8 +5,10 @@ the bulk UPDATE that re-checks status at the SQL tier (F-049 / C-22).
 
 from datetime import timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
 import pytest
+from sqlalchemy import text
 
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
@@ -385,9 +387,6 @@ class TestCarryForwardStatusRecheck:
         change for that row, leaving it Paid in the source period
         with a coherent settle-day audit.
         """
-        from unittest.mock import patch  # pylint: disable=import-outside-toplevel
-        from sqlalchemy import text  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             # Two projected ad-hoc rows in source.  txn_loser will
             # transition to Paid mid-batch (race-loser); txn_winner
@@ -478,9 +477,6 @@ class TestCarryForwardStatusRecheck:
         UPDATE's ``is_deleted = FALSE`` WHERE clause closes the
         same race for the soft-delete path.
         """
-        from unittest.mock import patch  # pylint: disable=import-outside-toplevel
-        from sqlalchemy import text  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             txn = _create_transaction(seed_user, seed_periods, name="Race-Deleted")
             db.session.commit()

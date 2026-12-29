@@ -7,7 +7,11 @@ from decimal import Decimal, ROUND_HALF_UP
 
 import pytest
 
+from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
+from app.services import paycheck_calculator
+from app.services.pay_rate import BasePay
 from app.services.paycheck_calculator import calculate_paycheck, project_salary
+from app.services.payroll_basis import PayrollBasis
 from tests._empty import EMPTY_LIST
 from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
@@ -357,8 +361,6 @@ class TestTheGrossContractIsDocumented:
 
     def test_module_docstring_names_the_rate_contract(self):
         """Module docstring states the rule, what it replaced, and its cost."""
-        from app.services import paycheck_calculator  # pylint: disable=import-outside-toplevel
-
         doc = paycheck_calculator.__doc__ or ""
         assert "RATE" in doc
         assert "X-aw" in doc
@@ -398,13 +400,6 @@ class TestTheGrossContractIsDocumented:
         the yearly figure is pay x paychecks a year rather than the salary
         typed (R-SAL59), and each raise step rounds to the cent (R-SAL60).
         """
-        from app.services.pay_rate import (  # pylint: disable=import-outside-toplevel
-            BasePay,
-        )
-        from app.services.payroll_basis import (  # pylint: disable=import-outside-toplevel
-            PayrollBasis,
-        )
-
         doc = PayrollBasis.base_pay_on.__doc__ or ""
         assert "R-SAL59" in doc
         assert "R-SAL60" in doc
@@ -625,8 +620,6 @@ class TestEarningLines:
         the engine already reads has honoured for every definition; this
         pins that a payroll line's earning rides only the paydays inside it.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
         rule = FakeRule(
             unit=RecurrenceUnitEnum.PERIOD,
             placement=PeriodPlacementEnum.CONTAINING_DATE,

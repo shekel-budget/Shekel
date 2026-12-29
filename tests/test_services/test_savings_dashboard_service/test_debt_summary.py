@@ -10,15 +10,18 @@ from decimal import ROUND_HALF_UP, Decimal
 
 import pytest
 
-from app.enums import AcctTypeEnum
+from app import ref_cache as rc
+from app.enums import AcctTypeEnum, StatusEnum
 from app.extensions import db
 from app.models.ref import AccountType, FilingStatus
 from app.models.salary_profile import SalaryProfile
-from app.services import balance_at, savings_dashboard_service
+from app.services import amortization_engine as ae, balance_at, savings_dashboard_service
 from app.services import account_service
 from app.services.balance_at import BalanceContext
 from app.services.liability_sign import owed
 from app.models.amount_ownership import AmountOwnership
+from app.services.savings_dashboard_service._debt_line import debt_line_loans
+from app.services.transfer_service import create_transfer, settle_transfer, TransferSpec
 from tests._test_helpers import (
     add_escrow_line,
     create_loan_account,
@@ -180,12 +183,6 @@ class TestDebtSummary:
         One active loan ($1,000) plus one paid-off loan.  Total debt
         should equal only the active loan's principal.
         """
-        from app import ref_cache as rc
-        from app.enums import StatusEnum
-        from app.services.transfer_service import (
-            TransferSpec, create_transfer, settle_transfer,
-        )
-
         with app.app_context():
             _create_small_loan(
                 seed_user, db.session, name="Active Loan",
@@ -231,12 +228,6 @@ class TestDebtSummary:
         Debt summary exists (not None) but all aggregates are zero
         and debt-free date is None.
         """
-        from app import ref_cache as rc
-        from app.enums import StatusEnum
-        from app.services.transfer_service import (
-            TransferSpec, create_transfer, settle_transfer,
-        )
-
         with app.app_context():
             acct = _create_small_loan(seed_user, db.session)
             payment = create_transfer(
@@ -386,7 +377,6 @@ class TestDebtSummary:
             # plan step recurrence:R16-f deleted that count: a figure that grew
             # every month, passing the $1,264.14 P&I and $600.00 escrow
             # together in August 2040, 161 months left, at $1,864.81.*
-            from app.services import amortization_engine as ae
             pi_only = ae.calculate_monthly_payment(
                 Decimal("200000.00"), Decimal("0.06500"), 360,
             )
@@ -516,13 +506,6 @@ class TestPrincipalPaidFraction:
         two producers, and it is asserted on one object here rather than across
         two calls.
         """
-        # pylint: disable=import-outside-toplevel
-        from app import ref_cache as rc
-        from app.enums import StatusEnum
-        from app.services.transfer_service import (
-            TransferSpec, create_transfer, settle_transfer,
-        )
-
         with app.app_context():
             acct = _create_small_loan(seed_user, db.session)
             # A confirmed payment so the loan reads as "ever paid off".
@@ -572,13 +555,6 @@ class TestPrincipalPaidFraction:
           = 1600.00 / 2000.00
           = 0.8.
         """
-        # pylint: disable=import-outside-toplevel
-        from app import ref_cache as rc
-        from app.enums import StatusEnum
-        from app.services.transfer_service import (
-            TransferSpec, create_transfer, settle_transfer,
-        )
-
         with app.app_context():
             paid_off = _create_small_loan(
                 seed_user, db.session, name="Paid Off Loan",
@@ -709,11 +685,6 @@ class TestDebtSummaryMembershipRules:
           past 2028 -- A's 24-month term from 2026-01-01 ends in 2027 even
           before its true-up shortens it, so only C can put the date there.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._debt_line import (
-            debt_line_loans,
-        )
-
         with app.app_context():
             owing, retired, unborrowed = self._three_loans(
                 seed_user, db.session,

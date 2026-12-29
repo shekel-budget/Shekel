@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from app.models.pay_period import PayPeriod
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.utils.dates import display_today
@@ -95,7 +96,6 @@ class TestAdHoc:
             savings = _create_savings_account(seed_user)
 
             # Use other user's period.
-            from app.models.pay_period import PayPeriod
             other_period = (
                 db.session.query(PayPeriod)
                 .filter_by(user_id=other["user"].id)

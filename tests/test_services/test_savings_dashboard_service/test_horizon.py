@@ -11,11 +11,27 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.services import savings_dashboard_service
+from app.models.pay_period import PayPeriod
+from app.models.ref import AccountType
+from app.services import account_service, retirement_projection, savings_dashboard_service
 from app.services.balance_at import BalanceContext
+from app.services.pay_calendar import calendar_for, PayCalendarError
+from app.services.savings_dashboard_service._horizon import (
+    _build_frame,
+    _DEBT_FREE_MILESTONE_LABEL,
+    _format_net_milestone,
+    build_horizon,
+)
+from app.services.savings_dashboard_service._types import _DashboardCoreData
 
 from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
-from tests._test_helpers import current_pay_period, derived_span, make_projected_envelope_expense
+from tests._test_helpers import (
+    current_pay_period,
+    derived_span,
+    make_investment_account,
+    make_projected_envelope_expense,
+    strip_owner_schedule,
+)
 
 from ._helpers import _create_small_loan, _add_savings_account, _add_mortgage_account
 
@@ -68,13 +84,6 @@ class TestNetWorthHorizon:
         ``bare_user``.
         """
         with app.app_context():
-            # pylint: disable=import-outside-toplevel
-            from app.services.savings_dashboard_service._horizon import (
-                build_horizon,
-            )
-            from app.services.savings_dashboard_service._types import (
-                _DashboardCoreData,
-            )
             core = _DashboardCoreData(
                 accounts=[],
                 balance_ctx=BalanceContext.build(
@@ -184,8 +193,6 @@ class TestNetWorthHorizon:
         by reading alone.
         """
         with app.app_context():
-            # pylint: disable=import-outside-toplevel
-            from tests._test_helpers import make_investment_account
             periods = seed_periods_today
             _add_savings_account(seed_user, Decimal("4000.00"))
             make_investment_account(
@@ -227,8 +234,6 @@ class TestNetWorthHorizon:
         projected, and an account growing at 7% must rise at each.
         """
         with app.app_context():
-            # pylint: disable=import-outside-toplevel
-            from tests._test_helpers import make_investment_account
             periods = seed_periods_today
             make_investment_account(
                 seed_user, db.session, periods[0], Decimal("50000.00"),
@@ -263,11 +268,6 @@ class TestNetWorthHorizon:
         Dec 31 itself.  The pass is pinned to the day before the Dec 31 that
         precedes the seeded first payday.
         """
-        # Pylint: import-outside-toplevel -- deferred import is the file-wide
-        # test convention.
-        from app.services.savings_dashboard_service._horizon import (  # pylint: disable=import-outside-toplevel
-            _build_frame,
-        )
         with app.app_context():
             first_payday = derived_span(seed_periods_today[0]).start_date
             orphan_year_end = date(first_payday.year - 1, 12, 31)
@@ -344,9 +344,6 @@ class TestNetWorthHorizon:
         the liability band both report what it owes.
         """
         with app.app_context():
-            # pylint: disable=import-outside-toplevel
-            from app.models.ref import AccountType
-            from app.services import account_service
             _add_savings_account(seed_user, Decimal("4000.00"))
             cc_type = (
                 db.session.query(AccountType)
@@ -385,8 +382,6 @@ class TestNetWorthHorizon:
     def test_composition_reconciles_to_net_each_point(self, app, seed_user, seed_periods_today):
         """net[k] == sum(asset bands) - liability band at every horizon point."""
         with app.app_context():
-            # pylint: disable=import-outside-toplevel
-            from tests._test_helpers import make_investment_account
             periods = seed_periods_today
             _add_savings_account(seed_user, Decimal("4000.00"))
             make_investment_account(
@@ -424,9 +419,6 @@ class TestNetWorthHorizon:
         and this oracle wants a DIFFERENT horizon from the picture's own.
         """
         with app.app_context():
-            # pylint: disable=import-outside-toplevel
-            from tests._test_helpers import make_investment_account
-            from app.services import retirement_projection
             periods = seed_periods_today
             make_investment_account(
                 seed_user, db.session, periods[0], Decimal("50000.00"),
@@ -468,11 +460,6 @@ class TestNetWorthHorizon:
         another rule, parts from that page's projection at the domain end.
         """
         with app.app_context():
-            # Pylint: ``import-outside-toplevel`` -- deferred import is the
-            # file-wide test convention.
-            # pylint: disable=import-outside-toplevel
-            from tests._test_helpers import make_investment_account
-            from app.services import retirement_projection
             make_investment_account(
                 seed_user, db.session, seed_periods_today[0],
                 Decimal("50000.00"), name="Brokerage", type_name="Brokerage",
@@ -552,10 +539,6 @@ class TestNetWorthHorizon:
         renamed this very string, and a hand-typed copy would have gone stale
         without failing.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._horizon import (
-            _DEBT_FREE_MILESTONE_LABEL,
-        )
         with app.app_context():
             # Originated today, so no month behind the loan's assertion is
             # unrecorded and it amortizes to zero (see ``_add_mortgage_account``:
@@ -603,8 +586,6 @@ class TestNetWorthHorizon:
         the first sample that reaches it.
         """
         with app.app_context():
-            # pylint: disable=import-outside-toplevel
-            from tests._test_helpers import make_investment_account
             periods = seed_periods_today
             make_investment_account(
                 seed_user, db.session, periods[0], Decimal("300000.00"),
@@ -627,10 +608,6 @@ class TestNetWorthHorizon:
         ten-million is ``$10M`` and never ``Decimal.normalize``'s ``1E+1``);
         a half-million residue keeps its ``.5``.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._horizon import (
-            _format_net_milestone,
-        )
         assert _format_net_milestone(Decimal("500000")) == "Net $500k"
         assert _format_net_milestone(Decimal("1000000")) == "Net $1M"
         assert _format_net_milestone(Decimal("1500000")) == "Net $1.5M"
@@ -671,10 +648,6 @@ class TestAMilestoneLabelCanCollide:
         paid off") AND the debt-free flag at the mortgage's payoff -- the same
         string, twice, at two dates.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._horizon import (
-            _DEBT_FREE_MILESTONE_LABEL,
-        )
         with app.app_context():
             colliding = _create_small_loan(
                 seed_user, db.session, name="All loans",
@@ -804,12 +777,6 @@ class TestTheTileHorizonsFollowTheOwnersCadence:
         What is left here is the state the guard is actually for: paydays gone,
         rhythm stated, nothing to publish a horizon over.
         """
-        # Pylint: import-outside-toplevel -- deferred import is the file-wide
-        # test convention.
-        from app.models.pay_period import PayPeriod  # pylint: disable=import-outside-toplevel
-        from app.services.pay_calendar import (  # pylint: disable=import-outside-toplevel
-            calendar_for,
-        )
         with app.app_context():
             user_id = seed_user["user"].id
             # **The owner must hold no stored cadence, and since plan step
@@ -853,13 +820,6 @@ class TestTheTileHorizonsFollowTheOwnersCadence:
         every surface, so the two halves of "this owner has no rhythm" stop
         being answered differently by each page that happens to guard.
         """
-        # Pylint: import-outside-toplevel -- deferred import is the file-wide
-        # test convention.
-        from app.services.pay_calendar import (  # pylint: disable=import-outside-toplevel
-            PayCalendarError,
-            calendar_for,
-        )
-        from tests._test_helpers import strip_owner_schedule  # pylint: disable=import-outside-toplevel
         with app.app_context():
             user_id = seed_user["user"].id
             # Children FIRST: both schedule keys are ON DELETE RESTRICT.

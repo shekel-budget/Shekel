@@ -11,6 +11,7 @@ import pytest
 from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.models.transfer import Transfer
+from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
 from app.services.obligations_aggregator import todays_price
 from app.utils.dates import display_today
@@ -48,8 +49,6 @@ class TestTransferPrompt:
     @pytest.mark.usefixtures("seed_periods")
     def test_dashboard_hides_prompt_transfer_exists(self, auth_client, seed_user):
         """Dashboard with active recurring transfer template: prompt hidden."""
-        from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
-
         acct = _create_mortgage(seed_user, db.session)
 
         # Create an active recurring transfer template targeting this account.
@@ -88,8 +87,6 @@ class TestTransferPrompt:
         The user may have deactivated a prior transfer. The prompt
         should reappear so they can create a new one.
         """
-        from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
-
         acct = _create_mortgage(seed_user, db.session)
 
         tpl = TransferTemplate(
@@ -120,8 +117,6 @@ class TestTransferPrompt:
 
         Redirects to the loan dashboard after successful creation.
         """
-        from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
-
         acct = _create_mortgage(seed_user, db.session)
         checking = seed_user["account"]
 
@@ -313,8 +308,6 @@ class TestTransferPrompt:
     @pytest.mark.usefixtures("seed_periods")
     def test_create_transfer_amount_override(self, auth_client, seed_user):
         """POST with custom amount: template uses the override amount."""
-        from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
-
         acct = _create_mortgage(seed_user, db.session)
         checking = seed_user["account"]
 
@@ -348,8 +341,6 @@ class TestTransferPrompt:
         is the derived P&I + escrow, priced live and stated nowhere, so the
         extra is applied live, never baked in.
         """
-        from app.models.transfer_template import TransferTemplate  # pylint: disable=import-outside-toplevel
-
         acct = _create_mortgage(seed_user, db.session)
         checking = seed_user["account"]
 

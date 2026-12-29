@@ -4,6 +4,18 @@ appreciating and investment accounts.
 
 from decimal import Decimal
 
+from app import ref_cache
+from app.enums import EmployerContributionTypeEnum
+from app.models.asset_appreciation_params import AssetAppreciationParams
+from app.models.investment_params import InvestmentParams
+from app.models.loan_payment_settings import LoanPaymentSettings
+from app.models.ref import AccountType
+from app.models.transfer_template import TransferTemplate
+from app.services import account_service
+from app.services.loan_loaders import load_loan_params
+from app.services.loan_recurrence_sync import loan_cadence_spec
+from app.services.pay_calendar import calendar_for
+from app.services.recurrence import reauthor_rule, recurrence_spec, resolve
 from tests._cadences import MONTHLY
 
 from ._loans import LoanSpec, insert_trueup_event, create_loan_account, loan_params_for
@@ -48,15 +60,6 @@ def bind_rule_to_loan(rule, account_id):
             untranslated: the ``ValidationError`` sentence naming the transfer
             is ``_sync_loan_cadence``'s and belongs to the doors that run it.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services.loan_loaders import load_loan_params
-    from app.services.loan_recurrence_sync import loan_cadence_spec
-    from app.services.pay_calendar import calendar_for
-    from app.services.recurrence import (
-        reauthor_rule, recurrence_spec, resolve,
-    )
     params = load_loan_params(account_id)
     if params is None:
         return
@@ -140,12 +143,6 @@ def make_loan_payment_template(
     Returns:
         The flushed ``TransferTemplate``, its ``recurrence_rule`` set.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.models.loan_payment_settings import LoanPaymentSettings
-    from app.models.transfer_template import TransferTemplate
-
     template = TransferTemplate(
         user_id=seed_user["user"].id,
         newest_from_account_id=seed_user["account"].id,
@@ -173,8 +170,6 @@ def make_loan_payment_template(
     # (``bind_rule_to_loan``, plan step C9a), the order ``track_payment``
     # takes.
     if cadence is None:
-        from app.services.loan_loaders import load_loan_params
-
         # An amortizing account with NO params is not a loan the door can
         # bind to (``bind_rule_to_loan`` is a no-op for it); the rule is
         # monthly on the 1st and starts where the schedule's first 1st is.
@@ -288,14 +283,6 @@ def make_appreciating_account(seed_user, db_session, anchor_period, balance, rat
     Returns:
         The created Property :class:`~app.models.account.Account`.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention); load
-    # the models lazily, the same way the loan helpers above do.
-    # pylint: disable=import-outside-toplevel
-    from app.models.asset_appreciation_params import AssetAppreciationParams
-    from app.models.ref import AccountType
-    from app.services import account_service
-
     property_type = (
         db_session.query(AccountType).filter_by(name="Property").one()
     )
@@ -371,16 +358,6 @@ def make_investment_account(
         The created :class:`~app.models.account.Account`, a 401(k) unless
         *type_name* names another type.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention); load
-    # the models lazily, the same way the loan helpers above do.
-    # pylint: disable=import-outside-toplevel
-    from app import ref_cache
-    from app.enums import EmployerContributionTypeEnum
-    from app.models.investment_params import InvestmentParams
-    from app.models.ref import AccountType
-    from app.services import account_service
-
     account = account_service.create_account(
         account_service.AccountSpec(
             user_id=seed_user["user"].id,

@@ -10,6 +10,7 @@ from app.models.scenario import Scenario
 from app.services import auth_service, registration_service
 from app.exceptions import ConflictError, ValidationError
 from app.extensions import db
+from app.services.registration_service import DEFAULT_CATEGORIES
 from tests._test_helpers import registration_spec
 
 
@@ -327,7 +328,6 @@ class TestRegisterUser:
 
     def test_default_categories_include_transfers(self):
         """DEFAULT_CATEGORIES list contains the two transfer categories."""
-        from app.services.registration_service import DEFAULT_CATEGORIES
         assert ("Transfers", "Incoming") in DEFAULT_CATEGORIES
         assert ("Transfers", "Outgoing") in DEFAULT_CATEGORIES
 

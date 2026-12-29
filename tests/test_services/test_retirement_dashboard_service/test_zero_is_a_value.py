@@ -2,6 +2,7 @@
 balance each count as what they say in the rates the page blends and displays.
 """
 
+import inspect
 from decimal import Decimal
 
 import pytest
@@ -11,7 +12,7 @@ from app.enums import EmployerContributionTypeEnum
 from app.extensions import db
 from app.models.investment_params import InvestmentParams
 from app.models.user import UserSettings
-from app.services import retirement_dashboard_service, retirement_plan
+from app.services import retirement_dashboard_service, retirement_plan, retirement_readiness
 
 from ._helpers import _picture, _seed_active_salary_profile, _make_retirement_account
 
@@ -87,8 +88,6 @@ class TestSwrResolverConsistency:
                 "1200000.00"
             )
             # 1,200,000 * 0 / 12 = 0.00, not the pre-fix 4,000.00.
-            from app.services import retirement_readiness
-
             meter = retirement_readiness.readiness_from_picture(
                 picture,
             )["income_meter"]
@@ -380,7 +379,6 @@ class TestSwrResolverSingleDefinition:
         documenting the historical pattern are intentional).  A failure names
         the surviving expression so the diagnostic is concrete.
         """
-        import inspect  # pylint: disable=import-outside-toplevel
         source = "\n".join(
             inspect.getsource(module)
             for module in (retirement_dashboard_service, retirement_plan)

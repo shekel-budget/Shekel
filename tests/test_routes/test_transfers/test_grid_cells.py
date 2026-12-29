@@ -8,10 +8,12 @@ from decimal import Decimal
 
 import pytest
 
+from app.enums import AmountSourceEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.ref import AccountType
-from app.services import account_service
+from app.services import account_service, template_amount_service
+from app.services.amount_ownership import declare_derived
 from tests._events import event_of, side_on
 from tests._test_helpers import field_is_disabled
 from tests._test_helpers import rendered_transfer_amount
@@ -91,16 +93,6 @@ class TestGridCells:
         authorship comparison rests on -- a box and a companion that could
         resolve differently would report a re-price nobody made.
         """
-        # Pylint: ``import-outside-toplevel`` (1/1) -- the module's import block
-        # is models and services; the amount model's write door and its enum are
-        # named only by this case.
-        # pylint: disable-next=import-outside-toplevel
-        from app.enums import AmountSourceEnum
-        # pylint: disable-next=import-outside-toplevel
-        from app.services import template_amount_service
-        # pylint: disable-next=import-outside-toplevel
-        from app.services.amount_ownership import declare_derived
-
         with app.app_context():
             savings = _create_savings_account(seed_user)
             template = _create_template(seed_user, savings)

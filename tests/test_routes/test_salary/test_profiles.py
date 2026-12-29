@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
+from sqlalchemy.orm.exc import StaleDataError
 
 from app.extensions import db
 from app.models.pay_period import PayPeriod
@@ -20,6 +21,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.account import Account
 from app.models.scenario import Scenario
 from app.models.ref import AccountType, FilingStatus
+from app.routes.salary import profiles as profiles_mod
 from app.services.pay_calendar import calendar_for
 from app.services.payroll_basis import PayrollBasis
 from app.services import account_service
@@ -872,10 +874,6 @@ class TestReactivate:
 
             # Force the regeneration flush to raise the concurrent-edit error
             # the optimistic-lock guard converts into a flash + redirect.
-            # Pylint: import-outside-toplevel -- file-wide test convention.
-            from app.routes.salary import profiles as profiles_mod  # pylint: disable=import-outside-toplevel
-            from sqlalchemy.orm.exc import StaleDataError  # pylint: disable=import-outside-toplevel
-
             def _raise_stale(_ctx, _profile):
                 raise StaleDataError("simulated concurrent edit")
 

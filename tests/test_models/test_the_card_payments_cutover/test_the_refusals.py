@@ -27,13 +27,11 @@ from app.enums import StatementSourceEnum, StatusEnum
 from app.extensions import db
 from app.models.scenario import Scenario
 from app.services import transfer_service
-from app.services.statement_match import accept_match, skip_line
+from app.services.statement_match import accept_match, skip_line, SOURCE_WORDS
 
-# Pylint: ``shekel-private-module-import`` -- the words each source's statement
-# is read by, which the migration restates, and the one way a test stages a bank
+# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
 # import, a scope and a match as the app records them (``tests._matched_payment``'s).
 # pylint: disable=shekel-private-module-import
-from app.services.statement_match._vocabulary import SOURCE_WORDS
 from tests._cards import add_card
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (

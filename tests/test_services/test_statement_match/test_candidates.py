@@ -31,8 +31,8 @@ from app.services.statement_match import (
     as_reviewed,
     candidates_for,
     release_match,
+    DAY_WINDOW,
 )
-from app.services.statement_match._pairing import DAY_WINDOW
 from tests._events import in_balance, payment_of
 from tests._test_helpers import (
     create_account_of_type,

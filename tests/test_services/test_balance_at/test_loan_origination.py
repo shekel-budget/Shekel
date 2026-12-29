@@ -11,14 +11,21 @@ import pytest
 
 from app.enums import AcctTypeEnum
 from app.extensions import db
-from app.services import balance_at, liability_sign, property_equity_chart
-from app.services.balance_at import BalanceContext
+from app.services import (
+    balance_at,
+    liability_sign,
+    property_equity_chart,
+    savings_dashboard_service,
+)
+from app.services.balance_at import BalanceContext, positions
 from app.services.balance_at._resolution import resolved_loan
 from tests._ledger_reads import posted_loan_balance_at
 from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
+    create_settled_transfer,
     current_pay_period,
+    freeze_today,
     last_covered_day,
     LoanSpec,
 )
@@ -158,9 +165,6 @@ class TestLoanNotYetOriginated:
         keeping the current period on today's value, and this test is why the
         clamp holds for EVERY loan with no exception.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.balance_at import positions
-
         with app.app_context():
             periods = seed_periods
             acct = create_loan_account(
@@ -288,9 +292,6 @@ class TestLoanNotYetOriginated:
         R-CC47, plan step credit_card:CC-5-5c), so each is read through
         ``liability_sign.owed`` to meet the $200,000.00 it owes.
         """
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import freeze_today
-
         with app.app_context():
             periods = seed_periods
             acct = self._upcoming_mortgage(seed_user, db.session)
@@ -383,9 +384,6 @@ class TestUpcomingLoanDoesNotCorruptTheSurfaces:
         exercises is the same one, and the repair's whole point -- that the
         production builder RUNS -- is unaffected.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services import savings_dashboard_service
-
         with app.app_context():
             auto, mortgage = self._both_loans(seed_user, db.session)
             bctx = BalanceContext.build(seed_user["user"].id)
@@ -590,11 +588,6 @@ class TestBrokenLoanFailsLoud:
         balance was also asserted in-test until task#3393 deleted its
         suite assembly (ruling#3383).
         """
-        # pylint: disable=import-outside-toplevel
-        from tests._test_helpers import (
-            create_settled_transfer,
-        )
-
         with app.app_context():
             periods = seed_periods
             # Originated the month before the payment's 2026-02-01 installment

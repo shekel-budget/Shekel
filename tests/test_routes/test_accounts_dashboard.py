@@ -10,7 +10,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import AcctTypeEnum, CompoundingFrequencyEnum
+from app.enums import AcctCategoryEnum, AcctTypeEnum, CompoundingFrequencyEnum
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.interest_params import InterestParams
@@ -18,11 +18,10 @@ from app.models.loan_params import LoanParams
 from app.models.ref import AccountType, TransactionType
 from app.models.savings_goal import SavingsGoal
 from app.models.transfer_template import TransferTemplate
-from app.models.user import User, UserSettings
 from app.utils.dates import display_today
-from app.services.auth_service import hash_password
 from app.services import account_service
 
+from tests._other_user_fixtures import add_other_owner
 from tests._seed_owner_fixtures import log_in_seed_user
 from tests._test_helpers import (
     create_loan_account,
@@ -262,8 +261,6 @@ class TestDashboardGrouping:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_user_created_liquid_type_in_emergency_fund(self, app, auth_client, seed_user):
         """A user-created type with is_liquid=True contributes to emergency fund."""
-        from app.enums import AcctCategoryEnum
-
         with app.app_context():
             custom_type = AccountType(
                 name="TestLiquid",
@@ -489,23 +486,7 @@ class TestAccountHardDelete:
         """C-5A.5-27: Hard-deleting another user's account returns 404 (security)."""
 
         with app.app_context():
-            other_user = User(
-                email="other@shekel.local",
-                password_hash=hash_password("otherpass"),
-                display_name="Other User",
-            )
-            db.session.add(other_user)
-            db.session.flush()
-            settings = UserSettings(user_id=other_user.id)
-            db.session.add(settings)
-
-            # The second user's calendar, so the factory has somewhere to
-            # anchor.
-            # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
-            from tests._test_helpers import (  # pylint: disable=import-outside-toplevel
-                open_owner_calendar as _open_calendar,
-            )
-            _bootstrap = _open_calendar(other_user.id, date(2024, 1, 5))[0]
+            other_user = add_other_owner()
 
             checking_type = db.session.query(AccountType).filter_by(name="Checking").one()
             other_acct = account_service.create_account(

@@ -9,6 +9,11 @@ from app.extensions import db
 from app.models.user import User, UserSettings
 from app.models.transaction import Transaction
 from app.models.ref import TransactionType
+from app.schemas.validation import (
+    InlineTransactionCreateSchema,
+    TransactionCreateSchema,
+    TransactionUpdateSchema,
+)
 from app.services.auth_service import hash_password
 from app.services import pay_period_write, status_seam
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER, ROW_NO_LONGER_EXISTS_MSG
@@ -484,7 +489,6 @@ class TestSchemaValidation:
 
     def test_schema_due_date_on_transaction_update(self, app):
         """due_date accepted as a valid Date field in TransactionUpdateSchema."""
-        from app.schemas.validation import TransactionUpdateSchema
         with app.app_context():
             schema = TransactionUpdateSchema()
             errors = schema.validate({"due_date": "2026-04-15"})
@@ -506,11 +510,6 @@ class TestSchemaValidation:
         invariant) or mint a born-settled row that bypassed the state machine
         and posted nothing to the ledger.
         """
-        from app.schemas.validation import (
-            InlineTransactionCreateSchema,
-            TransactionCreateSchema,
-            TransactionUpdateSchema,
-        )
         with app.app_context():
             loaded = TransactionUpdateSchema().load({"settled_on": "2026-04-15"})
             assert loaded == {"settled_on": date(2026, 4, 15)}

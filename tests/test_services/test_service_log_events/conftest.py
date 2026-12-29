@@ -8,7 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.models.ref import Status
+from app.models.ref import AccountType, Status, TransactionType
 from app.models.transaction_template import TransactionTemplate
 from app.services import account_service
 from tests._test_helpers import (
@@ -31,8 +31,6 @@ def _transfer_setup(seed_user, seed_periods):
     seed_user has a Checking account; the transfer needs a second
     account (Savings), whose books open before the schedule (below).
     """
-    from app.models.ref import AccountType  # noqa: WPS433
-
     savings_type = db.session.query(AccountType).filter_by(name="Savings").one()
     savings = account_service.create_account(
         account_service.AccountSpec(
@@ -71,7 +69,6 @@ def _transfer_setup(seed_user, seed_periods):
 @pytest.fixture
 def _projected_expense(seed_user, seed_periods):
     """Build a Projected expense in the first seeded period."""
-    from app.models.ref import TransactionType  # noqa: WPS433
     expense_type = db.session.query(
         TransactionType,
     ).filter_by(name="Expense").one()
@@ -118,7 +115,6 @@ def _envelope_transaction(seed_user, seed_periods):
 def _recurrence_setup(request, seed_user):
     """Build a template + every-period rule to drive the recurrence engine."""
     request.getfixturevalue("seed_periods")
-    from app.models.ref import TransactionType  # noqa: WPS433
     expense_type = db.session.query(
         TransactionType,
     ).filter_by(name="Expense").one()

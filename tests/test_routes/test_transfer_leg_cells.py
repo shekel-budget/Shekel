@@ -27,18 +27,23 @@ import re
 from decimal import Decimal
 
 import pytest
+from flask_login import login_user
 
 from app import ref_cache
-from app.enums import StatusEnum
+from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.ref import AccountType, Status
+from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.routes._mobile_card import render_mobile_card
 from app.services import account_service, transfer_service
 from app.services.grid_view_service import leg_dom_id
+from app.services.transfer_legs import leg_of
 from tests._form_controls import press
 from tests._test_helpers import (
     create_account_of_type,
+    one_off_row_of,
     open_books_before_the_first_assertion,
 )
 
@@ -450,15 +455,6 @@ class TestTheTransferDoorsServeTheLeg:
         that item -- its own ``data-cell`` id and its own figure.  A
         CANCELLED item took this arm too until ruling#6683 gave it a card.
         """
-        # pylint: disable=import-outside-toplevel
-        from flask_login import login_user
-
-        from app.enums import TxnTypeEnum
-        from app.models.transaction import Transaction
-        from app.routes._mobile_card import render_mobile_card
-        from app.services.transfer_legs import leg_of
-        from tests._test_helpers import one_off_row_of
-
         with app.app_context():
             period = seed_periods_today[4]
             savings = _create_savings(seed_user)

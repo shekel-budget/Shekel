@@ -4,8 +4,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.extensions import db
-from app.services.statement_match import skip_line, unskip_line
-from app.services.statement_match._accepted_view import REGISTER_LIMIT
+from app.services.statement_match import REGISTER_LIMIT, skip_line, unskip_line
 from app.services.statement_match._skipping import skipped_acts, skipped_count
 
 from tests._empty import EMPTY_TUPLE

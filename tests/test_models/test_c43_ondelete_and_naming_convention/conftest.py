@@ -9,6 +9,9 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import pytest
+from alembic import op
+from alembic.operations import Operations
+from alembic.runtime.migration import MigrationContext
 
 from app.extensions import db
 from tests._rewind_tax_tables import rewind_the_per_user_tax_tables
@@ -79,10 +82,6 @@ def restore_c43_state():
     a partial state and raised before restoring).
     """
     yield
-    # pylint: disable=import-outside-toplevel
-    from alembic import op
-    from alembic.operations import Operations
-    from alembic.runtime.migration import MigrationContext
 
     db.session.rollback()
     ctx = MigrationContext.configure(connection=db.session.connection())

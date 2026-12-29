@@ -8,7 +8,10 @@ from decimal import Decimal
 
 import pytest
 
+from app import ref_cache
+from app.enums import LoanAnchorSourceEnum
 from app.extensions import db
+from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.ref import AccountType
 from app.services import account_service
 
@@ -43,15 +46,12 @@ class TestLoanBalanceTrueUp:
             for this test file).
           * The prior event is byte-identical (no UPDATE).
         """
-        from app.models.loan_anchor_event import LoanAnchorEvent as _LAE  # pylint: disable=import-outside-toplevel
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import LoanAnchorSourceEnum  # pylint: disable=import-outside-toplevel
         acct = _create_auto_loan(seed_user, db.session)
 
         before_events = (
-            db.session.query(_LAE)
+            db.session.query(LoanAnchorEvent)
             .filter_by(account_id=acct.id)
-            .order_by(_LAE.id)
+            .order_by(LoanAnchorEvent.id)
             .all()
         )
         before_snapshot = [
@@ -77,9 +77,9 @@ class TestLoanBalanceTrueUp:
 
         db.session.expire_all()
         after_events = (
-            db.session.query(_LAE)
+            db.session.query(LoanAnchorEvent)
             .filter_by(account_id=acct.id)
-            .order_by(_LAE.id)
+            .order_by(LoanAnchorEvent.id)
             .all()
         )
         assert len(after_events) == 2
@@ -155,10 +155,9 @@ class TestLoanBalanceTrueUp:
         redirects without writing.  Asserts via the event count that
         nothing was appended.
         """
-        from app.models.loan_anchor_event import LoanAnchorEvent as _LAE  # pylint: disable=import-outside-toplevel
         acct = _create_auto_loan(seed_user, db.session)
         before = (
-            db.session.query(_LAE)
+            db.session.query(LoanAnchorEvent)
             .filter_by(account_id=acct.id)
             .count()
         )
@@ -173,7 +172,7 @@ class TestLoanBalanceTrueUp:
 
         db.session.expire_all()
         after = (
-            db.session.query(_LAE)
+            db.session.query(LoanAnchorEvent)
             .filter_by(account_id=acct.id)
             .count()
         )
@@ -190,10 +189,9 @@ class TestLoanBalanceTrueUp:
         date(2025, 1, 1)``.  Submitting 2024-12-31 must be rejected
         and no event appended.
         """
-        from app.models.loan_anchor_event import LoanAnchorEvent as _LAE  # pylint: disable=import-outside-toplevel
         acct = _create_auto_loan(seed_user, db.session)
         before = (
-            db.session.query(_LAE)
+            db.session.query(LoanAnchorEvent)
             .filter_by(account_id=acct.id)
             .count()
         )
@@ -211,7 +209,7 @@ class TestLoanBalanceTrueUp:
 
         db.session.expire_all()
         after = (
-            db.session.query(_LAE)
+            db.session.query(LoanAnchorEvent)
             .filter_by(account_id=acct.id)
             .count()
         )
@@ -227,10 +225,9 @@ class TestLoanBalanceTrueUp:
         Schema-tier ``Range(min=0)`` plus the CHECK
         ``ck_loan_anchor_events_balance_nonneg`` at the storage tier.
         """
-        from app.models.loan_anchor_event import LoanAnchorEvent as _LAE  # pylint: disable=import-outside-toplevel
         acct = _create_auto_loan(seed_user, db.session)
         before = (
-            db.session.query(_LAE)
+            db.session.query(LoanAnchorEvent)
             .filter_by(account_id=acct.id)
             .count()
         )
@@ -246,7 +243,7 @@ class TestLoanBalanceTrueUp:
 
         db.session.expire_all()
         after = (
-            db.session.query(_LAE)
+            db.session.query(LoanAnchorEvent)
             .filter_by(account_id=acct.id)
             .count()
         )
@@ -262,15 +259,14 @@ class TestLoanBalanceTrueUp:
         trueups (different dates).  Final state must have three events;
         all earlier rows byte-identical.
         """
-        from app.models.loan_anchor_event import LoanAnchorEvent as _LAE  # pylint: disable=import-outside-toplevel
         acct = _create_auto_loan(seed_user, db.session)
 
         snapshot_before = [
             (e.id, e.anchor_date, e.anchor_balance, e.source_id, e.created_at)
             for e in (
-                db.session.query(_LAE)
+                db.session.query(LoanAnchorEvent)
                 .filter_by(account_id=acct.id)
-                .order_by(_LAE.id)
+                .order_by(LoanAnchorEvent.id)
                 .all()
             )
         ]
@@ -295,9 +291,9 @@ class TestLoanBalanceTrueUp:
 
         db.session.expire_all()
         all_events = (
-            db.session.query(_LAE)
+            db.session.query(LoanAnchorEvent)
             .filter_by(account_id=acct.id)
-            .order_by(_LAE.id)
+            .order_by(LoanAnchorEvent.id)
             .all()
         )
         assert len(all_events) == 3
@@ -347,10 +343,9 @@ class TestLoanBalanceTrueUp:
         loan's existence; mirrors the rest of the loan-route IDOR
         contract.
         """
-        from app.models.loan_anchor_event import LoanAnchorEvent as _LAE  # pylint: disable=import-outside-toplevel
         other = _create_other_loan(second_user, db.session)
         before = (
-            db.session.query(_LAE)
+            db.session.query(LoanAnchorEvent)
             .filter_by(account_id=other.id)
             .count()
         )
@@ -366,7 +361,7 @@ class TestLoanBalanceTrueUp:
 
         db.session.expire_all()
         after = (
-            db.session.query(_LAE)
+            db.session.query(LoanAnchorEvent)
             .filter_by(account_id=other.id)
             .count()
         )
@@ -383,7 +378,6 @@ class TestLoanBalanceTrueUp:
         both calls.  **It was a unique-index rejection until plan step
         X-f1c4b** (ruling R-EQ); the route behaviour is unchanged.
         """
-        from app.models.loan_anchor_event import LoanAnchorEvent as _LAE  # pylint: disable=import-outside-toplevel
         acct = _create_auto_loan(seed_user, db.session)
 
         first = auth_client.post(
@@ -406,7 +400,7 @@ class TestLoanBalanceTrueUp:
 
         db.session.expire_all()
         matching = (
-            db.session.query(_LAE)
+            db.session.query(LoanAnchorEvent)
             .filter_by(
                 account_id=acct.id,
                 anchor_date=date(2026, 3, 20),

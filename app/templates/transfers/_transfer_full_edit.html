@@ -3,6 +3,7 @@
 {% from "_due_date_box.html" import due_date_box %}
 {% from "_opening_question.html" import opening_in_popup %}
 {% from "_withdrawal_macros.html" import page_refusal_banner %}
+{% from "grid/_grid_row_macros.html" import says_its_paycheck %}
 {# Transfer full edit popover -- renders inside #txn-popover container.
    Contains amount, status, category, notes, and quick status action buttons.
    Form submits via HTMX PATCH targeting the original cell by ID.
@@ -22,10 +23,10 @@
    (step#7251), by account: ``transfer_service.opening_questions``' answer.
    Optional: leg_account_id -- when opened from a transfer LEG's grid cell
    (plan step balance:X-bi-6-1, ruling R-BAL87: the account that leg is on),
-   the form and the quick buttons target that cell,
-   #xfer-leg-<xfer.id>-<leg_account_id> (`leg_dom_id`), instead of the
-   transfers page's #xfer-cell-<xfer.id>, and post the id back so the
-   route renders the leg's cell.
+   the form and the quick buttons target that cell (`leg_dom_id`), which
+   ``shown_in``, the paycheck it is in, tells from the leg's others, instead
+   of the transfers page's #xfer-cell-<xfer.id>, and post the account back so
+   the route renders the leg's cell.
 
    **Three bodies, one for each state a transfer is in**, as a bill's card
    (``grid/_transaction_full_edit.html``) has: a PAID one's is
@@ -35,13 +36,13 @@
    planned one's.
 #}
 {% set cancelled = xfer.status_id == STATUS_CANCELLED %}
-{% set target_id = leg_dom_id(xfer.id, leg_account_id) if leg_account_id else "xfer-cell-" ~ xfer.id %}
+{% set target_id = leg_dom_id(xfer.id, leg_account_id, shown_in) if leg_account_id else "xfer-cell-" ~ xfer.id %}
 {#- **One form, and Paid is a submit of it** (step#5160): the bill card,
     `grid/_transaction_full_edit.html`, states the rule. -#}
 {% set form_id = "xfer-edit-" ~ xfer.id %}
 {#- The root's id is what a press refused as out of date redraws (ruling
     R-CC128, "Redraw all"); `card_id` is the route's one spelling of it. -#}
-<div class="txn-full-edit-content" id="{{ card_id }}">
+<div class="txn-full-edit-content" id="{{ card_id }}"{% if leg_account_id %} {{ says_its_paycheck(shown_in) }}{% endif %}>
   <div class="d-flex justify-content-between align-items-center{{ '' if undo or cancelled else ' mb-2' }}">
     <small class="fw-semibold text-truncate mw-px-200" title="{{ xfer.name or 'Transfer' }}">
       {{ xfer.name or 'Transfer' }}

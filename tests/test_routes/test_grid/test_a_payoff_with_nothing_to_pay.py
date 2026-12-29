@@ -56,7 +56,9 @@ def _collapsed(text):
 
 def _cell(html, xfer, account_id):
     """The leg's desktop cell, from its wrapper to the end of its table cell."""
-    start = html.index(f'<div id="xfer-leg-{xfer.id}-{account_id}">')
+    start = html.index(
+        f'<div id="xfer-leg-{xfer.id}-{account_id}-{xfer.pay_period_id}"',
+    )
     return html[start:html.index("</td>", start)]
 
 

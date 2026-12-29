@@ -23,6 +23,7 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
+from app.models.transaction import Transaction
 from app.services import companion_service, transaction_service, transfer_service
 from app.services.balance_at import BalanceContext
 from tests._empty import EMPTY_LIST
@@ -59,9 +60,15 @@ def _bill(seed_user, *, name="Water", amount="61.00", **fields):
     return row.id
 
 
+def _cell_of(html, txn_id):
+    """The desktop cell of a row in the paycheck today is in, where every row here is."""
+    paycheck = db.session.get(Transaction, txn_id).pay_period_id
+    return _cell(html, f"txn-cell-{txn_id}-{paycheck}")
+
+
 def _cell(html, dom_id):
     """One item's desktop cell, from its wrapper to the next wrapper or the ``</td>``."""
-    start = html.index(f'<div id="{dom_id}">')
+    start = html.index(f'<div id="{dom_id}"')
     end = html.index("</td>", start)
     another = re.search(r'<div id="(?:txn-cell|xfer-leg)-', html[start + 5:end])
     return _collapsed(html[start:start + 5 + another.start() if another else end])
@@ -69,7 +76,7 @@ def _cell(html, dom_id):
 
 def _card(html, card_id):
     """One item's phone card, its expansion included, collapsed."""
-    start = html.index(f'<div class="mobile-card-wrapper" id="{card_id}">')
+    start = html.index(f'<div class="mobile-card-wrapper" id="{card_id}"')
     end = html.find('<div class="mobile-card-wrapper"', start + 10)
     return _collapsed(html[start:end if end != -1 else html.index("</ul>", start)])
 
@@ -118,15 +125,14 @@ class TestTheDesktopCell:
             txn_id = _bill(
                 seed_user, due_date=period.start_date + timedelta(days=3),
             )
-            live = _cell(_grid(auth_client), f"txn-cell-{txn_id}")
+            live = _cell_of(_grid(auth_client), txn_id)
             assert '<span class="font-mono">$61</span>' in live
             assert "Due:" in live and "paybtn" in live
 
             _cancel(auth_client, txn_id)
-            cell = _cell(_grid(auth_client), f"txn-cell-{txn_id}")
+            cell = _cell_of(_grid(auth_client), txn_id)
         assert '<div class="txn-chip st-cancelled">' in cell
         assert _THE_WORD in cell
-        assert f'data-cell="txn-cell-{txn_id}"' in cell
         assert f'data-txn-id="{txn_id}"' in cell
         assert 'aria-label="Water: $61.00 -- Cancelled"' in cell
         for gone in ("font-mono", "Due:", "paybtn", "badge-", "data-can-credit"):
@@ -145,7 +151,7 @@ class TestTheDesktopCell:
             )
             db.session.commit()
             xfer_id, checking = xfer.id, seed_user["account"].id
-            dom_id = f"xfer-leg-{xfer_id}-{checking}"
+            dom_id = f"xfer-leg-{xfer_id}-{checking}-{xfer.pay_period_id}"
             assert "bi-arrow-left-right" in _cell(_grid(auth_client), dom_id)
             transfer_service.update_transfer(
                 xfer_id, seed_user["user"].id,
@@ -170,9 +176,9 @@ class TestTheDesktopCell:
             )
             txn_id = generate_row_of(template, period).id
             db.session.commit()
-            assert 'data-envelope="1"' in _cell(_grid(auth_client), f"txn-cell-{txn_id}")
+            assert 'data-envelope="1"' in _cell_of(_grid(auth_client), txn_id)
             _cancel(auth_client, txn_id)
-            cell = _cell(_grid(auth_client), f"txn-cell-{txn_id}")
+            cell = _cell_of(_grid(auth_client), txn_id)
         assert _THE_WORD in cell
         assert "data-envelope" not in cell
 
@@ -184,13 +190,11 @@ class TestTheDesktopCell:
             _cancel(auth_client, cancelled)
             live = _bill(seed_user, amount="75.00")
             html = _grid(auth_client)
-        assert html.index(f'<div id="txn-cell-{live}">') < html.index(
-            f'<div id="txn-cell-{cancelled}">'
+        first, second = (
+            html.index(f'<div id="txn-cell-{one}-') for one in (live, cancelled)
         )
-        between = html[
-            html.index(f'<div id="txn-cell-{live}">'):
-            html.index(f'<div id="txn-cell-{cancelled}">')
-        ]
+        assert first < second
+        between = html[first:second]
         assert "</td>" not in between, "the two are not in one cell"
 
 

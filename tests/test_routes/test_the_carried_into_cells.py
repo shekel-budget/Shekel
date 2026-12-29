@@ -18,15 +18,17 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
+from app.models.transaction import Transaction
 from app.services import carry_forward_service, transaction_service
 from app.services.balance_at import BalanceContext
+from tests._another_paycheck import recorded_money_counts_one_paycheck_on
 from tests._events import bought
 from tests._test_helpers import generate_row_of, make_expense_template
 from tests._two_factor_sign_in import sign_in_seed_companion
 
 _PURCHASED_ON = date(2026, 1, 5)
 
-_OOB_CELL = re.compile(r'<div id="txn-cell-(\d+)" hx-swap-oob="true">')
+_OOB_CELL = re.compile(r'<div id="txn-cell-(\d+-\d+)" hx-swap-oob="true"')
 
 
 def _spend(row, *amounts):
@@ -67,11 +69,16 @@ def _carried(seed_user, seed_periods, *purchases):
     return source, target, entries
 
 
-def _post_purchase(client, row, amount, *, host=""):
-    """Add a purchase of *amount* to *row* through the purchase list's form."""
+def _post_purchase(client, row, amount, *, host="", shown_in=None):
+    """Add a purchase of *amount* to *row* through the purchase list's form.
+
+    It says the paycheck whose cell or card the list is in, as each press on the page does:
+    *shown_in*, else the row's own.
+    """
     return client.post(
         f"/transactions/{row.id}/entries" + (f"?host={host}" if host else ""),
         data={
+            "shown_in": str(row.pay_period_id if shown_in is None else shown_in),
             "amount": amount, "direction": "charge",
             "description": "Late purchase",
             "purchased_on": _PURCHASED_ON.isoformat(),
@@ -82,12 +89,16 @@ def _post_purchase(client, row, amount, *, host=""):
 def _oob_cells(response):
     """Return ``{row id: its markup}`` for each cell *response* swaps out of band.
 
-    Raises on a cell sent twice: the second would overwrite the first.
+    Raises on a cell sent twice, since the second would overwrite the first, and on one
+    named by another paycheck than its row's, which no cell of the page is.
     """
     assert response.status_code == 200, response.data.decode()
     pieces = _OOB_CELL.split(response.data.decode())
-    ids = [int(row_id) for row_id in pieces[1::2]]
+    named = [tuple(int(part) for part in name.split("-")) for name in pieces[1::2]]
+    ids = [row_id for row_id, _paycheck in named]
     assert len(ids) == len(set(ids)), f"a cell was sent twice: {ids}"
+    for row_id, paycheck in named:
+        assert paycheck == db.session.get(Transaction, row_id).pay_period_id
     return dict(zip(ids, pieces[2::2]))
 
 
@@ -164,6 +175,30 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
             assert list(cells) == [first.id, second.id, third.id]
             assert "$50.00 (est: $125.00)" in cells[second.id]
             assert "Spending Money: $175.00 -- Projected" in cells[third.id]
+
+
+    def test_the_next_ones_cell_is_where_it_is_unpaid(
+        self, app, monkeypatch, auth_client, seed_user, seed_periods,
+    ):
+        """The target has `$30.00` bought that counts a paycheck later, the one the press names.
+
+        `$65.00` then `$10.00` spent on the source, so `$25.00` is added to the target's own
+        `$100.00` where it waits, in the second paycheck: that cell is drawn, with nothing bought
+        in it, and never the third's.
+        """
+        with app.app_context():
+            source, target, _ = _carried(seed_user, seed_periods, "65.00")
+            _spend(target, "30.00")
+            recorded_money_counts_one_paycheck_on(monkeypatch, seed_user["user"].id)
+
+            answer = _post_purchase(
+                auth_client, source, "10.00", shown_in=seed_periods[2].id,
+            ).get_data(as_text=True)
+
+            _before, _sources, _source_cell, name, cell = _OOB_CELL.split(answer)
+            assert name == f"{target.id}-{seed_periods[1].id}"
+            assert "Spending Money: $125.00 -- Projected" in cell
+            assert "$30" not in cell
 
 
 def _set_back(client, row):

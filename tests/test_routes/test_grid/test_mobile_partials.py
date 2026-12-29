@@ -214,7 +214,7 @@ class TestMobileCardActionBar:
     the user sees ``[Mark Paid]`` and ``[Open Full]`` directly under
     the tapped card.  (The original ``[Edit Amount]`` button was
     removed in the C3 rebuild, audit item C2: its swap target
-    ``#txn-cell-<id>`` lives inside the CSS-hidden desktop table, so
+    lives inside the CSS-hidden desktop table, so
     the form it loaded was never visible on mobile -- confirmed dead
     live on 2026-06-11 -- and the Open Full action card now carries
     the amount inputs directly.)
@@ -235,7 +235,7 @@ class TestMobileCardActionBar:
         per the existing entries-blueprint precedent); ``Edit Amount``
         stays asserted absent for every render path.
       - The Mark Paid form posts to ``transactions.mark_done`` with
-        the swap target set to the row's ``#txn-cell-<id>``.
+        the swap target set to the card itself.
     """
 
     @staticmethod
@@ -476,7 +476,7 @@ class TestMobileCardActionBar:
         ``render=mobile_card`` field that routes the response to the
         in-place single-card render (+ ``HX-Trigger: balanceChanged``)
         instead of the desktop cell + full-page-reload ``gridRefresh``.
-        The old ``#txn-cell-<id>`` target only existed in the
+        The desktop cell it once targeted only existed in the
         CSS-hidden desktop table on /grid (and not at all on the
         companion page), so the swap was effectively dead before this
         change.

@@ -32,7 +32,8 @@
    the part's: `entry_sums` and `entry_lists` are keyed by `part.key`, and
    what its money did is `part.settled`.  Every DOM id is spelled by
    `cell_dom_id` / `card_dom_id`, so the identity of each shape is
-   spelled in `grid_view_service` and nowhere in here.  The `transfer_leg`
+   spelled in `grid_view_service` and nowhere in here, and the element
+   around each says which paycheck it is in (`says_its_paycheck`).  The `transfer_leg`
    test guards the row-only affordances and the leg's doors.
    The macros reuse the existing cell partials
    (grid/_transaction_cell.html for desktop matched cells,
@@ -167,6 +168,17 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
 {%- endfor -%}
 {%- endmacro %}
 
+{% macro says_its_paycheck(period_id) -%}
+{#- The attributes by which a cell, a phone's card or a popup says which
+    paycheck's it is (step#6533), on the element around it.
+
+    `hx-vals` is handed down by htmx, so every request made inside sends
+    `shown_in` (`_render_helpers._paycheck_asked` reads it) and no form has to
+    list it.  `data-shown-in` is the same for a script that fetches, and what
+    a press inside a cell targets: `closest [data-shown-in]`. -#}
+data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
+{%- endmacro %}
+
 {% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, budgets, credit_opens_popover, payment_notes, txn_type_id, account, today, current_period_id=none, band=none) -%}
 {#- Desktop grid row.  Emits one <tr> containing the sticky row
     label (<th scope="row">) followed by one <td class="text-end
@@ -176,10 +188,9 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     outside this row), as are the child-category
     `<tr class="item-header-row">` rows of the S12 category spine.
 
-    Each matched part is wrapped in `<div id="{{ cell_dom_id(part.item) }}">`
-    (`txn-cell-<id>` for a row, `xfer-leg-<transfer>-<account>` for a
-    leg) so HTMX cell-swap targets keep resolving once Commit 3 switches
-    grid.html to call this macro.
+    Each matched part's cell is drawn with the element around it
+    (`wrap_div`), which has its id and says which paycheck it is in, so the
+    page and an answer that draws a whole cell name it by one rule.
 
     `budgets` is the page's price map, threaded as a PARAMETER -- see the
     file header for why it cannot be context.
@@ -224,10 +235,10 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     {% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
     <td class="text-end cell{{ ' cur' if period.period_id == current_period_id else '' }}{{ mstart(periods, loop.index0) }}">
       {% if matched %}
+        {% set wrap_div = true %}
+        {% set shown_in = none %}
         {% for part in matched %}
-          <div id="{{ cell_dom_id(part.item) }}">
-            {% include "grid/_transaction_cell.html" with context %}
-          </div>
+          {% include "grid/_transaction_cell.html" with context %}
         {% endfor %}
       {% else %}
         {% set category = rk.category %}
@@ -597,7 +608,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
   {% set cancelled = txn.status_id == STATUS_CANCELLED %}
   {% set _card_id = card_dom_id(txn, id_prefix or "") %}
   {% set _aid = _card_id | replace("card-", "card-expansion-", 1) %}
-  <div class="mobile-card-wrapper" id="{{ _card_id }}">
+  <div class="mobile-card-wrapper" id="{{ _card_id }}" {{ says_its_paycheck(part.paycheck.period_id) }}>
     {% if error %}
     {{ refusal_banner(error) }}
     {% endif %}

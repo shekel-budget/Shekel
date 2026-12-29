@@ -113,44 +113,49 @@ def _short_display_name(name: str) -> str:
     return name
 
 
-def leg_dom_id(transfer_id: int, account_id: int) -> str:
-    """Return the DOM id of a transfer leg's grid cell wrapper.
+def leg_dom_id(transfer_id: int, account_id: int, period_id: int) -> str:
+    """Return the DOM id of a transfer leg's grid cell in one paycheck.
 
-    ``xfer-leg-<transfer id>-<account id>``: the leg's :func:`cell_key`
-    spelled as an element id, so an HTMX response from a transfer door can
-    target the cell that asked (``routes/transfers``, which holds the
-    transfer and the leg's account and no item).  The row's twin is
-    ``txn-cell-<id>``; :func:`cell_dom_id` composes either from an item, and
-    every template reads one of the two rather than spelling the id.
+    ``xfer-leg-<transfer id>-<account id>-<paycheck id>``: the leg's
+    :func:`cell_key` and the paycheck, spelled as an element id, so the
+    transfer's popup, which holds the transfer and the leg's account and no
+    item, can target the cell that opened it.  The row's twin is
+    ``txn-cell-<id>-<paycheck id>``; :func:`cell_dom_id` composes either from
+    an item.
 
     Args:
         transfer_id: The parent's ``budget.transfers.id``.
         account_id: The account the leg is on.
+        period_id: The paycheck whose column the cell is in.
 
     Returns:
-        The wrapper id.
+        The id of the element around the cell.
     """
-    return f"xfer-leg-{transfer_id}-{account_id}"
+    return f"xfer-leg-{transfer_id}-{account_id}-{period_id}"
 
 
-def cell_dom_id(item: GridItem) -> str:
-    """Return the DOM id of *item*'s desktop grid cell wrapper.
+def cell_dom_id(item: GridItem, period_id: int) -> str:
+    """Return the DOM id of *item*'s desktop grid cell in one paycheck.
 
-    ``txn-cell-<id>`` for a row (the id every HTMX cell swap has always
-    targeted) and :func:`leg_dom_id` for a leg.  A Jinja global of the same
-    name, so the row macro, the cell partial and the doors' ``hx-target``
-    values compose it in one place and the JavaScript reads it off the
-    cell's ``data-cell`` attribute rather than composing a second spelling.
+    ``txn-cell-<id>-<paycheck id>`` for a row and :func:`leg_dom_id` for a leg.
+    **By the paycheck as well as the item** (step#6533): one plan can come to
+    have something in two paychecks, so the item alone would name two cells.
+
+    Asked where the element around a cell is drawn (``grid/_transaction_cell.html``)
+    and by a popup, which targets the cell that opened it from outside the table.
+    What is drawn inside a cell, and every script, finds that element by where
+    it stands, so no second spelling of the name exists to part from this one.
 
     Args:
         item: A row or a leg.
+        period_id: The paycheck whose column the cell is in.
 
     Returns:
-        The wrapper id.
+        The id of the element around the cell.
     """
     if isinstance(item, TransferLeg):
-        return leg_dom_id(item.transfer.id, item.account_id)
-    return f"txn-cell-{item.id}"
+        return leg_dom_id(item.transfer.id, item.account_id, period_id)
+    return f"txn-cell-{item.id}-{period_id}"
 
 
 def card_dom_id(item: GridItem, prefix: str = "") -> str:

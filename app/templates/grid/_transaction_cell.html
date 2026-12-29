@@ -1,5 +1,5 @@
 {% from "_money_macros.html" import money %}
-{% from "grid/_grid_row_macros.html" import payment_markers %}
+{% from "grid/_grid_row_macros.html" import payment_markers, says_its_paycheck %}
 {# Transaction cell -- displays amount with status badge.
    Clicking anywhere in its cell but the check opens its action card.
 
@@ -11,7 +11,7 @@
    `due_date`), so the chip, the badges and the due caption below draw
    either without branching.  Where the item's
    IDENTITY is spelled the partial asks the `transfer_leg` Jinja test: the
-   wrapper id and `data-cell` (`cell_dom_id`), the price maps' subscripts
+   wrapper id (`cell_dom_id`), the price maps' subscripts
    (`cell_key`: a row's `id`, a leg's `(transfer id, account id)`), the
    popover opener's data attributes, and the Mark Paid door -- a leg's is
    the TRANSFER's route, carrying `leg_account_id` so the response is this
@@ -39,8 +39,14 @@
                  `card_payment_notes.payment_notes_by_key`.
                  REQUIRED, and a MAP, as `credit_opens_popover` is; read for a
                  transfer's side alone, the only item that can carry one.
+     shown_in -- the paycheck of the cell on the page this is drawn into, or
+                 none for the part's own.  They part where the item was
+                 moved in another tab since the page was drawn.
    Optional:
-     wrap_div -- if true, wraps the cell in a <div id="{{ cell_dom_id(t) }}">.
+     wrap_div -- if true, draws the element around the cell too: its id
+                 (`cell_dom_id`) and the paycheck it is in.  **It is the one
+                 place that says either.**  What is drawn inside names no
+                 cell: a press in it targets the element around it.
      wrap_oob -- if true (requires wrap_div), the wrapper div also
                  carries hx-swap-oob="true" so the cell rides along as
                  an out-of-band fragment on a response whose primary
@@ -79,7 +85,6 @@
     popover.  What the cell OFFERS stays keyed on the stored status: the
     one-click tick and `data-can-credit` are a Projected row's alone. -#}
 {% set drawn = drawn_status(t) %}
-{% set dom_id = cell_dom_id(t) %}
 {#- The row's amount comes off the render's ``budgets`` map (plan step
     X-au-c2b).  It was a transient ``t.live_estimated_amount`` the route
     annotated onto each row, read behind an ``is defined`` guard that fell back
@@ -124,15 +129,15 @@
 {% set chip_state = 'cancelled' if cancelled
    else ('done' if (drawn and drawn.is_settled)
    else ('credit' if (drawn and drawn.on_card) else 'projected')) %}
-{% if wrap_div is defined and wrap_div %}<div id="{{ dom_id }}"{% if wrap_oob is defined and wrap_oob %} hx-swap-oob="true"{% endif %}>{% endif %}
+{% if wrap_div is defined and wrap_div %}{% set cell_in = part.paycheck.period_id if shown_in is none else shown_in %}<div id="{{ cell_dom_id(t, cell_in) }}"{% if wrap_oob is defined and wrap_oob %} hx-swap-oob="true"{% endif %} {{ says_its_paycheck(cell_in) }}>{% endif %}
 <div class="txn-chip st-{{ chip_state }}{% if error_msg %} text-danger{% elif is_conflict %} text-warning{% endif %}">
   {# Clicking the amount, or its cell beside it, opens the anchored action
      card (rebuild decision 2): grid_edit.js's delegated handler reads data-txn-id
      and fetches the transaction full-edit partial into #txn-popover,
      anchored to this cell -- or, for a LEG, reads data-xfer-id plus
-     data-leg-account-id and fetches the TRANSFER's full-edit partial,
-     whose form then targets this cell by the same id `data-cell`
-     carries. #}
+     data-leg-account-id and fetches the TRANSFER's full-edit partial.
+     Each sends the paycheck the element around this cell says, and the
+     form that comes back targets that element. #}
   {# data-can-credit is the popover's Credit predicate
      (`transaction_service.credit_offered`, read by the route) so the C key
      (app.js) and the palette's Credit only act where the popover draws its
@@ -152,7 +157,6 @@
       `none` where Credit is not offered (task#3114). -#}
   {% set opens_popover = credit_opens_popover[key] %}
   <span class="txn-open"
-        data-cell="{{ dom_id }}"
         {% if is_leg %}data-xfer-id="{{ t.transfer.id }}" data-leg-account-id="{{ t.account_id }}"{% else %}data-txn-id="{{ t.id }}"{% endif %}
         {% if opens_popover is not none %}data-can-credit="1"{% if opens_popover %} data-credit-opens-popover="1"{% endif %}{% endif %}
         {% if not is_leg and t.tracks_purchases and not cancelled %}data-envelope="1"{% endif %}
@@ -263,7 +267,7 @@
   <button type="button" class="paybtn"
           {% if is_leg %}hx-post="{{ url_for('transfers.mark_done', xfer_id=t.transfer.id) }}"
           hx-vals='{"leg_account_id": "{{ t.account_id }}"}'{% else %}hx-post="{{ url_for('transactions.mark_done', txn_id=t.id) }}"{% endif %}
-          hx-target="#{{ dom_id }}"
+          hx-target="closest [data-shown-in]"
           hx-swap="innerHTML"
           hx-disabled-elt="this"
           aria-label="Mark {{ t.name }} paid"

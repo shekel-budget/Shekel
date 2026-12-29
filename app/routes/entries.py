@@ -402,10 +402,9 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
 
     Two gates on the fragments, both required:
 
-    * ``host == ""`` -- the inline card surfaces (``"tp"``: mobile grid
-      and companion page) have no ``#txn-cell-<id>`` element on the
-      companion page, so an unconditional fragment would raise
-      ``htmx:oobErrorNoTarget`` there.
+    * ``host == ""`` -- the inline card surfaces are ``"tp"``, the mobile
+      grid and the companion page, and the second holds no desktop cell, so
+      an unconditional fragment would raise ``htmx:oobErrorNoTarget`` there.
     * the requester OWNS the transaction -- ``host`` is
       client-controlled, and these routes also admit companions (via
       :func:`get_accessible_transaction`).  The desktop grid cell is an

@@ -9,6 +9,7 @@ paid; and Groceries, a $100.00 envelope with $40.00 bought from it today.  All t
 that paycheck's payday, and a companion sees them.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
@@ -89,6 +90,10 @@ def _world(seed_user, seed_periods_today):
     )
 
 
+#: A row's cell, by its item and the paycheck whose column it stands in.
+_CELL = re.compile(r"txn-cell-(?P<row>\d+)-(?P<paycheck>\d+)")
+
+
 def _html(client, url, headers=None):
     """Return the page at *url*, or the part of one that a page asks for with *headers*."""
     answer = client.get(url, headers=headers)
@@ -107,9 +112,9 @@ def _desktop(client, world):
     for row in _every(parsed(_html(client, "/grid?periods=2")), "tr"):
         for column, cell in enumerate(held for held in row.children if held.tag == "td"):
             for held in cell.children:
-                drawn = (held.attributes.get("id") or "").removeprefix("txn-cell-")
-                if drawn.isdigit() and int(drawn) in world.names:
-                    said[world.names[int(drawn)], column] = held.text()
+                named = _CELL.fullmatch(held.attributes.get("id") or "")
+                if named and int(named["row"]) in world.names:
+                    said[world.names[int(named["row"])], column] = held.text()
     return said
 
 

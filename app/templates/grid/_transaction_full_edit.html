@@ -2,6 +2,7 @@
 {% from "_due_date_box.html" import due_date_box %}
 {% from "_money_macros.html" import carried_in_lines, money %}
 {% from "_withdrawal_macros.html" import page_refusal_banner %}
+{% from "grid/_grid_row_macros.html" import says_its_paycheck %}
 {# Anchored action card -- renders inside the #txn-popover container
    (rebuild decision 2, docs/design/grid_audit.md): ONE card replaces
    the old three-tier edit system.  Layout, top to bottom: header +
@@ -10,7 +11,10 @@
    fields (status / period / notes / due date / the item's name, category
    and flags) folded behind a "More options" collapse -- the full-edit
    surface remains, one click away inside the same card.  Form submits via
-   HTMX PATCH targeting the original cell by ID.
+   HTMX PATCH targeting the cell that opened it by ID (`cell_id`), which the
+   card knows by ``shown_in``, the paycheck that cell is in: the route's
+   ``paycheck_shown``.  The card says it with every request made inside it,
+   so an answer that draws the card or its purchase list again knows it too.
 
    Expected context: txn, period, statuses, categories (the owner's, for a
    placed row's category select; empty otherwise).
@@ -86,10 +90,11 @@
     names the form by this id and its act in a field of its own, so no button
     lists the boxes it sends and none can leave one out. -#}
 {% set form_id = "txn-edit-" ~ txn.id %}
+{% set cell_id = cell_dom_id(txn, shown_in) %}
 {#- The card's root carries an id because a press refused as out of date
     REDRAWS it whole, retargeted here (ruling R-CC128, "Redraw all");
     `card_id` is the route's one spelling of it. -#}
-<div class="txn-full-edit-content" id="{{ card_id }}">
+<div class="txn-full-edit-content" id="{{ card_id }}" {{ says_its_paycheck(shown_in) }}>
   <div class="d-flex justify-content-between align-items-center">
     <small class="fw-semibold text-truncate mw-px-200" title="{{ txn.name }}">
       {{ txn.name }}
@@ -120,7 +125,7 @@
   {{ cancelled_card(
        txn, noun, set_back_refusal,
        url_for('transactions.update_transaction', txn_id=txn.id),
-       "txn-cell-" ~ txn.id, form_id, own_budgets[txn.id], period.label,
+       cell_id, form_id, own_budgets[txn.id], period.label,
        carried=carried_in_lines(carried_in[txn.id])) }}
   {% else %}
   {#- **Enter in a box means Save.**  A browser answers Enter by pressing the
@@ -172,7 +177,7 @@
         it back (ruling#6685). -#}
     <button type="button" class="btn btn-xs btn-outline-danger flex-grow-1"
             hx-post="{{ url_for('transactions.cancel_transaction', txn_id=txn.id) }}"
-            hx-target="#txn-cell-{{ txn.id }}" hx-swap="innerHTML"
+            hx-target="#{{ cell_id }}" hx-swap="innerHTML"
             hx-disabled-elt="this">
       <i class="bi bi-x-octagon"></i> Cancel this {{ noun }}
     </button>
@@ -260,7 +265,7 @@
       flight, the ones drawn outside it included. -#}
   <form hx-patch="{{ url_for('transactions.update_transaction', txn_id=txn.id) }}"
         id="{{ form_id }}"
-        hx-target="#txn-cell-{{ txn.id }}"
+        hx-target="#{{ cell_id }}"
         hx-swap="innerHTML"
         hx-disabled-elt="#{{ form_id }} button[type=submit], button[form='{{ form_id }}']">
 

@@ -192,8 +192,8 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
 
     # Detect a period move before the setattr loop mutates the row.  A
     # move relocates the row to a different period in the grid, which an
-    # in-place cell swap (hx-target="#txn-cell-<id>") cannot express --
-    # the cell would re-render in its old position.  When the period
+    # in-place cell swap cannot express -- the cell would re-render in its
+    # old position.  When the period
     # actually changes the response triggers a full grid refresh (see
     # the ``HX-Trigger`` selection at the end of the handler), matching
     # the ``gridRefresh`` pattern carry-forward uses for cross-period

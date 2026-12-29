@@ -232,7 +232,9 @@ class TestGridCells:
             assert 'name="due_date"' in html
             assert 'type="date"' in html
             assert f'name="leg_account_id" value="{checking_id}"' in html
-            assert f'hx-target="#xfer-leg-{xfer.id}-{checking_id}"' in html
+            assert (
+                f'hx-target="#xfer-leg-{xfer.id}-{checking_id}-{xfer.pay_period_id}"' in html
+            )
 
     def test_get_cell_other_users_transfer(self, app, auth_client):
         """GET /transfers/cell/<id> for another user's transfer returns 404.
@@ -264,7 +266,7 @@ class TestLegContextResponse:
     transfer's leg off its parent now, so the marker is the leg's account and
     the response is the leg's cell -- the same partial, drawing a
     ``TransferLeg``, whose opener carries ``data-xfer-id`` and
-    ``data-leg-account-id`` and whose wrapper is ``xfer-leg-<id>-<account>``.
+    ``data-leg-account-id``.
 
     Each case's leg is the transfer's FROM-side, read off the transfer.  A
     file-local ``_get_expense_shadow`` found it as the expense twin's account
@@ -314,7 +316,6 @@ class TestLegContextResponse:
             # transfer's door.
             assert f'data-xfer-id="{xfer.id}"' in html
             assert f'data-leg-account-id="{leg_account_id}"' in html
-            assert f'data-cell="xfer-leg-{xfer.id}-{leg_account_id}"' in html
             assert "/transactions/" not in html
             # Must NOT render _transfer_cell.html (has transfer routes).
             assert "xfer-cell-" not in html

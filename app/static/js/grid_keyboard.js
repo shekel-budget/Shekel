@@ -30,9 +30,12 @@ function creditFromShortcut(openEl) {
     openEl.click();
     return;
   }
-  var txnId = openEl.dataset.txnId;
-  htmx.ajax('POST', '/transactions/' + txnId + '/mark-credit', {
-    target: '#txn-cell-' + txnId,
+  // The element around the cell is the request's source too, so that htmx sends
+  // the paycheck it says (says_its_paycheck, grid/_grid_row_macros.html).
+  const cell = openEl.closest('[data-shown-in]');
+  htmx.ajax('POST', '/transactions/' + openEl.dataset.txnId + '/mark-credit', {
+    source: cell,
+    target: cell,
     swap: 'innerHTML',
   });
 }
@@ -276,7 +279,7 @@ function creditFromShortcut(openEl) {
         const cell = getFocusedCell();
         if (cell) {
           const clickable = cell.querySelector(
-            '.txn-open[data-cell], .txn-empty-cell');
+            '.txn-open, .txn-empty-cell');
           if (clickable) clickable.click();
         }
         break;

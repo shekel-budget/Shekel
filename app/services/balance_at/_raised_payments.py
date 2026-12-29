@@ -39,6 +39,7 @@ from datetime import date
 from decimal import Decimal
 from itertools import groupby
 
+from app.services.unpaid_item import ItemKey
 from app.utils.money import ZERO
 
 from ._card_owed import InterestOwed
@@ -78,8 +79,8 @@ class RaisedPayment:
 
 def payments_raised_by_interest(
     pricing: _CardPricing, priced_rows: "Sequence[_PricedPayment]",
-) -> "dict[int, RaisedPayment]":
-    """Return the card's planned payments its interest raises, by transfer id.
+) -> "dict[ItemKey, RaisedPayment]":
+    """Return the card's planned payments its interest raises, by which item each is.
 
     ``more = price - price with no interest``, row by row (the module docstring).
 
@@ -98,7 +99,7 @@ def payments_raised_by_interest(
     uncharged = replace(pricing, owed=replace(pricing.owed, without=interest))
     without = uncharged.in_date_order(pricing.payments, [])
     return {
-        row.credit.transfer_id: RaisedPayment(
+        row.credit.item_key: RaisedPayment(
             dated_on=row.credit.dated_on, more=more, charges=_by_close(charges),
         )
         for row, more, charges in named_on_each(

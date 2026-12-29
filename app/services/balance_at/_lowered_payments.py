@@ -58,6 +58,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from app.services.unpaid_item import ItemKey
+
 from ._card_payment import CardPayments
 from ._card_rewards import AutomaticRedemption
 from ._payments_moved import named_on_each
@@ -82,8 +84,8 @@ class LoweredPayment:
 
 def payments_lowered_by(
     payments: CardPayments, unredeemed: CardPayments,
-) -> "dict[int, LoweredPayment]":
-    """Return the card's planned payments its automatic redemptions lower, by transfer id.
+) -> "dict[ItemKey, LoweredPayment]":
+    """Return the card's planned payments its automatic redemptions lower, by which item each is.
 
     ``less = price with no automatic redemption - price``, row by row (the module
     docstring).
@@ -98,7 +100,7 @@ def payments_lowered_by(
         One :class:`LoweredPayment` per payment lowered; ``{}`` for none.
     """
     return {
-        row.credit.transfer_id: LoweredPayment(
+        row.credit.item_key: LoweredPayment(
             dated_on=row.credit.dated_on, less=less, redemptions=redemptions,
         )
         for row, less, redemptions in named_on_each(

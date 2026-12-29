@@ -21,14 +21,18 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
-from app.models.transfer import Transfer
-from app.services.cash_ledger import AmountBasis, amounts_by_key
-from app.services.loan_loaders import (
-    projected_income_legs,
-    settled_payments,
-)
-from app.services.transfer_legs import cell_key
+from app.models.transfer_template import TransferTemplate
+from app.services.cash_ledger import planned_deltas
+from app.services.loan_loaders import settled_payments
+
+from ._unpaid import unpaid
+
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
 
 
 @dataclass(frozen=True)
@@ -39,51 +43,39 @@ class RecordedTransferIn:
         payday: The payday of the paycheck the transfer is filed under, the key
             a projected paycheck's estimate files under too
             (task#3943).
-        transfer: The transfer itself, for a reader asking what defined it.
+        definition: What it is one of, or ``None`` for a transfer that has none.
         amount: What it is worth: the figure it settled at, or what the amount
             model prices it at while it is still projected.
         is_settled: Whether the cash has moved.
     """
 
     payday: date
-    transfer: Transfer
+    definition: TransferTemplate | None
     amount: Decimal
     is_settled: bool
 
 
 def recorded_transfers_in(
-    account_id: int, basis: AmountBasis,
+    account_id: int, ctx: "BalanceContext",
 ) -> tuple[RecordedTransferIn, ...]:
     """Load and price every transfer recorded into *account_id*.
 
-    The RECORDED half of ruling R-R's partition, loaded through the loan
-    loaders' ONE settled/projected partition -- the app's one definition of "a
-    contribution into this account" (a transfer INTO it, excluding soft-deleted
-    and balance-excluded ones), which the YTD and limit accounting already
-    read.  **Both halves are legs of their transfers since plan step
-    balance:X-bi-6-4b**: a contribution that has SETTLED is read by
-    :func:`~app.services.loan_loaders.settled_payments` and worth the money
-    that arrived, ``$0.00`` for one closed at nothing; one still
-    PROJECTED is read by :func:`~app.services.loan_loaders
-    .projected_income_legs` and worth what the amount model prices the parent
-    at (:func:`~app.services.cash_ledger.amounts_by_key`, the account's
-    projected legs asked as ONE set: step#4093, ruling#4123).
+    The RECORDED half of ruling R-R's partition: a contribution that has SETTLED
+    is read by :func:`~app.services.loan_loaders.settled_payments` and worth the
+    money that arrived, ``$0.00`` for one closed at nothing; one still unpaid is
+    the read pass's own item (:func:`~._unpaid.Unpaid.transfers_into`), worth what the
+    account's plan says it brings in
+    (:func:`~app.services.cash_ledger.planned_deltas`, all of them asked as ONE
+    set: step#4093, ruling#4123).
 
     Unwindowed by pay period, deliberately: the limit is a CALENDAR-YEAR
     recurrence, so a windowed feed would under-count the year a projection
     starts in.  It is windowed by account and scenario, which is the whole
     domain.
 
-    **Neither half adds a load to its producer's.**  A settled payment carries
-    its amount.  A projected leg's parent is priced through its definition,
-    and the amount model's door loads what that reads before it prices
-    (ruling#4121).  The payday each files under is its parent's period, which both
-    producers load to sort on.
-
     Args:
         account_id: The account receiving the transfers.
-        basis: The read pass's :class:`~app.services.cash_ledger.AmountBasis`,
-            carrying the owner and the scenario the rows live in.
+        ctx: The read pass, whose owner and scenario the transfers are in.
 
     Returns:
         One :class:`RecordedTransferIn` per transfer, the settled ones first;
@@ -96,20 +88,19 @@ def recorded_transfers_in(
     settled = [
         RecordedTransferIn(
             payday=payment.leg.pay_period.start_date,
-            transfer=payment.leg.transfer,
+            definition=payment.leg.transfer.template,
             amount=payment.amount,
             is_settled=True,
         )
-        for payment in settled_payments(account_id, basis.scenario_id)
+        for payment in settled_payments(account_id, ctx.scenario_id)
     ]
-    projected = projected_income_legs(account_id, basis.scenario_id)
-    planned = amounts_by_key(projected, basis)
+    unpaid_in = planned_deltas(unpaid(ctx).transfers_into(account_id), ctx.amounts())
     return (*settled, *(
         RecordedTransferIn(
-            payday=leg.pay_period.start_date,
-            transfer=leg.transfer,
-            amount=planned[cell_key(leg)],
+            payday=side.item.period.start_date,
+            definition=side.item.definition,
+            amount=amount,
             is_settled=False,
         )
-        for leg in projected
+        for side, amount in unpaid_in.items()
     ))

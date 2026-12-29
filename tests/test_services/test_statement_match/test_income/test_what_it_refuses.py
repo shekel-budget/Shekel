@@ -28,17 +28,11 @@ from app.services.statement_match._homes import (
 
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import match_on
-from tests.test_services.test_statement_match._builders import (
-    add_income,
-    a_bank_line,
-    a_later_period,
-    a_purchase,
-    a_rule,
-    a_scope,
-    a_transaction,
-    an_import,
-)
-from tests._test_helpers import last_covered_day
+from tests._filed_lines import add_income
+from tests._ledger_rows import a_purchase, a_transaction
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_rule, an_import
+from tests._test_helpers import a_later_period, last_covered_day
 
 from ._helpers import _a_deposit, _record, _rows
 

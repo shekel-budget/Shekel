@@ -249,7 +249,7 @@ def _reject_unstorable(sides: MatchSides) -> None:
 def _reject_uncorrectable_row(
     row: CandidateRow, sides: MatchSides,
 ) -> None:
-    """Refuse a match whose difference cannot be written to *row*.
+    """Refuse a match whose difference *row* cannot take.
 
     **This REPLACES a blanket refusal, on ruling R-GD(a).**  Until 2026-08-22
     any match whose two sides did not sum to the same figure was refused and
@@ -258,7 +258,7 @@ def _reject_uncorrectable_row(
     line the merchant rule offers to RECORD, so the cheapest act left was to
     enter the movement a SECOND time -- measured at `$356.61` booked for one
     `$178.29` Geico payment, finding **N-335**.  The bank's figure is the
-    record, so where it names ONE row it is simply written to that row.
+    record, so where it names ONE row it is simply that row's.
 
     One row shape is still refused, and it is a genuine indeterminacy rather
     than a tolerance: one side of a TRANSFER, a LEG or a leg's payment, whose
@@ -266,14 +266,13 @@ def _reject_uncorrectable_row(
     (:attr:`~._subjects.CandidateRow.figure_is_correctable`, which the
     PROPOSER asks too, so a near miss is never offered on one).  A transfer
     is one row, whose one figure both of its sides carry (the transfer
-    paragraph of ``CLAUDE.md``'s Architecture), so the bank's figure is
-    written to the TRANSFER (:func:`~._moving._apply_day`) -- until another
-    bank has shown that figure, when the two statements disagree and nothing
-    here can say which is wrong.  The sentence below is worded for it, that
-    accessor's one term.  **Every side of a transfer was refused here until
-    step#5047** (ruling#5258), and the owner was sent to change the transfer
-    by hand and match it again: the same result, and the same money, in two
-    trips.
+    paragraph of ``CLAUDE.md``'s Architecture), so the bank's figure is the
+    TRANSFER's -- until another bank has shown that figure, when the two
+    statements disagree and nothing here can say which is wrong.  The
+    sentence below is worded for it, that accessor's one term.  **Every side
+    of a transfer was refused here until step#5047** (ruling#5258), and the
+    owner was sent to change the transfer by hand and match it again: the same
+    result, and the same money, in two trips.
 
     **A second shape, a row whose figure is not its own to state, was
     refused here until step#1034's task#5717** (finding#5716): no candidate
@@ -715,7 +714,7 @@ def mint(
         scope: The pass, which is the ONE statement of whose account and whose
             baseline scenario this row belongs to.
         lines: The match's bank lines, for the row's name.
-        days: The days the match writes, derived once for the whole act.
+        days: The days the match's lines state, derived once for the whole act.
 
     Returns:
         The new row as :func:`~._uncategorized.mint_uncategorized` returns it.

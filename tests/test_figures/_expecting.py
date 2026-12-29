@@ -1,8 +1,8 @@
 """How a test asks one step's module what a reading becomes: ``tests/figures/expect.py`` run as
 the runner runs it, as a child of ``tools/rehearsal/side/script.py``, on a real copy.
 
-That program sets the child's clock, to the test's own now here: a module may read what day it
-is, and the day the calendar sweep pretends (``SHEKEL_FAKE_TODAY``) reaches no other process.
+That program stops the child's clock, at the test's own now here: a module may read what day it
+is.
 """
 
 import json

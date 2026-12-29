@@ -4,12 +4,10 @@ An accepted match asserts that a set of bank lines and a set of the app's own
 rows are ONE movement.  Two things follow from that assertion, and this module
 now owns the second and ORCHESTRATES the first:
 
-* every member row takes the bank's posted day, which SETTLES a row still
-  Projected and CORRECTS one whose recorded day was wrong.  **That moved to**
-  :mod:`._moving` **at plan step ``bank_import:X-gj-3a``**, when this module
-  reached pylint's 1,000-line ceiling (ruling **balance:R-IR**); this one
-  decides WHAT to move and calls one function to move it, and no longer
-  touches a settle verb;
+* every member row reads the bank's posted day and its figure.  A row still
+  Projected is SETTLED on them (:mod:`._moving`); one recorded already is not
+  written, and reads them off its line for as long as the match stands
+  (step#7252, ``app.models._line_word``);
 * the correspondence itself is recorded, so a re-import does not re-propose it,
   an undo has something to delete, and plan steps ``balance:X-f3a-2`` and
   ``balance:X-f3c`` have the provenance ruling **R-FT** promised them.
@@ -42,9 +40,7 @@ column names an ``account_anchor_history`` row -- a balance the owner asserted
 by hand -- and a bank line is not one.  What it records, *which declared
 balance already contains this row*, is DERIVABLE from the match once a
 statement carries the line, where the match is not derivable from it; so this
-door stores the fact and leaves the derivation alone.  The settle doors it
-calls RELEASE any prior link as they move the day, which is correct: that link
-recorded a statement showing this money on a day the bank has just contradicted.
+door stores the fact and leaves the derivation alone.
 
 **RESOLVING and RECORDING are two acts, split in prose at plan step
 ``bank_import:X-f6a-3c-2`` and in the FILE LAYOUT at ``bank_import:X-f6d-3``.**
@@ -66,8 +62,8 @@ is what rulings **R-FT** and **R-FV** actually ask for.
 
 **RESOLVING, RECORDING, MOVING and the MONEY GAP are four subjects in four
 files.**  :mod:`._resolve` refuses what a submission may not NAME; this module
-records the correspondence and sequences the act; :mod:`._moving` puts one
-member onto the bank's day and figure through that row's own settle door; and
+records the correspondence and sequences the act; :mod:`._moving` pays the
+members still planned, through each one's own settle door; and
 :mod:`._variance` owns everything about the two sides disagreeing -- measuring
 the gap, refusing the gaps that cannot be honestly recorded, and deciding
 where a recordable one LANDS (on the member the match attributes it to, or in
@@ -78,14 +74,16 @@ which the second one has to say twice because a line count is what FORCED it:
 every function in ``_variance`` reads the two SUMS and nothing here does, and
 every function in ``_moving`` calls a settle verb and nothing here does.
 
-**TWO refusals live in this module.**  One is about the submission's SHAPE
--- a side with nothing in it -- and reads no figure.  The other is
-:func:`_reject_drifted_under_the_act`, which is about what the act's OWN writes
-did to a member's price.  *(The count is stated because this arc has shipped a
-taxonomy that did not add up before; a third added here is what has to change
-this sentence.  It was FOUR until plan step ``bank_import:X-f6f``, when the
-UNDO's left -- :mod:`._release` states its own now, beside the rest of that
-subject -- and THREE until plan step ``credit_card:CC-5-4a-5``'s leaf
+**FOUR refusals live in this module.**  One is about the submission's SHAPE
+-- a side with nothing in it -- and reads no figure.  One is about the days the
+lines state (:func:`_reject_a_day_no_record_can_show`, step#7252).  The last two are
+about what the act did: :func:`_reject_paid_otherwise`, of what it paid each plan at,
+and :func:`_reject_read_otherwise`, of what each member reads once it is done.  *(The
+count is stated because this arc has shipped a taxonomy that did not add up
+before; one added here is what has to change this sentence.  It was FOUR until
+plan step ``bank_import:X-f6f``, when the UNDO's left -- :mod:`._release` states
+its own now, beside the rest of that subject -- TWO until step#7252, and THREE
+between them, until plan step ``credit_card:CC-5-4a-5``'s leaf
 5c-2c-1 deleted the refusal of an envelope named beside a purchase inside it
 (finding **CC-386**, ruling **R-CC144**, developer 2026-10-05, amending
 **bank_import:R-FY**): no door could reach it.  A row holding a purchase is
@@ -95,12 +93,13 @@ two building doors name only the money they recorded, and a batch runs every
 match before any creation.
 :mod:`._resolve` and :mod:`._variance` each state theirs.)*
 
-**Every refusal fires before anything is written.**  The ids are re-derived
-under the owner's own scope (:mod:`._resolve`) and reconciled with the state
-the screen showed, the two sides are checked against each other
-(:mod:`._variance`), and only then does a settle verb run -- so a refused match
-leaves the database exactly as it was without depending on the rollback, the
-same discipline ``statement_import.record_statement`` states for itself.
+**Every refusal but the last two fires before anything is written.**  The ids are
+re-derived under the owner's own scope (:mod:`._resolve`) and reconciled with the
+state the screen showed, the two sides are checked against each other
+(:mod:`._variance`), and only then does a settle verb run, the same discipline
+``statement_import.record_statement`` states for itself.  What a plan was paid at and
+what each member reads with its line joined cannot be asked before, so those two rest
+on the batch's savepoint.
 
 **What is ALREADY EXPLAINED is read by the ACT, never by the scope**, so a batch
 applying 215 items cannot hand its fourth item a line or a record its third has
@@ -123,7 +122,7 @@ ordinary row goes through ``transaction_service.apply_requested_status``, the
 route layer's one status entry point; one side of a TRANSFER (a LEG or a
 leg's payment) through ``transfer_service`` on the TRANSFER, because every
 write of a transfer goes through it (the transfer paragraph of ``CLAUDE.md``'s
-Architecture); a purchase through ``entry_service.update_entry``.  A matcher that stamped
+Architecture).  A matcher that stamped
 ``settled_on`` itself would be a fourth settle door, which is exactly what
 ruling **R-FA** exists to prevent.  It is restated here rather than deleted
 because :func:`record_match` still owns the ORDER those doors run in and the
@@ -147,6 +146,7 @@ from app.models.statement_import import BankStatementLine
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.money_writer import Joined, Made, attach
+from app.services.status_seam import day_is_in_the_future
 from app.services.transfer_legs import leg_of
 from app.services.transfer_service import BalanceAnswer
 from app.utils.log_events import (
@@ -154,6 +154,7 @@ from app.utils.log_events import (
     EVT_STATEMENT_MATCHED,
     log_event,
 )
+from app.utils.money import round_money
 
 from ._cash_back_lines import reject_a_new_row, reject_not_a_redemption
 from ._made_transfers import MadeTransfers
@@ -164,6 +165,7 @@ from ._offers import (
     CandidateRow,
     MatchDays,
     RowKind,
+    corrected_purchase_day,
 )
 from ._sides import MatchSides
 from ._variance import (
@@ -172,7 +174,7 @@ from ._variance import (
     reject_unrecordable,
 )
 from ._resolve import resolve_lines, resolve_rows
-from ._scope import ReviewScope
+from ._scope import ReviewScope, future_line_refusal
 from ._submission import MatchSubmission
 from ._valuation import payment_row, repriced
 
@@ -274,78 +276,132 @@ def _reject_empty_side(
         )
 
 
-def _reject_drifted_under_the_act(
-    scope: ReviewScope,
-    lines: "list[BankStatementLine]",
-    members: "list[CandidateRow]",
-    sides: MatchSides,
+def _reject_a_day_no_record_can_show(
+    rows: "list[CandidateRow]", days: MatchDays,
 ) -> None:
-    """Refuse a match whose own writes moved a member's price out from under it.
+    """Refuse lines whose days no record can be read by, before anything is written.
 
-    **This is what makes "the identity holds BY CONSTRUCTION" a fact rather
-    than an argument** (plan step ``bank_import:X-f6d-4``).  The two sides are
-    measured before any settle verb runs -- they have to be, because the
-    refusals are about what the owner submitted -- and the difference recorded
-    for a group is that measurement.  If applying the act then moves a member's
-    figure, the recorded difference no longer closes the gap and the match is
-    a set of rows that does not add up to the lines it explains.
+    A recorded row is matched without being written (step#7252), so no door it would have
+    gone through grades the bank's days.  Two are refused:
 
-    **A settle verb CAN move a sibling, and this package has measured it.**
-    ``entry_service.update_entry`` re-derived the envelope's CC Payback through
-    ``sync_entry_payback`` and WROTE its ``estimated_amount`` until step#1034
-    deleted the sync; that payback was a candidate on the same account and a
-    SIBLING of the purchase rather than its parent, so no reading of a parent
-    and its own purchase saw it.
-    ``_scope`` and ``_resolve`` both record that measurement (2026-08-19) as
-    the reason a price is re-read per ACT; this is the same answer applied
-    WITHIN one.
-
-    **Total rather than enumerated, deliberately.**  The alternative is a list
-    of "which writes can move which rows", and ``_resolve`` has already stated
-    why that is the wrong shape: *enumerating sibling writes is a guard the
-    next unenumerated writer reopens*.  Re-reading every member costs one pass
-    over the one to four rows an act names.
-
-    **It is a designed refusal rather than a loud failure**, because it is
-    reachable from an ordinary submission: one Apply matching a bill on the
-    card at the bank's figure and, after it, the card's worked-out payment,
-    whose price the bill's new figure moved (task#2859;
-    ``_scope`` says why the pass cannot see it).  A refusal rolls the item
-    back and leaves nothing behind, which is the honest outcome for an act this
-    door cannot honour.
+    * **a posting day still to come**: the money has not moved, and a balance counting from
+      that day would read as if it had never left;
+    * **a purchase the lines refute** (:func:`~._offers.corrected_purchase_day`) **that they
+      date after they posted**: money cannot be spent after the bank took it, so they say no
+      day it was bought.  A day he gives it on or before the posting one is not refuted, so
+      that is the way on.
 
     Args:
-        scope: The pass, for the calendar and basis the re-pricing needs.
-        lines: The bank lines the match explains.
-        members: Every subject the match will record, AS IT WILL RECORD
-            THEM (:func:`_as_recorded`: the movements, a ticked row's read
-            back after its settle) and INCLUDING one this act minted -- the
-            minted row is exactly what is supposed to close the gap, so a
-            check that left it out would grade the wrong set.
-        sides: What the two halves came to before the act ran.
+        rows: The rows the match's lines explain.
+        days: The days the lines state.
 
     Raises:
-        ValidationError: When the members no longer come to the lines' total.
+        ValidationError: As above.
     """
-    fresh = [
-        repriced(member, scope.calendar, scope.basis, scope.account_id)
-        for member in members
-    ]
-    if any(member is None for member in fresh):
-        raise ValidationError(
-            "One of the rows in this match stopped being priceable while it "
-            "was being applied.  Reload the page and try again; nothing was "
-            "changed."
-        )
-    after = MatchSides.of(lines, fresh)
-    if after.difference:
-        raise ValidationError(
-            f"Applying this match moved one of its own rows: it was reviewed "
-            f"against {sides.app:+,.2f} and settling it left "
-            f"{after.app:+,.2f}, which no longer explains the "
-            f"{after.bank:+,.2f} your bank shows.  Reload the page and match "
-            f"the rows one at a time; nothing was changed."
-        )
+    if day_is_in_the_future(days.posts_on):
+        raise ValidationError(f"{future_line_refusal(days.posts_on)}  Nothing was changed.")
+    if days.happened_on <= days.posts_on:
+        return
+    for row in rows:
+        if corrected_purchase_day(row, days) is not None:
+            raise ValidationError(
+                f"Your bank says {row.name} was bought on {days.happened_on.isoformat()} and "
+                f"that it took the money on {days.posts_on.isoformat()}, which is before "
+                "that, so it does not say when you bought it.  Nothing was changed.  Change "
+                f"the day you bought it to {days.posted_first.isoformat()} or earlier, then "
+                "match it."
+            )
+
+
+def _would_read(
+    member: CandidateRow, reviewed: Decimal, reads: Decimal | None, because: str,
+) -> ValidationError:
+    """Return the refusal of a match that leaves *member* at another amount than was reviewed.
+
+    Args:
+        member: The member, as the match records it.
+        reviewed: The amount the owner agreed to for it, signed into the account.
+        reads: What it would come to, or ``None`` for nothing.
+        because: What moved it, to follow the word "because".
+    """
+    amount = "nothing" if reads is None else f"{reads:+,.2f}"
+    return ValidationError(
+        f"{member.name} would not read as you reviewed it: {reviewed:+,.2f} on this page, and "
+        f"{amount} once matched, because {because}.  This match was not made.  Reload the page "
+        "and check each amount before you match it again."
+    )
+
+
+def _reject_paid_otherwise(
+    rows: "list[CandidateRow]", members: "list[CandidateRow]", landing: DifferenceLanding,
+) -> None:
+    """Refuse a match that paid a plan at another amount than was reviewed for it.
+
+    **Paying one item can move another's price.**  One Apply matches a bill on the card at the
+    bank's figure and, after it, the card's worked-out payment, which the bill's new figure
+    raised (task#2859; ``_scope`` says why the pass cannot see it).  The settle booked the new
+    price, and the record keeps what it booked, so an undo would show an amount neither the
+    bank nor the owner gave it.
+
+    **Asked before the line is joined**, since from then on a record alone on its line reads
+    the line's amount whatever it was booked at.  A record that was there before the match is
+    not asked: nothing was written on it.
+
+    Args:
+        rows: The rows the match was reviewed with.
+        members: Those rows as their records, in the same order.
+        landing: Where the difference landed.
+
+    Raises:
+        ValidationError: Naming the first such plan and both amounts.  The act's other
+            writes go with it: its caller rolls the item back.
+    """
+    for row, member in zip(rows, members, strict=True):
+        reviewed = landing.agreed_for(row)
+        if not row.kind.names_an_entry and (
+            round_money(member.cash_amount) != round_money(reviewed)
+        ):
+            raise _would_read(
+                member, reviewed, member.cash_amount,
+                "something matched just before it changed what it comes to",
+            )
+
+
+def _reject_read_otherwise(
+    scope: ReviewScope, members: "list[CandidateRow]", agreed: "list[Decimal]",
+) -> None:
+    """Refuse a match a member of which reads another amount than it was reviewed at.
+
+    Asked once the lines are joined, of each member by itself (step#7252).  **Their sum says
+    nothing any more**: one of them takes whatever the others leave of the bank's figure
+    (:func:`_takes_the_rest`), so they always add up, and what is wrong is wrong in one of
+    them and made up for in another.
+
+    **What parts one from what was reviewed is a transfer sharing a line on each of its
+    accounts.**  Neither line says how much it moved, so what it stores is taken for it
+    (``app.models._line_word``).  Where a difference on the first line fell on it, that is
+    another amount than its page shows, and the item taking the rest here would be out by as
+    much.
+
+    **Every member is read again rather than such transfers looked for**, since a list of what
+    moves a row is a guard the next unlisted one reopens.  An act names one to four.
+
+    Args:
+        scope: The pass, for the calendar and basis a row is read with.
+        members: Each member as the match recorded it.
+        agreed: The amount reviewed for each, in the same order, signed into the account.
+
+    Raises:
+        ValidationError: Naming the first such member and both amounts.  The act's other
+            writes go with it: its caller rolls the item back.
+    """
+    for member, reviewed in zip(members, agreed, strict=True):
+        now = repriced(member, scope.calendar, scope.basis, scope.account_id)
+        reads = None if now is None else now.cash_amount
+        if reads is None or round_money(reads) != round_money(reviewed):
+            raise _would_read(
+                member, reviewed, reads, "of what else shares its bank lines",
+            )
 
 
 def _named_records(members: "list[CandidateRow]") -> tuple[int, ...]:
@@ -434,7 +490,7 @@ def _as_recorded(row: CandidateRow, scope: ReviewScope) -> CandidateRow:
     if row.kind.names_an_entry:
         return row
     # The payments a settle wrote are staged and need their ids: the member
-    # names one by id, and the drift check re-reads it by id.
+    # names one by id, and what each reads after the join is asked by id.
     db.session.flush()
     if row.kind is RowKind.LEG:
         plan = leg_of(
@@ -640,7 +696,7 @@ def record_match(
     # purchase -- derived ONCE for the whole act, so no two members can be moved
     # onto two answers to the same question.  See :class:`MatchDays` for why the
     # two ends are opposite.
-    days = MatchDays.of(lines)
+    days = MatchDays.of([line.days for line in lines])
 
     # **The EARLIEST posting day, against the day this account's books open**
     # (plan step **balance:X-f3c-2b-2b**, finding **N-383**).  Asked here
@@ -660,6 +716,7 @@ def record_match(
     # match refuses today only because ``max`` over one line is that line's
     # own day, which is an accident of the derivation and not a rule.
     scope.reject_line_before_books_open(days.posted_first, "this match")
+    _reject_a_day_no_record_can_show(rows, days)
 
     # **The residual's PAY PERIOD is resolved here, before any member moves**,
     # because that lookup can refuse: a line posted past the owner's last SAVED
@@ -701,7 +758,7 @@ def record_match(
     # settling a matched purchase re-derived a SIBLING CC Payback's amount
     # then, a row no reading of a parent and its own purchase saw, and
     # settling a bill on a card moves the card's worked-out payment now.  So
-    # the sides are re-derived below rather than argued about.  Found by two
+    # each member is asked again below rather than argued about.  Found by two
     # independent adversarial reviews 2026-08-23.
     minted = (
         mint(sides.difference, residual_period, scope, lines, days)
@@ -710,13 +767,11 @@ def record_match(
     )
     # **What the act RECORDS is the MOVEMENTS** (ruling **R-CC43**): every
     # ticked row has settled by now and holds the covering movement its
-    # settle wrote, and that movement -- not the row -- is the member.  Read
-    # back here, BEFORE the drift check, so the check grades the subjects
-    # that will be written at the figures they will be written with.
+    # settle wrote, and that movement -- not the row -- is the member.
     members = [_as_recorded(row, scope) for row in rows]
+    _reject_paid_otherwise(rows, members, landing)
     if minted is not None:
         members.append(minted.payment)
-    _reject_drifted_under_the_act(scope, lines, members, sides)
     # **What it names and what it made are not the same set** (ruling **R-GG**).
     # The records it names are ONE movement, so their amounts have to add up;
     # what it made includes an envelope, which naming beside its own purchase
@@ -733,6 +788,10 @@ def record_match(
         ),
         still_unedited=made.current,
     ), rest_side_id=_takes_the_rest(rows, members, landing).row_id)
+    _reject_read_otherwise(scope, members, [
+        *(landing.agreed_for(row) for row in rows),
+        *(() if minted is None else (sides.difference,)),
+    ])
 
     accepted = AcceptedMatch(
         match_id=match_id,

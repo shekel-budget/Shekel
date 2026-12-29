@@ -16,8 +16,8 @@ from datetime import date
 from decimal import Decimal
 
 from app.services import spending_analysis
+from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import CashFlowSet
-from app.services.pay_calendar import PayCalendar
 
 
 @dataclass(frozen=True)
@@ -401,11 +401,11 @@ class _CategoryTotal:
 class _ScopeIds:
     """The scope every window's expense load reads through.
 
-    One cohesive concept -- WHOSE data a window reads (the owner's cash-flow
-    set, the baseline scenario) and the pay CALENDAR they resolve against,
-    which rides here because one report resolves TWELVE windows against it
-    and it varies with none of them -- twelve derivations of one value
-    otherwise (C2-f1).  A ``"pay_period"`` report asks it twice more, for the
+    One cohesive concept -- WHOSE data a window reads: the owner's cash-flow
+    set, and the read pass, which holds the baseline scenario and the pay
+    CALENDAR the windows resolve against.  One report resolves TWELVE windows
+    against that calendar and it varies with none of them -- twelve derivations
+    of one value otherwise (C2-f1).  A ``"pay_period"`` report asks it twice more, for the
     chart's own run of preceding paychecks
     (:func:`._window._series_windows`, C2-f3d); those two reads replaced
     eleven ``budget.pay_periods`` QUERIES.
@@ -421,5 +421,4 @@ class _ScopeIds:
     """
 
     cash_flow: CashFlowSet
-    scenario_id: int
-    calendar: PayCalendar
+    ctx: BalanceContext

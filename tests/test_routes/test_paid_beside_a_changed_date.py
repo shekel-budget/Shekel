@@ -27,6 +27,10 @@ from app.extensions import db
 from app.services import template_amount_service
 from app.services.row_valuation import settled_figure
 from app.utils.balance_predicates import is_projected
+from tests._card_charges import plan_charge
+from tests._card_payments import checking_and_card
+from tests._card_terms import a_visa
+from tests._held_clock import held_at
 from tests._test_helpers import create_transfer
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _answer,
@@ -35,9 +39,7 @@ from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _words,
 )
 from tests.test_routes.test_card_repeating_row_moved import _save
-from tests.test_routes.test_card_row_with_no_date import _add_extra_payment, _held_at
-from tests.test_services.test_card_payment_follows_what_is_owed import _balances
-from tests.test_services.test_card_payment_price import _card, _spend
+from tests.test_routes.test_card_row_with_no_date import _add_extra_payment
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_15 = date(2026, 1, 15)
@@ -65,7 +67,7 @@ _ASKS = "Is this payment already in the $800.00 you typed for Jan 17?"
 @pytest.fixture(name="on_jan_17", autouse=True)
 def _on_jan_17():
     """Today is Jan 17, the day the balance is typed, from before the client signs in."""
-    with _held_at(_JAN_17):
+    with held_at(_JAN_17):
         yield
 
 
@@ -78,8 +80,8 @@ def _client(request):
 @pytest.fixture(name="card")
 def _the_card(seed_user, seed_periods):
     """The module's card: $800.00 bought on it Jan 3."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
     return card
 
 
@@ -105,7 +107,7 @@ def _paid():
 def _ends_at(seed_user, card, on=_JAN_30):
     """``(checking, what the card owes)`` on *on*, read on Jan 17."""
     db.session.expire_all()
-    checking, held = _balances(seed_user, card, _JAN_17, on)
+    checking, held = checking_and_card(seed_user, card, _JAN_17, on)
     return checking, -held
 
 

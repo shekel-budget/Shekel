@@ -13,8 +13,8 @@ from sqlalchemy.exc import IntegrityError
 from app.extensions import db
 from app.models.deleted_occurrence import DeletedOccurrence
 from app.models.transfer_template import TransferTemplate
+from tests._recurring_items import monthly_item
 from tests._test_helpers import constraint_name_from, create_account_of_type
-from tests.test_routes.test_a_line_re_dated import _monthly
 
 _JAN_10 = date(2026, 1, 10)
 _MAR_10 = date(2026, 3, 10)
@@ -25,7 +25,7 @@ pytestmark = pytest.mark.usefixtures("seed_periods")
 @pytest.fixture(name="item", params=["bill", "transfer"])
 def _item(request, seed_user):
     """$100.00 on the 10th from Jan 10, a bill or a transfer."""
-    return _monthly(seed_user, request.param, _JAN_10)
+    return monthly_item(seed_user, request.param, _JAN_10)
 
 
 def _owner(item):
@@ -98,8 +98,8 @@ def test_it_says_which_month_once(item):
 
 def test_it_is_one_items(seed_user):
     """A bill's or a transfer's, never both and never neither's."""
-    bill = _monthly(seed_user, "bill", _JAN_10).id
-    transfer = _monthly(seed_user, "transfer", _JAN_10).id
+    bill = monthly_item(seed_user, "bill", _JAN_10).id
+    transfer = monthly_item(seed_user, "transfer", _JAN_10).id
 
     assert _refused(DeletedOccurrence(place_in_line=3)) == "ck_deleted_occurrences_one_owner"
     assert _refused(DeletedOccurrence(

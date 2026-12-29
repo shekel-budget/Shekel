@@ -122,11 +122,7 @@ def offered(
         return ()
     records = {record.id: record for record in template.deleted_occurrences}
     dated = [_once_back(template, records[one.id], one.placement)[1] for one in months]
-    amounts = cash_if_planned(
-        template,
-        [(one.placement, dates.due_date) for one, dates in zip(months, dated, strict=True)],
-        ctx,
-    )
+    amounts = cash_if_planned(template, [one.placement for one in months], ctx)
     return tuple(
         OfferedMonth(one.id, _was_due(records[one.id], dates), amount)
         for one, dates, amount in zip(months, dated, amounts, strict=True)

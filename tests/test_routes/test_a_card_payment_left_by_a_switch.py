@@ -24,19 +24,18 @@ import pytest
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.utils.balance_predicates import is_projected
+from tests._card_charges import plan_charge
+from tests._card_payments import due_date_payment, payday_payoff
+from tests._card_terms import a_visa
 from tests._events import event_of
+from tests._held_clock import held_at
+from tests._recurring_items import row_answering
 from tests.test_routes._not_in_the_balance import not_in_it
 from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_terms_change_moves_the_payments import _figure
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _type_over
-from tests.test_routes.test_card_repeating_row_moved import _row_of, _save
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_card_repeating_row_moved import _save
 from tests.test_routes.test_the_card_payment_door import _switch
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _payoff,
-    _scheduled,
-)
-from tests.test_services.test_card_payment_price import _card, _spend
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_16 = date(2026, 1, 16)
@@ -48,7 +47,7 @@ _FEB_27 = date(2026, 2, 27)
 @pytest.fixture(name="on_feb_2")
 def _on_feb_2():
     """Today is Feb 2, inside Jan 30's paycheck, from before anyone signs in."""
-    with _held_at(_FEB_2):
+    with held_at(_FEB_2):
         yield
 
 
@@ -75,9 +74,9 @@ class TestAStatementsPayment:
     @pytest.fixture(name="overdue")
     def _overdue(self, auth_client, seed_user, seed_periods):
         """Jan 27's payment, left by the switch."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        row = _row_of(_scheduled(seed_user, card), _JAN_27)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        row = row_answering(due_date_payment(seed_user, card), _JAN_27)
         return _switched(auth_client, card, "payoff", row)
 
     def test_paid_is_the_day_the_card_company_took_it(self, auth_client, overdue):
@@ -111,11 +110,11 @@ class TestAPaydaysPayment:
         Cancelled, as a payday's own payment is (**ruling#4910**), its $300.00 would be
         planned nowhere: paid on due dates, Mar 13's paycheck has no payment to take over.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        payment = _payoff(seed_user, card)
-        row = _switched(auth_client, card, "statement", _row_of(payment, _JAN_16))
-        statements = _row_of(payment, _FEB_27)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        payment = payday_payoff(seed_user, card)
+        row = _switched(auth_client, card, "statement", row_answering(payment, _JAN_16))
+        statements = row_answering(payment, _FEB_27)
 
         response = _save(auth_client, row, pay_period_id=str(seed_periods[5].id))
 

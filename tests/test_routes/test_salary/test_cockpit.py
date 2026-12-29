@@ -15,14 +15,10 @@ from app.models.pay_period import PayPeriod
 from app.models.ref import RaiseType
 
 from tests._empty import EMPTY_LIST
+from tests._salary_profiles import day_job_profile
 from tests._test_helpers import NO_TAX_LAW
 
-from ._helpers import (
-    _create_profile,
-    _create_other_user_profile,
-    _create_inactive_profile,
-    _capture_render,
-)
+from ._helpers import _create_other_user_profile, _create_inactive_profile, _capture_render
 
 
 # ── Button Placement ──────────────────────────────────────────────
@@ -44,7 +40,7 @@ class TestButtonPlacement:
     def test_salary_form_edit_buttons_appear_before_deductions(self, app, auth_client, seed_user):
         """Edit-form nav buttons appear before the Deductions section."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             response = auth_client.get(f"/salary/{profile.id}/edit")
             html = response.data.decode()
@@ -62,7 +58,7 @@ class TestButtonPlacement:
         projection page, and the DIRECT settings tax section (no redirect
         bounce through /salary/tax-config)."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             response = auth_client.get(f"/salary/{profile.id}/edit")
             html = response.data.decode()
@@ -84,7 +80,7 @@ class TestButtonPlacement:
     def test_salary_form_buttons_inline_with_submit(self, app, auth_client, seed_user):
         """Nav buttons share the submit row, above the deductions section."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             response = auth_client.get(f"/salary/{profile.id}/edit")
             html = response.data.decode()
@@ -109,7 +105,7 @@ class TestButtonPlacement:
     def test_breakdown_route_accessible_from_button(self, app, auth_client, seed_user):
         """The breakdown URL that buttons link to redirects into the cockpit."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             response = auth_client.get(
                 f"/salary/{profile.id}/breakdown", follow_redirects=True
@@ -124,7 +120,7 @@ class TestButtonPlacement:
     def test_projection_route_accessible_from_button(self, app, auth_client, seed_user):
         """The projection URL that buttons link to returns a successful response."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             response = auth_client.get(f"/salary/{profile.id}/projection")
 
@@ -148,7 +144,7 @@ class TestCockpitContext:
         """
         tax_law(NO_TAX_LAW)
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             response, ctx = _capture_render(
                 app, auth_client, "/salary", "salary/cockpit.html",
@@ -175,7 +171,7 @@ class TestCockpitContext:
         at 2026-03-20.
         """
         with app.app_context():
-            _create_profile(seed_user)
+            day_job_profile(seed_user)
 
             _response, ctx = _capture_render(
                 app, auth_client, "/salary", "salary/cockpit.html",
@@ -207,7 +203,7 @@ class TestCockpitContext:
     def test_empty_state_no_periods(self, app, auth_client, seed_user):
         """A profile with no pay periods renders the generate-periods blocker."""
         with app.app_context():
-            _create_profile(seed_user)  # no seed_periods fixture -> zero periods
+            day_job_profile(seed_user)  # no seed_periods fixture -> zero periods
 
             response, ctx = _capture_render(
                 app, auth_client, "/salary", "salary/cockpit.html",
@@ -222,7 +218,7 @@ class TestCockpitContext:
     def test_profile_query_other_user_404(self, app, auth_client, seed_user):
         """?profile=<other user's id> is 404 (owned-and-active required)."""
         with app.app_context():
-            _create_profile(seed_user)
+            day_job_profile(seed_user)
             other = _create_other_user_profile()
 
             resp = auth_client.get(f"/salary?profile={other['profile'].id}")
@@ -232,7 +228,7 @@ class TestCockpitContext:
     def test_profile_query_inactive_404(self, app, auth_client, seed_user):
         """?profile=<own but inactive id> is 404 (inactive is not a target)."""
         with app.app_context():
-            _create_profile(seed_user)  # active default so we reach selection
+            day_job_profile(seed_user)  # active default so we reach selection
             inactive = _create_inactive_profile(seed_user)
 
             resp = auth_client.get(f"/salary?profile={inactive.id}")
@@ -242,7 +238,7 @@ class TestCockpitContext:
     def test_period_query_nonexistent_404(self, app, auth_client, seed_user):
         """?period=<nonexistent id> is 404."""
         with app.app_context():
-            _create_profile(seed_user)
+            day_job_profile(seed_user)
             resp = auth_client.get("/salary?period=999999")
             assert resp.status_code == 404
 
@@ -250,7 +246,7 @@ class TestCockpitContext:
     def test_period_query_other_user_404(self, app, auth_client, seed_user):
         """?period=<other user's period id> is 404 (owned period required)."""
         with app.app_context():
-            _create_profile(seed_user)
+            day_job_profile(seed_user)
             other = _create_other_user_profile()
             other_period = (
                 db.session.query(PayPeriod)
@@ -265,7 +261,7 @@ class TestCockpitContext:
     def test_multi_profile_switcher(self, app, auth_client, seed_user):
         """Two active profiles put both in context and render the switcher."""
         with app.app_context():
-            _create_profile(seed_user)
+            day_job_profile(seed_user)
             # Second active profile (distinct name to clear the unique
             # constraint); reactivate the helper's inactive profile.
             second = _create_inactive_profile(seed_user, name="Side Gig")
@@ -288,7 +284,7 @@ class TestAnatomyFragment:
     def test_anatomy_renders(self, app, auth_client, seed_user, seed_periods):
         """GET the fragment returns the composition + OOB lines cards."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             resp = auth_client.get(
                 f"/salary/{profile.id}/anatomy/{seed_periods[5].id}"
@@ -303,7 +299,7 @@ class TestAnatomyFragment:
     def test_anatomy_prev_next_middle(self, app, auth_client, seed_user, seed_periods):
         """A middle period exposes both prev and next stepper targets."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             resp = auth_client.get(
                 f"/salary/{profile.id}/anatomy/{seed_periods[5].id}"
@@ -319,7 +315,7 @@ class TestAnatomyFragment:
     ):
         """The first period disables prev (only the next stepper hx-gets)."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             resp = auth_client.get(
                 f"/salary/{profile.id}/anatomy/{seed_periods[0].id}"
@@ -343,7 +339,7 @@ class TestAnatomyFragment:
     def test_anatomy_nonexistent_period_404(self, app, auth_client, seed_user):
         """The fragment 404s for a nonexistent period."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             resp = auth_client.get(f"/salary/{profile.id}/anatomy/999999")
             assert resp.status_code == 404
 
@@ -358,7 +354,7 @@ class TestAnatomyFragment:
         +2.5%" banner.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(name="merit").one()
             db.session.add(SalaryRaise(
                 salary_profile_id=profile.id,
@@ -389,7 +385,7 @@ class TestAnatomyFragment:
         March paychecks (P-SA1).
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(name="merit").one()
             db.session.add(SalaryRaise(
                 salary_profile_id=profile.id,
@@ -421,7 +417,7 @@ class TestAnatomyFragment:
         (task#3111) read [6] as the first raise's run going on and hid it.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(name="merit").one()
             for day in (date(2026, 3, 1), date(2026, 3, 15)):
                 db.session.add(SalaryRaise(

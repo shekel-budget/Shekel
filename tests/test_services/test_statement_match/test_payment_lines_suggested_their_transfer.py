@@ -22,6 +22,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.services import statement_match, transfer_service
+from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import awaiting_review_count, CreationBars, RowKind
 from app.services.statement_match._undisposed import (
@@ -32,6 +33,10 @@ from app.services.statement_match._rules import rules_for
 from app.services.cash_ledger import required_books_start
 from tests._cards import add_card
 from tests._empty import EMPTY_LIST
+from tests._ledger_rows import a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
     create_loan_account,
@@ -40,14 +45,7 @@ from tests._test_helpers import (
     on_both_sides,
 )
 
-from ._builders import (
-    a_bank_line,
-    a_savings_account,
-    a_scope,
-    a_submission,
-    a_transaction,
-    an_import,
-)
+from ._builders import a_savings_account
 
 _PAID = "-250.00"
 
@@ -86,7 +84,7 @@ def _a_payment_line(seed_user, statement=None, *, sequence=0, days_in=3):
 def _badge(seed_user):
     """Return the grid's count for the seeded Checking, asked as the grid asks it."""
     return awaiting_review_count(
-        seed_user["account"].id, calendar_for(seed_user["user"].id),
+        seed_user["account"].id, BalanceContext.build(seed_user["user"].id),
     )
 
 

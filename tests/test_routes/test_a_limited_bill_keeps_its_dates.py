@@ -21,6 +21,9 @@ from app.enums import PaycheckLineKindEnum
 from app.extensions import db
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_recurrence
+from tests._definition_edits import edit_door, post_edit
+from tests._held_clock import held_at, signed_in_on
+from tests._recurring_items import recurring_item, row_answering, schedule_of
 from tests._test_helpers import (
     create_account_of_type,
     make_cadence_rule,
@@ -29,7 +32,6 @@ from tests._test_helpers import (
     state_template_price,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
-from tests.test_routes.test_a_change_of_rhythm import _made
 from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import (
     _line,
@@ -37,10 +39,6 @@ from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import (
     _rebuild,
     _starts,
 )
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _url
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _row_of, _schedule
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _JAN_16 = date(2026, 1, 16)
 _FEB_2 = date(2026, 2, 2)
@@ -58,7 +56,7 @@ _MAY_8 = date(2026, 5, 8)
 @pytest.fixture(name="on_feb_1", autouse=True)
 def _on_feb_1():
     """Today is Feb 1, inside Jan 30's paycheck."""
-    with _held_at(date(2026, 2, 1)):
+    with held_at(date(2026, 2, 1)):
         yield
 
 
@@ -106,7 +104,9 @@ def _limited(seed_user, kind, starts_on, limit):
     a case removes holds it.
     """
     if kind == "bill":
-        return _made(seed_user, kind, EVERY_PERIOD, starts_on, "100.00", max_per_month=limit)
+        return recurring_item(
+            seed_user, kind, EVERY_PERIOD, starts_on, "100.00", max_per_month=limit,
+        )
     savings = create_account_of_type(
         seed_user, db.session, "Savings", "Savings", anchor_balance=Decimal("0.00"),
     )
@@ -120,7 +120,7 @@ def _limited(seed_user, kind, starts_on, limit):
     make_cadence_rule(item, EVERY_PERIOD, starts_on=starts_on, max_per_month=limit)
     db.session.flush()
     transfer_recurrence.generate_for_template(
-        item, _schedule(item.user_id), seed_user["scenario"].id,
+        item, schedule_of(item.user_id), seed_user["scenario"].id,
     )
     db.session.commit()
     return item
@@ -131,10 +131,10 @@ def _then(request, auth_client):
     """What runs over the bills next: each asks the schedule for every date again."""
     def run(item):
         if request.param == "a save":
-            _edit(auth_client, item, name="Rent, renamed")
+            post_edit(auth_client, item, name="Rent, renamed")
         if request.param == "an unarchive":
             for door in ("archive", "unarchive"):
-                assert auth_client.post(f"{_url(item)}/{door}").status_code == 302
+                assert auth_client.post(f"{edit_door(item)}/{door}").status_code == 302
         if request.param == "a rebuild":
             _rebuild(auth_client, _FEB_13, num_periods="7")
     return run
@@ -158,7 +158,7 @@ class TestAPaydayBeforeTheFirstOne:
         """At most 1 a month from Jan 16, January's paid or not."""
         bill = _limited(seed_user, kind, _JAN_16, 1)
         if request.param == "paid":
-            _pay(auth_client, _row_of(bill, _JAN_16))
+            _pay(auth_client, row_answering(bill, _JAN_16))
         return bill
 
     @pytest.mark.usefixtures("from_jan_16")
@@ -242,7 +242,7 @@ def test_one_yet_to_start_comes_in_its_own_month(auth_client, seed_user, seed_pe
     $100.00 would never be owed.
     """
     assert seed_periods
-    with _later(auth_client, date(2026, 1, 20)):
+    with signed_in_on(auth_client, date(2026, 1, 20)):
         bill = _limited(seed_user, kind, _FEB_13, 1)
 
         _rebuild(auth_client, _FEB_2)

@@ -124,14 +124,14 @@ Locally, one date at a time:
 SHEKEL_FAKE_TODAY=2028-02-29 ./scripts/test.sh
 ```
 
-The mechanism is a session-scoped autouse fixture in `tests/conftest.py` (`_calendar_sweep`), a
-**no-op unless the variable is set**, wrapping the session in `time_machine.travel(..., tick=True)`.
+`scripts/test.sh` moves the clock for every program of the run at once (section 5). A run that names
+no day builds and loads nothing.
 
-- `tick=True`, not frozen: a frozen clock makes every `created_at` in a session identical, and the
-  fold's assertion ordering (ruling R-DH -- two assertions sharing a civil day apply in *recording*
-  order) then has no order to read.
-- The instant is built at **midday in `DISPLAY_TIMEZONE`**, so the faked civil day is unambiguous
-  and cannot straddle midnight in either direction.
+- **The clock runs, and is not stopped**: a stopped clock makes every `created_at` in a session
+  identical, and the fold's assertion ordering (ruling R-DH: two assertions sharing a civil day
+  apply in *recording* order) then has no order to read.
+- **The run starts at noon UTC of the day it names**, which is the same day in New York with at
+  least seven hours on either side, so no run crosses midnight there.
 
 ### Two fixture shapes that shipped, and their fixes
 
@@ -145,60 +145,47 @@ The mechanism is a session-scoped autouse fixture in `tests/conftest.py` (`_cale
 
 ---
 
-## 5. What the sweep CANNOT see -- the two-clock artifact
+## 5. One clock for every program of the run
 
-**`time-machine` moves Python's clock. It cannot move PostgreSQL's.**
+**A run has one clock.** PostgreSQL, pytest and each program a test starts read the same one, as
+they do in production, where they are one machine's.
 
-```text
-created_at / updated_at   server_default=func.now()      app/models/columns.py
-entry_date                server_default CURRENT_DATE    app/models/transaction_entry.py
-```
+`scripts/moved_clock.c` is that clock. When `SHEKEL_FAKE_TODAY` names a day, `scripts/test.sh`
+builds it with the seconds from now to that day, and the cluster's container and pytest load it
+before the C library (`LD_PRELOAD`). A program a test starts inherits it. It moves the two clocks
+that tell the date and leaves alone the ones that measure a wait, so a timeout still lasts as long
+as it says. Before a test runs the wrapper reads the day back twice, from a program under it here
+and from PostgreSQL once that is up, and stops with exit 2 if either is not the day named: the
+loader here only warns of a library it cannot load and the container's says nothing, so a sweep on
+the real day would pass having swept nothing. `tests/test_arch/test_a_run_has_one_clock.py` asks
+Python, a child and PostgreSQL the time.
 
-A third row used to sit here -- `paid_at`, stamped by `db.func.now()` in
-`app/services/status_seam.py` -- and it is gone twice over. Ruling **R-EC** (plan step X-f1)
-replaced that instant with the civil `settled_on`, which the seam writes from `display_today()`:
-Python's clock, so `time-machine` does move it. And plan step X-au-c3 made `status_seam` a package,
-so the path named no file either.
+Until step#7430 the sweep moved the clock of the pytest process alone, with `time-machine`. Code
+that was right then failed wherever a test met one of the others: 27 tests were marked to be left
+out, and each new one nobody had marked turned the sweep red.
 
-Both remaining rows are evaluated **in the database**, which knows nothing about the fake. So under
-a faked date a server-stamped row carries the **real** instant, and any test comparing it against a
-Python-derived date fails by the offset between them.
+### What keeps the real day
 
-Measured directly, under `SHEKEL_FAKE_TODAY=2026-09-02`:
+A test that reads one of these beside the run's clock fails in the sweep, and the fault is the
+test's:
 
-```text
-opening created_at  (POSTGRES clock) = 2026-08-01 12:39 UTC
-opening observed_on (PYTHON clock)   = 2026-09-01
-```
+- **A file's times.** The kernel stamps them. Set them with `os.utime` where a test judges them.
+- **A child given an environment without `LD_PRELOAD`.** `tests/_child_env.py` is the list a child
+  that runs Python is handed, and it is on it. A test that writes an environment out by hand, as
+  those of the shell scripts do, leaves its child on the real day.
+- **A program that asks the kernel itself**: one linked with no shared library, and any written in
+  Go, however it is linked (`restic`, measured 2026-12-28).
+- **A program in a container a test starts itself.** The sweep leaves out the `docker` tests, as
+  every local run does.
+- **A wait UNTIL a time on the date's clock**, rather than for a length of time, ends at once or not
+  for months. `multiprocessing`'s `Semaphore.acquire(timeout=)` is one; nothing here uses it.
 
-An impossible production state, produced entirely by the instrument.
+### One test's own instant
 
-### The marker
-
-Those tests carry `@pytest.mark.server_clock` (registered in `pytest.ini`), and the sweep job
-deselects them with `-m "not docker and not server_clock"`. Four of them assert the database's clock
-**on purpose**, which no amount of Python faking can satisfy: the `CURRENT_DATE` server default, the
-audit trigger's `executed_at`, and the stamp arm and the up-then-down round trip in
-`test_a_transfer_side_knows_its_own_day_migration.py`, which grade a Paid press's day against its
-own audit row's `executed_at`.
-
-> **The marker is a statement about the instrument, never a way to quiet a failure.** Every marked
-> test still runs in ordinary CI. A test earns the marker only after its failure has been traced to
-> the two clocks.
-
-### The trap -- read this before adding a marker
-
-**"It fails at some dates but not others" is NOT sufficient evidence that a failure is real.**
-
-`test_two_same_day_trueups_reconcile` fails at 2026-09-07 and passes at 2026-09-01, which looks
-exactly like a genuine calendar bomb. It is not. Its fixture computes `origin + 30 days` from the
-**Postgres-stamped** `created_at` while the opening's business date comes from the **faked Python**
-clock; the two only diverge once the faked date moves far enough, so the failure is
-*date-dependent and still an artifact*. This cost real time, and the pattern-based shortcut is what
-caused it.
-
-**Trace every sweep failure to the two clocks before classifying it.** The tell is a date offset
-equal to the distance between the faked date and the real one.
+`freeze_today` (`tests/_test_helpers/_clock.py`) is another tool for another job: it stops the clock
+at one instant for ONE test, Python's and what the database stamps through the session and the
+engine. A test that needs two events on one day, or a day of its own, asks for it, in the sweep as
+anywhere.
 
 ---
 
@@ -258,17 +245,11 @@ Test fails in CI but not locally
            └─ NO  -> keep going; it is not the clock gate.
 
 Test fails in the calendar sweep
-  └─ Does it compare a server-stamped timestamp against a Python-derived date?
-     └─ YES  -> instrument artifact. Trace it, then ask what supplies the Python-side
-                date, and take that remedy (R-BAL197, recurrence:R-R121, R-BAL198):
-        └─ a second stamp the code writes from Python's clock -> freeze both stamps
-           to one instant, freeze_today before the write (BAL-494's _one_clock, R-BAL197)
-        └─ the test's own reading of "today" -> read today from the database's
-           clock (REC-532's fix, recurrence:R-R121)
-        └─ the database stamps it itself (a trigger) -> @pytest.mark.server_clock
-           (R-BAL198)
-     └─ NO   -> real calendar coupling. Make the fixture construct the property
-                it needs on every calendar day, rather than deriving it from today.
+  └─ Does it read something that keeps the real day?  (section 5's list)
+     └─ YES  -> the test's fault: set the file's time, or hand the child tests/_child_env.py's
+                environment.
+     └─ NO   -> real calendar coupling, the app's or the fixture's. A fixture constructs the
+                property it needs on every calendar day, rather than deriving it from today.
 
 Thousands of errors, not failures
   └─ Almost certainly a stale test template. Rebuild it before reading anything else.
@@ -276,25 +257,12 @@ Thousands of errors, not failures
 
 ---
 
-## 8. Current state
-
-- Full suite: **7,687 passed / 0 failed**, on the normal clock and under `TZ=Pacific/Kiritimati`.
-- Calendar sweep: **7,662 passed / 0 failed** at 2028-02-29, 2027-01-01 and 2026-11-30 (the
-  `server_clock` tests deselected, every one of which still runs in ordinary CI).
-- `app/` carries no `.replace(year=` and was never exposed to the leap-day crash.
-
-### Known gaps, stated so they are not mistaken for covered
+## 8. Known gaps, stated so they are not mistaken for covered
 
 1. **The clock gate covers ~18 hours of every 24**, not all of it (section 3).
 2. **Only the forward skew is exercised.** `TZ=Pacific/Kiritimati` puts the process date *ahead* of
    the app's. The reverse -- process date *behind* -- has never been run, and a coupling that only
    breaks in that direction would not be caught.
-3. **The sweep cannot fake PostgreSQL** (section 5). Closing that would need `libfaketime` inside
-   the postgres container the suite runs against -- since `balance:X-br-4` a throwaway one per run,
-   started from a baked image -- which is invasive. Three remedies stand in for it, each where it
-   fits (section 7): freeze both stamps where the code writes a second one from Python's clock
-   (BAL-494's, **R-BAL197**), read "today" from the database where the Python side is the test's own
-   reading of today (REC-532's, **recurrence:R-R121**), and the marker where the database stamps the
-   row itself (**R-BAL198**).
+3. **Four things keep the real day in the sweep** (section 5).
 4. **Five calendar positions, not all of them.** A coupling keyed to something else -- a specific
    weekday, a DST transition -- would need its date added to the matrix.

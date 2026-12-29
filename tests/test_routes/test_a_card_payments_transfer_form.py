@@ -52,7 +52,10 @@ from app.services import transfer_recurrence
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import set_terms
 from app.services.recurrence import recurrence_spec
+from tests._card_payments import worked_out_payment
+from tests._card_terms import TERMS_FROM, card_terms
 from tests._form_controls import enabled_form_controls
+from tests._recurring_items import schedule_of
 from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
@@ -61,9 +64,6 @@ from tests._test_helpers import (
 )
 from tests.test_routes._coming_dates_list import asked_of
 from tests.test_routes.test_card_payment_doors import _flashes
-from tests.test_routes.test_card_repeating_row_moved import _schedule
-from tests.test_services.test_card_payment_price import _works_out
-from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
 
 #: Today, for every request and pass here: inside the Jan 2 paycheck.
 _TODAY = date(2026, 1, 8)
@@ -165,7 +165,7 @@ def _card(seed_user):
         anchor_balance=Decimal("0.00"), observed_on=date(2026, 1, 2),
     )
     db.session.flush()
-    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(27, 22))
+    set_terms(card.id, card.user_id, TERMS_FROM, card_terms(27, 22))
     db.session.flush()
     return card
 
@@ -206,7 +206,7 @@ class TestTheCardPaymentsEditForm:
     ):
         """The card is shown, disabled, and the help is the refusal's own words."""
         with app.app_context():
-            template = _works_out(
+            template = worked_out_payment(
                 seed_user, _card(seed_user), CardPaymentModeEnum.CARD_BALANCE,
             )
 
@@ -225,7 +225,7 @@ class TestTheCardPaymentsEditForm:
         """Each payday, in the Recurring page's words, where it is set, and nothing to post."""
         with app.app_context():
             card = _card(seed_user)
-            template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+            template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
             page = _read(auth_client.get(f"/transfers/{template.id}/edit"))
 
@@ -247,7 +247,7 @@ class TestTheCardPaymentsEditForm:
     ):
         """A payment scheduled with the card company reads as its due dates."""
         with app.app_context():
-            template = _works_out(
+            template = worked_out_payment(
                 seed_user, _card(seed_user), CardPaymentModeEnum.STATEMENT_BALANCE,
                 on_due_dates=True,
             )
@@ -260,7 +260,7 @@ class TestTheCardPaymentsEditForm:
     def test_the_form_as_rendered_saves(self, app, auth_client, seed_user):
         """What a browser posts, renamed, saves the name and leaves the repeat."""
         with app.app_context():
-            template = _works_out(
+            template = worked_out_payment(
                 seed_user, _card(seed_user), CardPaymentModeEnum.CARD_BALANCE,
             )
             _name, repeat, rows = _stored(template)
@@ -311,7 +311,7 @@ class TestTheUpdateDoorRefusesARepeat:
     def test_a_stated_repeat_is_refused(self, app, auth_client, seed_user, stated):
         """Refused to the edit form in the card's words; name, repeat and rows stand."""
         with app.app_context():
-            template = _works_out(
+            template = worked_out_payment(
                 seed_user, _card(seed_user), CardPaymentModeEnum.CARD_BALANCE,
             )
             before = _stored(template)
@@ -339,7 +339,7 @@ class TestTheUpdateDoorRefusesARepeat:
         """The control: the same change on an extra payment into the card lands."""
         with app.app_context():
             card = _card(seed_user)
-            _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+            worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
             extra = make_transfer_template(db.session, seed_user, card, "100.00")
             db.session.commit()
 
@@ -389,7 +389,7 @@ def _dots(client, transfer):
     an earlier payment is not in the plan yet.
     """
     transfer_recurrence.generate_for_template(
-        transfer, _schedule(transfer.user_id),
+        transfer, schedule_of(transfer.user_id),
         BalanceContext.build(transfer.user_id).scenario.id,
     )
     db.session.commit()
@@ -409,7 +409,7 @@ class TestTheExtraPaymentSentence:
         """The card's option carries the fact; checking's does not; none is chosen yet."""
         with app.app_context():
             card = _card(seed_user)
-            _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+            worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
             page = _read(auth_client.get("/transfers/new"))
 
@@ -429,7 +429,7 @@ class TestTheExtraPaymentSentence:
         """
         with app.app_context():
             card = _card(seed_user)
-            _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+            worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
             page = _read(auth_client.get(f"/transfers/new?{link}={card.id}"))
 
@@ -439,7 +439,7 @@ class TestTheExtraPaymentSentence:
         """A plain transfer into the card: shown, and its controls are its owner's."""
         with app.app_context():
             card = _card(seed_user)
-            _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+            worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
             extra = make_transfer_template(db.session, seed_user, card, "100.00")
             db.session.commit()
 
@@ -454,7 +454,7 @@ class TestTheExtraPaymentSentence:
         """The control: into savings, the sentence is rendered hidden."""
         with app.app_context():
             card = _card(seed_user)
-            _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+            worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
             savings = make_transfer_template(
                 db.session, seed_user, _savings(seed_user), "100.00",
             )

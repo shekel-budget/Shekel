@@ -30,18 +30,18 @@ import pytest
 from app.extensions import db
 from app.services import transaction_service
 from app.services.balance_at import BalanceContext, cash_daily_facts_series
-from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought, _posted
-from tests.test_services.test_a_credit_row_waits_for_its_tick import (
-    _pharmacy,
-    _put_on_the_card,
+from tests._card_charges import (
+    groceries_envelope,
+    pharmacy_put_on_the_card,
+    pharmacy_row,
+    plan_charge,
+    swipe_card,
+    swiped_from_checking,
 )
-from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import _card, _spend
-from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
-    _statement,
-    _tick,
-)
+from tests._card_terms import a_visa
+from tests._reconcile_ticks import panel_of, tick_and_save
+from tests._typed_balances import true_up_card
+from tests.test_services.test_a_card_purchase_waits_for_its_tick import _posted
 
 _JAN_16 = date(2026, 1, 16)
 _JAN_17 = date(2026, 1, 17)
@@ -66,8 +66,8 @@ def _waiting_line(how, seed_user, seed_periods, card):
         Its movement: the purchase ticked CC, or the row's payment Credit put on the card.
     """
     if how == "cc_tick":
-        return _bought(seed_user, seed_periods, card, _JAN_18)
-    return _put_on_the_card(seed_user, seed_periods, _JAN_18)
+        return swiped_from_checking(seed_user, seed_periods, card, _JAN_18)
+    return pharmacy_put_on_the_card(seed_user, seed_periods, _JAN_18)
 
 
 def _example(how, seed_user, seed_periods):
@@ -76,10 +76,10 @@ def _example(how, seed_user, seed_periods):
     Returns:
         ``(card, the $55.00's movement)``.
     """
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[1], "250.00", _JAN_17)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[1], "250.00", _JAN_17)
     movement = _waiting_line(how, seed_user, seed_periods, card)
-    _true_up(card, "250.00", _JAN_20)
+    true_up_card(card, "250.00", _JAN_20)
     return card, movement
 
 
@@ -130,12 +130,12 @@ class TestADaysFacts:
 
         The card owes 250 - 55 = $195.00 on Jan 18, and nothing of it is recorded.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[1], "250.00", _JAN_17)
-        row = _pharmacy(seed_user, seed_periods[1], _JAN_18, is_income=True)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[1], "250.00", _JAN_17)
+        row = pharmacy_row(seed_user, seed_periods[1], _JAN_18, is_income=True)
         transaction_service.settle_transaction(row, tender_account_id=card.id)
         db.session.commit()
-        _true_up(card, "250.00", _JAN_20)
+        true_up_card(card, "250.00", _JAN_20)
 
         fact = _facts(seed_user, card, _JAN_18, _JAN_18)[_JAN_18]
 
@@ -157,7 +157,7 @@ class TestItStopsWaiting:
         owes $250.00 from Jan 20.
         """
         card, movement = _example(how, seed_user, seed_periods)
-        assert _tick(_statement(seed_user, card), purchases={movement.ref}) == 1
+        assert tick_and_save(panel_of(seed_user, card), purchases={movement.ref}) == 1
 
         facts = _facts(seed_user, card, _JAN_18, _JAN_20)
 
@@ -196,8 +196,8 @@ class TestCheckingKeepsItsFacts:
         the read, beside the envelope's other $445.00: planned -$500.00.
         """
         checking = seed_user["account"]
-        row = _envelope(seed_user, seed_periods[1], "500.00")
-        _swipe(seed_user, row, checking, "55.00", _JAN_18)
+        row = groceries_envelope(seed_user, seed_periods[1], "500.00")
+        swipe_card(seed_user, row, checking, "55.00", _JAN_18)
 
         facts = _facts(seed_user, checking, _JAN_16, _JAN_23)
 

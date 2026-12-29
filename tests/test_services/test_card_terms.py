@@ -217,9 +217,9 @@ class TestTheReadAndTheWrite:
             for column, value in corrected.items():
                 assert getattr(versions[1], column) == value, column
             # MOVED, not "later": this module freezes PostgreSQL's ``now()`` for
-            # a query (``set_terms`` stamps with it) while a column DEFAULT reads
-            # the real clock (``_calendar_sweep``'s clock note,
-            # ``tests/_app_fixtures.py``), so the two
+            # a query (``set_terms`` stamps with it) while a column DEFAULT the
+            # database fills reads the run's own clock
+            # (``tests/_test_helpers/_clock.py``), so the two
             # stamps are on different clocks here.  What is graded is that the
             # ``ON CONFLICT`` arm stamps at all -- it runs no ORM ``onupdate``.
             assert versions[1].updated_at != march_updated

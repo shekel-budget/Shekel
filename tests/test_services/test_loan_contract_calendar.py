@@ -662,7 +662,7 @@ class TestAPaymentIsPricedOnItsInterval:
         """The derive-mode cash of a payment due *due*, no standing extra."""
         return _installment_cash(
             basis if basis is not None else self._basis(),
-            due, date(2026, 1, 1), _ZERO, _no_record,
+            due, _ZERO, _no_record,
         )
 
     def test_an_off_day_payment_carries_its_intervals_escrow(self):
@@ -688,8 +688,7 @@ class TestAPaymentIsPricedOnItsInterval:
             (date(2026, 1, 22), "1200.00"), (date(2026, 2, 1), "3600.00"),
         )]
         assert _installment_cash(
-            self._basis(lines=lines), date(2026, 2, 10), date(2026, 1, 1), _ZERO,
-            _no_record,
+            self._basis(lines=lines), date(2026, 2, 10), _ZERO, _no_record,
         ) == Decimal("500.00")
 
     def test_an_off_day_payment_carries_its_intervals_rate_period(self):

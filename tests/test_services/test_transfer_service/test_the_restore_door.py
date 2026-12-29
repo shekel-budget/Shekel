@@ -9,7 +9,7 @@ import pytest
 
 from app.models.account import Account
 from app.services import transfer_service
-from app.services.transfer_legs import planned_transfer_legs
+from app.services.transfer_legs import unpaid_leg
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from tests._test_helpers import transfer_amount
@@ -123,11 +123,7 @@ class TestRestoreTransfer:
                 Decimal("250.00"), td["projected_status"].id, td["periods"][0].id,
             )
             for account_id in endpoints:
-                assert [
-                    leg.transfer.id for leg in planned_transfer_legs(
-                        account_id, td["scenario"].id, options=(),
-                    )
-                ] == [xfer_id]
+                assert unpaid_leg(xfer_id, account_id).transfer is row
 
     def test_rejects_nonexistent_transfer(self, app, transfer_data):
         """Verify that restore_transfer raises NotFoundError for a transfer

@@ -32,21 +32,20 @@ from werkzeug.datastructures import MultiDict
 
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
+from tests._definition_edits import delete_by_its_popover, post_edit, save_edit
+from tests._held_clock import signed_in_on
+from tests._recurring_items import empty_savings, recurring_item, row_answering
+from tests._statement_forms import form_fields
 from tests._test_helpers import month_brought_back, rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
-from tests.test_routes._statement_forms import form_fields
-from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
+from tests.test_routes.test_a_change_of_rhythm import _repeats
 from tests.test_routes.test_an_answer_takes_the_whole_edit import (
     _answered,
-    _delete,
     _follow,
-    _savings,
     _type_over,
     _url,
 )
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _saved
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _move, _row_of
+from tests.test_routes.test_card_repeating_row_moved import _move
 from tests.test_routes.test_two_rows_on_one_date import (
     _at,
     _live,
@@ -90,19 +89,19 @@ def _kind(request):
 @pytest.fixture(name="on_feb_21", autouse=True)
 def _on_feb_21(auth_client):
     """Today is Feb 21, inside Feb 20's paycheck."""
-    with _later(auth_client, _FEB_21):
+    with signed_in_on(auth_client, _FEB_21):
         yield
 
 
 @pytest.fixture(name="item")
 def _monthly_item(seed_user, kind):
     """$100.00 on the 3rd of each month from Mar 3."""
-    return _made(seed_user, kind, MONTHLY, _MAR_3, "100.00")
+    return recurring_item(seed_user, kind, MONTHLY, _MAR_3, "100.00")
 
 
 def _page(client, item, **typed):
     """The page a save of *item*'s edit stops on, its whitespace run together."""
-    page = " ".join(html.unescape(_edit(client, item, **typed).data.decode()).split())
+    page = " ".join(html.unescape(post_edit(client, item, **typed).data.decode()).split())
     db.session.expire_all()
     assert "data-conflict-chooser" in page, "the save did not stop to ask"
     return page
@@ -121,20 +120,20 @@ class TestItsPriceIsNoQuestion:
 
     def test_a_new_amount(self, auth_client, item, paydays):
         """$250.00 from today: April's is $250.00 in Apr 17's paycheck, as the others are."""
-        moved = _move(auth_client, _row_of(item, _APR_3), paydays[_APR_17])
+        moved = _move(auth_client, row_answering(item, _APR_3), paydays[_APR_17])
 
-        _saved(auth_client, item, amount="250.00")
+        save_edit(auth_client, item, amount="250.00")
 
         assert _owed(item) == _at("250.00", _MAR_3, _APR_3, _MAY_3, _JUN_3, _JUL_3, _AUG_3)
-        april = _row_of(item, _APR_3)
+        april = row_answering(item, _APR_3)
         assert (april.id, april.pay_period_id) == (moved.id, paydays[_APR_17].id)
         _renamed_changes_nothing(auth_client, item)
 
     def test_an_amount_that_starts_after_it(self, auth_client, item, paydays):
         """$250.00 from Apr 10: April's was due before that, so it is still $100.00."""
-        _move(auth_client, _row_of(item, _APR_3), paydays[_APR_17])
+        _move(auth_client, row_answering(item, _APR_3), paydays[_APR_17])
 
-        _saved(auth_client, item, amount="250.00", effective_from="2026-04-10")
+        save_edit(auth_client, item, amount="250.00", effective_from="2026-04-10")
 
         assert _owed(item) == [
             *_at("100.00", _MAR_3, _APR_3), *_at("250.00", _MAY_3, _JUN_3, _JUL_3, _AUG_3),
@@ -146,21 +145,21 @@ class TestItsPriceIsNoQuestion:
 
         April is owed once, on Apr 3 in Apr 17's paycheck.  Aug 10 is past the last paycheck.
         """
-        moved = _move(auth_client, _row_of(item, _APR_3), paydays[_APR_17])
+        moved = _move(auth_client, row_answering(item, _APR_3), paydays[_APR_17])
 
-        _saved(auth_client, item, amount="250.00", starts_on="2026-03-10")
+        save_edit(auth_client, item, amount="250.00", starts_on="2026-03-10")
 
         assert _owed(item) == _at("250.00", _MAR_10, _APR_3, _MAY_10, _JUN_10, _JUL_10)
-        april = _row_of(item, _APR_3)
+        april = row_answering(item, _APR_3)
         assert (april.id, april.pay_period_id) == (moved.id, paydays[_APR_17].id)
         _renamed_changes_nothing(auth_client, item)
 
     def test_a_new_repeat_that_names_its_day(self, auth_client, seed_user, kind, paydays):
         """$100.00 every paycheck made $250.00 on the 3rd from Apr 3: the moved one is April's."""
-        item = _made(seed_user, kind, EVERY_PERIOD, date(2026, 2, 20), "100.00")
-        moved = _move(auth_client, _row_of(item, _APR_3), paydays[_APR_17])
+        item = recurring_item(seed_user, kind, EVERY_PERIOD, date(2026, 2, 20), "100.00")
+        moved = _move(auth_client, row_answering(item, _APR_3), paydays[_APR_17])
 
-        _saved(
+        save_edit(
             auth_client, item, amount="250.00", starts_on="2026-04-03",
             **_repeats(RecurrenceUnitEnum.MONTH),
         )
@@ -168,7 +167,7 @@ class TestItsPriceIsNoQuestion:
         assert [entry for entry in _owed(item) if entry[0] >= _APR_3] == _at(
             "250.00", _APR_3, _MAY_3, _JUN_3, _JUL_3, _AUG_3,
         )
-        april = _row_of(item, _APR_3)
+        april = row_answering(item, _APR_3)
         assert (april.id, april.pay_period_id) == (moved.id, paydays[_APR_17].id)
         _renamed_changes_nothing(auth_client, item)
 
@@ -185,7 +184,7 @@ class TestOffTheSchedule:
 
         The end alone leaves it $100.00.  Mar 3 and Apr 3 are the two the schedule still has.
         """
-        moved = _move(auth_client, _row_of(item, _MAY_3), paydays[_MAY_15])
+        moved = _move(auth_client, row_answering(item, _MAY_3), paydays[_MAY_15])
         typed = {**_ENDS_APR_10, **({} if amount is None else {"amount": amount})}
         comes_to = "100.00" if amount is None else "250.00"
 
@@ -199,7 +198,7 @@ class TestOffTheSchedule:
         kept = _at(comes_to, _MAY_3) if answer == "keep" else []
         assert _owed(item) == [*_at(comes_to, _MAR_3, _APR_3), *kept]
         if kept:
-            assert _row_of(item, _MAY_3).pay_period_id == paydays[_MAY_15].id
+            assert row_answering(item, _MAY_3).pay_period_id == paydays[_MAY_15].id
         _renamed_changes_nothing(auth_client, item)
 
     @pytest.mark.parametrize("answer", ["keep", "use"])
@@ -207,7 +206,7 @@ class TestOffTheSchedule:
         self, auth_client, item, paydays, answer,
     ):
         """Moved and typed as $80.00: "Keep $80.00", the amount its owner knows."""
-        moved = _move(auth_client, _row_of(item, _MAY_3), paydays[_MAY_15])
+        moved = _move(auth_client, row_answering(item, _MAY_3), paydays[_MAY_15])
         _type_over(auth_client, moved, "80.00")
         typed = {**_ENDS_APR_10, "amount": "250.00"}
 
@@ -230,7 +229,7 @@ class TestWhatIsStillAsked:
         self, auth_client, item, paydays, typed_first, answer,
     ):
         """$80.00 on April's, before or after it is moved: "Keep $80.00", or $250.00."""
-        april = _row_of(item, _APR_3)
+        april = row_answering(item, _APR_3)
         if typed_first:
             _type_over(auth_client, april, "80.00")
         _move(auth_client, april, paydays[_APR_17])
@@ -248,7 +247,7 @@ class TestWhatIsStillAsked:
         assert _owed(item) == sorted([
             *_at("250.00", _MAR_3, _MAY_3, _JUN_3, _JUL_3, _AUG_3), *_at(costs, _APR_3),
         ])
-        assert _row_of(item, _APR_3).pay_period_id == paydays[_APR_17].id
+        assert row_answering(item, _APR_3).pay_period_id == paydays[_APR_17].id
         _renamed_changes_nothing(auth_client, item)
 
     def test_one_moved_then_deleted(self, auth_client, item, paydays):
@@ -256,10 +255,10 @@ class TestWhatIsStillAsked:
 
         Brought back, it is $250.00 in its own paycheck, Apr 3's.
         """
-        april = _move(auth_client, _row_of(item, _APR_3), paydays[_APR_17])
-        _delete(auth_client, april)
+        april = _move(auth_client, row_answering(item, _APR_3), paydays[_APR_17])
+        delete_by_its_popover(auth_client, april)
 
-        _saved(auth_client, item, amount="250.00")
+        save_edit(auth_client, item, amount="250.00")
 
         assert _owed(item) == _at("250.00", _MAR_3, _MAY_3, _JUN_3, _JUL_3, _AUG_3)
         _renamed_changes_nothing(auth_client, item)
@@ -267,7 +266,7 @@ class TestWhatIsStillAsked:
         month_brought_back(item, _APR_3)
 
         assert _owed(item) == _at("250.00", _MAR_3, _APR_3, _MAY_3, _JUN_3, _JUL_3, _AUG_3)
-        assert _row_of(item, _APR_3).pay_period_id == paydays[_APR_3].id
+        assert row_answering(item, _APR_3).pay_period_id == paydays[_APR_3].id
 
     def test_a_deleted_one_past_the_end_is_not_asked_about(self, auth_client, item):
         """May's deleted, then $250.00 and an end on Apr 10: the save goes through.
@@ -275,17 +274,17 @@ class TestWhatIsStillAsked:
         Nothing is due May 3 any more, so brought back it would go again: either answer
         leaves it gone.
         """
-        _delete(auth_client, _row_of(item, _MAY_3))
+        delete_by_its_popover(auth_client, row_answering(item, _MAY_3))
 
-        _saved(auth_client, item, amount="250.00", **_ENDS_APR_10)
+        save_edit(auth_client, item, amount="250.00", **_ENDS_APR_10)
 
         assert _owed(item) == _at("250.00", _MAR_3, _APR_3)
         _renamed_changes_nothing(auth_client, item)
 
     def test_a_page_lists_only_what_it_asks_about(self, auth_client, item, paydays):
         """April's moved and May's typed as $80.00: May's alone is on the page."""
-        _move(auth_client, _row_of(item, _APR_3), paydays[_APR_17])
-        may = _row_of(item, _MAY_3)
+        _move(auth_client, row_answering(item, _APR_3), paydays[_APR_17])
+        may = row_answering(item, _MAY_3)
         _type_over(auth_client, may, "80.00")
 
         page = _page(auth_client, item, amount="250.00")
@@ -303,11 +302,11 @@ class TestWhatIsStillAsked:
 
         Handed back, it would leave the paycheck its owner chose and go to Apr 10.
         """
-        april = _move(auth_client, _row_of(item, _APR_3), paydays[_APR_17])
-        may = _row_of(item, _MAY_3)
+        april = _move(auth_client, row_answering(item, _APR_3), paydays[_APR_17])
+        may = row_answering(item, _MAY_3)
         _type_over(auth_client, may, "80.00")
         typed = {"amount": "250.00", "starts_on": "2026-03-10"}
-        asked = form_fields(_edit(auth_client, item, **typed).data.decode(), _url(item))
+        asked = form_fields(post_edit(auth_client, item, **typed).data.decode(), _url(item))
         assert f"conflict_decision_{april.id}" not in dict(asked)
 
         response = auth_client.post(_url(item), data=MultiDict([
@@ -318,7 +317,7 @@ class TestWhatIsStillAsked:
         assert response.status_code == 302
         db.session.expire_all()
         assert _owed(item) == _at("250.00", _MAR_10, _APR_3, _MAY_10, _JUN_10, _JUL_10)
-        kept = _row_of(item, _APR_3)
+        kept = row_answering(item, _APR_3)
         assert (kept.id, kept.pay_period_id, kept.is_override) == (
             april.id, paydays[_APR_17].id, True,
         )
@@ -335,7 +334,7 @@ class TestABillsAccount:
     @pytest.fixture(name="holiday")
     def _holiday_savings(self, seed_user):
         """The account the bill moves to."""
-        return _savings(seed_user, "Holiday")
+        return empty_savings(seed_user, "Holiday")
 
     @pytest.mark.parametrize("answer", ["keep", "use"])
     def test_the_account_is_the_one_question(
@@ -343,7 +342,7 @@ class TestABillsAccount:
     ):
         """$250.00 out of Holiday: April's is asked where it is paid from, and no amount."""
         checking = item.newest_account_id
-        april = _move(auth_client, _row_of(item, _APR_3), paydays[_APR_17])
+        april = _move(auth_client, row_answering(item, _APR_3), paydays[_APR_17])
         typed = {"amount": "250.00", "account_id": str(holiday.id)}
 
         page = _page(auth_client, item, **typed)
@@ -361,8 +360,8 @@ class TestABillsAccount:
 
     def test_beside_one_typed_over(self, auth_client, item, paydays, holiday):
         """May's $80.00 is asked both, and the page says the amount is asked where offered."""
-        _move(auth_client, _row_of(item, _APR_3), paydays[_APR_17])
-        _type_over(auth_client, _row_of(item, _MAY_3), "80.00")
+        _move(auth_client, row_answering(item, _APR_3), paydays[_APR_17])
+        _type_over(auth_client, row_answering(item, _MAY_3), "80.00")
 
         page = _page(auth_client, item, amount="250.00", account_id=str(holiday.id))
 

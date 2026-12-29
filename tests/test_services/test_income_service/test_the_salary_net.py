@@ -1,4 +1,4 @@
-"""What a salary row nets: salary_net_for, and the balance surfaces that reach its answer."""
+"""What a salary row nets: salary_net_on, and the balance surfaces that reach its answer."""
 
 from decimal import Decimal
 
@@ -10,6 +10,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.services import balance_at, income_service, paycheck_calculator, salary_row_pricing
 from app.services.balance_at import BalanceContext
 from tests._empty import EMPTY_DICT
+from tests._salary_profiles import job_paying, paycheck_of
 from tests._tax_configs import payroll_on, tax_configs_for
 from tests._test_helpers import (
     NO_TAX_LAW,
@@ -19,11 +20,11 @@ from tests._test_helpers import (
     leftover_answer_for,
 )
 
-from ._helpers import _create_profile, _make_salary_template, _make_txn, _net_map, _derived
+from ._helpers import _make_txn, _net_map, _derived
 
 
-class TestSalaryNetFor:
-    """Unit tests for ``salary_row_pricing.salary_net_for`` -- amount rule 2's body.
+class TestSalaryNetOn:
+    """Unit tests for ``salary_row_pricing.salary_net_on`` -- amount rule 2's body.
 
     Locks the two properties the amount model relies on: the producer
     (a) answers what the salary PROFILE pays for the row's own period, and
@@ -56,8 +57,8 @@ class TestSalaryNetFor:
         with app.app_context():
             user_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
-            profile = _create_profile(user_id, scenario_id)
-            template = _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario_id)
+            template = paycheck_of(seed_user, profile)
             db.session.commit()
 
             period = all_periods(user_id)[5]
@@ -100,8 +101,8 @@ class TestSalaryNetFor:
         with app.app_context():
             user_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
-            profile = _create_profile(user_id, scenario_id)
-            _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario_id)
+            paycheck_of(seed_user, profile)
             db.session.commit()
 
             foreign_period_id = all_periods(seed_second_user["user"].id)[0].id
@@ -114,8 +115,9 @@ class TestSalaryNetFor:
             pricing = salary_row_pricing.salary_pricing(
                 scenario_id, income_service.derived_paycheck_pricing(user_id),
             )
-            assert pricing.net_for(
-                profile.template_id, foreign_period_id,
+            assert pricing.saved_paycheck(foreign_period_id) is None
+            assert salary_row_pricing.salary_net_on(
+                profile.template_id, None, pricing, is_income=True,
             ) is None
 
     @pytest.mark.usefixtures("seed_periods")
@@ -140,8 +142,8 @@ class TestSalaryNetFor:
         with app.app_context():
             user_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
-            profile = _create_profile(user_id, scenario_id)
-            template = _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario_id)
+            template = paycheck_of(seed_user, profile)
             income_type = (
                 db.session.query(TransactionType).filter_by(name="Income").one()
             )
@@ -265,8 +267,8 @@ class TestLiveIncomeThroughBalanceResolver:
             scenario = seed_user["scenario"]
             bctx = BalanceContext.build(seed_user["user"].id)
             account = seed_user["account"]
-            profile = _create_profile(user_id, scenario.id)
-            template = _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario.id)
+            template = paycheck_of(seed_user, profile)
             db.session.commit()
 
             periods = all_periods(user_id)
@@ -332,8 +334,8 @@ class TestLiveIncomeThroughBalanceResolver:
             scenario = seed_user["scenario"]
             bctx = BalanceContext.build(seed_user["user"].id)
             account = seed_user["account"]
-            profile = _create_profile(user_id, scenario.id)
-            template = _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario.id)
+            template = paycheck_of(seed_user, profile)
             db.session.commit()
 
             period = all_periods(user_id)[5]

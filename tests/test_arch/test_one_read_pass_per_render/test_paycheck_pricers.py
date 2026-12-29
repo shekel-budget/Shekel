@@ -3,6 +3,8 @@
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import EmployerContributionTypeEnum, GoalModeEnum, IncomeUnitEnum, TxnTypeEnum
 from app.extensions import db
@@ -13,6 +15,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.utils.dates import display_today
 from tests._test_helpers import (
     counting_calls,
+    current_pay_period,
     generate_row_of,
     make_every_period_rule,
     make_recurring_raise,
@@ -44,12 +47,12 @@ _PROJECTION_DOOR = ("app.services.income_service", "ProfilePaychecks")
 
 
 #: The amount model's salary-row door, as ``(module path, attribute)``: the
-#: ONE producer of a salary row's figure (``salary_net_for``, plan step
-#: X-au-d).  Counted by the both-paths case in
+#: ONE producer of a paycheck's figure (``salary_net_on``, plan step
+#: X-au-d; its row saved or not since step#5219).  Counted by the both-paths case in
 #: :class:`TestOnePaycheckProjectionPerProfilePerRender` to prove the render
 #: it measures actually priced a row through the amount model, without which
 #: "one pricer" is true of a render that never took the second path.
-_SALARY_ROW_DOOR = ("app.services.salary_row_pricing", "salary_net_for")
+_SALARY_ROW_DOOR = ("app.services.salary_row_pricing", "salary_net_on")
 
 
 class TestOnePaycheckProjectionPerProfilePerRender:
@@ -188,7 +191,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         """Give the owner's profile a definition and ONE generated paycheck row.
 
         What makes ``/grid`` price a salary row through the AMOUNT MODEL
-        (``ctx.amounts()`` -> ``SalaryPricing.net_for``), which is the second
+        (``ctx.amounts()`` -> ``SalaryPricing.net_on``), which is the second
         of the two paths ledger row **P63** was about.  The row is the
         engine's own (:func:`~tests._test_helpers.generate_row_of`) and derived,
         so the amount model dispatches it to the salary rule rather than to a
@@ -242,7 +245,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         amount-model assertion is not decoration either: an owner whose
         profile has no generated row reads 1 on the broken tree, because the
         amount model never prices a paycheck and never builds anything -- so
-        the case pins that ``salary_net_for`` ran, which is the path this
+        the case pins that ``salary_net_on`` ran, which is the path this
         count depends on.  (A first draft asserted the row's id appeared in
         the page body; ``/savings`` renders no transaction id, and a small
         integer is a substring of half a page, so that graded nothing -- an
@@ -261,7 +264,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
             resp = auth_client.get("/savings")
 
         assert resp.status_code == 200
-        assert rows["salary_net_for"] >= 1, (
+        assert rows["salary_net_on"] >= 1, (
             "the amount model priced no salary row on this render, so the "
             "count below cannot see the second path this case exists for"
         )
@@ -281,6 +284,35 @@ class TestOnePaycheckProjectionPerProfilePerRender:
             f"{calendars['rhythm_held_at']} times; goals and debt-to-income "
             "read one level, off the pass's pricer"
         )
+
+    @pytest.mark.parametrize("path, paycheck", [
+        ("/companion/", 0), ("/companion/coming-up", 1),
+    ])
+    def test_a_companions_page_prices_a_paycheck_over_its_one_calendar(
+        self, companion_client, seed_user, seed_periods_today, path, paycheck,
+    ):
+        """A paycheck the companion may see is priced off the read that listed it.
+
+        *paycheck* counts from today's: the first page shows today's, and "Coming up" what
+        follows.  The page opened one read for its list and priced by a second that no pass
+        counter sees, so the owner's calendar was derived twice (step#5219).
+        """
+        _seed_projecting_account(seed_user, seed_periods_today)
+        now = current_pay_period(seed_user["user"].id)
+        to_come = [
+            period for period in seed_periods_today if period.start_date >= now.start_date
+        ]
+        row = self._seed_a_salary_row(seed_user, to_come[paycheck:])
+        row.template.companion_visible = True
+        db.session.commit()
+
+        with counting_calls(_CALENDAR_DOOR) as calendars, \
+                counting_calls(_SALARY_ROW_DOOR) as rows:
+            resp = companion_client.get(path)
+
+        assert resp.status_code == 200
+        assert rows["salary_net_on"] >= 1, "the page priced no paycheck"
+        assert calendars["derive_periods"] == 1
 
     def test_savings_prices_its_current_paycheck_through_the_pricer(
         self, app, auth_client, seed_user, seed_periods_today,

@@ -32,31 +32,21 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext, balance_at
+from tests._card_terms import a_visa
+from tests._definition_edits import post_edit, save_edit
+from tests._held_clock import held_at
+from tests._recurring_items import (
+    empty_savings,
+    fund_from,
+    monthly_bill,
+    monthly_transfer,
+    price_read_at,
+    row_answering,
+)
 from tests._test_helpers import state_template_price
-from tests.test_routes.test_an_answer_takes_the_whole_edit import (
-    _answered,
-    _follow,
-    _savings,
-    _type_over,
-)
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import (
-    _checking,
-    _edit,
-    _funded_from,
-    _live_dates,
-    _placement,
-    _saved,
-)
-from tests.test_routes.test_card_repeating_row_moved import (
-    _bill,
-    _card,
-    _move,
-    _reads,
-    _row_of,
-    _save,
-    _standing,
-)
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_an_answer_takes_the_whole_edit import _answered, _follow, _type_over
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _checking, _live_dates, _placement
+from tests.test_routes.test_card_repeating_row_moved import _move, _save
 from tests.test_routes.test_definition_edit_strands_no_row import _account_opened_on
 
 _JAN_30 = date(2026, 1, 30)
@@ -81,16 +71,16 @@ _CONTAINING = PeriodPlacementEnum.CONTAINING_DATE
 @pytest.fixture(name="on_feb_14", autouse=True)
 def _on_feb_14():
     """Today is Feb 14, inside Feb 13's paycheck and after Jan 30's."""
-    with _held_at(_FEB_14):
+    with held_at(_FEB_14):
         yield
 
 
 def _paying(seed_user, kind, starts_on=_FEB_5):
     """A monthly $100.00 *kind* out of checking from *starts_on*."""
     if kind == "transfer":
-        template = _standing(seed_user, _savings(seed_user), starts_on, price="100.00")
+        template = monthly_transfer(seed_user, empty_savings(seed_user), starts_on, price="100.00")
     else:
-        template = _bill(seed_user, seed_user["account"], starts_on)
+        template = monthly_bill(seed_user, seed_user["account"], starts_on)
     db.session.commit()
     return template
 
@@ -114,10 +104,10 @@ def _left_over(client, seed_periods, template, occurs_on=_FEB_5):
     (step#5216, task#6440); the edit states $120.00 from today, so the row, handed back and
     due before that, reads $100.00 again.
     """
-    row = _move(client, _row_of(template, occurs_on), seed_periods[3])
+    row = _move(client, row_answering(template, occurs_on), seed_periods[3])
     _type_over(client, row, "130.00")
     _answered(client, template, _follow(row), amount="120.00")
-    row = _row_of(template, occurs_on)
+    row = row_answering(template, occurs_on)
     assert row.pay_period_id == seed_periods[3].id
     return row.id
 
@@ -165,14 +155,14 @@ class TestARowOfAnOpenPaycheckIsReplaced:
         Both were left, and checking read $800.00.
         """
         paying = _paying(seed_user, kind)
-        _funded_from(paying, _ON_OR_AFTER)
+        fund_from(paying, _ON_OR_AFTER)
 
-        _saved(auth_client, paying, **_every_paycheck_from_today())
+        save_edit(auth_client, paying, **_every_paycheck_from_today())
 
         assert _live_dates(paying)[:3] == [_FEB_14, _FEB_27, date(2026, 3, 13)]
         assert _checking(seed_user, _FEB_26) == _ONE_PAID
 
-        _saved(auth_client, paying, name="Renamed")
+        save_edit(auth_client, paying, name="Renamed")
 
         assert _live_dates(paying)[:3] == [_FEB_14, _FEB_27, date(2026, 3, 13)]
         assert _checking(seed_user, _FEB_26) == _ONE_PAID
@@ -183,9 +173,9 @@ class TestARowOfAnOpenPaycheckIsReplaced:
         The edited repeat funds Feb 5 from Jan 30's paycheck, so it called the row left over.
         """
         paying = _paying(seed_user, kind)
-        _funded_from(paying, _ON_OR_AFTER)
+        fund_from(paying, _ON_OR_AFTER)
 
-        _saved(auth_client, paying, **_on_the_20th(_CONTAINING))
+        save_edit(auth_client, paying, **_on_the_20th(_CONTAINING))
 
         assert _live_dates(paying) == [_FEB_20, _MAR_20, _APR_20, _MAY_20]
         assert _checking(seed_user, _FEB_26) == _ONE_PAID
@@ -206,12 +196,12 @@ class TestARowOfAnEndedPaycheckStays:
         row_id = _left_over(auth_client, seed_periods, paying)
         beside = [_FEB_5, _MAR_20, _APR_20]
 
-        _saved(auth_client, paying, **_on_the_20th(_ON_OR_AFTER, _MAR_20))
+        save_edit(auth_client, paying, **_on_the_20th(_ON_OR_AFTER, _MAR_20))
         assert _live_dates(paying) == beside
         assert _checking(seed_user, _FEB_26) == _ONE_PAID
 
-        _saved(auth_client, paying, name="Renamed")
-        kept = _row_of(paying, _FEB_5)
+        save_edit(auth_client, paying, name="Renamed")
+        kept = row_answering(paying, _FEB_5)
         assert (kept.id, kept.name, kept.pay_period_id) == (
             row_id, "Renamed", seed_periods[3].id,
         )
@@ -220,9 +210,9 @@ class TestARowOfAnEndedPaycheckStays:
         # Typed over, then followed at a third price: handed back to a pass that keeps it.
         _type_over(auth_client, kept, "130.00")
         _answered(auth_client, paying, _follow(kept), amount="140.00")
-        kept = _row_of(paying, _FEB_5)
+        kept = row_answering(paying, _FEB_5)
         assert (kept.id, kept.is_override) == (row_id, False)
-        assert _reads(kept, _FEB_14) == Decimal("100.00")
+        assert price_read_at(kept, _FEB_14) == Decimal("100.00")
         assert _live_dates(paying) == beside
         assert _checking(seed_user, _FEB_26) == _ONE_PAID
 
@@ -237,10 +227,10 @@ class TestARowOfAnEndedPaycheckStays:
         paying = _paying(seed_user, kind)
         row_id = _left_over(auth_client, seed_periods, paying)
 
-        _saved(auth_client, paying, **_on_the_20th(_CONTAINING))
+        save_edit(auth_client, paying, **_on_the_20th(_CONTAINING))
 
         assert _live_dates(paying) == [_FEB_20, _MAR_20, _APR_20, _MAY_20]
-        moved = _row_of(paying, _FEB_20)
+        moved = row_answering(paying, _FEB_20)
         assert (moved.id, moved.pay_period_id) == (row_id, seed_periods[3].id)
         assert _checking(seed_user, _FEB_26) == Decimal("880.00")
 
@@ -257,11 +247,11 @@ class TestARowOfAnEndedPaycheckStays:
         _raised_until_today(paying, _FEB_1)
         row_id = _left_over(auth_client, seed_periods, paying)
 
-        _saved(auth_client, paying, **_every_paycheck_from_today())
+        save_edit(auth_client, paying, **_every_paycheck_from_today())
 
-        kept = _row_of(paying, _FEB_5)
+        kept = row_answering(paying, _FEB_5)
         assert (kept.id, kept.due_date) == (row_id, _FEB_5)
-        assert _reads(kept, _FEB_14) == Decimal("120.00")
+        assert price_read_at(kept, _FEB_14) == Decimal("120.00")
         assert _live_dates(paying)[:3] == [_FEB_5, _FEB_14, _FEB_27]
         assert _checking(seed_user, _FEB_26) == Decimal("760.00")
 
@@ -277,17 +267,17 @@ class TestARowOfAnEndedPaycheckStays:
         """
         paying = _paying(seed_user, kind, date(2026, 1, 20))
         _raised_until_today(paying, date(2026, 1, 25))
-        _funded_from(paying, _ON_OR_AFTER)
+        fund_from(paying, _ON_OR_AFTER)
         row_id = _left_over(auth_client, seed_periods, paying, date(2026, 1, 20))
 
-        _saved(auth_client, paying, recurrence_placement=_placement(_CONTAINING))
-        _saved(auth_client, paying, starts_on="2026-02-25")
+        save_edit(auth_client, paying, recurrence_placement=_placement(_CONTAINING))
+        save_edit(auth_client, paying, starts_on="2026-02-25")
 
-        kept = _row_of(paying, date(2026, 1, 20))
+        kept = row_answering(paying, date(2026, 1, 20))
         assert (kept.id, kept.due_date, kept.first_due_on) == (
             row_id, date(2026, 1, 20), _JAN_30,
         )
-        assert _reads(kept, _FEB_14) == Decimal("100.00")
+        assert price_read_at(kept, _FEB_14) == Decimal("100.00")
         assert _live_dates(paying)[:2] == [date(2026, 1, 20), date(2026, 2, 25)]
         # Beside Feb 25's $120.00, which Feb 13's paycheck pays: 1,000 - 100 - 120.
         assert _checking(seed_user, _FEB_26) == Decimal("780.00")
@@ -306,7 +296,7 @@ class TestTheBooksStillTakeAnOpenPaychecksDate:
         bill = _paying(seed_user, "bill", _FEB_13)
         later = _account_opened_on(seed_user, "Later", _FEB_14)
 
-        page = html.unescape(_edit(
+        page = html.unescape(post_edit(
             auth_client, bill, account_id=str(later.id),
         ).data.decode())
 
@@ -324,23 +314,23 @@ class TestATransferThatNoLongerRepeats:
         paying = _paying(seed_user, "transfer", _JAN_30)
         row_id = _left_over(auth_client, seed_periods, paying, _JAN_30)
 
-        page = _saved(auth_client, paying, recurrence_unit="")
+        page = save_edit(auth_client, paying, recurrence_unit="")
 
         assert paying.recurrence_rule is None
         assert _live_dates(paying) == [_JAN_30]
-        kept = _row_of(paying, _JAN_30)
+        kept = row_answering(paying, _JAN_30)
         assert (kept.id, kept.due_date, kept.pay_period_id) == (
             row_id, _JAN_30, seed_periods[3].id,
         )
-        assert _reads(kept, _FEB_14) == Decimal("100.00")
+        assert price_read_at(kept, _FEB_14) == Decimal("100.00")
         assert _checking(seed_user, _FEB_26) == _ONE_PAID
         assert "left over from a paycheck that has ended" in " ".join(
             html.unescape(page).split(),
         )
 
-        _saved(auth_client, paying, name="Renamed")
+        save_edit(auth_client, paying, name="Renamed")
 
-        assert _row_of(paying, _JAN_30).id == row_id
+        assert row_answering(paying, _JAN_30).id == row_id
         assert _checking(seed_user, _FEB_26) == _ONE_PAID
 
     def test_it_goes_with_its_transfer_to_a_new_account(
@@ -349,11 +339,11 @@ class TestATransferThatNoLongerRepeats:
         """The same save sends the transfer to another savings: the kept row goes there."""
         paying = _paying(seed_user, "transfer", _JAN_30)
         _left_over(auth_client, seed_periods, paying, _JAN_30)
-        holiday = _savings(seed_user, "Holiday")
+        holiday = empty_savings(seed_user, "Holiday")
 
-        _saved(auth_client, paying, recurrence_unit="", to_account_id=str(holiday.id))
+        save_edit(auth_client, paying, recurrence_unit="", to_account_id=str(holiday.id))
 
-        assert _row_of(paying, _JAN_30).to_account_id == holiday.id
+        assert row_answering(paying, _JAN_30).to_account_id == holiday.id
         assert _on_the_card(seed_user, holiday) == Decimal("100.00")
 
     def test_a_new_account_whose_opening_holds_it_refuses_the_save(
@@ -365,7 +355,7 @@ class TestATransferThatNoLongerRepeats:
         row_id = _left_over(auth_client, seed_periods, paying, _JAN_30)
         later = _account_opened_on(seed_user, "Later", _FEB_10)
 
-        page = html.unescape(_edit(
+        page = html.unescape(post_edit(
             auth_client, paying, recurrence_unit="", to_account_id=str(later.id),
         ).data.decode())
 
@@ -373,7 +363,7 @@ class TestATransferThatNoLongerRepeats:
         assert "due 2026-01-30, and Later's books open 2026-02-10" in page
         db.session.expire_all()
         assert paying.recurs
-        kept = _row_of(paying, _JAN_30)
+        kept = row_answering(paying, _JAN_30)
         assert (kept.id, kept.to_account_id) == (row_id, savings_id)
 
 
@@ -392,24 +382,24 @@ class TestACardMovesItsDateAndNotTheAnswer:
         again, and the re-date or the rename after it deleted a charge the card is owed.
         Off the card it is Feb 5's again, at $100.00.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = _paying(seed_user, "bill")
         row_id = _left_over(auth_client, seed_periods, bill)
 
-        _saved(auth_client, bill, account_id=str(card.id))
-        assert _row_of(bill, _FEB_5).due_date == _FEB_14
+        save_edit(auth_client, bill, account_id=str(card.id))
+        assert row_answering(bill, _FEB_5).due_date == _FEB_14
         assert _on_the_card(seed_user, card) == Decimal("-100.00")
 
-        _saved(auth_client, bill, **_on_the_20th(_ON_OR_AFTER, _MAR_20))
-        _saved(auth_client, bill, name="Renamed")
-        kept = _row_of(bill, _FEB_5)
+        save_edit(auth_client, bill, **_on_the_20th(_ON_OR_AFTER, _MAR_20))
+        save_edit(auth_client, bill, name="Renamed")
+        kept = row_answering(bill, _FEB_5)
         assert (kept.id, kept.due_date, kept.on_card_from) == (row_id, _FEB_14, _FEB_14)
         assert _on_the_card(seed_user, card) == Decimal("-100.00")
 
-        _saved(auth_client, bill, account_id=str(seed_user["account"].id))
-        kept = _row_of(bill, _FEB_5)
+        save_edit(auth_client, bill, account_id=str(seed_user["account"].id))
+        kept = row_answering(bill, _FEB_5)
         assert (kept.id, kept.due_date, kept.on_card_from) == (row_id, _FEB_5, None)
-        assert _reads(kept, _FEB_14) == Decimal("100.00")
+        assert price_read_at(kept, _FEB_14) == Decimal("100.00")
         assert _on_the_card(seed_user, card) == Decimal("0.00")
         assert _checking(seed_user, _FEB_26) == _ONE_PAID
 
@@ -420,16 +410,16 @@ class TestACardMovesItsDateAndNotTheAnswer:
 
         $100.00 is Feb 5's price, and the $120.00 is from Feb 14 (step#5218's Decision 36).
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = _paying(seed_user, "bill")
         row_id = _left_over(auth_client, seed_periods, bill)
 
-        _saved(
+        save_edit(
             auth_client, bill, account_id=str(card.id),
             **_on_the_20th(_ON_OR_AFTER, _MAR_20),
         )
 
-        kept = _row_of(bill, _FEB_5)
+        kept = row_answering(bill, _FEB_5)
         assert (kept.id, kept.due_date, kept.on_card_from, kept.first_due_on) == (
             row_id, _FEB_14, _FEB_14, _FEB_5,
         )
@@ -440,12 +430,12 @@ class TestACardMovesItsDateAndNotTheAnswer:
         self, auth_client, seed_user,
     ):
         """Feb 5's, funded by Feb 13's paycheck: on the card, then the 20th, it is one charge."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = _paying(seed_user, "bill")
-        _funded_from(bill, _ON_OR_AFTER)
+        fund_from(bill, _ON_OR_AFTER)
 
-        _saved(auth_client, bill, account_id=str(card.id))
-        _saved(auth_client, bill, **_on_the_20th(_CONTAINING))
+        save_edit(auth_client, bill, account_id=str(card.id))
+        save_edit(auth_client, bill, **_on_the_20th(_CONTAINING))
 
         assert _live_dates(bill) == [_FEB_20, _MAR_20, _APR_20, _MAY_20]
         assert _on_the_card(seed_user, card) == Decimal("-100.00")
@@ -460,9 +450,9 @@ class TestACardMovesItsDateAndNotTheAnswer:
         today; followed again at $125.00 it still does.  It was deleted, and the card read as
         unpaid.
         """
-        card = _card(seed_user)
-        paying = _standing(seed_user, card, _FEB_5, price="100.00")
-        row = _move(auth_client, _row_of(paying, _FEB_5), seed_periods[3])
+        card = a_visa(seed_user)
+        paying = monthly_transfer(seed_user, card, _FEB_5, price="100.00")
+        row = _move(auth_client, row_answering(paying, _FEB_5), seed_periods[3])
         assert (row.due_date, row.first_due_on) == (_FEB_14, _FEB_5)
 
         _type_over(auth_client, row, "130.00")
@@ -470,14 +460,14 @@ class TestACardMovesItsDateAndNotTheAnswer:
             auth_client, paying, _follow(row), amount="115.00",
             **_on_the_20th(_ON_OR_AFTER, _MAR_20),
         )
-        kept = _row_of(paying, _FEB_5)
+        kept = row_answering(paying, _FEB_5)
         assert (kept.id, kept.due_date) == (row.id, _FEB_14)
         assert _checking(seed_user, _FEB_26) == Decimal("885.00")
         assert _on_the_card(seed_user, card) == Decimal("115.00")
 
         _type_over(auth_client, kept, "130.00")
         _answered(auth_client, paying, _follow(kept), amount="125.00")
-        assert _row_of(paying, _FEB_5).id == row.id
+        assert row_answering(paying, _FEB_5).id == row.id
         assert _checking(seed_user, _FEB_26) == Decimal("875.00")
 
     def test_a_payment_into_a_card_typed_a_date_of_its_own(
@@ -488,8 +478,8 @@ class TestACardMovesItsDateAndNotTheAnswer:
         The first payday on or after Feb 20 is Feb 27, so its $115.00 leaves with that
         paycheck, and checking still holds the $1,000.00 the day before.
         """
-        paying = _standing(seed_user, _card(seed_user), _FEB_5, price="100.00")
-        row = _move(auth_client, _row_of(paying, _FEB_5), seed_periods[3])
+        paying = monthly_transfer(seed_user, a_visa(seed_user), _FEB_5, price="100.00")
+        row = _move(auth_client, row_answering(paying, _FEB_5), seed_periods[3])
         _type_over(auth_client, row, "130.00")
 
         _answered(
@@ -497,7 +487,7 @@ class TestACardMovesItsDateAndNotTheAnswer:
             **_on_the_20th(_ON_OR_AFTER),
         )
 
-        typed = _row_of(paying, _FEB_20)
+        typed = row_answering(paying, _FEB_20)
         assert (typed.id, typed.pay_period_id) == (row.id, seed_periods[4].id)
         assert _checking(seed_user, _FEB_26) == Decimal("1000.00")
         assert _checking(seed_user, _FEB_27) == Decimal("885.00")
@@ -515,12 +505,12 @@ class TestAOneTimeItemMadeToRepeat:
         it is due that day, in a paycheck still open, so with Feb 5 saved nowhere the
         rename after it would delete a payment still owed.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         response = auth_client.post("/transfers", data={
             "name": "Once",
             "amount": "100.00",
             "from_account_id": seed_user["account"].id,
-            "to_account_id": _savings(seed_user).id,
+            "to_account_id": empty_savings(seed_user).id,
             "recurrence_unit": "",
             "start_period_id": str(seed_periods[2].id),
             "category_id": str(seed_user["categories"]["Rent"].id),
@@ -532,17 +522,17 @@ class TestAOneTimeItemMadeToRepeat:
         row = _move(auth_client, row, seed_periods[3])
         assert (row.occurs_on, row.due_date, row.first_due_on) == (_FEB_5, _FEB_5, None)
 
-        _saved(
+        save_edit(
             auth_client, once, interval_n="1",
             recurrence_unit=str(ref_cache.recurrence_unit_id(RecurrenceUnitEnum.MONTH)),
             **_on_the_20th(_ON_OR_AFTER),
         )
-        assert _row_of(once, _FEB_5).first_due_on == _FEB_5
+        assert row_answering(once, _FEB_5).first_due_on == _FEB_5
 
-        _saved(auth_client, once, to_account_id=str(card.id))
-        assert _row_of(once, _FEB_5).due_date == _FEB_14
-        _saved(auth_client, once, name="Renamed")
+        save_edit(auth_client, once, to_account_id=str(card.id))
+        assert row_answering(once, _FEB_5).due_date == _FEB_14
+        save_edit(auth_client, once, name="Renamed")
 
-        kept = _row_of(once, _FEB_5)
+        kept = row_answering(once, _FEB_5)
         assert (kept.id, kept.pay_period_id) == (row.id, seed_periods[3].id)
         assert _checking(seed_user, _FEB_26) == _ONE_PAID

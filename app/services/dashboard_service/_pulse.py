@@ -234,7 +234,7 @@ def compute_pulse_section(
     if next_period is not None:
         period_ids.append(next_period.period_id)
     unpaid = _query_unpaid_expense_rows(
-        section.cash_flow, balance_ctx.scenario_id, period_ids,
+        section.cash_flow, balance_ctx, period_ids,
     )
     # ONE valuation of that one item set, for the same reason the load is
     # shared (plan step X-au-c2): the due-soon list and the still-due totals

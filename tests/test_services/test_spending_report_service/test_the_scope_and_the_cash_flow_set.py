@@ -341,13 +341,14 @@ class TestATransferIsALegOfItsParent:
             )
             db.session.commit()
             cash_flow = CashFlowSet.single(checking)
+            ctx = BalanceContext.build(seed_user["user"].id)
 
             by_period = spending_analysis.query_expenses(
-                cash_flow, seed_user["scenario"].id,
+                cash_flow, ctx,
                 Paychecks((seed_periods[0].id,)), band,
             )
             by_span = spending_analysis.query_expenses(
-                cash_flow, seed_user["scenario"].id,
+                cash_flow, ctx,
                 AttributionSpan(
                     seed_periods[0].start_date,
                     last_covered_day(seed_periods[0]),
@@ -477,13 +478,14 @@ class TestATransferIsALegOfItsParent:
             transfer_service.hide_transfer(deleted.id, seed_user["user"].id)
             db.session.commit()
             cash_flow = CashFlowSet.single(checking)
+            ctx = BalanceContext.build(seed_user["user"].id)
 
             by_period = spending_analysis.query_expenses(
-                cash_flow, seed_user["scenario"].id, Paychecks((period.id,)),
+                cash_flow, ctx, Paychecks((period.id,)),
                 PlanBand.SETTLED,
             )
             by_span = spending_analysis.query_expenses(
-                cash_flow, seed_user["scenario"].id,
+                cash_flow, ctx,
                 AttributionSpan(period.start_date, last_covered_day(period)),
                 PlanBand.SETTLED,
             )
@@ -523,7 +525,7 @@ class TestATransferIsALegOfItsParent:
             # it is closed, and it holds no money.
             [leg], holding_money = (
                 spending_analysis.query_expenses(
-                    CashFlowSet.single(checking), seed_user["scenario"].id,
+                    CashFlowSet.single(checking), BalanceContext.build(seed_user["user"].id),
                     Paychecks((period.id,)), band,
                 )
                 for band in (PlanBand.SETTLED, PlanBand.HOLDS_MONEY)
@@ -635,7 +637,7 @@ class TestATransferIsALegOfItsParent:
             )
             db.session.commit()
             items = spending_analysis.query_expenses(
-                CashFlowSet.single(checking), seed_user["scenario"].id,
+                CashFlowSet.single(checking), BalanceContext.build(seed_user["user"].id),
                 Paychecks((period.id,)), PlanBand.SETTLED,
             )
             basis = derived_amount_basis(

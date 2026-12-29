@@ -115,14 +115,11 @@ dev = [
     "pytest-timeout>=2.4.0,<3.0.0",
     "pytest-xdist>=3.8.0,<4.0.0",
     "factory-boy>=3.3.3,<4.0.0",
-    # Date faking for the calendar sweep (``SHEKEL_FAKE_TODAY``,
-    # ``tests/conftest.py``).  Approved by the developer 2026-08-01, for
-    # exactly this purpose: the suite produced four separate defects whose
-    # only trigger was the day of the month it ran on (findings N-131, N-132,
-    # R8 and the 2026-08-01 loan pair), and a TZ shift moves the clock by
-    # about a day at most -- not to "the 1st", "a month end" or "a leap day".
-    # Test-only; the application never imports it, and the default suite run
-    # never touches it (the sweep is opt-in through the env var).
+    # Moves Python's clock inside one test, such as a session that ends or a
+    # payment's day, and in the programs the release rehearsal starts
+    # (``tools/rehearsal/side/``).  Approved by the developer 2026-08-01 for the
+    # calendar sweep, which moves the clock of its whole run without it now
+    # (``scripts/moved_clock.c``).  Test-only; the application never imports it.
     "time-machine>=3.5.1,<4.0.0",
     # YAML parsing for the deploy-layer tests (``tests/test_deploy/``), which
     # assert the structure of the compose and nginx files, and for the release

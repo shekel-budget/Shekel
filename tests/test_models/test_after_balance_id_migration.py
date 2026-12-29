@@ -16,13 +16,15 @@ import sqlalchemy
 
 from app.extensions import db
 from app.services import transfer_service
+from tests._card_charges import plan_charge
+from tests._card_payments import payday_payoff, payment_due
+from tests._card_terms import a_visa
 from tests._test_helpers import (
     freeze_today,
     load_migration_module,
     run_migration_callable,
 )
-from tests.test_services.test_card_payment_follows_what_is_owed import _payoff, _true_up
-from tests.test_services.test_card_payment_price import _card, _row, _spend
+from tests._typed_balances import true_up_card
 
 _MIGRATION = load_migration_module(
     "a7c4e9b2d6f1_the_balance_a_card_payment_came_after.py",
@@ -57,10 +59,10 @@ def test_down_and_up_again(app, seed_user, seed_periods, monkeypatch):
     """A payoff marked the day its balance was typed: down drops the name, up leaves it NULL."""
     with app.app_context():
         freeze_today(monkeypatch, _JAN_16)
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        row = _row(_payoff(seed_user, card), _JAN_16)
-        _true_up(card, "800.00", _JAN_16)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        row = payment_due(payday_payoff(seed_user, card), _JAN_16)
+        true_up_card(card, "800.00", _JAN_16)
         transfer_service.settle_transfer(row.id, row.user_id)
         db.session.commit()
         transfer_id = row.id

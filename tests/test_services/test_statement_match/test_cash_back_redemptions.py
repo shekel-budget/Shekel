@@ -48,19 +48,12 @@ from app.services.statement_match._directory import NOT_SAID
 from tests._card_items import CASH_BACK_ITEM_NAME, held_cash_back_item
 from tests._empty import EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, Kind, WhoSaid, event, events_of, match_on, share_for
+from tests._filed_lines import add_income, answered
+from tests._ledger_rows import a_transaction
+from tests._review_pass import a_scope, an_answers
+from tests._statement_rows import a_bank_line, a_rule, a_statement, an_import
 from tests._the_only import the_only
 from tests._test_helpers import create_account_of_type, is_an_envelope
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    a_scope,
-    a_statement,
-    a_transaction,
-    add_income,
-    an_answers,
-    an_import,
-    answered,
-)
 
 #: Capital One's two names for cash back, off the real files.
 _CASH_BACK = ("CASH BACK", "CREDIT-CASH BACK REWARD")

@@ -209,9 +209,31 @@ def _rule_within_definition(txn) -> AmountRule:
     Returns:
         :attr:`AmountRule.SALARY` or :attr:`AmountRule.TEMPLATE`.
     """
+    return definition_rule(txn.template, None)
+
+
+def definition_rule(template, to_account_id: int | None) -> AmountRule:
+    """Return which of rules 2, 3, 4 and the card's prices a row of *template*, saved or not.
+
+    The two readings of a definition put together: a bill's or an income's is rule 2 where a
+    profile drives it (:func:`is_paycheck_definition`) and rule 3 where none does, and a
+    transfer's is :func:`transfer_definition_rule`'s.  Both row classifiers refine by it and
+    ``definition_cash_by_row`` dispatches on it, so a row is priced by the same rule before it
+    is saved and after.
+
+    Args:
+        template: The definition; ``None`` for a row whose definition was deleted in this
+            session, which rule 3 refuses.
+        to_account_id: The account the row pays into; ``None`` for a bill or income, which
+            pays into none.
+
+    Returns:
+        Any :class:`AmountRule` but :attr:`AmountRule.OWN`, a figure no definition has.
+    """
+    if to_account_id is not None:
+        return transfer_definition_rule(template, to_account_id)
     return (
-        AmountRule.SALARY if is_paycheck_definition(txn.template)
-        else AmountRule.TEMPLATE
+        AmountRule.SALARY if is_paycheck_definition(template) else AmountRule.TEMPLATE
     )
 
 
@@ -223,7 +245,7 @@ def is_paycheck_definition(template) -> bool:
     task#3940), the twin of :func:`is_loan_payment_definition`: the row
     classifier asks it of its template, and the balance seam's estimate asks
     it of a definition whose row does not exist yet
-    (:func:`._definition_cash.transaction_definition_cash_by_row`), so the
+    (:func:`._definition_cash.definition_cash_by_row`), so the
     two decide rule 2 the same way by construction.
 
     Args:
@@ -258,7 +280,7 @@ def _rule_within_transfer_definition(xfer) -> AmountRule:
         :attr:`AmountRule.CARD_PAYMENT`, :attr:`AmountRule.LOAN_PAYMENT` or
         :attr:`AmountRule.TEMPLATE`.
     """
-    return transfer_definition_rule(xfer.template, xfer.to_account_id)
+    return definition_rule(xfer.template, xfer.to_account_id)
 
 
 def transfer_definition_rule(template, to_account_id: int | None) -> AmountRule:

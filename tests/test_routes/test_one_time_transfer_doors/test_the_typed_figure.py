@@ -16,16 +16,9 @@ from app.services.template_amount_service import amount_versions
 from tests._events import event_of
 from tests._test_helpers import transfer_amount
 from tests._definition_price import newest_price
+from tests.test_routes._row_cards import one_time_transfer, submit_transfer_card
 
-from ._helpers import (
-    _savings,
-    _one_time,
-    _survivors,
-    _recurring,
-    _submit,
-    _future,
-    _rename_definition,
-)
+from ._helpers import _savings, _survivors, _recurring, _future, _rename_definition
 
 
 class TestTheOverrideFlip:
@@ -38,8 +31,8 @@ class TestTheOverrideFlip:
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
-            xfer = _one_time(auth_client, seed_user, savings, future[0])
-            resp = _submit(auth_client, xfer, pay_period_id=str(future[1].id))
+            xfer = one_time_transfer(auth_client, seed_user, savings, future[0])
+            resp = submit_transfer_card(auth_client, xfer, pay_period_id=str(future[1].id))
             assert resp.status_code == 200, resp.data
             assert resp.headers["HX-Trigger"] == "gridRefresh"
             db.session.refresh(xfer)
@@ -54,7 +47,7 @@ class TestTheOverrideFlip:
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
             xfer = _recurring(seed_user, savings, future[0])
-            resp = _submit(auth_client, xfer, pay_period_id=str(future[1].id))
+            resp = submit_transfer_card(auth_client, xfer, pay_period_id=str(future[1].id))
             assert resp.status_code == 200, resp.data
             db.session.refresh(xfer)
             assert xfer.pay_period_id == future[1].id
@@ -66,10 +59,10 @@ class TestTheOverrideFlip:
         """Its ``$500.00`` retyped as ``$525.00`` leaves it not marked as changed by hand."""
         with app.app_context():
             savings = _savings(seed_user)
-            xfer = _one_time(
+            xfer = one_time_transfer(
                 auth_client, seed_user, savings, _future(seed_periods_today)[0],
             )
-            resp = _submit(auth_client, xfer, amount="525.00")
+            resp = submit_transfer_card(auth_client, xfer, amount="525.00")
             assert resp.status_code == 200, resp.data
             db.session.refresh(xfer)
             assert xfer.is_override is False
@@ -81,7 +74,7 @@ class TestTheOverrideFlip:
         with app.app_context():
             savings = _savings(seed_user)
             xfer = _recurring(seed_user, savings, _future(seed_periods_today)[0])
-            resp = _submit(auth_client, xfer, amount="525.00")
+            resp = submit_transfer_card(auth_client, xfer, amount="525.00")
             assert resp.status_code == 200, resp.data
             db.session.refresh(xfer)
             assert xfer.is_override is True
@@ -99,10 +92,10 @@ class TestTheRestate:
         """`$500.00` on the definition, `$525.00` typed: ONE version, both read it."""
         with app.app_context():
             savings = _savings(seed_user)
-            xfer = _one_time(
+            xfer = one_time_transfer(
                 auth_client, seed_user, savings, _future(seed_periods_today)[0],
             )
-            resp = _submit(auth_client, xfer, amount="525.00")
+            resp = submit_transfer_card(auth_client, xfer, amount="525.00")
             assert resp.status_code == 200, resp.data
             db.session.refresh(xfer)
             assert xfer.amount is None
@@ -128,10 +121,10 @@ class TestTheRestate:
         """
         with app.app_context():
             savings = _savings(seed_user)
-            xfer = _one_time(
+            xfer = one_time_transfer(
                 auth_client, seed_user, savings, _future(seed_periods_today)[0],
             )
-            resp = _submit(auth_client, xfer, amount="0.00")
+            resp = submit_transfer_card(auth_client, xfer, amount="0.00")
             assert resp.status_code == 422, resp.data
             assert "amount: Must be greater than 0." in resp.data.decode()
             db.session.expire_all()
@@ -146,14 +139,14 @@ class TestTheRestate:
         """Transfer 409's state -- OWN `$2,000.00`, flagged -- heals on a typed figure."""
         with app.app_context():
             savings = _savings(seed_user)
-            xfer = _one_time(
+            xfer = one_time_transfer(
                 auth_client, seed_user, savings, _future(seed_periods_today)[0],
             )
             state_own_amount(xfer, Decimal("2000.00"))
             xfer.is_override = True
             db.session.commit()
             assert xfer.amount_source_id is None
-            resp = _submit(auth_client, xfer, amount="2100.00")
+            resp = submit_transfer_card(auth_client, xfer, amount="2100.00")
             assert resp.status_code == 200, resp.data
             db.session.refresh(xfer)
             assert xfer.amount is None
@@ -167,10 +160,10 @@ class TestTheRestate:
         """BAL-493's whole point: the definition still speaks to the row."""
         with app.app_context():
             savings = _savings(seed_user)
-            xfer = _one_time(
+            xfer = one_time_transfer(
                 auth_client, seed_user, savings, _future(seed_periods_today)[0],
             )
-            resp = _submit(auth_client, xfer, amount="525.00")
+            resp = submit_transfer_card(auth_client, xfer, amount="525.00")
             assert resp.status_code == 200, resp.data
             db.session.expire_all()
             xfer = db.session.get(Transfer, xfer.id)
@@ -200,10 +193,10 @@ class TestTheRestate:
         """
         with app.app_context():
             savings = _savings(seed_user)
-            xfer = _one_time(
+            xfer = one_time_transfer(
                 auth_client, seed_user, savings, _future(seed_periods_today)[0],
             )
-            resp = _submit(
+            resp = submit_transfer_card(
                 auth_client, xfer, amount="525.00",
                 status_id=str(ref_cache.status_id(StatusEnum.DONE)),
             )
@@ -235,7 +228,7 @@ class TestTheRestate:
         """Two statements of what prices the pair are refused as one call."""
         with app.app_context():
             savings = _savings(seed_user)
-            xfer = _one_time(
+            xfer = one_time_transfer(
                 auth_client, seed_user, savings, _future(seed_periods_today)[0],
             )
             with pytest.raises(ValueError, match="beside amount_ownership"):
@@ -263,7 +256,7 @@ class TestTheRestate:
                 series_number=1, effective_date=future[1].start_date, amount=Decimal("300.00"),
             ))
             db.session.commit()
-            resp = _submit(
+            resp = submit_transfer_card(
                 auth_client, xfer,
                 pay_period_id=str(future[1].id), amount="325.00",
             )

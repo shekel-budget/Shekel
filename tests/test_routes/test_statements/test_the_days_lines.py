@@ -20,6 +20,7 @@ from app.utils.log_events import EVT_STATEMENT_LINE_REMOVED
 
 from tests._empty import EMPTY_LIST
 from tests._events import all_events
+from tests.test_routes._statement_upload import upload_statement
 from ._helpers import (
     _a_loan_account,
     _form_for,
@@ -29,7 +30,6 @@ from ._helpers import (
     _remove,
     _remove_forms,
     _toasts,
-    _upload,
 )
 
 #: Two lines on 03-02 and one on 03-03, oldest first as the builder chains.
@@ -57,9 +57,9 @@ class TestTheDaysPage:
         carries the day and which carries its own CSRF token and line id.
         """
         account_id = seed_user["account"].id
-        _upload(auth_client, account_id, _payload(_DAY_OF_TWO))
-        _upload(auth_client, account_id, _payload(_DAY_OF_TWO),
-                filename="again.csv")
+        upload_statement(auth_client, account_id, _payload(_DAY_OF_TWO))
+        upload_statement(auth_client, account_id, _payload(_DAY_OF_TWO),
+                         filename="again.csv")
 
         response = _page(auth_client, account_id, "2026-03-02")
 
@@ -87,7 +87,7 @@ class TestTheDaysPage:
 
     def test_a_day_with_nothing_recorded_says_so(self, auth_client, seed_user):
         """A date, not a row: an empty day is a page, and offers no Remove."""
-        _upload(auth_client, seed_user["account"].id, _payload(_DAY_OF_TWO))
+        upload_statement(auth_client, seed_user["account"].id, _payload(_DAY_OF_TWO))
 
         response = _page(auth_client, seed_user["account"].id, "2026-03-05")
 
@@ -130,7 +130,7 @@ class TestTheDaysPage:
         never a URL that no longer routes.
         """
         theirs = seed_second_user["account"].id
-        _upload(second_auth_client, theirs, _payload(_DAY_OF_TWO))
+        upload_statement(second_auth_client, theirs, _payload(_DAY_OF_TWO))
         their_line = _line_on(date(2026, 3, 3)).id
 
         assert _page(auth_client, theirs, "2026-03-03").status_code == 404
@@ -162,7 +162,7 @@ class TestTheDaysPage:
         stays.
         """
         theirs = seed_second_user["account"].id
-        _upload(second_auth_client, theirs, _payload(_DAY_OF_TWO))
+        upload_statement(second_auth_client, theirs, _payload(_DAY_OF_TWO))
         their_line = _line_on(date(2026, 3, 3)).id
         no_line = max(
             line.id for line in db.session.query(BankStatementLine)
@@ -184,7 +184,7 @@ class TestTheDaysPage:
     def test_the_statements_page_links_each_recent_day_here(self, auth_client, seed_user):
         """The way in: the recent lines' posted days."""
         account_id = seed_user["account"].id
-        _upload(auth_client, account_id, _payload(_DAY_OF_TWO))
+        upload_statement(auth_client, account_id, _payload(_DAY_OF_TWO))
 
         body = auth_client.get(
             f"/accounts/{account_id}/statements",
@@ -206,9 +206,9 @@ class TestTheRemoveDoor:
         which still lists the 03-02 line the press did not name.
         """
         account_id = seed_user["account"].id
-        _upload(auth_client, account_id, _payload(_DAY_OF_TWO))
-        _upload(auth_client, account_id, _payload(_DAY_OF_TWO),
-                filename="again.csv")
+        upload_statement(auth_client, account_id, _payload(_DAY_OF_TWO))
+        upload_statement(auth_client, account_id, _payload(_DAY_OF_TWO),
+                         filename="again.csv")
         doomed = _line_on(date(2026, 3, 2), "-25.00").id
 
         response = _remove(auth_client, account_id, doomed, "2026-03-02")
@@ -244,7 +244,7 @@ class TestTheRemoveDoor:
         has never held what the bank called a line.
         """
         account_id = seed_user["account"].id
-        _upload(auth_client, account_id, _payload(_DAY_OF_TWO))
+        upload_statement(auth_client, account_id, _payload(_DAY_OF_TWO))
         doomed = _line_on(date(2026, 3, 2), "-25.00").id
 
         with caplog.at_level(
@@ -283,7 +283,7 @@ class TestTheRemoveDoor:
         # period is never offered as creatable.
         inside = seed_user["bootstrap_period"].start_date + timedelta(days=2)
         account_id = seed_user["account"].id
-        _upload(auth_client, account_id, _payload(entries=[
+        upload_statement(auth_client, account_id, _payload(entries=[
             (inside, "-25.00", "POINT OF SALE DEBIT L340 COFFEE"),
         ]))
         line = db.session.query(BankStatementLine).one()
@@ -297,7 +297,10 @@ class TestTheRemoveDoor:
 
         body = _page(auth_client, account_id, inside).get_data(as_text=True)
         form = _form_for(body, line_id)
-        assert "It undoes the accepted match naming it;" in form
+        assert (
+            "It undoes the accepted match naming it. A row of your own goes back to the "
+            "amount and days you had entered, which can change a balance." in form
+        )
         assert (
             "It also DESTROYS 2 row(s) the review created from that match, "
             "worth -$25.00 of money the app currently records." in form
@@ -306,7 +309,10 @@ class TestTheRemoveDoor:
         response = _remove(auth_client, account_id, line_id, inside)
 
         message = _toasts(response)[0][1]
-        assert "The accepted match naming it was undone;" in message
+        assert (
+            "The accepted match naming it was undone.  Any row of your own is back at the "
+            "amount and days you had entered" in message
+        )
         assert (
             "2 row(s) the review created from that match were removed with "
             "it, worth -25.00." in message
@@ -326,7 +332,7 @@ class TestTheRemoveDoor:
         """
         inside = seed_user["bootstrap_period"].start_date + timedelta(days=2)
         account_id = seed_user["account"].id
-        _upload(auth_client, account_id, _payload(entries=[
+        upload_statement(auth_client, account_id, _payload(entries=[
             (inside, "-25.00", "POINT OF SALE DEBIT L340 COFFEE"),
         ]))
         line = db.session.query(BankStatementLine).one()
@@ -378,7 +384,7 @@ class TestTheRemoveDoor:
             )
         )
         db.session.commit()
-        _upload(auth_client, seed_user["account"].id, _payload(_DAY_OF_TWO))
+        upload_statement(auth_client, seed_user["account"].id, _payload(_DAY_OF_TWO))
         mine = _line_on(date(2026, 3, 3)).id
 
         response = _remove(auth_client, second.id, mine, "2026-03-03")
@@ -391,7 +397,7 @@ class TestTheRemoveDoor:
     def test_a_missing_or_non_row_id_is_refused_by_the_schema(self, auth_client, seed_user):
         """``RowId``: a padded id is the REAL one, refused rather than read."""
         account_id = seed_user["account"].id
-        _upload(auth_client, account_id, _payload(_DAY_OF_TWO))
+        upload_statement(auth_client, account_id, _payload(_DAY_OF_TWO))
         real = _line_on(date(2026, 3, 3)).id
 
         missing = auth_client.post(
@@ -409,7 +415,7 @@ class TestTheRemoveDoor:
     def test_a_missing_day_answers_404_and_removes_nothing(self, auth_client, seed_user):
         """The day is where every outcome lands, read before the act."""
         account_id = seed_user["account"].id
-        _upload(auth_client, account_id, _payload(_DAY_OF_TWO))
+        upload_statement(auth_client, account_id, _payload(_DAY_OF_TWO))
         real = _line_on(date(2026, 3, 3)).id
 
         response = auth_client.post(
@@ -429,7 +435,7 @@ class TestTheConfirmationAndTheReceiptNameOnlyWhatGoes:
     def test_a_skipped_line_says_its_answer_goes(self, auth_client, seed_user):
         """The skip goes with its line, and both say so."""
         account_id = seed_user["account"].id
-        _upload(auth_client, account_id, _payload(_DAY_OF_TWO))
+        upload_statement(auth_client, account_id, _payload(_DAY_OF_TWO))
         line_id = _line_on(date(2026, 3, 3)).id
         statement_match.skip_line(line_id, seed_user["user"].id, account_id)
         db.session.commit()
@@ -449,7 +455,7 @@ class TestTheConfirmationAndTheReceiptNameOnlyWhatGoes:
     def test_a_merchant_only_it_names_is_said_to_be_forgotten(self, auth_client, seed_user):
         """SECU names a merchant in parentheses; only the 03-02 line does."""
         account_id = seed_user["account"].id
-        _upload(auth_client, account_id, _payload([
+        upload_statement(auth_client, account_id, _payload([
             (date(2026, 3, 2), "-25.00",
              "POINT OF SALE DEBIT L340 COFFEE (Big Cheese Clayton)"),
             (date(2026, 3, 3), "1500.00", "ACH DEPOSIT TOWN OF CLAYTON"),
@@ -484,7 +490,7 @@ class TestTheConfirmationAndTheReceiptNameOnlyWhatGoes:
         sentence names the line's day as what it was worked out over.
         """
         account_id = seed_user["account"].id
-        _upload(auth_client, account_id, _payload(_DAY_OF_TWO))
+        upload_statement(auth_client, account_id, _payload(_DAY_OF_TWO))
         line_id = _line_on(date(2026, 3, 2), "-12.00").id
 
         body = _page(auth_client, account_id, "2026-03-02").get_data(
@@ -513,7 +519,7 @@ class TestTheConfirmationAndTheReceiptNameOnlyWhatGoes:
         asserted rather than assumed.
         """
         account_id = seed_user["account"].id
-        _upload(auth_client, account_id, _payload(_DAY_OF_TWO))
+        upload_statement(auth_client, account_id, _payload(_DAY_OF_TWO))
         assert db.session.query(Merchant).count() == 0
         first = _toasts(_remove(
             auth_client, account_id,

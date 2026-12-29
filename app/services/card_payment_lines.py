@@ -45,7 +45,7 @@ from app.services import transfer_recurrence
 from app.services._line_dates import keeps_its_cards_day, put_by_hand
 from app.services._moved_line import DatedLine, with_its_end
 from app.services.amount_ownership import owns_its_amount
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import BalanceContext, unpaid
 from app.services.card_statement import (
     DueDateSchedule,
     close_of_statement_paid_on,
@@ -71,7 +71,6 @@ from app.services.recurring_transfer_query import (
     account_paid_into,
     due_date_repeats_into,
 )
-from app.utils.balance_predicates import is_projected_clause
 from app.utils.by_day import ByDay
 
 #: How many places before the first payment due today or later the statement paired across
@@ -641,15 +640,18 @@ def _why_it_stays(
 
 
 def _next_due(template: TransferTemplate, ctx: BalanceContext) -> date | None:
-    """Return the next day *template* has a payment to make, today or later."""
-    return (
-        db.session.query(db.func.min(Transfer.due_date)).filter(
-            Transfer.transfer_template_id == template.id,
-            Transfer.scenario_id == ctx.scenario_id,
-            Transfer.is_deleted.is_(False),
-            is_projected_clause(Transfer),
-            Transfer.due_date >= ctx.as_of,
-        ).scalar()
+    """Return the next day *template* has a payment to make, today or later.
+
+    Asked once its rows are written, so of a pass of its own: *ctx* may have read what was
+    unpaid before them.
+    """
+    now = BalanceContext.build(ctx.user_id, as_of=ctx.as_of)
+    return min(
+        (
+            item.days.due_date for item in unpaid(now).items
+            if item.definition is template and item.days.due_date >= now.as_of
+        ),
+        default=None,
     )
 
 

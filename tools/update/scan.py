@@ -109,8 +109,8 @@ from tools.update.scan_seen import (REPORT, Catalogued, Interpreter, Reported, c
                                     reported, seen, seen_debian)
 
 #: Grype's ratings, lowest first, as it reads each, ignoring case: ``ParseSeverity``, which reads
-#: any other spelling as unknown (``grype/vulnerability/severity.go``, read 2026-12-16 at
-#: v0.122.1).  A rating may be missing (its JSON field is ``omitempty``,
+#: any other spelling as unknown (``grype/vulnerability/severity.go``, read 2026-12-28 at
+#: v0.124.0).  A rating may be missing (its JSON field is ``omitempty``,
 #: ``grype/presenter/models/vulnerability_metadata.go``), which Grype reads as unknown too; any
 #: other spelling deciding a match is refused, as a rating this scale does not hold, ``Important``
 #: say, could be a HIGH one read as nothing.
@@ -120,12 +120,12 @@ RED = RATINGS.index("high")
 #: The fix state of a match whose fix Grype knows.
 FIXED = "fixed"
 #: Every fix state Grype writes: the four of ``AllFixStates`` (``grype/vulnerability/fix.go``,
-#: read 2026-12-16 at v0.122.1), and none, which it writes for a match whose record holds no
+#: read 2026-12-28 at v0.124.0), and none, which it writes for a match whose record holds no
 #: metadata (``grype/presenter/models/vulnerability.go``'s ``NewVulnerability``).
 FIX_STATES = frozenset({FIXED, "not-fixed", "wont-fix", "unknown", ""})
 #: The provider of Grype's database that holds CISA's list of CVEs known to be exploited, as the
 #: scan's ``descriptor.db.providers`` names each provider the database was built from
-#: (``cmd/grype/cli/commands/root.go``'s ``dbInfo``, read 2026-12-16 at v0.122.1; Grype writes
+#: (``cmd/grype/cli/commands/root.go``'s ``dbInfo``, read 2026-12-28 at v0.124.0; Grype writes
 #: no provider at all where it could not read them).
 KEV = "kev"
 #: The providers whose records the scan relies on (ruling#4064), each with what a database
@@ -140,7 +140,7 @@ SOURCES = {"debian": "records of Debian's and could match none of the image's De
 #: An instant as Grype writes the scan's and each provider's capture: Go's RFC 3339, the
 #: scan's with nanoseconds, trailing zeros dropped (``createTimestamp``,
 #: ``grype/presenter/models/document.go``), a capture's with none (``DataProvenance``'s
-#: ``MarshalJSON``, ``grype/vulnerability/provider.go``), each read 2026-12-16 at v0.122.1.
+#: ``MarshalJSON``, ``grype/vulnerability/provider.go``), each read 2026-12-28 at v0.124.0.
 _INSTANT = re.compile(r"(?P<whole>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})"
                       r"(?:\.(?P<fraction>[0-9]{1,9}))?(?P<zone>Z|[+-][0-9]{2}:[0-9]{2})")
 #: The instant an instant's nanoseconds are counted from, and the second, in nanoseconds.
@@ -314,8 +314,8 @@ def _exploited(record: object, where: str) -> bool:
     """Whether Grype marks ``record``, a vulnerability's, known exploited.  Grype writes its
     ``knownExploited`` only where CISA's list names the CVE, as a list of that list's entries,
     each naming the CVE (``cve``), and leaves it out where the list names none (it is
-    ``omitempty``, ``grype/presenter/models/vulnerability_metadata.go``, read 2026-12-16 at
-    v0.122.1).  Any other shape is refused: an empty list or a null, say, could be a mark read
+    ``omitempty``, ``grype/presenter/models/vulnerability_metadata.go``, read 2026-12-28 at
+    v0.124.0).  Any other shape is refused: an empty list or a null, say, could be a mark read
     as none.
 
     Raises:

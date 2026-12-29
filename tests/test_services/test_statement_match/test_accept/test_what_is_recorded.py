@@ -14,13 +14,8 @@ from app.models.transaction import Transaction
 from app.services import statement_match
 
 from tests._events import event, in_balance, match_on, matches, payment_of
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_purchase,
-    a_transaction,
-    an_assertion,
-    an_import,
-)
+from tests._ledger_rows import a_purchase, a_transaction, an_assertion
+from tests._statement_rows import a_bank_line, an_import
 
 from ._helpers import _submit
 
@@ -291,11 +286,11 @@ class TestReleasingAMatch:
         # the release removes what the act CREATED, never what it named.
         assert db.session.get(Transaction, txn.id) is not None
 
-    def test_it_does_not_put_the_day_back(self, seed_user):
-        """The bank is still the best record of when that money moved.
+    def test_it_gives_his_own_day_back(self, seed_user):
+        """The bank's word goes with its line: undone, that line was not this payment.
 
-        Reverting the correction to tidy a relation would throw away the fact
-        and keep the bookkeeping.
+        Marked Paid four days after the line posted, matched, undone: his day is read again,
+        since the match wrote nothing over it (step#7252's Decision, comment 6444).
         """
         statement = an_import(seed_user)
         bank_day = seed_user["bootstrap_period"].start_date
@@ -305,12 +300,13 @@ class TestReleasingAMatch:
             status=StatusEnum.DONE, settled_on=bank_day + timedelta(days=4),
         )
         accepted = _submit(seed_user, lines=[line], transactions=[txn])
+        assert payment_of(txn).side.bank_day.day == bank_day
 
         statement_match.release_match(
             accepted.match_id, seed_user["user"].id, seed_user["account"].id,
         )
 
-        assert payment_of(txn).side.bank_day.day == bank_day
+        assert payment_of(txn).happened_on == bank_day + timedelta(days=4)
 
     def test_the_row_is_matchable_again(self, seed_user):
         """What a release restores is the QUESTION."""

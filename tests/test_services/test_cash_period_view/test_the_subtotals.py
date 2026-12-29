@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.services import cash_ledger, transaction_service
+from app.services.balance_at import unpaid
 from app.services.balance_at._cash_fold import assembled_fold, balances_at
 from tests._cards import add_card
 from tests._events import bought
@@ -89,11 +90,10 @@ class TestTheSubtotalsCountEveryAttributedRow:
         # $75.00 -- and the column exceeds it by the settled $200.00.  Since
         # task#4541 the reduction's per-item rule is the plan door
         # (``planned_deltas``), so the composition is the door's expense
-        # figures summed and negated: -(-75.00) = 75.00.  Plan step X-g4b
-        # re-pointed this off ``load_balance_transactions`` (deleted with its
-        # last caller) onto ``planned_cash_rows``, which is the loader the
-        # producer under test ACTUALLY uses: the reference is now the same row
-        # set the column is built from rather than a second loader that agreed.
+        # figures summed and negated: -(-75.00) = 75.00.  Its items are the read
+        # pass's list of what is unpaid, the one the producer under test uses: the
+        # reference is the same set the column is built from rather than a second
+        # loader that agreed.
         # The door re-applies ``is_projected`` over whatever it is handed, so
         # the figure is unchanged.
         # The basis is REQUIRED (plan step S1-c), so the reference states the
@@ -104,10 +104,11 @@ class TestTheSubtotalsCountEveryAttributedRow:
         # clearing rule beside this until plan step X-f3b (ruling **R-FM**),
         # when a purchase's posted-ness became a fact about the purchase.
         period_rows = [
-            row for row in cash_ledger.planned_cash_rows(
-                account.id, scenario.id,
-            )
-            if row.pay_period_id == seed_periods[2].id
+            side.plan
+            for side in unpaid(
+                read_pass(account, scenario, _EARLY_AS_OF),
+            ).on(account.id)
+            if side.item.period.period_id == seed_periods[2].id
         ]
         basis = basis_for(account, scenario)
         unpaid_only_expense = -sum(

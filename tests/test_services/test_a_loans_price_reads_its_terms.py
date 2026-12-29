@@ -2,7 +2,7 @@
 
 Two controls over the loan pricing tier -- the pass's
 :class:`~app.services.loan_ledger.LoanCalendars` and the amount model's
-:meth:`~app.services.cash_ledger.LoanPricing.derive_cash` over it -- moved here
+:func:`~app.services.cash_ledger.derive_cash` over it -- moved here
 from ``test_loan_payment_service/test_the_contractual_payment.py`` when
 task#3388 deleted that package's payment list and, with it, the test
 package (ruling **R-R93**).  Neither control ever graded the deleted code: the
@@ -34,6 +34,7 @@ from app.models.ref import AccountType
 from app.models.transfer import Transfer
 from app.services import account_service
 from app.services.balance_at import BalanceContext
+from app.services.cash_ledger import derive_cash
 from app.services.loan_ledger import LoanCalendars
 from tests._test_helpers import (
     create_transfer,
@@ -117,8 +118,9 @@ def _transfers_into(loan):
 
 def _last_installment_price(seed_user, loan):
     """The loan's last installment's derive-mode price, on a fresh read pass."""
-    return BalanceContext.build(seed_user["user"].id).amounts().loans.derive_cash(
-        _LAST_INSTALLMENT, _LAST_INSTALLMENT, loan.id, Decimal("0.00"),
+    return derive_cash(
+        BalanceContext.build(seed_user["user"].id).amounts(),
+        _LAST_INSTALLMENT, loan.id, Decimal("0.00"),
     )
 
 
@@ -274,10 +276,9 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
 
             with _statements_issued() as seen:
                 basis = LoanCalendars().contract_of(loan.id).calendar
-                cash = BalanceContext.build(
-                    seed_user["user"].id,
-                ).amounts().loans.derive_cash(
-                    date(2026, 3, 1), date(2026, 2, 20), loan.id, Decimal("0.00"),
+                cash = derive_cash(
+                    BalanceContext.build(seed_user["user"].id).amounts(),
+                    date(2026, 3, 1), loan.id, Decimal("0.00"),
                 )
 
             assert basis is not None
@@ -324,8 +325,8 @@ class TestOnePassReadsOneLoanCalendar:
             ctx.loan_walk(loan)
 
             with _statements_issued() as seen:
-                cash = ctx.amounts().loans.derive_cash(
-                    date(2026, 3, 1), date(2026, 2, 20), loan.id, Decimal("0.00"),
+                cash = derive_cash(
+                    ctx.amounts(), date(2026, 3, 1), loan.id, Decimal("0.00"),
                 )
 
             assert cash is not None
@@ -355,8 +356,8 @@ class TestOnePassReadsOneLoanCalendar:
             ctx.loan_walk(loan)
 
             with _statements_issued() as seen:
-                cash = ctx.amounts().loans.derive_cash(
-                    _LAST_INSTALLMENT, _LAST_INSTALLMENT, loan.id,
+                cash = derive_cash(
+                    ctx.amounts(), _LAST_INSTALLMENT, loan.id,
                     Decimal("0.00"),
                 )
 
@@ -375,8 +376,8 @@ class TestOnePassReadsOneLoanCalendar:
             ctx = BalanceContext.build(seed_user["user"].id)
 
             with _statements_issued() as seen:
-                ctx.amounts().loans.derive_cash(
-                    _LAST_INSTALLMENT, _LAST_INSTALLMENT, loan.id,
+                derive_cash(
+                    ctx.amounts(), _LAST_INSTALLMENT, loan.id,
                     Decimal("0.00"),
                 )
 
@@ -394,8 +395,8 @@ class TestOnePassReadsOneLoanCalendar:
             ctx = BalanceContext.build(seed_user["user"].id)
 
             with _statements_issued() as seen:
-                ctx.amounts().loans.derive_cash(
-                    date(2026, 3, 1), date(2026, 2, 20), loan.id, Decimal("0.00"),
+                derive_cash(
+                    ctx.amounts(), date(2026, 3, 1), loan.id, Decimal("0.00"),
                 )
 
             assert any("budget.loan_params" in sql for sql in seen), seen

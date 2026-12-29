@@ -11,7 +11,6 @@ stack.
 import calendar
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
-from typing import Protocol
 from zoneinfo import ZoneInfo
 
 # Single source of truth for the timezone the UI presents instants in.
@@ -125,89 +124,6 @@ def display_today() -> date:
         The current calendar date in :data:`DISPLAY_TIMEZONE`.
     """
     return to_display_tz(datetime.now(timezone.utc)).date()
-
-
-class DatedAssertion(Protocol):
-    """The three fields a loan anchor's chronological position is built from.
-
-    A structural type, not a base class: it names what
-    :func:`anchor_chronology_key` reads without forcing its callers onto a
-    concrete class.  The production value is
-    :class:`app.services.loan_loaders.LoanAnchorFact`, which this module must
-    not import (it would give a stdlib-only module a runtime edge to the model
-    layer, and this module is stdlib-only).
-
-    Attributes:
-        anchor_date: The civil day the balance was asserted FOR -- the business
-            date, and the first term.
-        created_at: The instant the assertion was RECORDED, aware-UTC.
-        event_id: The stored ``budget.loan_anchor_events.id``.
-    """
-
-    anchor_date: date
-    created_at: datetime
-    event_id: int
-
-
-def anchor_chronology_key(
-    anchor: DatedAssertion,
-) -> tuple[date, datetime, int]:
-    """Return a loan anchor's position in its loan's ONE chronology.
-
-    **The single definition of "which of a loan's balance assertions is later",
-    written once and called by every consumer that must agree on it** (plan step
-    X-an-b, closing finding **N-196**):
-
-    * :func:`app.services.loan_loaders.load_loan_anchor_facts` sorts its facts by
-      this, so the list every reader receives is already in chronological order,
-      and the walk resets the running balance at each anchor in that order;
-    * :func:`app.services.loan_loaders.load_standing_loan_assertions` (plan
-      step recurrence:R23) sorts the stored statements by it, and both the
-      loader above and the anchor write door's duplicate rule (ruling
-      **R-EQ**) read that list.
-
-    *A third consumer, ``loan_resolver.select_latest_anchor``, took the
-    ``max()`` of it until task#4165 deleted it with its last reader.
-    It and the walk had to name the SAME row -- the walk's last anchor decided
-    the posted balance, the resolver's seeded the replayed one -- and before
-    this function they were two inline tuples that had drifted: neither carried
-    the row id, and ``max()`` returns the FIRST maximal element where the walk
-    applies the LAST, so a tie named opposite rows.*
-
-    **It lives HERE because its callers could not share a module**, and that
-    reason went with the resolver's caller: the resolver is a runtime
-    model-free leaf (``loan_resolver/_periods.py`` takes a ``TYPE_CHECKING``-only
-    import to stay one), so neither it nor ``loan_loaders``, which imports
-    models and ``db``, could import the other.  Both of its callers since
-    task#4165 are ``loan_loaders``' own sorts.
-
-    **All three terms, and why none is optional.**  ``anchor_date`` is the
-    business day the assertion is ABOUT.  ``created_at`` orders two assertions
-    about one business day, so the last one recorded is that day's closing
-    balance -- and the synthesized origination fact carries the earliest possible
-    instant, so a true-up asserted ON the origination date still outranks it.
-    ``event_id`` makes the key TOTAL: ``created_at`` is
-    ``server_default=func.now()``, which PostgreSQL evaluates at TRANSACTION
-    START, so every row written in one transaction shares an instant --
-    ``shekel-prod-db`` carries four such rows today, and they escape a tie only
-    because no two of them share an ``anchor_date``.  The higher id wins, which
-    is the rule the write door
-    (:func:`app.services.loan_anchor_service._governing_loan_anchor`) and both cash
-    orderings already apply.
-
-    Pure: three attribute reads and a tuple, no I/O and no clock.
-
-    Args:
-        anchor: Any :class:`DatedAssertion` -- an object exposing
-            ``anchor_date``, ``created_at`` and ``event_id``.  Takes the OBJECT
-            rather than the three values because its callers pass it as a
-            ``key=`` function, which is the point: a caller that unpacked the
-            fields itself would be free to reassemble them differently.
-
-    Returns:
-        The ``(anchor_date, created_at, event_id)`` tuple, ascending-comparable.
-    """
-    return (anchor.anchor_date, anchor.created_at, anchor.event_id)
 
 
 def utc_instant(instant: datetime) -> datetime:

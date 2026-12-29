@@ -6,6 +6,7 @@ test reads off the pay calendar.
 import importlib
 import sys
 from contextlib import contextmanager
+from typing import NamedTuple
 from unittest.mock import patch
 
 from app.extensions import db
@@ -325,6 +326,16 @@ def counting_read_passes():
         BalanceContext.build = real
 
 
+class _PlantedPaycheck(NamedTuple):
+    """The one thing :class:`PlantedPricing` knows of a paycheck.
+
+    Attributes:
+        period_id: Its row's id.
+    """
+
+    period_id: int
+
+
 class PlantedPricing:
     """A stand-in for one of the amount model's live DERIVATIONS.
 
@@ -336,8 +347,9 @@ class PlantedPricing:
     reduction return") need to plant an answer without seeding a salary profile
     or a loan, and this is what they plant it with.
 
-    It satisfies the seam: :meth:`net_for` is what
-    ``salary_row_pricing.salary_net_for`` asks.
+    It satisfies the seam: :meth:`saved_paycheck` is what the paycheck rule finds a
+    row's paycheck by, and :meth:`net_on` what ``salary_row_pricing.salary_net_on``
+    asks of it.
 
     **It answered a LOAN half too until plan step X-au-g-2c-2**, and planting
     was keyed by TRANSACTION id because that half (``LoanPricing.live_cash``)
@@ -365,24 +377,33 @@ class PlantedPricing:
         """
         self._overrides = dict(overrides or {})
 
-    def net_for(self, template_id, pay_period_id):
-        """Return the planted net for one template and period, or ``None``.
+    def saved_paycheck(self, pay_period_id):
+        """Return a paycheck known by its id alone, which is all :meth:`net_on` reads.
+
+        Args:
+            pay_period_id: The row's pay period.
+        """
+        return _PlantedPaycheck(pay_period_id)
+
+    def net_on(self, template_id, period):
+        """Return the planted net for one template and paycheck, or ``None``.
 
         Args:
             template_id: The row's definition.
-            pay_period_id: The row's pay period.
+            period: The row's paycheck, from :meth:`saved_paycheck`.
 
         Returns:
             The planted ``Decimal``, or ``None`` when nothing was planted for
             that pair.
         """
-        return self._overrides.get((template_id, pay_period_id))
+        return self._overrides.get((template_id, period.period_id))
 
-    def derive_cash(self, due_date, period_start, loan_account_id, extra):
+    def contract_of(self, loan_account_id):
         """REFUSE: a planted basis cannot price a loan.
 
         :func:`planted_basis` puts this same object in ``AmountBasis.loans``,
-        where the amount model's rule 4 calls ``derive_cash``.  Without this the
+        where the amount model's rule 4 asks for the loan's terms first
+        (``cash_ledger.derive_cash``).  Without this the
         call is an ``AttributeError`` on a class that simply has no such method
         -- a failure that names the DOUBLE rather than the mistake, and one an
         adversarial review of plan step X-au-g-2c-2 asked to be made legible.
@@ -391,17 +412,11 @@ class PlantedPricing:
         the rule under test" was the whole of the guarantee before this; a
         promise a test can break silently is not one.
 
-        **The signature took a payment SHADOW until plan step X-au-f-2**, where
-        ruling **R-BAL10** re-typed the real producer onto the two dating VALUES
-        so a parent TRANSFER could answer it.  A double whose signature has
-        drifted from its subject stops standing in for it, so this mirrors the
-        real one exactly.
+        A double whose signature has drifted from its subject stops standing in for
+        it, so this mirrors :meth:`~app.services.loan_ledger.LoanCalendars.contract_of`.
 
         Args:
-            due_date: Ignored.
-            period_start: Ignored.
             loan_account_id: Ignored.
-            extra: Ignored.
 
         Raises:
             AssertionError: Always.
@@ -421,9 +436,9 @@ def planted_basis(*rows, overrides=None):
     The basis a producer would hand a valuation rule, with the live salary
     derivation planted (:class:`PlantedPricing`) so no test of a reduction needs
     a salary profile to reach the override seam.  The ``loans`` field is planted
-    with the same object, which answers nothing there: since plan step
-    X-au-g-2c-2 the only thing a caller asks it is ``derive_cash``, and a
-    reduction under test never does.
+    with the same object, which prices no loan: the first thing ``derive_cash``
+    asks it is :meth:`PlantedPricing.contract_of`, which refuses, and a
+    reduction under test never gets there.
 
     Args:
         rows: The rows this basis will price.  A basis was built OVER a row set

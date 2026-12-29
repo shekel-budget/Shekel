@@ -27,25 +27,26 @@ from app.enums import SettledDayBasisEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
-from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import cash_ledger, reconcile_service, transfer_service
 from app.services.balance_at import BalanceContext, balance_at, cash_balance_at
-from app.services.pay_calendar import calendar_for
 from app.services.settle_day import recorded_settle_day
 from app.services.status_seam import day_on_record
 from app.services.transfer_legs import transfer_sides
-from tests._empty import EMPTY_DICT
-from tests._events import (
-    BankDay,
-    HowKnown,
-    Side,
-    all_events,
-    event,
-    event_of,
-    events_of,
-    payment_of,
+from tests._card_charges import (
+    Charge,
+    groceries_envelope,
+    only_purchase_on,
+    only_row_on,
+    plan_charge,
+    swipe_card,
+    swipe_charge as _swipe_charge,
 )
+from tests._card_payments import due_date_payment, one_off_payment, payday_payoff, payment_price
+from tests._card_terms import a_visa
+from tests._empty import EMPTY_DICT
+from tests._events import BankDay, HowKnown, Side, event, event_of, events_of, payment_of
+from tests._reconcile_ticks import panel_of, sides_of, tick_and_save
 from tests._test_helpers import (
     add_txn,
     an_asserted_day,
@@ -56,18 +57,7 @@ from tests._test_helpers import (
     generate_row_of,
     outstanding_set_of,
 )
-from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _payoff,
-    _scheduled,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _one_off,
-    _price,
-    _spend,
-)
+from tests._typed_balances import true_up_card
 
 _ZERO = Decimal("0.00")
 _OWED = Decimal("-800.00")
@@ -95,34 +85,6 @@ _FEB_2 = date(2026, 2, 2)
 _FEB_27 = date(2026, 2, 27)
 #: The day ``tests/test_services/conftest.py`` holds every test of this directory at.
 _MODULE_TODAY = date(2026, 3, 20)
-
-
-def _statement(seed_user, account):
-    """The statement of *account*'s latest true-up, as the panel's route builds it."""
-    return reconcile_service.Statement(
-        calendar_for(seed_user["user"].id), account.id,
-        cash_ledger.governing_anchor(account.id), seed_user["scenario"].id,
-    )
-
-
-def _tick(statement, *, rows=(), purchases=(), transfers=(), typed=None):
-    """Tick rows, purchases and transfers on *statement*'s panel and save.
-
-    *typed* is ``{transfer id: figure}`` for a transfer's amount box typed over.
-
-    Returns:
-        How many of the ticks landed.
-    """
-    landed = reconcile_service.record_reconciliation(
-        statement,
-        reconcile_service.Ticks(
-            entry_ids=set(purchases),
-            transaction_ids=set(rows), corrections={},
-            transfer_ids=set(transfers), transfer_corrections=dict(typed or {}),
-        ),
-    )
-    db.session.commit()
-    return landed
 
 
 def _tick_a_transfer(statement, transfer, opened, *, already_counted):
@@ -154,20 +116,6 @@ def _card_at(seed_user, card, day, as_of=_JAN_21):
     return cash_balance_at(card, ctx, day)
 
 
-def _the_row(card):
-    """The one row on *card*, re-read."""
-    db.session.expire_all()
-    return db.session.query(Transaction).filter_by(account_id=card.id).one()
-
-
-def _the_swipe(card):
-    """The one purchase on *card*, as it is stored now."""
-    [swipe] = [
-        one for one in all_events() if card.id in {side.account_id for side in one.sides}
-    ]
-    return swipe
-
-
 def _offered_rows(statement):
     """``{row id: the day it is offered by}`` on *statement*'s panel."""
     return {
@@ -179,11 +127,11 @@ def _offered_rows(statement):
 
 def _bill_ticked(seed_user, seed_periods, card):
     """$800 on *card* dated Jan 3, $800 trued up Jan 20, ticked on that statement."""
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-    _true_up(card, "800.00", _JAN_20)
-    row = _the_row(card)
-    assert _tick(_statement(seed_user, card), rows={row.id}) == 1
-    return _the_row(card)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    true_up_card(card, "800.00", _JAN_20)
+    row = only_row_on(card)
+    assert tick_and_save(panel_of(seed_user, card), rows={row.id}) == 1
+    return only_row_on(card)
 
 
 class TestABillOnTheCard:
@@ -196,19 +144,19 @@ class TestABillOnTheCard:
         due Jan 27.  The control: ticked on the statement's day, Jan 27 $0.00 and
         Feb 27 $800.00.
         """
-        card = _card(seed_user)
-        template = _scheduled(seed_user, card)
+        card = a_visa(seed_user)
+        template = due_date_payment(seed_user, card)
         _bill_ticked(seed_user, seed_periods, card)
 
-        assert _price(template, _JAN_27, _JAN_21) == Decimal("800.00")
-        assert _price(template, _FEB_27, _JAN_21) == _ZERO
+        assert payment_price(template, _JAN_27, _JAN_21) == Decimal("800.00")
+        assert payment_price(template, _FEB_27, _JAN_21) == _ZERO
 
     def test_the_card_owes_it_from_its_date(self, seed_user, seed_periods):
         """The card: $0.00 on Jan 2, -$800.00 on Jan 3, Jan 19 and Jan 20.
 
         The control: $0.00 on Jan 3 through Jan 19, -$800.00 from Jan 20.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         _bill_ticked(seed_user, seed_periods, card)
 
         assert _card_at(seed_user, card, _JAN_2) == _ZERO
@@ -222,12 +170,12 @@ class TestABillOnTheCard:
         Owed at the end of Jan 15: $800.00, inside the $800 owed on Jan 20.  The
         control: Jan 16 $0.00 and Jan 30 $800.00.
         """
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
         _bill_ticked(seed_user, seed_periods, card)
 
-        assert _price(template, _JAN_16, _JAN_21) == Decimal("800.00")
-        assert _price(template, _JAN_30, _JAN_21) == _ZERO
+        assert payment_price(template, _JAN_16, _JAN_21) == Decimal("800.00")
+        assert payment_price(template, _JAN_30, _JAN_21) == _ZERO
 
     def test_it_is_marked_on_its_date_and_names_the_statement(
         self, seed_user, seed_periods,
@@ -236,7 +184,7 @@ class TestABillOnTheCard:
 
         The control: Jan 20 on the asserted basis.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _bill_ticked(seed_user, seed_periods, card)
         anchor_id = cash_ledger.governing_anchor(card.id).anchor_id
 
@@ -253,15 +201,15 @@ class TestABillOnTheCard:
         ruling#2910: the card counts it from Jan 14.  The control: offered by
         Jan 16, its paycheck's first day, and marked Jan 20.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[1], "800.00", _JAN_14)
-        _true_up(card, "800.00", _JAN_20)
-        statement = _statement(seed_user, card)
-        row = _the_row(card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[1], "800.00", _JAN_14)
+        true_up_card(card, "800.00", _JAN_20)
+        statement = panel_of(seed_user, card)
+        row = only_row_on(card)
 
         assert _offered_rows(statement) == {row.id: _JAN_14}
-        assert _tick(statement, rows={row.id}) == 1
-        assert payment_of(_the_row(card)).side.bank_day.day == _JAN_14
+        assert tick_and_save(statement, rows={row.id}) == 1
+        assert payment_of(only_row_on(card)).side.bank_day.day == _JAN_14
 
     def test_one_dated_after_the_statement_is_not_offered(
         self, seed_user, seed_periods,
@@ -272,15 +220,15 @@ class TestABillOnTheCard:
         cannot show it.  The control: offered by Jan 15, its paycheck's last day, and
         a tick marked it Jan 18, two days before it was bought.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_20)
-        _true_up(card, "0.00", _JAN_18)
-        statement = _statement(seed_user, card)
-        row = _the_row(card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_20)
+        true_up_card(card, "0.00", _JAN_18)
+        statement = panel_of(seed_user, card)
+        row = only_row_on(card)
 
         assert _offered_rows(statement) == EMPTY_DICT
-        assert _tick(statement, rows={row.id}) == 0
-        assert not _the_row(card).status.is_settled
+        assert tick_and_save(statement, rows={row.id}) == 0
+        assert not only_row_on(card).status.is_settled
 
     def test_an_envelope_keeps_the_statements_day(self, seed_user, seed_periods):
         """An $800 envelope on the card holding nothing, ticked: marked Jan 20, reconciled.
@@ -288,13 +236,13 @@ class TestABillOnTheCard:
         Ruling R-G holds an envelope's unspent budget forward (task#2928), so the
         card counts it from no day of its own and the statement's day stands.
         """
-        card = _card(seed_user)
-        _envelope(seed_user, seed_periods[0], "800.00", on_card=card)
-        _true_up(card, "800.00", _JAN_20)
-        row = _the_row(card)
+        card = a_visa(seed_user)
+        groceries_envelope(seed_user, seed_periods[0], "800.00", on_card=card)
+        true_up_card(card, "800.00", _JAN_20)
+        row = only_row_on(card)
 
-        assert _tick(_statement(seed_user, card), rows={row.id}) == 1
-        row = _the_row(card)
+        assert tick_and_save(panel_of(seed_user, card), rows={row.id}) == 1
+        row = only_row_on(card)
         assert event_of(row).side.bank_day == BankDay(
             _JAN_20, HowKnown.BALANCE,
         )
@@ -309,27 +257,18 @@ class TestABillOnTheCard:
         The opening balance already holds it, so the card counts it from no day of
         its own; marked on its date it would be refused as inside the opening.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_1)
-        _true_up(card, "800.00", _JAN_20)
-        row = _the_row(card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_1)
+        true_up_card(card, "800.00", _JAN_20)
+        row = only_row_on(card)
 
-        assert _tick(_statement(seed_user, card), rows={row.id}) == 1
-        row = _the_row(card)
+        assert tick_and_save(panel_of(seed_user, card), rows={row.id}) == 1
+        row = only_row_on(card)
         assert event_of(row).side.bank_day == BankDay(
             _JAN_20, HowKnown.BALANCE,
         )
         # The stored word, for the reason :func:`_stored_kind` gives.
         assert day_on_record(row) == an_asserted_day(_JAN_20)
-
-
-def _sides(transfer):
-    """``{account id: (day, how it is known, balance id)}``: each side of *transfer*, re-read."""
-    db.session.expire_all()
-    return {
-        side.account_id: (side.bank_day.day, side.bank_day.known, side.in_balance_id)
-        for side in event_of(transfer).sides
-    }
 
 
 def _stored_kind(transfer, card):
@@ -359,9 +298,9 @@ def _payment(seed_user, seed_periods, card):
     Returns:
         The $200 transfer, still Projected.
     """
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-    transfer = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
-    _true_up(card, "600.00", _JAN_20)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    transfer = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_5)
+    true_up_card(card, "600.00", _JAN_20)
     return transfer
 
 
@@ -382,12 +321,12 @@ class TestAPaymentIntoTheCard:
 
         The control: the card's side Jan 20 asserted, checking's Jan 20 borrowed.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         transfer = _payment(seed_user, seed_periods, card)
         anchor_id = cash_ledger.governing_anchor(card.id).anchor_id
 
-        assert _tick(_statement(seed_user, card), transfers={transfer.id}) == 1
-        assert _sides(transfer) == {
+        assert tick_and_save(panel_of(seed_user, card), transfers={transfer.id}) == 1
+        assert sides_of(transfer) == {
             card.id: (_JAN_5, HowKnown.BALANCE, anchor_id),
             seed_user["account"].id: (_JAN_5, HowKnown.WORKED_OUT, None),
         }
@@ -401,7 +340,7 @@ class TestAPaymentIntoTheCard:
         -$400.00 (ruling#6503).  The control: -$800.00 through Jan 19, the $200 counted
         from Jan 20, so the card owed $200 more Jan 5-19.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         transfer = _payment(seed_user, seed_periods, card)
         days = (_JAN_4, _JAN_5, _JAN_19, _JAN_20, _JAN_22)
         assert [_card_at(seed_user, card, day) for day in days] == [
@@ -409,7 +348,7 @@ class TestAPaymentIntoTheCard:
             Decimal("-600.00"), Decimal("-400.00"),
         ]
 
-        assert _tick(_statement(seed_user, card), transfers={transfer.id}) == 1
+        assert tick_and_save(panel_of(seed_user, card), transfers={transfer.id}) == 1
         assert [_card_at(seed_user, card, day) for day in days] == [
             Decimal("-800.00"), Decimal("-600.00"), Decimal("-600.00"),
             Decimal("-600.00"), Decimal("-600.00"),
@@ -422,11 +361,11 @@ class TestAPaymentIntoTheCard:
         tomorrow (ruling R-G): $1,000.00 through Jan 21.  The control: $1,000.00
         through Jan 19, $800.00 from Jan 20.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         transfer = _payment(seed_user, seed_periods, card)
         assert _checking_at(seed_user, _JAN_21) == Decimal("1000.00")
 
-        assert _tick(_statement(seed_user, card), transfers={transfer.id}) == 1
+        assert tick_and_save(panel_of(seed_user, card), transfers={transfer.id}) == 1
         assert [
             _checking_at(seed_user, day) for day in (_JAN_4, _JAN_5, _JAN_19, _JAN_20)
         ] == [
@@ -447,11 +386,11 @@ class TestAPaymentIntoTheCard:
         checking no longer reads that $200 high: a balance typed for it is a check
         (ruling#5020), where it had set the balance and hidden the payment.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         transfer = _payment(seed_user, seed_periods, card)
         _checking_true_up(seed_user, typed, _JAN_10)
 
-        assert _tick(_statement(seed_user, card), transfers={transfer.id}) == 1
+        assert tick_and_save(panel_of(seed_user, card), transfers={transfer.id}) == 1
         assert _checking_at(seed_user, _JAN_21) == Decimal("800.00")
         assert left_unexplained(seed_user["account"], _JAN_21) == Decimal(unexplained)
 
@@ -460,18 +399,18 @@ class TestAPaymentIntoTheCard:
 
         The control: offered by Jan 16, its paycheck's first day.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        transfer = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_14)
-        _true_up(card, "600.00", _JAN_20)
-        statement = _statement(seed_user, card)
-        row = _the_row(card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        transfer = one_off_payment(seed_user, card, seed_periods[1], "200.00", _JAN_14)
+        true_up_card(card, "600.00", _JAN_20)
+        statement = panel_of(seed_user, card)
+        row = only_row_on(card)
 
         assert _offered_rows(statement) == {
             row.id: _JAN_3, (transfer.id, card.id): _JAN_14,
         }
-        assert _tick(statement, transfers={transfer.id}) == 1
-        assert _sides(transfer)[card.id][0] == _JAN_14
+        assert tick_and_save(statement, transfers={transfer.id}) == 1
+        assert sides_of(transfer)[card.id][0] == _JAN_14
 
     def test_one_dated_on_the_true_ups_day_takes_its_own(
         self, seed_user, seed_periods,
@@ -481,13 +420,13 @@ class TestAPaymentIntoTheCard:
         A true-up closes its own day, so it holds money dated that day.  The
         control: Jan 20 asserted, the statement's day.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        transfer = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_20)
-        _true_up(card, "600.00", _JAN_20)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        transfer = one_off_payment(seed_user, card, seed_periods[1], "200.00", _JAN_20)
+        true_up_card(card, "600.00", _JAN_20)
 
-        assert _tick(_statement(seed_user, card), transfers={transfer.id}) == 1
-        assert _sides(transfer)[card.id][0] == _JAN_20
+        assert tick_and_save(panel_of(seed_user, card), transfers={transfer.id}) == 1
+        assert sides_of(transfer)[card.id][0] == _JAN_20
         assert _stored_kind(transfer, card) is SettledDayBasisEnum.ENTERED
 
     def test_one_dated_after_the_statement_is_not_offered(
@@ -500,13 +439,13 @@ class TestAPaymentIntoTheCard:
         and a tick dated it Jan 18 on both accounts, two days before its date,
         absorbing the $200 into the Jan 18 true-up.
         """
-        card = _card(seed_user)
-        transfer = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_20)
-        _true_up(card, "0.00", _JAN_18)
-        statement = _statement(seed_user, card)
+        card = a_visa(seed_user)
+        transfer = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_20)
+        true_up_card(card, "0.00", _JAN_18)
+        statement = panel_of(seed_user, card)
 
         assert _offered_rows(statement) == EMPTY_DICT
-        assert _tick(statement, transfers={transfer.id}) == 0
+        assert tick_and_save(statement, transfers={transfer.id}) == 0
         db.session.expire_all()
         assert db.session.get(Transfer, transfer.id).status_id == (
             ref_cache.status_id(StatusEnum.PROJECTED)
@@ -525,12 +464,12 @@ class TestAPaymentOnTheCardsBooks:
         no day of its own for it.  Unpaid it was still to come off the card, inside no
         balance (step#6528), so the tick takes it off once.
         """
-        card = _card(seed_user)
-        transfer = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_1)
-        _true_up(card, "0.00", _JAN_20)
+        card = a_visa(seed_user)
+        transfer = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_1)
+        true_up_card(card, "0.00", _JAN_20)
 
-        assert _tick(_statement(seed_user, card), transfers={transfer.id}) == 1
-        sides = _sides(transfer)
+        assert tick_and_save(panel_of(seed_user, card), transfers={transfer.id}) == 1
+        sides = sides_of(transfer)
         assert {side: sides[side][:2] for side in sides} == {
             card.id: (_JAN_20, HowKnown.BALANCE),
             seed_user["account"].id: (_JAN_20, HowKnown.WORKED_OUT),
@@ -552,7 +491,7 @@ class TestAPaymentOnTheCardsBooks:
         may keep that date, as an overdue one (finding#3050): what it is told names the account
         and the payment.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         late = create_account_via_service(
             seed_user, db.session, "Checking", "Second Checking",
             Decimal("1000.00"), _JAN_10,
@@ -571,14 +510,14 @@ class TestAPaymentOnTheCardsBooks:
             due_date=_JAN_5,
         ))
         db.session.commit()
-        _true_up(card, "0.00", _JAN_20)
+        true_up_card(card, "0.00", _JAN_20)
 
         with pytest.raises(
             ValidationError,
             match="already out of the .1,000.00 you opened Second Checking with on Jan 10. "
                   "Nothing was saved. The payment is Extra to the Visa",
         ):
-            _tick(_statement(seed_user, card), transfers={transfer.id})
+            tick_and_save(panel_of(seed_user, card), transfers={transfer.id})
         db.session.rollback()
         db.session.expire_all()
         assert db.session.get(Transfer, transfer.id).status_id == (
@@ -586,19 +525,19 @@ class TestAPaymentOnTheCardsBooks:
         )
 
         assert _tick_a_transfer(
-            _statement(seed_user, card), transfer, late, already_counted=already_out,
+            panel_of(seed_user, card), transfer, late, already_counted=already_out,
         ) == 1
         assert _card_at(seed_user, late, _JAN_20) == left
 
 
 def _swipe_ticked(seed_user, seed_periods, card):
     """$800 swiped on *card* Jan 3 in a checking envelope, ticked on the Jan 20 statement."""
-    row = _envelope(seed_user, seed_periods[0], "800.00")
-    _swipe(seed_user, row, card, "800.00", _JAN_3)
-    _true_up(card, "800.00", _JAN_20)
-    swipe = _the_swipe(card)
-    assert _tick(_statement(seed_user, card), purchases={swipe.ref}) == 1
-    return _the_swipe(card)
+    row = groceries_envelope(seed_user, seed_periods[0], "800.00")
+    swipe_card(seed_user, row, card, "800.00", _JAN_3)
+    true_up_card(card, "800.00", _JAN_20)
+    swipe = only_purchase_on(card)
+    assert tick_and_save(panel_of(seed_user, card), purchases={swipe.ref}) == 1
+    return only_purchase_on(card)
 
 
 class TestASwipeOnTheCard:
@@ -609,12 +548,12 @@ class TestASwipeOnTheCard:
 
         The control: Jan 27 $0.00, Feb 27 $800.00, the card $0.00 through Jan 19.
         """
-        card = _card(seed_user)
-        template = _scheduled(seed_user, card)
+        card = a_visa(seed_user)
+        template = due_date_payment(seed_user, card)
         _swipe_ticked(seed_user, seed_periods, card)
 
-        assert _price(template, _JAN_27, _JAN_21) == Decimal("800.00")
-        assert _price(template, _FEB_27, _JAN_21) == _ZERO
+        assert payment_price(template, _JAN_27, _JAN_21) == Decimal("800.00")
+        assert payment_price(template, _FEB_27, _JAN_21) == _ZERO
         assert _card_at(seed_user, card, _JAN_2) == _ZERO
         assert _card_at(seed_user, card, _JAN_3) == _OWED
         assert _card_at(seed_user, card, _JAN_19) == _OWED
@@ -624,7 +563,7 @@ class TestASwipeOnTheCard:
 
         The control: Jan 20 on the asserted basis.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         swipe = _swipe_ticked(seed_user, seed_periods, card)
 
         assert swipe.side.bank_day == BankDay(_JAN_3, HowKnown.BALANCE)
@@ -643,14 +582,14 @@ class TestASwipeOnTheCard:
         review's mutation, every swipe taking the first one's day, read Jan 1 or
         Jan 3 for all three.
         """
-        card = _card(seed_user)
-        row = _envelope(seed_user, seed_periods[0], "300.00")
+        card = a_visa(seed_user)
+        row = groceries_envelope(seed_user, seed_periods[0], "300.00")
         for on in (_JAN_1, _JAN_3, _JAN_7):
-            _swipe(seed_user, row, card, "100.00", on, name=f"Kroger {on.day}")
-        _true_up(card, "300.00", _JAN_20)
+            _swipe_charge(seed_user, row, card, Charge(f"Kroger {on.day}", "100.00", on))
+        true_up_card(card, "300.00", _JAN_20)
         refs = {swipe.description: swipe.ref for swipe in events_of(row)}
 
-        assert _tick(_statement(seed_user, card), purchases=set(refs.values())) == 3
+        assert tick_and_save(panel_of(seed_user, card), purchases=set(refs.values())) == 3
         stamped = {name: event(ref).side.bank_day for name, ref in refs.items()}
         assert stamped == {
             "Kroger 1": BankDay(_JAN_2, HowKnown.BALANCE),
@@ -667,16 +606,16 @@ class TestASwipeOnTheCard:
         statement's Jan 20, as it was until ruling#5060, the tick would take the
         $800.00 off Jan 2 through Jan 19.
         """
-        card = _card(seed_user)
-        row = _envelope(seed_user, seed_periods[0], "800.00")
-        _swipe(seed_user, row, card, "800.00", _JAN_1)
-        _true_up(card, "800.00", _JAN_20)
-        swipe = _the_swipe(card)
+        card = a_visa(seed_user)
+        row = groceries_envelope(seed_user, seed_periods[0], "800.00")
+        swipe_card(seed_user, row, card, "800.00", _JAN_1)
+        true_up_card(card, "800.00", _JAN_20)
+        swipe = only_purchase_on(card)
         days = (_JAN_1, _JAN_2, _JAN_19)
         read = [_ZERO, _OWED, _OWED]
         assert [_card_at(seed_user, card, day) for day in days] == read
 
-        assert _tick(_statement(seed_user, card), purchases={swipe.ref}) == 1
+        assert tick_and_save(panel_of(seed_user, card), purchases={swipe.ref}) == 1
         assert event(swipe.ref).side.bank_day == BankDay(_JAN_2, HowKnown.BALANCE)
         assert [_card_at(seed_user, card, day) for day in days] == read
         assert _card_at(seed_user, card, _JAN_20) == _OWED
@@ -704,11 +643,11 @@ class TestAPaycheckThatHasNotStarted:
 
         The card owes $0.00 on Jan 13 and $800.00 from Jan 14, ticked as unticked.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[1], "800.00", _JAN_14)
-        _true_up(card, "800.00", _JAN_15)
-        statement = _statement(seed_user, card)
-        row = _the_row(card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[1], "800.00", _JAN_14)
+        true_up_card(card, "800.00", _JAN_15)
+        statement = panel_of(seed_user, card)
+        row = only_row_on(card)
 
         [offer] = [group.settle for group in outstanding_set_of(statement).groups]
         assert (offer.key, offer.attributed_on, offer.amount) == (
@@ -716,8 +655,8 @@ class TestAPaycheckThatHasNotStarted:
         )
         unticked = [_card_at(seed_user, card, day) for day in (_JAN_13, _JAN_14, _JAN_16)]
         assert unticked == [_ZERO, _OWED, _OWED]
-        assert _tick(statement, rows={row.id}) == 1
-        assert payment_of(_the_row(card)).side.bank_day.day == _JAN_14
+        assert tick_and_save(statement, rows={row.id}) == 1
+        assert payment_of(only_row_on(card)).side.bank_day.day == _JAN_14
         assert [
             _card_at(seed_user, card, day) for day in (_JAN_13, _JAN_14, _JAN_16)
         ] == unticked
@@ -726,34 +665,34 @@ class TestAPaycheckThatHasNotStarted:
         self, seed_user, seed_periods,
     ):
         """$200 sent to the card dated Jan 14, $600 owed on Jan 15: dated Jan 14 on both sides."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        transfer = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_14)
-        _true_up(card, "600.00", _JAN_15)
-        statement = _statement(seed_user, card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        transfer = one_off_payment(seed_user, card, seed_periods[1], "200.00", _JAN_14)
+        true_up_card(card, "600.00", _JAN_15)
+        statement = panel_of(seed_user, card)
 
         assert _offered_rows(statement)[(transfer.id, card.id)] == _JAN_14
-        assert _tick(statement, transfers={transfer.id}) == 1
-        sides = _sides(transfer)
+        assert tick_and_save(statement, transfers={transfer.id}) == 1
+        sides = sides_of(transfer)
         assert (sides[card.id][0], sides[seed_user["account"].id][0]) == (_JAN_14, _JAN_14)
 
     def test_one_whose_date_has_not_come_is_not_offered(self, seed_user, seed_periods):
         """Dated Jan 16, the day its paycheck starts: a Jan 15 balance cannot show it."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[1], "800.00", _JAN_16)
-        _true_up(card, "0.00", _JAN_15)
-        statement = _statement(seed_user, card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[1], "800.00", _JAN_16)
+        true_up_card(card, "0.00", _JAN_15)
+        statement = panel_of(seed_user, card)
 
         assert _offered_rows(statement) == EMPTY_DICT
-        assert _tick(statement, rows={_the_row(card).id}) == 0
+        assert tick_and_save(statement, rows={only_row_on(card).id}) == 0
 
     def test_an_envelope_there_is_not_offered(self, seed_user, seed_periods):
         """An envelope's unspent budget has no date of its own, so its paycheck's start is it."""
-        card = _card(seed_user)
-        _envelope(seed_user, seed_periods[1], "800.00", on_card=card)
-        _true_up(card, "0.00", _JAN_15)
+        card = a_visa(seed_user)
+        groceries_envelope(seed_user, seed_periods[1], "800.00", on_card=card)
+        true_up_card(card, "0.00", _JAN_15)
 
-        assert _offered_rows(_statement(seed_user, card)) == EMPTY_DICT
+        assert _offered_rows(panel_of(seed_user, card)) == EMPTY_DICT
 
     def test_the_list_of_checking_still_waits_for_the_paycheck(self, seed_user, seed_periods):
         """The same $800 on checking: the plan holds it to Jan 16, and so does the list."""
@@ -764,10 +703,10 @@ class TestAPaycheckThatHasNotStarted:
         db.session.commit()
         checking = seed_user["account"]
         _checking_true_up(seed_user, "1000.00", _JAN_15)
-        assert _offered_rows(_statement(seed_user, checking)) == EMPTY_DICT
+        assert _offered_rows(panel_of(seed_user, checking)) == EMPTY_DICT
 
         _checking_true_up(seed_user, "200.00", _JAN_16)
-        assert list(_offered_rows(_statement(seed_user, checking)).values()) == [_JAN_16]
+        assert list(_offered_rows(panel_of(seed_user, checking)).values()) == [_JAN_16]
 
 
 class TestCheckingIsUnchanged:
@@ -785,7 +724,7 @@ class TestCheckingIsUnchanged:
         db.session.commit()
         _checking_true_up(seed_user, "200.00", _JAN_20)
 
-        assert _tick(_statement(seed_user, seed_user["account"]), rows={row.id}) == 1
+        assert tick_and_save(panel_of(seed_user, seed_user["account"]), rows={row.id}) == 1
         assert payment_of(row).side.bank_day == BankDay(_JAN_20, HowKnown.BALANCE)
         ctx = BalanceContext.build(seed_user["user"].id, as_of=_JAN_21)
         assert balance_at(seed_user["account"], ctx, _JAN_20) == Decimal("200.00")
@@ -798,12 +737,12 @@ class TestCheckingIsUnchanged:
         )
         row = generate_row_of(template, seed_periods[0])
         db.session.commit()
-        _swipe(seed_user, row, seed_user["account"], "60.00", _JAN_3)
+        swipe_card(seed_user, row, seed_user["account"], "60.00", _JAN_3)
         _checking_true_up(seed_user, "940.00", _JAN_20)
         swipe = event_of(row)
 
-        assert _tick(
-            _statement(seed_user, seed_user["account"]), purchases={swipe.ref},
+        assert tick_and_save(
+            panel_of(seed_user, seed_user["account"]), purchases={swipe.ref},
         ) == 1
         assert event(swipe.ref).side.bank_day == BankDay(_JAN_20, HowKnown.BALANCE)
 
@@ -817,13 +756,13 @@ class TestCheckingIsUnchanged:
         keeps Jan 5 (ruling#4906,
         ``test_card_payment_marked_from_checking_keeps_its_date.py``).
         """
-        card = _card(seed_user)
-        transfer = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
+        card = a_visa(seed_user)
+        transfer = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_5)
         _checking_true_up(seed_user, "800.00", _JAN_20)
         checking = seed_user["account"]
 
-        assert _tick(_statement(seed_user, checking), transfers={transfer.id}) == 1
-        assert _sides(transfer)[checking.id] == (
+        assert tick_and_save(panel_of(seed_user, checking), transfers={transfer.id}) == 1
+        assert sides_of(transfer)[checking.id] == (
             _JAN_20, HowKnown.BALANCE,
             cash_ledger.governing_anchor(checking.id).anchor_id,
         )

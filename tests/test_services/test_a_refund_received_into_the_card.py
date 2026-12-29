@@ -27,14 +27,11 @@ import pytest
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.services.transaction_service import settle_transaction
+from tests._card_payments import checking_and_card, payday_payoff, payment_price
+from tests._card_terms import a_visa
 from tests._events import events_of
 from tests._test_helpers import add_txn, an_entered_day, create_account_of_type
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _on_the_card,
-    _payoff,
-)
-from tests.test_services.test_card_payment_price import _card, _price
+from tests.test_services.test_card_payment_follows_what_is_owed import _on_the_card
 
 _JAN_8 = date(2026, 1, 8)
 _JAN_15 = date(2026, 1, 15)
@@ -74,17 +71,17 @@ class TestARefundReceivedIntoTheVisa:
         back to it), and the Visa owes $800.00 - $25.00 = $775.00, which is what
         the Jan 16 payoff row covers.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        payoff = _payoff(seed_user, card)
+        payoff = payday_payoff(seed_user, card)
         refund = _refund(seed_user, seed_periods[0])
 
         _received(refund, card)
 
-        assert _balances(seed_user, card, _AS_OF, _JAN_15) == (
+        assert checking_and_card(seed_user, card, _AS_OF, _JAN_15) == (
             Decimal("1000.00"), Decimal("-775.00"),
         )
-        assert _price(payoff, _JAN_16, _AS_OF) == Decimal("775.00")
+        assert payment_price(payoff, _JAN_16, _AS_OF) == Decimal("775.00")
 
     def test_left_on_checking_it_reads_1025_and_the_visa_800(
         self, seed_user, seed_periods,
@@ -95,17 +92,17 @@ class TestARefundReceivedIntoTheVisa:
         the Jan 16 payoff row is $800.00: what option B of ruling#3310
         called $25.00 too high.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         _on_the_card(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        payoff = _payoff(seed_user, card)
+        payoff = payday_payoff(seed_user, card)
         refund = _refund(seed_user, seed_periods[0])
 
         _received(refund)
 
-        assert _balances(seed_user, card, _AS_OF, _JAN_15) == (
+        assert checking_and_card(seed_user, card, _AS_OF, _JAN_15) == (
             Decimal("1025.00"), Decimal("-800.00"),
         )
-        assert _price(payoff, _JAN_16, _AS_OF) == Decimal("800.00")
+        assert payment_price(payoff, _JAN_16, _AS_OF) == Decimal("800.00")
 
 
 class TestOnlyMoneyComingInMayNameACard:
@@ -115,7 +112,7 @@ class TestOnlyMoneyComingInMayNameACard:
         self, seed_user, seed_periods,
     ):
         """The same $25.00 as a bill: Paid naming the Visa is Credit's, refused whole."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = add_txn(
             db.session, seed_user, seed_periods[0], "Hotel", Decimal("25.00"),
             due_date=_JAN_8,
@@ -136,7 +133,7 @@ class TestOnlyMoneyComingInMayNameACard:
         self, seed_user, seed_periods,
     ):
         """A 401(k) is neither cash nor a card: the sentence names all three it may be."""
-        _card(seed_user)
+        a_visa(seed_user)
         retirement = create_account_of_type(
             seed_user, db.session, "401(k)", "Work 401(k)",
         )

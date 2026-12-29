@@ -26,6 +26,7 @@ from app.extensions import db
 from app.services.balance_at import BalanceContext, card_rewards, cash_balance_at
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
+from tests._card_charges import envelope_on_card
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import create_account_of_type, freeze_today
 from tests.test_routes._card_terms_page import (
@@ -37,7 +38,6 @@ from tests.test_routes._card_terms_page import (
     terms_form,
     terms_of,
 )
-from tests.test_services.test_card_rewards import _bought
 
 
 @pytest.fixture(name="on_dec_23")
@@ -316,7 +316,7 @@ class TestAChangeEnteredAfterFromAnEarlierDay:
             ("1200.00", date(2026, 1, 10)), ("1200.00", date(2026, 1, 20)),
             ("2000.00", date(2026, 4, 28)),
         ):
-            _bought(seed_user, seed_periods, card, (amount, on, on))
+            envelope_on_card(seed_user, seed_periods, card, (amount, on, on))
         url = f"/accounts/{card.id}/card/terms"
 
         first = emitted_form(terms_form(card_page(auth_client, card)))

@@ -39,6 +39,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from functools import cached_property
+from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.services.account_projection import is_revolving
@@ -47,33 +48,37 @@ from app.services.cash_ledger import (
     CashLedgerWalk,
     AmountBasis,
     account_opening_fact,
-    planned_cash_rows,
     planned_deltas,
     transfer_amount_rule,
 )
-from app.services.money_moved import Share, own_date_on_a_card
-from app.services.pay_calendar import FiledRow, PayCalendar
+from app.services.money_moved import Share, on_its_way, own_date_on_a_card
+from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
 from app.services.transfer_legs import PlanItem, PlanParent, TransferLeg, parent_of
+from app.services.unpaid_item import UnpaidSide
 from app.utils.books_boundary import books_hold, first_movement_day
 from app.utils.money import ZERO
 from app.utils.plan_landing import landing_day
 
 from ._assertions import CardLine
+from ._unpaid import unpaid
 
-#: One plan item: a row or a transfer's side still planned, or money on its way.
-_PlanItem = PlanItem | Share
+if TYPE_CHECKING:
+    # Type-only: the read pass imports the seam, never the reverse
+    # (``_context``'s docstring, task#4520).
+    from ._context import BalanceContext
+
+#: One plan item: the account's side of something unpaid, or money on its way.
+_PlanItem = UnpaidSide | Share
+
+#: What the day rules are asked of: a plan item, or a stored row whatever its status.
+_DatedItem = _PlanItem | PlanItem
 
 
-def plan_of(item: _PlanItem) -> PlanItem:
-    """Return the budgeted item *item* is or was spent under.
-
-    Args:
-        item: A plan item.
-
-    Returns:
-        A share's plan, else *item* itself.
-    """
-    return item.plan if isinstance(item, Share) else item
+def is_a_transfers_side(item: _DatedItem) -> bool:
+    """Return whether *item* is one side of a transfer, and not a bill, an income or a purchase."""
+    if isinstance(item, UnpaidSide):
+        return item.item.is_transfer
+    return isinstance(item, TransferLeg)
 
 
 @dataclass(frozen=True)
@@ -81,14 +86,13 @@ class _WorkedOutRow:
     """A card's worked-out payment still in the plan, and its two days.
 
     Attributes:
-        leg: The to-side :class:`~app.services.transfer_legs.TransferLeg`, on
-            the card.
+        side: The card's side of it.
         dated_on: The day the payment is dated (:func:`dated_on_a_card`).
         lands_on: The day its money joins the card's running total: *dated_on*
             clamped up to the reader's tomorrow (ruling R-G).
     """
 
-    leg: TransferLeg
+    side: UnpaidSide
     dated_on: date
     lands_on: date
 
@@ -102,7 +106,7 @@ class OwnDatedItem:
     ledger (:func:`~._card_books.card_books`).
 
     Attributes:
-        item: A still-Projected row or a purchase in flight.
+        item: An unpaid bill or income, or a purchase in flight.
         day: The day the card counts it from (:func:`own_day_on_a_card`).
         net: What it moves the card by, signed into the account: negative for
             a purchase, positive for a refund.
@@ -121,7 +125,7 @@ class OwnDatedItem:
         movement takes once recorded: a row's category, or a purchase's envelope's
         (task#4583).
         """
-        return plan_of(self.item)
+        return self.item.plan
 
     @property
     def parent(self) -> PlanParent:
@@ -156,9 +160,8 @@ class HeldItem:
     One element of :attr:`_CashPlan.held`.
 
     Attributes:
-        item: A still-Projected row, the account's side of a transfer, or a
-            purchase in flight; never a card's worked-out payment, which is
-            priced off this very running total.
+        item: The account's side of something unpaid, or a purchase in flight; never
+            a card's worked-out payment, which is priced off this very running total.
         held_from: The day the running total takes it in: the day it lands
             (ruling R-G, :attr:`_CashPlan.by_day`), or on a card the day it
             counts from by its own date (:attr:`OwnDatedItem.day`).
@@ -183,12 +186,8 @@ class _CashPlan:
     pass's context was built on).
 
     Attributes:
-        rows: What :func:`~app.services.cash_ledger.planned_cash_rows` loads,
-            unwindowed: every still-Projected contributing row of the
-            account's OWN, one
-            :class:`~app.services.transfer_legs.TransferLeg` per
-            still-projected transfer the account is on (ruling
-            **R-BAL13**), and one
+        rows: The account's side of everything unpaid (:func:`~._unpaid.unpaid`), its
+            own bills and income by row id and then its transfers, and after them one
             :class:`~app.services.money_moved.Share` per un-dated
             purchase on the account (ruling **R-BAL77**).
         by_day: The same items keyed by the day each LANDS on (ruling R-G's
@@ -319,7 +318,7 @@ class _CashPlan:
         Raises:
             AmountUnresolvable: From the amount model, as :attr:`deltas`.
         """
-        return planned_deltas([row.leg for row in self.worked_out], self.basis)
+        return planned_deltas([row.side for row in self.worked_out], self.basis)
 
     @cached_property
     def assembled_deltas(self) -> "dict[_PlanItem, Decimal]":
@@ -336,16 +335,12 @@ class _CashPlan:
 
 
 def _cash_plan(
-    account: Account,
-    basis: AmountBasis,
-    as_of: date,
-    calendar: PayCalendar,
-    walk: CashLedgerWalk,
+    account: Account, ctx: "BalanceContext", walk: CashLedgerWalk,
 ) -> _CashPlan:
     """Load the account's plan and key each row onto the day it lands on.
 
     The PLANNED tier's load, and the reason it lives in this READER rather than
-    in the clock-free leaf: a plan's effective date is a function of *as_of*
+    in the clock-free leaf: a plan's effective date is a function of the pass's day
     (ruling R-G), exactly as the loan plan's is (plan step C6a).
 
     **Where a planned row lands.**  Its nominal day is :func:`counted_day`'s, the
@@ -370,27 +365,15 @@ def _cash_plan(
     no due date and no period to clamp into, held from tomorrow and never
     from before it was made.  Its BUDGET column stays its parent's.
 
-    **A transfer LEG lands where its PARENT is filed** (plan step **X-bi-6a**).
-    The plan holds one :class:`~app.services.transfer_legs.TransferLeg`
-    per still-projected transfer the account is on, and the row the calendar
-    is asked to place is the parent ``Transfer`` -- its ``pay_period_id`` and
-    ``due_date`` are the leg's, and
-    :meth:`~app.services.pay_calendar.FiledRow.for_row` already takes a
-    transfer.  Under Transfer Invariant 3 that was the day the shadow row this
-    leg replaced landed on; where a pair had drifted, the parent's day won,
-    which is ruling **R-JA**'s direction.
-
-    **The SPAN it clamps against is DERIVED, since pay-calendar plan step
-    C4-a-1**, which is why this function takes a calendar -- see
-    :meth:`~app.services.pay_calendar.PayCalendar.require_period` -- the ONE
-    statement of that rule for every caller placing a stored row.  It read
-    ``txn.pay_period`` until then, so the fold
-    clamped a projected row against a STORED end while :func:`~._cash_fold.period_balances`
-    sampled the very same period at its derived one.
+    **What is unpaid is the read pass's one answer** (:func:`~._unpaid.unpaid`,
+    step#5219): the account's side of each item, which says its due date and the
+    paycheck it is in, on the pass's derived calendar.  A transfer is one item with
+    a side on each account, so both land where it is filed.  Until then this loaded
+    the account's own rows and its transfers by a query of its own.
 
     **This is the EXPOSED order for balance finding N-358, and saying which
     order a caller has is the whole of its exposure.**  The calendar is derived
-    before these rows are loaded, so under ``READ COMMITTED`` a payday appended
+    before the rows are loaded, so under ``READ COMMITTED`` a payday appended
     between the two leaves rows filed in a period the calendar never saw -- and
     the rolling top-up appends exactly that way, mid-render, on ``/grid`` and
     ``/dashboard``.  What holds today is a MEASUREMENT rather than a
@@ -424,12 +407,8 @@ def _cash_plan(
 
     Args:
         account: The account whose plan to load.
-        basis: The read pass's amount basis, carrying the scenario the rows live
-            in and the derivations they are priced through.
-        as_of: The reader's NOW -- the floor ruling R-G clamps a landing day up
-            to.
-        calendar: The OWNER's pay calendar, which each row's span is read
-            from (:meth:`~app.services.pay_calendar.PayCalendar.require_period`).
+        ctx: The read pass: what is unpaid, the basis it is priced through, and
+            the day ruling R-G clamps a landing day up from.
         walk: The account's walk, the same one the fold replays.
 
     Returns:
@@ -438,11 +417,15 @@ def _cash_plan(
         so the record is self-describing.
 
     Raises:
-        RuntimeError: A row names a pay period *calendar* does not hold
+        RuntimeError: One of the owner's unpaid rows names a pay period the pass's
+            calendar does not hold
             (:meth:`~app.services.pay_calendar.PayCalendar.require_period`).
     """
+    basis, as_of, calendar = ctx.amounts(), ctx.as_of, ctx.calendar()
     card_opened_on = walk.opening.opened_on if is_revolving(account) else None
-    rows = planned_cash_rows(account.id, basis.scenario_id)
+    rows = [
+        *unpaid(ctx).on(account.id), *on_its_way(account.id, basis.scenario_id),
+    ]
     if not rows:
         return _CashPlan(
             rows=[], by_day={}, basis=basis, worked_out=[], on_their_dates={},
@@ -493,7 +476,7 @@ class CountedDay:
 
 
 def counted_day(
-    item: _PlanItem, calendar: PayCalendar, card_opened_on: "date | None",
+    item: _DatedItem, calendar: PayCalendar, card_opened_on: "date | None",
 ) -> CountedDay:
     """Return the day *item* counts from on its own account, before ruling R-G's floor.
 
@@ -542,7 +525,7 @@ def counted_day(
     )
 
 
-def _own_date(item: _PlanItem) -> "date | None":
+def _own_date(item: _DatedItem) -> "date | None":
     """Return the date a plan item on a card carries as its own, or ``None``.
 
     The DATE half of :func:`own_day_on_a_card`, whose bullets say why each kind
@@ -562,12 +545,14 @@ def _own_date(item: _PlanItem) -> "date | None":
     """
     if isinstance(item, Share):
         return item.happened.day
-    if item.due_date is None or item.tracks_purchases:
-        return None
-    return item.due_date
+    due_date, tracks_purchases = (
+        (item.item.days.due_date, item.item.tracks_purchases)
+        if isinstance(item, UnpaidSide) else (item.due_date, item.tracks_purchases)
+    )
+    return None if tracks_purchases else due_date
 
 
-def dated_on_a_card(item: _PlanItem, calendar: PayCalendar) -> date:
+def dated_on_a_card(item: _DatedItem, calendar: PayCalendar) -> date:
     """Return the day a plan item on a card is dated: its own date, or its paycheck's.
 
     **The one answer to which day money on a card counts from by its row**
@@ -623,7 +608,7 @@ class OwnDay:
 
     @classmethod
     def on_books_from(
-        cls, item: _PlanItem, day: "date | None", opened_on: date,
+        cls, item: _DatedItem, day: "date | None", opened_on: date,
     ) -> "OwnDay | None":
         """Return *day* as books opening on *opened_on* count *item* from it, or ``None``.
 
@@ -667,7 +652,7 @@ def purchase_day_on_a_card(made_on: date, opened_on: date) -> date:
     return max(made_on, first_movement_day(opened_on))
 
 
-def own_day_on_a_card(item: _PlanItem, opened_on: date) -> "OwnDay | None":
+def own_day_on_a_card(item: _DatedItem, opened_on: date) -> "OwnDay | None":
     """Return the day a card counts *item* from by itself, or ``None`` for R-G's.
 
     The fold's answer (:func:`counted_day`), ruling#2926, item by item:
@@ -721,7 +706,7 @@ def own_day_on_a_card(item: _PlanItem, opened_on: date) -> "OwnDay | None":
     Returns:
         The :class:`OwnDay`, or ``None`` where the card lands it by ruling R-G.
     """
-    if isinstance(item, TransferLeg):
+    if is_a_transfers_side(item):
         return None
     return OwnDay.on_books_from(item, _own_date(item), opened_on)
 
@@ -744,7 +729,7 @@ def card_books_open_on(account: Account) -> "date | None":
 
 
 def tick_day_on_a_card(
-    item: _PlanItem, *, opened_on: date,
+    item: PlanItem | Share, *, opened_on: date,
 ) -> "date | None":
     """Return the day a card dates *item* by itself, or ``None`` where it has none.
 
@@ -786,10 +771,17 @@ def tick_day_on_a_card(
     return own.day if own is not None and own.moves else None
 
 
-def _planned_day(item: _PlanItem, calendar: PayCalendar) -> date:
+def _paycheck_of(item: PlanItem | UnpaidSide, calendar: PayCalendar) -> DerivedPeriod:
+    """Return the paycheck *item* is in: what an unpaid one says, or where a row is filed."""
+    if isinstance(item, UnpaidSide):
+        return item.item.period
+    return calendar.require_period(FiledRow.for_row(parent_of(item)))
+
+
+def _planned_day(item: _DatedItem, calendar: PayCalendar) -> date:
     """Return the day *item* is dated, before ruling R-G's clamp.
 
-    The attribution day of the period its parent is filed in; a movement in
+    The attribution day of the paycheck it is in; a movement in
     flight has no due date and no attribution clamp, so it is dated the day it
     happened (ruling **R-BAL77**).  **One statement**, for the clamp above and,
     on a card, for an item with no date of its own (:func:`dated_on_a_card`):
@@ -808,8 +800,8 @@ def _planned_day(item: _PlanItem, calendar: PayCalendar) -> date:
     """
     if isinstance(item, Share):
         return item.happened.day
-    period = calendar.require_period(FiledRow.for_row(parent_of(item)))
-    return period.attribution_day(item.due_date)
+    due_date = item.item.days.due_date if isinstance(item, UnpaidSide) else item.due_date
+    return _paycheck_of(item, calendar).attribution_day(due_date)
 
 
 def _is_worked_out(item: _PlanItem) -> bool:
@@ -826,9 +818,9 @@ def _is_worked_out(item: _PlanItem) -> bool:
         ``True`` for the to-side leg of a transfer the card rule prices.
     """
     return (
-        isinstance(item, TransferLeg)
+        is_a_transfers_side(item)
         and item.is_income
-        and transfer_amount_rule(item.transfer) is AmountRule.CARD_PAYMENT
+        and transfer_amount_rule(item.plan.transfer) is AmountRule.CARD_PAYMENT
     )
 
 

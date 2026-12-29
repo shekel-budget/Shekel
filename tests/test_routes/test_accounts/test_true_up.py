@@ -21,7 +21,6 @@ from ._helpers import _create_other_user_account
 class TestTrueUp:
     """Tests for the grid anchor balance true-up endpoints."""
 
-    @pytest.mark.server_clock
     @pytest.mark.usefixtures("seed_periods_today")
     def test_true_up_updates_balance(self, app, auth_client, seed_user):
         """PATCH /accounts/<id>/true-up updates the balance and creates history.

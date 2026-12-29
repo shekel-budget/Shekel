@@ -31,16 +31,16 @@ money is :class:`~decimal.Decimal`.
 from datetime import date
 
 from app.services.pay_calendar import PayCalendar
-from app.services.transfer_legs import TransferLeg
+from app.services.unpaid_item import ItemKey
 
 from ._card_credits import _Credit
-from ._cash_plan import _CashPlan, dated_on_a_card
+from ._cash_plan import _CashPlan, dated_on_a_card, is_a_transfers_side
 
 
 def rows_from(
     plan: _CashPlan,
     calendar: PayCalendar,
-    priced: "dict[int, _Credit]",
+    priced: "dict[ItemKey, _Credit]",
     template_id: int,
     on: date,
 ) -> "list[_Credit]":
@@ -56,7 +56,7 @@ def rows_from(
         plan: The card's plan.
         calendar: The owner's pay calendar.
         priced: Each of the plan's worked-out rows as the credit its price
-            makes, by transfer id.
+            makes, by which item it is.
         template_id: The definition.
         on: The first day a row can be dated and be listed: the pass's day.
 
@@ -68,22 +68,22 @@ def rows_from(
     rows: "list[_Credit]" = []
     for item in plan.rows:
         if not (
-            isinstance(item, TransferLeg)
-            and item.transfer.transfer_template_id == template_id
+            is_a_transfers_side(item)
+            and item.item.key.definition_id == template_id
         ):
             continue
         dated_on = dated_on_a_card(item, calendar)
         if dated_on < on:
             continue
-        transfer_id = item.transfer.id
-        if transfer_id in priced:
-            rows.append(priced[transfer_id])
+        item_key = item.item.key
+        if item_key in priced:
+            rows.append(priced[item_key])
             continue
         rows.append(_Credit(
             dated_on=dated_on,
             held_from=held_from[item],
             amount=plan.deltas[item],
-            transfer_id=transfer_id,
+            item_key=item_key,
             is_payment=True,
             recorded=False,
         ))

@@ -24,22 +24,17 @@ from app.services.transaction_service import settle_transaction
 from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
 from tests._events import payment_of
 from tests._cards import add_card, add_savings
+from tests._ledger_rows import a_purchase, a_transaction, an_unpriced_bill
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
+    a_later_period,
     capture_sql_statements,
     create_account_of_type,
     create_settled_transfer,
     create_transfer,
     undo_payment,
-)
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_later_period,
-    a_purchase,
-    a_scope,
-    a_submission,
-    a_transaction,
-    an_import,
-    an_unpriced_bill,
 )
 
 #: A day inside the bootstrap paycheck, and one inside the paycheck after it.
@@ -495,30 +490,40 @@ class TestTheReadIsFlatInTheAccounts:
     """One query for each kind of row, however many accounts the owner has."""
 
     def test_four_more_accounts_cost_no_statement(self, app, seed_user):
-        """The same statements at one other account and at five, each holding rows.
+        """The same statements at two other accounts and at six, each holding rows.
 
         Each account has a bill, a payment and a purchase of its own, so a
-        read made per account, or per row, runs more statements at five.  The
+        read made per account, or per row, runs more statements at six.  The
         card, whose statement it is, holds the same three and none is found.
+        Checking is one of the two: a purchase on the card is budgeted there, so
+        the pass has read its rows for the envelopes it offers, and the other
+        accounts' are read together after it.
         """
         with app.app_context():
             card = add_card(seed_user)
             _statement_covering(seed_user, card, _INSIDE)
             _rows_on(seed_user, card)
             _rows_on(seed_user, seed_user["account"])
-            one, held_by_one = _measured(seed_user, card)
-            for number in range(4):
-                _rows_on(seed_user, create_account_of_type(
-                    seed_user, db.session, "Savings", f"Pot {number}",
-                ))
-            five, held_by_five = _measured(seed_user, card)
 
-            assert Counter(held_by_one.values()) == {seed_user["account"].name: 3}
-            assert Counter(held_by_five.values()) == {
-                seed_user["account"].name: 3,
-                **{f"Pot {number}": 3 for number in range(4)},
+            def with_pots(numbers):
+                """Return the measure once a savings account is added for each of *numbers*."""
+                for number in numbers:
+                    _rows_on(seed_user, create_account_of_type(
+                        seed_user, db.session, "Savings", f"Pot {number}",
+                    ))
+                return _measured(seed_user, card)
+
+            two, held_by_two = with_pots([0])
+            six, held_by_six = with_pots([1, 2, 3, 4])
+
+            assert Counter(held_by_two.values()) == {
+                seed_user["account"].name: 3, "Pot 0": 3,
             }
-            assert five == one
+            assert Counter(held_by_six.values()) == {
+                seed_user["account"].name: 3,
+                **{f"Pot {number}": 3 for number in range(5)},
+            }
+            assert six == two
 
 
 def _rows_on(seed_user, account):
@@ -540,15 +545,17 @@ def _rows_on(seed_user, account):
 
 
 def _measured(seed_user, account):
-    """Return how many statements the other accounts' read runs, and what it found.
+    """Return how many statements a pass and its other accounts' read run, and what it found.
 
-    Committed and expired first, so every row is loaded from nothing; the
-    scope is built outside the measurement, as a pass builds it once.
+    Committed and expired first, so every row is loaded from nothing.  The pass is
+    built inside the measurement, since it reads what is unpaid on every account at
+    once (step#5219).
     """
     db.session.commit()
-    scope = a_scope(seed_user, account)
     db.session.expire_all()
-    others, statements = capture_sql_statements(lambda: scope.other_accounts)
+    others, statements = capture_sql_statements(
+        lambda: a_scope(seed_user, account).other_accounts,
+    )
     return len(statements), {
         (one.row.kind, one.row.row_id): one.account_name for one in others.rows
     }

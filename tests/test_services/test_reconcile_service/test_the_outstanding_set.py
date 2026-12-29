@@ -13,6 +13,7 @@ from app.services import account_service, reconcile_service
 from app.services.pay_calendar import PayCalendar, calendar_for
 from tests._empty import EMPTY_LIST
 from tests._events import bought, event, paid, shown
+from tests._reconcile_ticks import OBSERVED_ON, balance_typed_for, panel_typed_for
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     cancelled_by_hand,
@@ -27,9 +28,6 @@ from tests._test_helpers import (
 from ._helpers import (
     _make_entry,
     _numbered_purchase,
-    _OBSERVED_ON,
-    _statement,
-    _reconciled,
     _BEFORE_THE_STATEMENT,
     _AFTER_THE_STATEMENT,
     _outstanding_debit,
@@ -53,7 +51,7 @@ class TestTheOutstandingSet:
     CHANGED, never what was asked for, which is what makes the skip observable.
 
     **Scope: this grades the SET OPERATION, not its consequence.**
-    ``_OBSERVED_ON`` is passed in rather than resolved from the account, so a
+    ``OBSERVED_ON`` is passed in rather than resolved from the account, so a
     row stamped here may still read as outstanding to the projection -- which
     is correct for a unit test of the filter and is why the figures a tick
     MOVES are graded end to end in
@@ -66,7 +64,7 @@ class TestTheOutstandingSet:
     def _reconcile(seed_user, entry_ids):
         """Run the writer against the seed user's own checking account."""
         return reconcile_service.record_settled_days(
-            _reconciled(seed_user), set(entry_ids),
+            panel_typed_for(seed_user), set(entry_ids),
         )
 
     @staticmethod
@@ -74,7 +72,7 @@ class TestTheOutstandingSet:
         """Return the ids the reader offers for the seed user's account."""
         return [
             purchase.entry_id
-            for group in outstanding_set_of(_reconciled(seed_user)).groups
+            for group in outstanding_set_of(panel_typed_for(seed_user)).groups
             for purchase in group.purchases
         ]
 
@@ -97,7 +95,7 @@ class TestTheOutstandingSet:
             txn = seed_entry_template["transaction"]
             entry = _outstanding_debit(txn)
             db.session.commit()
-            statement = _statement(seed_user["account"].id)
+            statement = balance_typed_for(seed_user["account"].id)
 
             assert self._reconcile(seed_user, [entry.ref]) == 1
             db.session.commit()
@@ -122,7 +120,7 @@ class TestTheOutstandingSet:
             assert self._listed(seed_user) == [entry.ref]
             assert self._reconcile(seed_user, [entry.ref]) == 1
 
-            assert event(entry.ref).side.bank_day.day == _OBSERVED_ON
+            assert event(entry.ref).side.bank_day.day == OBSERVED_ON
 
     def test_an_already_recorded_purchase_matches_nothing(
         self, app, seed_user, seed_entry_template,
@@ -203,7 +201,7 @@ class TestTheOutstandingSet:
             assert self._listed(seed_user) == [entry.ref]
             assert self._reconcile(seed_user, [entry.ref]) == 1
 
-            assert event(entry.ref).side.bank_day.day == _OBSERVED_ON
+            assert event(entry.ref).side.bank_day.day == OBSERVED_ON
 
     def test_a_purchase_on_a_cancelled_parent_is_still_offered(
         self, app, seed_user, seed_entry_template,
@@ -225,7 +223,7 @@ class TestTheOutstandingSet:
             assert self._listed(seed_user) == [entry.ref]
             assert self._reconcile(seed_user, [entry.ref]) == 1
 
-            assert event(entry.ref).side.bank_day.day == _OBSERVED_ON
+            assert event(entry.ref).side.bank_day.day == OBSERVED_ON
 
     def test_another_accounts_purchase_matches_nothing(
         self, app, seed_user, seed_periods, seed_entry_template,
@@ -310,7 +308,7 @@ class TestTheOutstandingSet:
             assert event(swipe.ref).side.bank_day is None
 
             # The card: offered under its envelope's heading, and stamped.
-            on_the_card = _reconciled(seed_user, account_id=card.id)
+            on_the_card = panel_typed_for(seed_user, account_id=card.id)
             offered = [
                 (group.key, purchase.entry_id)
                 for group in outstanding_set_of(on_the_card).groups
@@ -407,7 +405,7 @@ class TestTheOutstandingSet:
 
             assert self._reconcile(seed_user, [good.ref, forged.ref]) == 1
 
-            assert event(good.ref).side.bank_day.day == _OBSERVED_ON
+            assert event(good.ref).side.bank_day.day == OBSERVED_ON
             assert event(forged.ref).side.bank_day is None
 
     def test_an_empty_submission_is_a_no_op(self, app, seed_user, seed_entry_template):
@@ -483,7 +481,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
             refund = _outstanding_debit(txn, amount="-45.00")
             db.session.commit()
 
-            offered = outstanding_set_of(_reconciled(seed_user))
+            offered = outstanding_set_of(panel_typed_for(seed_user))
 
             assert sorted(self._listed(seed_user)) == sorted(
                 [charge.ref, refund.ref],
@@ -511,7 +509,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
             shown(entry, Decimal("45.00"), _BEFORE_THE_STATEMENT)
             db.session.commit()
 
-            offered = outstanding_set_of(_reconciled(seed_user))
+            offered = outstanding_set_of(panel_typed_for(seed_user))
 
             assert self._listed(seed_user) == EMPTY_LIST
             assert offered.purchase_count == 0
@@ -523,7 +521,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
         return [
             purchase.entry_id
             for group in outstanding_set_of(
-                _reconciled(seed_user),
+                panel_typed_for(seed_user),
             ).groups
             for purchase in group.purchases
         ]
@@ -550,7 +548,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
 
 
 class TestTheScopeIsTheCALENDARsNotTheTables:
-    """A row the calendar never saw is NOT OFFERED, rather than a 500.
+    """A row the STATEMENT's calendar never saw is NOT OFFERED, rather than a 500.
 
     Pay-calendar plan step **C4-a-2**, second design.  The panel dates every row
     it offers off the owner's calendar
@@ -574,7 +572,13 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
 
     These cases hold the property directly, by handing the panel a calendar
     that legitimately lacks a period the ACCOUNT's rows are filed in.  That is
-    the same shape the concurrency produces and needs no concurrency to build.
+    the same shape the concurrency produces and needs no concurrency to build:
+    a save reads what is unpaid afresh, after its statement's calendar.
+
+    **A row added between the two reads of ONE pass is another state**, which the
+    pass's list of what is unpaid refuses by name, for this page and for a balance
+    alike (a Decision on step#5219): ``test_statement_match.test_candidates
+    .TestTheCalendarIsTheOwnershipSCOPE`` holds it.
     """
 
     @staticmethod
@@ -638,7 +642,7 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
                     reconcile_service.Statement(
                         self._short_calendar(seed_user, seed_periods[1].id),
                         seed_user["account"].id,
-                        _statement(
+                        balance_typed_for(
                             seed_user["account"].id, date(2026, 1, 20),
                         ),
                         seed_user["scenario"].id,
@@ -667,7 +671,7 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
             offered = {
                 group.settle.key
                 for group in outstanding_set_of(
-                    _reconciled(seed_user, observed_on=date(2026, 1, 20)),
+                    panel_typed_for(seed_user, observed_on=date(2026, 1, 20)),
                 ).groups
                 if group.settle is not None
             }
@@ -696,7 +700,7 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
                 reconcile_service.Statement(
                     self._short_calendar(seed_user, seed_periods[1].id),
                     seed_user["account"].id,
-                    _statement(seed_user["account"].id, date(2026, 1, 20)),
+                    balance_typed_for(seed_user["account"].id, date(2026, 1, 20)),
                     seed_user["scenario"].id,
                 ),
             ).groups

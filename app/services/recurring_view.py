@@ -164,11 +164,10 @@ from app.services.obligations_aggregator import (
     todays_price,
 )
 from app.services.own_day_bills import (
-    OwnDayBill,
     due_on_their_own_day,
     without_the_ones_done,
 )
-from app.services.pay_calendar import DerivedPeriod, PayCadence
+from app.services.pay_calendar import PayCadence
 from app.services.recurrence import (
     RecurrenceDescription,
     RecurrenceResolutionError,
@@ -248,16 +247,15 @@ def _share_pct(
 
 
 def next_placement(
-    rule: RecurrenceRule, reading: RuleReading, own_day: OwnDayBill | None,
+    rule: RecurrenceRule, reading: RuleReading, own_day: date | None,
     as_of: date,
-) -> tuple[DerivedPeriod, date] | None:
-    """Engine-backed NEXT placement on or after ``as_of``: its paycheck and due date.
+) -> date | None:
+    """Engine-backed NEXT placement on or after ``as_of``: the day it is due.
 
     **Public since plan step R7d-g-3**: the loan dashboard's payment card
     prices each definition's next payment through the amount model
-    (``cash_ledger.definition_cash_by_row``), which needs the paycheck the row would
-    live in beside the date it would carry -- the same two facts this walk
-    yields for the Recurring surface's "next" column, stated once.
+    (``cash_ledger.definition_cash_by_row``) on the date the row would carry, the one
+    this walk yields for the Recurring surface's "next" column.
 
     Reads the placements
     :func:`~app.services.recurring_definition.read_definition` already
@@ -292,29 +290,28 @@ def next_placement(
             already resolved and placed for this row.  Taken rather than
             re-walked so the page resolves each rule ONCE: the description and
             this date are two questions about one reading.
-        own_day: The definition's bill due on its own day, or ``None``
+        own_day: The day of the definition's bill due on its own, or ``None``
             (:func:`~app.services.own_day_bills.due_on_their_own_day`, asked
             for every definition the caller shows at once).
         as_of: The surface's display boundary -- the read pass's ``as_of``, or for a
             loan's page the first day from then that the payment is the loan's (step#5218).
 
     Returns:
-        ``(period, due)`` for the next one on or after *as_of* -- the
-        paycheck it is placed in and the due date its row carries -- or
+        The due date the next one's row carries, on or after *as_of*, or
         ``None`` when nothing more is due.
     """
     scheduled = _next_scheduled(rule, reading, as_of)
-    if own_day is not None and own_day.due >= as_of and (
-        scheduled is None or own_day.due < scheduled[1]
+    if own_day is not None and own_day >= as_of and (
+        scheduled is None or own_day < scheduled
     ):
-        return own_day.paycheck, own_day.due
+        return own_day
     return scheduled
 
 
 def _next_scheduled(
     rule: RecurrenceRule, reading: RuleReading, as_of: date,
-) -> tuple[DerivedPeriod, date] | None:
-    """Return the first ``(period, due)`` *reading* itself places on or after *as_of*.
+) -> date | None:
+    """Return the first due date *reading* itself places on or after *as_of*.
 
     **Of the way it repeats now**: the amount beside this date is the current one's, and a
     bill of an older way of repeating is owed at the older (step#5218).
@@ -326,7 +323,7 @@ def _next_scheduled(
             place_in_line=placement.place_in_line,
         )
         if due >= as_of:
-            return placement.period, due
+            return due
     return None
 
 
@@ -352,8 +349,7 @@ def _next_date(item: "_PreparedRow", as_of: date) -> date | None:
         return item.price.next_row_on
     if item.reading is None:
         return None
-    placed = next_placement(item.rule, item.reading, item.own_day, as_of)
-    return None if placed is None else placed[1]
+    return next_placement(item.rule, item.reading, item.own_day, as_of)
 
 
 @dataclass(frozen=True)
@@ -387,7 +383,7 @@ class _PreparedRow:
     monthly_full: Decimal | None
     rule: RecurrenceRule | None
     reading: RuleReading | None
-    own_day: OwnDayBill | None
+    own_day: date | None
     between: tuple[Account, Account] | None
 
     @property

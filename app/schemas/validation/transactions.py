@@ -38,7 +38,7 @@ class TransactionUpdateSchema(BaseSchema):
     its definition, so a flag posted for such a row reached only the sealed,
     dead cell on the row -- finding **BAL-484**'s writer.  Declared nowhere on
     this schema, that write is unrepresentable through the PATCH door rather
-    than refused by a gate: ``Meta.unknown`` is ``EXCLUDE``.
+    than refused by a gate: ``unknown`` is ``EXCLUDE``.
 
     ``name`` and ``category_id`` stay here.  A one-off's are its
     DEFINITION's and the door lands them there
@@ -82,7 +82,7 @@ class TransactionUpdateSchema(BaseSchema):
     # ``routes._authored_figure`` states in full.
     #
     # **Declared here so a submission carrying one is not silently discarded.**
-    # ``Meta.unknown`` is ``EXCLUDE``, so an undeclared companion would vanish
+    # ``unknown`` is ``EXCLUDE``, so an undeclared companion would vanish
     # in ``load()`` -- and the rule below, seeing it absent, would then refuse
     # every save this form makes.  Declaring it is what makes the refusal a
     # statement about the FORM rather than about this schema.
@@ -141,7 +141,7 @@ class TransactionUpdateSchema(BaseSchema):
     # 2026-08-17): a settled row's figure is an observed fact, so it is
     # correctable in place rather than only by reverting.  It stayed declared
     # through the period when no form sent one, and that is worth keeping if a
-    # form ever stops: ``Meta.unknown`` is ``EXCLUDE``, so deleting the field
+    # form ever stops: ``unknown`` is ``EXCLUDE``, so deleting the field
     # would make a stale or crafted submission's figure vanish in silence
     # instead of being refused, and a silently dropped money field is how a
     # user's typed number disappears.

@@ -34,6 +34,7 @@ from itertools import takewhile
 from app.enums import CardPaymentModeEnum
 from app.models.transfer import Transfer
 from app.services.pay_calendar import FiledRow, PayCalendar
+from app.services.unpaid_item import key_of
 
 from ._card_charges import CardCharge
 from ._card_credits import _counted_after, _Credit, _money_coming, _payments_apart
@@ -78,27 +79,27 @@ def row_payment(
     return _payment_of(
         xfer.template,
         _FiledAt(calendar.require_period(FiledRow.for_row(xfer)), xfer.place_in_line),
-        dated_on=dated_on, lands_on=lands_on, transfer_id=xfer.id,
+        dated_on=dated_on, lands_on=lands_on, item_key=key_of(xfer),
     )
 
 
-def planned_payments(plan: _CashPlan, calendar: PayCalendar) -> "tuple[_Payment, ...]":
-    """Return the plan's worked-out rows as payments, in the order they are priced.
+def planned_payments(plan: _CashPlan) -> "tuple[_Payment, ...]":
+    """Return the plan's worked-out payments, in the order they are priced.
 
     Args:
         plan: The card's plan.
-        calendar: The owner's pay calendar.
 
     Returns:
-        One per row, by its dated day and then its id; none off a card.
+        One each, by its dated day, two of one day in the plan's own order, which is
+        by row id; none off a card.
     """
     return tuple(
-        row_payment(
-            row.leg.transfer, calendar, dated_on=row.dated_on, lands_on=row.lands_on,
+        _payment_of(
+            row.side.item.definition,
+            _FiledAt(row.side.item.period, row.side.item.place_in_line),
+            dated_on=row.dated_on, lands_on=row.lands_on, item_key=row.side.item.key,
         )
-        for row in sorted(
-            plan.worked_out, key=lambda row: (row.dated_on, row.leg.transfer.id),
-        )
+        for row in sorted(plan.worked_out, key=lambda row: row.dated_on)
     )
 
 
@@ -187,7 +188,7 @@ class _CardPricing:
                     dated_on=payment.dated_on,
                     held_from=payment.lands_on,
                     amount=answer.price,
-                    transfer_id=payment.transfer_id,
+                    item_key=payment.item_key,
                     is_payment=True,
                     recorded=False,
                 ),
@@ -234,11 +235,11 @@ class _CardPricing:
         """
         rule = _MODE_RULES[payment.mode]
         valued_on = rule.valued_on(payment.on_paydays, payment.dated_on, self.terms)
-        others = self.owed.others_than(payment.transfer_id, priced)
+        others = self.owed.others_than(payment.item_key, priced)
         if payment.by_arrival:
             others = [credit.as_arrived() for credit in others]
         owed_then = self.owed.owed_by_date(
-            payment.transfer_id, valued_on, others, priced,
+            payment.item_key, valued_on, others, priced,
         )
         asked = rule.figure(owed_then, valued_on, self.terms) - _counted_after(
             _payments_apart(others)[0] if rule.payments_only else others,
@@ -256,7 +257,7 @@ class _CardPricing:
         else:
             left_from = max(valued_on, self.owed.last_true_up(before_landing))
             left_now = self.owed.owed_without(
-                payment.transfer_id, left_from, priced,
+                payment.item_key, left_from, priced,
             ) - _money_coming(others, left_from, left_through)
         if left_now < asked:
             return _Answer(max(_ZERO_MONEY, left_now), left_through, left_from)

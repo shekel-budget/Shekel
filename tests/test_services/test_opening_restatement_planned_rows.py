@@ -21,21 +21,12 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import AccountOpeningSourceEnum, StatusEnum, TxnTypeEnum
+from app.enums import StatusEnum, TxnTypeEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.account_opening import AccountOpening
-from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
-from app.services import (
-    planned_rows_books,
-    recurrence_engine,
-    status_seam,
-    transfer_recurrence,
-)
-from app.services.balance_at import BalanceContext
+from app.services import planned_rows_books, status_seam, transfer_recurrence
 from app.services.cash_ledger import account_opening_fact
-from app.services.generation_schedule import GenerationSchedule
 from app.services.opening_service import (
     BooksOpening,
     OpeningRestatementOutcome,
@@ -47,13 +38,14 @@ from app.services.recurrence import (
     RecurrenceResolutionError,
 )
 from app.utils.books_boundary import BooksDay
-from tests._test_helpers import (
-    account_never_asserted,
-    make_cadence_rule,
-    one_off_row_of,
-    state_template_price,
-    leftover_answer_for,
+from tests._planned_rows import (
+    account_opened_early,
+    account_with_planned_rows,
+    definition_moved_to_a_new_account,
+    opening_count,
+    schedule_over,
 )
+from tests._test_helpers import make_cadence_rule, one_off_row_of, state_template_price
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 
 _ONE_DAY = timedelta(days=1)
@@ -69,9 +61,9 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
     def test_the_rows_due_day_is_refused(self, app, seed_user, seed_periods):
         """Opening ON the first row's due day would put the row inside it."""
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
+            account, rows = account_with_planned_rows(seed_user, seed_periods)
             first_due = min(row.due_date for row in rows)
-            before = _opening_count(account)
+            before = opening_count(account)
 
             with pytest.raises(ValidationError, match=r"still projected and due"):
                 apply_opening_restatement(
@@ -80,12 +72,12 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
                 )
 
             # Refused before anything is staged: no restatement row appended.
-            assert _opening_count(account) == before
+            assert opening_count(account) == before
 
     def test_the_day_before_the_rows_due_day_is_accepted(self, app, seed_user, seed_periods):
         """The other side, so a ``<`` written for ``<=`` fails one of the pair."""
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
+            account, rows = account_with_planned_rows(seed_user, seed_periods)
             day = min(row.due_date for row in rows) - _ONE_DAY
 
             outcome = apply_opening_restatement(
@@ -98,7 +90,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
     def test_the_refusal_names_the_row_and_its_due_day(self, app, seed_user, seed_periods):
         """The owner is told WHICH row and WHEN, so the repair is findable."""
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
+            account, rows = account_with_planned_rows(seed_user, seed_periods)
             first = min(rows, key=lambda row: row.due_date)
 
             with pytest.raises(ValidationError) as refused:
@@ -117,7 +109,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
     def test_a_cancelled_row_bounds_nothing(self, app, seed_user, seed_periods):
         """Cancelling is one of the three repairs the refusal names."""
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
+            account, rows = account_with_planned_rows(seed_user, seed_periods)
             first = min(rows, key=lambda row: row.due_date)
             status_seam.apply_status_change(
                 first, ref_cache.status_id(StatusEnum.CANCELLED),
@@ -134,7 +126,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
     def test_a_soft_deleted_row_bounds_nothing(self, app, seed_user, seed_periods):
         """A row the owner removed is not a live claim of money owed."""
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
+            account, rows = account_with_planned_rows(seed_user, seed_periods)
             first = min(rows, key=lambda row: row.due_date)
             first.is_deleted = True
             db.session.flush()
@@ -155,7 +147,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
         would wrongly refuse.
         """
         with app.app_context():
-            account = _account_opened_early(seed_user)
+            account = account_opened_early(seed_user)
             one_off = one_off_row_of(
                 seed_periods[1], name="Typed by hand", amount=Decimal("12.00"),
                 user_id=seed_user["user"].id, account_id=account.id,
@@ -185,7 +177,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
         transaction-only predicate would miss.
         """
         with app.app_context():
-            account = _account_opened_early(seed_user)
+            account = account_opened_early(seed_user)
             template = TransferTemplate(
                 user_id=seed_user["user"].id,
                 newest_from_account_id=seed_user["account"].id,
@@ -200,7 +192,7 @@ class TestAProjectedRecurringRowBoundsTheRestatement:
             )
             db.session.refresh(template)
             created = transfer_recurrence.generate_for_template(
-                template, _schedule(seed_user, seed_periods),
+                template, schedule_over(seed_user, seed_periods),
                 seed_user["scenario"].id,
             )
             db.session.flush()
@@ -232,7 +224,7 @@ class TestWhichRowsTheRefusalIsOver:
         pass retires it -- so it is refused over like any planned row.
         """
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
+            account, rows = account_with_planned_rows(seed_user, seed_periods)
             first = min(rows, key=lambda row: row.due_date)
             first.is_override = True
             db.session.flush()
@@ -307,7 +299,7 @@ class TestAnEnvelopeBoundsTheRestatementByItsPaychecksEnd:
         opening, so the walk still names it; a bill's due day would refuse.
         """
         with app.app_context():
-            account, rows = _account_with_projected_rows(
+            account, rows = account_with_planned_rows(
                 seed_user, seed_periods, is_envelope=True,
             )
             day = min(row.due_date for row in rows)
@@ -325,11 +317,11 @@ class TestAnEnvelopeBoundsTheRestatementByItsPaychecksEnd:
         the row past, not its due day.
         """
         with app.app_context():
-            account, _rows = _account_with_projected_rows(
+            account, _rows = account_with_planned_rows(
                 seed_user, seed_periods, is_envelope=True,
             )
             last_day = seed_periods[1].start_date - _ONE_DAY
-            before = _opening_count(account)
+            before = opening_count(account)
 
             with pytest.raises(ValidationError) as refused:
                 apply_opening_restatement(
@@ -340,12 +332,12 @@ class TestAnEnvelopeBoundsTheRestatementByItsPaychecksEnd:
             message = str(refused.value)
             assert '"Groceries" is still projected in the paycheck ending' in message
             assert last_day.isoformat() in message
-            assert _opening_count(account) == before
+            assert opening_count(account) == before
 
     def test_the_day_before_the_paychecks_last_day_is_accepted(self, app, seed_user, seed_periods):
         """The other side of the boundary, so ``>=`` for ``>`` fails one."""
         with app.app_context():
-            account, _rows = _account_with_projected_rows(
+            account, _rows = account_with_planned_rows(
                 seed_user, seed_periods, is_envelope=True,
             )
             day = seed_periods[1].start_date - 2 * _ONE_DAY
@@ -382,8 +374,8 @@ class TestTheDefinitionsAccountsBoundItsRows:
         and due 01-02: mark it paid or cancel it first)".
         """
         with app.app_context():
-            old, rows = _account_with_projected_rows(seed_user, seed_periods)
-            _moved_to_a_new_account(seed_user, rows[0].template)
+            old, rows = account_with_planned_rows(seed_user, seed_periods)
+            definition_moved_to_a_new_account(seed_user, rows[0].template)
             first_due = min(row.due_date for row in rows)
             assert all(row.account_id == old.id for row in rows)
 
@@ -403,8 +395,8 @@ class TestTheDefinitionsAccountsBoundItsRows:
     def test_the_old_account_may_open_the_day_before_them(self, app, seed_user, seed_periods):
         """The other side of R-PC99's boundary, so ``>=`` for ``>`` fails one."""
         with app.app_context():
-            old, rows = _account_with_projected_rows(seed_user, seed_periods)
-            _moved_to_a_new_account(seed_user, rows[0].template)
+            old, rows = account_with_planned_rows(seed_user, seed_periods)
+            definition_moved_to_a_new_account(seed_user, rows[0].template)
             first_due = min(row.due_date for row in rows)
 
             outcome = apply_opening_restatement(
@@ -419,8 +411,8 @@ class TestTheDefinitionsAccountsBoundItsRows:
     ):
         """The definition's walk is bounded by its new account, wherever its rows sit."""
         with app.app_context():
-            _old, rows = _account_with_projected_rows(seed_user, seed_periods)
-            new = _moved_to_a_new_account(seed_user, rows[0].template)
+            _old, rows = account_with_planned_rows(seed_user, seed_periods)
+            new = definition_moved_to_a_new_account(seed_user, rows[0].template)
             first = min(rows, key=lambda row: row.due_date)
 
             with pytest.raises(ValidationError) as refused:
@@ -451,9 +443,9 @@ class TestAScheduleThatCannotBeWalkedRefusesTheRestatement:
     ):
         """Fail closed: R-PC97's words, the opening unchanged, the log saying why."""
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
+            account, rows = account_with_planned_rows(seed_user, seed_periods)
             day = min(row.due_date for row in rows) - _ONE_DAY
-            before = _opening_count(account)
+            before = opening_count(account)
 
             def refusing(*_args, **_kwargs):
                 raise error("a rule no door writes")
@@ -470,7 +462,7 @@ class TestAScheduleThatCannotBeWalkedRefusesTheRestatement:
                 "recurring item moving money in this account has a schedule "
                 "that cannot be read: repair its schedule first."
             )
-            assert _opening_count(account) == before
+            assert opening_count(account) == before
             assert account_opening_fact(account.id).opened_on == _EARLY_OPENING
             assert (
                 f"Refusing to restate account {account.id}'s books"
@@ -478,78 +470,3 @@ class TestAScheduleThatCannotBeWalkedRefusesTheRestatement:
 
 
 # ── helpers ──────────────────────────────────────────────────────────────
-
-
-def _opening_count(account):
-    """Return how many opening records *account* carries."""
-    return db.session.query(AccountOpening).filter_by(
-        account_id=account.id,
-    ).count()
-
-
-def _account_opened_early(seed_user, name="Planned-rows account"):
-    """Return a never-asserted account whose books open before the schedule."""
-    account = account_never_asserted(seed_user, db.session, name=name)
-    db.session.flush()
-    db.session.add(AccountOpening(
-        account_id=account.id,
-        opened_on=_EARLY_OPENING,
-        opening_equity=Decimal("0.00"),
-        source_id=ref_cache.account_opening_source_id(
-            AccountOpeningSourceEnum.USER_DECLARED,
-        ),
-    ))
-    db.session.flush()
-    return account
-
-
-def _moved_to_a_new_account(seed_user, template):
-    """Point *template* at a new early-opened account, leaving its rows where they are.
-
-    The state a definition's account move leaves for the rows no maintain
-    pass reached (ruling R-CC36): the definition names the new account, its
-    rows still sit on the old one.
-    """
-    account = _account_opened_early(seed_user, name="Moved-to account")
-    template.newest_account_id = account.id
-    db.session.flush()
-    return account
-
-
-def _schedule(seed_user, seed_periods):
-    """Return a generation schedule over every seeded period."""
-    return GenerationSchedule.for_period_ids(
-        BalanceContext.build(seed_user["user"].id),
-        {period.id for period in seed_periods},
-    )
-
-
-def _account_with_projected_rows(seed_user, seed_periods, *, is_envelope=False):
-    """Return an early-opened account and the Projected rows its rule generated.
-
-    Every paycheck, so each row is dated on its payday; *is_envelope* makes
-    the definition an envelope, whose rows the books compare on their
-    paycheck's LAST day instead (ruling R-PC89).
-    """
-    account = _account_opened_early(seed_user)
-    template = TransactionTemplate(
-        user_id=seed_user["user"].id,
-        newest_account_id=account.id,
-        category_id=seed_user["categories"]["Rent"].id,
-        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        name="Groceries" if is_envelope else "Recurring rent",
-        leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
-    )
-    db.session.add(template)
-    db.session.flush()
-    state_template_price(template, Decimal("10.00"))
-    make_cadence_rule(
-        template, EVERY_PERIOD, starts_on=seed_periods[0].start_date,
-    )
-    db.session.refresh(template)
-    rows = recurrence_engine.generate_for_template(
-        template, _schedule(seed_user, seed_periods), seed_user["scenario"].id,
-    )
-    db.session.flush()
-    assert rows, "the fixture must generate rows for the rule to bound"
-    return account, rows

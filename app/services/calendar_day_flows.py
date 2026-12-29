@@ -267,7 +267,7 @@ def build_estimated_day_entry(
         item_key=EstimateKey(
             table=type(template).__tablename__,
             template_id=template.id,
-            occurrence=unwritten.occurrence,
+            occurrence=unwritten.days.occurrence,
             account_id=flow.account_id,
         ),
         name=name,
@@ -280,7 +280,7 @@ def build_estimated_day_entry(
         is_infrequent=estimate_is_infrequent(flow, pay_cadence),
         category_group=template.category.group_name if template.category else None,
         category_item=template.category.item_name if template.category else None,
-        due_date=unwritten.due_date,
+        due_date=unwritten.days.due_date,
     )
 
 

@@ -7,8 +7,6 @@ from __future__ import annotations
 from collections import Counter
 from decimal import Decimal
 
-import pytest
-
 from app import ref_cache
 from app.enums import (
     LedgerAccountClassEnum,
@@ -106,7 +104,6 @@ def _assert_every_settled_transaction_posts(user_id: int) -> None:
 class TestPerLinkedAccountReconciliation:
     """A linked account's ledger sums its transfer AND transaction legs."""
 
-    @pytest.mark.server_clock
     def test_combined_transfer_and_cash_legs_reconcile_three_ways(self, app, seed_user):
         """Checking reconciles over $350 of transfers plus $1,950 of cash.
 

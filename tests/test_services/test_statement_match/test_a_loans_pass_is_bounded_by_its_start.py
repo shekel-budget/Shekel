@@ -28,12 +28,13 @@ import pytest
 
 from app.exceptions import ValidationError
 from app.extensions import db
+from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import account_opening_fact
-from app.services.pay_calendar import calendar_for
 from app.services.statement_match import awaiting_review_count, review_set
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_loan_with_a_late_opening_record
 
-from ._builders import a_bank_line, a_scope, an_import
 
 #: The loan's origination, the day its books start.
 _ORIGINATED = date(2026, 1, 1)
@@ -104,14 +105,13 @@ class TestTheSplitJudgesALoanByItsStart:
         """``awaiting_review_count`` reads the start too: 1 line of work, not 0.
 
         The badge asks the producer itself rather than off a pass, so it is
-        a second site to grade.  The calendar is passed as the grid passes
-        it.
+        a second site to grade.
         """
         with app.app_context():
             loan, _held, _work = _a_loan_with_two_lines(seed_user)
 
             assert awaiting_review_count(
-                loan.id, calendar_for(seed_user["user"].id),
+                loan.id, BalanceContext.build(seed_user["user"].id),
             ) == 1
 
 

@@ -29,9 +29,11 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.services import transfer_service
+from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import (
     AttributionSpan,
     CashFlowSet,
+    DrawnSpan,
     Paychecks,
     PlanBand,
     PlanScope,
@@ -48,7 +50,9 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
     create_settled_transfer,
     create_transfer,
+    generate_row_of,
     last_covered_day,
+    make_expense_template,
     one_off_row_of,
 )
 
@@ -103,7 +107,7 @@ def _scope(seed_user, window, band, *, expenses_only=False, cash_flow=None):
             CashFlowSet.single(seed_user["account"])
             if cash_flow is None else cash_flow
         ),
-        scenario_id=seed_user["scenario"].id,
+        ctx=BalanceContext.build(seed_user["user"].id),
         window=window,
         band=band,
         expenses_only=expenses_only,
@@ -315,6 +319,42 @@ class TestEveryScopePartOnBothTables:
                 replace(scope, money_on_balance=True), (), (),
             )) == [from_checking.id]
 
+    @pytest.mark.parametrize("band", [
+        PlanBand.EVERY, PlanBand.BALANCE_CONTRIBUTING, PlanBand.PROJECTED,
+    ])
+    def test_an_open_envelope_off_the_set_is_drawn_for_its_money(
+        self, app, seed_user, seed_periods, band,
+    ):
+        """A Savings envelope still open, with $5.00 of it bought from checking (ruling#4938).
+
+        It is unpaid and on no account of checking's set, so the list of what is unpaid
+        there does not hold it: the scope that asks for money on checking draws it once.
+        """
+        with app.app_context():
+            here = seed_periods[0]
+            savings = create_savings_account(
+                seed_user, db.session, "Savings", Decimal("500.00"),
+            )
+            envelope = generate_row_of(
+                make_expense_template(
+                    db.session, seed_user, amount="50.00", name="Groceries",
+                    category_key="Groceries", is_envelope=True, account=savings,
+                ),
+                here,
+            )
+            on_checking = create_envelope_txn(
+                seed_user, db.session, here, "Fuel", Decimal("40.00"),
+            )
+            for row in (envelope, on_checking):
+                bought(row, Decimal("5.00"), here.start_date, account=seed_user["account"])
+            db.session.commit()
+            scope = _scope(seed_user, Paychecks((here.id,)), band)
+
+            assert _keys(load_plan_items(scope, (), ())) == [on_checking.id]
+            assert _keys(load_plan_items(
+                replace(scope, money_on_balance=True), (), (),
+            )) == [envelope.id, on_checking.id]
+
 
 class TestTheAttributionSpan:
     """An item belongs to a span by ``COALESCE(due_date, its period's start)``."""
@@ -376,11 +416,12 @@ class TestTheAttributionSpan:
         """The joined period must be the transfer's own owner's.
 
         A row's period is held to its owner by ``fk_transactions_owner_period``
-        and a transfer's by no key, so this case moves an undated transfer
+        and a transfer's by no key, so this case moves an undated, paid transfer
         onto the SECOND owner's period 2 (the same dates as the first
         owner's) in SQL, the one writer that can.  Its fallback day would be
         that period's start, inside the span, so only the owner term keeps it
-        out.
+        out.  An unpaid one in that state is refused by name, as every balance
+        refuses it (a Decision on step#5219), and not left out in silence.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -388,32 +429,102 @@ class TestTheAttributionSpan:
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
             late = seed_periods[2]
-            strayed = create_transfer(
-                seed_user, checking, savings, late,
-                amount=Decimal("204.00"),
-            )
-            db.session.commit()
-            db.session.execute(
-                text(
-                    "UPDATE budget.transfers SET pay_period_id = :period "
-                    "WHERE id = :transfer"
-                ),
-                {"period": seed_second_periods[2].id, "transfer": strayed.id},
-            )
+            span = AttributionSpan(late.start_date, last_covered_day(late))
+
+            def stray(transfer):
+                """File *transfer* under the second owner's period 2, and load the span."""
+                db.session.commit()
+                db.session.execute(
+                    text(
+                        "UPDATE budget.transfers SET pay_period_id = :period "
+                        "WHERE id = :transfer"
+                    ),
+                    {"period": seed_second_periods[2].id, "transfer": transfer.id},
+                )
+                db.session.commit()
+                return load_plan_items(_scope(seed_user, span, PlanBand.EVERY), (), ())
+
+            assert seed_second_periods[2].start_date == late.start_date
+            assert _keys(stray(create_settled_transfer(
+                seed_user, checking, savings, late, amount=Decimal("204.00"),
+            ))) == EMPTY_LIST
+            with pytest.raises(RuntimeError, match="pay calendar does not hold"):
+                stray(create_transfer(
+                    seed_user, checking, savings, late, amount=Decimal("205.00"),
+                ))
+
+
+class TestTheDrawnSpan:
+    """An item is loaded where it is filed in a paycheck of the span or dated in it."""
+
+    @pytest.mark.parametrize("is_paid", [False, True])
+    def test_a_paid_item_and_an_unpaid_one_are_held_by_one_rule(
+        self, app, seed_user, seed_periods, is_paid,
+    ):
+        """Three bills and period 2's span: filed there, dated there, and neither.
+
+        The first is filed in period 2 and dated in period 0, the second the other way
+        about, the third in period 0 on both counts.  The unpaid ones come from the pass's
+        one list and the paid ones from a query, and each answers the first two.
+        """
+        with app.app_context():
+            early, late = seed_periods[0], seed_periods[2]
+            inside = late.start_date + timedelta(days=3)
+            rows = [
+                _row(seed_user, filed, name, due_date=due)
+                for name, filed, due in (
+                    ("Filed there", late, early.start_date),
+                    ("Dated there", early, inside),
+                    ("Neither", early, early.start_date),
+                )
+            ]
+            if is_paid:
+                for row in rows:
+                    paid(row)
             db.session.commit()
 
             items = load_plan_items(
                 _scope(
                     seed_user,
-                    AttributionSpan(late.start_date, last_covered_day(late)),
-                    PlanBand.EVERY,
+                    DrawnSpan((late.id,), late.start_date, last_covered_day(late)),
+                    PlanBand.BALANCE_CONTRIBUTING,
                 ),
                 (),
                 (),
             )
 
-            assert seed_second_periods[2].start_date == late.start_date
-            assert _keys(items) == EMPTY_LIST
+            assert _keys(items) == [row.id for row in rows[:2]]
+
+    def test_an_undated_transfer_is_held_by_its_paycheck_alone(
+        self, app, seed_user, seed_periods,
+    ):
+        """Two unpaid transfers with no due date, and period 2's span holds the one in it."""
+        with app.app_context():
+            checking = seed_user["account"]
+            savings = create_savings_account(
+                seed_user, db.session, "Savings", Decimal("0.00"),
+            )
+            late = seed_periods[2]
+            _outside, inside = (
+                create_transfer(
+                    seed_user, checking, savings, period, amount=Decimal("205.00"),
+                )
+                for period in (seed_periods[0], late)
+            )
+            db.session.commit()
+            assert inside.due_date is None
+
+            items = load_plan_items(
+                _scope(
+                    seed_user,
+                    DrawnSpan((late.id,), late.start_date, last_covered_day(late)),
+                    PlanBand.BALANCE_CONTRIBUTING,
+                ),
+                (),
+                (),
+            )
+
+            assert _keys(items) == [(inside.id, checking.id)]
 
 
 class TestTheListsOrder:
@@ -511,15 +622,16 @@ class TestWhatTheLoaderIssues:
         definition and a transfer's period (the dashboard's two reads of
         that kind), exactly those load, and what pricing reads beneath the
         definition does not.  The session is emptied before each load, so
-        neither inherits the other's loaded state.
+        neither inherits the other's loaded state.  Both are paid: an unpaid one
+        comes with its definition, from the pass's one list (step#5219).
         """
         with app.app_context():
             period = seed_periods[0]
             savings = create_savings_account(
                 seed_user, db.session, "Savings", Decimal("0.00"),
             )
-            _row(seed_user, period, "Bill")
-            create_transfer(
+            paid(_row(seed_user, period, "Bill"))
+            create_settled_transfer(
                 seed_user, seed_user["account"], savings, period,
                 amount=Decimal("250.00"),
             )

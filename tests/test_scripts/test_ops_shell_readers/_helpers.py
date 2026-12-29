@@ -11,13 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from tests._repo_root import REPO_ROOT
-from tests.test_scripts._shell import (
-    docker_stub,
-    every_function_text,
-    run_bash,
-    section_text,
-    trap_line,
-)
+from tests._shell import docker_stub, every_function_text, run_bash, section_text, trap_line
 
 
 _CONTAINER_LIB = REPO_ROOT / "scripts" / "_container_lib.sh"

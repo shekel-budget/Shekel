@@ -38,7 +38,7 @@ graded against each other and not against a shape the app never writes:
   (BAL-493's third writer).
 
 **Two shapes of rule-less transfer are graded**, and which each case uses is
-deliberate: :func:`_one_time` is the app's own producer (the create form's
+deliberate: :func:`one_time_transfer` is the app's own producer (the create form's
 default selection, one transfer, one-version series), :func:`_survivors` is
 a cleared cadence (several transfers of one definition, each answering the
 occurrence the cadence named -- what the sibling cases are graded on).

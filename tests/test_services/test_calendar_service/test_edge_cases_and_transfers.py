@@ -145,7 +145,7 @@ class TestATransferIsALegOfItsParent:
             periods = ctx.calendar().overlapping(date(2026, 1, 1), date(2026, 1, 31))
 
             on_checking = query_transactions_for_range(
-                CashFlowSet.single(checking), ctx.scenario_id, periods,
+                CashFlowSet.single(checking), ctx, periods,
                 date(2026, 1, 1), date(2026, 1, 31),
             )
             assert [cell_key(item) for item in on_checking] == [
@@ -154,7 +154,7 @@ class TestATransferIsALegOfItsParent:
             assert on_checking[1].is_income is False
 
             on_savings = query_transactions_for_range(
-                CashFlowSet.single(savings), ctx.scenario_id, periods,
+                CashFlowSet.single(savings), ctx, periods,
                 date(2026, 1, 1), date(2026, 1, 31),
             )
             assert [cell_key(item) for item in on_savings] == [

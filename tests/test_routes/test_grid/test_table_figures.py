@@ -41,8 +41,8 @@ from tests._test_helpers import (
 )
 from tests._two_factor_sign_in import sign_in_seed_companion
 from tests.figures.page import parsed
+from tests.test_routes._grid_rows import row_figures
 
-from ._helpers import _row_figures
 
 #: The three sections the read draws, by their ids, in the order the table holds them.
 _SECTIONS = ("grid-subtotals-income", "grid-subtotals-expense", "grid-summary")
@@ -76,10 +76,10 @@ class TestTheReadSaysWhatThePageSays:
         """$2,000 in, $1,400 out, $600 net, and the balance it leaves: 1,000 + 600 = $1,600."""
         with app.app_context():
             read = table_read(auth_client)
-        assert _row_figures(read, "Total Income")[0] == "$2,000"
-        assert _row_figures(read, "Total Expenses")[0] == "$1,400"
-        assert _row_figures(read, "Net Cash Flow")[0] == "$600"
-        assert _row_figures(read, "Projected End Balance")[0] == "$1,600"
+        assert row_figures(read, "Total Income")[0] == "$2,000"
+        assert row_figures(read, "Total Expenses")[0] == "$1,400"
+        assert row_figures(read, "Net Cash Flow")[0] == "$600"
+        assert row_figures(read, "Projected End Balance")[0] == "$1,600"
 
     @pytest.mark.parametrize(("seen", "columns", "timed"), [
         pytest.param("", 6, True, id="as it opens"),
@@ -109,7 +109,7 @@ class TestTheReadSaysWhatThePageSays:
             page = grid_page(auth_client, seen.format(savings=savings.id))
             read = read_again(auth_client, read_address(page)).get_data(as_text=True)
         assert _drawn(read) == _drawn(page)
-        assert len(_row_figures(read, "Projected End Balance")) == columns
+        assert len(row_figures(read, "Projected End Balance")) == columns
         assert ("Period timing" in read) == timed
 
     def test_a_page_left_open_over_a_payday(
@@ -131,11 +131,10 @@ class TestTheReadSaysWhatThePageSays:
             later = log_in_seed_user(app.test_client())
             read = read_again(later, address).get_data(as_text=True)
             page = grid_page(later, "?periods=3&offset=-1")
-        assert _row_figures(read, "Total Expenses") == ["$0", "$1,400", "$0"]
-        assert _row_figures(read, "Projected End Balance") == ["$1,000", "-$400", "-$400"]
+        assert row_figures(read, "Total Expenses") == ["$0", "$1,400", "$0"]
+        assert row_figures(read, "Projected End Balance") == ["$1,000", "-$400", "-$400"]
         assert _drawn(read) == _drawn(page)
 
-    @pytest.mark.server_clock
     def test_a_settled_post_anchor_row_raises_the_balance_not_a_banner(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
@@ -177,7 +176,7 @@ class TestTheReadSaysWhatThePageSays:
                 BalanceContext.build(seed_user["user"].id),
             )
             assert balances[seed_periods_today[-1].id] == Decimal("-200.00")
-            assert _row_figures(read, "Projected End Balance")[-1] == "-$200"
+            assert row_figures(read, "Projected End Balance")[-1] == "-$200"
 
 
 class TestWhatAsksForIt:
@@ -249,7 +248,7 @@ class TestWhoseFiguresTheyAre:
                 f"&account_id={seed_second_user['account'].id}",
             ).get_data(as_text=True)
         assert "$9,999" not in read
-        assert _row_figures(read, "Total Income")[0] == "$2,000"
+        assert row_figures(read, "Total Income")[0] == "$2,000"
 
     @pytest.mark.usefixtures("seed_companion")
     def test_a_companion_is_not_answered(self, app, paycheck):
@@ -297,4 +296,4 @@ class TestWhenThereIsNothingToDraw:
             db.session.commit()
             read = read_again(log_in_seed_user(app.test_client()), address)
         assert read.status_code == 200
-        assert _row_figures(read.get_data(as_text=True), "Total Expenses") == ["$0", "$1,400"]
+        assert row_figures(read.get_data(as_text=True), "Total Expenses") == ["$0", "$1,400"]

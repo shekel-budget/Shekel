@@ -17,17 +17,11 @@ from app.services.statement_match import ReviewedLine
 
 from tests._events import event, matches, payment_of
 from tests._cards import add_card
+from tests._ledger_rows import a_purchase, a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_sighting, an_import
 from tests._test_helpers import an_entered_day, undo_payment, typed
-
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_purchase,
-    a_scope,
-    a_sighting,
-    a_submission,
-    a_transaction,
-    an_import,
-)
 
 from ._helpers import _submit
 

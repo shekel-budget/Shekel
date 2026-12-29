@@ -15,6 +15,7 @@ import pytest
 from app.enums import PaycheckLineKindEnum
 from app.extensions import db
 from app.services import pay_era_write, recurring_view
+from tests._salary_profiles import paycheck_of
 from tests._test_helpers import (
     NO_TAX_LAW,
     counting_calls,
@@ -24,7 +25,6 @@ from tests._test_helpers import (
     make_salary_profile,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
-from tests.test_services.test_income_service._helpers import _make_salary_template
 
 from ._helpers import _create_expense, _create_income, _ctx
 
@@ -53,7 +53,7 @@ def _salary(seed_user, *, line="120.00", per_year=24):
     )
     if per_year is not None:
         make_line_cadence_rule(deduction, per_year)
-    template = _make_salary_template(seed_user, profile)
+    template = paycheck_of(seed_user, profile)
     db.session.commit()
     return template
 

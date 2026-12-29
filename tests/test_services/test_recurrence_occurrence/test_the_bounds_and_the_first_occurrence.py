@@ -16,11 +16,11 @@ from app.services.recurrence import EndsAfterOccurrences
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import era_of
 from tests.oracles import recurrence_baseline
+from tests.test_services._resolved_recurrence import resolved_value
 from tests.test_services.test_recurrence_resolution import build_calendar
 
 from ._helpers import (
     _USER_ID,
-    resolved_value,
     dates_through,
     placed_indices,
     _baseline_schedules,

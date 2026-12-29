@@ -28,7 +28,9 @@ answer or what day it will carry.
    the generate decision both engines take, over the definition's own table,
    :func:`~app.services._template_rows.row_selector_for`; ruling **R-R66**).
 3. **Date** what is left as its row would be dated
-   (:func:`~app.services.recurrence.compute_due_date`, ruling **R-R69**).
+   (:meth:`~app.services.recurrence.ResolvedRecurrence.day_off_a_card`, ruling
+   **R-R69**), and hand each back as an unpaid item
+   (:class:`~app.services.unpaid_item.UnpaidItem`, step#5219) with no row.
 
 **It walks many definitions at once** (:func:`unwritten_occurrences_each`,
 card step#4524, ruling#4624 and ruling#4626), and one definition is a
@@ -57,19 +59,19 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.  Seam-PRIVATE.
 from collections.abc import Sequence
 from datetime import date
 from enum import Enum
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING
 
 from app.services._occurrence_claims import ClaimAsk, occurrences_to_write_each
 from app.services._template_rows import row_selector_for
-from app.services.definition_accounts import MoneyAccounts, accounts_of
+from app.services.definition_accounts import accounts_of
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import (
     OccurrencePlacement,
     ResolvedRecurrence,
-    compute_due_date,
     price_series_at,
     projected_occurrence_placements,
 )
+from app.services.unpaid_item import ItemDays, ItemKey, UnpaidItem, table_of
 
 
 if TYPE_CHECKING:
@@ -119,50 +121,13 @@ class WalkedPaychecks(Enum):
         return self is WalkedPaychecks.SAVED_OR_PROJECTED or period.is_projected
 
 
-class UnwrittenOccurrence(NamedTuple):
-    """One occurrence of a definition that no row answers, placed and dated.
-
-    Attributes:
-        template_id: The id of the definition it is an occurrence of, so a
-            reader handed occurrences of several definitions can tell whose
-            each is: the cash fold's estimate reads a loan payment's
-            occurrences back off the loan's plan, which holds every
-            definition paying the loan (ruling#3932).  Unique within one
-            template kind; a reader mixing transaction and transfer templates
-            keys by the kind as well.
-        occurrence: The date the rule's cadence names, the ``occurs_on`` its
-            row would carry.
-        period: The saved or projected paycheck its row would live in.
-        due_date: The date its row would be due on
-            (:func:`~app.services.recurrence.compute_due_date`), derived once
-            here so its pricing reads it rather than deriving it again.
-        place_in_line: Its place in the definition's line, which says the terms it is
-            planned under.
-        series_number: The price series its row would read
-            (:func:`~app.services.recurrence.price_series_at`): an older one for a bill
-            of an older way of repeating.
-        accounts: The accounts its row would move money in
-            (:func:`~app.services.definition_accounts.accounts_of`), by the day it is due: a
-            definition moved from a day on is on two (step#5218), and a reader of one
-            account's money counts the occurrences on it.
-    """
-
-    template_id: int
-    occurrence: date
-    period: DerivedPeriod
-    due_date: date
-    place_in_line: int
-    series_number: int
-    accounts: MoneyAccounts
-
-
 def unwritten_occurrences_each(
     templates: Sequence[object],
     ctx: BalanceContext,
     *,
     through: date,
     paychecks: WalkedPaychecks,
-) -> list[list[UnwrittenOccurrence]]:
+) -> list[list[UnpaidItem]]:
     """Return each of *templates*' occurrences through *through* that no row answers, dated.
 
     The three steps the module docstring names, for every definition a caller
@@ -215,7 +180,7 @@ def unwritten_occurrences_each(
 
     Returns:
         One list per definition, in the order given: one
-        :class:`UnwrittenOccurrence` per occurrence placed on an admitted
+        :class:`~app.services.unpaid_item.UnpaidItem` per occurrence placed on an admitted
         paycheck that no row of the definition answers, ascending by
         occurrence.  Every list is empty for an owner with no pay periods.
 
@@ -252,7 +217,7 @@ def unwritten_occurrences_each(
     ])
     return [
         [
-            as_its_row(template, recurrence, placement)
+            as_its_item(template, recurrence, placement)
             for placement in placements
         ]
         for template, recurrence, placements in zip(
@@ -261,10 +226,13 @@ def unwritten_occurrences_each(
     ]
 
 
-def as_its_row(
+def as_its_item(
     template: object, recurrence: ResolvedRecurrence, placement: OccurrencePlacement,
-) -> UnwrittenOccurrence:
-    """Return the occurrence at *placement* as the row it would become: dated, on its accounts.
+) -> UnpaidItem:
+    """Return the occurrence at *placement* as an item no row is saved for.
+
+    Dated as its row would be, on the accounts its definition gives that day, and priced on it:
+    a card dates later only a row that came onto it late, and nothing has.
 
     Args:
         template: The recurring definition it is one of.
@@ -272,24 +240,25 @@ def as_its_row(
         placement: The occurrence, on the paycheck its row would live in.
 
     Returns:
-        The :class:`UnwrittenOccurrence`.
+        The :class:`~app.services.unpaid_item.UnpaidItem`.
     """
-    return UnwrittenOccurrence(
-        template_id=template.id,
-        occurrence=placement.occurrence,
-        period=placement.period,
-        due_date=compute_due_date(
-            template.recurrence_rule, placement.occurrence, placement.period,
-            place_in_line=placement.place_in_line,
+    due = recurrence.day_off_a_card(placement)
+    return UnpaidItem(
+        key=ItemKey(
+            table=table_of(template), definition_id=template.id,
+            place=placement.place_in_line, record_id=None,
         ),
-        place_in_line=placement.place_in_line,
+        definition=template,
+        days=ItemDays(placement.occurrence, due_date=due, priced_on=due),
+        period=placement.period,
+        accounts=accounts_of(template).on(due),
         series_number=price_series_at(template.recurrence_rule, placement.place_in_line),
-        accounts=accounts_of(template).on(recurrence.day_off_a_card(placement)),
+        record=None,
     )
 
 
 __all__ = [
-    "UnwrittenOccurrence",
     "WalkedPaychecks",
+    "as_its_item",
     "unwritten_occurrences_each",
 ]

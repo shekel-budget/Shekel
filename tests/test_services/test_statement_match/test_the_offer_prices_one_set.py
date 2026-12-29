@@ -17,7 +17,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app import ref_cache
 from app.enums import TxnTypeEnum
-from app.services import pay_calendar
+from app.services.balance_at import BalanceContext
 from app.services.statement_match import RowKind, candidates_for
 from tests._test_helpers import (
     capture_sql_statements,
@@ -30,8 +30,6 @@ from tests._test_helpers import (
     table_read,
     leftover_answer_for,
 )
-
-from ._builders import a_basis
 
 
 def _a_bill(seed_user, period, name, amount):
@@ -85,9 +83,7 @@ def _a_transfer(seed_user, period, savings, name, amount):
 def _offered(seed_user):
     """Return checking's offer set, asked as the screen asks it."""
     return candidates_for(
-        seed_user["account"].id,
-        pay_calendar.calendar_for(seed_user["user"].id),
-        a_basis(seed_user),
+        seed_user["account"].id, BalanceContext.build(seed_user["user"].id),
     )
 
 
@@ -137,15 +133,12 @@ def _tables_offering(seed_user):
     """Return the tables checking's offer set reads, fresh after a commit, and its rows.
 
     Committed and expired first, so every row the screen offers is loaded
-    from nothing; the calendar and the basis are built outside the
-    measurement, as the review pass builds them once.
+    from nothing, the pass's own reads among them.
     """
     db.session.commit()
     db.session.expire_all()
-    calendar = pay_calendar.calendar_for(seed_user["user"].id)
-    basis = a_basis(seed_user)
     offered, statements = capture_sql_statements(
-        lambda: candidates_for(seed_user["account"].id, calendar, basis),
+        lambda: _offered(seed_user),
     )
     return (
         [table_read(text) for text, _params in statements],

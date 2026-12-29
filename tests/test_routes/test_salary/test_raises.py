@@ -15,7 +15,9 @@ from app.extensions import db
 from app.models.salary_raise import SalaryRaise
 from app.models.ref import RaiseType
 
-from ._helpers import _create_profile, _create_other_user_profile
+from tests._salary_profiles import day_job_profile
+
+from ._helpers import _create_other_user_profile
 
 
 # ── Raises ─────────────────────────────────────────────────────────
@@ -28,7 +30,7 @@ class TestRaises:
     def test_add_raise(self, app, auth_client, seed_user):
         """POST /salary/<id>/raises adds a raise and redirects."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(name="merit").one()
 
             response = auth_client.post(
@@ -48,7 +50,7 @@ class TestRaises:
     def test_add_raise_htmx_returns_partial(self, app, auth_client, seed_user):
         """POST /salary/<id>/raises with HX-Request returns a partial."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(name="cola").one()
 
             response = auth_client.post(
@@ -73,7 +75,7 @@ class TestRaises:
         replaces the target and subsequent operations cannot find #raises-section.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(name="merit").one()
 
             response = auth_client.post(
@@ -95,7 +97,7 @@ class TestRaises:
     ):
         """Delete-raise HTMX partial must also preserve the raises-section id."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(name="merit").one()
 
             salary_raise = SalaryRaise(
@@ -119,7 +121,7 @@ class TestRaises:
     def test_update_raise(self, app, auth_client, seed_user):
         """POST /salary/raises/<id>/edit updates an existing raise."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(name="merit").one()
             cola_type = db.session.query(RaiseType).filter_by(name="cola").one()
 
@@ -154,7 +156,7 @@ class TestRaises:
     def test_update_raise_htmx_returns_partial(self, app, auth_client, seed_user):
         """POST /salary/raises/<id>/edit with HX-Request returns the raises partial."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(name="merit").one()
 
             salary_raise = SalaryRaise(
@@ -221,7 +223,7 @@ class TestRaises:
     def test_delete_raise(self, app, auth_client, seed_user):
         """POST /salary/raises/<id>/delete removes a raise."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(name="merit").one()
 
             salary_raise = SalaryRaise(
@@ -245,7 +247,7 @@ class TestRaises:
     def test_add_raise_validation_error(self, app, auth_client, seed_user):
         """POST /salary/<id>/raises with missing fields shows a validation error."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(name="merit").one()
 
             # Missing both percentage and flat_amount.
@@ -270,7 +272,7 @@ class TestRaises:
     def test_add_raise_without_start_date_rejected(self, app, auth_client, seed_user):
         """POST /salary/<id>/raises without a start date is rejected (ruling#3090)."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(name="merit").one()
 
             response = auth_client.post(
@@ -325,7 +327,7 @@ class TestARaisesEndYearIsWrittenHere:
 
     ``salary.salary_raises.terminal_year`` existed and was UNREACHABLE from
     the moment plan step salary:S3-b added it: no schema declared it and
-    ``BaseSchema.Meta.unknown = EXCLUDE`` dropped it, so a POST naming it did
+    ``BaseSchema``'s ``unknown = EXCLUDE`` dropped it, so a POST naming it did
     nothing at all.  This is the only construction site in ``app/`` -- both
     routes here -- so these cases are the whole of how a value ever gets into
     that column.
@@ -369,7 +371,7 @@ class TestARaisesEndYearIsWrittenHere:
     def test_a_recurring_raise_can_state_the_year_it_stops(self, app, auth_client, seed_user):
         """mode=year plus a year stores that year."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             merit = db.session.query(RaiseType).filter_by(name="merit").one()
 
             response = self._post_add(
@@ -389,7 +391,7 @@ class TestARaisesEndYearIsWrittenHere:
         reach the same row, which is why the next case exists.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             merit = db.session.query(RaiseType).filter_by(name="merit").one()
 
             # ``terminal_year=""`` is posted because the FORM posts it: the
@@ -417,7 +419,7 @@ class TestARaisesEndYearIsWrittenHere:
         compounds the raise over every projected year rather than stopping it.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             merit = db.session.query(RaiseType).filter_by(name="merit").one()
 
             response = self._post_add(
@@ -441,7 +443,7 @@ class TestARaisesEndYearIsWrittenHere:
         control.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             merit = db.session.query(RaiseType).filter_by(name="merit").one()
 
             response = self._post_add(
@@ -462,7 +464,7 @@ class TestARaisesEndYearIsWrittenHere:
         getting an IntegrityError instead of a sentence.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             merit = db.session.query(RaiseType).filter_by(name="merit").one()
 
             response = self._post_add(
@@ -478,7 +480,7 @@ class TestARaisesEndYearIsWrittenHere:
     def test_ends_after_with_no_year_is_an_unfinished_answer(self, app, auth_client, seed_user):
         """"Ends after" and an empty box is refused -- there is no year to store."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             merit = db.session.query(RaiseType).filter_by(name="merit").one()
 
             self._post_add(
@@ -502,7 +504,7 @@ class TestARaisesEndYearIsWrittenHere:
         policing came back.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             merit = db.session.query(RaiseType).filter_by(name="merit").one()
 
             self._post_add(
@@ -540,7 +542,7 @@ class TestARaisesEndYearIsWrittenHere:
         2031 while the form showed "no end year".
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             merit = db.session.query(RaiseType).filter_by(name="merit").one()
             row = SalaryRaise(
                 salary_profile_id=profile.id,
@@ -588,7 +590,7 @@ class TestARaisesEndYearIsWrittenHere:
         does nothing at all -- green everywhere, and the owner's edit lost.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             merit = db.session.query(RaiseType).filter_by(name="merit").one()
             row = SalaryRaise(
                 salary_profile_id=profile.id,
@@ -628,7 +630,7 @@ class TestARaisesEndYearIsWrittenHere:
         attributes when the edit form returns to add mode.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             merit = db.session.query(RaiseType).filter_by(name="merit").one()
             db.session.add(SalaryRaise(
                 salary_profile_id=profile.id,

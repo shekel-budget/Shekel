@@ -65,7 +65,7 @@ def _resolve_window(ids: _ScopeIds, window: SpendingWindow) -> _ResolvedWindow:
     nothing by construction.
 
     Args:
-        ids: The report's scope, whose ``calendar`` answers both the overlap
+        ids: The report's scope, whose read pass's calendar answers both the overlap
             and the pay-period window's own identity lookup.
         window: The window to resolve.
 
@@ -76,7 +76,7 @@ def _resolve_window(ids: _ScopeIds, window: SpendingWindow) -> _ResolvedWindow:
         crosses its bounds (C2-f).
     """
     if window.window_type == "pay_period":
-        period = ids.calendar.period_by_id(window.period_id)
+        period = ids.ctx.calendar().period_by_id(window.period_id)
         if period is None:
             return _ResolvedWindow([], None, None, "")
         return _ResolvedWindow(
@@ -89,7 +89,7 @@ def _resolve_window(ids: _ScopeIds, window: SpendingWindow) -> _ResolvedWindow:
         window.window_type, window.year, window.month,
     )
     return _ResolvedWindow(
-        [p.period_id for p in ids.calendar.overlapping(first_day, last_day)],
+        [p.period_id for p in ids.ctx.calendar().overlapping(first_day, last_day)],
         first_day, last_day, spending_analysis.window_label(
             window.window_type, window.month, window.year, None,
         ),
@@ -127,7 +127,7 @@ def _window_expenses(
     else:
         window = AttributionSpan(resolved.first_day, resolved.last_day)
     return spending_analysis.query_expenses(
-        ids.cash_flow, ids.scenario_id, window, band,
+        ids.cash_flow, ids.ctx, window, band,
     )
 
 
@@ -240,7 +240,7 @@ def _series_windows(
     argument to it.
 
     Args:
-        ids: The report's scope, whose ``calendar`` answers the pay-period
+        ids: The report's scope, whose read pass's calendar answers the pay-period
             arm.  A calendar built by
             :func:`~app.services.pay_calendar.calendar_for` holds only
             MATERIALISED periods, which is what makes every ``period_id``
@@ -261,10 +261,10 @@ def _series_windows(
     history = _CHART_WINDOW_COUNT - 1
     if window.window_type == "pay_period":
         earlier: "list[SpendingWindow | None]" = [None] * history
-        chosen = ids.calendar.period_by_id(window.period_id)
+        chosen = ids.ctx.calendar().period_by_id(window.period_id)
         if chosen is not None:
             first = chosen.period_index - history
-            for period in ids.calendar.window(first, history):
+            for period in ids.ctx.calendar().window(first, history):
                 earlier[period.period_index - first] = SpendingWindow(
                     window_type="pay_period", period_id=period.period_id,
                 )

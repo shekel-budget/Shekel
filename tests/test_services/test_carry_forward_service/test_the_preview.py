@@ -11,6 +11,12 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import carry_forward_service, transaction_service
 from app.services.balance_at import BalanceContext
+from tests._carried_envelopes import (
+    assert_rolled_into,
+    envelope_item,
+    purchase_on_jan_5,
+    repeats_in_no_seeded_paycheck,
+)
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     definition_firing_twice_in_a_paycheck,
@@ -21,14 +27,7 @@ from tests._test_helpers import (
     leftover_answer_for,
 )
 
-from ._helpers import (
-    _create_template,
-    _create_transaction,
-    _create_envelope_template,
-    _fires_in_no_seed_paycheck,
-    _add_entry,
-    _assert_rolled_into,
-)
+from ._helpers import _create_template, _create_transaction
 
 
 # ── Carry-Forward Preview (Phase 5) ────────────────────────────────
@@ -149,10 +148,10 @@ class TestPreviewCarryForwardEnvelopePlans:
           plan.target_will_be_generated == False
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user)
+            template = envelope_item(seed_user)
             source = generate_row_of(template, seed_periods[0])
             generate_row_of(template, seed_periods[1])
-            _add_entry(source, "65.00")
+            purchase_on_jan_5(source, "65.00")
             db.session.commit()
 
             before = _read_only_session_snapshot()
@@ -185,7 +184,7 @@ class TestPreviewCarryForwardEnvelopePlans:
     def test_zero_entries_plan_rolls_full_estimate(self, app, seed_user, seed_periods):
         """Empty entries: plan.entries_sum == 0, leftover == estimated."""
         with app.app_context():
-            template = _create_envelope_template(
+            template = envelope_item(
                 seed_user, amount="200.00",
             )
             generate_row_of(template, seed_periods[0])
@@ -216,13 +215,13 @@ class TestPreviewCarryForwardEnvelopePlans:
         target.
         """
         with app.app_context():
-            template = _create_envelope_template(
+            template = envelope_item(
                 seed_user, amount="100.00",
             )
             source = generate_row_of(template, seed_periods[0])
             generate_row_of(template, seed_periods[1])
-            _add_entry(source, "80.00")
-            _add_entry(source, "40.00")
+            purchase_on_jan_5(source, "80.00")
+            purchase_on_jan_5(source, "40.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -248,9 +247,9 @@ class TestPreviewCarryForwardEnvelopePlans:
         produce: canonical at template default + leftover.
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user)
+            template = envelope_item(seed_user)
             source = generate_row_of(template, seed_periods[0])
-            _add_entry(source, "30.00")
+            purchase_on_jan_5(source, "30.00")
             db.session.commit()
 
             # Sanity: target period truly empty.
@@ -348,11 +347,11 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
         row carrying the $60 leftover (from $0).
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user)
+            template = envelope_item(seed_user)
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
             transaction_service.settle_transaction(target)
-            _add_entry(source, "40.00")
+            purchase_on_jan_5(source, "40.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -379,10 +378,10 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
         every-paycheck cadence the owner then re-authored to yearly.
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user)
+            template = envelope_item(seed_user)
             source = generate_row_of(template, seed_periods[0])
-            _fires_in_no_seed_paycheck(template)
-            _add_entry(source, "30.00")
+            repeats_in_no_seeded_paycheck(template)
+            purchase_on_jan_5(source, "30.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -406,14 +405,14 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
         the tie-break may not choose a row the owner priced.
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user)
+            template = envelope_item(seed_user)
             source = generate_row_of(template, seed_periods[0])
             generate_row_of(template, seed_periods[1])
             moved_by_the_owner(
                 generate_row_of(template, seed_periods[2]),
                 into=seed_periods[1],
             )
-            _add_entry(source, "30.00")
+            purchase_on_jan_5(source, "30.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -477,7 +476,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
                 .all()
             )
             assert first.occurs_on < second.occurs_on, "fixture: two occurrences"
-            _add_entry(source, "30.00")
+            purchase_on_jan_5(source, "30.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -504,8 +503,8 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             db.session.refresh(second)
             # 100 of its own plan + (100 - 30) leftover = 170, on the EARLIEST
             # occurrence; the later one is worth its own 100, untouched.
-            _assert_rolled_into(first, "170.00", source)
-            _assert_rolled_into(second, "100.00")
+            assert_rolled_into(first, "170.00", source)
+            assert_rolled_into(second, "100.00")
 
     def test_two_targets_on_one_date_at_two_places_top_up_the_earlier_place(self, app, seed_user):
         """Two places of one schedule can share a date, and are still two obligations.
@@ -536,7 +535,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
                 .all()
             )
             second.occurs_on = first.occurs_on
-            _add_entry(source, "30.00")
+            purchase_on_jan_5(source, "30.00")
             db.session.commit()
 
             carry_forward_service.carry_forward_unpaid(
@@ -549,8 +548,8 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             db.session.refresh(first)
             db.session.refresh(second)
             assert first.place_in_line < second.place_in_line
-            _assert_rolled_into(first, "170.00", source)
-            _assert_rolled_into(second, "100.00")
+            assert_rolled_into(first, "170.00", source)
+            assert_rolled_into(second, "100.00")
 
     def test_an_override_sibling_in_the_target_still_blocks(self, app, seed_user, seed_periods):
         """A row the OWNER owns is never chosen by an occurrence tie-break.
@@ -575,7 +574,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
         canonical whether or not the override term existed.
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user)
+            template = envelope_item(seed_user)
             source = generate_row_of(template, seed_periods[1])
             # The paycheck's own canonical, and a row the owner moved in --
             # earlier occurrence, hand-priced, and theirs.
@@ -588,7 +587,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
                 "777.77",
             )
             assert moved.occurs_on < canonical.occurs_on, "fixture: earlier"
-            _add_entry(source, "30.00")
+            purchase_on_jan_5(source, "30.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -629,7 +628,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
         migration ``e7c3a1f9b482`` (plan step X-au-h) had already retired.
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user)
+            template = envelope_item(seed_user)
             source = generate_row_of(template, seed_periods[0])
             first = generate_row_of(template, seed_periods[1])
             second = generate_row_of(template, seed_periods[2])
@@ -643,7 +642,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
             first.place_in_line = None
             second.place_in_line = None
             second.occurs_on = first.occurs_on
-            _add_entry(source, "30.00")
+            purchase_on_jan_5(source, "30.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -669,11 +668,11 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
         is_override=True, so it never collides with the soft-deleted one).
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user)
+            template = envelope_item(seed_user)
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
             target.is_deleted = True
-            _add_entry(source, "30.00")
+            purchase_on_jan_5(source, "30.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -699,15 +698,15 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
         """
         with app.app_context():
             # One actionable + one blocked (an override beside the canonical).
-            template_a = _create_envelope_template(
+            template_a = envelope_item(
                 seed_user, name="Envelope A",
                 category_key="Groceries",
             )
             source_a = generate_row_of(template_a, seed_periods[0])
             generate_row_of(template_a, seed_periods[1])
-            _add_entry(source_a, "20.00")
+            purchase_on_jan_5(source_a, "20.00")
 
-            template_b = _create_envelope_template(
+            template_b = envelope_item(
                 seed_user, name="Envelope B",
                 category_key="Rent",
             )
@@ -717,7 +716,7 @@ class TestPreviewCarryForwardEnvelopeTargetResolution:
                 generate_row_of(template_b, seed_periods[2]),
                 into=seed_periods[1],
             )
-            _add_entry(source_b, "50.00")
+            purchase_on_jan_5(source_b, "50.00")
 
             db.session.commit()
 

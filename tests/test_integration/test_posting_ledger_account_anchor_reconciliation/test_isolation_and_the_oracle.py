@@ -151,7 +151,6 @@ class TestScenarioAndOwnerIsolation:
             _assert_account_anchors_reconcile(baseline.id)
             _assert_account_anchors_reconcile(whatif.id)
 
-    @pytest.mark.server_clock
     def test_owners_reconcile_independently(self, app, seed_user, seed_second_user):
         """Two owners settle on their own savings; neither sweep sees the other.
 
@@ -281,7 +280,6 @@ def _transfer_net_in_period(account_id, scenario_id, period_id) -> Decimal:
 class TestSettledTransferAttributionMutation:
     """A settled transfer's period / settle-day edit keeps the anchor sound (F1)."""
 
-    @pytest.mark.server_clock
     def test_settled_period_move_refiles_and_reconciles(self, app, seed_user):
         """Moving a settled transfer's period re-files its cash (R2) and reconciles.
 
@@ -337,7 +335,6 @@ class TestSettledTransferAttributionMutation:
             ) == Decimal("350.00")
             _assert_account_anchors_reconcile(scenario_id)
 
-    @pytest.mark.server_clock
     def test_settle_day_move_across_the_anchor_reconciles(self, app, seed_user):
         """Moving a settled transfer's settle day across the anchor re-derives openings.
 

@@ -28,20 +28,16 @@ from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import BankDay, HowKnown, Side, match_on, matches, payment_of
 from tests._explained import lines_explained_on, payment_is_explained
 from tests._ledger_reads import ledger_net
+from tests._ledger_rows import a_transaction
+from tests._match_submission import a_submission
 from tests._paid_on import paid_on
+from tests._review_pass import a_scope, accepted_acts
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
     state_template_price,
     typed,
     undo_payment,
-)
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    a_transaction,
-    accepted_acts,
-    an_import,
 )
 
 from ._helpers import (

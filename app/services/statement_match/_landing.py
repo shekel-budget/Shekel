@@ -81,7 +81,7 @@ class DifferenceLanding:
     rule can justify the destination*, and *being the ONLY act is not what
     R-HS means by justified*.  The app is not without a CANDIDATE here:
     ``salary_profiles.template_id`` names the member whose figure is computed
-    (:func:`~app.services.salary_row_pricing.salary_net_for` prices it, and every
+    (:func:`~app.services.salary_row_pricing.salary_net_on` prices it, and every
     other member states its own price) so *which member rounds* is a stored
     fact.  What it lacked
     when the default was ruled is a JUSTIFICATION: `salary:N-391` read *NOT yet
@@ -264,6 +264,22 @@ class DifferenceLanding:
         """
         return self.on_row is None
 
+    def agreed_for(self, row: CandidateRow) -> Decimal:
+        """Return what *row* comes to once this match is made, signed into the account.
+
+        What the bank leaves it where the difference is its own, else what the page showed.
+
+        Args:
+            row: One member of the match.
+        """
+        return self.bank_cash if self._lands_on(row) else row.cash_amount
+
+    def _lands_on(self, row: CandidateRow) -> bool:
+        """Return whether *row* is the member the difference is written to."""
+        return self.on_row is not None and (
+            (row.kind, row.row_id) == (self.on_row.kind, self.on_row.row_id)
+        )
+
     def figure_for(self, row: CandidateRow) -> "Decimal | None":
         """Return what *row* should book, or ``None`` where it does not move.
 
@@ -280,11 +296,7 @@ class DifferenceLanding:
         Returns:
             The figure to submit to that row's settle verb, or ``None``.
         """
-        if self.on_row is None:
-            return None
-        if (row.kind, row.row_id) != (self.on_row.kind, self.on_row.row_id):
-            return None
-        return corrected_figure(row, self.bank_cash)
+        return corrected_figure(row, self.bank_cash) if self._lands_on(row) else None
 
 
 def _named_member(

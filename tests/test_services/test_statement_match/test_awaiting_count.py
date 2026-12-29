@@ -38,19 +38,15 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.services import account_service, statement_match
+from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.statement_match import awaiting_review_count
+from tests._filed_lines import an_envelope
+from tests._ledger_rows import a_purchase, a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import open_books_before_the_first_assertion
-
-from ._builders import (
-    a_bank_line,
-    a_purchase,
-    a_scope,
-    a_submission,
-    a_transaction,
-    an_envelope,
-    an_import,
-)
 
 
 def _opens(seed_user):
@@ -65,8 +61,8 @@ def _opens(seed_user):
     return seed_user["bootstrap_period"].start_date
 
 
-def _calendar(seed_user):
-    """Return the seeded owner's pay calendar, which the grid hands the count.
+def _pass(seed_user):
+    """Return a read of the seeded owner's records, which the grid hands the count.
 
     It names the owner the count is scoped to, so no owner id sits beside it
     (task#5273).
@@ -75,29 +71,9 @@ def _calendar(seed_user):
         seed_user: The seeded user bundle.
 
     Returns:
-        The owner's :class:`~app.services.pay_calendar.PayCalendar`.
+        A new :class:`~app.services.balance_at.BalanceContext`.
     """
-    return calendar_for(seed_user["user"].id)
-
-
-def _no_paydays(seed_user):
-    """Return the seeded owner's calendar with no payday: an owner with no periods.
-
-    The calendar ``calendar_for`` gives an owner whose schedule holds no
-    payday, built over the seeded owner's own eras so the account and its
-    lines stay that owner's.
-
-    Args:
-        seed_user: The seeded user bundle.
-
-    Returns:
-        A :class:`~app.services.pay_calendar.PayCalendar` whose
-        ``opening_bound()`` is ``None``.
-    """
-    owner = seed_user["user"].id
-    return PayCalendar.from_paydays(
-        (), calendar_for(owner).eras, owner, history_opens_on=None,
-    )
+    return BalanceContext.build(seed_user["user"].id)
 
 
 class TestTheCountTheGridRenders:
@@ -118,7 +94,7 @@ class TestTheCountTheGridRenders:
         cannot be found by someone who has never imported one.
         """
         assert awaiting_review_count(
-            seed_user["account"].id, _calendar(seed_user),
+            seed_user["account"].id, _pass(seed_user),
         ) == 0
 
     def test_an_unmatched_line_inside_the_calendar_counts(self, seed_user):
@@ -126,7 +102,7 @@ class TestTheCountTheGridRenders:
         a_bank_line(seed_user, an_import(seed_user))
 
         assert awaiting_review_count(
-            seed_user["account"].id, _calendar(seed_user),
+            seed_user["account"].id, _pass(seed_user),
         ) == 1
 
     def test_a_line_before_the_calendar_opens_is_not_counted(self, seed_user):
@@ -144,7 +120,7 @@ class TestTheCountTheGridRenders:
         )
 
         assert awaiting_review_count(
-            seed_user["account"].id, _calendar(seed_user),
+            seed_user["account"].id, _pass(seed_user),
         ) == 0
 
     def test_a_line_on_the_opening_day_is_counted(self, seed_user):
@@ -157,10 +133,10 @@ class TestTheCountTheGridRenders:
         a_bank_line(seed_user, an_import(seed_user), posted_on=opens)
 
         assert awaiting_review_count(
-            seed_user["account"].id, _calendar(seed_user),
+            seed_user["account"].id, _pass(seed_user),
         ) == 1
 
-    def test_an_owner_with_no_calendar_counts_every_unmatched_line(self, seed_user):
+    def test_an_owner_with_no_calendar_counts_every_unmatched_line(self, seed_user, monkeypatch):
         """A calendar with no payday puts nothing before it.
 
         ``_split_at_calendar_open``'s own rule: "before the calendar" is not
@@ -181,8 +157,15 @@ class TestTheCountTheGridRenders:
         )
         a_bank_line(seed_user, an_import(seed_user), posted_on=day)
 
+        owner = seed_user["user"].id
+        no_paydays = PayCalendar.from_paydays(
+            (), calendar_for(owner).eras, owner, history_opens_on=None,
+        )
+        monkeypatch.setattr(BalanceContext, "calendar", lambda _self: no_paydays)
+
+        assert no_paydays.opening_bound() is None
         assert awaiting_review_count(
-            seed_user["account"].id, _no_paydays(seed_user),
+            seed_user["account"].id, _pass(seed_user),
         ) == 1
 
     def test_a_line_an_accepted_match_names_is_not_counted(self, seed_user):
@@ -196,7 +179,7 @@ class TestTheCountTheGridRenders:
         line = a_bank_line(seed_user, statement, amount="-180.00")
         txn = a_transaction(seed_user, amount="180.00")
         assert awaiting_review_count(
-            seed_user["account"].id, _calendar(seed_user),
+            seed_user["account"].id, _pass(seed_user),
         ) == 1
 
         scope = a_scope(seed_user)
@@ -207,7 +190,7 @@ class TestTheCountTheGridRenders:
         db.session.flush()
 
         assert awaiting_review_count(
-            seed_user["account"].id, _calendar(seed_user),
+            seed_user["account"].id, _pass(seed_user),
         ) == 0
 
     def test_it_counts_one_account(self, seed_user):
@@ -234,9 +217,9 @@ class TestTheCountTheGridRenders:
         a_bank_line(seed_user, an_import(seed_user, account=other), amount="-9.99")
 
         assert awaiting_review_count(
-            seed_user["account"].id, _calendar(seed_user),
+            seed_user["account"].id, _pass(seed_user),
         ) == 1
-        assert awaiting_review_count(other.id, _calendar(seed_user)) == 1
+        assert awaiting_review_count(other.id, _pass(seed_user)) == 1
 
 
 class TestASkippedLineIsNotWork:
@@ -257,11 +240,11 @@ class TestASkippedLineIsNotWork:
         line = a_bank_line(seed_user, an_import(seed_user))
         db.session.flush()
         account_id = seed_user["account"].id
-        assert awaiting_review_count(account_id, _calendar(seed_user)) == 1
+        assert awaiting_review_count(account_id, _pass(seed_user)) == 1
 
         statement_match.skip_line(line.id, seed_user["user"].id, account_id)
 
-        assert awaiting_review_count(account_id, _calendar(seed_user)) == 0
+        assert awaiting_review_count(account_id, _pass(seed_user)) == 0
 
     def test_undoing_the_skip_makes_it_work_again(self, seed_user):
         """The question comes back, so the badge does too."""
@@ -276,7 +259,7 @@ class TestASkippedLineIsNotWork:
             recorded.skip_id, seed_user["user"].id, account_id,
         )
 
-        assert awaiting_review_count(account_id, _calendar(seed_user)) == 1
+        assert awaiting_review_count(account_id, _pass(seed_user)) == 1
 
 
 class TestTakingTheHoldingStatesOffTheProposerCostsNoACT:
@@ -452,7 +435,7 @@ class TestTheCountAgreesWithTheScreenItLinksTo:
         assert review.parked, "no parked line staged: the term that DIFFERED"
         assert page.hero.to_explain == 2
         assert awaiting_review_count(
-            seed_user["account"].id, scope.calendar,
+            seed_user["account"].id, scope.ctx,
         ) == page.hero.to_explain
 
     def test_the_parked_line_is_on_the_page_and_out_of_the_count(self, seed_user):
@@ -475,7 +458,7 @@ class TestTheCountAgreesWithTheScreenItLinksTo:
         )
 
         assert awaiting_review_count(
-            seed_user["account"].id, scope.calendar,
+            seed_user["account"].id, scope.ctx,
         ) == 0
         assert [
             count.count for count in page.counts

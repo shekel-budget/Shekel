@@ -27,12 +27,12 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service
 from app.utils.dates import display_today
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     create_savings_account,
     make_expense_template,
     make_transfer_template,
 )
-from tests.test_routes._statement_forms import form_fields
 
 _STALE = b"changed by another action"
 

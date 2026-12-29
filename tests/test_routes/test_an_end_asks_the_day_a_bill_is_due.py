@@ -24,11 +24,14 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
+from tests._definition_edits import delete_by_its_popover, save_edit
 from tests._empty import EMPTY_LIST
 from tests._events import transferred
+from tests._held_clock import signed_in_on
+from tests._recurring_items import recurring_item, row_answering
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
-from tests.test_routes.test_a_change_of_rhythm import _made, _starts
+from tests.test_routes.test_a_change_of_rhythm import _starts
 from tests.test_routes.test_a_date_typed_after_a_new_rhythm import _each, _on, _to_pay
 from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_schedule_takes_its_rows_into_its_line import _repriced
@@ -36,16 +39,12 @@ from tests.test_routes.test_a_terms_change_moves_the_payments import (
     _card_with_payment,
     _corrected,
 )
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_an_end_before_the_current_dates import (
     _NEVER,
     _ended,
     _ends,
 )
 from tests.test_routes.test_an_older_bill_outlives_an_end_the_app_set import _pressed
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _row_of
 from tests.test_routes.test_the_next_due_box import _refused_with
 
 pytestmark = pytest.mark.usefixtures("seed_periods")
@@ -93,13 +92,13 @@ def _kept_after(auth_client, seed_user, kind):
     and Mar 17's is next.  January's is paid where it has one.
     """
     def made(first, today):
-        bill = _made(seed_user, kind, MONTHLY, first, "100.00")
+        bill = recurring_item(seed_user, kind, MONTHLY, first, "100.00")
         typed, kept = (
             (_FEB_10, _FEB_25) if first.day == _FEB_25.day else (_FEB_17, _FEB_14)
         )
         if first < kept:
-            _pay(auth_client, _row_of(bill, first))
-        _saved(auth_client, bill, starts_on=typed.isoformat())
+            _pay(auth_client, row_answering(bill, first))
+        save_edit(auth_client, bill, starts_on=typed.isoformat())
         assert _to_pay(bill, today) == _each([kept, *_on(typed.day, 3, 4, 5)], _HUNDRED)
         # The bill kept has the dates it had, so the new ones begin with March's: the 3rd
         # counted from January, the 2nd from February.
@@ -119,7 +118,7 @@ class TestOneDueAfterTheEnd:
     @pytest.fixture(name="bill")
     def _bill(self, auth_client, kept_after, today):
         """The bill, on *today*."""
-        with _later(auth_client, today):
+        with signed_in_on(auth_client, today):
             return kept_after(_JAN_25, today)
 
     @pytest.mark.parametrize("end", [
@@ -130,27 +129,27 @@ class TestOneDueAfterTheEnd:
 
         "Ends Feb 5" and "after 1 time" stop both of its days.
         """
-        with _later(auth_client, today):
+        with signed_in_on(auth_client, today):
             assert _ended(auth_client, bill, today, **end) == EMPTY_LIST
             assert _ended(auth_client, bill, today, name="Renamed") == EMPTY_LIST
 
-            _saved(auth_client, bill, **_NEVER)
+            save_edit(auth_client, bill, **_NEVER)
             assert _to_pay(bill, today) == [(_FEB_25, _HUNDRED), *_TENTHS]
 
     @pytest.mark.parametrize("end", [_ends(_FEB_28), _after(2)])
     def test_an_end_that_leaves_it_moves_no_start(self, auth_client, bill, today, end):
         """The end is after its day, so it stays, and the dates begin where they did."""
-        with _later(auth_client, today):
+        with signed_in_on(auth_client, today):
             assert _ended(auth_client, bill, today, **end) == [(_FEB_25, _HUNDRED)]
             assert _starts(bill) == (date(2026, 3, 10), 3)
 
-            _saved(auth_client, bill, **_NEVER)
+            save_edit(auth_client, bill, **_NEVER)
             assert _to_pay(bill, today) == [(_FEB_25, _HUNDRED), *_TENTHS]
 
     def test_one_changed_by_hand_is_asked_about(self, auth_client, bill, today):
         """Typed as $80.00: the save asks whether to keep it."""
-        with _later(auth_client, today):
-            _repriced(_row_of(bill, _FEB_25), Decimal("80.00"))
+        with signed_in_on(auth_client, today):
+            _repriced(row_answering(bill, _FEB_25), Decimal("80.00"))
 
             listed = listed_by(auth_client, bill, **_ends(_FEB_20))
 
@@ -158,11 +157,11 @@ class TestOneDueAfterTheEnd:
 
     def test_one_deleted_is_not_planned_again(self, auth_client, bill, today):
         """Feb 25's deleted, then ended Feb 20: "Never" plans nothing in February."""
-        with _later(auth_client, today):
-            _delete(auth_client, _row_of(bill, _FEB_25))
+        with signed_in_on(auth_client, today):
+            delete_by_its_popover(auth_client, row_answering(bill, _FEB_25))
             assert _ended(auth_client, bill, today, **_ends(_FEB_20)) == EMPTY_LIST
 
-            _saved(auth_client, bill, **_NEVER)
+            save_edit(auth_client, bill, **_NEVER)
             assert _to_pay(bill, today) == _TENTHS
 
 
@@ -175,31 +174,31 @@ class TestOneDueBeforeTheEnd:
 
         As the first the save was refused, as before a first bill on Feb 17.
         """
-        with _later(auth_client, _FEB_18):
+        with signed_in_on(auth_client, _FEB_18):
             bill = kept_after(first, _FEB_18)
             only = [(_FEB_14, _HUNDRED)]
 
             assert _ended(auth_client, bill, _FEB_18, **_ends(_FEB_15)) == only
             assert _ended(auth_client, bill, _FEB_18, name="Renamed") == only
 
-            _saved(auth_client, bill, **_NEVER)
+            save_edit(auth_client, bill, **_NEVER)
             assert _to_pay(bill, _FEB_18) == [*only, *_SEVENTEENTHS]
 
     def test_an_end_typed_while_it_is_archived(self, auth_client, kept_after):
         """Its row is hidden and not gone: unarchived, Feb 14's is due."""
-        with _later(auth_client, _FEB_18):
+        with signed_in_on(auth_client, _FEB_18):
             bill = kept_after(_JAN_14, _FEB_18)
             _pressed(auth_client, bill, "archive")
-            _saved(auth_client, bill, **_ends(_FEB_15))
+            save_edit(auth_client, bill, **_ends(_FEB_15))
             _pressed(auth_client, bill, "unarchive")
 
             assert _to_pay(bill, _FEB_18) == [(_FEB_14, _HUNDRED)]
 
     def test_one_paid_then_marked_unpaid(self, auth_client, kept_after, kind):
         """Paid when "ends Feb 15" is typed and marked unpaid after it, a rename leaves it."""
-        with _later(auth_client, _FEB_18):
+        with signed_in_on(auth_client, _FEB_18):
             bill = kept_after(_JAN_14, _FEB_18)
-            february = _row_of(bill, _FEB_14)
+            february = row_answering(bill, _FEB_14)
             _pay(auth_client, february)
             assert _ended(auth_client, bill, _FEB_18, **_ends(_FEB_15)) == EMPTY_LIST
             door = "transfers/instance" if kind == "transfer" else "transactions"
@@ -207,7 +206,7 @@ class TestOneDueBeforeTheEnd:
                 "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
             }).status_code == 200
 
-            _saved(auth_client, bill, name="Renamed")
+            save_edit(auth_client, bill, name="Renamed")
 
             assert _to_pay(bill, _FEB_18) == [(_FEB_14, _HUNDRED)]
 
@@ -227,7 +226,7 @@ class TestAnEndBeforeEveryBill:
             f"before it first happens on {first:%b %-d, %Y}, so it would never happen. "
             "Choose a later end date. To stop it now, archive it."
         )
-        with _later(auth_client, today):
+        with signed_in_on(auth_client, today):
             bill = kept_after(first, today)
             before = _to_pay(bill, today), _starts(bill)
 
@@ -244,17 +243,17 @@ def test_a_date_after_a_short_month_keeps_the_day_it_means(auth_client, seed_use
     whose last day is the 28th and which is still read as the 31st.
     """
     today = date(2026, 2, 3)
-    bill = _made(seed_user, kind, MONTHLY, _JAN_25, "100.00")
-    with _later(auth_client, today):
-        _pay(auth_client, _row_of(bill, _JAN_25))
-        _saved(auth_client, bill, starts_on="2026-01-31")
+    bill = recurring_item(seed_user, kind, MONTHLY, _JAN_25, "100.00")
+    with signed_in_on(auth_client, today):
+        _pay(auth_client, row_answering(bill, _JAN_25))
+        save_edit(auth_client, bill, starts_on="2026-01-31")
         due = _each([_FEB_28, date(2026, 3, 31), date(2026, 4, 30)], _HUNDRED)
         assert _to_pay(bill, today) == due
 
         assert _ended(auth_client, bill, today, **_ends(date(2026, 1, 28))) == EMPTY_LIST
         assert _starts(bill) == (_FEB_28, 2)
 
-        _saved(auth_client, bill, **_NEVER)
+        save_edit(auth_client, bill, **_NEVER)
         assert _to_pay(bill, today) == due
 
 
@@ -263,23 +262,23 @@ class TestTheStartIsLeftAlone:
 
     def test_past_a_bill_on_its_own_day(self, auth_client, seed_user, kind):
         """Feb 14's is where the schedule puts it, so "Never" gives it back after "ends Feb 10"."""
-        bill = _made(seed_user, kind, MONTHLY, _JAN_14, "100.00")
-        with _later(auth_client, _FEB_18):
-            _pay(auth_client, _row_of(bill, _JAN_14))
+        bill = recurring_item(seed_user, kind, MONTHLY, _JAN_14, "100.00")
+        with signed_in_on(auth_client, _FEB_18):
+            _pay(auth_client, row_answering(bill, _JAN_14))
 
             assert _ended(auth_client, bill, _FEB_18, **_ends(_FEB_10)) == EMPTY_LIST
             assert _starts(bill) == (_JAN_14, 1)
 
-            _saved(auth_client, bill, **_NEVER)
+            save_edit(auth_client, bill, **_NEVER)
             assert _to_pay(bill, _FEB_18) == _each(_on(14, 2, 3, 4, 5), _HUNDRED)
 
     def test_past_one_paid_early(self, auth_client, seed_user, kind):
         """Mar 25's paid on Feb 16, then the 20th typed for February: its Mar 20 is to come."""
-        bill = _made(seed_user, kind, MONTHLY, _JAN_25, "100.00")
-        with _later(auth_client, _FEB_16):
+        bill = recurring_item(seed_user, kind, MONTHLY, _JAN_25, "100.00")
+        with signed_in_on(auth_client, _FEB_16):
             for day in (_JAN_25, date(2026, 3, 25)):
-                _pay(auth_client, _row_of(bill, day))
-            _saved(auth_client, bill, starts_on="2026-02-20")
+                _pay(auth_client, row_answering(bill, day))
+            save_edit(auth_client, bill, starts_on="2026-02-20")
             assert _starts(bill) == (_FEB_20, 2)
 
             assert _ended(auth_client, bill, _FEB_16, **_ends(_FEB_25)) == [
@@ -295,7 +294,7 @@ class TestACardPaymentWhoseTermsWereCorrected:
     def _kept(client, seed_user, today, due):
         """The card and its payment on *today*, January's paid, due on *due*'s day from now on."""
         card, payment = _card_with_payment(seed_user)
-        transferred(_row_of(payment, _JAN_27))
+        transferred(row_answering(payment, _JAN_27))
         db.session.commit()
         _corrected(client, card, payment_due_on=due.isoformat())
         assert _to_pay(payment, today)[:2] == _each(
@@ -313,7 +312,7 @@ class TestACardPaymentWhoseTermsWereCorrected:
         """Corrected to the 20th, "ends Feb 25" drops it; to the 28th, "ends Feb 27" leaves it."""
         today, due = corrected
         left = _each(days, _TWO_HUNDRED)
-        with _later(auth_client, today):
+        with signed_in_on(auth_client, today):
             _card, payment = self._kept(auth_client, seed_user, today, due)
 
             assert (
@@ -324,7 +323,7 @@ class TestACardPaymentWhoseTermsWereCorrected:
             assert _ended(auth_client, payment, today, **_ends(end)) == left
             assert _ended(auth_client, payment, today, name="Visa") == left
 
-            _saved(auth_client, payment, **_NEVER)
+            save_edit(auth_client, payment, **_NEVER)
             assert _to_pay(payment, today)[:len(left) + 1] == [
                 *left, (due.replace(month=3), _TWO_HUNDRED),
             ]
@@ -332,11 +331,11 @@ class TestACardPaymentWhoseTermsWereCorrected:
     def _corrected_twice(self, client, seed_user, *between):
         """Due the 20th from Feb 22, each of *between* saved, then due the 25th on Feb 23."""
         first, second = date(2026, 2, 22), date(2026, 2, 23)
-        with _later(client, first):
+        with signed_in_on(client, first):
             card, payment = self._kept(client, seed_user, first, date(2026, 1, 20))
             for end in between:
-                _saved(client, payment, **end)
-        with _later(client, second):
+                save_edit(client, payment, **end)
+        with signed_in_on(client, second):
             _corrected(client, card, payment_due_on="2026-01-25")
             return _to_pay(payment, second)
 

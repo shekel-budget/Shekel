@@ -17,20 +17,16 @@ from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
 from app.models.settled_figure import SettledFigure
 from app.models.transfer import Transfer
-from app.services.balance_at import ProjectionLevers
+from app.services.balance_at import ProjectionLevers, unpaid
 from app.services.balance_at._asset_contributions import _recorded_contributions
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.balance_at._levers import LeversInForce
 from app.services.balance_at._recorded_transfers import recorded_transfers_in
-from app.services.cash_ledger import amounts_by_key, planned_cash_rows, planned_deltas
+from app.services.cash_ledger import amounts_by_key, planned_deltas
 from app.services.recorded_contributions import transfer_linked_account_ids
-from app.services.transfer_legs import (
-    TransferLeg,
-    leg_of,
-    planned_transfer_legs,
-)
+from app.services.transfer_legs import leg_of, unpaid_leg
 from app.services.transfer_service import hide_transfer
-from tests._empty import EMPTY_DICT, EMPTY_TUPLE
+from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
 from tests._test_helpers import (
     basis_for,
     capture_sql_statements,
@@ -49,8 +45,16 @@ from ._helpers import (
 )
 
 
+def _planned_on(seed_user, account):
+    """Return each unpaid transfer on *account*, by id, and whether its money arrives."""
+    ctx = read_pass(account, seed_user["scenario"], _AS_OF)
+    return [
+        (side.plan.transfer.id, side.is_income) for side in unpaid(ctx).on(account.id)
+    ]
+
+
 class TestTransferLegs:
-    """The loader: which parents, on which side, and none that has settled."""
+    """The list of what is unpaid: which transfers, on which side, and none that has settled."""
 
     def test_each_account_gets_its_own_side(self, app, seed_user, seed_periods):
         """One transfer is money out for checking and money in for savings."""
@@ -62,21 +66,9 @@ class TestTransferLegs:
                 amount=_AMOUNT,
             )
             db.session.commit()
-            scenario_id = seed_user["scenario"].id
 
-            on_checking = planned_transfer_legs(
-                checking.id, scenario_id, options=(),
-            )
-            on_savings = planned_transfer_legs(
-                savings.id, scenario_id, options=(),
-            )
-
-            assert [(leg.transfer.id, leg.is_income) for leg in on_checking] == [
-                (transfer.id, False),
-            ]
-            assert [(leg.transfer.id, leg.is_income) for leg in on_savings] == [
-                (transfer.id, True),
-            ]
+            assert _planned_on(seed_user, checking) == [(transfer.id, False)]
+            assert _planned_on(seed_user, savings) == [(transfer.id, True)]
 
     def test_a_settled_a_cancelled_and_a_deleted_parent_yield_no_leg(
         self, app, seed_user, seed_periods,
@@ -111,46 +103,51 @@ class TestTransferLegs:
             hide_transfer(deleted.id, seed_user["user"].id)
             db.session.commit()
 
-            legs = planned_transfer_legs(
-                checking.id, seed_user["scenario"].id, options=(),
-            )
+            assert _planned_on(seed_user, checking) == [(live.id, False)]
 
-            assert [leg.transfer.id for leg in legs] == [live.id]
+
+class TestOneTransferAskedAgain:
+    """``unpaid_leg``: how one named transfer stands on one account now."""
+
+    def test_an_unpaid_one_answers_the_side_it_has_on_each_account(
+        self, seed_user, seed_periods,
+    ):
+        """Money out for checking, money in for savings, and nothing on a third account."""
+        checking = seed_user["account"]
+        savings, other = _savings(seed_user), _savings(seed_user, "Other")
+        transfer = create_transfer(
+            seed_user, checking, savings, seed_periods[2], amount=_AMOUNT,
+        )
+        create_transfer(seed_user, checking, savings, seed_periods[3], amount=_AMOUNT)
+        db.session.commit()
+
+        assert unpaid_leg(transfer.id, checking.id) == leg_of(transfer, checking.id)
+        assert unpaid_leg(transfer.id, savings.id) == leg_of(transfer, savings.id)
+        assert unpaid_leg(transfer.id, checking.id).is_income is False
+        assert unpaid_leg(transfer.id, savings.id).is_income is True
+        assert unpaid_leg(transfer.id, other.id) is None
+
+    def test_a_paid_a_cancelled_and_a_deleted_one_answer_nothing(self, seed_user, seed_periods):
+        """Each was offered by a page before it changed, so an act naming it is out of date."""
+        checking = seed_user["account"]
+        savings = _savings(seed_user)
+        paid = create_settled_transfer(
+            seed_user, checking, savings, seed_periods[1], amount=_AMOUNT,
+        )
+        cancelled = _cancelled_transfer(seed_user, checking, savings, seed_periods[2])
+        deleted = create_transfer(
+            seed_user, checking, savings, seed_periods[3], amount=_AMOUNT,
+        )
+        hide_transfer(deleted.id, seed_user["user"].id)
+        db.session.commit()
+
+        assert [
+            unpaid_leg(transfer.id, checking.id) for transfer in (paid, cancelled, deleted)
+        ] == [None, None, None]
 
 
 class TestTheCashFoldReadsTheParent:
     """The general case: every account's plan derives its transfer legs."""
-
-    def test_the_plan_holds_the_transfers_leg_once(self, app, seed_user, seed_periods):
-        """``planned_cash_rows`` carries the transfer's leg once, on its from-side.
-
-        The leg half derives the leg from the transfer.  The case also read
-        that no ROW of the plan named a transfer (a shadow beside its leg
-        would have counted the transfer twice) until plan step
-        ``balance:X-bi-6-4d-2``'s vacuous-residue checkpoint: a transfer is
-        one row since that step (ruling **R-BAL258**), and the database
-        refused a row naming one (``ck_transactions_names_no_transfer``,
-        pinned by ``tests/test_models/test_a_transfer_is_one_row/test_the_upgrade.py``'s
-        ``TestTheUpgrade::test_the_database_refuses_a_twin``) until plan step
-        balance:X-bi-6-5 dropped the column, so that read
-        walked a list holding no such row (measured empty).  Renamed from
-        ``test_the_plan_holds_a_leg_and_no_shadow_row``.
-        """
-        with app.app_context():
-            checking = seed_user["account"]
-            savings = _savings(seed_user)
-            transfer = create_transfer(
-                seed_user, checking, savings, seed_periods[2],
-                amount=_AMOUNT,
-            )
-            db.session.commit()
-
-            plan = planned_cash_rows(checking.id, seed_user["scenario"].id)
-
-            legs = [item for item in plan if isinstance(item, TransferLeg)]
-            assert [(leg.transfer.id, leg.is_income) for leg in legs] == [
-                (transfer.id, False),
-            ]
 
     def test_both_sides_fold_the_parent_to_the_cent(self, app, seed_user, seed_periods):
         """Worked: $250.00 checking -> savings lands -$250.00 and +$250.00."""
@@ -227,7 +224,7 @@ class TestTheCashFoldReadsTheParent:
     def test_the_fold_reads_the_plan_relation_once(self, app, seed_user, seed_periods):
         """ONE statement against ``budget.transfers`` for a whole account's plan.
 
-        The leg loader is a set load, not a per-row walk: three projected
+        The list of what is unpaid is a set load, not a per-row walk: three projected
         transfers cost one read of the plan relation.
         """
         with app.app_context():
@@ -247,8 +244,7 @@ class TestTheCashFoldReadsTheParent:
             )
 
             assert len([
-                item for item in folded.plan.rows
-                if isinstance(item, TransferLeg)
+                side for side in folded.plan.rows if side.item.is_transfer
             ]) == 3, "the plan came back short -- a count over nothing"
             reads = [
                 statement for statement, _ in statements
@@ -293,7 +289,7 @@ class TestThePlanDoorOverLegs:
     ):
         """The door re-checks the PARENT's status, as it does a row's.
 
-        The loader admits only still-Projected parents; the door does not
+        The list holds only still-Projected parents; the door does not
         trust it, exactly as it re-applies ``is_projected`` to every row it is
         handed, so the two cannot disagree about which legs are in the plan.
         """
@@ -313,25 +309,23 @@ class TestThePlanDoorOverLegs:
             ) == {leg: Decimal("0.00")}
 
 
-def _recorded(basis, account):
+def _recorded(ctx, account):
     """Return the balance seam's recorded contributions, per payday, as stored.
 
     With no lever set nothing is replaced and nothing settled early, so the
     second half of the producer's answer is empty whatever day it reads from.
     """
     totals, settled_early = _recorded_contributions(
-        recorded_transfers_in(account.id, basis),
+        recorded_transfers_in(account.id, ctx),
         LeversInForce(levers=ProjectionLevers(), now=_AS_OF),
     )
     assert settled_early == EMPTY_DICT
     return totals
 
 
-def _linked(basis, account, period):
+def _linked(ctx, account, period):
     """Return which of *account* a transfer filed under *period* pays into."""
-    return transfer_linked_account_ids(
-        basis.scenario_id, [account.id], [period.id],
-    )
+    return transfer_linked_account_ids(ctx, [account.id], [period.id])
 
 
 class TestTheContributionFeedsReadTheParent:
@@ -351,14 +345,15 @@ class TestTheContributionFeedsReadTheParent:
                 amount=_AMOUNT,
             )
             db.session.commit()
-            basis = basis_for(account, seed_user["scenario"])
+            ctx = read_pass(account, seed_user["scenario"], _AS_OF)
 
             assert [
-                (r.transfer.to_account_id, r.payday, r.amount, r.is_settled)
-                for r in recorded_transfers_in(account.id, basis)
-            ] == [(account.id, period.start_date, _AMOUNT, False)]
-            assert _linked(basis, account, period) == frozenset({account.id})
-            assert _recorded(basis, account) == {period.start_date: _AMOUNT}
+                (r.definition, r.payday, r.amount, r.is_settled)
+                for r in recorded_transfers_in(account.id, ctx)
+            ] == [(None, period.start_date, _AMOUNT, False)]
+            assert _linked(ctx, account, period) == frozenset({account.id})
+            assert _linked(ctx, account, seed_periods[3]) == frozenset()
+            assert _recorded(ctx, account) == {period.start_date: _AMOUNT}
 
     def test_a_cancelled_contribution_links_the_account_and_counts_nothing(
         self, app, seed_user, seed_periods,
@@ -371,11 +366,11 @@ class TestTheContributionFeedsReadTheParent:
             )
             _cancelled_transfer(seed_user, seed_user["account"], account, period)
             db.session.commit()
-            basis = basis_for(account, seed_user["scenario"])
+            ctx = read_pass(account, seed_user["scenario"], _AS_OF)
 
-            assert recorded_transfers_in(account.id, basis) == EMPTY_TUPLE
-            assert _linked(basis, account, period) == frozenset({account.id})
-            assert _recorded(basis, account) == EMPTY_DICT
+            assert recorded_transfers_in(account.id, ctx) == EMPTY_TUPLE
+            assert _linked(ctx, account, period) == frozenset({account.id})
+            assert _recorded(ctx, account) == EMPTY_DICT
 
     @pytest.mark.parametrize("moved", [Decimal("240.00"), Decimal("260.00")])
     def test_a_settled_contribution_is_its_record_confirmed(
@@ -397,13 +392,13 @@ class TestTheContributionFeedsReadTheParent:
                 amount=_AMOUNT, settled_amount=moved,
             )
             db.session.commit()
-            basis = basis_for(account, seed_user["scenario"])
+            ctx = read_pass(account, seed_user["scenario"], _AS_OF)
 
             assert [
                 (r.amount, r.is_settled)
-                for r in recorded_transfers_in(account.id, basis)
+                for r in recorded_transfers_in(account.id, ctx)
             ] == [(moved, True)]
-            assert _recorded(basis, account) == {period.start_date: moved}
+            assert _recorded(ctx, account) == {period.start_date: moved}
 
 
 class TestATransferClosedAtZeroIsCountedByNeitherHalf:
@@ -440,10 +435,10 @@ class TestATransferClosedAtZeroIsCountedByNeitherHalf:
         fold folds no settled fact (neither side holds a record), so each
         account reads on the transfer's day what it read before the transfer
         existed: checking does not fall $250.00 and savings does not rise
-        $250.00.  The plan read, by the fold's own loader on both accounts,
+        $250.00.  The plan read, by the list the fold reads, on both accounts,
         joined at plan step ``balance:X-bi-6-4d-2``'s vacuous-residue
         checkpoint: until then the case read it only through the balances,
-        which the valuation's own re-check of the status holds, so a loader
+        which the valuation's own re-check of the status holds, so a list
         that admitted the closed transfer's leg on either side failed none of
         this case's reads (measured on each side).  The savings
         read joined at plan step ``balance:X-bi-6-4d-2``: until then the case
@@ -481,10 +476,8 @@ class TestATransferClosedAtZeroIsCountedByNeitherHalf:
             db.session.expire_all()
 
             for account in (checking, savings):
-                assert not [
-                    item for item in planned_cash_rows(account.id, scenario.id)
-                    if isinstance(item, TransferLeg)
-                    and item.transfer.id == transfer.id
-                ], f"the plan holds a leg of the closed transfer on account {account.id}"
+                assert _planned_on(seed_user, account) == EMPTY_LIST, (
+                    f"the plan holds a leg of the closed transfer on account {account.id}"
+                )
             assert _balance_on(checking, scenario, day) == checking_before
             assert _balance_on(savings, scenario, day) == savings_before

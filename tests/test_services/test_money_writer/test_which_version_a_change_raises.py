@@ -17,6 +17,7 @@ from app.models.transfer import Transfer
 from app.services import money_writer
 from app.services.transfer_legs import transfer_sides
 from tests._events import bought, event, event_of, paid, transferred
+from tests._ledger_rows import an_assertion
 from tests._test_helpers import (
     an_entered_day,
     an_observed_day,
@@ -24,10 +25,6 @@ from tests._test_helpers import (
     create_transfer,
     one_off_row_of,
 )
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a typed balance
-# (``tests/_matched_payment.py`` imports it so too).
-# pylint: disable-next=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import an_assertion
 
 
 @pytest.fixture(name="day")
@@ -129,8 +126,17 @@ class TestTheBankDay:
         """Both sides stated together raise it once."""
         ids = [leg.record.id for leg in transfer_sides(transfer[0])]
         assert _raised(*transfer, lambda: money_writer.state_bank_day(
-            dict.fromkeys(ids, an_observed_day(day + timedelta(days=1))),
+            dict.fromkeys(ids, an_entered_day(day + timedelta(days=1))),
         )) == (1, None)
+
+    def test_a_day_a_line_gives_a_side_raises_nothing(self, transfer, day):
+        """A match states it before its line is joined, and it is read off the line from then on.
+
+        Nothing of it is stored (step#7252's Decision, comment 6444).
+        """
+        assert _raised(*transfer, lambda: money_writer.state_bank_day(
+            {transfer[1]: an_observed_day(day + timedelta(days=1))},
+        )) == (0, None)
 
     def test_a_day_it_already_has_raises_nothing(self, bill, day):
         """An act told what is already so writes nothing."""

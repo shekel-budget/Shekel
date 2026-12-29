@@ -8,9 +8,8 @@ import pytest
 from app.extensions import db
 from app.services.pay_calendar import calendar_for, paydays_in_year_before
 from app.services import income_service
+from tests._salary_profiles import job_paying
 from tests._test_helpers import counting_calls, pricing_over
-
-from ._helpers import _create_profile
 
 
 class TestThePricerAnswersPastTheSavedHORIZON:
@@ -58,7 +57,7 @@ class TestThePricerAnswersPastTheSavedHORIZON:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            profile = _create_profile(user_id, seed_user["scenario"].id)
+            profile = job_paying(user_id, seed_user["scenario"].id)
             db.session.commit()
 
             calendar = calendar_for(user_id)
@@ -91,7 +90,7 @@ class TestThePricerAnswersPastTheSavedHORIZON:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            profile = _create_profile(user_id, seed_user["scenario"].id)
+            profile = job_paying(user_id, seed_user["scenario"].id)
             db.session.commit()
 
             calendar = calendar_for(user_id)
@@ -137,7 +136,7 @@ class TestThePricerAnswersPastTheSavedHORIZON:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            profile = _create_profile(user_id, seed_user["scenario"].id)
+            profile = job_paying(user_id, seed_user["scenario"].id)
             db.session.commit()
 
             calendar = calendar_for(user_id)
@@ -156,7 +155,7 @@ class TestAPaydayIsPricedONCEPerPricer:
     """The per-payday memo is load bearing, so it is measured rather than read.
 
     **Plan step salary:S3-d made this hotter, not cooler.**
-    :meth:`~app.services.salary_row_pricing.SalaryPricing.net_for` prices the one
+    :meth:`~app.services.salary_row_pricing.SalaryPricing.net_on` prices the one
     period a ROW names, so it is called once per salary row where the producer
     it replaced ran once per profile.  If
     :meth:`~app.services.income_service.ProfilePaychecks.over`'s memo silently
@@ -174,7 +173,7 @@ class TestAPaydayIsPricedONCEPerPricer:
         """A second ask over the same window runs the engine zero more times."""
         with app.app_context():
             user_id = seed_user["user"].id
-            profile = _create_profile(user_id, seed_user["scenario"].id)
+            profile = job_paying(user_id, seed_user["scenario"].id)
             db.session.commit()
 
             calendar = calendar_for(user_id)
@@ -205,7 +204,7 @@ class TestAPaydayIsPricedONCEPerPricer:
         """Two overlapping spans cost the union, never the overlap twice."""
         with app.app_context():
             user_id = seed_user["user"].id
-            profile = _create_profile(user_id, seed_user["scenario"].id)
+            profile = job_paying(user_id, seed_user["scenario"].id)
             db.session.commit()
 
             calendar = calendar_for(user_id)
@@ -235,7 +234,7 @@ class TestAPaydayIsPricedONCEPerPricer:
         """
         with app.app_context():
             user_id = seed_user["user"].id
-            profile = _create_profile(user_id, seed_user["scenario"].id)
+            profile = job_paying(user_id, seed_user["scenario"].id)
             db.session.commit()
 
             calendar = calendar_for(user_id)
@@ -274,7 +273,7 @@ class TestThePricerREFUSESAMismatchedOwner:
     def test_a_foreign_calendar_is_refused(self, app, seed_user, seed_second_user):
         """Pricing one owner's profile against another's calendar raises."""
         with app.app_context():
-            profile = _create_profile(
+            profile = job_paying(
                 seed_user["user"].id, seed_user["scenario"].id,
             )
             db.session.commit()

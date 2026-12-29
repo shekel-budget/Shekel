@@ -22,10 +22,10 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.services.card_terms import set_terms
+from tests._card_charges import plan_charge
+from tests._card_payments import payday_payoff
+from tests._card_terms import TERMS_FROM, a_visa_with_no_terms, card_terms
 from tests.test_routes.test_savings._helpers import _card_tile
-from tests.test_services.test_card_payment_follows_what_is_owed import _payoff
-from tests.test_services.test_card_payment_price import _dormant_card, _spend
-from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
 
 #: The Mar 13 paycheck (Mar 13 - Mar 26), the one holding the frozen day.
 _THIS_PAYCHECK = 5
@@ -42,13 +42,13 @@ def _card(seed_user, seed_periods, credit_limit):
     Returns:
         The card, committed.
     """
-    card = _dormant_card(seed_user)
-    set_terms(card.id, card.user_id, _TERMS_FROM, {
-        **_terms(27, 22), "credit_limit": credit_limit,
+    card = a_visa_with_no_terms(seed_user)
+    set_terms(card.id, card.user_id, TERMS_FROM, {
+        **card_terms(27, 22), "credit_limit": credit_limit,
     })
     db.session.flush()
-    _spend(seed_user, card, seed_periods[_THIS_PAYCHECK], "800.00", date(2026, 3, 16))
-    _spend(seed_user, card, seed_periods[_THIS_PAYCHECK], "200.00", date(2026, 3, 24))
+    plan_charge(seed_user, card, seed_periods[_THIS_PAYCHECK], "800.00", date(2026, 3, 16))
+    plan_charge(seed_user, card, seed_periods[_THIS_PAYCHECK], "200.00", date(2026, 3, 24))
     return card
 
 
@@ -67,7 +67,7 @@ def test_credit_used_and_the_next_payment(app, auth_client, seed_user, seed_peri
     """
     with app.app_context():
         card = _card(seed_user, seed_periods, Decimal("5000.00"))
-        _payoff(seed_user, card)
+        payday_payoff(seed_user, card)
 
         assert _tile(auth_client, card) == (
             ("20.00", False),
@@ -102,7 +102,7 @@ def test_over_the_limit(app, auth_client, seed_user, seed_periods):
     """
     with app.app_context():
         card = _card(seed_user, seed_periods, Decimal("600.00"))
-        _payoff(seed_user, card)
+        payday_payoff(seed_user, card)
 
         assert _tile(auth_client, card) == (
             ("100.00", True),
@@ -114,7 +114,7 @@ def test_no_limit_draws_no_meter(app, auth_client, seed_user, seed_periods):
     """Terms that state no limit: no meter and no credit line, the payment line alone."""
     with app.app_context():
         card = _card(seed_user, seed_periods, None)
-        _payoff(seed_user, card)
+        payday_payoff(seed_user, card)
 
         assert _tile(auth_client, card) == (
             None, "Next payment Mar 27 \u00b7 $1,000.00",

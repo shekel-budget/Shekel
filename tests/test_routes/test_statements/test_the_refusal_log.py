@@ -18,8 +18,9 @@ from app.routes.accounts import statement_reconcile
 from app.services.statement_match import NEW_ENVELOPE, Verb
 from app.utils.log_events import EVT_STATEMENT_DOOR_REFUSED
 from tests._empty import EMPTY_LIST
+from tests.test_routes._statement_upload import upload_statement
 
-from ._helpers import _payload, _upload
+from ._helpers import _payload
 
 
 def _refusals(caplog):
@@ -34,14 +35,19 @@ class TestARefusedImportIsLogged:
     """The door that answers with a redirect and a flash."""
 
     def test_the_refusal_is_one_warning_naming_its_class(self, auth_client, seed_user, caplog):
-        """A wrong-account file: the class is logged, the account number is not."""
+        """A wrong-account file: the class is logged, the account number is not.
+
+        The number ends in letters because the whole record is searched for its
+        last four characters, and a record holds random digits: a thread's id
+        of ``139999620208512`` was once read as an account ending in ``9999``.
+        """
         account_id = seed_user["account"].id
-        _upload(auth_client, account_id, _payload())
+        upload_statement(auth_client, account_id, _payload())
 
         with caplog.at_level(logging.INFO):
-            response = _upload(
+            response = upload_statement(
                 auth_client, account_id,
-                _payload(account_number="******9999"), filename="wrong.csv",
+                _payload(account_number="******WXYZ"), filename="wrong.csv",
             )
 
         assert b"has been imported from" in response.data
@@ -52,7 +58,7 @@ class TestARefusedImportIsLogged:
         assert refused[0].levelno == logging.WARNING
         assert refused[0].user_id == seed_user["user"].id
         assert refused[0].path == f"/accounts/{account_id}/statements"
-        assert "9999" not in str(refused[0].__dict__), (
+        assert "WXYZ" not in str(refused[0].__dict__), (
             "the refusal's log record carries the bank's account identifier"
         )
         assert db.session.query(StatementImport).count() == 1
@@ -60,7 +66,7 @@ class TestARefusedImportIsLogged:
     def test_an_import_that_succeeds_logs_no_refusal(self, auth_client, seed_user, caplog):
         """The event means a refusal, so a recorded file never emits it."""
         with caplog.at_level(logging.INFO):
-            _upload(auth_client, seed_user["account"].id, _payload())
+            upload_statement(auth_client, seed_user["account"].id, _payload())
 
         assert db.session.query(StatementImport).count() == 1
         assert _refusals(caplog) == EMPTY_LIST
@@ -79,7 +85,7 @@ class TestARefusedReconcilePressIsLogged:
         is replaced: the arm under test is the door's own.
         """
         account_id = seed_user["account"].id
-        _upload(auth_client, account_id, _payload())
+        upload_statement(auth_client, account_id, _payload())
         line = db.session.query(BankStatementLine).filter(
             BankStatementLine.amount < 0,
         ).one()

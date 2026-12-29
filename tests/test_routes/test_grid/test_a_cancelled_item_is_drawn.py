@@ -24,6 +24,7 @@ from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.services import companion_service, transaction_service, transfer_service
+from app.services.balance_at import BalanceContext
 from tests._empty import EMPTY_LIST
 from tests._the_only import the_only
 from tests._test_helpers import (
@@ -280,9 +281,10 @@ class TestThePhone:
             companion_id = seed_companion["user"].id
 
             def _names():
+                ctx = BalanceContext.build(companion_service.owner_shown_to(companion_id))
                 return [
                     txn.name for txn in companion_service.get_visible_transactions(
-                        companion_id, period_id=period.id,
+                        ctx, period_id=period.id,
                     ).transactions
                 ]
 

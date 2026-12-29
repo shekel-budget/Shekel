@@ -1,4 +1,20 @@
-"""The ledger's side of a match: a transaction, a purchase under one, and an asserted balance."""
+"""The ledger's side of a match: a transaction, a purchase under one, and an asserted balance.
+
+``seed_user`` creates an account, a scenario and categories and **no transaction at all** -- a
+fact this suite has paid for once, when a test compared ``[] == []`` and reported it as proof
+that nothing moved.  So a case about a match builds its own rows, with these.
+
+**A row a case needs PAID is paid through the app** (:func:`tests._events.paid`, step#6466), by
+the settle the accept door calls too.  Until that step it was written bare, so that a broken
+settle could not also break the fixture that would have caught it.  What stands in for that is
+the check ``paid`` makes with its own SQL: a payment that is not the day, the amount or the
+account asked for fails there, in the fixture.
+
+A row of a DEFINITION is the recurrence engine's (plan step balance:X-cf,
+:func:`tests._test_helpers.generate_row_of`), because a hand-built
+``Transaction(template_id=...)`` was a row the application cannot produce -- undated, owning a
+figure with ``is_override=False``.
+"""
 
 from datetime import date
 from decimal import Decimal

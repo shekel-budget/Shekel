@@ -3,21 +3,24 @@ the settled bound wired to the page.
 """
 
 import re
+from datetime import timedelta
+from decimal import Decimal
+from html import unescape
 
 import pytest
 
 from app.extensions import db
 from app.services import entry_service
 from app.services.statement_match import REGISTER_LIMIT
-from tests._events import all_events, event, matches
-from tests.test_services.test_statement_match._builders import (
-    an_envelope,
-    an_unexplained_outflow,
-    filed_acts,
-    filed_by,
+from tests._events import all_events, event, event_of, matches, paid, shown
+from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_acts, filed_by
+from tests._ledger_rows import a_transaction
+from tests.test_routes._reconcile_page import (
+    a_swipe_a_rule_files,
+    release_url,
+    reconcile_page,
+    reconcile_url,
 )
-
-from ._helpers import _url, _release_url, _page, _a_swipe_a_rule_files
 
 
 def _undo_control(page):
@@ -93,8 +96,8 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         self._an_act(seed_user, "Walmart", envelope, by_rule=False, seq=1)
         db.session.commit()
 
-        by_hand = _page(auth_client, seed_user, "explained")
-        by_rule = _page(auth_client, seed_user, "filed_at_import")
+        by_hand = reconcile_page(auth_client, seed_user, "explained")
+        by_rule = reconcile_page(auth_client, seed_user, "filed_at_import")
 
         for page in (by_hand, by_rule):
             assert page.count('name="match_id"') == 1, "one card, one Undo"
@@ -117,7 +120,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         db.session.commit()
         purchase_id = purchase.entry_id
 
-        page = _page(auth_client, seed_user, "explained")
+        page = reconcile_page(auth_client, seed_user, "explained")
         action, match_id = _undo_control(page)
         response = auth_client.post(
             action, data={"csrf_token": "x", "match_id": match_id},
@@ -127,6 +130,64 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         assert response.status_code == 302
         assert not matches()
         assert event(purchase_id) is None
+
+    def test_an_undo_counts_the_rows_of_his_own_it_names(self, auth_client, seed_user):
+        """One line matched to Electric, which he had: "1 of your own row(s)".
+
+        It said 0 of every match from step#7250 on, which renamed what the page counted.
+        """
+        bill = a_transaction(seed_user, name="Electric", amount="180.00")
+        day = seed_user["bootstrap_period"].start_date
+        shown(bill, Decimal("-180.00"), day)
+        db.session.commit()
+
+        assert "the record that 1 statement line(s) are 1 of your own row(s)" in reconcile_page(
+            auth_client, seed_user, "explained",
+        )
+
+    def test_an_undo_says_a_row_goes_back_to_what_was_entered_and_it_does(
+        self, auth_client, seed_user,
+    ):
+        """Electric, paid $180.00, matched to a line of $182.00 two days later (step#7252).
+
+        Matched it reads the bank's.  The question says the amount and days go back, the
+        press puts them back, and the receipt says so.  *Until step#7252 all three said the
+        day stayed, and that no money moves.*
+        """
+        bill = a_transaction(seed_user, name="Electric", amount="180.00")
+        day = seed_user["bootstrap_period"].start_date
+        paid(bill, on=day)
+        entered = event_of(bill)
+        shown(
+            entered, Decimal("-182.00"), day + timedelta(days=2), difference=Decimal("-2.00"),
+        )
+        db.session.commit()
+        matched = event_of(bill)
+        assert (matched.amount, matched.side.bank_day.day) == (
+            Decimal("182.00"), day + timedelta(days=2),
+        )
+
+        page = unescape(reconcile_page(auth_client, seed_user, "explained"))
+        assert (
+            'data-confirm="Undo this match? It destroys the record that 1 statement line(s) '
+            "are 1 of your own row(s), and puts those lines back among the unexplained. A row "
+            "of your own goes back to the amount and days you had entered, which can change a "
+            "balance. One a match marked Paid stays Paid, on the bank's day. The match itself "
+            'is gone, and matching them again is by hand."'
+        ) in page
+        action, match_id = _undo_control(page)
+        landed = auth_client.post(
+            action, data={"csrf_token": "x", "match_id": match_id}, follow_redirects=True,
+        )
+        db.session.expire_all()
+
+        assert (
+            "Any row of your own is back at the amount and days you had entered, and one a "
+            "match marked Paid stays Paid, on the bank's day."
+        ) in unescape(landed.get_data(as_text=True))
+        undone = event_of(bill)
+        assert (undone.amount, undone.side) == (entered.amount, entered.side)
+        assert undone.amount == Decimal("180.00")
 
     def test_the_undo_comes_back_to_the_tab_it_was_pressed_on(self, auth_client, seed_user):
         """Ruling **R-HU**'s tab is part of the page the control was on.
@@ -141,16 +202,16 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         self._an_act(seed_user, "Amazon", envelope, by_rule=True)
         db.session.commit()
 
-        page = _page(auth_client, seed_user, "filed_at_import")
+        page = reconcile_page(auth_client, seed_user, "filed_at_import")
         action, match_id = _undo_control(page)
         response = auth_client.post(
             action, data={"csrf_token": "x", "match_id": match_id},
         )
 
-        assert action == _release_url(
+        assert action == release_url(
             seed_user["account"].id, tab="filed_at_import",
         )
-        assert response.headers["Location"] == _url(
+        assert response.headers["Location"] == reconcile_url(
             seed_user["account"].id, "filed_at_import",
         )
 
@@ -181,7 +242,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         )
         db.session.commit()
 
-        page = _page(auth_client, seed_user, "explained")
+        page = reconcile_page(auth_client, seed_user, "explained")
 
         assert "Undo is refused:" in page
         assert "you have edited that row since" in page
@@ -203,7 +264,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         self._an_act(seed_user, "Walmart", envelope, by_rule=False)
         db.session.commit()
 
-        page = _page(auth_client, seed_user, "explained")
+        page = reconcile_page(auth_client, seed_user, "explained")
 
         assert page.count('name="match_id"') == 1
         assert len(matches()) == 1, (
@@ -221,11 +282,11 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         """
         envelope = an_envelope(seed_user)
         self._an_act(seed_user, "Walmart", envelope, by_rule=False)
-        _a_swipe_a_rule_files(seed_user, merchant="Lowe's")
+        a_swipe_a_rule_files(seed_user, merchant="Lowe's")
         db.session.commit()
 
-        settled = _page(auth_client, seed_user, "explained")
-        inbox = _page(auth_client, seed_user)
+        settled = reconcile_page(auth_client, seed_user, "explained")
+        inbox = reconcile_page(auth_client, seed_user)
 
         assert 'name="ok"' not in settled
         assert "rec-footer" not in settled
@@ -249,8 +310,8 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
 
         # FILED BY RULES is empty -- that act was ticked by a person -- and
         # EXPLAINED holds it, so one account shows both arms.
-        empty = _page(auth_client, seed_user, "filed_at_import")
-        populated = _page(auth_client, seed_user, "explained")
+        empty = reconcile_page(auth_client, seed_user, "filed_at_import")
+        populated = reconcile_page(auth_client, seed_user, "explained")
 
         assert "Nothing on this tab." in empty
         assert 'name="match_id"' not in empty
@@ -295,7 +356,7 @@ class TestTheSettledBoundIsWiredToThePage:
         """
         filed_acts(seed_user, REGISTER_LIMIT + 1, by_rule=by_rule)
 
-        bounded = _page(auth_client, seed_user, tab)
+        bounded = reconcile_page(auth_client, seed_user, tab)
         # **FOLLOWED, not reconstructed.**  A case that builds the unbounded
         # URL by hand grades the route and never the LINK -- measured by
         # adversarial test-quality review 2026-08-31, which renamed the
@@ -317,11 +378,11 @@ class TestTheSettledBoundIsWiredToThePage:
         # The view rides the Undo, so a press while showing everything does
         # not collapse the record under the owner mid-read.
         action, match_id = _undo_control(everything)
-        assert action == _release_url(
+        assert action == release_url(
             seed_user["account"].id, tab=tab, show_all=True,
         )
         assert auth_client.post(
             action, data={"csrf_token": "x", "match_id": match_id},
         ).headers["Location"] == (
-            f"{_url(seed_user['account'].id, tab)}&all=1"
+            f"{reconcile_url(seed_user['account'].id, tab)}&all=1"
         )

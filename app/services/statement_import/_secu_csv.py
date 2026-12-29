@@ -378,9 +378,9 @@ def _stated_transaction_day(
     lines and is one day LATER on the other two.  So the choice is not between
     a parsed day and a stated one; it is between the stated day and nothing.
 
-    **What it is FOR** (plan step ``bank_import:X-f6a-3a``, ruling **R-FW**): an
-    accepted match writes this day onto a matched purchase's ``purchased_on``.
-    Writing the POSTING day there instead would record every card purchase as
+    **What it is FOR** (plan step ``bank_import:X-f6a-3a``, ruling **R-FW**): a
+    matched purchase the bank refutes reads this day as the one it was bought.
+    Giving the POSTING day there instead would record every card purchase as
     having been made on the day it cleared, which is measurably wrong on this
     data -- the stated day is 1 to 4 days earlier on 157 of the 182 lines that
     carry one.
@@ -637,9 +637,9 @@ def _read_line(row: "list[str]", columns: "dict[str, int]") -> StatementLine:
         # the description as ``DATE MM-DD`` (182 of 361 lines); its OFX
         # carries no second day at all -- ``DTUSER`` equals ``DTPOSTED`` on
         # 359 of 361.  This field held a COPY of ``posted_on`` until plan
-        # step X-f6a-3a, which is what made it useless: a match writes this
-        # day onto a matched purchase's ``purchased_on``, and a copy would
-        # record every card purchase as made on the day it cleared.
+        # step X-f6a-3a, which is what made it useless: a matched purchase
+        # the bank refutes reads this day as the one it was bought, and a copy
+        # would say every such purchase was made on the day it cleared.
         # **Read from the DESCRIPTION cell, never the joined text.**  A
         # first draft parsed ``joined`` so that "what is parsed is what is
         # stored" -- which is the wrong property: what matters is which

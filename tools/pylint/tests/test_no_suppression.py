@@ -28,10 +28,10 @@ _LIST = REPO_ROOT / "tools/pylint/tests/not_yet_clean.txt"
 
 #: Every setting ``.pylintrc`` holds, with its value.  A limit raised, a name excused or a rule
 #: turned off there silences pylint with no comment to find, so each change to one is made here
-#: too, where a review sees it.  ``disable`` names the rules still to come on: step#7306 and
-#: step#7305 take them off, in this order.
+#: too, where a review sees it.  ``disable`` names the rule still to come on, which step#7305
+#: takes off.
 _SETTINGS = [
-    ("disable", "too-few-public-methods, missing-type-doc"),
+    ("disable", "missing-type-doc"),
     ("enable", "useless-suppression"),
     ("good-names", "do_GET,do_POST,do_CONNECT"),
     ("init-hook", (

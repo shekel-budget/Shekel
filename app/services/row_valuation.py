@@ -30,7 +30,7 @@ moving a figure the bank had already taken.
 **It was made a LEAF because the loan stack could not NAME the cash-ledger
 package, and the gate that forbade it was pylint's** (plan step X-au-c2).
 :mod:`~app.services.cash_ledger._amount_source` reached UP into
-``loan_payment_service`` for amount rule 4's producer (``LoanPricing``).  That
+``loan_payment_service`` for amount rule 4's producer.  That
 import was DEFERRED to call time, so no ``import`` STATEMENT closed a loop --
 but ``cyclic-import`` (R0401) traces function-level imports too, so a
 module-level ``from app.services.cash_ledger import ...`` anywhere reachable

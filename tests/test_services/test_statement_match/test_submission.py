@@ -30,6 +30,7 @@ from app.services.statement_match import (
     row_tokens,
     rows_token,
 )
+from app.utils.bank_line_days import BankDays
 
 
 def _row(**overrides):
@@ -236,15 +237,13 @@ class TestNeitherCoordinateSeesTheOthersWriters:
 
 @dataclass(frozen=True)
 class _LockedLine:
-    """The three facts a locked ``BankStatementLine`` exposes to the day test.
+    """The two facts a locked ``BankStatementLine`` exposes to the day test.
 
-    Structurally what :meth:`ReviewedLine.disagrees_with` reads -- the model's
-    ``posted_on``, its sightings-derived ``transaction_on`` and its
-    ``description`` -- so these value cases need no database row.
+    What :meth:`ReviewedLine.disagrees_with` reads, the model's two ``days`` and its
+    ``description``, so these value cases need no database row.
     """
 
-    posted_on: date
-    transaction_on: "date | None"
+    days: BankDays
     description: str = "POINT OF SALE DEBIT L340 (Food Lion)"
 
 
@@ -280,7 +279,7 @@ class TestTheLineTokenIsOneFormatReadBothWays:
         assert ReviewedLine.from_token(reviewed.token) == reviewed
 
     def test_the_day_is_the_stated_one_where_the_bank_states_it(self):
-        """``day_made``: the transaction day, else the posting day."""
+        """``BankDays.made_on``: the transaction day, else the posting day."""
         stated = as_reviewed_line(_line(transaction_on=date(2026, 6, 8)))
 
         assert stated.happened_on == date(2026, 6, 8)
@@ -351,7 +350,7 @@ class TestARestatedDayIsSeenInEitherDirection:
         reviewed = as_reviewed_line(_line())
 
         moved = reviewed.disagrees_with(
-            _LockedLine(date(2026, 6, 10), date(2026, 6, 8)),
+            _LockedLine(BankDays(posted_on=date(2026, 6, 10), transaction_on=date(2026, 6, 8))),
         )
 
         assert moved == (
@@ -365,7 +364,7 @@ class TestARestatedDayIsSeenInEitherDirection:
         reviewed = as_reviewed_line(_line(transaction_on=date(2026, 6, 8)))
 
         assert reviewed.disagrees_with(
-            _LockedLine(date(2026, 6, 10), date(2026, 6, 9)),
+            _LockedLine(BankDays(posted_on=date(2026, 6, 10), transaction_on=date(2026, 6, 9))),
         ) is not None
 
     def test_an_unmoved_line_agrees(self):
@@ -374,8 +373,8 @@ class TestARestatedDayIsSeenInEitherDirection:
         fallen_back = as_reviewed_line(_line())
 
         assert stated.disagrees_with(
-            _LockedLine(date(2026, 6, 10), date(2026, 6, 8)),
+            _LockedLine(BankDays(posted_on=date(2026, 6, 10), transaction_on=date(2026, 6, 8))),
         ) is None
         assert fallen_back.disagrees_with(
-            _LockedLine(date(2026, 6, 10), None),
+            _LockedLine(BankDays(posted_on=date(2026, 6, 10), transaction_on=None)),
         ) is None

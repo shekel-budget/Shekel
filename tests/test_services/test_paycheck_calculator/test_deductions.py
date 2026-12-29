@@ -9,16 +9,9 @@ from app.services.paycheck_calculator import calculate_paycheck
 from app.services.paycheck_calculator._lines import _inflation_years, _LineContext, _priced_lines
 from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
+from tests.test_services._paycheck_stand_ins import FakeDeduction, FakeProfile
 
-from ._helpers import (
-    TWO_PLACES,
-    _timing_id,
-    _period,
-    twenty_four_rule,
-    twelve_rule,
-    FakeDeduction,
-    FakeProfile,
-)
+from ._helpers import TWO_PLACES, _timing_id, _period, twenty_four_rule, twelve_rule
 
 
 class TestDeductionCalculation:

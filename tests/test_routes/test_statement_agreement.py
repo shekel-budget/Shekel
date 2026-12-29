@@ -31,6 +31,7 @@ from app.services import auth_service, cash_ledger
 from app.services.balance_at import BalanceContext
 from app.services.scenario_resolver import get_baseline_scenario
 from tests._dated_books import a_row_settled_on
+from tests._statement_rows import seed_import
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
@@ -39,8 +40,6 @@ from tests._test_helpers import (
     restate_opening_equity,
 )
 from tests._settle_days import display_instant
-from tests.test_services.test_statement_import._placement_builder import _seed_import
-
 
 
 def _url(account_id):
@@ -80,7 +79,7 @@ def _an_account_with_no_anchor(seed_user):
         seed_user, db.session, "Checking", "Second Checking",
         anchor_balance=Decimal("0.00"),
     )
-    _seed_import(
+    seed_import(
         account, stated=None, lines=[(date(2026, 3, 2), "-60.00")],
     )
     return account
@@ -154,7 +153,7 @@ def _a_disagreement(seed_user, seed_periods):
     until step#1226, by setting the books to it.*
     """
     day = date(2026, 3, 3)
-    _seed_import(
+    seed_import(
         seed_user["account"], stated="1000.00",
         effective_on=date(2026, 3, 4), proved=True,
         lines=[(date(2026, 3, 2), "50.00"), (date(2026, 3, 4), "-25.00")],
@@ -230,7 +229,7 @@ class TestThePageReportsForItsOwner:
             get_baseline_scenario(seed_user["user"].id).id,
         )
         before = walk.anchor_facts[0].observed_on.civil - timedelta(days=3)
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1000.00",
             effective_on=before, proved=True,
             lines=[(before, "-77.00")],
@@ -269,14 +268,14 @@ class TestThePageReportsForItsOwner:
             seed_user, db.session, "Checking", "Late Checking",
             anchor_balance=Decimal("500.00"),
         )
-        _seed_import(
+        seed_import(
             late,
             lines=[(date(2025, 12, 30), "-20.00"),
                    (date(2026, 1, 1), "-25.00"),
                    (date(2026, 1, 2), "-40.00")],
             file_name="a.csv",
         )
-        _seed_import(
+        seed_import(
             late, lines=[(date(2026, 1, 20), "-15.00")],
             file_name="b.csv",
         )
@@ -314,7 +313,7 @@ class TestThePageReportsForItsOwner:
         compares movement as well -- and it must SAY the balance columns are
         empty rather than leave two blank columns unexplained.
         """
-        _seed_import(
+        seed_import(
             seed_user["account"], stated=None,
             lines=[(date(2026, 3, 2), "-60.00")],
         )
@@ -336,7 +335,7 @@ class TestThePageReportsForItsOwner:
         beyond = BalanceContext.build(seed_user["user"].id).as_of + timedelta(
             days=5,
         )
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1000.00",
             effective_on=beyond, proved=True,
             lines=[(beyond, "-99.00")],
@@ -368,7 +367,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         A first import seats its anchor by assumption (**N-342**), which is the
         LIVE state on the developer's own account -- not an edge case.
         """
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1000.00",
             effective_on=date(2026, 3, 3),
             lines=[(date(2026, 3, 3), "-40.00")],
@@ -396,7 +395,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         the same dead instruction, twice -- and each arm renders only in its
         own state, so a single-state test would grade half of it.
         """
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1000.00",
             effective_on=date(2026, 3, 3),
             lines=[(date(2026, 3, 3), "-40.00")],
@@ -422,7 +421,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
     @pytest.mark.usefixtures("seed_periods")
     def test_a_proved_anchor_is_not_captioned_as_an_assumption(self, auth_client, seed_user):
         """The other side of the same control, so it discriminates."""
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1000.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 3), "-40.00")],
@@ -448,7 +447,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         first, second = (
             opening + timedelta(days=1), opening + timedelta(days=2),
         )
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="500.00",
             effective_on=second,
             lines=[(first, "-40.00"), (second, "-10.00")],
@@ -467,7 +466,7 @@ class TestThePageSaysWhatTheStepIsOBLIGEDToSay:
         beyond = BalanceContext.build(seed_user["user"].id).as_of + timedelta(
             days=9,
         )
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1000.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 3), "-40.00"), (beyond, "-1.00")],
@@ -532,14 +531,14 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
     @pytest.mark.usefixtures("seed_periods")
     def test_each_run_gets_its_own_block_naming_its_file(self, auth_client, seed_user):
         """Two disconnected runs, two blocks, two files; the later run priced."""
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1000.00",
             effective_on=date(2026, 1, 31), proved=True,
             lines=[(date(2026, 1, 31), "10.00")],
             period=(date(2026, 1, 1), date(2026, 1, 31)),
             file_name="january.csv",
         )
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="500.00",
             effective_on=date(2026, 3, 10),
             file_name="march.csv",
@@ -564,14 +563,14 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
     @pytest.mark.usefixtures("seed_periods")
     def test_the_unconfirmed_caption_is_per_run(self, auth_client, seed_user):
         """A proved run and an assumed run: the caption appears once, under the second."""
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1000.00",
             effective_on=date(2026, 1, 31), proved=True,
             lines=[(date(2026, 1, 31), "10.00")],
             period=(date(2026, 1, 1), date(2026, 1, 31)),
             file_name="january.csv",
         )
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="500.00",
             effective_on=date(2026, 3, 10),
             file_name="march.csv", lines=[(date(2026, 3, 10), "-5.00")],
@@ -597,7 +596,7 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
     @pytest.mark.usefixtures("seed_periods")
     def test_a_checkpoint_is_listed_with_its_verdict(self, auth_client, seed_user):
         """One agreeing statement and one off by -$100.00, each named."""
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1000.00",
             effective_on=date(2026, 3, 5), proved=True,
             file_name="ytd.csv",
@@ -605,13 +604,13 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
                    (date(2026, 3, 3), "-40.00"),
                    (date(2026, 3, 5), "25.00")],
         )
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1075.00",
             effective_on=date(2026, 3, 3),
             file_name="guessed.csv", lines=[],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="975.00",
             effective_on=date(2026, 3, 3),
             file_name="agreeing.csv", lines=[],
@@ -644,12 +643,12 @@ class TestThePageListsEachRunWithItsAnchorAndCheckpoints:
     @pytest.mark.usefixtures("seed_periods")
     def test_a_run_with_no_figure_says_so_beside_an_anchored_one(self, auth_client, seed_user):
         """Ruling **R-BAL64**: both blocks on one page, and the count."""
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="500.00",
             effective_on=date(2026, 2, 20),
             file_name="february.csv", lines=[(date(2026, 2, 20), "-5.00")],
         )
-        _seed_import(
+        seed_import(
             seed_user["account"], stated=None, file_name="march.csv",
             lines=[(date(2026, 3, 1), "50.00"), (date(2026, 3, 5), "-20.00")],
         )
@@ -826,7 +825,7 @@ class TestRecordsPastTheLastStatementAreListed:
         and the standing gap is still captioned with Feb 2, the bank's last
         drawn day, rather than with Feb 15, which the bank cannot price.
         """
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1000.00",
             effective_on=date(2026, 2, 2), proved=True,
             lines=[(date(2026, 2, 2), "-20.00")],

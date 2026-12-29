@@ -185,7 +185,7 @@ def _block_order(
     **The one-arm case is unchanged, which is what keeps this out of R-EY's
     way.**  With purchases alone the key reduces to (oldest purchase day, 0,
     that purchase's entry id) -- the first appearance of each parent in a list
-    the purchase arm already sorted by ``TransactionEntry.listed_order``, i.e.
+    the purchase arm already sorted by day and then as entered, i.e.
     exactly the insertion order this module consumed before there was a second
     arm.
 
@@ -436,12 +436,12 @@ def outstanding_set(
     #
     # It is the read pass's own (task#2859), which holds the BASELINE pin and
     # whose deriver prices a card's worked-out payment.  Every row offered is in
-    # the same budget (:attr:`~._rows.Statement.scenario_id`).
-    basis = ctx.amounts()
+    # the same budget (:func:`~._rows.waiting_on`).
+    #
     # The purchase and transaction arms union on the parent ROW's id: both key
     # a ``budget.transactions`` id, so an envelope's purchases and its close
     # meet in one block.
-    settles = _transactions.outstanding_transactions(statement, basis)
+    settles = _transactions.outstanding_transactions(statement, ctx)
     parents = set(blocks) | set(settles)
     headings = _block_headings(statement, parents)
 

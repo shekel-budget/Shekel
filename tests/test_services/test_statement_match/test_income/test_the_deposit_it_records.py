@@ -21,15 +21,8 @@ from app.services.ledger_lines import linked_key, owner_bucket_key
 from tests._empty import EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, Plan, made_by, matches, payment_of
 from tests._ledger_reads import budgeted_nets_by_key, ledger_net
-from tests.test_services.test_statement_match._builders import (
-    a_later_period,
-    a_scope,
-    accepted_acts,
-)
-from tests._test_helpers import (
-    last_covered_day,
-    resolved_amount,
-)
+from tests._review_pass import a_scope, accepted_acts
+from tests._test_helpers import a_later_period, last_covered_day, resolved_amount
 from tests._definition_price import newest_price
 
 from ._helpers import _a_deposit, _record
@@ -247,15 +240,14 @@ class TestTheLineStopsBeingUnexplained:
         review screen could move this number for an inflow.
         """
         line = _a_deposit(seed_user)
-        calendar = a_scope(seed_user).calendar
         before = statement_match.awaiting_review_count(
-            seed_user["account"].id, calendar,
+            seed_user["account"].id, a_scope(seed_user).ctx,
         )
 
         _record(seed_user, line)
 
         after = statement_match.awaiting_review_count(
-            seed_user["account"].id, calendar,
+            seed_user["account"].id, a_scope(seed_user).ctx,
         )
         assert (before, after) == (1, 0)
 

@@ -98,6 +98,7 @@ tests/test_models/test_the_old_credit_shape_goes.py: tests a migration, and plan
 tests/test_models/test_the_record_is_its_movements.py: tests a migration, and plants the rows it finds
 tests/test_models/test_transaction_constraints.py: lays the settle-day columns of a paid row that holds no payment
 tests/test_models/test_transfer_side_links.py: tests the keys and checks of a transfer side's payment
+tests/test_models/test_what_a_match_wrote_over_is_put_back_migration.py: tests a migration, and plants the rows it finds
 tests/test_routes/test_a_typed_payoff_asks_about_the_balance.py: checks that a refused tick leaves no figure stored on the open transfer
 tests/test_routes/test_entries/test_a_reference_the_database_refuses.py: stages a purchase the database refuses
 tests/test_routes/test_mark_paid_entries.py: checks that an envelope closed on its purchases holds no payment record

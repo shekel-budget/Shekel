@@ -3,7 +3,7 @@ Shekel Budget App -- The reconcile panel and carry-forward walk TRANSFERS (leaf 
 
 Plan step ``balance:X-bi-6-4c-2`` moved three readers off a transfer's SHADOW
 rows: the reconcile panel offers the transfer's LEG on the statement's account
-(``transfer_legs.offerable_transfer_legs``), carry-forward walks the source
+(its side of each one still unpaid), carry-forward walks the source
 period's transfers, and the recurrence engine's records predicate asked the
 transfer itself, until step#6229 left an unpaid transfer no payment to ask
 about.  These tests pin what that leaf changed and what it declared:
@@ -12,7 +12,7 @@ about.  These tests pin what that leaf changed and what it declared:
   ticked under its own form fields (ruling **R-BAL145**), so a transfer whose
   id equals a bill's id is offered and settled beside it rather than
   overwriting it;
-* the loader's scope, and that the PARENT's status decides it;
+* which transfers the panel offers and a save settles;
 * the transfer block's heading is the leg's label from the endpoints' current
   names (declared), each side is offered on its own account's statement as
   a TRANSFER, and the detail page, the panel's fragment and the true-up's
@@ -35,7 +35,7 @@ from decimal import Decimal
 from sqlalchemy import text
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
@@ -44,12 +44,11 @@ from app.services import (
     account_service,
     carry_forward_service,
     reconcile_service,
-    transfer_legs,
 )
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
-from tests._empty import EMPTY_LIST
 from tests._events import BankDay, HowKnown, Plan, event_of, events_of
+from tests._reconcile_ticks import OBSERVED_ON, panel_typed_for, tick_and_save
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     create_transfer,
@@ -59,7 +58,6 @@ from tests._test_helpers import (
     refused_by_database_rule,
     settle_day_columns,
 )
-from tests.test_services.test_reconcile_service._helpers import _OBSERVED_ON, _reconciled
 
 
 def _savings(seed_user, name="Savings"):
@@ -81,7 +79,7 @@ def _settle(seed_user, *, transaction_ids=(), transfer_ids=(),
             corrections=None, transfer_corrections=None):
     """Run the write union with each arm's ticks in its own field."""
     return reconcile_service.record_reconciliation(
-        _reconciled(seed_user),
+        panel_typed_for(seed_user),
         reconcile_service.Ticks(
             entry_ids=set(),
             transaction_ids=set(transaction_ids),
@@ -147,7 +145,7 @@ class TestALegIsKeyedApartFromARow:
             )
 
             groups = outstanding_set_of(
-                _reconciled(seed_user),
+                panel_typed_for(seed_user),
             ).groups
             by_key = {group.key: group for group in groups}
 
@@ -200,110 +198,43 @@ class TestALegIsKeyedApartFromARow:
             assert db.session.get(Transfer, transfer.id).status_id != projected
 
 
-class TestTheOfferableLegLoader:
-    """``transfer_legs.offerable_transfer_legs``: its scope, and who decides."""
+class TestWhichTransfersThePanelOffers:
+    """The owner's unpaid ones in a paycheck begun by the balance's day; a save's, the ticked."""
 
-    def test_either_side_is_offered_on_its_own_account(self, app, seed_user, seed_periods):
-        """The from-side on the source account, the to-side on the destination."""
-        with app.app_context():
-            savings = _savings(seed_user)
-            transfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            db.session.commit()
-            period_ids = {seed_periods[0].id}
-            owner = seed_user["user"].id
-
-            (out_leg,) = transfer_legs.offerable_transfer_legs(
-                seed_user["account"].id, owner, seed_user["scenario"].id, period_ids,
-            )
-            (in_leg,) = transfer_legs.offerable_transfer_legs(
-                savings.id, owner, seed_user["scenario"].id, period_ids,
-            )
-
-            assert (out_leg.transfer.id, out_leg.is_income) == (
-                transfer.id, False,
-            )
-            assert (in_leg.transfer.id, in_leg.is_income) == (transfer.id, True)
-
-    def test_the_owner_the_window_and_the_narrowing_each_exclude(
+    def test_the_window_the_ticks_and_the_owner_each_exclude(
         self, app, seed_user, seed_second_user, seed_periods,
     ):
-        """Another owner, a period outside the window, an unnamed transfer."""
-        with app.app_context():
-            savings = _savings(seed_user)
-            inside = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
-            later = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[1],
-            )
-            db.session.commit()
-            account = seed_user["account"].id
+        """A paycheck the statement's day has not reached, one not ticked, another owner's read.
 
-            def offered(owner, period_ids, transfer_ids=None):
-                return {
-                    leg.transfer.id
-                    for leg in transfer_legs.offerable_transfer_legs(
-                        account, owner, seed_user["scenario"].id, period_ids,
-                        transfer_ids=transfer_ids,
-                    )
-                }
-
-            owner = seed_user["user"].id
-            both = {seed_periods[0].id, seed_periods[1].id}
-            assert offered(owner, both) == {inside.id, later.id}
-            assert offered(owner, {seed_periods[0].id}) == {inside.id}
-            assert offered(owner, set()) == set()
-            assert offered(owner, both, transfer_ids={later.id}) == {later.id}
-            assert offered(seed_second_user["user"].id, both) == set()
-
-    def test_a_parent_that_is_not_projected_is_not_offered(self, app, seed_user, seed_periods):
-        """A Paid transfer offers no leg: the PARENT's status decides.
-
-        Set Paid around the service with neither side holding a record, the
-        shape the status-band rule stores as a ``$0.00`` close, beside the
-        figure that close stores, ``0.00`` and typed (ruling **R-BAL365**):
-        since plan step ``balance:X-bi-6-4d-2``'s 4d-4b-2 leaf the band
-        trigger's figure arm refuses a settled transfer storing no figure.
-        Until plan
-        step ``balance:X-bi-6-4d-2`` its shadows stayed Projected under it,
-        and this case read one as the drift's control (ruling **R-BAL167**
-        class 1); the shadow scope leaf ``X-bi-6-4c-2`` replaced offered that
-        Projected shadow, and a tick then no-opped the settle and linked a
-        Projected row.
+        A balance typed for period 1's payday offers the transfers of periods 0 and 1 and
+        not period 2's.  A save ticking periods 1 and 2 settles period 1's alone, and the
+        same ticks under another owner's calendar settle nothing.
         """
         with app.app_context():
-            savings = _savings(seed_user)
-            transfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0],
-            )
+            savings, checking = _savings(seed_user), seed_user["account"].id
+            transfers = [
+                create_transfer(seed_user, seed_user["account"], savings, period)
+                for period in seed_periods[:3]
+            ]
             db.session.commit()
-            db.session.execute(
-                text(
-                    "UPDATE budget.transfers SET status_id = :s, "
-                    "settled_figure = 0.00, settled_figure_source_id = :f "
-                    "WHERE id = :t"
-                ),
-                {
-                    "s": ref_cache.status_id(StatusEnum.DONE),
-                    "f": ref_cache.movement_figure_source_id(
-                        MovementFigureSourceEnum.TYPED,
-                    ),
-                    "t": transfer.id,
-                },
-            )
-            db.session.commit()
-            db.session.expire_all()
+            first, second, later = (transfer.id for transfer in transfers)
+            typed_on = seed_periods[1].start_date
 
-            assert transfer_legs.offerable_transfer_legs(
-                seed_user["account"].id, seed_user["user"].id,
-                seed_user["scenario"].id, {seed_periods[0].id},
-            ) == EMPTY_LIST
+            offered = outstanding_set_of(panel_typed_for(seed_user, observed_on=typed_on))
+            assert [group.key for group in offered.groups] == [
+                (first, checking), (second, checking),
+            ]
+
+            theirs = panel_typed_for(
+                seed_user, observed_on=typed_on, owner_id=seed_second_user["user"].id,
+            )
+            assert tick_and_save(theirs, transfers=[second, later]) == 0
+            assert tick_and_save(
+                panel_typed_for(seed_user, observed_on=typed_on), transfers=[second, later],
+            ) == 1
+            assert [transfer.status.is_settled for transfer in transfers] == [
+                False, True, False,
+            ]
 
     def test_a_dated_record_under_a_projected_transfer_is_refused_at_commit(
         self, app, seed_user, seed_periods,
@@ -385,9 +316,9 @@ class TestATickStatesItsOwnSide:
             db.session.expire_all()
 
             ticked, far = event_of(transfer).sides
-            assert ticked.bank_day == BankDay(_OBSERVED_ON, HowKnown.BALANCE)
+            assert ticked.bank_day == BankDay(OBSERVED_ON, HowKnown.BALANCE)
             assert ticked.in_balance_id is not None
-            assert far.bank_day == BankDay(_OBSERVED_ON, HowKnown.WORKED_OUT)
+            assert far.bank_day == BankDay(OBSERVED_ON, HowKnown.WORKED_OUT)
             assert far.in_balance_id is None
 
 
@@ -418,7 +349,7 @@ class TestTheBlockReadsTheLeg:
 
             (block,) = [
                 group for group in outstanding_set_of(
-                    _reconciled(seed_user),
+                    panel_typed_for(seed_user),
                 ).groups
                 if group.key == (transfer.id, seed_user["account"].id)
             ]
@@ -448,7 +379,7 @@ class TestTheBlockReadsTheLeg:
             db.session.commit()
 
             groups = outstanding_set_of(
-                _reconciled(seed_user, savings.id, display_today()),
+                panel_typed_for(seed_user, savings.id, display_today()),
             ).groups
             by_key = {group.key: group for group in groups}
 
@@ -484,7 +415,7 @@ class TestTheBlockReadsTheLeg:
             f"/accounts/{account_id}/true-up",
             data={
                 "anchor_balance": "4537.66",
-                "observed_on": _OBSERVED_ON.isoformat(),
+                "observed_on": OBSERVED_ON.isoformat(),
             },
         )
         assert response.status_code == 200, response.data
@@ -523,7 +454,7 @@ class TestTheBlockReadsTheLeg:
             f"/accounts/{account_id}/true-up",
             data={
                 "anchor_balance": "4537.66",
-                "observed_on": _OBSERVED_ON.isoformat(),
+                "observed_on": OBSERVED_ON.isoformat(),
             },
         )
         assert response.status_code == 200, response.data
@@ -602,7 +533,7 @@ class TestTheFormCarriesATransfersTickInItsOwnFields:
             f"/accounts/{account_id}/true-up",
             data={
                 "anchor_balance": "4537.66",
-                "observed_on": _OBSERVED_ON.isoformat(),
+                "observed_on": OBSERVED_ON.isoformat(),
             },
         )
         assert response.status_code == 200, response.data

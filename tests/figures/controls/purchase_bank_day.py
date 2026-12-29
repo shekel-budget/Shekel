@@ -6,7 +6,8 @@ what is held at the end of either: this speaks for every family but ``page``, wh
 not read.
 
 A purchase matched to a bank line has its day from that line (step#7250), so its match is undone
-first, which moves nothing: the day it is left with is the line's.
+first.  That gives it back the day and amount its owner entered (step#7252), so one is taken only
+where those are what its line says, and undoing its match moves nothing.
 
 The purchase is one the bank's own record covers on both days, or the bank's side could not show
 it, on an account the grid can show, or ``cash`` could not.  No balance was typed on either, which
@@ -22,8 +23,9 @@ from tests.figures.names import family_of
 from tests.figures.readings import of_families, put_amount, raise_by, take_amount
 
 #: Every purchase of a paid envelope whose day and the next are in its own paycheck and in one
-#: month, with no balance typed on either: its id, its account, its bank day, its amount, its
-#: category and its payday.
+#: month, with no balance typed on either, and matched to nothing but one line of its own day and
+#: amount where it is matched: its id, its account, its bank day, its amount, its category and its
+#: payday.
 _PURCHASES = """
 SELECT e.id, e.account_id, e.settled_on, e.amount, t.category_id, p.start_date
 FROM budget.transaction_entries e
@@ -38,6 +40,13 @@ AND NOT EXISTS (
 AND NOT EXISTS (
     SELECT 1 FROM budget.account_anchor_history b WHERE b.account_id = e.account_id
     AND b.observed_on BETWEEN e.settled_on AND e.settled_on + 1)
+AND NOT EXISTS (
+    SELECT 1 FROM budget.statement_match_members its
+    JOIN budget.statement_match_members beside
+      ON beside.match_id = its.match_id AND beside.id <> its.id
+    LEFT JOIN budget.bank_statement_lines line ON line.id = beside.bank_statement_line_id
+    WHERE its.transaction_entry_id = e.id
+    AND (line.posted_on, line.amount) IS DISTINCT FROM (e.settled_on, -e.amount))
 ORDER BY e.settled_on DESC, e.id DESC
 """
 _LET_GO_OF_ITS_LINE = """

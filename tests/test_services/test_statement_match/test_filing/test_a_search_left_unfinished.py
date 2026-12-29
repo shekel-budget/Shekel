@@ -21,13 +21,9 @@ from app.services.statement_match._already_held import (
 )
 
 from tests._empty import EMPTY_LIST
-from tests.test_services.test_statement_match._builders import (
-    a_purchase,
-    a_rule,
-    an_import,
-    no_cash_back,
-    nothing_said,
-)
+from tests._ledger_rows import a_purchase
+from tests._statement_rows import a_rule, an_import
+from tests.test_services.test_statement_match._builders import no_cash_back, nothing_said
 
 from ._helpers import MERCHANT, _groceries, _swipe, _file, _purchases_in
 

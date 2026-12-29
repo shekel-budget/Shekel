@@ -80,11 +80,13 @@ from app.utils.dates import display_today
 from tests._stub_period import STUB_PERIOD_ENDS_DAYS_BEFORE, stub_period_on
 from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import (
+    LoanSpec,
+    create_loan_account,
     era_of,
     fica_only_law,
     make_salary_profile,
 )
-from tests.test_services.test_paycheck_calculator._helpers import (
+from tests.test_services._paycheck_stand_ins import (
     FakeBracket,
     FakeDeduction,
     FakeFederalRules,
@@ -94,7 +96,6 @@ from tests.test_services.test_paycheck_calculator._helpers import (
     wages_before,
 )
 from tests.test_services.test_salary_cockpit_service import _pair
-from tests.test_services.test_savings_dashboard_service._helpers import _create_small_loan
 
 _NONE = BusinessDayShiftEnum.NONE
 
@@ -595,9 +596,10 @@ class TestTodaysPaycheckBecomesAMonthAtItsOwnRhythm:
         """
         with app.app_context():
             self._seed(seed_user, seed_periods_today)
-            _create_small_loan(
-                seed_user, db.session, principal=Decimal("50000.00"),
-            )
+            create_loan_account(seed_user, db.session, LoanSpec(
+                name="Test Loan", principal=Decimal("50000.00"), rate=Decimal("0.05000"),
+                term=24, origination_date=date(2026, 1, 1), payment_day=1,
+            ))
             db.session.commit()
             summary = savings_dashboard_service.compute_debt_summary(
                 BalanceContext.build(seed_user["user"].id),

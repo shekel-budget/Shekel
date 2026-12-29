@@ -31,7 +31,7 @@ from tests._test_helpers import (
     make_salary_profile,
     make_tax_profile,
 )
-from tests.test_services.test_paycheck_calculator._helpers import (
+from tests.test_services._paycheck_stand_ins import (
     FakeBracket,
     FakeFederalRules,
     FakeFicaRules,

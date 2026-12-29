@@ -7,8 +7,6 @@ from __future__ import annotations
 from datetime import timedelta
 from decimal import Decimal
 
-import pytest
-
 from app import ref_cache
 from app.enums import LedgerAccountClassEnum, StatusEnum
 from app.extensions import db
@@ -64,7 +62,6 @@ from ._helpers import (
 class TestRevertAndRecategorizeReconciles:
     """A revert+recategorize PATCH keeps the whole-ledger sweep reconciled."""
 
-    @pytest.mark.server_clock
     def test_revert_recategorize_resettle_reconciles_full_sweep(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
@@ -131,7 +128,6 @@ class TestRevertAndRecategorizeReconciles:
 class TestRevertAndMoveReconciles:
     """A revert+move PATCH keeps every period's ledger attribution intact."""
 
-    @pytest.mark.server_clock
     def test_revert_move_resettle_attributes_per_period(
         self, app, auth_client, seed_user, seed_periods_today,
     ):

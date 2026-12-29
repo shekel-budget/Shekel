@@ -33,6 +33,7 @@ from tests._events import (
 from tests._ledger_reads import (
     net_booked_by_day,
 )
+from tests._ledger_rows import an_assertion
 from tests._test_helpers import (
     an_entered_day,
     an_observed_day,
@@ -41,10 +42,6 @@ from tests._test_helpers import (
     open_books_before_the_first_assertion,
     typed,
 )
-# Pylint: ``shekel-private-module-import`` -- the one way a test types a balance for a day
-# (``tests/_matched_payment.py`` imports it so too).
-# pylint: disable-next=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import an_assertion
 
 
 def _borrowed(day):
@@ -218,7 +215,7 @@ class TestAFigureCorrection:
         """Two sides on two days, Checking cleared by a statement; the Actual box re-typed.
 
         The bank's line gives the amount while it is matched (ruling#563), so its match is
-        undone first, which leaves the day and the tick.
+        undone first, which gives back the day of the balance it was ticked in (step#7252).
 
         Until plan step ``balance:X-bi-6-4c-3`` a figure correction ran the
         pair-day repair, re-dating a leg whose day differed from its sibling's
@@ -251,7 +248,7 @@ class TestAFigureCorrection:
             )
             db.session.commit()
 
-            assert _days(xfer) == (_posted(left), _typed(arrived))
+            assert _days(xfer) == (BankDay(left, HowKnown.BALANCE), _typed(arrived))
             assert event_of(xfer).sides[0].in_balance_id == anchor.id
 
 

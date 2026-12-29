@@ -11,6 +11,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.services import pay_calendar
+from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import derived_amount_basis
 from app.services.statement_match import accept_match, candidates_for
 from app.services.statement_match import RowKind, _valuation
@@ -19,15 +20,10 @@ from app.services.transaction_service import settle_transaction
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import payment_of
 from tests._cards import add_savings
+from tests._match_submission import a_submission
 from tests._paid_on import paid_on
-
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    accepted_acts,
-    an_import,
-)
+from tests._review_pass import a_scope, accepted_acts
+from tests._statement_rows import a_bank_line, an_import
 
 from ._helpers import _HOTEL, _hotel_bill, _correct_tender
 
@@ -46,10 +42,7 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
         :attr:`~app.services.statement_match.CandidateRow.transaction_id`
         names the row under both kinds.
         """
-        rows = candidates_for(
-            account_id, pay_calendar.calendar_for(seed_user["user"].id),
-            derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id),
-        ).rows
+        rows = candidates_for(account_id, BalanceContext.build(seed_user["user"].id)).rows
         return [row for row in rows if row.transaction_id == txn.id]
 
     def test_the_payment_is_on_the_account_it_moved_through_alone(

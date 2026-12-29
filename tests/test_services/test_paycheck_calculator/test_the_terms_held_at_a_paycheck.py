@@ -17,11 +17,10 @@ from app.services.pay_calendar import rhythm_held_at
 from app.services.paycheck_calculator import calculate_paycheck, line_per_paycheck
 from tests._empty import EMPTY_LIST
 from tests._tax_configs import hand_built_law, payroll_on
+from tests.test_services._paycheck_stand_ins import FakeDeduction, FakeRaise
 
 from ._helpers import (
     JOB_OPENS,
-    FakeDeduction,
-    FakeRaise,
     fixed_days_era,
     job_basis,
     job_calendar,

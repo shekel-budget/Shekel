@@ -27,7 +27,16 @@ from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.card_terms import set_terms
+from tests._card_charges import plan_charge
+from tests._card_payments import (
+    cancel_payment,
+    due_date_payment,
+    one_off_payment,
+    type_over_payment,
+)
+from tests._card_terms import a_visa as _service_card, card_terms
 from tests._test_helpers import add_txn, freeze_today
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_a_terms_change_moves_the_payments import _row_on
 from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_routes.test_card_statement_payment import (
@@ -41,14 +50,6 @@ from tests.test_routes.test_card_statement_payment import (
     _unpaid,
 )
 from tests.test_routes.test_the_card_payment_door import _card, _with_its_payoff
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _cancel,
-    _scheduled,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import _card as _service_card
-from tests.test_services.test_card_payment_price import _one_off, _spend, _type_over
-from tests.test_services.test_due_date_repeat_read_pass import _terms
 
 _TODAY = date(2026, 1, 8)
 _JAN_10 = date(2026, 1, 10)
@@ -111,7 +112,7 @@ def _cancel_after(template, day):
     for row in db.session.query(Transfer).filter(
         Transfer.transfer_template_id == template.id, Transfer.due_date > day,
     ).all():
-        _cancel(row)
+        cancel_payment(row)
 
 
 def _cut_cycle(seed_user):
@@ -125,7 +126,7 @@ def _cut_cycle(seed_user):
         The card, flushed.
     """
     card = _service_card(seed_user, due_day=19, days=27)
-    set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(6, 1))
+    set_terms(card.id, card.user_id, date(2026, 3, 1), card_terms(6, 1))
     db.session.commit()
     return card
 
@@ -157,7 +158,7 @@ class TestTheLatePayment:
         """$800 sent dated Jan 28 is named, not Jan 30's row, which it empties."""
         with app.app_context():
             card, _payoff = _unpaid(seed_user, seed_periods)
-            _one_off(seed_user, card, seed_periods[1], "800.00", _JAN_28)
+            one_off_payment(seed_user, card, seed_periods[1], "800.00", _JAN_28)
 
             words = _words(_page(auth_client, card), "2026-01-27")
 
@@ -235,7 +236,7 @@ class TestARefundIsNoPayment:
         with app.app_context():
             card = _card(seed_user)
             payoff = _with_its_payoff(seed_user, seed_periods, card)
-            _type_over(_row_on(payoff, _JAN_16), "300.00")
+            type_over_payment(_row_on(payoff, _JAN_16), "300.00")
             add_txn(
                 db.session, seed_user, seed_periods[0], "Visa refund",
                 Decimal("50.00"), is_income=True, due_date=_JAN_10, account=card,
@@ -289,7 +290,7 @@ class TestAMinimumTheCardNowOwesLessThan:
         """
         with app.app_context():
             card, _payoff = _unpaid(seed_user, seed_periods)
-            _true_up(card, "10.00", _TODAY)
+            true_up_card(card, "10.00", _TODAY)
 
             page = _page(auth_client, card)
             words = _words(page, "2026-01-27")
@@ -362,8 +363,8 @@ class TestAMinimumTheCardNowOwesLessThan:
         with app.app_context():
             card = _card(seed_user)
             _with_its_payoff(seed_user, seed_periods, card)
-            _true_up(card, "10.00", _TODAY)
-            _one_off(seed_user, card, seed_periods[1], "7.00", _JAN_28)
+            true_up_card(card, "10.00", _TODAY)
+            one_off_payment(seed_user, card, seed_periods[1], "7.00", _JAN_28)
 
             page = _page(auth_client, card)
             words = _words(page, "2026-01-27")
@@ -418,8 +419,8 @@ class TestWhichNotesAreDrawn:
         """
         with app.app_context():
             card, template = _scheduled_minimum(seed_user, seed_periods)
-            _cancel(_row_on(template, _MAR_27))
-            _cancel(_row_on(template, _APR_27))
+            cancel_payment(_row_on(template, _MAR_27))
+            cancel_payment(_row_on(template, _APR_27))
 
             page = _page(auth_client, card)
 
@@ -441,7 +442,7 @@ class TestWhichNotesAreDrawn:
         """
         with app.app_context():
             card, _template = _scheduled_minimum(seed_user, seed_periods)
-            _spend(seed_user, card, seed_periods[2], "100.00", _FEB_3)
+            plan_charge(seed_user, card, seed_periods[2], "100.00", _FEB_3)
             page = _page(auth_client, card)
             assert _drawn(page) == ["2026-01-27"]
 
@@ -509,8 +510,8 @@ class TestTheFoldIsByStatement:
         """
         with app.app_context():
             card = _cut_cycle(seed_user)
-            _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
-            _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+            due_date_payment(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
+            plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
 
             page = _page(auth_client, card)
 
@@ -531,8 +532,8 @@ class TestTheFoldIsByStatement:
         """
         with app.app_context():
             card = _cut_cycle(seed_user)
-            _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
-            _spend(seed_user, card, seed_periods[3], "800.00", date(2026, 2, 25))
+            due_date_payment(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
+            plan_charge(seed_user, card, seed_periods[3], "800.00", date(2026, 2, 25))
 
             page = _page(auth_client, card)
 
@@ -608,10 +609,10 @@ class TestEachWarningPostsItsOwnForm:
         """
         with app.app_context():
             card = _cut_cycle(seed_user)
-            template = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
-            _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-            _cancel(_row_on(template, _MAR_6))
-            _cancel(_row_on(template, _MAR_19))
+            template = due_date_payment(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
+            plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+            cancel_payment(_row_on(template, _MAR_6))
+            cancel_payment(_row_on(template, _MAR_19))
             page = _page(auth_client, card)
             assert ["2026-03-06", "2026-03-19"] == [
                 due_on for due_on in _drawn(page) if due_on.startswith("2026-03")

@@ -38,11 +38,8 @@ from sqlalchemy import text
 from app.extensions import db
 from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import load_migration_module
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    an_import,
-)
 
 
 _REVISION = load_migration_module("b7c3d9e41a06_a_merchant_is_a_row.py")

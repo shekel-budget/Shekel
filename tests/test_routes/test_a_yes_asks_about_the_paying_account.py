@@ -35,17 +35,30 @@ from app.services import cash_ledger, transfer_service
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.cash_anchor_service import Told, apply_anchor_true_up
 from app.services.transfer_legs import leg_of
-from app.services.transfer_service import BalanceAnswer, PaymentsUnanswered, SideDay
+from app.services.transfer_service import BalanceAnswer, PaymentsUnanswered
 from app.utils.balance_predicates import is_projected
+from tests._card_charges import plan_charge
+from tests._card_payments import checking_and_card, one_off_payment
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_TUPLE
-from tests._events import BankDay, HowKnown, entered_at, event_of, events_of, side_on
+from tests._events import (
+    BankDay,
+    HowKnown,
+    entered_at,
+    event_of,
+    events_of,
+    shown,
+    side_on,
+    unmatched,
+)
 from tests._form_controls import BrowserHoldsThePress, press
+from tests._held_clock import held_at
 from tests._test_helpers import (
-    an_observed_day,
     create_account_via_service,
     left_unexplained,
     restate_opening_equity,
 )
+from tests._typed_balances import say_checking_holds
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
     _no,
@@ -55,16 +68,8 @@ from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _window,
     _yes,
 )
-from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
-    _checking_typed,
-    _said,
-    _typed,
-    _words,
-)
+from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import _said, _typed, _words
 from tests.test_routes.test_an_unpaid_payment_asks_before_paid import _popup, _pressed
-from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_payment_follows_what_is_owed import _balances
-from tests.test_services.test_card_payment_price import _card, _one_off, _spend
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_9 = date(2026, 1, 9)
@@ -92,7 +97,7 @@ _READS = pytest.mark.parametrize(
 def _today(request):
     """Today, held from before the client signs in: Jan 13 unless a case says another day."""
     day = getattr(request, "param", _JAN_13)
-    with _held_at(day):
+    with held_at(day):
         yield day
 
 
@@ -105,15 +110,15 @@ def _client(request):
 @pytest.fixture(name="card")
 def _the_card(seed_user, seed_periods):
     """A card with $1,000.00 bought on it on Jan 3."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "1000.00", _JAN_3)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "1000.00", _JAN_3)
     return card
 
 
 @pytest.fixture(name="sent")
 def _the_payment(seed_user, seed_periods, card):
     """$200.00 from checking to the card, planned for Jan 13 and unpaid."""
-    return _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_13)
+    return one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_13)
 
 
 @pytest.fixture(name="checking")
@@ -125,7 +130,7 @@ def _the_balance_of_checking(seed_user):
 
 def _balance_typed(seed_user, holds, on):
     """Type *holds* for checking on *on*, and return the stored balance's id."""
-    _checking_typed(seed_user, holds, on)
+    say_checking_holds(seed_user, holds, on)
     return cash_ledger.governing_anchor(seed_user["account"].id).anchor_id
 
 
@@ -137,7 +142,7 @@ def _paying(row, balance, already_out):
 def _holds(seed_user, card, on, as_of=None):
     """``(checking, what the card owes)`` at the end of *on*."""
     db.session.expire_all()
-    checking, held = _balances(seed_user, card, as_of or on, on)
+    checking, held = checking_and_card(seed_user, card, as_of or on, on)
     return checking, -held
 
 
@@ -217,7 +222,7 @@ class TestTheExample:
         _paid(client, seed_user, card, sent, False)
         assert left_unexplained(seed_user["account"], _JAN_15) == _NOT_YET
 
-        _checking_typed(seed_user, "1750.00", _JAN_15)
+        say_checking_holds(seed_user, "1750.00", _JAN_15)
 
         assert left_unexplained(seed_user["account"], _JAN_15) == Decimal("-50.00")
         assert _holds(seed_user, card, _JAN_15)[0] == _SENT
@@ -273,7 +278,7 @@ class TestWhenItAsks:
             seed_user, db.session, "Savings", "Spare", anchor_balance=Decimal("500.00"),
             observed_on=_JAN_13,
         )
-        row = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_13)
+        row = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_13)
         transfer_service.update_transfer(row.id, row.user_id, from_account_id=savings.id)
         db.session.commit()
 
@@ -314,7 +319,7 @@ class TestAnsweredShort:
         self, client, seed_user, seed_periods, card, sent, checking,
     ):
         """Two payments, one answered whole: drawn again with both its answers chosen."""
-        other = _one_off(seed_user, card, seed_periods[0], "50.00", _JAN_12)
+        other = one_off_payment(seed_user, card, seed_periods[0], "50.00", _JAN_12)
         window = _window(client, card, "800.00")
         again = _refused(
             client, card, window, **_yes(sent), **_paying(sent, checking, False),
@@ -348,7 +353,7 @@ class TestAnsweredShort:
     def test_a_balance_typed_since(self, client, seed_user, card, sent, checking):
         """$1,900.00 typed for checking in another tab: the answer was about the $2,000.00."""
         window = _window(client, card, "800.00")
-        _checking_typed(seed_user, "1900.00", _JAN_13)
+        say_checking_holds(seed_user, "1900.00", _JAN_13)
 
         again = _refused(client, card, window, **_yes(sent), **_paying(sent, checking, True))
 
@@ -369,13 +374,13 @@ class TestAnsweredShort:
                 account=card, new_balance=Decimal("-800.00"), observed_on=_JAN_13,
                 told=Told(answers={
                     sent.id: transfer_service.PaymentAnswer(
-                        shown, True, _JAN_13, BalanceAnswer(checking, already_out),
+                        drawn, True, _JAN_13, BalanceAnswer(checking, already_out),
                     ),
                 }),
             ).outcome
 
         _typed(card, "800.00", _JAN_13)
-        shown = f"{sent.version_id}-200.00"
+        drawn = f"{sent.version_id}-200.00"
         assert _saved_with(False) is AnchorTrueUpOutcome.COMMITTED
 
         assert _saved_with(False) is AnchorTrueUpOutcome.UNCHANGED
@@ -467,9 +472,7 @@ def test_a_line_dated_later_leaves_the_answer(  # pylint: disable=too-many-argum
     """
     _paid(client, seed_user, card, sent, already_out)
     entered_at(event_of(sent), datetime(2026, 1, 13, 15, 0, tzinfo=timezone.utc))
-    transfer_service.update_transfer(sent.id, sent.user_id, side_days=(
-        SideDay(sent.from_account_id, an_observed_day(_JAN_14)),
-    ))
+    shown(sent, Decimal("-200.00"), _JAN_14, account=seed_user["account"])
     db.session.commit()
 
     assert left_unexplained(seed_user["account"], _JAN_15) == unexplained
@@ -499,9 +502,7 @@ class TestWhatEndsANo:
 
         Pylint: ``too-many-arguments`` (6/5) -- the scenario's fixtures and its three answers.
         """
-        transfer_service.update_transfer(sent.id, sent.user_id, side_days=(
-            SideDay(sent.from_account_id, an_observed_day(bank_day)),
-        ))
+        shown(sent, Decimal("-200.00"), bank_day, account=seed_user["account"])
         db.session.commit()
 
         assert _holds(seed_user, card, _JAN_14)[0] == _SENT
@@ -531,33 +532,34 @@ class TestWhatEndsANo:
 
     def test_a_day_of_the_cards_leaves_it(self, client, seed_user, card, sent, checking):
         """The card's own line of Jan 12 says nothing of checking's bank."""
-        transfer_service.update_transfer(sent.id, sent.user_id, side_days=(
-            SideDay(sent.to_account_id, an_observed_day(_JAN_12)),
-        ))
+        shown(sent, Decimal("200.00"), _JAN_12, account=card)
         db.session.commit()
 
         assert _holds(seed_user, card, _JAN_13) == (_SENT, Decimal("800.00"))
         assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
         assert _asked(client, sent) == _said(checking, False)
 
-    def test_a_day_checking_borrowed_leaves_it(self, client, seed_user, sent, checking):
+    def test_a_day_checking_borrowed_leaves_it(self, seed_user, card, sent, checking):
         """Settled by the card's line alone, so checking follows the card's day, back to Jan 12.
+
+        That line is undone, and the right one, of Jan 12, matched.
 
         That day says nothing of checking's bank: the $2,000.00 of Jan 13 still held it, so it
         leaves checking on Jan 13 at the earliest (step#7251's Decision).
         """
         projected = ref_cache.status_id(StatusEnum.PROJECTED)
         transfer_service.update_transfer(sent.id, sent.user_id, status_id=projected)
-        transfer_service.settle_transfer(sent.id, sent.user_id, side_days=(
-            SideDay(sent.to_account_id, an_observed_day(_JAN_13)),
-        ))
+        wrong = shown(
+            sent, Decimal("200.00"), _JAN_13, account=card, already_in=BalanceAnswer(
+                cash_ledger.governing_anchor(card.id).anchor_id, True,
+                paying=BalanceAnswer(checking, False),
+            ),
+        )
         db.session.commit()
-        _pressed(client, sent, "Save", paying_balance_answer=_said(checking, False))
         assert left_unexplained(seed_user["account"], _JAN_13) == _NOT_YET
 
-        transfer_service.update_transfer(sent.id, sent.user_id, side_days=(
-            SideDay(sent.to_account_id, an_observed_day(_JAN_12)),
-        ))
+        unmatched(wrong)
+        shown(sent, Decimal("200.00"), _JAN_12, account=card)
         db.session.commit()
 
         assert side_on(event_of(sent), seed_user["account"]).bank_day == BankDay(

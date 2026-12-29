@@ -7,8 +7,6 @@ from __future__ import annotations
 from datetime import timedelta
 from decimal import Decimal
 
-import pytest
-
 from app.enums import LedgerAccountKindEnum
 from app.extensions import db
 from app.services.ledger_lines import account_counter_key
@@ -72,7 +70,6 @@ def _linked_ledger_sum_as_of(
 class TestAbsoluteInvariantPerAccount:
     """A multi-anchor account reconciles to latest anchor + post-assertion sources."""
 
-    @pytest.mark.server_clock
     def test_critical1_absorb_and_ride_reconciles_three_ways(self, app, seed_user, monkeypatch):
         """Anchor 500, spend 200 pre-true-up, true-up 350, spend 100 post: 250.00.
 
@@ -147,7 +144,6 @@ class TestAbsoluteInvariantPerAccount:
 
             _assert_account_anchors_reconcile(scenario_id)
 
-    @pytest.mark.server_clock
     def test_source_at_exact_assertion_instant_is_absorbed(self, app, seed_user):
         """A source dated the assertion's OWN civil day is absorbed (<= tie).
 
@@ -209,7 +205,6 @@ class TestAbsoluteInvariantPerAccount:
 class TestTransferSourceRidesOnTop:
     """A settled transfer reconciles on both linked ledgers by its sides' effect."""
 
-    @pytest.mark.server_clock
     def test_transfer_into_savings_reconciles_both_accounts(self, app, seed_user):
         """A $150 Checking -> Savings transfer rides on both post-assertion anchors.
 
@@ -275,7 +270,6 @@ class TestTransferSourceRidesOnTop:
 class TestLedgerThroughEachAssertionDay:
     """At every historical assertion instant the ledger equalled that anchor."""
 
-    @pytest.mark.server_clock
     def test_as_of_each_assertion_lands_on_the_asserted_balance(self, app, seed_user, monkeypatch):
         """Distinct-day fixture: the as-of ledger lands on each anchor exactly.
 
@@ -352,7 +346,6 @@ class TestLedgerThroughEachAssertionDay:
 class TestRevertAfterTrueupSelfHeals:
     """Reverting a pre-true-up settle re-bases the true-up and stays reconciled."""
 
-    @pytest.mark.server_clock
     def test_revert_pre_trueup_settle_reconciles(self, app, seed_user, monkeypatch):
         """The CRITICAL-1 fixture, then revert the pre-true-up spend; sweep ties.
 

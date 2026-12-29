@@ -24,8 +24,8 @@ panel was unchanged on production when plan step X-f2-c3 shipped.
 followed: a reader reached a shadow only through a leg-shaped call in
 ``transfer_legs`` or ``transfer_service``, until ``X-bi-6-4d-2`` deleted the
 shadows): a
-:class:`~app.services.transfer_legs.TransferLeg` from
-``transfer_legs.offerable_transfer_legs``, keyed by
+:class:`~app.services.transfer_legs.TransferLeg` of
+:func:`~._rows.waiting_on`'s unpaid transfers, keyed by
 ``transfer_legs.cell_key`` -- ``(transfer id, account id)``, ruling
 **R-BAL87** -- priced at its transfer's answer from
 ``transaction_service.settle_amounts_by_key`` (**ruling#1983**: a leg
@@ -47,7 +47,7 @@ shadow pair is broken was warned about rather than offered (ruling
 **R-BAL148**) until plan step ``balance:X-bi-6-4d-2`` priced a leg off its
 transfer alone and ruling **R-BAL235** offered it like any other; and a
 shadow drifted from its parent was offered by the parent's state
-(``transfer_legs.offerable_transfer_legs``) until ``X-bi-6-4d-2`` deleted the
+until ``X-bi-6-4d-2`` deleted the
 shadows.
 
 **Its settle is ``transfer_service.settle_transfer``, and that is the whole
@@ -95,7 +95,7 @@ from app.services import (
     transfer_service,
 )
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import AmountBasis, account_opening_fact
+from app.services.cash_ledger import account_opening_fact
 from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.reconcile_service import _rows
 from app.services.reconcile_service._offers import (
@@ -333,7 +333,7 @@ def _days_of(
 
 
 def _load(
-    statement: _rows.Statement, transfer_ids: "set[int] | None",
+    statement: _rows.Statement, ctx: BalanceContext, transfer_ids: "set[int] | None",
 ) -> "dict[int, TransferLeg]":
     """Return the legs a tick may settle, ``{transfer id: leg}``, for :data:`ARM`'s ``load``.
 
@@ -343,12 +343,13 @@ def _load(
 
     Args:
         statement: The statement being reconciled.
+        ctx: The read pass whose list of what is unpaid is asked.
         transfer_ids: The writer's narrowing, or ``None`` for the reader.
 
     Raises:
         PageOutOfDate: One of *transfer_ids* is such a payment.
     """
-    legs = _in_scope(statement, transfer_ids)
+    legs = _in_scope(statement, ctx, transfer_ids)
     offered = {
         leg.transfer.id: leg for leg in legs if not _is_said_not_in(statement, leg)
     }
@@ -366,25 +367,17 @@ def _is_said_not_in(statement: _rows.Statement, leg: TransferLeg) -> bool:
 
 
 def _in_scope(
-    statement: _rows.Statement, transfer_ids: "set[int] | None",
+    statement: _rows.Statement, ctx: BalanceContext, transfer_ids: "set[int] | None",
 ) -> "list[TransferLeg]":
     """Return every unpaid leg on this account the statement's day has reached.
 
-    The owner's live, still-Projected transfers with a leg on this account in
+    The unpaid transfers with a side on this account, in
     a period that could hold one
-    (``transfer_legs.offerable_transfer_legs``, over
-    :attr:`~._rows.Statement.offerable_period_ids` -- the scope the
-    transaction arm's rows take), narrowed by the shared landing-day bound
+    (:func:`~._rows.waiting_on`, which the
+    transaction arm's rows come from too), narrowed by the shared landing-day bound
     over each leg (:func:`~._rows.lands_on_or_before`: a leg is filed by its
     parent, and on a card is dated by its own date, ruling#3046).  Ordered by
     landing day, then transfer id.
-
-    **The owner and the parent's soft-delete are the LOADER's clauses**, where
-    they were a semi-join this arm added over its shadows: a leg whose parent
-    has gone is not money this account owes, and offering one would send
-    ``settle_transfer`` looking for a row it treats as absent -- a
-    ``NotFoundError`` this route has no handler for, i.e. a 500 on a money
-    door.
 
     What pricing a leg reads is the settle composition's to
     load (``transaction_service.settle_amounts_by_key``, step#4093,
@@ -401,6 +394,7 @@ def _in_scope(
 
     Args:
         statement: The statement being reconciled.
+        ctx: The read pass whose list of what is unpaid is asked.
         transfer_ids: The writer's narrowing, or ``None`` for the reader.
 
     Returns:
@@ -409,12 +403,9 @@ def _in_scope(
         this account.
     """
     legs = [
-        leg for leg in transfer_legs.offerable_transfer_legs(
-            statement.account_id,
-            statement.owner_id,
-            statement.scenario_id,
-            statement.offerable_period_ids,
-            transfer_ids=transfer_ids,
+        leg for leg in (
+            side.plan for side in _rows.waiting_on(statement, ctx, transfer_ids)
+            if side.item.is_transfer
         )
         if _rows.lands_on_or_before(statement, leg)
     ]
@@ -544,7 +535,7 @@ def outstanding_transfers(
         id)``; empty for an account holding no overdue transfer.
     """
     legs = [
-        leg for leg in ARM.load(statement, None).values()
+        leg for leg in ARM.load(statement, ctx, None).values()
         if payments_in or not leg.is_income
     ]
     # Every offered leg priced as ONE set (step#4093,
@@ -586,7 +577,7 @@ def outstanding_transfers(
 
 
 def said_not_in_it(
-    statement: _rows.Statement, basis: "AmountBasis",
+    statement: _rows.Statement, ctx: BalanceContext,
 ) -> "tuple[NotInIt, ...]":
     """Return the unpaid payments into this card its owner said are not in this balance.
 
@@ -595,7 +586,7 @@ def said_not_in_it(
 
     Args:
         statement: The statement being reconciled.
-        basis: As :func:`outstanding_transfers`.
+        ctx: As :func:`outstanding_transfers`.
 
     Returns:
         One :class:`~._offers.NotInIt` a payment, oldest first; none off a card, and
@@ -605,9 +596,9 @@ def said_not_in_it(
     if statement.card_books_open_on is None:
         return ()
     legs = [
-        leg for leg in _in_scope(statement, None) if _is_said_not_in(statement, leg)
+        leg for leg in _in_scope(statement, ctx, None) if _is_said_not_in(statement, leg)
     ]
-    booked = transaction_service.settle_amounts_by_key(legs, basis)
+    booked = transaction_service.settle_amounts_by_key(legs, ctx.amounts())
     return tuple(
         NotInIt(
             amount=booked[leg.cell_key],

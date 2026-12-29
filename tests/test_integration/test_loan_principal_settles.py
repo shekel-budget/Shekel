@@ -87,7 +87,7 @@ from tests._test_helpers import (
     loan_params_for,
     LoanSpec,
 )
-from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
+from tests.test_integration._live_loan_transfer import side_leg
 
 
 # -- Hand-computed reference values -----------------------------------------
@@ -480,7 +480,7 @@ class TestLoanPrincipalSettles:
             # and the side's record -- since plan step
             # balance:X-bi-6-4d-2, which stopped keeping the expense
             # shadow's status and figure.
-            checking_side = _side_leg(xfer.id, ctx["checking_id"])
+            checking_side = side_leg(xfer.id, ctx["checking_id"])
             assert settled_contribution(parent_of(checking_side)) == PITI_WITH_ESCROW, (
                 f"Expected checking side = {PITI_WITH_ESCROW} "
                 f"(full PITI per E-01); got "

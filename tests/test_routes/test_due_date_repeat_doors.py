@@ -52,6 +52,9 @@ from app.utils.account_validation import (
     DUE_DATE_REPEAT_KEEPS_ITS_CARD,
 )
 from app.utils.dates import display_today
+from tests._card_payments import DUE_ON_THE_27TH, FIRST_PAYDAY, due_date_transfer
+from tests._card_terms import named_card, named_card_with_no_terms
+from tests._salary_profiles import paycheck_line_form
 from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
@@ -59,24 +62,16 @@ from tests._test_helpers import (
     leftover_answer_for,
 )
 from tests.test_routes.test_card_payment_doors import _flashes, _store_credit_type
-from tests.test_routes.test_salary.test_deduction_cadence import _line_form
-from tests.test_services.test_due_date_repeat_read_pass import (
-    _DUE_ON_27,
-    _JAN_2,
-    _card,
-    _dormant_card,
-    _payment,
-)
 
 
 def _due_dates_cadence():
     """The cadence keys the form posts for the due-date repeat from Jan 2."""
-    return cadence_payload(unit=RecurrenceUnitEnum.DUE_DATE, starts_on=_JAN_2)
+    return cadence_payload(unit=RecurrenceUnitEnum.DUE_DATE, starts_on=FIRST_PAYDAY)
 
 
 def _months_cadence():
     """The cadence keys the form posts for an every-month repeat from Jan 2."""
-    return cadence_payload(unit=RecurrenceUnitEnum.MONTH, starts_on=_JAN_2)
+    return cadence_payload(unit=RecurrenceUnitEnum.MONTH, starts_on=FIRST_PAYDAY)
 
 
 def _form_for(seed_user, to_account, cadence, name="Pay it"):
@@ -135,7 +130,7 @@ def _created(seed_user, to_account, name, *, monthly):
             RecurrenceSpec(
                 user_id=template.user_id,
                 unit=RecurrenceUnitEnum.MONTH,
-                starts_on=_JAN_2,
+                starts_on=FIRST_PAYDAY,
             ),
             calendar_for(template.user_id),
             template,
@@ -239,7 +234,7 @@ class TestAPayrollLineIsRefused:
     def test_the_line_schema_refuses_it_on_the_unit_field(self, app):
         """A due-date repeat on a line would raise at the walk: no dates reach it."""
         with app.app_context():
-            payload = _line_form("Benefit", amount="10.00", **_due_dates_cadence())
+            payload = paycheck_line_form("Benefit", amount="10.00", **_due_dates_cadence())
             with pytest.raises(ValidationError) as refused:
                 PaycheckLineCreateSchema().load(payload)
             assert "recurrence_unit" in refused.value.normalized_messages()
@@ -254,7 +249,7 @@ class TestTheCreateDoor:
     ):
         """The rule stores the unit and the rows fall on the 27th of each month."""
         with app.app_context():
-            card = _card(seed_user)
+            card = named_card(seed_user)
             db.session.commit()
 
             response = auth_client.post(
@@ -269,7 +264,7 @@ class TestTheCreateDoor:
             rows = db.session.query(Transfer).filter_by(
                 transfer_template_id=template.id,
             ).all()
-            assert sorted(row.due_date for row in rows) == _DUE_ON_27
+            assert sorted(row.due_date for row in rows) == DUE_ON_THE_27TH
 
     @pytest.mark.parametrize("destination", ["savings", "dormant card", "loan"])
     def test_into_anything_else_it_refuses_and_writes_nothing(
@@ -284,7 +279,7 @@ class TestTheCreateDoor:
             if destination == "savings":
                 account = _savings(seed_user)
             elif destination == "dormant card":
-                account = _dormant_card(seed_user)
+                account = named_card_with_no_terms(seed_user)
             else:
                 account = create_account_of_type(
                     seed_user, db.session, "Mortgage", "House",
@@ -315,9 +310,9 @@ class TestTheUpdateDoor:
     ):
         """Nothing moves: the destination and the rule stay the card's."""
         with app.app_context():
-            card = _card(seed_user)
+            card = named_card(seed_user)
             savings = _savings(seed_user)
-            template = _payment(seed_user, card)
+            template = due_date_transfer(seed_user, card)
             db.session.commit()
 
             response = auth_client.post(
@@ -338,9 +333,9 @@ class TestTheUpdateDoor:
     ):
         """Absent leaves the stored unit alone, so the stored unit is graded."""
         with app.app_context():
-            card = _card(seed_user)
+            card = named_card(seed_user)
             savings = _savings(seed_user)
-            template = _payment(seed_user, card)
+            template = due_date_transfer(seed_user, card)
             db.session.commit()
 
             response = auth_client.post(
@@ -404,7 +399,7 @@ class TestTheUpdateDoor:
     ):
         """The authoring branch accepts it, and its rows take the card's dates."""
         with app.app_context():
-            card = _card(seed_user)
+            card = named_card(seed_user)
             template = _created(seed_user, card, "One time", monthly=False)
             db.session.commit()
 
@@ -421,9 +416,9 @@ class TestTheUpdateDoor:
     ):
         """The dates follow the destination, so the second card's are used."""
         with app.app_context():
-            visa = _card(seed_user)
-            amex = _card(seed_user, "Amex", due_day=15)
-            template = _payment(seed_user, visa)
+            visa = named_card(seed_user)
+            amex = named_card(seed_user, "Amex", due_day=15)
+            template = due_date_transfer(seed_user, visa)
             db.session.commit()
 
             response = auth_client.post(
@@ -441,9 +436,9 @@ class TestTheUpdateDoor:
     ):
         """The edit leaves a monthly transfer into savings, which pays no card."""
         with app.app_context():
-            card = _card(seed_user)
+            card = named_card(seed_user)
             savings = _savings(seed_user)
-            template = _payment(seed_user, card)
+            template = due_date_transfer(seed_user, card)
             db.session.commit()
 
             response = auth_client.post(
@@ -464,8 +459,8 @@ class TestTheUpdateDoor:
     ):
         """The edit form's own post of a stored due-date repeat stores it again."""
         with app.app_context():
-            card = _card(seed_user)
-            template = _payment(seed_user, card)
+            card = named_card(seed_user)
+            template = due_date_transfer(seed_user, card)
             db.session.commit()
 
             response = auth_client.post(
@@ -487,7 +482,7 @@ class TestTheUpdateDoor:
         ``RecurrenceSpec`` refuses, a 500 rather than a save.
         """
         with app.app_context():
-            card = _card(seed_user)
+            card = named_card(seed_user)
             template = _created(seed_user, card, "Month end", monthly=False)
             rule = author_rule(
                 RecurrenceSpec(
@@ -522,8 +517,8 @@ class TestTheAccountTypeDoor:
     def test_re_typing_it_is_refused(self, app, auth_client, seed_user):
         """A plain fixed payment carries no settings row and still needs a card."""
         with app.app_context():
-            card = _card(seed_user)
-            _payment(seed_user, card)
+            card = named_card(seed_user)
+            due_date_transfer(seed_user, card)
             store_credit = _store_credit_type(seed_user)
             card_type = card.account_type_id
 
@@ -542,8 +537,8 @@ class TestTheAccountTypeDoor:
     def test_an_archived_repeat_still_holds_it(self, app, auth_client, seed_user):
         """The read pass walks an archived repeat for the rows it would restore."""
         with app.app_context():
-            card = _card(seed_user)
-            template = _payment(seed_user, card)
+            card = named_card(seed_user)
+            template = due_date_transfer(seed_user, card)
             template.archive(display_today())
             store_credit = _store_credit_type(seed_user)
 
@@ -566,8 +561,8 @@ class TestTheAccountTypeDoor:
         (step#5218).  Changing how it repeats is not offered, since it was changed.
         """
         with app.app_context():
-            card = _card(seed_user)
-            template = _payment(seed_user, card)
+            card = named_card(seed_user)
+            template = due_date_transfer(seed_user, card)
             reauthor_rule(template.recurrence_rule, RecurrenceSpec(
                 user_id=seed_user["user"].id, unit=RecurrenceUnitEnum.MONTH,
                 starts_on=date(2026, 6, 10), starts_at_place=3,
@@ -593,7 +588,7 @@ class TestTheAccountTypeDoor:
     ):
         """Any other repeat's dates are its own, so nothing holds the type."""
         with app.app_context():
-            card = _card(seed_user)
+            card = named_card(seed_user)
             _monthly_transfer(seed_user, card)
             store_credit = _store_credit_type(seed_user)
 
@@ -613,8 +608,8 @@ class TestAConfiguredCard:
     def test_it_is_a_card_with_terms_and_nothing_else(self, app, seed_user):
         """A dormant card and a savings account are not; a card with terms is."""
         with app.app_context():
-            card = _card(seed_user)
-            dormant = _dormant_card(seed_user, "Dormant")
+            card = named_card(seed_user)
+            dormant = named_card_with_no_terms(seed_user, "Dormant")
             savings = _savings(seed_user)
 
             assert is_configured_card(card) is True
@@ -625,7 +620,7 @@ class TestAConfiguredCard:
     def test_terms_that_outlive_a_re_type_do_not_make_a_card(self, app, seed_user):
         """The rows outlive a re-type, so revolving is asked first."""
         with app.app_context():
-            account = _card(seed_user)
+            account = named_card(seed_user)
             account.account_type_id = _store_credit_type(seed_user).id
             db.session.flush()
             db.session.expire(account)
@@ -642,8 +637,8 @@ class TestTheFormsOffer:
     ):
         """A card with terms carries the fact; a dormant card and savings do not."""
         with app.app_context():
-            card = _card(seed_user)
-            dormant = _dormant_card(seed_user, "Dormant")
+            card = named_card(seed_user)
+            dormant = named_card_with_no_terms(seed_user, "Dormant")
             savings = _savings(seed_user)
             db.session.commit()
 
@@ -692,8 +687,8 @@ class TestTheFormsOffer:
     ):
         """An option missing here would read as "Does not repeat" and delete the rule."""
         with app.app_context():
-            card = _card(seed_user)
-            template = _payment(seed_user, card)
+            card = named_card(seed_user)
+            template = due_date_transfer(seed_user, card)
             db.session.commit()
 
             body = auth_client.get(f"/transfers/{template.id}/edit").data.decode()

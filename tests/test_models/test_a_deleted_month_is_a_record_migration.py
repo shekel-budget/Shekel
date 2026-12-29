@@ -18,13 +18,13 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import transaction_service
 from tests._empty import EMPTY_LIST
+from tests._recurring_items import every_row_of, monthly_item
 from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
     load_migration_module,
     run_migration_callable,
 )
-from tests.test_routes.test_a_line_re_dated import _monthly, _rows
 
 _MIGRATION = load_migration_module(
     "d3a86f1c5e92_a_deleted_month_is_a_record_on_its_item.py",
@@ -60,8 +60,8 @@ class _Item:
     def __init__(self, seed_user, kind):
         """$100.00 on the 10th from Jan 10, saved with its rows."""
         self.items, self.rows, self.link, self.owner = _KINDS[kind]
-        item = _monthly(seed_user, kind, _JAN_10)
-        self.ids = {row.occurs_on: row.id for row in _rows(item).values()}
+        item = monthly_item(seed_user, kind, _JAN_10)
+        self.ids = {row.occurs_on: row.id for row in every_row_of(item).values()}
         self.id = item.id
 
     def set(self, day, **values):

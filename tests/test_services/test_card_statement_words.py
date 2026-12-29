@@ -31,24 +31,22 @@ from app.services.balance_at import (
     statement_choices,
     statements_to_fall_due,
 )
+from tests._card_charges import plan_charge
+from tests._card_payments import (
+    cancel_payment,
+    due_date_payment,
+    one_off_payment,
+    payday_payoff,
+    payment_due,
+    payment_price,
+    type_over_payment,
+)
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_DICT
 from tests._test_helpers import add_txn
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _cancel,
-    _payoff,
-    _scheduled,
-    _true_up,
-)
+from tests._typed_balances import true_up_card
 from tests.test_services.test_card_statements_to_fall_due import (
     _paid_off_by_payoff_rows,
-)
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _one_off,
-    _price,
-    _row,
-    _spend,
-    _type_over,
 )
 
 _ZERO = Decimal("0.00")
@@ -73,7 +71,7 @@ def _unpaid(seed_user, seed_periods):
     Nothing pays the Jan 5 statement by Jan 27, as ruling#4116's example has it.
     """
     card, template = _paid_off_by_payoff_rows(seed_user, seed_periods)
-    _cancel(_row(template, _JAN_16))
+    cancel_payment(payment_due(template, _JAN_16))
     return card, template
 
 
@@ -114,10 +112,10 @@ class TestTheMoneyInByTheDueDate:
 
         ``25.00 - 10.00 = 15.00`` of the minimum is still to pay.
         """
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _type_over(_row(template, _JAN_16), "10.00")
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        type_over_payment(payment_due(template, _JAN_16), "10.00")
 
         _ctx, statement = _jan_27(card)
 
@@ -137,9 +135,9 @@ class TestARefundIsNoPaymentTowardTheMinimum:
     @staticmethod
     def _refunded(seed_user, seed_periods, amount, on):
         """The scheduled minimum and $800, and *amount* refunded on the card *on*."""
-        card = _card(seed_user)
-        template = _scheduled(seed_user, card, _MINIMUM)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        card = a_visa(seed_user)
+        template = due_date_payment(seed_user, card, _MINIMUM)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         add_txn(
             db.session, seed_user, seed_periods[0], "Visa refund",
             Decimal(amount), is_income=True, due_date=on, account=card,
@@ -155,7 +153,7 @@ class TestARefundIsNoPaymentTowardTheMinimum:
         """
         _, template = self._refunded(seed_user, seed_periods, "50.00", _JAN_10)
 
-        assert _price(template, _JAN_27, as_of=_JAN_8) == Decimal("25.00")
+        assert payment_price(template, _JAN_27, as_of=_JAN_8) == Decimal("25.00")
 
     def test_a_refund_clearing_the_card_leaves_nothing(self, seed_user, seed_periods):
         """An $800 refund Jan 10: nothing is owed, so the minimum asks $0.00.
@@ -164,7 +162,7 @@ class TestARefundIsNoPaymentTowardTheMinimum:
         """
         _, template = self._refunded(seed_user, seed_periods, "800.00", _JAN_10)
 
-        assert _price(template, _JAN_27, as_of=_JAN_8) == _ZERO
+        assert payment_price(template, _JAN_27, as_of=_JAN_8) == _ZERO
 
     def test_a_refund_on_the_closing_day_lowers_the_minimum(
         self, seed_user, seed_periods,
@@ -182,7 +180,7 @@ class TestARefundIsNoPaymentTowardTheMinimum:
 
         assert statement.balance == Decimal("10.00")
         assert statement.minimum == Decimal("10.00")
-        assert _price(template, _JAN_27, as_of=_JAN_8) == Decimal("10.00")
+        assert payment_price(template, _JAN_27, as_of=_JAN_8) == Decimal("10.00")
 
 
 class TestTheNextPaymentAfterTheDueDate:
@@ -208,14 +206,14 @@ class TestTheNextPaymentAfterTheDueDate:
         0.00``, so asking the card payment's own next row would name it.
         """
         card, template = _unpaid(seed_user, seed_periods)
-        _one_off(seed_user, card, seed_periods[1], "800.00", _JAN_28)
+        one_off_payment(seed_user, card, seed_periods[1], "800.00", _JAN_28)
 
         _ctx, statement = _jan_27(card)
 
         assert statement.paid_with.next_payment == NextCardPayment(
             dated_on=_JAN_28, amount=Decimal("800.00"),
         )
-        assert _price(template, _JAN_30, as_of=_JAN_8) == _ZERO
+        assert payment_price(template, _JAN_30, as_of=_JAN_8) == _ZERO
 
     def test_a_0_row_before_it_is_no_payment(self, seed_user, seed_periods):
         """$800 sent dated Feb 2: Jan 30's row reads $0.00, so Feb 2's $800.00 is next.
@@ -224,11 +222,11 @@ class TestTheNextPaymentAfterTheDueDate:
         800.00 = 0.00``, which pays nothing (ruling#3854).
         """
         card, template = _unpaid(seed_user, seed_periods)
-        _one_off(seed_user, card, seed_periods[2], "800.00", date(2026, 2, 2))
+        one_off_payment(seed_user, card, seed_periods[2], "800.00", date(2026, 2, 2))
 
         _ctx, statement = _jan_27(card)
 
-        assert _price(template, _JAN_30, as_of=_JAN_8) == _ZERO
+        assert payment_price(template, _JAN_30, as_of=_JAN_8) == _ZERO
         assert statement.paid_with.next_payment == NextCardPayment(
             dated_on=date(2026, 2, 2), amount=Decimal("800.00"),
         )
@@ -240,7 +238,7 @@ class TestTheNextPaymentAfterTheDueDate:
         the card at the end of Jan 29, ``800.00 - 10.00 = 790.00``.
         """
         card, _template = _unpaid(seed_user, seed_periods)
-        _one_off(seed_user, card, seed_periods[1], "10.00", _JAN_27)
+        one_off_payment(seed_user, card, seed_periods[1], "10.00", _JAN_27)
 
         _ctx, statement = _jan_27(card)
 
@@ -275,7 +273,7 @@ class TestTheNextPaymentAfterTheDueDate:
         - 100.00 = 700.00``, and ``700.00 + 100.00 = 800.00`` is paid Jan 30.
         """
         card, _template = _unpaid(seed_user, seed_periods)
-        _one_off(seed_user, card, seed_periods[2], "100.00", _JAN_30)
+        one_off_payment(seed_user, card, seed_periods[2], "100.00", _JAN_30)
 
         _ctx, statement = _jan_27(card)
 
@@ -299,7 +297,7 @@ class TestTheNextPaymentAfterTheDueDate:
             Transfer.transfer_template_id == template.id,
             Transfer.due_date > _JAN_16,
         ).all():
-            _cancel(row)
+            cancel_payment(row)
 
         _ctx, statement = _jan_27(card)
 
@@ -321,7 +319,7 @@ class TestWhatMeetsTheMinimum:
         offered.
         """
         card, _template = _unpaid(seed_user, seed_periods)
-        _true_up(card, "10.00", _JAN_8)
+        true_up_card(card, "10.00", _JAN_8)
 
         ctx, statement = _jan_27(card)
 
@@ -369,8 +367,8 @@ class TestWhatMeetsTheMinimum:
         ``10.00 - 5.00 = 5.00`` of the statement is still owed, the lower.
         """
         card, _template = _unpaid(seed_user, seed_periods)
-        _true_up(card, "10.00", _JAN_8)
-        _one_off(seed_user, card, seed_periods[1], "5.00", _JAN_20)
+        true_up_card(card, "10.00", _JAN_8)
+        one_off_payment(seed_user, card, seed_periods[1], "5.00", _JAN_20)
 
         ctx, statement = _jan_27(card)
 
@@ -388,11 +386,11 @@ class TestWhatMeetsTheMinimum:
         is ``max(0, 3.00 - P)`` and ``7.00`` planned leaves ``3.00``: the row
         drops to ``0.00`` first at ``P = 10.00``, which meets the minimum.
         """
-        card = _card(seed_user)
-        _payoff(seed_user, card)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _true_up(card, "10.00", _JAN_8)
-        _one_off(seed_user, card, seed_periods[1], "7.00", _JAN_28)
+        card = a_visa(seed_user)
+        payday_payoff(seed_user, card)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        true_up_card(card, "10.00", _JAN_8)
+        one_off_payment(seed_user, card, seed_periods[1], "7.00", _JAN_28)
 
         ctx, statement = _jan_27(card)
         choices = statement_choices(card, ctx, statement)
@@ -414,7 +412,7 @@ class TestWhatMeetsTheMinimum:
     def test_none_where_the_true_up_leaves_more(self, seed_user, seed_periods):
         """Trued up to $300 on Jan 8: ``min(25.00, 300.00) = 25.00``, the minimum's."""
         card, _template = _unpaid(seed_user, seed_periods)
-        _true_up(card, "300.00", _JAN_8)
+        true_up_card(card, "300.00", _JAN_8)
 
         ctx, statement = _jan_27(card)
 
@@ -430,9 +428,9 @@ class TestAnOfferAboveWhatIsLeft:
 
         Planned, the Jan 27 row is ``max(0, 25.00 - 800.00) = 0.00``.
         """
-        card = _card(seed_user)
-        _scheduled(seed_user, card, _MINIMUM)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        card = a_visa(seed_user)
+        due_date_payment(seed_user, card, _MINIMUM)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
         ctx, statement = _jan_27(card)
         choices = statement_choices(card, ctx, statement)
@@ -452,10 +450,10 @@ class TestAnOfferAboveWhatIsLeft:
         ``800.00 - 500.00 = 300.00``, Jan 16's whole figure, which drops to
         ``0.00`` once $800 is planned.
         """
-        card = _card(seed_user)
-        _payoff(seed_user, card)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _one_off(seed_user, card, seed_periods[1], "500.00", _JAN_28)
+        card = a_visa(seed_user)
+        payday_payoff(seed_user, card)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        one_off_payment(seed_user, card, seed_periods[1], "500.00", _JAN_28)
 
         ctx, statement = _jan_27(card)
         choices = statement_choices(card, ctx, statement)
@@ -472,11 +470,11 @@ class TestAnOfferAboveWhatIsLeft:
         $800 bought Jan 3 and $1,000 Jan 20, $770 sent dated Jan 30 unmarked
         (``test_card_statement_choices.TestAFigureThatRises``).
         """
-        card = _card(seed_user)
-        template = _scheduled(seed_user, card, _MINIMUM)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _spend(seed_user, card, seed_periods[1], "1000.00", _JAN_20)
-        _one_off(seed_user, card, seed_periods[2], "770.00", _JAN_30)
+        card = a_visa(seed_user)
+        template = due_date_payment(seed_user, card, _MINIMUM)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        plan_charge(seed_user, card, seed_periods[1], "1000.00", _JAN_20)
+        one_off_payment(seed_user, card, seed_periods[2], "770.00", _JAN_30)
         return card, template
 
     @staticmethod
@@ -516,7 +514,7 @@ class TestAnOfferAboveWhatIsLeft:
         at ``1,005.00 + 25.00 = 1,030.00``, ``25.00`` above.
         """
         card, template = self._rising(seed_user, seed_periods)
-        _cancel(_row(template, _FEB_27))
+        cancel_payment(payment_due(template, _FEB_27))
 
         ctx, statement = self._feb_27(card)
         choices = statement_choices(card, ctx, statement)

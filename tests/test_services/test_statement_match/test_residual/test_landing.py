@@ -17,14 +17,10 @@ from app.services.statement_match._landing import DifferenceLanding
 from app.services.statement_match._sides import MatchSides
 
 from tests._events import Kind, event, match_on, matches
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_purchase,
-    a_scope,
-    a_submission,
-    a_transaction,
-    an_import,
-)
+from tests._ledger_rows import a_purchase, a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import resolved_amount
 
 from ._helpers import _submit, _minted, _ALine, a_named_row
@@ -516,10 +512,10 @@ class TestAMemberCannotBeGivenAFigureItsOwnRowCannotHold:
 
     **Found by adversarial code review 2026-09-01, and it was not silent
     money**: the settle door writes a magnitude, the row lands on the wrong
-    side, and :func:`~._accept._reject_drifted_under_the_act` catches the
-    arithmetic and reports *"Applying this match moved one of its own rows"*.
-    Nothing drifted.  A guard that catches the right state under the wrong name
-    sends the owner to do something that cannot help.
+    side, and the check of the arithmetic after the act reported *"Applying
+    this match moved one of its own rows"*.  Nothing had moved.  A guard
+    that catches the right state under the wrong name sends the owner to do
+    something that cannot help.
     """
 
     @staticmethod

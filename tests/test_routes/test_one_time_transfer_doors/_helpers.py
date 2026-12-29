@@ -4,11 +4,7 @@
 
 from decimal import Decimal
 
-from werkzeug.datastructures import MultiDict
-
 from app.extensions import db
-from app.models.transfer import Transfer
-from app.models.transfer_template import TransferTemplate
 from app.utils.dates import display_today
 from tests._test_helpers import (
     create_savings_account,
@@ -16,7 +12,6 @@ from tests._test_helpers import (
     make_transfer_template,
 )
 from tests._test_helpers import clear_the_schedule
-from tests.test_routes._statement_forms import form_fields
 from tests._definition_price import newest_price
 
 
@@ -27,38 +22,6 @@ def _savings(seed_user):
     )
     db.session.commit()
     return savings
-
-
-def _one_time(auth_client, seed_user, savings, period, *, name="Once Payment",
-              amount="500.00"):
-    """Place a one-time transfer through the create form's DEFAULT selection.
-
-    The app's one producer of the shape
-    (``one_time_transfer.place_one_time_transfer``, behind the form):
-    a rule-less definition stating *amount*, and its single transfer in
-    *period*, given no day and so due on the paycheck's start.
-    """
-    resp = auth_client.post("/transfers", data={
-        "name": name,
-        "amount": amount,
-        "from_account_id": str(seed_user["account"].id),
-        "to_account_id": str(savings.id),
-        "recurrence_unit": "",
-        "start_period_id": str(period.id),
-        "category_id": str(seed_user["categories"]["Rent"].id),
-    }, follow_redirects=True)
-    assert resp.status_code == 200, resp.data
-    template = (
-        db.session.query(TransferTemplate)
-        .filter_by(user_id=seed_user["user"].id, name=name)
-        .one()
-    )
-    xfer = db.session.query(Transfer).filter_by(
-        transfer_template_id=template.id,
-    ).one()
-    assert xfer.is_placed is True
-    assert xfer.recurs is False
-    return xfer
 
 
 def _survivors(seed_user, savings, periods):
@@ -83,31 +46,6 @@ def _recurring(seed_user, savings, period):
     db.session.commit()
     assert xfer.recurs is True
     return xfer
-
-
-def _card(auth_client, xfer):
-    """Return the transfer's full-edit card, rendered."""
-    resp = auth_client.get(f"/transfers/{xfer.id}/full-edit")
-    assert resp.status_code == 200
-    return resp.data.decode()
-
-
-def _submit(auth_client, xfer, **changes):
-    """PATCH *xfer* with what its card renders, *changes* typed over it.
-
-    A browser submits every control the card renders at the value it
-    renders, so the payload is READ off the card rather than written by
-    hand; a changed field replaces every pair of that name.
-    """
-    rendered = form_fields(
-        _card(auth_client, xfer), f"/transfers/instance/{xfer.id}",
-        attribute="hx-patch",
-    )
-    payload = [pair for pair in rendered if pair[0] not in changes]
-    payload.extend(changes.items())
-    return auth_client.patch(
-        f"/transfers/instance/{xfer.id}", data=MultiDict(payload),
-    )
 
 
 def _future(seed_periods_today):

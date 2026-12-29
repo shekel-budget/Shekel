@@ -28,10 +28,11 @@ from decimal import Decimal
 from app.services.cash_ledger import CashLedgerWalk
 from app.services.money_moved import Share
 from app.services.pay_calendar import FiledRow, PayCalendar
-from app.services.transfer_legs import PlanItem, TransferLeg, parent_of
+from app.services.transfer_legs import TransferLeg, parent_of
+from app.services.unpaid_item import ItemKey, key_of
 from app.utils.money import ZERO
 
-from ._cash_plan import _CashPlan, dated_on_a_card
+from ._cash_plan import _CashPlan, dated_on_a_card, is_a_transfers_side
 from ._statements_due import NextCardPayment
 
 
@@ -52,8 +53,8 @@ class _Credit:
             A transfer dated past its paycheck landed at that paycheck's clamp
             until task#4588, before its date.
         amount: What it brings in, positive.
-        transfer_id: The transfer it is a side of, ``None`` for a plan row's: a
-            row's own money is never a credit against itself.
+        item_key: Which transfer it is a side of, ``None`` for any other money: a
+            transfer's own money is never a credit against itself.
         is_payment: Whether it is a payment: a transfer into the card, or one
             planned beside the plan, which has no row.  A refund or a
             redemption is none: it lowers what is owed, but a minimum counts
@@ -66,7 +67,7 @@ class _Credit:
     dated_on: date
     held_from: date
     amount: Decimal
-    transfer_id: "int | None"
+    item_key: ItemKey | None
     is_payment: bool
     recorded: bool
 
@@ -90,20 +91,20 @@ class _Credit:
         return replace(self, dated_on=self.arrived_on)
 
 
-def _is_own(credit: _Credit, own: "int | None") -> bool:
+def _is_own(credit: _Credit, own: ItemKey | None) -> bool:
     """Return whether *credit* is the priced payment's own money.
 
-    A plan row's credit carries no transfer id either, so a payment with none
+    A credit no transfer brought names none either, so a payment that is none
     owns nothing rather than every such credit.
 
     Args:
         credit: Money into the card.
-        own: The priced payment's :attr:`~._card_payment._Payment.transfer_id`.
+        own: The priced payment's :attr:`~._card_payment_rule._Payment.item_key`.
 
     Returns:
-        ``True`` only for a side of the payment's own row.
+        ``True`` only for the payment's own money.
     """
-    return own is not None and credit.transfer_id == own
+    return own is not None and credit.item_key == own
 
 
 def _money_coming(
@@ -283,11 +284,6 @@ def _recorded_credit_date(
     return min(row_day, moved_on)
 
 
-def _transfer_id(item: PlanItem | Share) -> int | None:
-    """Return the transfer *item* is a side of, or ``None`` for anything else."""
-    return item.transfer.id if isinstance(item, TransferLeg) else None
-
-
 def _recorded_credits(
     walk: CashLedgerWalk, calendar: PayCalendar,
 ) -> "list[_Credit]":
@@ -313,7 +309,10 @@ def _recorded_credits(
             dated_on=_recorded_credit_date(share, counted_from, calendar),
             held_from=counted_from,
             amount=share.amount,
-            transfer_id=_transfer_id(share.plan),
+            item_key=(
+                key_of(share.plan.transfer)
+                if isinstance(share.plan, TransferLeg) else None
+            ),
             is_payment=isinstance(share.plan, TransferLeg),
             recorded=True,
         )
@@ -344,8 +343,8 @@ def _planned_credits(plan: _CashPlan, calendar: PayCalendar) -> "list[_Credit]":
             dated_on=dated_on_a_card(held.item, calendar),
             held_from=held.held_from,
             amount=held.net,
-            transfer_id=_transfer_id(held.item),
-            is_payment=isinstance(held.item, TransferLeg),
+            item_key=held.item.item.key if is_a_transfers_side(held.item) else None,
+            is_payment=is_a_transfers_side(held.item),
             recorded=False,
         )
         for held in plan.held

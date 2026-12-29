@@ -32,7 +32,6 @@ this package's shared primitives.
 from dataclasses import dataclass
 
 from marshmallow import (
-    RAISE,
     Schema,
     ValidationError,
     fields,
@@ -218,11 +217,6 @@ class MerchantRuleBatchSchema(Schema):
     :func:`rule_payload` has already turned one into a list.  Inheriting it
     would silently swallow a key this schema does not declare.
     """
-
-    class Meta:
-        """Refuse an unknown key rather than dropping it silently."""
-
-        unknown = RAISE
 
     rules = fields.List(
         fields.Nested(MerchantRuleSchema), required=False,

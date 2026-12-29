@@ -17,15 +17,16 @@ from datetime import date
 import pytest
 
 from app.enums import RecurrenceUnitEnum
+from tests._definition_edits import delete_by_its_popover, save_edit
+from tests._held_clock import signed_in_on
+from tests._recurring_items import recurring_item, row_answering
 from tests._test_helpers import rebuild_calendar
 from tests.oracles.recurrence_baseline import ANNUAL, EVERY_PERIOD, MONTHLY, QUARTERLY
 from tests.test_routes._coming_dates_list import listed_by
-from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
+from tests.test_routes.test_a_change_of_rhythm import _repeats
 from tests.test_routes.test_a_line_re_dated import _paid_from_books_opened_on, _pay
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete, _type_over
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates, _saved
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _row_of
+from tests.test_routes.test_an_answer_takes_the_whole_edit import _type_over
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates
 from tests.test_routes.test_the_list_and_its_save_agree import _agree, _noted, _short
 from tests.test_routes.test_the_next_due_box import _refused_with
 
@@ -56,9 +57,9 @@ def _kind(request):
 @pytest.fixture(name="monthly")
 def _monthly(auth_client, seed_user, kind):
     """$100.00 on the 25th from February's, which is paid, on Mar 15."""
-    paying = _made(seed_user, kind, MONTHLY, _FEB_25, "100.00")
-    with _later(auth_client, _MAR_15):
-        _pay(auth_client, _row_of(paying, _FEB_25))
+    paying = recurring_item(seed_user, kind, MONTHLY, _FEB_25, "100.00")
+    with signed_in_on(auth_client, _MAR_15):
+        _pay(auth_client, row_answering(paying, _FEB_25))
         yield paying
 
 
@@ -140,9 +141,9 @@ class TestEachDotIsItsOwnBill:
 
     def test_two_bills_and_one_day(self, auth_client, seed_user, kind):
         """Mar 6 and Mar 20 unpaid, monthly from Mar 20: Mar 6's takes it and Mar 20's goes."""
-        paying = _made(seed_user, kind, EVERY_PERIOD, date(2026, 2, 20), "100.00")
-        with _later(auth_client, date(2026, 3, 8)):
-            _pay(auth_client, _row_of(paying, date(2026, 2, 20)))
+        paying = recurring_item(seed_user, kind, EVERY_PERIOD, date(2026, 2, 20), "100.00")
+        with signed_in_on(auth_client, date(2026, 3, 8)):
+            _pay(auth_client, row_answering(paying, date(2026, 2, 20)))
             typed = {"starts_on": "2026-03-20"} | _repeats(_MONTH)
             picked = listed_by(auth_client, paying, next_due_taken_by="3", **typed)
             assert _lines(picked, 3) == [
@@ -163,9 +164,9 @@ class TestEachDotIsItsOwnBill:
 
         February's is paid.  One bill was listed twice, once as going to Mar 6.
         """
-        paying = _made(seed_user, kind, MONTHLY, date(2026, 2, 20), "100.00")
-        with _later(auth_client, date(2026, 1, 19)):
-            _pay(auth_client, _row_of(paying, date(2026, 2, 20)))
+        paying = recurring_item(seed_user, kind, MONTHLY, date(2026, 2, 20), "100.00")
+        with signed_in_on(auth_client, date(2026, 1, 19)):
+            _pay(auth_client, row_answering(paying, date(2026, 2, 20)))
 
             listed = _agree(auth_client, paying, **_repeats(RecurrenceUnitEnum.PERIOD))
 
@@ -192,8 +193,8 @@ class TestOneThatStaysWhateverIsPicked:
     @pytest.fixture(name="quarterly")
     def _quarterly(self, auth_client, seed_user, kind):
         """$100.00 due Jan 20 and unpaid, every 3 months; Feb 7, its paycheck over."""
-        paying = _made(seed_user, kind, QUARTERLY, date(2026, 1, 20), "100.00")
-        with _later(auth_client, date(2026, 2, 7)):
+        paying = recurring_item(seed_user, kind, QUARTERLY, date(2026, 1, 20), "100.00")
+        with signed_in_on(auth_client, date(2026, 2, 7)):
             yield paying
 
     def test_one_left_from_an_ended_paycheck(self, auth_client, quarterly):
@@ -229,7 +230,7 @@ class TestOneThatStaysWhateverIsPicked:
 
     def test_one_with_a_note(self, auth_client, monthly):
         """April's has a note, so the save keeps it: no dot, where a plain one has one."""
-        _noted(auth_client, _row_of(monthly, _APR_25))
+        _noted(auth_client, row_answering(monthly, _APR_25))
 
         listed = _agree(
             auth_client, monthly, starts_on="2026-03-28", **_every_2_months(),
@@ -241,7 +242,7 @@ class TestOneThatStaysWhateverIsPicked:
 
     def test_the_marked_one_with_a_note(self, auth_client, monthly):
         """March's own has the note: it stays, and Mar 28 is one more, in place of nothing."""
-        _noted(auth_client, _row_of(monthly, _MAR_25))
+        _noted(auth_client, row_answering(monthly, _MAR_25))
 
         listed = _agree(
             auth_client, monthly, starts_on="2026-03-28", **_every_2_months(),
@@ -258,7 +259,7 @@ class TestOneThatStaysWhateverIsPicked:
     ])
     def test_one_the_save_asks_about(self, auth_client, monthly, pick, first_lines):
         """April's at $123.45: the save asks whether to keep it, so it can still be picked."""
-        _type_over(auth_client, _row_of(monthly, _APR_25), "123.45")
+        _type_over(auth_client, row_answering(monthly, _APR_25), "123.45")
 
         listed = listed_by(
             auth_client, monthly, starts_on="2026-03-28", next_due_taken_by=pick,
@@ -314,7 +315,7 @@ class TestADateNothingIsDueOn:
         """
         opened = date(2026, 2, 16)
         paying = _paid_from_books_opened_on(seed_user, kind, opened, opened)
-        with _later(auth_client, opened):
+        with signed_in_on(auth_client, opened):
             listed = _agree(
                 auth_client, paying, starts_on=typed, repeats_on="", **_every_2_months(),
             )
@@ -323,7 +324,7 @@ class TestADateNothingIsDueOn:
 
     def test_past_an_end_the_save_takes_away(self, auth_client, monthly):
         """Ends Jul 31, then "Never" with Aug 20 typed: July's stays, and Aug 25's never was."""
-        _saved(
+        save_edit(
             auth_client, monthly, recurrence_end_mode="on_date", end_date="2026-07-31",
         )
 
@@ -350,10 +351,10 @@ class TestTheWayBack:
 
         "Nothing" is listed first and says "no change", since nothing is due there either way.
         """
-        paying = _made(seed_user, kind, MONTHLY, date(2026, 3, 10), "100.00")
+        paying = recurring_item(seed_user, kind, MONTHLY, date(2026, 3, 10), "100.00")
         typed = {"starts_on": "2026-04-08"} | _every_2_months() | typed
-        with _later(auth_client, _MAR_15):
-            _delete(auth_client, _row_of(paying, date(2026, 4, 10)))
+        with signed_in_on(auth_client, _MAR_15):
+            delete_by_its_popover(auth_client, row_answering(paying, date(2026, 4, 10)))
             by_itself = listed_by(auth_client, paying, **typed)
             assert _lines(by_itself, 3) == [
                 (1, "Mar 10", "Mar 10"), (2, None, "Apr 8"), (3, "May 10", None),
@@ -369,8 +370,8 @@ class TestTheWayBack:
 
     def test_past_the_end_of_a_short_list(self, auth_client, seed_user, kind):
         """Yearly, Dec 15, made monthly from this year's: next December's dot is 12 lines on."""
-        paying = _made(seed_user, kind, ANNUAL, date(2025, 12, 15), "100.00")
-        with _later(auth_client, date(2025, 12, 10)):
+        paying = recurring_item(seed_user, kind, ANNUAL, date(2025, 12, 15), "100.00")
+        with signed_in_on(auth_client, date(2025, 12, 10)):
             by_itself = listed_by(auth_client, paying, **_repeats(_MONTH))
             assert by_itself.marked == [2]
 
@@ -385,8 +386,8 @@ class TestTheWayBack:
 
     def test_with_the_same_repeat(self, auth_client, seed_user, kind):
         """Every paycheck from Jan 9, May 29 typed and January's picked: all 11 keep their dot."""
-        paying = _made(seed_user, kind, EVERY_PERIOD, date(2026, 1, 9), "100.00")
-        with _later(auth_client, date(2026, 1, 8)):
+        paying = recurring_item(seed_user, kind, EVERY_PERIOD, date(2026, 1, 9), "100.00")
+        with signed_in_on(auth_client, date(2026, 1, 8)):
             listed = _agree(
                 auth_client, paying, starts_on="2026-05-29", next_due_taken_by="1",
             )
@@ -403,12 +404,12 @@ class TestTheWayBack:
         By itself it is Feb 20's.  Picked for Jan 9's, Jan 23's is due Mar 6, and the end
         leaves no date for Feb 6's and Feb 20's, which can still be picked.
         """
-        paying = _made(seed_user, kind, EVERY_PERIOD, date(2025, 12, 26), "100.00")
+        paying = recurring_item(seed_user, kind, EVERY_PERIOD, date(2025, 12, 26), "100.00")
         typed = {
             "starts_on": "2026-02-22", "recurrence_end_mode": "on_date",
             "end_date": "2026-03-18",
         }
-        with _later(auth_client, date(2025, 12, 21)):
+        with signed_in_on(auth_client, date(2025, 12, 21)):
             assert listed_by(auth_client, paying, **typed).marked == [5]
 
             listed = _agree(auth_client, paying, next_due_taken_by="2", **typed)
@@ -426,7 +427,7 @@ class TestTheWayBack:
 
         Nothing is due those two months, so neither is one to pick; March's or April's is.
         """
-        _saved(
+        save_edit(
             auth_client, monthly, recurrence_end_mode="on_date", end_date="2026-04-30",
         )
         typed = {"starts_on": "2026-07-28", "recurrence_end_mode": "never"}
@@ -443,8 +444,8 @@ class TestTheWayBack:
 
     def test_a_fold_that_changes_nothing_says_so(self, auth_client, seed_user, kind):
         """The same with the app's own pick: those before May 29 are "not changed"."""
-        paying = _made(seed_user, kind, EVERY_PERIOD, date(2026, 1, 9), "100.00")
-        with _later(auth_client, date(2026, 1, 8)):
+        paying = recurring_item(seed_user, kind, EVERY_PERIOD, date(2026, 1, 9), "100.00")
+        with signed_in_on(auth_client, date(2026, 1, 8)):
             listed = listed_by(auth_client, paying, starts_on="2026-05-29")
 
             assert listed.marked == [11]

@@ -7,6 +7,9 @@ of money that moved, so what is graded here is that each door reaches it, that n
 and that what the bank says nothing of stays open: the name, the notes, the other side's day of a
 transfer, and the day a purchase was made.
 
+**And a save that posts back what the page shows stores nothing of the bank's** (step#7252): the
+page draws the line's amount and days, and what was put down stands under them until an undo.
+
 Each press posts what its page drew, with what a person typed over it.  The page has turned the
 amount and day off since task#7262 (**ruling#7314**; what it draws is
 ``test_a_matched_items_boxes_are_locked``'s), so a press that changes one is no browser's: it
@@ -41,9 +44,10 @@ from tests._events import (
     unmatched,
 )
 from tests._ledger_rows import a_transaction
+from tests._statement_forms import form_fields, with_the_banks_boxes_open
 from tests._statement_rows import a_bank_line, an_import
-from tests.test_routes._paid_items import save_page
-from tests.test_routes._statement_forms import with_the_banks_boxes_open
+from tests._test_helpers import create_account_of_type, create_settled_transfer
+from tests.test_routes._paid_items import doors_of, page_of, save_page
 from tests.test_routes.test_cc5_4a3_captions import (
     _day,
     _hotel,
@@ -185,7 +189,7 @@ class TestAPurchasesEditForm:
     """Kroger, $12.34 in Groceries, matched to the bank's -$12.34 line on the day it was bought."""
 
     @staticmethod
-    def _save(client, envelope, purchase, **typed):
+    def save(client, envelope, purchase, **typed):
         """Save the edit form, its locked boxes turned on, with *typed* over what it drew."""
         fields, url = _edit_form(
             with_the_banks_boxes_open(_list(client, envelope.id, editing=purchase.ref)),
@@ -207,7 +211,7 @@ class TestAPurchasesEditForm:
             before = event(kroger.ref), matches()
             typed = {"amount": "12.35", "settled_on": _later(_day(seed_user))}[box]
 
-            _refused(self._save(auth_client, envelope, kroger, **{box: typed}), sentence)
+            _refused(self.save(auth_client, envelope, kroger, **{box: typed}), sentence)
 
             assert (event(kroger.ref), matches()) == before
 
@@ -216,7 +220,7 @@ class TestAPurchasesEditForm:
         with app.app_context():
             envelope, kroger, _line = _matched_kroger(seed_user)
 
-            _refused(self._save(auth_client, envelope, kroger, settled_on=""), _ITS_DAY)
+            _refused(self.save(auth_client, envelope, kroger, settled_on=""), _ITS_DAY)
 
             assert event(kroger.ref).side.bank_day.day == _day(seed_user)
 
@@ -228,7 +232,7 @@ class TestAPurchasesEditForm:
             envelope, kroger, _line = _matched_kroger(seed_user)
             bought_on = _day(seed_user) - timedelta(days=1)
 
-            response = self._save(
+            response = self.save(
                 auth_client, envelope, kroger,
                 description="Kroger fuel", purchased_on=bought_on.isoformat(),
             )
@@ -246,12 +250,160 @@ class TestAPurchasesEditForm:
         """She may edit the purchase, and the owner's bank line is not hers to see (R-CC130)."""
         with app.app_context():
             envelope, kroger, _line = _matched_kroger(seed_user, companion_visible=True)
-            response = self._save(companion_client, envelope, kroger, amount="12.35")
+            response = self.save(companion_client, envelope, kroger, amount="12.35")
 
             assert _KROGER_LINE not in response.get_data(as_text=True)
             _refused(response, _ITS_AMOUNT)
 
             assert event(kroger.ref).amount == Decimal("12.34")
+
+
+class TestASaveOfWhatThePageShows:
+    """Each matched to a line that says another amount and other days than were given.
+
+    The page draws the line's.  Saved with a note or a name beside them, every box posted back
+    as drawn and the locked ones too, the page draws them still, and once the match is undone it
+    draws what was put down.
+    """
+
+    @staticmethod
+    def _boxes(client, item, *names):
+        """What the boxes *names* of a paid item's page hold."""
+        drawn = dict(form_fields(
+            with_the_banks_boxes_open(page_of(client, item)), doors_of(item)[1],
+            attribute="hx-patch",
+        ))
+        return [drawn[name] for name in names]
+
+    @staticmethod
+    def _purchase_boxes(client, envelope, purchase):
+        """What a purchase's edit form holds: its amount, the day bought and the day posted."""
+        fields, _url = _edit_form(
+            with_the_banks_boxes_open(_list(client, envelope.id, editing=purchase.ref)),
+        )
+        drawn = dict(fields)
+        return [drawn[name] for name in ("amount", "purchased_on", "settled_on")]
+
+    @staticmethod
+    def _matched_then_undone(line, item, draws, save):
+        """Match *line* to *item*, save its page, undo; return what it drew matched and after."""
+        matched(line, item, difference=Decimal("-1.50"))
+        db.session.commit()
+        shown = draws()
+
+        response = save()
+
+        assert response.status_code == 200, response.get_data(as_text=True)[:400]
+        _committed()
+        assert draws() == shown
+        unmatched(match_on(line.id))
+        db.session.commit()
+        return shown, draws()
+
+    @staticmethod
+    def _a_line(seed_user, amount, posted_on, made_on=None):
+        """Checking's line of *amount*, posted on *posted_on*, committed."""
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount=amount, posted_on=posted_on,
+            transaction_on=made_on,
+        )
+        db.session.commit()
+        return line
+
+    def test_a_bill(self, app, auth_client, seed_user):
+        """$120.00 paid on the day after payday; the bank's line is $121.50, two days later."""
+        with app.app_context():
+            hotel = a_transaction(seed_user, name="Hotel", amount="120.00")
+            db.session.commit()
+            _settle(seed_user, hotel)
+            posted_on = _day(seed_user) + timedelta(days=2)
+
+            def draws():
+                return self._boxes(
+                    auth_client, db.session.get(Transaction, hotel.id),
+                    "settled_amount", "settled_on",
+                )
+            assert draws() == ["120.00", _day(seed_user).isoformat()]
+
+            shown, after = self._matched_then_undone(
+                self._a_line(seed_user, "-121.50", posted_on), hotel, draws,
+                lambda: save_page(
+                    auth_client, hotel, notes="two nights",
+                    settled_amount="121.50", settled_on=posted_on.isoformat(),
+                ),
+            )
+
+            assert shown == ["121.50", posted_on.isoformat()]
+            assert after == ["120.00", _day(seed_user).isoformat()]
+            assert db.session.get(Transaction, hotel.id).notes == "two nights"
+
+    @pytest.mark.parametrize("given", [True, False], ids=["a day typed", "no day given"])
+    def test_a_transfer(self, app, auth_client, seed_user, given):
+        """$500.00 to Savings; checking's line is $501.50, two days later.
+
+        Paid with no day given for checking's side, that box is empty again after the undo.
+        """
+        with app.app_context():
+            savings = create_account_of_type(seed_user, db.session, "Savings", "Savings")
+            transfer = create_settled_transfer(
+                seed_user, seed_user["account"], savings, seed_user["bootstrap_period"],
+                amount=Decimal("500.00"), settled_on=_day(seed_user),
+            )
+            db.session.commit()
+            posted_on = _day(seed_user) + timedelta(days=2)
+
+            def draws():
+                return self._boxes(
+                    auth_client, db.session.get(Transfer, transfer.id),
+                    "settled_amount", "settled_on_from",
+                )
+            put_down = ["500.00", _day(seed_user).isoformat() if given else ""]
+            if given:
+                assert save_page(
+                    auth_client, transfer, settled_on_from=put_down[1],
+                ).status_code == 200
+                _committed()
+            assert draws() == put_down
+
+            shown, after = self._matched_then_undone(
+                self._a_line(seed_user, "-501.50", posted_on), transfer, draws,
+                lambda: save_page(
+                    auth_client, transfer, notes="for June",
+                    settled_amount="501.50", settled_on_from=posted_on.isoformat(),
+                ),
+            )
+
+            assert shown == ["501.50", posted_on.isoformat()]
+            assert after == put_down
+            assert db.session.get(Transfer, transfer.id).notes == "for June"
+
+    def test_a_purchase(self, app, auth_client, seed_user):
+        """$12.34 with no posting day; the line is $13.84, posted a day before it was bought.
+
+        The bank says it was made the day before that.  The day bought is no locked box, so
+        every browser posts the line's back.
+        """
+        with app.app_context():
+            envelope = _groceries(seed_user)
+            kroger = _purchase(seed_user, envelope, "12.34", "Kroger")
+            posted_on = _day(seed_user) - timedelta(days=1)
+            made_on = posted_on - timedelta(days=1)
+
+            def draws():
+                return self._purchase_boxes(auth_client, envelope, kroger)
+            put_down = ["12.34", _day(seed_user).isoformat(), ""]
+            assert draws() == put_down
+
+            shown, after = self._matched_then_undone(
+                self._a_line(seed_user, "-13.84", posted_on, made_on), kroger, draws,
+                lambda: TestAPurchasesEditForm.save(
+                    auth_client, envelope, kroger, description="Kroger fuel",
+                ),
+            )
+
+            assert shown == ["13.84", made_on.isoformat(), posted_on.isoformat()]
+            assert after == put_down
+            assert event(kroger.ref).description == "Kroger fuel"
 
 
 class TestOneOfTwoOnALine:

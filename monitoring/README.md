@@ -2,7 +2,7 @@
 
 ## Overview
 
-Shekel emits structured JSON logs to stdout (see `app/logging_config.py` and
+Shekel emits structured JSON logs to stdout (see `app/utils/logging_config.py` and
 `docs/observability.md`). Docker's `json-file` driver captures the stream; a host-level collector
 ships it to Loki for querying in Grafana.
 

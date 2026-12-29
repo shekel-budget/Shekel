@@ -226,7 +226,7 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
         # line each side is matched to, which locks the amount and that side's day
         # (ruling#7314), and ``None`` for one that is not paid, whose body is the
         # planned one.
-        undo=transfer_undo(xfer),
+        undo=transfer_undo(xfer, ctx),
         # Why a cancelled one may not be planned again, or ``None``: the
         # transaction card's rule (ruling#6686).
         set_back_refusal=(
@@ -238,7 +238,7 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
         xfer=xfer, statuses=statuses, categories=categories, periods=periods,
         # What picking each paycheck does to a card's payoff row, which a move
         # cancels (ruling#4910): empty for every other transfer.
-        payoff_moves=transfer_service.payoff_moves(xfer, periods),
+        payoff_moves=transfer_service.payoff_moves(xfer, periods, ctx),
         leg_account_id=leg_account_id,
         budgets=transfer_budgets(xfer),
         # Whether the card's typed balance already includes this payment

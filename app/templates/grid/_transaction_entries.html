@@ -333,11 +333,11 @@
       {%- endif %}
       {%- if move_caption and line.on_a_card %}
       <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ line.id }}">
-        Moving this off {{ line.account_name }}, by un-ticking {{ the_tick }}{{ ' or picking another card' if draws_pick }}, unmatches it from that line, and clears the day it posted, because that day was {{ line.account_name }}'s. You can type {{ moves_to }}'s day after you save.
+        Moving this off {{ line.account_name }}, by un-ticking {{ the_tick }}{{ ' or picking another card' if draws_pick }}, unmatches it from that line, and clears the day it posted, because that day was {{ line.account_name }}'s. If you had entered a different amount or day bought, it goes back to yours. You can type {{ moves_to }}'s day after you save.
       </div>
       {%- elif move_caption %}
       <div class="form-text" id="cc-withdraws-{{ entry_list_host_id }}-{{ line.id }}">
-        Ticking {{ the_tick }} puts this on {{ tick_cards[0].name if tick_cards | length == 1 else 'the card you pick' }}, unmatches it from that line, and clears the day it posted, because that day was {{ line.account_name }}'s. You can type {{ moves_to }}'s day after you save.
+        Ticking {{ the_tick }} puts this on {{ tick_cards[0].name if tick_cards | length == 1 else 'the card you pick' }}, unmatches it from that line, and clears the day it posted, because that day was {{ line.account_name }}'s. If you had entered a different amount or day bought, it goes back to yours. You can type {{ moves_to }}'s day after you save.
       </div>
       {%- endif %}
     </form>

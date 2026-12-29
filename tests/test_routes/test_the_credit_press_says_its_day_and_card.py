@@ -22,11 +22,11 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import transaction_service
+from tests._card_terms import a_visa
 from tests._cards import add_card
 from tests._events import payment_of
 from tests._form_controls import press
 from tests._test_helpers import add_txn, create_account_of_type, restate_account_opening
-from tests.test_services.test_card_payment_price import _card
 
 _EIGHT_HUNDRED = Decimal("800.00")
 _JAN_3 = date(2026, 1, 3)
@@ -83,7 +83,7 @@ class TestWhatThePressPosts:
 
     def test_a_typed_day_is_the_day(self, auth_client, seed_user, seed_periods):
         """Jan 5 typed over Jan 3: 200, the $800.00 on the Visa from Jan 5."""
-        visa = _card(seed_user)
+        visa = a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0])
 
         response = press(
@@ -98,7 +98,7 @@ class TestWhatThePressPosts:
 
     def test_an_empty_box_is_the_row_s_own_day(self, auth_client, seed_user, seed_periods):
         """The box cleared before the press: the row's own Jan 3, not a cleared day."""
-        _card(seed_user)
+        a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0])
 
         response = press(
@@ -110,7 +110,7 @@ class TestWhatThePressPosts:
 
     def test_the_card_picked_is_the_card(self, auth_client, seed_user, seed_periods):
         """The Visa and the Amex, the Amex picked: the $800.00 is on the Amex."""
-        _card(seed_user)
+        a_visa(seed_user)
         amex = add_card(seed_user, name="Amex")
         db.session.commit()
         row = _groceries(seed_user, seed_periods[0])
@@ -129,7 +129,7 @@ class TestWhatThePressPosts:
 
         The row is still Projected.
         """
-        _card(seed_user)
+        a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0])
         asked = press(_popover(auth_client, row.id), "Credit")
         asked.posted["credit_on"] = ["Jan 5th"]
@@ -150,7 +150,7 @@ class TestWhatThePressPosts:
         The picker does not offer it, so it is posted by hand, beside ``$64.12`` typed: the
         row is as it was.  The same press naming his own Visa goes on the Visa.
         """
-        visa = _card(seed_user)
+        visa = a_visa(seed_user)
         theirs = add_card(seed_second_user, name="Theirs")
         db.session.commit()
         row = _groceries(seed_user, seed_periods[0])
@@ -172,7 +172,7 @@ class TestThePopoverSaysItsDayAndCard:
 
     def test_one_card_is_named_and_the_day_is_shown(self, auth_client, seed_user, seed_periods):
         """The Visa alone: Jan 3 in the box, "Credit puts this on Visa", no picker."""
-        _card(seed_user)
+        a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0])
 
         html = _popover(auth_client, row.id)
@@ -187,7 +187,7 @@ class TestThePopoverSaysItsDayAndCard:
 
     def test_two_cards_ask_which(self, auth_client, seed_user, seed_periods):
         """The Visa and the Amex: a picker with neither chosen, "the card you pick"."""
-        visa = _card(seed_user)
+        visa = a_visa(seed_user)
         amex = add_card(seed_user, name="Amex")
         db.session.commit()
         row = _groceries(seed_user, seed_periods[0])
@@ -222,7 +222,7 @@ class TestThePopoverSaysItsDayAndCard:
         The 400 names why, and the row read back is still Projected with no
         payment: the door rolled the settle back.
         """
-        _card(seed_user)
+        a_visa(seed_user)
         row = add_txn(
             db.session, seed_user, seed_periods[0], "Groceries", Decimal("0.00"),
             due_date=_JAN_3,
@@ -246,7 +246,7 @@ class TestThePopoverSaysItsDayAndCard:
 
     def test_a_settled_row_draws_no_credit_press(self, auth_client, seed_user, seed_periods):
         """Paid on checking: no Credit, so no day and no card beside it."""
-        _card(seed_user)
+        a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0])
         transaction_service.settle_transaction(row)
         db.session.commit()
@@ -261,7 +261,7 @@ class TestCreditsOwnDoorReadsNoBox:
 
     def test_a_day_sent_is_not_read(self, auth_client, seed_user, seed_periods):
         """Jan 5 sent beside the press: the groceries go on the Visa on their own Jan 3."""
-        visa = _card(seed_user)
+        visa = a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0])
 
         response = auth_client.post(
@@ -275,7 +275,7 @@ class TestCreditsOwnDoorReadsNoBox:
 
     def test_a_card_sent_is_not_read(self, auth_client, seed_user, seed_periods):
         """Two cards, the Amex named: refused as a press that names none, nothing written."""
-        _card(seed_user)
+        a_visa(seed_user)
         amex = add_card(seed_user, name="Amex")
         db.session.commit()
         row = _groceries(seed_user, seed_periods[0])
@@ -321,7 +321,7 @@ class TestABillOfAnAccountOpenedLater:
 
     def test_credit_takes_a_day_before_it_opened(self, auth_client, seed_user, seed_periods):
         """Jan 5, after the Visa opened: 200, and the $800.00 is on the Visa from Jan 5."""
-        visa = _card(seed_user)
+        visa = a_visa(seed_user)
         row = self._groceries(seed_user, seed_periods[0])
 
         response = press(
@@ -336,7 +336,7 @@ class TestABillOfAnAccountOpenedLater:
 
     def test_paid_from_it_is_still_refused(self, auth_client, seed_user, seed_periods):
         """The same Jan 5, paid from Second Checking: its Jan 10 balance already has it."""
-        _card(seed_user)
+        a_visa(seed_user)
         row = self._groceries(seed_user, seed_periods[0])
 
         response = press(
@@ -360,7 +360,7 @@ class TestThePressMadeTwice:
 
     def test_the_c_key_twice_changes_nothing(self, auth_client, seed_user, seed_periods):
         """200 both times, and the groceries are on the Visa once, for $800.00 from Jan 3."""
-        visa = _card(seed_user)
+        visa = a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0])
 
         for _ in range(2):

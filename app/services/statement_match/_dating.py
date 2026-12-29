@@ -25,12 +25,12 @@ comparison for the reviewer -- *the bank posted it 1 day after the purchase*.
 **The settle day is NOT printed, whatever its basis** (developer ruling
 2026-09-16, choosing the literal reading of R-BI9's *the settle stamp is not a
 day to show* over printing it labelled by kind).  Whatever the app recorded on
-the cash clock is what accepting REWRITES -- the pane's own intro says *ticked
-rows take the bank's day* -- so it verifies nothing; and the one basis that is
-a real observation (a statement already showed this money) reaches this pane
-only through a released match, where the day it holds is the day of the line
-the owner has just unlinked.  A settled row and an unsettled one therefore
-print alike here.
+the cash clock gives way to the bank's day once matched -- the pane's own intro
+says *ticked rows take the bank's day* -- so it verifies nothing; and the one
+basis that is a real observation (a statement already showed this money) reaches
+this pane only through a released match that recorded the money itself, where the
+day it holds is the day of the line the owner has just unlinked.  A settled row
+and an unsettled one therefore print alike here.
 
 **The distance is measured from the budget clock and never from the window.**
 :attr:`~._subjects.CandidateRow.expected_window` folds the asserted stamp in as a
@@ -48,10 +48,10 @@ one accessor that names a paycheck, and a single day through
 :func:`~app.utils.dates.day_label` beside it, so ``07/13`` sits against
 ``07/16 - 07/29`` and not against ``2026-07-16 - 2026-07-29``.
 
-**And what a match would WRITE over the purchase day, where it would**
-(finding#4861, step#4856).  Matching a bank line to a purchase dated after the
-bank posted that line moves the purchase's own date back
-(:func:`~._offers.corrected_purchase_day`, the rule the accept door writes by),
+**And the purchase day a match would SHOW in place of its own, where it would**
+(finding#4861, step#4856).  A purchase dated after the bank posted the line
+matched to it reads an earlier date while they are matched
+(:func:`~._offers.corrected_purchase_day`, the rule it is read by),
 and only the receipt said so.  Each row says it now, from which day to which,
 ticked or not: a card is about ONE bank line, so the row and the line settle
 it and no other tick can change it.
@@ -180,13 +180,13 @@ def _moves(row: CandidateRow, line: BankLine) -> "str | None":
 
     Returns:
         The sentence, or ``None`` where no match would move it.  **A line the
-        bank dates MADE after it POSTED moves nothing**: there is no day a
-        match could write that the purchase door takes, so that match is
-        refused whole and a sentence promising a move would be false.
+        bank dates MADE after it POSTED moves nothing**: it does not say when
+        the purchase was bought, so that match is refused whole and a sentence
+        promising a move would be false.
     """
     if line.states_impossible_days:
         return None
-    moved_to = corrected_purchase_day(row, MatchDays.of((line,)))
+    moved_to = corrected_purchase_day(row, MatchDays.of((line.days,)))
     if moved_to is None:
         return None
     before, after = day_pair_labels(row.purchased_on, moved_to)

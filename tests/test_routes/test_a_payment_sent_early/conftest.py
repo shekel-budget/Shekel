@@ -8,20 +8,14 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from tests._card_charges import groceries_envelope, swipe_card
+from tests._card_payments import checking_and_card, payday_payoff
+from tests._card_terms import a_visa
 from tests._cards import tick_the_purchases
 from tests._events import all_events
-from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_bill_counts_from_its_date import (
-    _envelope,
-    _swipe,
-)
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _payoff,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import _card
+from tests._held_clock import held_at
+from tests._recurring_items import row_answering
+from tests._typed_balances import true_up_card
 
 _JAN_5 = date(2026, 1, 5)
 _JAN_6 = date(2026, 1, 6)
@@ -37,7 +31,7 @@ _FEB_13 = date(2026, 2, 13)
 @pytest.fixture(name="on_jan_28", autouse=True)
 def _on_jan_28():
     """Today is Jan 28, from before the client signs in."""
-    with _held_at(_JAN_28):
+    with held_at(_JAN_28):
         yield
 
 
@@ -50,16 +44,16 @@ def _client(request):
 @pytest.fixture(name="card")
 def _the_card(seed_user):
     """A card, its $200.00 typed for Jan 17 by the example that needs it."""
-    return _card(seed_user)
+    return a_visa(seed_user)
 
 
 @pytest.fixture(name="bought")
 def _bought(seed_user, seed_periods, card):
     """The example's two purchases once $200.00 is typed, all their envelope holds; their ids."""
-    _true_up(card, "200.00", _JAN_17)
-    envelope = _envelope(seed_user, seed_periods[1], "650.00")
+    true_up_card(card, "200.00", _JAN_17)
+    envelope = groceries_envelope(seed_user, seed_periods[1], "650.00")
     for amount, day in (("400.00", _JAN_20), ("250.00", _JAN_27)):
-        _swipe(seed_user, envelope, card, amount, day)
+        swipe_card(seed_user, envelope, card, amount, day)
     return [
         event.ref for event in sorted(all_events(), key=lambda event: event.ref)
         if card.id in {side.account_id for side in event.sides}
@@ -73,7 +67,7 @@ def _the_payoff_sent(request, seed_user, card):
     *bought* is made first, as it is in the example.
     """
     request.getfixturevalue("bought")
-    return _row_of(_payoff(seed_user, card), _JAN_30)
+    return row_answering(payday_payoff(seed_user, card), _JAN_30)
 
 
 @pytest.fixture(name="ends_at")
@@ -81,7 +75,7 @@ def _ends_at(seed_user, card):
     """What checking holds once the card is paid off."""
     def read():
         db.session.expire_all()
-        checking, held = _balances(seed_user, card, _JAN_28, _FEB_13)
+        checking, held = checking_and_card(seed_user, card, _JAN_28, _FEB_13)
         assert held == Decimal("0.00"), "the card is paid off"
         return checking
     return read
@@ -95,7 +89,7 @@ def _typed(request, card):
     """
     request.getfixturevalue("payment")
     request.getfixturevalue("bought")
-    _true_up(card, "250.00", _JAN_28)
+    true_up_card(card, "250.00", _JAN_28)
 
 
 @pytest.fixture(name="ticked")
@@ -116,11 +110,12 @@ def _overdue(seed_user, seed_periods, card):
     typed for Jan 5 and $400.00 bought Jan 6, all $600.00 sent on Jan 27, then $250.00 bought and
     $250.00 typed for Jan 28.
     """
-    _true_up(card, "200.00", _JAN_5)
-    payoff = _payoff(seed_user, card)
+    true_up_card(card, "200.00", _JAN_5)
+    payoff = payday_payoff(seed_user, card)
     for period, amount, day in ((0, "400.00", _JAN_6), (1, "250.00", _JAN_27)):
-        _swipe(
-            seed_user, _envelope(seed_user, seed_periods[period], amount), card, amount, day,
+        swipe_card(
+            seed_user, groceries_envelope(seed_user, seed_periods[period], amount), card, amount,
+            day,
         )
-    _true_up(card, "250.00", _JAN_28)
-    return _row_of(payoff, _JAN_16)
+    true_up_card(card, "250.00", _JAN_28)
+    return row_answering(payoff, _JAN_16)

@@ -40,24 +40,16 @@ from app.services.statement_match import (
     Verb,
 )
 from app.services.statement_match._card_sections import to_explain_sections
-from app.services.pay_calendar import calendar_for
 from app.services.statement_match._verbs import TRANSFER_SHUT_PAYMENT_RETURNED
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import all_events, event
+from tests._filed_lines import add_income, add_purchase
+from tests._ledger_rows import a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope, an_answers
+from tests._statement_rows import a_bank_line, a_rule, a_statement, an_import
 from tests._the_only import the_only
 from tests._test_helpers import create_account_of_type, create_transfer
-from tests.test_services.test_statement_match._builders import (
-    add_purchase,
-    add_income,
-    a_bank_line,
-    a_rule,
-    a_scope,
-    a_statement,
-    a_submission,
-    a_transaction,
-    an_answers,
-    an_import,
-)
 
 #: Capital One's own names, off the three real files.
 _PAYMENT = "CAPITAL ONE MOBILE PYMT"
@@ -387,15 +379,14 @@ class TestAPaymentIsItsTransfer:
         """
         line = _money_in(seed_user, card, _PAYMENT, "800.00")
         owner = seed_user["user"].id
-        calendar = calendar_for(owner)
 
-        assert awaiting_review_count(card.id, calendar) == 1
+        assert awaiting_review_count(card.id, BalanceContext.build(owner)) == 1
         assert _one_card(seed_user, card).panel.offer_for(Verb.SKIP).is_open
 
         skip_line(line.id, owner, card.id)
         db.session.commit()
 
-        assert awaiting_review_count(card.id, calendar) == 0
+        assert awaiting_review_count(card.id, BalanceContext.build(owner)) == 0
 
     @pytest.mark.parametrize("name,is_payment", (
         ("CAPITAL ONE ONLINE PYMT", True),

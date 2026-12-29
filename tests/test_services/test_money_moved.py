@@ -67,6 +67,9 @@ from tests._events import (
     reopened,
     transferred,
 )
+from tests._ledger_rows import an_assertion
+from tests._plans import a_plan, day_of, savings_of
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
     capture_sql_statements,
@@ -74,15 +77,6 @@ from tests._test_helpers import (
     one_off_row_of,
 )
 
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank line and a
-# balance, and the plans the event package's own tests are made on.
-# pylint: disable=shekel-private-module-import
-from tests.test_events._plans import a_plan, day_of, savings_of
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    an_assertion,
-    an_import,
-)
 
 World = namedtuple("World", "checking card savings groceries electric paycheck transfer")
 

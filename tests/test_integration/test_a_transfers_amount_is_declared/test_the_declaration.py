@@ -8,16 +8,17 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.cash_ledger import (
     amounts_by_key,
+    derive_cash,
     derived_amount_basis,
 )
-from app.services.transfer_legs import planned_transfer_legs
 from app.services.cash_ledger._input_graph import PRICING, _load_options
+from app.services.transfer_legs import leg_of
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     capture_sql_statements,
     transfer_amount,
 )
-from tests.test_integration.test_transfer_settle_freeze._helpers import _derived_loan_transfer
+from tests.test_integration._live_loan_transfer import first_loan_payment
 
 from ._helpers import _CONTRACT, _plain_transfer
 
@@ -70,9 +71,8 @@ class TestTheAmountModelsOwnEagerLoad:
     (ruling **R-BAL167** class 1).  The pair loaded SHADOW rows with
     ``pricing_load_options`` and priced them with ``amounts_by_key``; no shadow
     is born since that step, and a leg is read off its transfer (**R-BAL13**),
-    so the row set is the legs :func:`~app.services.transfer_legs.planned_transfer_legs`
-    loads -- the cash fold's plan-half loader -- with and without the options
-    of the transfer's pricing graph (``PRICING[Transfer]``, published as
+    so the row set is the legs of the account's transfers, loaded with and without
+    the options of the transfer's pricing graph (``PRICING[Transfer]``, published as
     ``transfer_pricing_load_options`` until task#4569 deleted the
     published sets with their last caller), priced by
     :func:`~app.services.cash_ledger.amounts_by_key`, the batch the grid
@@ -104,20 +104,25 @@ class TestTheAmountModelsOwnEagerLoad:
         installment's dates are read off the transfer BEFORE the session is
         expired, so reading them loads nothing the capture would miss.
         """
-        xfer = _derived_loan_transfer(seed_user, seed_periods)
+        xfer = first_loan_payment(seed_user, seed_periods)
         checking, loan_id = xfer.from_account_id, xfer.to_account_id
-        due_date, period_start = xfer.due_date, xfer.pay_period.start_date
+        due_date = xfer.due_date
         scenario_id = seed_user["scenario"].id
         db.session.commit()
         db.session.expire_all()
 
-        legs = planned_transfer_legs(checking, scenario_id, options=options)
+        legs = [
+            leg_of(transfer, checking)
+            for transfer in db.session.query(Transfer).options(*options).filter(
+                Transfer.from_account_id == checking,
+            )
+        ]
         basis = derived_amount_basis(seed_user["user"].id, scenario_id)
         # The LOAN resolve is a query and is not what this measures, so it is
         # paid once outside the capture -- through the loan derivation itself,
         # so no leg's relationships are loaded by the warm-up.
-        assert basis.loans.derive_cash(
-            due_date, period_start, loan_id, Decimal("0.00"),
+        assert derive_cash(
+            basis, due_date, loan_id, Decimal("0.00"),
         ) == _CONTRACT
         return legs, basis
 

@@ -10,17 +10,15 @@ line is matched.
 from datetime import date
 
 from app.extensions import db
+from tests._books_and_bank import bank_line_on, charge_the_bank_has_not_shown
 from tests._events import matched
+from tests._statement_rows import seed_import
 from tests._test_helpers import freeze_today
-from tests.test_services.test_books_vs_bank_names_what_waits import (
-    _JAN_18,
-    _JAN_22,
-    _JAN_23,
-    _JAN_28,
-    _example,
-    _line_on,
-)
-from tests.test_services.test_statement_import._placement_builder import _seed_import
+
+_JAN_18 = date(2026, 1, 18)
+_JAN_22 = date(2026, 1, 22)
+_JAN_23 = date(2026, 1, 23)
+_JAN_28 = date(2026, 1, 28)
 
 
 def _said(auth_client, path):
@@ -38,7 +36,7 @@ class TestTheBooksVersusBankPage:
     ):
         """-$55.00 waiting in total, on Jan 18's row and in its gap; 0 days disagree."""
         freeze_today(monkeypatch, _JAN_22)
-        card, _movement, _bill = _example("cc_tick", seed_user, seed_periods)
+        card, _movement, _bill = charge_the_bank_has_not_shown("cc_tick", seed_user, seed_periods)
 
         said = _said(auth_client, f"/accounts/{card.id}/statements/agreement")
 
@@ -56,7 +54,7 @@ class TestTheBooksVersusBankPage:
     ):
         """Jan 18 opens, and lists the purchase as waiting rather than unexplained."""
         freeze_today(monkeypatch, _JAN_22)
-        card, _movement, _bill = _example("cc_tick", seed_user, seed_periods)
+        card, _movement, _bill = charge_the_bank_has_not_shown("cc_tick", seed_user, seed_periods)
 
         page = _said(auth_client, f"/accounts/{card.id}/statements/agreement")
         day = _said(
@@ -72,13 +70,13 @@ class TestTheBooksVersusBankPage:
         self, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """The line posted Jan 23 and matched: no word of waiting is left on the page."""
-        card, movement, _bill = _example("cc_tick", seed_user, seed_periods)
-        _seed_import(
+        card, movement, _bill = charge_the_bank_has_not_shown("cc_tick", seed_user, seed_periods)
+        seed_import(
             card, lines=[(_JAN_23, "-55.00")], period=(_JAN_22, _JAN_28),
             file_name="jan2.ofx",
         )
         db.session.commit()
-        matched(_line_on(card, _JAN_23), movement)
+        matched(bank_line_on(card, _JAN_23), movement)
         db.session.commit()
         freeze_today(monkeypatch, date(2026, 1, 24))
 
@@ -94,8 +92,8 @@ class TestTheReconcileHero:
         self, auth_client, seed_user, seed_periods, monkeypatch,
     ):
         """The bill's line matched: the hero names the purchase waiting and says Done."""
-        card, _movement, bill = _example("cc_tick", seed_user, seed_periods)
-        matched(_line_on(card, date(2026, 1, 17)), bill)
+        card, _movement, bill = charge_the_bank_has_not_shown("cc_tick", seed_user, seed_periods)
+        matched(bank_line_on(card, date(2026, 1, 17)), bill)
         db.session.commit()
         freeze_today(monkeypatch, _JAN_22)
 

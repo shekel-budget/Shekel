@@ -26,6 +26,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from operator import attrgetter
 
 from sqlalchemy import exists
 from sqlalchemy.orm import selectinload
@@ -44,7 +45,6 @@ from app.services.amortization_engine import RateChangeRecord
 from app.services.installment_calendar import monthly_due_date
 from app.services.rate_period_engine import due_after_anchor
 from app.services.transfer_legs import TransferLeg
-from app.utils.dates import anchor_chronology_key
 
 # the ``(anchor_date, created_at, event_id)`` chronology's second term --
 # exactly as the stored origination row (created at loan setup, before any
@@ -53,7 +53,7 @@ _ORIGINATION_CREATED_AT = datetime.min.replace(tzinfo=timezone.utc)
 
 # The synthesized origination anchor's event id: the id twin of
 # _ORIGINATION_CREATED_AT above, and there for the same reason -- the synthesized
-# fact has NO stored row, and ``app.utils.dates.anchor_chronology_key`` needs a
+# fact has NO stored row, and ``LoanAnchorFact.chronology_key`` needs a
 # comparable value in every term.  Zero is below every
 # ``budget.loan_anchor_events.id`` (SERIAL, so the sequence starts at 1).  It
 # never actually decides an ordering: _ORIGINATION_CREATED_AT is strictly
@@ -149,6 +149,15 @@ class LoanAnchorFact:
     event_id: int
     is_tracking_start: bool = False
 
+    @property
+    def chronology_key(self) -> tuple[date, datetime, int]:
+        """Return its place among its loan's statements: total, so no two of them tie.
+
+        The day it is about; then the instant it was recorded, which every row one
+        transaction writes shares; then its row's id.
+        """
+        return self.anchor_date, self.created_at, self.event_id
+
 
 def load_loan_anchor_facts(params: LoanParams) -> list[LoanAnchorFact]:
     """Return a loan's anchor facts: the origination opening + every assertion.
@@ -243,10 +252,10 @@ def _merged_anchor_facts(
 
     Returns:
         The merged list ascending by
-        :func:`~app.utils.dates.anchor_chronology_key`.
+        :attr:`LoanAnchorFact.chronology_key`.
     """
     facts = [synthesize_origination_anchor(params), *standing]
-    facts.sort(key=anchor_chronology_key)
+    facts.sort(key=attrgetter("chronology_key"))
     return facts
 
 
@@ -257,7 +266,7 @@ def load_standing_loan_assertions(account_id: int) -> list[LoanAnchorFact]:
     *account_id* that no
     :class:`~app.models.loan_anchor_withdrawal.LoanAnchorWithdrawal` names, as
     ``is_opening=False`` :class:`LoanAnchorFact` values ascending by
-    :func:`~app.utils.dates.anchor_chronology_key`.  Legacy
+    :attr:`LoanAnchorFact.chronology_key`.  Legacy
     ``origination``-source rows stay out, as they always have: the origination
     is synthesized from the params (:func:`synthesize_origination_anchor`).
 
@@ -344,7 +353,7 @@ def _standing_assertions_by_account(
             is_tracking_start=(event.source_id == tracking_start_source_id),
         ))
     for loan_facts in facts.values():
-        loan_facts.sort(key=anchor_chronology_key)
+        loan_facts.sort(key=attrgetter("chronology_key"))
     return facts
 
 
@@ -821,18 +830,15 @@ def loan_payment_due_date(
     Its ``pay_period`` is read on EVERY call since the derivation moved into the
     shared :func:`installment_for` (previously only the no-``due_date`` branch
     touched it), so a caller must hand it a payment whose ``pay_period`` is
-    loaded.  **The two loaders in :mod:`._legs` are what guarantee that**: each
-    adds the parent's period to its load because it sorts on it, and every
-    production caller comes through one of them; a
+    loaded.  A settled one comes off :func:`._legs.settled_payments`, which adds
+    the parent's period to its load because it sorts on it; a
     transfer fetched by a bare ``session.get`` costs a lazy load here rather
     than only on the fallback path.
 
     Args:
-        shadow: The payment's leg -- settled or projected.  Its
-            ``pay_period`` must be loaded:
-            :func:`._legs.settled_payments` and
-            :func:`._legs.projected_income_legs` each eager-load it (see
-            the note above).  The name is the shadow era's.
+        shadow: The payment's leg.  Its ``pay_period`` must be loaded:
+            :func:`._legs.settled_payments` eager-loads it (see the note
+            above).  The name is the shadow era's.
         payment_day: The loan's contractual day-of-month due day
             (:attr:`app.models.loan_params.LoanParams.payment_day`), used only
             by the fallback.

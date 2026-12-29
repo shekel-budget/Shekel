@@ -28,22 +28,13 @@ from app.enums import CardItemKindEnum, CardPaymentModeEnum
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.services.card_apr import set_apr
+from tests._card_charges import post_charge, visa_at_29_owing_800
 from tests._card_items import charged_under
+from tests._card_payments import cancel_payment_due, worked_out_payment
+from tests._card_terms import a_visa, a_visa_with_no_terms, at_29_percent, visa_opened_owing
 from tests._test_helpers import freeze_today
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_the_cards_own_page import _HX, _get, _page, _words
-from tests.test_services.test_card_interest_for_a_cycle import (
-    _at_29,
-    _bought,
-    _opened_owing,
-)
-from tests.test_services.test_card_interest_is_owed import _cancelled
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _dormant_card,
-    _spent,
-    _works_out,
-)
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_10 = date(2026, 1, 10)
@@ -113,13 +104,13 @@ def _section(client, card):
 
 def _paying_in_full_from_february(seed_user, card):
     """The statement balance on each due date from Feb 27, Jan 27's row cancelled."""
-    _cancelled(_works_out(seed_user, card, _STATEMENT, on_due_dates=True), _JAN_27)
+    cancel_payment_due(worked_out_payment(seed_user, card, _STATEMENT, on_due_dates=True), _JAN_27)
 
 
 @pytest.fixture(name="card")
 def _missed(seed_user, seed_periods):
     """The module's card, January's statement missed and the rest paid in full."""
-    card = _bought(seed_user, seed_periods)
+    card = visa_at_29_owing_800(seed_user, seed_periods)
     _paying_in_full_from_february(seed_user, card)
     return card
 
@@ -132,8 +123,8 @@ class TestNoInterest:
         self, auth_client, seed_user, seed_periods,
     ):
         """ruling#6786's line, word for word: Jan 27 pays the $800.00 and nothing follows."""
-        card = _bought(seed_user, seed_periods)
-        _works_out(seed_user, card, _STATEMENT, on_due_dates=True)
+        card = visa_at_29_owing_800(seed_user, seed_periods)
+        worked_out_payment(seed_user, card, _STATEMENT, on_due_dates=True)
 
         assert _section(auth_client, card) == ([], {"ahead": (
             "None charged, and none to come by May 21, 2026: the plan pays each statement "
@@ -144,9 +135,9 @@ class TestNoInterest:
         self, auth_client, seed_user, seed_periods,
     ):
         """0% and nothing paid: none is charged, and the plan pays no statement."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         set_apr(card.id, date(2025, 1, 1), Decimal("0.00000"))
-        _spent(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        post_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
         assert _section(auth_client, card) == ([], {"ahead": (
             "None charged, and none to come by May 21, 2026, as the plan stands."
@@ -202,9 +193,11 @@ class TestChargesTheAppWorksOut:
         days, 34.721440; the 9 left on 2,064.52 - 41.29 + 34.721440, x 0.007173453 =
         14.762617: $49.48.  50.89 + 49.48 = $100.37.
         """
-        card = _at_29(_card(seed_user))
-        _spent(seed_user, card, seed_periods[0], "2000.00", _JAN_3)
-        _cancelled(_works_out(seed_user, card, _MINIMUM, on_due_dates=True), _JAN_27)
+        card = at_29_percent(a_visa(seed_user))
+        post_charge(seed_user, card, seed_periods[0], "2000.00", _JAN_3)
+        cancel_payment_due(
+            worked_out_payment(seed_user, card, _MINIMUM, on_due_dates=True), _JAN_27,
+        )
 
         rows, sentences = _section(auth_client, card)
 
@@ -223,7 +216,7 @@ class TestChargesTheAppWorksOut:
         5: 859.28 x 0.024112263 = $20.72.  Together $80.00.  No statement falls due from
         May 6 to May 21, so none to come is not put down to the plan paying them.
         """
-        card = _bought(seed_user, seed_periods)
+        card = visa_at_29_owing_800(seed_user, seed_periods)
 
         assert _section(auth_client, card) == (
             [
@@ -282,8 +275,8 @@ class TestWhatTheAppCannotWorkOut:
     @pytest.fixture(name="unpriced")
     def _no_apr(self, seed_user, seed_periods):
         """The module's card with no APR recorded."""
-        card = _card(seed_user)
-        _spent(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        card = a_visa(seed_user)
+        post_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         _paying_in_full_from_february(seed_user, card)
         return card
 
@@ -307,7 +300,7 @@ class TestWhatTheAppCannotWorkOut:
     @pytest.mark.parametrize("frozen_on", [_FEB_11])
     def test_a_balance_typed_since_holds_the_one_gone_by(self, auth_client, unpriced):
         """$800.00 typed Feb 10: Feb 5's is no longer missing, and Mar 5's is asked about."""
-        _true_up(unpriced, "800.00", _FEB_10)
+        true_up_card(unpriced, "800.00", _FEB_10)
 
         rows, sentences = _section(auth_client, unpriced)
 
@@ -333,8 +326,8 @@ class TestWhatTheAppCannotWorkOut:
         Neither is known to have charged anything, and the card may owe more than it says.
         """
         assert seed_periods
-        card = _opened_owing(seed_user, "500.00", _JAN_10)
-        _works_out(seed_user, card, _STATEMENT, on_due_dates=True)
+        card = visa_opened_owing(seed_user, "500.00", _JAN_10)
+        worked_out_payment(seed_user, card, _STATEMENT, on_due_dates=True)
 
         assert _section(auth_client, card) == (
             [
@@ -358,9 +351,9 @@ class TestWhatTheAppCannotWorkOut:
     ):
         """$0.00 typed Mar 6 holds both, whatever they were: none is claimed since Mar 5 alone."""
         assert seed_periods
-        card = _opened_owing(seed_user, "500.00", _JAN_10)
-        _works_out(seed_user, card, _STATEMENT, on_due_dates=True)
-        _true_up(card, "0.00", _MAR_6)
+        card = visa_opened_owing(seed_user, "500.00", _JAN_10)
+        worked_out_payment(seed_user, card, _STATEMENT, on_due_dates=True)
+        true_up_card(card, "0.00", _MAR_6)
 
         assert _section(auth_client, card) == ([], {"ahead": (
             "None charged since Mar 5, 2026, and none to come by May 21, 2026: the plan pays "
@@ -380,8 +373,8 @@ class TestNoSavedPaycheckPastToday:
         self, auth_client, seed_user,
     ):
         """$800.00 owed from Jan 3 and never paid: Feb 5's $19.94, and nothing said of March."""
-        card = _at_29(_card(seed_user))
-        _true_up(card, "800.00", _JAN_3)
+        card = at_29_percent(a_visa(seed_user))
+        true_up_card(card, "800.00", _JAN_3)
 
         rows, sentences = _section(auth_client, card)
 
@@ -390,8 +383,8 @@ class TestNoSavedPaycheckPastToday:
 
     def test_an_owner_with_none_at_all(self, auth_client, seed_user):
         """No paycheck is saved, so no close is worked out: that is all it says."""
-        card = _at_29(_card(seed_user))
-        _true_up(card, "800.00", _JAN_3)
+        card = at_29_percent(a_visa(seed_user))
+        true_up_card(card, "800.00", _JAN_3)
         db.session.query(PayPeriod).filter_by(user_id=seed_user["user"].id).delete()
         db.session.commit()
 
@@ -420,7 +413,7 @@ class TestTheSectionOnThePage:
         """
         assert _section(auth_client, card)[0][1] == ("Mar 5, 2026", _TO_COME, "$13.87")
 
-        _true_up(card, "700.00", _FEB_6)
+        true_up_card(card, "700.00", _FEB_6)
 
         assert _section(auth_client, card)[0] == [
             ("Feb 5, 2026", _THE_APPS, "$19.94"), ("Mar 5, 2026", _TO_COME, "$11.84"),
@@ -436,7 +429,7 @@ class TestTheSectionOnThePage:
     @pytest.mark.usefixtures("seed_periods")
     def test_a_card_with_no_terms_has_no_section(self, auth_client, seed_user):
         """It closes no statement: the page draws no Interest card and the fragment is 404."""
-        card = _dormant_card(seed_user)
+        card = a_visa_with_no_terms(seed_user)
         db.session.commit()
 
         assert 'id="card-interest"' not in _page(auth_client, card)

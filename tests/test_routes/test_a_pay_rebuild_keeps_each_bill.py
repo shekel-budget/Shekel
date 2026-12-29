@@ -24,6 +24,9 @@ from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
 from app.services.recurrence import EndsOnDate
+from tests._definition_edits import delete_by_its_popover, save_edit
+from tests._held_clock import held_at
+from tests._recurring_items import every_row_of, monthly_item, recurring_item, row_answering
 from tests._test_helpers import (
     add_txn,
     leftover_answer_for,
@@ -33,12 +36,9 @@ from tests._test_helpers import (
     shift_form_value,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
-from tests.test_routes.test_a_change_of_rhythm import _made
-from tests.test_routes.test_a_line_re_dated import _monthly, _pay, _re_date, _rows
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete, _save, _type_over
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
-from tests.test_routes.test_card_repeating_row_moved import _move, _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_a_line_re_dated import _pay, _re_date
+from tests.test_routes.test_an_answer_takes_the_whole_edit import _save, _type_over
+from tests.test_routes.test_card_repeating_row_moved import _move
 
 _JAN_2 = date(2026, 1, 2)
 _JAN_16 = date(2026, 1, 16)
@@ -63,7 +63,7 @@ pytestmark = pytest.mark.usefixtures("seed_periods")
 @pytest.fixture(name="on_jan_20", autouse=True)
 def _on_jan_20():
     """Today is Jan 20, inside Jan 16's paycheck."""
-    with _held_at(date(2026, 1, 20)):
+    with held_at(date(2026, 1, 20)):
         yield
 
 
@@ -75,7 +75,9 @@ def _kind(request):
 
 def _by_paycheck(seed_user, kind, starts_on, every=1):
     """A $100.00 *kind* every *every* paychecks from *starts_on*, generated and committed."""
-    return _made(seed_user, kind, replace(EVERY_PERIOD, interval_n=every), starts_on, "100.00")
+    return recurring_item(
+        seed_user, kind, replace(EVERY_PERIOD, interval_n=every), starts_on, "100.00",
+    )
 
 
 def _post_rebuild(client, start, **typed):
@@ -117,7 +119,7 @@ def _line(definition):
     payday = _paydays()
     return sorted(
         (row.place_in_line, row.occurs_on, payday[row.pay_period_id])
-        for row in _rows(definition).values()
+        for row in every_row_of(definition).values()
     )
 
 
@@ -150,7 +152,7 @@ class TestAPaydayMoves:
     ):
         """Jan 30's, paid from Jan 16's paycheck, is the one Feb 2 would have asked for."""
         bill = _by_paycheck(seed_user, kind, _JAN_16)
-        early = _move(auth_client, _row_of(bill, _JAN_30), seed_periods[1])
+        early = _move(auth_client, row_answering(bill, _JAN_30), seed_periods[1])
         _pay(auth_client, early)
 
         _rebuild(auth_client, _FEB_2)
@@ -165,7 +167,7 @@ class TestAPaydayMoves:
     ):
         """The task's case: the start is Jan 30 itself, and is Feb 2 after, still place 1."""
         bill = _by_paycheck(seed_user, kind, _JAN_30)
-        early = _move(auth_client, _row_of(bill, _JAN_30), seed_periods[1])
+        early = _move(auth_client, row_answering(bill, _JAN_30), seed_periods[1])
         _pay(auth_client, early)
 
         _rebuild(auth_client, _FEB_2)
@@ -182,17 +184,17 @@ class TestAPaydayMoves:
         """Feb 13's note and Feb 27's $75.00 on their new paydays; Mar 13's stays deleted."""
         bill = _by_paycheck(seed_user, kind, _JAN_16)
         noted, typed, gone = (
-            _row_of(bill, day) for day in (_FEB_13, _FEB_27, _MAR_13)
+            row_answering(bill, day) for day in (_FEB_13, _FEB_27, _MAR_13)
         )
         noted.notes = "Ask about the rate"
         db.session.commit()
         _type_over(auth_client, typed, "75.00")
-        _delete(auth_client, gone)
+        delete_by_its_popover(auth_client, gone)
         ids = noted.id, typed.id
 
         _rebuild(auth_client, _FEB_2)
 
-        rows = _rows(bill)
+        rows = every_row_of(bill)
         noted, typed = (rows[row_id] for row_id in ids)
         assert (noted.occurs_on, noted.due_date, noted.notes) == (
             _FEB_16, _FEB_16, "Ask about the rate",
@@ -207,7 +209,7 @@ class TestAPaydayMoves:
     ):
         """Feb 13's, put in Feb 27's paycheck, is in Mar 2's after and keeps its date."""
         bill = _by_paycheck(seed_user, kind, _JAN_16)
-        _move(auth_client, _row_of(bill, _FEB_13), seed_periods[4])
+        _move(auth_client, row_answering(bill, _FEB_13), seed_periods[4])
 
         _rebuild(auth_client, _FEB_2)
 
@@ -223,9 +225,9 @@ class TestAPaydayMoves:
         After the first rebuild and after the second.
         """
         bill = _by_paycheck(seed_user, kind, _JAN_16)
-        gone = _row_of(bill, _MAR_13)
+        gone = row_answering(bill, _MAR_13)
         if drop == "delete":
-            _delete(auth_client, gone)
+            delete_by_its_popover(auth_client, gone)
         else:
             door = "transfers/instance" if kind == "transfer" else "transactions"
             assert auth_client.post(f"/{door}/{gone.id}/cancel").status_code == 200
@@ -244,14 +246,14 @@ class TestAPaydayMoves:
         self, auth_client, seed_user, kind,
     ):
         """The 31st's was in Jan 30's paycheck, and Jan 16's runs through Feb 1 now."""
-        bill = _monthly(seed_user, kind, _JAN_31)
-        first = _row_of(bill, _JAN_31).id
+        bill = monthly_item(seed_user, kind, _JAN_31)
+        first = row_answering(bill, _JAN_31).id
         assert (1, _JAN_31, _JAN_30) in _line(bill)
 
         _rebuild(auth_client, _FEB_2)
 
         assert (1, _JAN_31, _JAN_16) in _line(bill)
-        assert _row_of(bill, _JAN_31).id == first
+        assert row_answering(bill, _JAN_31).id == first
 
     def test_a_gap_filled_takes_its_bills_from_the_paycheck_that_ran_over_it(
         self, auth_client, seed_user, seed_periods, kind,
@@ -265,7 +267,7 @@ class TestAPaydayMoves:
         })
         record_paydays_across_a_hole(seed_user["user"].id, _FEB_27, 3, rhythm_of(14))
         db.session.commit()
-        bill = _monthly(seed_user, kind, date(2026, 2, 5))
+        bill = monthly_item(seed_user, kind, date(2026, 2, 5))
         assert _line(bill)[0] == (1, date(2026, 2, 5), _JAN_16)
 
         _rebuild(auth_client, _JAN_30)
@@ -298,7 +300,7 @@ class TestADayItsOwnerTyped:
     ):
         """The start the rule stores and the bill's own date move together, or neither does."""
         bill = _by_paycheck(seed_user, kind, _JAN_16)
-        _saved(auth_client, bill, starts_on="2026-02-04")
+        save_edit(auth_client, bill, starts_on="2026-02-04")
         assert _starts(bill) == (date(2026, 2, 4), 2)
         assert _line(bill)[:3] == [
             (1, _JAN_16, _JAN_16), (2, date(2026, 2, 4), _JAN_30), (3, _FEB_13, _FEB_13),
@@ -316,7 +318,7 @@ class TestADayItsOwnerTyped:
     def _envelope(self, auth_client, seed_user):
         """The bill, made an envelope since: due Jan 30, its paycheck's payday."""
         bill = _by_paycheck(seed_user, "bill", _JAN_16)
-        _saved(auth_client, bill, starts_on="2026-02-04")
+        save_edit(auth_client, bill, starts_on="2026-02-04")
         _answer(auth_client, bill, is_envelope=True)
         assert _line(bill)[:3] == _on_its_payday((1, _JAN_16), (2, _JAN_30), (3, _FEB_13))
         return bill
@@ -332,7 +334,7 @@ class TestADayItsOwnerTyped:
 
     def test_an_envelope_deleted_stays_deleted(self, auth_client, envelope):
         """Jan 30's was not wanted: Feb 2's paycheck, which replaces its own, has none."""
-        _delete(auth_client, _row_of(envelope, _JAN_30))
+        delete_by_its_popover(auth_client, row_answering(envelope, _JAN_30))
 
         _rebuild(auth_client, _FEB_2)
 
@@ -351,8 +353,8 @@ class TestADayItsOwnerTyped:
     ):
         """Paid from Jan 16's paycheck, and its own is Feb 5's now: the next is Feb 19's."""
         bill = _by_paycheck(seed_user, kind, _JAN_16)
-        _saved(auth_client, bill, starts_on="2026-02-04")
-        early = _move(auth_client, _row_of(bill, date(2026, 2, 4)), seed_periods[1])
+        save_edit(auth_client, bill, starts_on="2026-02-04")
+        early = _move(auth_client, row_answering(bill, date(2026, 2, 4)), seed_periods[1])
         _pay(auth_client, early)
 
         _rebuild(auth_client, date(2026, 2, 5))
@@ -372,7 +374,7 @@ class TestAPaydayMovesEarlier:
         """A line starting June 19, its first paid from Jan 16's paycheck."""
         auth_client.post("/pay-periods/extend", data={"num_periods": "4"})
         bill = _by_paycheck(seed_user, kind, date(2026, 6, 19))
-        early = _move(auth_client, _row_of(bill, date(2026, 6, 19)), seed_periods[1])
+        early = _move(auth_client, row_answering(bill, date(2026, 6, 19)), seed_periods[1])
         _pay(auth_client, early)
 
         _rebuild(
@@ -396,7 +398,7 @@ class TestTheRhythmChanges:
     ):
         """Places 2 to 7 are the six new paydays; Feb 27's $75.00 was place 4's, now Feb 20."""
         bill = _by_paycheck(seed_user, kind, _JAN_16)
-        typed = _row_of(bill, _FEB_27)
+        typed = row_answering(bill, _FEB_27)
         _type_over(auth_client, typed, "75.00")
         typed_id = typed.id
 
@@ -406,7 +408,7 @@ class TestTheRhythmChanges:
             (1, _JAN_16), (2, _JAN_30), (3, date(2026, 2, 6)), (4, _FEB_13),
             (5, date(2026, 2, 20)), (6, _FEB_27), (7, date(2026, 3, 6)),
         )
-        row = _rows(bill)[typed_id]
+        row = every_row_of(bill)[typed_id]
         assert (row.place_in_line, row.occurs_on) == (4, _FEB_13)
 
     def test_a_bill_put_in_a_paycheck_by_hand_stays_in_the_one_that_covers_it(
@@ -416,8 +418,8 @@ class TestTheRhythmChanges:
 
         May 1's would pay it beside its own.
         """
-        bill = _monthly(seed_user, kind, date(2026, 4, 1))
-        april = _move(auth_client, _row_of(bill, date(2026, 4, 1)), seed_periods[7])
+        bill = monthly_item(seed_user, kind, date(2026, 4, 1))
+        april = _move(auth_client, row_answering(bill, date(2026, 4, 1)), seed_periods[7])
 
         _rebuild(auth_client, _FEB_1, cadence_kind="monthly", day_of_month="1")
 
@@ -446,7 +448,7 @@ class TestAnEndDate:
         """The bill, its end stated and the rows past it taken out as an edit takes them."""
         bill = _by_paycheck(seed_user, kind, _JAN_16)
         _re_date(bill, _JAN_16, 1, end_bound=EndsOnDate(on=end))
-        for row in _rows(bill).values():
+        for row in every_row_of(bill).values():
             if row.occurs_on > end:
                 db.session.delete(row)
         db.session.commit()
@@ -523,8 +525,8 @@ class TestWhatIsLost:
     ):
         """One item, beside a bill typed over and one deleted, neither of them counted."""
         bill = _by_paycheck(seed_user, kind, _JAN_16)
-        _type_over(auth_client, _row_of(bill, _FEB_27), "75.00")
-        _delete(auth_client, _row_of(bill, _MAR_13))
+        _type_over(auth_client, row_answering(bill, _FEB_27), "75.00")
+        delete_by_its_popover(auth_client, row_answering(bill, _MAR_13))
         by_hand = add_txn(db.session, seed_user, seed_periods[3], "Cash", "50.00")
         db.session.commit()
         by_hand_id = by_hand.id
@@ -559,7 +561,7 @@ class TestWhatIsLost:
     ):
         """Three paychecks from Feb 2 end Mar 15: of the bills past it one was typed over."""
         bill = _by_paycheck(seed_user, kind, _JAN_16)
-        _type_over(auth_client, _row_of(bill, _APR_10), "75.00")
+        _type_over(auth_client, row_answering(bill, _APR_10), "75.00")
 
         assert _asked_about(_post_rebuild(auth_client, _FEB_2, num_periods="3")) == 1
 
@@ -572,7 +574,7 @@ class TestWhatIsLost:
         Apr 10's goes with its note, once the owner agrees.  Before, nothing was asked.
         """
         bill = _by_paycheck(seed_user, kind, _JAN_16)
-        _write_a_note(auth_client, _row_of(bill, _APR_10), "Ask about the refund")
+        _write_a_note(auth_client, row_answering(bill, _APR_10), "Ask about the refund")
         before = _line(bill)
 
         assert _asked_about(_drop_april(auth_client, seed_periods, change)) == 1
@@ -588,7 +590,7 @@ class TestWhatIsLost:
     ):
         """Nothing is asked, as an edit of the bill asks nothing over one."""
         bill = _by_paycheck(seed_user, kind, _JAN_16)
-        _row_of(bill, _APR_10).notes = "  "
+        row_answering(bill, _APR_10).notes = "  "
         db.session.commit()
 
         assert _drop_april(auth_client, seed_periods, change).status_code == 302
@@ -601,8 +603,8 @@ class TestWhatIsLost:
         Nothing is asked over either, since adding the paychecks again plans both on the days
         they had.  Both were counted as lost, and were (step#5218).
         """
-        bill = _monthly(seed_user, kind, date(2026, 2, 25))
-        _saved(auth_client, bill, starts_on="2026-04-20")
+        bill = monthly_item(seed_user, kind, date(2026, 2, 25))
+        save_edit(auth_client, bill, starts_on="2026-04-20")
         before = _line(bill)
         assert before == [
             (1, date(2026, 2, 25), _FEB_13), (2, date(2026, 3, 25), _MAR_13),
@@ -625,7 +627,7 @@ class TestWhatIsLost:
         self, auth_client, seed_user, kind,
     ):
         """Feb 25's and Mar 25's stay where their dates fall, and nothing is asked."""
-        bill = _monthly(seed_user, kind, date(2026, 2, 25))
+        bill = monthly_item(seed_user, kind, date(2026, 2, 25))
         _re_date(bill, date(2026, 4, 20), 3)
 
         _rebuild(auth_client, _FEB_2)
@@ -643,7 +645,7 @@ class TestTheOtherDoors:
     ):
         """A note is something the owner entered, so the bill holding one is named (ruling#544)."""
         bill = _by_paycheck(seed_user, "bill", _JAN_2)
-        noted = _row_of(bill, _JAN_2)
+        noted = row_answering(bill, _JAN_2)
         noted.notes = note
         db.session.commit()
         named = bill.name
@@ -664,7 +666,7 @@ class TestTheOtherDoors:
         Counted again from the first paycheck left it would be Jan 16, Feb 13, Feb 27.
         """
         bill = _by_paycheck(seed_user, "bill", _JAN_2, every=2)
-        db.session.delete(_row_of(bill, _JAN_2))
+        db.session.delete(row_answering(bill, _JAN_2))
         db.session.commit()
 
         response = auth_client.post("/pay-periods/remove-earlier", data={

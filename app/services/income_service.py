@@ -713,10 +713,10 @@ def derived_paycheck_pricing(user_id: int) -> PaycheckPricing:
     """Return a pricer for a producer that holds NO read pass.
 
     **The interim that goes when every producer holds its pass, stated as
-    such.**  Four call sites build an amount basis from an owner and a scenario
+    such.**  Three call sites build an amount basis from an owner and a scenario
     with no :class:`~app.services.balance_at.BalanceContext` in reach -- the
-    row settle door, the status seam's refusal of a spent carry's revert, the
-    companion and the profile archive (greppable as
+    row settle door, the status seam's refusal of a spent carry's revert
+    and the profile archive (greppable as
     ``cash_ledger.derived_amount_basis``; ledger row **BAL-491**, owned by
     balance:X-i6) -- and until each takes its pass, this is the pricer their
     basis is built over: :func:`paycheck_pricing` with

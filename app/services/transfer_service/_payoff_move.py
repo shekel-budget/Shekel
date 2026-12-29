@@ -49,12 +49,10 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.models.transfer import Transfer
+from app.services.balance_at import BalanceContext
+from app.services.card_payment_rows import payments_beside
 from app.services.pay_calendar import DerivedPeriod
-from app.services.payoff_row import (
-    asks_for_what_is_owed,
-    is_payoff_row,
-    payments_beside,
-)
+from app.services.payoff_row import asks_for_what_is_owed, is_payoff_row
 from app.utils.balance_predicates import is_projected, settled_status_ids
 
 #: What an earlier paycheck is refused with (**ruling#4910**).
@@ -128,7 +126,7 @@ class PayoffMove:
 
 
 def payoff_moves(
-    transfer: Transfer, targets: "Iterable[DerivedPeriod]",
+    transfer: Transfer, targets: "Iterable[DerivedPeriod]", ctx: BalanceContext,
 ) -> "dict[int, PayoffMove]":
     """Return what moving payoff row *transfer* to each of *targets* does.
 
@@ -141,6 +139,7 @@ def payoff_moves(
     Args:
         transfer: The transfer, before any write.
         targets: The paychecks it might move to, off the owner's calendar.
+        ctx: A read pass of the owner's, opened since the last write.
 
     Returns:
         ``{paycheck id: its PayoffMove}`` for each target that is not the row's
@@ -153,7 +152,7 @@ def payoff_moves(
     if not others or not is_payoff_row(transfer):
         return {}
     starts_on = transfer.pay_period.start_date
-    rows = payments_beside(transfer, starts_on)
+    rows = payments_beside(transfer, ctx, starts_on)
     return {
         target.period_id: (
             _put_off_to(transfer, target, rows) if target.start_date > starts_on
@@ -182,7 +181,7 @@ def _put_off_to(
     Args:
         transfer: The row.
         target: The later paycheck.
-        rows: :func:`~app.services.payoff_row.payments_beside`'s answer for
+        rows: :func:`~app.services.card_payment_rows.payments_beside`'s answer for
             *transfer* and its paycheck.
 
     Returns:
@@ -263,9 +262,13 @@ def put_a_payoff_off(
         ValidationError: The paycheck is an earlier one, or the save states an
             amount, a date or a status beside the move.
     """
-    if target is None:
+    if target is None or not is_payoff_row(transfer):
         return ()
-    move = payoff_moves(transfer, (target,)).get(target.period_id)
+    # A pass of the save's own: its caller holds none, and one save of several (Carry
+    # Forward's) asks after the writes of the one before it.
+    move = payoff_moves(
+        transfer, (target,), BalanceContext.build(transfer.user_id),
+    ).get(target.period_id)
     if move is None:
         return ()
     if move.refused:

@@ -26,23 +26,19 @@ from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.services import cash_ledger
 from app.services.balance_at import BalanceContext, unexplained_drop
+from app.services.unpaid_item import key_of
+from tests._card_charges import (
+    groceries_envelope,
+    swipe_card,
+    visa_at_29_owing_800 as _bought_at_29_percent,
+)
+from tests._card_payments import cancel_payment, payday_payoff, payment_due, worked_out_payment
+from tests._card_terms import a_visa
 from tests._cards import tick_the_purchases
+from tests._held_clock import held_at
+from tests._recurring_items import row_answering
 from tests._test_helpers import add_txn
-from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_bill_counts_from_its_date import (
-    _envelope,
-    _swipe,
-)
-from tests.test_services.test_card_interest_for_a_cycle import (
-    _bought as _bought_at_29_percent,
-)
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _cancel,
-    _payoff,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import _card, _row, _works_out
+from tests._typed_balances import true_up_card
 
 _JAN_2 = date(2026, 1, 2)
 _JAN_5 = date(2026, 1, 5)
@@ -65,28 +61,28 @@ _MAR_10 = date(2026, 3, 10)
 @pytest.fixture(name="card")
 def _the_card(seed_user):
     """A card owing nothing."""
-    return _card(seed_user)
+    return a_visa(seed_user)
 
 
 @pytest.fixture(name="payoff")
 def _the_payoff(seed_user, seed_periods, card):
     """The payoff of everything owed, one each payday of the schedule."""
     assert seed_periods[0].start_date == _JAN_2, "the example's paydays"
-    return _payoff(seed_user, card)
+    return payday_payoff(seed_user, card)
 
 
 @pytest.fixture(name="on_jan_29", autouse=True)
 def _on_jan_29():
     """Today is Jan 29."""
-    with _held_at(_JAN_29):
+    with held_at(_JAN_29):
         yield
 
 
 def _buy(seed_user, period, card, *purchases):
     """Enter *purchases*, each ``(amount, day)``, from one envelope of *period* on the card."""
-    envelope = _envelope(seed_user, period, "1500.00")
+    envelope = groceries_envelope(seed_user, period, "1500.00")
     for amount, day in purchases:
-        _swipe(seed_user, envelope, card, amount, day)
+        swipe_card(seed_user, envelope, card, amount, day)
 
 
 def _left(seed_user, account, *, as_of=_JAN_29, answered=None, since=None):
@@ -107,14 +103,14 @@ def _typed_for(account, day):
 
 def _asked_before(drop, payoff, *days):
     """What the payoff of each of *days* asked with the drop's balances left out."""
-    return [drop.asked_before[_row_of(payoff, day).id] for day in days]
+    return [drop.asked_before[key_of(row_answering(payoff, day))] for day in days]
 
 
 @pytest.fixture(name="bought")
 def _bought(seed_user, seed_periods, card, payoff):
     """The example's $200.00 balance and its two purchases, nothing ticked, beside its payoff."""
-    assert _row_of(payoff, _JAN_30) is not None, "the payoff he sends"
-    _true_up(card, "200.00", _JAN_17)
+    assert row_answering(payoff, _JAN_30) is not None, "the payoff he sends"
+    true_up_card(card, "200.00", _JAN_17)
     _buy(seed_user, seed_periods[1], card, ("400.00", _JAN_20), ("250.00", _JAN_27))
 
 
@@ -124,7 +120,7 @@ class TestTheExample:
 
     def test_nothing_shows_while_the_purchases_wait(self, seed_user, card):
         """Jan 28: records $200.00, typed $250.00, $650.00 left out: ``max(-50, -650)`` = -$50."""
-        _true_up(card, "250.00", _JAN_28)
+        true_up_card(card, "250.00", _JAN_28)
 
         assert _left(seed_user, card) is None
 
@@ -133,7 +129,7 @@ class TestTheExample:
 
         The payoffs of Jan 2 and Jan 16 had nothing to send: the $200.00 was typed after both.
         """
-        _true_up(card, "250.00", _JAN_28)
+        true_up_card(card, "250.00", _JAN_28)
         tick_the_purchases(card)
 
         drop = _left(seed_user, card)
@@ -145,9 +141,9 @@ class TestTheExample:
 
     def test_the_next_balance_carries_it(self, seed_user, card, payoff):
         """$250.00 again for Jan 29, as recorded: 600 + 0, and Jan 30 asked $850.00 still."""
-        _true_up(card, "250.00", _JAN_28)
+        true_up_card(card, "250.00", _JAN_28)
         tick_the_purchases(card)
-        _true_up(card, "250.00", _JAN_29)
+        true_up_card(card, "250.00", _JAN_29)
 
         drop = _left(seed_user, card)
 
@@ -159,8 +155,8 @@ class TestTheExample:
 
         -50 + 650 = $600.00.  Read alone, Jan 29's balance says $650.00.
         """
-        _true_up(card, "250.00", _JAN_28)
-        _true_up(card, "250.00", _JAN_29)
+        true_up_card(card, "250.00", _JAN_28)
+        true_up_card(card, "250.00", _JAN_29)
         tick_the_purchases(card)
 
         drop = _left(seed_user, card)
@@ -170,8 +166,8 @@ class TestTheExample:
 
     def test_two_balances_typed_for_one_day(self, seed_user, card):
         """Ticked on the second: the first still left $650.00 out, so -50 + 650 = $600.00."""
-        _true_up(card, "250.00", _JAN_28)
-        _true_up(card, "250.00", _JAN_28)
+        true_up_card(card, "250.00", _JAN_28)
+        true_up_card(card, "250.00", _JAN_28)
         tick_the_purchases(card)
 
         assert _left(seed_user, card).by == Decimal("600.00")
@@ -188,7 +184,7 @@ class TestTheExample:
         self, seed_user, card, payoff, typed, left,
     ):
         """The drop is 850 less what he typed, and Jan 30 asked $850.00 whatever that is."""
-        _true_up(card, typed, _JAN_28)
+        true_up_card(card, typed, _JAN_28)
         tick_the_purchases(card)
 
         drop = _left(seed_user, card)
@@ -198,7 +194,7 @@ class TestTheExample:
 
     def test_a_balance_the_ticks_explain(self, seed_user, card):
         """$850.00 typed, and 200 + 650 = $850.00 recorded: nothing."""
-        _true_up(card, "850.00", _JAN_28)
+        true_up_card(card, "850.00", _JAN_28)
         tick_the_purchases(card)
 
         assert _left(seed_user, card) is None
@@ -210,7 +206,7 @@ class TestOtherHistories:
     def test_paid_to_zero(self, seed_user, seed_periods, card, payoff):
         """$600.00 bought and sent, $0.00 typed: every payoff asks $0.00; Jan 30 asked $600.00."""
         _buy(seed_user, seed_periods[1], card, ("600.00", _JAN_20))
-        _true_up(card, "0.00", _JAN_28)
+        true_up_card(card, "0.00", _JAN_28)
         tick_the_purchases(card)
 
         drop = _left(seed_user, card)
@@ -227,7 +223,7 @@ class TestOtherHistories:
         """
         _buy(seed_user, seed_periods[0], card, ("500.00", _JAN_5))
         _buy(seed_user, seed_periods[1], card, ("800.00", _JAN_20))
-        _true_up(card, "0.00", _JAN_28)
+        true_up_card(card, "0.00", _JAN_28)
         tick_the_purchases(card)
 
         drop = _left(seed_user, card)
@@ -244,10 +240,10 @@ class TestOtherHistories:
         Then $600.00 bought, sent, and $250.00 typed: 0 + 850 - 250 = $600.00.  Added up, the
         balances say $550.00.
         """
-        _true_up(card, "200.00", _JAN_17)
-        _true_up(card, "250.00", _JAN_19)
+        true_up_card(card, "200.00", _JAN_17)
+        true_up_card(card, "250.00", _JAN_19)
         _buy(seed_user, seed_periods[1], card, ("600.00", _JAN_20))
-        _true_up(card, "250.00", _JAN_28)
+        true_up_card(card, "250.00", _JAN_28)
         tick_the_purchases(card)
 
         assert _left(seed_user, card).by == Decimal("600.00")
@@ -257,14 +253,14 @@ class TestOtherHistories:
 
         Jan 30 asks $50.00 with Jan 29's balance left out, and not the $200.00 of before Jan 28's.
         """
-        _true_up(card, "200.00", _JAN_17)
-        _true_up(card, "50.00", _JAN_28)
+        true_up_card(card, "200.00", _JAN_17)
+        true_up_card(card, "50.00", _JAN_28)
         answered = cash_ledger.governing_anchor(card.id).anchor_id
 
         assert _left(seed_user, card).by == Decimal("150.00")
         assert _left(seed_user, card, answered=answered) is None
 
-        _true_up(card, "20.00", _JAN_29)
+        true_up_card(card, "20.00", _JAN_29)
         drop = _left(seed_user, card, answered=answered)
 
         assert drop.by == Decimal("30.00")
@@ -273,7 +269,7 @@ class TestOtherHistories:
     def test_checking_leaves_nothing_unexplained(self, seed_user):
         """A balance typed for checking only checks it: $900.00 over $1,000.00 is nothing here."""
         checking = seed_user["account"]
-        _true_up(checking, "-900.00", _JAN_28)
+        true_up_card(checking, "-900.00", _JAN_28)
 
         assert _left(seed_user, checking) is None
 
@@ -294,7 +290,7 @@ class TestCountedFromABalance:
         Jan 30 asks the $50.00 owed since Jan 28 with Jan 29's balance left out.
         """
         for typed, day in (("200.00", _JAN_17), ("50.00", _JAN_28), ("20.00", _JAN_29)):
-            _true_up(card, typed, day)
+            true_up_card(card, typed, day)
 
         drop = _left(seed_user, card, since=_typed_for(card, _JAN_29))
 
@@ -319,7 +315,7 @@ class TestCountedFromABalance:
         for owes, day in (
             ("200.00", _JAN_17), ("50.00", _JAN_19), ("20.00", _JAN_27), (typed, _JAN_28),
         ):
-            _true_up(card, owes, day)
+            true_up_card(card, owes, day)
 
         drop = _left(seed_user, card, since=_typed_for(card, _JAN_27))
 
@@ -328,8 +324,8 @@ class TestCountedFromABalance:
     @pytest.mark.usefixtures("bought")
     def test_an_earlier_rise_still_counts(self, seed_user, card, payoff):
         """Jan 28 was $50.00 above its records for what it left out: Jan 29's is 650 - 50."""
-        _true_up(card, "250.00", _JAN_28)
-        _true_up(card, "250.00", _JAN_29)
+        true_up_card(card, "250.00", _JAN_28)
+        true_up_card(card, "250.00", _JAN_29)
         tick_the_purchases(card)
 
         drop = _left(seed_user, card, since=_typed_for(card, _JAN_29))
@@ -357,7 +353,7 @@ class TestInterestTheBalanceItselfBringsAbout:
     @pytest.fixture(name="on_jan_29", autouse=True)
     def _on_mar_10(self):
         """Today is Mar 10, in place of the example's day."""
-        with _held_at(_MAR_10):
+        with held_at(_MAR_10):
             yield
 
     @pytest.fixture(name="card")
@@ -368,7 +364,7 @@ class TestInterestTheBalanceItselfBringsAbout:
     @pytest.fixture(name="template")
     def _template(self, seed_user, card):
         """Each statement's balance, paid on its due date."""
-        return _works_out(
+        return worked_out_payment(
             seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE, on_due_dates=True,
         )
 
@@ -377,7 +373,7 @@ class TestInterestTheBalanceItselfBringsAbout:
     ])
     def test_it_is_no_part_of_the_drop(self, seed_user, card, template, typed, by):
         """800 - typed, and the payment asked $800.00; with the interest, $800.00 leaves $19.94."""
-        _true_up(card, typed, _FEB_10)
+        true_up_card(card, typed, _FEB_10)
 
         drop = _left(seed_user, card, as_of=_FEB_10)
 
@@ -385,17 +381,17 @@ class TestInterestTheBalanceItselfBringsAbout:
             assert drop is None
         else:
             assert drop.by == Decimal(by)
-            assert drop.asked_before[_row(template, _JAN_27).id] == Decimal("800.00")
+            assert drop.asked_before[key_of(payment_due(template, _JAN_27))] == Decimal("800.00")
 
     def test_what_the_records_hold_without_it_counts(self, seed_user, card, template):
         """Jan 27's payment cancelled: $819.94 shown, $800.00 typed, $19.94 unexplained."""
-        _cancel(_row(template, _JAN_27))
-        _true_up(card, "800.00", _FEB_10)
+        cancel_payment(payment_due(template, _JAN_27))
+        true_up_card(card, "800.00", _FEB_10)
 
         drop = _left(seed_user, card, as_of=_FEB_10)
 
         assert drop.by == Decimal("19.94")
-        assert drop.asked_before[_row(template, _FEB_27).id] == Decimal("819.94")
+        assert drop.asked_before[key_of(payment_due(template, _FEB_27))] == Decimal("819.94")
 
     def test_a_balance_explained_is_evidence_for_the_next(self, seed_user, card, template):
         """$800.00 typed Feb 10 is explained, and says Jan 27's payment was not made by then.
@@ -405,9 +401,9 @@ class TestInterestTheBalanceItselfBringsAbout:
         as if Feb 10's had not been typed either, nothing is charged, and it is
         800 - 17.99 = $782.01.
         """
-        _cancel(_row(template, _FEB_27))
-        _true_up(card, "800.00", _FEB_10)
-        _true_up(card, "17.99", _MAR_10)
+        cancel_payment(payment_due(template, _FEB_27))
+        true_up_card(card, "800.00", _FEB_10)
+        true_up_card(card, "17.99", _MAR_10)
 
         drop = _left(seed_user, card, as_of=_MAR_10)
 
@@ -421,12 +417,12 @@ class TestTheExamplesOfRuling4178:
     @pytest.fixture(name="owing", autouse=True)
     def _owing_800(self, card):
         """$800.00 owed, typed for Jan 5."""
-        _true_up(card, "800.00", _JAN_5)
+        true_up_card(card, "800.00", _JAN_5)
 
     def test_a_typo_put_right(self, seed_user, card):
         """$300.00 by mistake, then $800.00: ``max(500 - 500, 0)``, nothing."""
-        _true_up(card, "300.00", _JAN_10)
-        _true_up(card, "800.00", _JAN_20)
+        true_up_card(card, "300.00", _JAN_10)
+        true_up_card(card, "800.00", _JAN_20)
 
         assert _left(seed_user, card) is None
 
@@ -440,17 +436,17 @@ class TestTheExamplesOfRuling4178:
             due_date=_JAN_18, account=card,
         )
         db.session.commit()
-        _true_up(card, "800.00", _JAN_20)
+        true_up_card(card, "800.00", _JAN_20)
         assert _left(seed_user, card).by == Decimal("15.00")
 
-        _true_up(card, "815.00", _JAN_23)
+        true_up_card(card, "815.00", _JAN_23)
 
         assert _left(seed_user, card) is None
 
     def test_a_payment_and_a_charge_both_unrecorded(self, seed_user, card):
         """$500.00 sent, then $100.00 charged: 500 - 100 = $400.00 by Jan 20."""
-        _true_up(card, "300.00", _JAN_10)
-        _true_up(card, "400.00", _JAN_20)
+        true_up_card(card, "300.00", _JAN_10)
+        true_up_card(card, "400.00", _JAN_20)
 
         drop = _left(seed_user, card)
 

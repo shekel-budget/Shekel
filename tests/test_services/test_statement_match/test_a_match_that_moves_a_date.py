@@ -30,26 +30,15 @@ from app.services.statement_match import (
     RowKind,
     Tab,
 )
-# Pylint: ``shekel-private-module-import`` -- the page and the cards the reconcile
-# tests beside this file are made on, borrowed until step#7458 gives them a home.
-# pylint: disable=shekel-private-module-import
 from app.services.statement_match._dating import row_days
 from app.services.statement_match._reconcile import SWEEP_LABELS
 from app.services.statement_match._sentence import Ink, for_proposal
 
 from tests._events import event
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_purchase,
-    a_scope,
-    a_transaction,
-    an_import,
-    the_bank_day,
-)
-from tests.test_services.test_statement_match.test_reconcile._helpers import (
-    _cards,
-    _page,
-)
+from tests._ledger_rows import a_purchase, a_transaction, the_bank_day
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
+from tests.test_services.test_statement_match._reconcile_page import a_tab, cards_on
 
 #: The paycheck the purchases here are budgeted in.
 _PERIOD = DerivedPeriod(
@@ -365,9 +354,9 @@ class TestThePageAndTheDoorAgree:
         """Through the page's producer, then through the accept door."""
         purchase, line = self._staged(seed_user, transaction_on)
         typed = event(purchase.ref).happened_on
-        page = _page(seed_user, Tab.TO_EXPLAIN)
+        page = a_tab(seed_user, Tab.TO_EXPLAIN)
         [card] = [
-            card for card in _cards(page) if card.line.line_id == line.id
+            card for card in cards_on(page) if card.line.line_id == line.id
         ]
         [row] = card.panel.proposal.rows
         in_the_pane = row_days(row, card.line).moves
@@ -404,15 +393,16 @@ class TestThePageAndTheDoorAgree:
         """One line, one bulk control, and its caption names the date."""
         self._staged(seed_user)
 
-        page = _page(seed_user, Tab.TO_EXPLAIN)
+        page = a_tab(seed_user, Tab.TO_EXPLAIN)
 
         assert [(s.css_class, s.count, s.label) for s in page.sweeps] == [
             ("redate", 1, "that change the date you recorded for a purchase"),
         ]
 
-    def test_undoing_the_match_leaves_the_date_where_it_moved_to(self, seed_user):
-        """Why the page says it first: the undo does not put it back."""
+    def test_undoing_the_match_gives_his_own_date_back(self, seed_user):
+        """The match wrote nothing over it (step#7252's Decision, comment 6444)."""
         purchase, line = self._staged(seed_user)
+        typed = event(purchase.ref).happened_on
         [proposal] = statement_match.review_set(a_scope(seed_user)).proposals
         accepted = self._accept(seed_user, proposal.rows, proposal.lines[0])
         db.session.commit()
@@ -422,4 +412,5 @@ class TestThePageAndTheDoorAgree:
         )
         db.session.commit()
 
-        assert event(purchase.ref).happened_on == line.posted_on
+        assert typed > line.posted_on
+        assert event(purchase.ref).happened_on == typed

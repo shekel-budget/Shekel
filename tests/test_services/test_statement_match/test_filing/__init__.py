@@ -7,5 +7,6 @@ refusal is asserted beside the otherwise-identical line that IS filed, because
 A control that only shows the empty side grades the fixture, not the code.
 
 No row is built through the filing door these cases grade.  One a case needs
-paid is paid through the app's settle (``_builders``).
+paid is paid through the app's settle
+(:mod:`tests._ledger_rows`).
 """

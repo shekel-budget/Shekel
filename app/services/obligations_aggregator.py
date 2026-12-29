@@ -152,7 +152,6 @@ from app.services.cash_ledger import (
 from app.services.definition_accounts import accounts_of
 from app.services.job_pay import job_today, years_pay
 from app.services.own_day_bills import (
-    OwnDayBill,
     due_on_their_own_day,
     without_the_ones_done,
 )
@@ -294,11 +293,9 @@ def todays_price(
 
     **A loan payment is priced on the installment today pays**: the
     occurrence is dated on the pass's day, so rule 4 prices the latest
-    installment due on or before it (ruling **R-R104**).  ``period_start``
-    is :class:`~app.services.cash_ledger.DefinitionRow`'s fallback for a row
-    with no due date and is never read when one is given, so the pass's day
-    stands there too.  The loan page's payment strip prices the NEXT payment,
-    a different question on a different date (``routes/loan/dashboard``).
+    installment due on or before it (ruling **R-R104**).  The loan page's
+    payment strip prices the NEXT payment, a different question on a different
+    date (``routes/loan/dashboard``).
 
     **A refusal is the whole set's**: one definition no rule prices raises,
     and nothing is answered for the rest, as a page that cannot price one of
@@ -467,12 +464,8 @@ def _loan_payments_today(
         BaselineMissingError: See :func:`todays_price`.
     """
     rows = {
-        DefinitionRow(
-            template=template,
-            due_date=ctx.as_of,
-            period_start=ctx.as_of,
-            to_account_id=accounts_of(template).on(ctx.as_of).to_account_id,
-            series_number=None,
+        DefinitionRow.on_a_day(
+            template, ctx.as_of, accounts_of(template).on(ctx.as_of).to_account_id,
         ): _price_subject(template, ctx)
         for template in templates
     }
@@ -586,7 +579,7 @@ def monthly_or_none(
     template: RecurringTemplate,
     reading: RuleReading,
     price: TodaysPrice,
-    own_day: OwnDayBill | None,
+    own_day: date | None,
     ctx: BalanceContext,
 ) -> Decimal | None:
     """Return the monthly equivalent of a definition already READ and PRICED, or ``None``.
@@ -631,7 +624,7 @@ def monthly_or_none(
             the composed closing off it and judges it against the walk it
             already holds.
         price: *template* priced on *ctx*'s day (:func:`todays_price`).
-        own_day: *template*'s unpaid bill still due on its own day, or ``None``
+        own_day: The day of *template*'s unpaid bill still due on its own, or ``None``
             (:func:`~app.services.own_day_bills.due_on_their_own_day`).  With
             one it has not ended, whatever its schedule says.
         ctx: The read pass.  Its ``as_of`` is the day the expired filter asks

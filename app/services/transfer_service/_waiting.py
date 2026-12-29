@@ -15,8 +15,7 @@ from decimal import Decimal
 
 from app.models.account import Account
 from app.services.account_projection import is_revolving
-from app.services.balance_at import BalanceContext
-from app.services.transfer_legs import planned_transfer_legs
+from app.services.balance_at import BalanceContext, unpaid
 from app.services.transfer_service._typed_balance import still_asked
 from app.utils.money import ZERO
 
@@ -54,9 +53,8 @@ def may_be_sent_from(account: Account, ctx: BalanceContext) -> "tuple[MayBeSent,
         asks about leave another account.
     """
     leaving = [
-        leg.transfer
-        for leg in planned_transfer_legs(account.id, ctx.scenario_id, options=())
-        if not leg.is_income
+        side.item.saved_row for side in unpaid(ctx).on(account.id)
+        if side.item.is_transfer and not side.is_income
     ]
     ids = {transfer.id for transfer in leaving}
     cards = {

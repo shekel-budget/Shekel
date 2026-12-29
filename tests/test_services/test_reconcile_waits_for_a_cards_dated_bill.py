@@ -25,18 +25,13 @@ from app.models.transaction import Transaction
 from app.services import bank_agreement
 from app.services.balance_at import BalanceContext, cash_last_record_on
 from app.services.statement_match import Tab, reconcile_page
+from tests._books_and_bank import bank_line_on
+from tests._card_charges import groceries_envelope, plan_charge, post_charge, swipe_card
+from tests._card_payments import one_off_payment
+from tests._card_terms import a_visa, at_29_percent
 from tests._events import matched
-from tests.test_services.test_a_card_purchase_waits_for_its_tick import _envelope, _swipe
-from tests.test_services.test_books_vs_bank_names_what_waits import _line_on
-from tests.test_services.test_card_interest_for_a_cycle import _at_29
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _one_off,
-    _spend,
-    _spent,
-)
-from tests.test_services.test_statement_import._placement_builder import _seed_import
-from tests.test_services.test_statement_match._builders import a_scope
+from tests._review_pass import a_scope
+from tests._statement_rows import seed_import
 
 _JAN_2 = date(2026, 1, 2)
 _JAN_3 = date(2026, 1, 3)
@@ -51,15 +46,15 @@ _ZERO = Decimal("0.00")
 @pytest.fixture(name="card")
 def _agreed_through_jan_5(seed_user, seed_periods):
     """The Visa, its $50.00 bill matched to its one statement's one line."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "50.00", _JAN_3)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "50.00", _JAN_3)
     bill = db.session.query(Transaction).filter_by(account_id=card.id).one()
-    _seed_import(
+    seed_import(
         card, stated="-50.00", effective_on=_JAN_5, proved=True,
         lines=[(_JAN_3, "-50.00")], period=(_JAN_2, _JAN_5), file_name="jan.ofx",
     )
     db.session.flush()
-    matched(_line_on(card, _JAN_3), bill)
+    matched(bank_line_on(card, _JAN_3), bill)
     db.session.commit()
     return card
 
@@ -72,7 +67,7 @@ def _page(seed_user, card):
     return reconcile_page(a_scope(seed_user, card), agreement, Tab.TO_EXPLAIN)
 
 
-@pytest.mark.parametrize("record", [_spend, _spent], ids=["unmarked", "marked"])
+@pytest.mark.parametrize("record", [plan_charge, post_charge], ids=["unmarked", "marked"])
 def test_a_bill_dated_after_the_statement_holds_done(
     seed_user, seed_periods, card, record,
 ):
@@ -99,22 +94,24 @@ def _nothing_more(_seed_user, _seed_periods, _card_):
 
 def _a_purchase_waiting_to_post(seed_user, seed_periods, card):
     """$55.00 bought on the card Jan 8 from an envelope, not seen to post."""
-    _swipe(seed_user, _envelope(seed_user, seed_periods[0], "500.00"), card, "55.00", _JAN_8)
+    swipe_card(
+        seed_user, groceries_envelope(seed_user, seed_periods[0], "500.00"), card, "55.00", _JAN_8,
+    )
 
 
 def _a_bill_still_to_come(seed_user, seed_periods, card):
     """$800.00 dated Jan 25, after the day the page is read."""
-    _spend(seed_user, card, seed_periods[1], "800.00", _JAN_25)
+    plan_charge(seed_user, card, seed_periods[1], "800.00", _JAN_25)
 
 
 def _a_bill_of_nothing(seed_user, seed_periods, card):
     """A $0.00 bill dated Jan 8, which moves nothing."""
-    _spend(seed_user, card, seed_periods[0], "0.00", _JAN_8)
+    plan_charge(seed_user, card, seed_periods[0], "0.00", _JAN_8)
 
 
 def _an_unpaid_payment(seed_user, seed_periods, card):
     """$100.00 to the card dated Jan 8 and not marked paid, so still to be sent (ruling#6503)."""
-    _one_off(seed_user, card, seed_periods[0], "100.00", _JAN_8)
+    one_off_payment(seed_user, card, seed_periods[0], "100.00", _JAN_8)
 
 
 @pytest.mark.parametrize("beside", [
@@ -138,8 +135,8 @@ def test_worked_out_interest_is_a_record_on_its_closing_day(seed_user, seed_peri
     Read Feb 4 the last record is the purchase's Jan 3; read on the closing day it is
     Feb 5, a day the card's books move on and only a later statement can price.
     """
-    card = _at_29(_card(seed_user))
-    _spent(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    card = at_29_percent(a_visa(seed_user))
+    post_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
     assert [
         cash_last_record_on(card, BalanceContext.build(card.user_id, as_of=day))

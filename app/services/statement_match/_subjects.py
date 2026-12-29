@@ -287,8 +287,8 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
     def is_settled(self) -> bool:
         """Return whether the bank is recorded as having taken this money.
 
-        A match SETTLES a row where this is ``False`` and CORRECTS one where it
-        is ``True``, and which of the two a proposal would do is the one thing a
+        A match SETTLES a row where this is ``False`` and is read over what one
+        says where it is ``True``, and which of the two a proposal would do is the one thing a
         reviewer most needs told.  A payment always has a bank day, given or worked out
         (``money_moved.Side.bank_day``), so it
         is ``False`` for a plan, and for a purchase still on its way.
@@ -397,9 +397,9 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
 
         Args:
             day: The day to place, such as the purchase date a match would
-                write (:func:`~._offers.corrected_purchase_day`).  Moving a
-                purchase's date never moves the purchase: it stays in its
-                envelope, whose paycheck the new date may not be in.
+                show (:func:`~._offers.corrected_purchase_day`).  Another
+                date never moves the purchase: it stays in its envelope, whose
+                paycheck that date may not be in.
 
         Returns:
             ``True`` where :attr:`period` is known and does not hold *day*.
@@ -598,7 +598,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
 
     @property
     def figure_is_correctable(self) -> bool:
-        """Return whether a bank line's own figure may be WRITTEN to this row.
+        """Return whether this row may take a bank line's own figure.
 
         **The one statement of "could the accept door take a variance here",
         and it exists because two modules ask it** (plan step
@@ -614,8 +614,8 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         the other account is matched to** (:attr:`other_side_matched`), for a
         LEG and a leg's payment alike.  A transfer is one row, whose one
         figure both of its sides carry (the transfer paragraph of
-        ``CLAUDE.md``'s Architecture), so the bank's figure is written to the
-        TRANSFER, and both sides move with it.  That is what a bank showing
+        ``CLAUDE.md``'s Architecture), so the bank's figure is the TRANSFER's,
+        and both sides move with it.  That is what a bank showing
         one side may do while nobody has read the other's statement
         (ruling#5258: the line *is* that transfer, at the bank's amount);
         once a statement has shown the other side, its figure is a bank's too

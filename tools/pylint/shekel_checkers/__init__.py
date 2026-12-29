@@ -86,7 +86,8 @@ Rules implemented:
   ``from P import _x``, or ``import P._x``, aliased or not, relative or
   absolute, TYPE_CHECKING included. In ``app`` a private name of a public file
   is held the same way, and an owner's own tests, in ``tests/`` under its name,
-  are inside it. Name-INDEPENDENT and fail-closed (no
+  are inside it. In ``tests`` one is held to its folder. Name-INDEPENDENT and
+  fail-closed (no
   allowlist, no producer list), it is the structural boundary that let the
   balance name fences DELETE instead of being maintained forever -- at plan
   step D3 down to one call surface, and at plan step E1e down to the W9909

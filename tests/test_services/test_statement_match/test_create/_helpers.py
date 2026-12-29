@@ -3,16 +3,13 @@
 """
 
 from app.extensions import db
-from app.services import pay_calendar, statement_match, transaction_service
+from app.services import statement_match, transaction_service
+from app.services.balance_at import BalanceContext
 from app.services.statement_match import AddPass, PurchaseCreation
 from app.services.statement_match import _create
-
-from tests.test_services.test_statement_match._builders import (
-    a_purchase,
-    a_scope,
-    a_transaction,
-    answered,
-)
+from tests._filed_lines import answered
+from tests._ledger_rows import a_purchase, a_transaction
+from tests._review_pass import a_scope
 
 
 def _closed_from_purchases(seed_user, *, name="Groceries", amount="500.00",
@@ -66,7 +63,7 @@ def _offerable(seed_user):
     return statement_match.current_destinations(
         statement_match.destinations_for(
             (seed_user["account"].id,),
-            pay_calendar.calendar_for(seed_user["user"].id),
+            BalanceContext.build(seed_user["user"].id),
         ),
     )
 

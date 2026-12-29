@@ -39,10 +39,10 @@ from typing import TYPE_CHECKING
 
 from app.models.account import Account
 from app.services.cash_ledger import DefinitionRow, definition_cash_by_row
+from app.services.unpaid_item import UnpaidItem
 from app.utils.plan_landing import landing_day
 
 from ._definition_walk import (
-    UnwrittenOccurrence,
     WalkedPaychecks,
     unwritten_occurrences_each,
 )
@@ -136,21 +136,15 @@ def estimated_from_definitions(
         through=through, paychecks=WalkedPaychecks.SAVED_OR_PROJECTED,
     )
     # A list, not the map the door takes: two occurrences whose rows would
-    # carry the same five values are two payments, and the map below prices
-    # them once because the rule is a function of those five alone.
-    occurrences: list[tuple[UnwrittenOccurrence, DefinitionRow, str]] = [
+    # carry the same values are two payments, and the map below prices
+    # them once because the rule is a function of those values alone.
+    occurrences: list[tuple[UnpaidItem, DefinitionRow, str]] = [
         (
             unwritten,
-            DefinitionRow(
-                template=template,
-                due_date=unwritten.due_date,
-                period_start=unwritten.period.start_date,
-                to_account_id=account.id,
-                series_number=unwritten.series_number,
-            ),
+            DefinitionRow.of_item(unwritten),
             (
                 f"Template {template.id}'s occurrence "
-                f"{unwritten.occurrence.isoformat()}"
+                f"{unwritten.days.occurrence.isoformat()}"
             ),
         )
         for template, unwrittens in zip(definitions, walked, strict=True)
@@ -163,8 +157,8 @@ def estimated_from_definitions(
     )
     return [
         PlannedPayment(
-            due_date=unwritten.due_date,
-            effective_date=landing_day(unwritten.due_date, as_of),
+            due_date=unwritten.days.due_date,
+            effective_date=landing_day(unwritten.days.due_date, as_of),
             cash=cash[row],
             is_estimated=True,
             unwritten=unwritten,

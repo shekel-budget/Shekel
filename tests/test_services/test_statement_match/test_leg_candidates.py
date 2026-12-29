@@ -39,11 +39,10 @@ from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.services import (
     account_service,
-    pay_calendar,
     statement_match,
     transfer_service,
 )
-from app.services.bank_line_days import day_made
+from app.services.balance_at import BalanceContext
 from app.services.money_moved import explained
 from app.services.statement_match import (
     CandidateRow,
@@ -60,7 +59,12 @@ from app.services.statement_match._claims import unexplained
 from app.services.statement_match._valuation import repriced
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import event_of, events_of, payment_of, side_on
+from tests._ledger_rows import a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
+    a_later_period,
     an_entered_day,
     create_transfer,
     on_both_sides,
@@ -68,16 +72,7 @@ from tests._test_helpers import (
     undo_payment,
 )
 
-from ._builders import (
-    a_bank_line,
-    a_basis,
-    a_later_period,
-    a_savings_account,
-    a_scope,
-    a_submission,
-    a_transaction,
-    an_import,
-)
+from ._builders import a_savings_account
 
 _AMOUNT = Decimal("250.00")
 
@@ -119,11 +114,7 @@ def _side_records(transfer, account_id):
 
 def _offered(seed_user, account_id):
     """Return *account_id*'s whole offer set, as the review pass derives it."""
-    return candidates_for(
-        account_id,
-        pay_calendar.calendar_for(seed_user["user"].id),
-        a_basis(seed_user),
-    )
+    return candidates_for(account_id, BalanceContext.build(seed_user["user"].id))
 
 
 def _of_transfer(rows, transfer):
@@ -540,8 +531,8 @@ class TestASettledTransferHoldingNoRecordOffersNothing:
         which stores no record on either side (rulings **R-BAL82**,
         **R-BAL141**), so there is no movement to offer.  Two guards keep
         each side's LEG off the screen, and either one alone holds it: the
-        offer loader admits no transfer that is not Projected
-        (``transfer_legs.offerable_transfer_legs``), and a leg worth
+        list of what is unpaid holds no transfer that is not Projected
+        (``balance_at.unpaid``), and a leg worth
         nothing is dropped (``_leg_valuation.leg_candidate``), which a
         ``$0.00`` close's leg is.  Until plan step ``balance:X-bi-6-4d-2``'s
         vacuous-residue checkpoint the case wrote the status Done around the
@@ -579,7 +570,7 @@ class TestAStaleFormIsRefused:
         (leg,) = _of_transfer(scope.candidates.rows, transfer)
         submission = MatchSubmission(
             lines=frozenset({
-                ReviewedLine(line_id=line.id, happened_on=day_made(line)),
+                ReviewedLine(line_id=line.id, happened_on=line.days.made_on),
             }),
             rows=frozenset({as_reviewed(leg)}),
         )
@@ -638,7 +629,7 @@ class TestAStaleFormIsRefused:
             statement_match.accept_match(
                 MatchSubmission(
                     lines=frozenset({
-                        ReviewedLine(line_id=line.id, happened_on=day_made(line)),
+                        ReviewedLine(line_id=line.id, happened_on=line.days.made_on),
                     }),
                     rows=frozenset({forged}),
                 ),

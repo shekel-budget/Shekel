@@ -5,9 +5,8 @@ Amount rule 2's producer (ruling **R-FI**): a paycheck row, written or not
 written yet, is worth the net pay the salary profile driving its definition
 pays on the paycheck the row lives in.  :class:`SalaryPricing` finds which
 active profile drives a definition and reads that profile's paycheck off the
-read pass's pricer; :func:`salary_net_for` prices a written row through it
-and :func:`salary_net_on` an occurrence no row answers yet, and both end in
-:meth:`SalaryPricing.net_on`, so the estimate and the row cannot part.
+read pass's pricer, and :func:`salary_net_on` prices a paycheck through it, its
+row saved or not, so the estimate and the row cannot part.
 
 **It left** :mod:`app.services.income_service` **at plan step
 ``pay_calendar:C9``** (task#4156, ruling#4188), when a merge of
@@ -27,11 +26,15 @@ id, a template id, a period, a row) and the pass's pricer.
 """
 
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.services import paycheck_calculator
 from app.services.income_service import PaycheckPricing
+
+if TYPE_CHECKING:  # pragma: no cover - annotations only
+    from app.services.pay_calendar import DerivedPeriod
 
 
 class SalaryPricing:
@@ -108,7 +111,7 @@ class SalaryPricing:
         """Return the paycheck the profile driving *template_id* pays on *period*.
 
         **The one walk from a recurring definition to its paycheck** (plan step
-        salary:X-av-2, ruling **R-SAL71**): :meth:`net_for` reads a ROW's
+        salary:X-av-2, ruling **R-SAL71**): :meth:`net_on` reads a ROW's
         figure through it, and the Recurring surface's salary row reads
         TODAY's paycheck through it, for its Amount
         (``obligations_aggregator.todays_price``).  Its monthly figure is
@@ -166,53 +169,30 @@ class SalaryPricing:
             return None
         return self._paychecks.for_profile(profile).level(period)
 
-    def net_for(
-        self, template_id: int, pay_period_id: int,
-    ) -> Decimal | None:
-        """Return what the profile driving *template_id* pays for that period.
+    def saved_paycheck(self, pay_period_id: int) -> "DerivedPeriod | None":
+        """Return the paycheck a saved row names, off the owner's calendar.
+
+        **Amount rule 2's second refusal, stated where it belongs**: a row names a
+        ``budget.pay_periods`` row, so an id the owner's calendar does not hold has no
+        paycheck to price rather than one worth nothing.  Asked of a row a profile prices
+        and no other, so no other row works the calendar out.
 
         Args:
-            template_id: The recurring definition the row was generated from.
-            pay_period_id: The period the row is funded in.
+            pay_period_id: The paycheck the row is in.
 
         Returns:
-            The live net pay, or ``None`` when no ACTIVE profile in this
-            scenario names that template, or when that period is not one the
-            owner's saved calendar holds.  Both are the refusals amount rule 2
-            raises rather than substituting a stored figure.
-
-        Raises:
-            UnsupportedStateError: The profile is in a state the tax law does
-                not list (:meth:`paycheck_on`; plan step salary:X-at-3).
+            The :class:`~app.services.pay_calendar.DerivedPeriod`, or ``None`` when the
+            owner's saved calendar holds no such paycheck.
         """
-        # The profile is asked FIRST, before the calendar, so a row on a
-        # template no profile names derives nothing (the laziness this class
-        # docstring argues); :meth:`paycheck_on` then prices it.
-        if self._profile_by_template().get(template_id) is None:
-            return None
-        paychecks = self._paychecks
-        # The period is resolved by ID off the owner's calendar, and that is
-        # amount rule 2's second refusal stated where it belongs: a row names
-        # a ``budget.pay_periods`` row, so a ``pay_period_id`` the calendar
-        # does not hold has no paycheck to price rather than a paycheck worth
-        # nothing.  It replaced a membership test against a projected MAP at
-        # plan step salary:S3-d, which answered the same question by pricing
-        # the owner's whole window first.
-        period = paychecks.calendar.period_by_id(pay_period_id)
-        if period is None:
-            return None
-        return self.net_on(template_id, period)
+        return self._paychecks.calendar.period_by_id(pay_period_id)
 
     def net_on(self, template_id: int, period) -> Decimal | None:
         """Return the NET the profile driving *template_id* pays on *period*.
 
         **The one net of a paycheck, its row written or not** (plan step
-        ``pay_calendar:C9``, task#3940): :meth:`net_for` ends here once
-        it has found a written row's saved period by id, and
-        :func:`salary_net_on` prices an occurrence no row answers yet here,
-        on the saved or projected period its row would live in.  So a
-        paycheck estimated past the last saved payday and the row a later
-        generate pass writes for it read one figure.
+        ``pay_calendar:C9``, task#3940), so a paycheck estimated past the last
+        saved payday and the row a later generate pass writes for it read one
+        figure (:func:`salary_net_on`).
 
         Args:
             template_id: The recurring definition.
@@ -288,112 +268,43 @@ def salary_pricing(scenario_id: int, paychecks: PaycheckPricing) -> SalaryPricin
     return SalaryPricing(scenario_id, paychecks)
 
 
-def salary_net_for(txn, pricing: SalaryPricing) -> Decimal | None:
-    """Return what the salary profile pays for *txn*'s period, or ``None``.
-
-    **The PRICING lookup -- amount rule 2's whole body** (ruling **R-FI**), and
-    since plan step **X-au-d** the only producer of a ROW's amount.  It was
-    split from a read-time repair (``live_projected_net``) at plan step
-    X-au-c2b and stood beside it until that cutover declared salary rows
-    DERIVED, at which point there was no stored figure left for a repair to
-    supersede and the repair was deleted rather than left as a second walk to
-    one answer (``CLAUDE.md`` rule 14, rulings **R-IZ** / **R-JA**).
-
-    *It became the only spelling of the CALENDAR-WIDE projection at plan
-    step* **salary:R14-a**, *which is finding* **N-443** *closed.*  The
-    qualifier was load bearing and a second adversarial review put it back:
-    ``tax_withholding_service`` and ``tax_report_service`` ran
-    ``project_salary`` themselves over a single tax YEAR with
-    ``tax_configs=``, a different question and not a fourth spelling.  They
-    moved onto :class:`~app.services.income_service.ProfilePaychecks` at plan
-    step **salary:S11-c-2c**, when a pay stub began pricing on its own
-    payday's year (ruling **R-SAL77**) and a year slice could need two years'
-    law, so no ``app/`` site calls ``project_salary`` but
-    :meth:`~app.services.income_service.ProfilePaychecks.over` -- and the
-    arch test's census has counted every call of it since that step, so a new
-    single-year caller fails it as a second spelling does.
-    ``routes/salary/views`` and ``routes/salary/cockpit`` each built the same
-    ``project_salary`` call over the same calendar, because they render the
-    whole breakdown rather than the net -- so the shared leaf had to BE the
-    breakdown, which is what
-    :class:`~app.services.income_service.ProfilePaychecks` holds and what
-    :meth:`~app.services.income_service.ProfilePaychecks.over` answers.  All
-    three read it, and
-    ``tests/test_arch/
-    test_the_calendar_wide_projection_has_one_spelling.py`` is what keeps a
-    fourth from appearing.
-
-    It asks only what a paycheck IS worth, so it reads nothing about whether
-    the row still counts: not ``is_projected``, not ``is_override``, not
-    ``is_deleted``.  That is finding **N-262**'s rule applied one tier down --
-    those three say whether a row COUNTS and who last touched it, never who
-    prices it -- and it is why a Cancelled paycheck resolves like any other
-    instead of refusing for a reason that has nothing to do with pricing.  The
-    repair that DID read those three is what X-au-d removed, so the split it
-    was written to protect is now simply the shape of the module.
-
-    ``is_income`` IS read, and it is a pricing fact rather than a status one: a
-    salary profile states a NET PAY, so an expense row on a salary-linked
-    template has no figure here to find.  ``amount_rule`` still places such a
-    row under rule 2 (it classifies by the definition, which is salary-linked),
-    so this returning ``None`` is what turns it into that rule's refusal.
-    (The template edit door refuses turning a paycheck definition into an
-    expense, finding N-253.)  :func:`salary_net_on` asks the same test of the
-    values a row would carry.
-
-    Args:
-        txn: The row being priced.  ``is_income``, ``template_id`` and
-            ``pay_period_id`` are read.
-        pricing: The read pass's :class:`SalaryPricing`.
-
-    Returns:
-        The live net pay for the row's period, or ``None`` when no active
-        profile in this scenario names its template, when the projection does
-        not cover its period, or when it is not an income row.
-
-    Raises:
-        UnsupportedStateError: The profile is in a state the tax law does not
-            list (:meth:`SalaryPricing.net_for`; plan step salary:X-at-3).
-    """
-    if not txn.is_income:
-        return None
-    return pricing.net_for(txn.template_id, txn.pay_period_id)
-
-
 def salary_net_on(
-    template_id: int, period, pricing: SalaryPricing, *, is_income: bool,
+    template_id: int, period: "DerivedPeriod | None", pricing: SalaryPricing, *,
+    is_income: bool,
 ) -> Decimal | None:
-    """Return what the salary profile pays for an occurrence no row answers yet.
+    """Return what the salary profile pays for a paycheck, its row saved or not.
 
-    Amount rule 2 for a paycheck generation has NOT written (plan step
-    ``pay_calendar:C9``, task#3940; ruling#3930, "priced the way
-    its real row would be"): :func:`salary_net_for` again, over the values
-    the row would carry instead of a row.  Both doors ask whether the row is
-    income (a profile states a NET PAY) and end in
-    :meth:`SalaryPricing.net_on`, so the estimate and the row a later pass
-    writes cannot part.  The one step
-    they do not share is how the period is found: a written row names a
-    saved period by id, and an occurrence is handed the saved or projected
-    period its row would live in, which no id can name past the horizon.
+    **Amount rule 2's one lookup** (ruling **R-FI**), and since plan step **X-au-d** the only
+    producer of a paycheck's figure: such a row stores none.  A saved row and an occurrence
+    with no row were asked by two functions until step#5219, which parted only in how the
+    paycheck is found (:meth:`SalaryPricing.saved_paycheck` for a row); each asks this now
+    (``cash_ledger._definition_cash``).
+
+    **It asks what a paycheck is worth and nothing about whether it counts** (finding
+    **N-262**): not its status, not who last touched it.  So a Cancelled paycheck prices like
+    any other, and whether it counts is answered above this rule.
+
+    **Whether it is income IS a pricing fact**: a profile states a NET PAY, so an expense on a
+    definition a profile names has no figure here to find.  ``amount_rule`` still places one
+    under rule 2, since it classifies by the definition, and this answering ``None`` is what
+    makes that rule refuse it.  (The template edit door refuses turning a paycheck
+    definition into an expense, finding N-253.)
 
     Args:
-        template_id: The recurring definition the row would be generated
-            from.
-        period: The :class:`~app.services.pay_calendar.DerivedPeriod` the
-            row would live in, saved or projected.
+        template_id: The recurring definition.
+        period: The :class:`~app.services.pay_calendar.DerivedPeriod` it is paid in, saved or
+            projected; ``None`` for a saved row naming one its owner's calendar does not hold.
         pricing: The read pass's :class:`SalaryPricing`.
-        is_income: Whether the row would be an income row: its definition's
-            type, which generation copies onto the row.
+        is_income: Whether the row is income, or its definition where there is no row.
 
     Returns:
-        The net pay for that period, or ``None`` when no active profile in
-        this scenario names the template, or when the row would not be
-        income.
+        The net pay for that paycheck, or ``None`` when no active profile in this scenario
+        names the definition, when there is no paycheck, or when it is not income.
 
     Raises:
         UnsupportedStateError: The profile is in a state the tax law does not
             list (:meth:`SalaryPricing.net_on`; plan step salary:X-at-3).
     """
-    if not is_income:
+    if period is None or not is_income:
         return None
     return pricing.net_on(template_id, period)

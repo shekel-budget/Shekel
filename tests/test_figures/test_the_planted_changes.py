@@ -21,18 +21,24 @@ from app.models.statement_import import BankStatementLine
 from app.models.statement_match import StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
+from app.models.transfer import Transfer
 from app.services import balance_at, transaction_service
 from app.services.card_terms import set_terms
 from app.services.statement_match import accept_match
 from app.utils.dates import CALENDAR_DATE_MAX, days_in_range, display_today
-from tests._events import bought, matched
+from tests._card_terms import TERMS_FROM, card_terms
+from tests._events import bought, event_of, matched
+from tests._match_submission import a_submission
 from tests._repo_root import REPO_ROOT
+from tests._review_pass import a_scope
+from tests._statement_rows import seed_import
 from tests._test_helpers import (
     add_test_pay_stub,
     build_pay_stub_world,
     create_account_of_type,
     create_account_via_service,
     create_settled_cash_transaction,
+    create_settled_transfer,
     generate_row_of,
     make_expense_template,
     record_test_pay_stub_year_to_date,
@@ -41,9 +47,6 @@ from tests.figures import pages, past_days, plant, spending
 from tests.figures.controls import paid_estimate
 from tests.figures.families import FAMILIES, read_figures
 from tests.figures.report_days import windows
-from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
-from tests.test_services.test_statement_import._placement_builder import _seed_import
-from tests.test_services.test_statement_match._builders import a_scope, a_submission
 
 _DAY = timedelta(days=1)
 _CONTROLS = REPO_ROOT / "tests" / "figures" / "controls"
@@ -166,7 +169,7 @@ def _open_the_shop(seed_user, period, *, bank, matches=False):
     """Make the shop's account, its purchase and the bank's file.
 
     *bank* is what the file says it took that day, and what it held four days after.
-    *matches*: the file's line is matched to the purchase.
+    *matches*: the file's line is matched to the purchase, which takes the bank's amount.
     """
     bank_took, bank_holds = bank
     opened = period.start_date
@@ -183,13 +186,16 @@ def _open_the_shop(seed_user, period, *, bank, matches=False):
     purchase = bought(envelope, Decimal("5.00"), day, bank_day=day)
     db.session.refresh(envelope)
     transaction_service.settle_from_entries(envelope)
-    _seed_import(
+    seed_import(
         account, stated=bank_holds, effective_on=opened + 6 * _DAY,
         lines=[(day, f"-{bank_took}")], period=(opened - _DAY, opened + 6 * _DAY),
     )
     db.session.commit()
     if matches:
-        matched(BankStatementLine.query.filter_by(account_id=account.id).one(), purchase)
+        matched(
+            BankStatementLine.query.filter_by(account_id=account.id).one(), purchase,
+            difference=None if bank_took == "5.00" else Decimal("5.00") - Decimal(bank_took),
+        )
         db.session.commit()
     return _Shop(
         account=account.id, category=seed_user["categories"]["Groceries"].id, day=day,
@@ -264,6 +270,42 @@ def test_a_purchase_a_day_later_ends_an_offset_that_held(plant_and_read, read_ne
     assert planted.moves[f"bank/{shop.account}/{shop.day}/off_by"] == ("0.00", "5.00")
     assert planted.moves[f"bank/{shop.account}/in-all/constant_offset"] == ("0.00", "None")
     assert planted.after == planted.read
+
+
+@pytest.mark.usefixtures("world")
+def test_a_matched_amount_is_the_banks_after_the_renumbering(
+    plant_and_read, seed_user, periods,
+):
+    """He entered 5.00 and the line it is matched to says 7.00, so 7.00 is what is read.
+
+    The match names the purchase that takes what its line comes to, by a key to its own list
+    of members and not to the purchase: left at the old number, it names none, and 5.00 is read.
+    """
+    shop = _open_the_shop(seed_user, periods[2], bank=("7.00", "993.00"), matches=True)
+
+    planted = plant_and_read("planned_bill", "balance", "paycheck", "cell", "plan", "sheet")
+
+    held = f"balance/{shop.account}/{shop.day}"
+    assert (planted.before[held], planted.after[held]) == ("993.00", "993.00")
+    assert planted.after == planted.read
+
+
+@pytest.mark.usefixtures("world")
+def test_a_purchase_its_line_says_otherwise_of_is_passed_over(
+    plant_and_read, read_near, seed_user, periods,
+):
+    """Undoing its match would give back the 5.00 he entered for the line's 7.00.
+
+    That moves its account 2.00 beside the day, so it is not taken, and no other purchase has a
+    bank file to be held to.
+    """
+    shop = _open_the_shop(seed_user, periods[2], bank=("7.00", "993.00"), matches=True)
+    read_near(shop.day)
+
+    planted = plant_and_read("purchase_bank_day", *_BY_ITS_DAY)
+
+    assert f"balance/{shop.account}/{shop.day}" in planted.before
+    assert planted.must is None
 
 
 def test_a_planned_bill_a_dollar_more(plant_and_read, world):
@@ -408,7 +450,7 @@ class TestACard:
         _an_envelope(seed_user, periods[5], category, account=charged)
         _an_envelope(seed_user, periods[6], category)
         soonest = _an_envelope(seed_user, periods[5], category)
-        _seed_import(
+        seed_import(
             charged, stated="-100.00", effective_on=day + 3 * _DAY, lines=[],
             period=(day - _DAY, day + 3 * _DAY),
         )
@@ -453,7 +495,7 @@ class TestACard:
     ):
         """Its statement and its path follow from the terms: the limit speaks for them."""
         _an_envelope(seed_user, periods[5], "Rent")
-        set_terms(charged.id, seed_user["user"].id, _TERMS_FROM, _terms(due_day=27, days=22))
+        set_terms(charged.id, seed_user["user"].id, TERMS_FROM, card_terms(due_day=27, days=22))
         db.session.commit()
         planted = plant_and_read(
             "card_charge", "income", "outstanding", "card", beside=_read_today())
@@ -462,8 +504,8 @@ class TestACard:
         assert planted.after == planted.must
 
     @pytest.mark.parametrize("limits", [
-        {_TERMS_FROM: "500.00"}, {None: "500.00"},
-        {None: "400.00", _TERMS_FROM: "500.00"}, {None: "500.00", CALENDAR_DATE_MAX: "400.00"},
+        {TERMS_FROM: "500.00"}, {None: "500.00"},
+        {None: "400.00", TERMS_FROM: "500.00"}, {None: "500.00", CALENDAR_DATE_MAX: "400.00"},
     ], ids=["terms from a day", "starting terms", "changed since", "to change later"])
     def test_a_limit_a_dollar_more(self, plant_and_read, charged, seed_user, limits):
         """100.00 of 500.00 is 20.00%; of 501.00 it is 19.96%, with 401.00 left.
@@ -473,7 +515,7 @@ class TestACard:
         """
         for begin, limit in limits.items():
             set_terms(charged.id, seed_user["user"].id, begin, {
-                **_terms(due_day=27, days=22), "credit_limit": Decimal(limit),
+                **card_terms(due_day=27, days=22), "credit_limit": Decimal(limit),
             })
         db.session.commit()
         planted = plant_and_read("card_limit", "card")
@@ -486,7 +528,7 @@ class TestACard:
 
     def test_a_limit_stated_where_the_terms_left_it_out(self, plant_and_read, charged, seed_user):
         """100.00 of the 1,000.00 is 10.00%, with 900.00 left."""
-        set_terms(charged.id, seed_user["user"].id, _TERMS_FROM, _terms(due_day=27, days=22))
+        set_terms(charged.id, seed_user["user"].id, TERMS_FROM, card_terms(due_day=27, days=22))
         db.session.commit()
         planted = plant_and_read("card_limit", "card")
         used = f"card/{charged.id}/credit_used"
@@ -511,6 +553,77 @@ def test_the_last_payment_of_a_loan_a_cent_more(plant_and_read, records):
         f"{paid}/cash": ("100.00", "100.01"), f"{paid}/principal": ("100.00", "100.01"),
     }
     assert planted.after == planted.must
+
+
+def test_the_last_of_two_payments_due_on_one_day_is_the_later_made(
+    seed_user, plant_and_read, records,
+):
+    """A third payment of the installment, 50.00 that left a day before the others, is its last."""
+    second = db.session.query(Transfer).filter_by(
+        to_account_id=records.car_loan, settled_figure=Decimal("100.00")).one()
+    create_settled_transfer(
+        seed_user, second.from_account, second.to_account, second.pay_period,
+        amount=Decimal("50.00"), settled_on=records.installment - _DAY,
+        due_date=records.installment,
+    )
+    db.session.commit()
+
+    planted = plant_and_read("loan_payment", "loan")
+
+    paid = f"loan/{records.car_loan}/{records.installment}/3"
+    assert planted.moves == {
+        f"{paid}/cash": ("50.00", "50.01"), f"{paid}/principal": ("50.00", "50.01"),
+    }
+    assert planted.after == planted.must
+
+
+def _match_to_one_line(records, line, *payments):
+    """Match the car loan's *payments*, each by its amount, to one line of savings' bank file.
+
+    One alone takes the line's amount where that is another.
+    """
+    day = records.installment
+    paid = [
+        db.session.query(Transfer).filter_by(
+            to_account_id=records.car_loan, settled_figure=Decimal(amount)).one()
+        for amount in payments
+    ]
+    savings = db.session.get(Account, paid[0].from_account_id)
+    seed_import(savings, lines=[(day, line)], period=(day - _DAY, day + _DAY))
+    db.session.flush()
+    beyond = Decimal(line) + sum(map(Decimal, payments))
+    matched(
+        BankStatementLine.query.filter_by(account_id=savings.id).one(),
+        *(event_of(payment) for payment in paid),
+        difference=None if beyond == 0 else beyond,
+    )
+    db.session.commit()
+
+
+@pytest.mark.parametrize("line, held, more", [
+    ("-100.00", "100.00", "100.01"), ("-101.00", "101.00", "101.01"),
+], ids=["as entered", "another amount"])
+def test_the_last_payment_matched_to_a_line_a_cent_more(
+    plant_and_read, records, line, held, more,
+):
+    """What the bank says left savings is what was paid, though 100.00 was entered."""
+    _match_to_one_line(records, line, "100.00")
+
+    planted = plant_and_read("loan_payment", "loan")
+
+    paid = f"loan/{records.car_loan}/{records.installment}/2"
+    assert planted.moves == {f"{paid}/cash": (held, more), f"{paid}/principal": (held, more)}
+    assert planted.after == planted.must
+
+
+def test_a_last_payment_that_shares_its_line_is_passed_over(plant_and_read, records):
+    """One line of 600.00 paid both, so a cent more of it could be the other's."""
+    _match_to_one_line(records, "-600.00", "500.00", "100.00")
+
+    planted = plant_and_read("loan_payment", "loan")
+
+    assert f"loan/{records.car_loan}/{records.installment}/2/cash" in planted.before
+    assert planted.must is None
 
 
 class TestAPaidPlan:

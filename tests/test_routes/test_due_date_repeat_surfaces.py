@@ -37,22 +37,22 @@ from app.models.transfer import Transfer
 from app.services.pay_calendar import calendar_for
 from app.services.planned_rows_books import first_row_an_opening_strands
 from app.utils.dates import display_today
+from tests._card_payments import (
+    DUE_ON_THE_27TH,
+    FIRST_PAYDAY,
+    due_date_transfer,
+    generate_payments,
+)
+from tests._card_terms import named_card
 from tests._events import transferred
 from tests._test_helpers import cadence_payload, create_account_of_type
-from tests.test_services.test_due_date_repeat_read_pass import (
-    _DUE_ON_27,
-    _JAN_2,
-    _card,
-    _generate,
-    _payment,
-)
 
 def _preview(auth_client, seed_user, to_account):
     """GET the preview of a repeat on each due date into *to_account*, from Jan 2."""
     return auth_client.get(
         "/templates/preview-recurrence",
         query_string={
-            **cadence_payload(unit=RecurrenceUnitEnum.DUE_DATE, starts_on=_JAN_2),
+            **cadence_payload(unit=RecurrenceUnitEnum.DUE_DATE, starts_on=FIRST_PAYDAY),
             "from_account_id": seed_user["account"].id,
             "to_account_id": to_account.id,
         },
@@ -80,8 +80,8 @@ def _generated(seed_user, card, name="Pay the Visa"):
     Generated over every saved paycheck (``seed_periods``): Jan 27, Feb 27,
     Mar 27 and Apr 27.
     """
-    template = _payment(seed_user, card, name=name)
-    _generate(seed_user, template)
+    template = due_date_transfer(seed_user, card, name=name)
+    generate_payments(seed_user, template)
     db.session.commit()
     return template
 
@@ -98,7 +98,7 @@ class TestThePreview:
         the card's dates and not every paycheck.
         """
         with app.app_context():
-            card = _card(seed_user)
+            card = named_card(seed_user)
             db.session.commit()
 
             resp = _preview(auth_client, seed_user, card)
@@ -146,8 +146,8 @@ class TestTheRecurringPage:
         """
         with app.app_context():
             # Every statement falls due on the 15th, whatever day it closes.
-            card = _card(seed_user, due_day=15, days=25)
-            _payment(seed_user, card, starts_on=seed_periods_today[0].start_date)
+            card = named_card(seed_user, due_day=15, days=25)
+            due_date_transfer(seed_user, card, starts_on=seed_periods_today[0].start_date)
             db.session.commit()
             today = date.today()
             next_due = (
@@ -178,19 +178,19 @@ class TestTheBooksRefusals:
         nothing: no row sits on the card before Jan 27.
         """
         with app.app_context():
-            card = _card(seed_user)
+            card = named_card(seed_user)
             _generated(seed_user, card)
             calendar = calendar_for(seed_user["user"].id)
 
             stranded = first_row_an_opening_strands(
-                card.id, _DUE_ON_27[0], calendar, display_today(),
+                card.id, DUE_ON_THE_27TH[0], calendar, display_today(),
             )
 
             assert (stranded.name, stranded.compared.day, stranded.is_hidden) == (
-                "Pay the Visa", _DUE_ON_27[0], False,
+                "Pay the Visa", DUE_ON_THE_27TH[0], False,
             )
             assert first_row_an_opening_strands(
-                card.id, _DUE_ON_27[0] - timedelta(days=1), calendar, display_today(),
+                card.id, DUE_ON_THE_27TH[0] - timedelta(days=1), calendar, display_today(),
             ) is None
 
     def test_an_archived_payments_rows_are_read_off_its_walk(
@@ -204,7 +204,7 @@ class TestTheBooksRefusals:
         the warning's absence is the walk's.
         """
         with app.app_context():
-            card = _card(seed_user)
+            card = named_card(seed_user)
             template = _generated(seed_user, card)
             assert auth_client.post(
                 f"/transfers/{template.id}/archive",
@@ -214,11 +214,11 @@ class TestTheBooksRefusals:
             caplog.set_level(logging.WARNING)
 
             stranded = first_row_an_opening_strands(
-                card.id, _DUE_ON_27[0], calendar_for(seed_user["user"].id), display_today(),
+                card.id, DUE_ON_THE_27TH[0], calendar_for(seed_user["user"].id), display_today(),
             )
 
             assert (stranded.name, stranded.compared.day, stranded.is_hidden) == (
-                "Pay the Visa", _DUE_ON_27[0], True,
+                "Pay the Visa", DUE_ON_THE_27TH[0], True,
             )
             assert "Counting every hidden row" not in caplog.text
 
@@ -230,7 +230,7 @@ class TestTheBooksRefusals:
         the revert would be refused as a schedule that cannot be read.
         """
         with app.app_context():
-            card = _card(seed_user)
+            card = named_card(seed_user)
             first = _rows(_generated(seed_user, card))[0]
             transferred(first)
             db.session.commit()

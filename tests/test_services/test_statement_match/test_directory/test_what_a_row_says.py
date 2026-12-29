@@ -21,20 +21,19 @@ from app.services.statement_match._section import merchant_summary
 from app.utils.dates import display_today
 
 from tests._empty import EMPTY_DICT
-from tests._test_helpers import create_account_of_type
-from tests.test_services.test_statement_match._builders import (
+from tests._filed_lines import an_unexplained_outflow, filed_by
+from tests._ledger_rows import a_transaction
+from tests._review_pass import a_scope
+from tests._statement_rows import (
     a_bank_line,
     a_merchant,
     a_rule,
-    a_scope,
     a_sighting,
-    a_transaction,
     an_import,
-    an_unexplained_outflow,
-    filed_by,
     the_merchant_id,
-    the_accounts,
 )
+from tests._test_helpers import create_account_of_type
+from tests.test_services.test_statement_match._builders import the_accounts
 
 from ._helpers import _directory, _named, _says
 

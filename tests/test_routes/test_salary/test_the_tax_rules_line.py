@@ -30,9 +30,9 @@ from app.enums import WithholdingKindEnum
 from app.extensions import db
 from app.services.tax_config_service import TaxLawBasis
 from app.tax_law import TaxLaw
+from tests._salary_profiles import day_job_profile
 from tests._test_helpers import add_test_pay_stub, made_up_state, made_up_year
 
-from ._helpers import _create_profile
 
 #: North Carolina in 2025 only: a 2026 paycheck is priced on 2025's rules.
 _NC_TO_2025 = TaxLaw(years=(
@@ -102,7 +102,7 @@ class TestTheCockpitSaysWhichYearsRules:
         """
         tax_law(_NC_TO_2025)
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             stub_day = seed_periods[2].start_date
             add_test_pay_stub(
                 profile, stub_day, "2884.62",
@@ -139,7 +139,7 @@ class TestTheCockpitSaysWhichYearsRules:
         """
         tax_law(_NC_TO_2025)
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             card = _card(_fragment(auth_client, profile, seed_periods[3]))
 
@@ -154,7 +154,7 @@ class TestTheCockpitSaysWhichYearsRules:
         """2026 is in the law: neither the hero nor the card says a word of rules."""
         tax_law(_NC_TO_2026)
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             html = _cockpit(auth_client, seed_periods[5])
             fragment = _fragment(auth_client, profile, seed_periods[3])
@@ -182,7 +182,7 @@ class TestTheCockpitSaysWhichYearsRules:
         """
         tax_law(_SC_2026_WITHOUT_ITS_STATE)
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             profile.state_code = "SC"
             db.session.commit()
             per_part = (
@@ -216,7 +216,7 @@ class TestTheProjectionLedgerSaysWhichYearsRules:
         tax_law(_NC_TO_2026)
         assert seed_periods_52[-1].start_date.year == 2027
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             resp = auth_client.get(f"/salary/{profile.id}/projection")
             assert resp.status_code == 200

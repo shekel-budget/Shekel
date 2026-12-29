@@ -7,10 +7,12 @@ shipped ``upgrade``:
 * **each payment is a one-time transfer, settled, matched on both
   statements**: a twin of the same payment made through the doors
   (:func:`~._helpers.a_twin`) ends the same in every column of the six tables
-  but each row's own id, instants and revision and the definition's name, once
-  ``7c2e9f4b1d60``, which every database runs after this revision, takes the
-  date off the price it wrote;
-* **each side is dated by its own line**, and the transfer sits in the
+  but each row's own id, instants and revision, the definition's name and the
+  day of the side matched second, once ``7c2e9f4b1d60``, which every database
+  runs after this revision, takes the date off the price it wrote;
+* **each side is dated by its own line**: the conversion stored both days, and
+  the doors store neither over a transfer that is Paid already (step#7252), so
+  the two are held to what each side reads; and the transfer sits in the
   paycheck it left checking in;
 * **the free name** numbers each definition past every name the owner holds,
   in the order the payments left checking;
@@ -30,10 +32,12 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from app.extensions import db
+from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service
 from app.utils.dates import display_today
 from tests._cards import add_card
+from tests._events import event_of
 from tests._explained import lines_explained_on
 from tests.test_models._default_amount_drop import take_the_first_prices_dates_away
 
@@ -67,6 +71,10 @@ _OWN = frozenset({
     "match_id", "bank_statement_line_id", "transaction_entry_id", "rest_entry_id", "name",
     "created_at", "updated_at", "version_id",
 })
+
+#: A side's days, which a match reads off its line and stores only on a payment it makes: the
+#: paying line's match paid the twin, and the card's then wrote nothing on it.
+_READ_OFF_THE_LINE = ("settled_on", "settled_day_basis_id", "purchased_on")
 
 _DEFINITION = (
     "SELECT d.* FROM budget.transfer_templates d JOIN budget.transfers x "
@@ -109,14 +117,21 @@ def _stored(sql, transfer_id):
 
 
 def _written_for(transfer_id):
-    """Every row the six tables hold for transfer *transfer_id*, as :func:`_stored` reads them."""
-    return {
+    """Every row the six tables hold for transfer *transfer_id*, and the day each side reads."""
+    written = {
         name: _stored(sql, transfer_id)
         for name, sql in (
             ("definition", _DEFINITION), ("prices", _PRICES),
             ("transfer", _TRANSFER), ("sides", _SIDES), ("matches", _MATCHES),
             ("members", _MEMBERS), ("creations", _CREATIONS),
         )
+    }
+    for side in written["sides"]:
+        for column in _READ_OFF_THE_LINE:
+            del side[column]
+    payment = event_of(db.session.get(Transfer, transfer_id))
+    return written | {
+        "days": [side.bank_day for side in payment.sides], "happened": payment.held_happened_on,
     }
 
 

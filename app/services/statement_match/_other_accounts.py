@@ -55,8 +55,7 @@ from ._subjects import CandidateRow, RowKind
 from ._valuation import recorded_rows
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
-    from app.services.cash_ledger import AmountBasis
-    from app.services.pay_calendar import PayCalendar
+    from app.services.balance_at import BalanceContext
 
     from ._accounts import PassAccounts
 
@@ -99,8 +98,7 @@ class RowsOnOtherAccounts:
 
 
 def rows_on_other_accounts(
-    accounts: "PassAccounts", calendar: "PayCalendar", basis: "AmountBasis",
-    planned_in: "Collection[int]",
+    accounts: "PassAccounts", ctx: "BalanceContext", planned_in: "Collection[int]",
 ) -> RowsOnOtherAccounts:
     """Return what the owner recorded on every account but the statement's.
 
@@ -109,8 +107,7 @@ def rows_on_other_accounts(
 
     Args:
         accounts: The owner, and the account the statement is for.
-        calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`.
-        basis: The pass's :class:`~app.services.cash_ledger.AmountBasis`.
+        ctx: The review's read pass.
         planned_in: The ids of the paychecks the statement covers
             (:func:`~._covered.covered_paychecks`), the only ones whose plans
             are read.
@@ -127,7 +124,7 @@ def rows_on_other_accounts(
     if not names:
         return RowsOnOtherAccounts(rows=(), unpriceable_count=0)
     shares = [
-        share for share in recorded_on(names.keys(), basis.scenario_id)
+        share for share in recorded_on(names.keys(), ctx.scenario_id)
         if not isinstance(share.plan, TransferLeg)
     ]
     taken = explained([share.side.id for share in shares])
@@ -135,12 +132,10 @@ def rows_on_other_accounts(
     recorded = [
         (account_of[row.row_id], row)
         for row in recorded_rows(
-            (share for share in shares if share.side.id not in taken), calendar,
+            (share for share in shares if share.side.id not in taken), ctx.calendar(),
         )
     ]
-    planned, unpriceable = planned_rows(
-        names.keys(), planned_in, calendar, basis,
-    )
+    planned, unpriceable = planned_rows(names.keys(), planned_in, ctx)
     return RowsOnOtherAccounts(
         rows=tuple(
             RowOnAnotherAccount(row=row, account_name=names[account_id])

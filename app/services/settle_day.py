@@ -40,6 +40,7 @@ from app import ref_cache
 from app.enums import SettledDayBasisEnum
 from app.models.mixins import reject_settle_instant
 from app.models.transaction_entry import TransactionEntry
+from app.utils.bank_line_days import bought_day
 from app.utils.kinds_of_day import MovedOn
 
 
@@ -273,3 +274,24 @@ def recorded_settle_day(row: TransactionEntry) -> Optional[SettleDay]:
     if row.line_day is not None:
         return SettleDay(day=row.line_day, basis=SettledDayBasisEnum.OBSERVED)
     return settle_day_from_columns(row.settled_on, row.settled_day_basis_id)
+
+
+def recorded_bought_day(purchase: TransactionEntry) -> date:
+    """Return the day *purchase* was bought: his own, unless its bank lines refute it.
+
+    :func:`recorded_settle_day` for the other day a purchase carries (step#7252): what is
+    stored is the day he gave, and a line matched to it answers in its place only where the
+    bank had taken the money before then (``bank_line_days.bought_day``).
+
+    Args:
+        purchase: The purchase to read, matched or not.
+
+    Returns:
+        The day.
+    """
+    if purchase.line_posted_first is None:
+        return purchase.purchased_on
+    return bought_day(
+        purchase.purchased_on,
+        posted_first=purchase.line_posted_first, made_on=purchase.line_spent_on,
+    )

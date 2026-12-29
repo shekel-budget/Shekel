@@ -3,8 +3,8 @@
 from app.extensions import db
 from app.models.account import Account
 from tests._empty import EMPTY_DICT
+from tests._statement_forms import rule_form_controls
 from tests._statement_rows import a_merchant, a_rule, the_merchant_id
-from tests.test_routes._statement_forms import rule_form_controls
 
 from ._helpers import (
     _url, _page, _counts, _edit_links, _save_action, _rows, _rule_of, _the_groceries, _opened,

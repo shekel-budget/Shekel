@@ -39,16 +39,13 @@ from tests._card_items import held_cash_back_item
 from tests._empty import EMPTY_LIST
 from tests._events import Plan, WhoSaid, all_events, bought, event, share_for
 from tests._request_race import race_two_requests, signed_in_clients
+from tests._review_pass import a_scope
 from tests._seed_owner_fixtures import build_periods_today
+from tests._statement_forms import form_fields
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_account_of_type
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_routes.test_card_rewards_card import _card, _page, _posted
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    an_import,
-)
 
 #: How every refusal ends.
 _UNCHANGED = "  Nothing was changed."

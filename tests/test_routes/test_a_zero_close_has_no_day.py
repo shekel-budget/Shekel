@@ -24,8 +24,8 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from tests._events import events_of
+from tests._statement_forms import form_fields
 from tests._test_helpers import create_account_of_type, create_transfer, typed
-from tests.test_routes._statement_forms import form_fields
 
 _SENTENCE = (
     "A $0.00 close moved no money, so it has no day. Type the amount the "

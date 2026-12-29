@@ -6,10 +6,10 @@ from app.services.pay_calendar import FiledRow, calendar_for
 from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import parent_of
 from tests._events import Plan, event_of
-from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
 from tests._test_helpers import rendered_transfer_amount
+from tests.test_integration._live_loan_transfer import first_loan_payment, side_leg
 
-from ._helpers import _LIVE_PITI, _derived_loan_transfer, _sides
+from ._helpers import _LIVE_PITI, _sides
 
 
 class TestEveryDoorReachesTheSameFigure:
@@ -27,7 +27,7 @@ class TestEveryDoorReachesTheSameFigure:
         (ruling R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             xfer_id = xfer.id
 
         response = auth_client.post(f"/transfers/instance/{xfer_id}/mark-done")
@@ -36,7 +36,7 @@ class TestEveryDoorReachesTheSameFigure:
         with app.app_context():
             for account_id in _sides(xfer_id):
                 assert settled_contribution(
-                    parent_of(_side_leg(xfer_id, account_id)),
+                    parent_of(side_leg(xfer_id, account_id)),
                 ) == _LIVE_PITI
             moved = event_of(Plan(xfer_id, is_transfer=True))
             assert moved.amount == _LIVE_PITI
@@ -58,7 +58,7 @@ class TestEveryDoorReachesTheSameFigure:
         born -- the same account (ruling R-BAL167 class 1).
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             xfer_id, leg_account_id = xfer.id, xfer.from_account_id
 
         response = auth_client.post(
@@ -71,7 +71,7 @@ class TestEveryDoorReachesTheSameFigure:
         with app.app_context():
             for account_id in _sides(xfer_id):
                 assert settled_contribution(
-                    parent_of(_side_leg(xfer_id, account_id)),
+                    parent_of(side_leg(xfer_id, account_id)),
                 ) == _LIVE_PITI
             moved = event_of(Plan(xfer_id, is_transfer=True))
             assert moved.amount == _LIVE_PITI
@@ -108,7 +108,7 @@ class TestEveryDoorReachesTheSameFigure:
         balance:X-bi-6-4d-2).
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             xfer_id = xfer.id
             version = xfer.version_id
             # Exactly what the rendered form carries back: the value already in
@@ -145,7 +145,7 @@ class TestEveryDoorReachesTheSameFigure:
         with app.app_context():
             for account_id in _sides(xfer_id):
                 assert settled_contribution(
-                    parent_of(_side_leg(xfer_id, account_id)),
+                    parent_of(side_leg(xfer_id, account_id)),
                 ) == _LIVE_PITI
             moved = event_of(Plan(xfer_id, is_transfer=True))
             assert moved.amount == _LIVE_PITI
@@ -171,7 +171,7 @@ class TestEveryDoorReachesTheSameFigure:
         being born -- the same account (ruling R-BAL167 class 1).
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             xfer_id, leg_account_id = xfer.id, xfer.from_account_id
             version = xfer.version_id
 
@@ -189,7 +189,7 @@ class TestEveryDoorReachesTheSameFigure:
         with app.app_context():
             for account_id in _sides(xfer_id):
                 assert settled_contribution(
-                    parent_of(_side_leg(xfer_id, account_id)),
+                    parent_of(side_leg(xfer_id, account_id)),
                 ) == _LIVE_PITI
             moved = event_of(Plan(xfer_id, is_transfer=True))
             assert moved.amount == _LIVE_PITI
@@ -211,7 +211,7 @@ class TestEveryDoorReachesTheSameFigure:
         same (ruling R-BAL167 class 1).
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             xfer_id = xfer.id
             account_id = xfer.from_account_id
             # The day the panel measures the offer against is the row's own
@@ -241,7 +241,7 @@ class TestEveryDoorReachesTheSameFigure:
         with app.app_context():
             for side_account_id in _sides(xfer_id):
                 assert settled_contribution(
-                    parent_of(_side_leg(xfer_id, side_account_id)),
+                    parent_of(side_leg(xfer_id, side_account_id)),
                 ) == _LIVE_PITI
             moved = event_of(Plan(xfer_id, is_transfer=True))
             assert moved.amount == _LIVE_PITI

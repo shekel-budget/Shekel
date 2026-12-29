@@ -610,7 +610,7 @@ def _hold_back(
     work.overridden_ids.append(row.id)
     if (
         named.dates is None or row.occurs_on is None or row.id in named.kept
-        or named.dates.names(row)
+        or named.dates.names(row.place_in_line, row.occurs_on)
     ):
         return
     work.off_schedule_ids.append(row.id)

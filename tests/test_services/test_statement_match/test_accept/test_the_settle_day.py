@@ -11,15 +11,9 @@ from app.services.balance_at import BalanceContext
 from app.services.statement_match import release_match
 
 from tests._events import BankDay, HowKnown, event, in_balance, payment_of
+from tests._ledger_rows import a_purchase, a_transaction, an_assertion
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_settled_cash_transaction
-
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_purchase,
-    a_transaction,
-    an_assertion,
-    an_import,
-)
 
 from ._helpers import _posted_cash_by_day, _submit
 
@@ -47,7 +41,7 @@ def _balance_on(seed_user, day):
 class TestARedatedSettleLeavesNoMovementBehind:
     """Finding **N-324**: every day assertion here had nothing on the OLD day.
 
-    ``_builders.a_transaction`` wrote ``status_id`` and ``settled_on``
+    ``a_transaction`` wrote ``status_id`` and ``settled_on``
     straight through the ORM until step#6466, and those rows held
     no ledger postings while the stored ledger lived, so a defect that left
     the OLD day's posting behind on a re-dated settle, the classic
@@ -148,19 +142,17 @@ class TestARedatedSettleLeavesNoMovementBehind:
 
 
 class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
-    """Plan step **X-az**: a confirmation writes the basis, not the day.
+    """Plan step **X-az**: a confirmation says how the day is known, and moves no day.
 
     **The reverse-direction half of finding N-332.**  The reconcile panel stamps
     the day the owner asserted a BALANCE for -- the money moved on or BEFORE it.
     When a bank line then posts on exactly that day the app has learned
-    something: the bound is the true posting day.  Nothing could record it,
-    because ``_apply_day``'s ``"unchanged"`` arm returned early and no settle
-    door fires when the day does not move, so such a row went on reporting
-    itself a bound forever.
+    something: the bound is the true posting day.  While the line is matched the
+    row says so, read off the line (step#7252): nothing is written on the row.
 
     **The DAY is unchanged, so the receipt is unchanged**: neither
     ``settled_count`` nor ``corrected_count`` moves, because nothing settled and
-    nothing was corrected.  What moves is the stored answer to *how is this day
+    nothing was corrected.  What moves is the answer to *how is this day
     known*, and with it the window the matcher would bound a future line by.
     """
 
@@ -228,16 +220,12 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
 
             assert event(purchase.ref).side.in_balance_id == linked_to
 
-    def test_a_row_already_observed_is_left_entirely_alone(self, app, seed_user):
-        """The early return survives: only a WEAKER basis is worth writing.
+    def test_a_purchase_is_left_entirely_alone(self, app, seed_user):
+        """Matched, undone and matched again, it is written by none of the three.
 
-        Without this arm the confirmation runs a full settle door on every
-        already-correct row of every accept -- an
-        optimistic-lock bump apiece (and a posting reconcile until
-        task#3097), for a column that is already right.
-
-        The purchase holds the bank's day from a first match since undone,
-        which leaves the day where it was.
+        A write raises its version, which refuses an edit form drawn before it for
+        nothing.  Between the two matches the bank's day is gone, since nobody gave the
+        purchase one (step#7252's Decision, comment 6444).
         """
         with app.app_context():
             made_on = seed_user["bootstrap_period"].start_date
@@ -253,20 +241,22 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
                 seed_user, statement, amount="-18.64", posted_on=bank_day,
             )
             db.session.flush()
+            before = event(purchase.ref).record.version
+            shown = BankDay(bank_day, HowKnown.BANK)
+
             first = _submit(seed_user, lines=[line], entries=[purchase])
+            db.session.flush()
+            assert event(purchase.ref).side.bank_day == shown
+
             release_match(
                 first.match_id, seed_user["user"].id, seed_user["account"].id,
             )
             db.session.flush()
-            assert event(purchase.ref).side.bank_day == BankDay(
-                bank_day, HowKnown.BANK,
-            )
-            before = event(purchase.ref).record.version
+            assert event(purchase.ref).side.bank_day is None
 
             _submit(seed_user, lines=[line], entries=[purchase])
             db.session.flush()
-
+            assert event(purchase.ref).side.bank_day == shown
             assert event(purchase.ref).record.version == before, (
-                "an already-observed row was written for nothing"
+                "a purchase that was there already was written by a match"
             )
-            assert event(purchase.ref).side.bank_day.known is HowKnown.BANK

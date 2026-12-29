@@ -24,11 +24,10 @@ from app.services.balance_at import BalanceContext
 from app.services.card_figures import CardNextPayment, CreditUsed
 from app.services.card_page import card_page_figures
 from app.services.card_terms import load_card_term_versions, set_terms
+from tests._card_payments import payday_payoff
+from tests._card_terms import TERMS_FROM, a_visa_with_no_terms, card_terms
 from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests.test_services.test_card_page_figures import _bought
-from tests.test_services.test_card_payment_follows_what_is_owed import _payoff
-from tests.test_services.test_card_payment_price import _dormant_card
-from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
 
 _JAN_8 = date(2026, 1, 8)
 _JAN_16 = date(2026, 1, 16)
@@ -52,13 +51,13 @@ def _page(card, as_of):
 
 def _limited_card(seed_user, seed_periods):
     """The example's card: its terms with a $5,000.00 limit, its purchases, its payoff."""
-    card = _dormant_card(seed_user)
-    set_terms(card.id, card.user_id, _TERMS_FROM, {
-        **_terms(27, 22), "credit_limit": Decimal("5000.00"),
+    card = a_visa_with_no_terms(seed_user)
+    set_terms(card.id, card.user_id, TERMS_FROM, {
+        **card_terms(27, 22), "credit_limit": Decimal("5000.00"),
     })
     db.session.flush()
     _bought(seed_user, card, seed_periods)
-    _payoff(seed_user, card)
+    payday_payoff(seed_user, card)
     return card
 
 
@@ -139,7 +138,7 @@ class TestTheCardArm:
     @pytest.mark.usefixtures("seed_periods")
     def test_a_dormant_card_with_no_payment(self, seed_user):
         """No terms and no payment: the card arm is there, and holds neither figure."""
-        card = _dormant_card(seed_user)
+        card = a_visa_with_no_terms(seed_user)
         db.session.commit()
 
         tile = _projections(seed_user, _JAN_8)[card.id]

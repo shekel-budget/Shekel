@@ -39,7 +39,7 @@ none (finding L1).  :func:`_side_record_fetches` counts those.
 """
 
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -53,11 +53,11 @@ from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import (
-    pay_calendar,
     reconcile_service,
     statement_match,
     transfer_service,
 )
+from app.services.balance_at import BalanceContext
 from app.services.money_moved import moved_on
 from app.services.statement_match import RowKind, accepted_register
 from app.services.statement_match._valuation import repriced
@@ -65,20 +65,17 @@ from app.services.transfer_legs import preload_side_records, transfer_side_leg
 from app.services.transfer_legs._leg import side_movements_key
 from app.utils.dates import display_today
 from tests._empty import EMPTY_LIST
+from tests._match_submission import a_submission
+from tests._reconcile_ticks import panel_typed_for
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
+    LoanSpec,
+    create_loan_account,
     create_settled_transfer,
     create_transfer,
     open_books_before_the_first_assertion,
-)
-from tests.test_services.test_loan_settled_legs._helpers import _loan
-from tests.test_services.test_reconcile_service._helpers import _reconciled
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_basis,
-    a_scope,
-    a_submission,
-    an_import,
 )
 
 from ._helpers import _savings
@@ -413,7 +410,11 @@ class TestNoPageReadsASideAlone:
         seen too (finding M2).
         """
         with app.app_context():
-            loan = _loan(seed_user)
+            loan = create_loan_account(seed_user, db.session, LoanSpec(
+                name="Settled Leg Loan", principal=Decimal("100000.00"), rate=Decimal("0.06000"),
+                term=360, origination_date=date(2026, 2, 1), payment_day=1,
+            ))
+            db.session.commit()
             for index in (3, 4, 5):
                 period = seed_periods[index]
                 _paid(
@@ -487,8 +488,7 @@ class TestNoReaderReadsASideAlone:
 
             with _sides_read_alone() as alone:
                 rows = statement_match.candidates_for(
-                    checking.id, pay_calendar.calendar_for(seed_user["user"].id),
-                    a_basis(seed_user),
+                    checking.id, BalanceContext.build(seed_user["user"].id),
                 ).rows
 
             assert {row.kind for row in rows} >= {RowKind.LEG, RowKind.SETTLEMENT}
@@ -503,7 +503,7 @@ class TestNoReaderReadsASideAlone:
         The candidates' fixture.  ``statement_match``'s re-price
         (``_valuation.repriced``, which the accept and the resolve call on
         every ticked row) re-reads each row: an offered leg through
-        ``offered_legs``, which holds no record to ask for (step#6229), and a
+        ``unpaid_leg``, which holds no record to ask for (step#6229), and a
         settled one through ``recorded_transfer_legs``, whose fill it shares.
         An offered leg that asked, or a settled one without the fill, would
         read its side alone.
@@ -670,7 +670,7 @@ class TestNoActReadsASideAlone:
 
             with _sides_read_alone() as alone:
                 reconcile_service.record_reconciliation(
-                    _reconciled(seed_user, observed_on=display_today()),
+                    panel_typed_for(seed_user, observed_on=display_today()),
                     reconcile_service.Ticks(
                         entry_ids=set(), transaction_ids=set(), corrections={},
                         transfer_ids=ticked, transfer_corrections={},
@@ -830,7 +830,7 @@ class TestAReconcileFetchesItsTransfersRecordsOnce:
 
             with _sides_read_alone() as alone, _side_record_fetches() as fetches:
                 reconcile_service.record_reconciliation(
-                    _reconciled(seed_user, observed_on=display_today()),
+                    panel_typed_for(seed_user, observed_on=display_today()),
                     reconcile_service.Ticks(
                         entry_ids=set(), transaction_ids=set(), corrections={},
                         transfer_ids=ticked, transfer_corrections={},
@@ -860,7 +860,7 @@ class TestAReconcileFetchesItsTransfersRecordsOnce:
 
             with _side_record_fetches() as fetches:
                 groups = outstanding_set_of(
-                    _reconciled(seed_user, observed_on=display_today()),
+                    panel_typed_for(seed_user, observed_on=display_today()),
                 ).groups
 
             assert {

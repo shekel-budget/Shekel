@@ -7,12 +7,11 @@ and nothing that folds them:
   * :class:`AnchorPoint` / :func:`resolve_anchor` -- the user's balance
     ASSERTION, read from the dated ``AccountAnchorHistory`` source of truth
     (E-19).  A stored fact, not a computed projection.
-  * :func:`planned_cash_rows` -- the account's still-PROJECTED
-    balance-contributing rows, unwindowed, plus one derived LEG per
-    still-projected transfer the account is on (plan step X-bi-6a, ruling
-    R-BAL13): the PLAN, which the seam's cash fold dates and values (ruling
-    R-G) because a plan's effective date depends on the reader's as-of and
-    this leaf reads no clock.
+
+**The PLAN is not among them** (step#5219).  What is still unpaid is the read pass's one
+list (:func:`app.services.balance_at.unpaid`), which the seam's cash fold dates and values
+(ruling R-G): a plan's effective date depends on the reader's as-of, and this leaf reads
+no clock.
 
 The loan analog is :mod:`app.services.loan_ledger._events`: both answer "what
 happened, and in what order", never "what is the balance at T" -- which is the
@@ -41,14 +40,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
-from app.models.transaction import Transaction
-from app.services.money_moved import Share, on_its_way
-from app.services.transfer_legs import PlanItem, planned_transfer_legs
-from app.utils.balance_predicates import (
-    balance_contributing_clause,
-    is_projected_clause,
-    owner_declared_clause,
-)
+from app.utils.balance_predicates import owner_declared_clause
 
 from ._amounts import ReconciledThrough
 
@@ -375,197 +367,4 @@ def reconciled_through(account_id: int) -> ReconciledThrough:
             owner_declared_clause(),
         )
         .scalar()
-    )
-
-
-def planned_cash_rows(
-    account_id: int, scenario_id: int,
-) -> list[PlanItem | Share]:
-    """Return an account's plan: its projected rows, transfer legs and money on its way.
-
-    The PLAN half of the cash event stream, and the structural twin of
-    :func:`app.services.money_moved.moved_on`: that half
-    is every DATED movement on the account, this half is everything the
-    projection must still hold -- three kinds since plan step
-    ``balance:X-bi-4a``, each a ruling:
-
-    **Money on its way is a plan item** (ruling **R-BAL77**): a purchase the bank
-    has not been seen to take (:func:`app.services.money_moved.on_its_way`), the
-    un-dated half of the ONE movement stream the settled twin reads the dated half
-    of.  It is worth its own figure and lands no earlier than the day it happened;
-    the Projected envelope it sits under reserves only its UNSPENT budget
-    (:func:`~._amounts._open_envelope`), so the two never hold the same dollars back
-    twice.
-
-    **A still-projected transfer's leg is DERIVED from the parent row, not read
-    off its shadow** (ruling **R-BAL13**).  The two shadow ``Transaction`` rows
-    the transfer service wrote beside each parent were that parent's
-    projection onto its two accounts, and until this step this loader was
-    kind-blind on ``transfer_id``: it loaded the shadow on this account and
-    the valuation walked it to the parent (the TRANSFER amount rule).  The row half of
-    the plan then EXCLUDED shadows, until plan step ``balance:X-bi-6-4d-2``
-    deleted them (ruling **R-BAL166**); no transaction row names a transfer
-    since.  The leg half is
-    :func:`app.services.transfer_legs.planned_transfer_legs` over
-    ``budget.transfers``: one :class:`~app.services.transfer_legs.TransferLeg`
-    per live still-projected transfer the account is on either side of, worth
-    the parent's resolved amount.  The settled twin reads a settled leg as its
-    side's DATED covering movement, which hangs off the transfer by a side
-    link since plan step ``balance:X-bi-6-4d-2``, and a still-Projected
-    transfer's sides hold no dated movement (the status-band rule,
-    :mod:`app.side_band_infrastructure`), so a leg cannot be counted by both
-    halves.  From plan step ``balance:X-bi-4a`` until plan step
-    ``balance:X-bi-6-5``'s third leaf the plan half also skipped a side whose
-    dated movement existed (ruling **R-BAL79**), the state that rule now
-    refuses at commit.  Where a shadow had drifted from its parent on period, due
-    date, deletion or scenario the plan followed the PARENT, which is ruling
-    **R-JA**'s direction; with the shadows gone the parent is the only row.
-
-    * a DATED movement carries the bank's day as a STORED fact, so its reader
-      hands it over valued and dated;
-    * a plan item cannot.  A projected row's effective date is
-      ``max(its attribution date, as_of + 1 day)`` and a movement in flight's
-      is ``max(the day it happened, as_of + 1 day)`` (ruling R-G: "a plan
-      cannot have already happened"), each a function of the READER's as-of
-      -- and this package reads no clock, deliberately (a walk that read one
-      made the posted ledger a function of when the sync happened to run, the
-      corruption shape plan step A3 removed from the loan side).
-
-    So this returns the items THEMSELVES and the seam's cash fold owns the
-    dating and the valuation, exactly as the loan plan's PLANNED tier lives in
-    ``balance_at._plan`` rather than in ``loan_ledger`` (plan step C6a's ruling,
-    restated for cash).  That is also why a row is returned as a plain row and
-    not a ``CashPlannedFact``: a fact type here would have to carry either no
-    date (a dataclass earning nothing over the row) or a clock-derived one (the
-    thing the ruling forbids); a movement in flight carries the day it
-    happened, which is a stored fact and not a derivation.
-
-    **It takes no period window, for the same reason its settled twin does not.**
-    An argument a caller can get wrong is a defect, not a contract (plan
-    Section 8): the loan fold once TOOK the period list its visibility rule
-    needed, and the grid passing a WINDOW moved a balance by $150,000.00 (plan
-    step B1).  A fold over a windowed plan is a fold over a different account.
-
-    The eligibility gate is the shared
-    :func:`~app.utils.balance_predicates.balance_contributing_clause`
-    (``is_deleted = FALSE AND status_id NOT IN (Cancelled)``) composed
-    with :func:`~app.utils.balance_predicates.is_projected_clause` -- the SQL form
-    of the very ``is_projected`` predicate
-    :func:`~app.services.cash_ledger.planned_deltas` re-applies when it values
-    these rows, so the loader and the door cannot disagree about which rows
-    are in the plan.  The status gate is redundant by construction (Projected
-    is not Cancelled) and composed anyway, so "which plans still stand" is
-    stated through the one shared clause rather than a hand-written filter.
-    The settled twin asks no such gate: money that moved counts whatever
-    became of its plan (step#6230).
-
-    **It applies no loader option** (task#4541, ruling#4568):
-    the fold prices the whole plan through
-    :func:`~app.services.cash_ledger.planned_deltas`, which loads what it
-    reads itself, and no reader of the fold's plan reads a row's pay period
-    (the calendar files each row by its ``pay_period_id`` column).  So the
-    pricing options it applied to both halves, and the period option beside
-    them, were a second home of the door's load and a load nothing read.
-
-    Args:
-        account_id: The account whose plan to load.
-        scenario_id: The budget scenario the rows live in.
-
-    Returns:
-        Every still-Projected contributing row of the account's OWN, followed
-        by one :class:`~app.services.transfer_legs.TransferLeg` per live
-        still-projected transfer the account is on, followed by one
-        :class:`~app.services.money_moved.Share` per un-dated purchase on the
-        account.  Unordered: the fold groups them by
-        day.
-    """
-    rows: list[PlanItem | Share] = (
-        _unwindowed_contributing_rows(
-            account_id, scenario_id, is_projected_clause(Transaction),
-        )
-    )
-    rows.extend(planned_transfer_legs(account_id, scenario_id, options=()))
-    rows.extend(on_its_way(account_id, scenario_id))
-    return rows
-
-
-def _unwindowed_contributing_rows(
-    account_id: int, scenario_id: int, narrowing,
-) -> list[Transaction]:
-    """Return an account's contributing rows in one scenario, narrowed by the caller.
-
-    The unwindowed ROW load behind the plan half of the cash event stream --
-    :func:`planned_cash_rows` above (still-Projected, and since plan step
-    X-bi-6a no transfer shadow).  **It was the one load behind BOTH halves
-    through ``X-bi-3e``**, the settled half narrowing it to the settled
-    statuses; since plan step ``balance:X-bi-4a`` the settled half reads no
-    row at all -- it is every dated MOVEMENT on the account, loaded with its
-    parent in one statement (``money_moved.moved_on``, ruling
-    **R-BAL80**)
-    -- so the four-relationship parent chain this loader's options then
-    carried no longer cost a fold anything on the settled side (ledger row
-    **BAL-501**, closed there).  What partitions the contributing set now is
-    the movement's DAY: dated movements are the actual, un-dated ones are in
-    flight, and this load is the plan's still-Projected rows beside them.
-
-    Kept where it is rather than folded into its one caller: the account /
-    scenario scope and the contributing gate are individually load-bearing,
-    and stating them once beside the narrowing parameter keeps "which rows
-    exist at all" a single clause rather than a filter written per caller.
-    ``selectinload(entries)`` was a third, a missing one being the seam that
-    shipped two different balances for one row in CRIT-01 / F-009; the
-    reservation's input is the plan door's own load since
-    task#4541 (:data:`~._input_graph.PROJECTION`), so no
-    caller can forget it.
-    PRIVATE, and out of the W9909 registry for the same reason as before:
-    an implementation detail of the loader, not a leaf surface.
-
-    **``joinedload(pay_period)`` was a THIRD option here and pay-calendar plan
-    step C4-a-1 deleted it, which is worth a paragraph because of what kept it
-    alive.**  It was the fold's -- ``_cash_plan._cash_plan`` read
-    ``txn.pay_period`` for its attribution clamp until that step moved the clamp
-    onto the owner's derived calendar.  Once that reader left, the load had no
-    consumer of its own at all: what it still did was warm SQLAlchemy's identity
-    map for a reader in another package, ``grid/_transaction_cell.html``, which
-    rendered ``t.pay_period.start_date`` from JINJA for its due-date caption.
-    Measured 2026-08-27 on a six-period ``/grid`` render carrying six projected
-    rows: 29 statements with the load and 35 without, of which
-    ``budget.pay_periods`` reads went 4 to 8 -- so deleting it alone would have
-    been a real regression, and keeping it would have written an accidental
-    cross-package coupling down as a contract.  Both halves went instead: the
-    two surfaces that draw that cell PUBLISH the payday it needs, and the load
-    went with the reader.  **The lesson is the shape rather than the site**: an
-    eager load whose stated reason has moved on is not dead weight, it is a
-    query budget some other reader is silently spending.
-
-    **The status narrowing is a clause PARAMETER, and stays in SQL.**  Loading the
-    whole contributing set and partitioning in Python would be one query instead
-    of two, and is rejected: the Projected half is roughly two years of forward
-    projection, so a post-filter would eager-load entries for the whole horizon to
-    keep the ~130 settled rows the walk wants -- and the settled half has a
-    consumer (the walk, and from plan step X-d until task#3133 the
-    posting writer) that never wants the plan at all.
-
-    Args:
-        account_id: The account whose rows to load.
-        scenario_id: The budget scenario the rows live in.
-        narrowing: The caller's narrowing as a SQLAlchemy boolean expression
-            over ``Transaction``, built from the shared builders in
-            :mod:`app.utils.balance_predicates`
-            (:func:`~app.utils.balance_predicates.is_projected_clause` for
-            the plan), never a status literal written at the call site.
-
-    Returns:
-        ``list[Transaction]`` -- the matching rows, unordered, with no
-        relationship loaded.
-    """
-    return (
-        db.session.query(Transaction)
-        .filter(
-            Transaction.account_id == account_id,
-            Transaction.scenario_id == scenario_id,
-            narrowing,
-            balance_contributing_clause(),
-        )
-        .all()
     )

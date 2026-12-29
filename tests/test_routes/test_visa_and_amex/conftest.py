@@ -7,11 +7,11 @@ from datetime import date
 import pytest
 
 from app.extensions import db
+from tests._card_terms import named_card
+from tests._held_clock import signed_in_on
+from tests._recurring_items import row_answering
 from tests.test_routes._not_in_the_balance import says_it_is_not_in
 from tests.test_routes.test_a_line_re_dated import _pay
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_services.test_due_date_repeat_read_pass import _card
 
 from ._helpers import _another, _paying
 
@@ -27,8 +27,8 @@ def _visa(request, auth_client, seed_user):
     *seed_periods* is asked for only so the paychecks exist.
     """
     request.getfixturevalue("seed_periods")
-    with _later(auth_client, _JAN_3):
-        card = _card(seed_user)
+    with signed_in_on(auth_client, _JAN_3):
+        card = named_card(seed_user)
         db.session.commit()
     return card
 
@@ -47,7 +47,7 @@ def _amex(request, auth_client, seed_user):
 def _the_payment(auth_client, seed_user, visa):
     """The payment into the Visa, January's paid on Jan 28."""
     template = _paying(auth_client, seed_user, visa)
-    with _later(auth_client, _JAN_28):
-        says_it_is_not_in(auth_client, _row_of(template, _JAN_27))
-        _pay(auth_client, _row_of(template, _JAN_27))
+    with signed_in_on(auth_client, _JAN_28):
+        says_it_is_not_in(auth_client, row_answering(template, _JAN_27))
+        _pay(auth_client, row_answering(template, _JAN_27))
     return template

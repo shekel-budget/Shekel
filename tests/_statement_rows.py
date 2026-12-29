@@ -1,6 +1,7 @@
 """The statement's side of a match: an import, its bank lines and their sightings.
 
-With them, the merchants a line names, the merchant rules a test stages or submits, and an
+With them, the bank's own id for a line, a whole import stored with its lines and the balance
+it states, the merchants a line names, the merchant rules a test stages or submits, and an
 account whose opening equity already accounts for a line.
 """
 
@@ -10,6 +11,8 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import StatementSourceEnum
 from app.extensions import db
+from app.models.account import AccountAnchorHistory
+from app.models.line_source_id import LineSourceId
 from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
 from app.models.statement_import import BankStatementLine, StatementImport, StatementLineSighting
@@ -433,3 +436,125 @@ def an_account_whose_books_hide_a_line(seed_user, seed_periods):
     )
     db.session.commit()
     return account, day
+
+
+def a_line_id(line, source_id, external_id):
+    """Stage and return *source_id*'s id *external_id* for *line*.
+
+    Args:
+        line: The recorded :class:`~app.models.statement_import.BankStatementLine`.
+        source_id: The ``ref.statement_sources`` id whose id this is.
+        external_id: What that source calls the line.
+
+    Returns:
+        The flushed :class:`~app.models.line_source_id.LineSourceId`.
+    """
+    row = LineSourceId(
+        account_id=line.account_id, source_id=source_id,
+        external_id=external_id, line_id=line.id,
+    )
+    db.session.add(row)
+    db.session.flush()
+    return row
+
+
+def _stored_file(account, lines, *, period=None, file_name="seed.csv"):
+    """Return the unsaved import of one SECU CSV on *account*, stating no balance.
+
+    Args:
+        account: The account the file is for.
+        lines: Its ``(day, amount)`` pairs, chronological.
+        period: The declared window ``(start, end)``, defaulting to the
+            lines' own extremes -- what a CSV declares.
+        file_name: Provenance, and the digest's seed.
+    """
+    days = [day for day, _ in lines]
+    start, end = period or (min(days), max(days))
+    return StatementImport(
+        account_id=account.id,
+        user_id=account.user_id,
+        source_id=ref_cache.statement_source_id(
+            StatementSourceEnum.SECU_CHECKING_CSV
+        ),
+        file_name=file_name,
+        file_digest=file_name.ljust(64, "0")[:64],
+        declared_start=start,
+        declared_end=end,
+    )
+
+
+def _store_line(statement, ordinal, day, amount, running):
+    """Record *statement*'s line of *amount* on *day*, *running* the balance beside it."""
+    line = BankStatementLine(
+        account_id=statement.account_id,
+        posted_on=day,
+        amount=Decimal(amount),
+        sequence_in_group=ordinal,
+    )
+    db.session.add(line)
+    db.session.flush()
+    db.session.add(StatementLineSighting(
+        account_id=statement.account_id, line_id=line.id, import_id=statement.id,
+        description="X", running_balance=running,
+    ))
+
+
+def seed_import(
+    account, *, stated=None, effective_on=None, proved=False, lines=(), **file,
+):
+    """Record one import and its lines directly, anchored or not.
+
+    Built through the models rather than through ``record_statement``, and
+    deliberately: these exercise the WALK and the RELEASE over what is stored,
+    so constructing the stored state directly keeps their tests from also being
+    tests of the door that writes it.  A placed figure is a LEVEL row naming
+    the import (plan step ``balance:X-bj-1``), written here as the door
+    writes it.
+
+    **How firmly the placed figure is held is not a parameter**, because it is
+    not stored (**ruling#5086**): the record works it out from the balances
+    standing beside it.  *proved* is the one part of it a file brings with it.
+
+    Args:
+        account: The account to record against.
+        stated: The header figure, or ``None`` for a file stating none.
+        effective_on: The day it is placed at, or ``None`` for unanchored.
+        proved: Whether the file states a balance beside every line, reaching
+            *stated* on *effective_on*, and so proves its own figure.
+        lines: ``(day, amount)`` pairs, chronological.
+        **file: The file's own ``period`` and ``file_name``, as
+            :func:`_stored_file` takes them.
+
+    Returns:
+        The staged :class:`~app.models.statement_import.StatementImport`.
+        Its level, when it placed one, names it.
+    """
+    assert not proved or (lines and effective_on), (
+        "a file proves a figure it placed, by the balances beside its lines"
+    )
+    row = _stored_file(account, lines, **file)
+    if stated is not None:
+        row.stated_balance = Decimal(stated)
+        row.stated_balance_on = effective_on or row.declared_end
+    db.session.add(row)
+    db.session.flush()
+    if effective_on is not None:
+        db.session.add(AccountAnchorHistory(
+            account_id=account.id,
+            anchor_balance=Decimal(stated),
+            observed_on=effective_on,
+            statement_import_id=row.id,
+        ))
+        db.session.flush()
+    running = None
+    if proved:
+        # The balance before the first line, so the chain reaches *stated*.
+        running = Decimal(stated) - sum(
+            Decimal(amount) for day, amount in lines if day <= effective_on
+        )
+    for ordinal, (day, amount) in enumerate(lines):
+        if proved:
+            running += Decimal(amount)
+        _store_line(row, ordinal, day, amount, running)
+    db.session.flush()
+    return row

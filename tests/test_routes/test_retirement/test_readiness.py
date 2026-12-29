@@ -9,7 +9,9 @@ from flask import template_rendered
 from app.extensions import db
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER, RETARGET_HEADER
 
-from ._helpers import _seed_overfunded, _seed_underfunded
+from tests.test_routes._retirement_page import seed_underfunded
+
+from ._helpers import _seed_overfunded
 
 
 class TestReadinessFragment:
@@ -48,7 +50,7 @@ class TestReadinessFragment:
         new answer and a card left un-refreshed would state a different plan
         from the verdict beside it.
         """
-        _seed_underfunded(seed_user, db.session)
+        seed_underfunded(seed_user, db.session)
         resp = auth_client.get(
             "/retirement/readiness", headers={"HX-Request": "true"},
         )
@@ -90,11 +92,11 @@ class TestReadinessFragment:
         The retire-later lever is asserted through its OUTCOME LINES rather
         than through a solved month count, because this fixture is
         deliberately ``not_within_cap`` on that lever (see
-        :func:`_seed_underfunded`) and so has no solved delay to compare.  The
+        :func:`seed_underfunded`) and so has no solved delay to compare.  The
         lines render in every state and carry that state's own figures, so a
         lever card that ignored the what-if would return them byte-identical.
         """
-        _seed_underfunded(seed_user, db.session)
+        seed_underfunded(seed_user, db.session)
 
         def fragment(query):
             """The lever card's solved contribution and its outcome lines."""
@@ -139,7 +141,7 @@ class TestReadinessFragment:
         so the headline shows the newly solved default while the stepper shows
         the entry, which is the pair a reader needs to compare.
         """
-        _seed_underfunded(seed_user, db.session)
+        seed_underfunded(seed_user, db.session)
         resp = auth_client.get(
             "/retirement/readiness?swr=2&contribution=250.00",
             headers={"HX-Request": "true"},
@@ -162,7 +164,7 @@ class TestReadinessFragment:
         must render with the "Was ...% funded" baseline and the
         points/dollars changes.
         """
-        _seed_underfunded(seed_user, db.session)
+        seed_underfunded(seed_user, db.session)
         resp = auth_client.get(
             "/retirement/readiness?swr=2", headers={"HX-Request": "true"},
         )
@@ -175,7 +177,7 @@ class TestReadinessFragment:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_lever_override_includes_lever_lines(self, auth_client, seed_user):
         """months=24 additionally renders the lever outcome lines."""
-        _seed_underfunded(seed_user, db.session)
+        seed_underfunded(seed_user, db.session)
         resp = auth_client.get(
             "/retirement/readiness?months=24",
             headers={"HX-Request": "true"},
@@ -185,7 +187,7 @@ class TestReadinessFragment:
         assert 'data-lever="retire-later"' in html
         assert "+24 months" in html
         # L5b (locked anatomy): the outcome line carries the shortfall
-        # dollars -- deterministic sign for _seed_underfunded, whose
+        # dollars -- deterministic sign for seed_underfunded, whose
         # funded ratio stays far below 1 at +24 months.
         assert "shortfall" in html
 
@@ -203,7 +205,7 @@ class TestReadinessFragment:
         not-within-180-months degenerate state (a $10k account at 7%
         cannot reach a ~$1.4M target).
         """
-        _seed_underfunded(seed_user, db.session)
+        seed_underfunded(seed_user, db.session)
         resp = auth_client.get(
             "/retirement/readiness?contribution=100.00",
             headers={"HX-Request": "true"},
@@ -221,7 +223,7 @@ class TestReadinessFragment:
         Consolidated from the retired /retirement/levers fragment tests
         (M2): a months-only request computes the levers with the
         contribution stepper at its solved default (~$1,200+/period for
-        _seed_underfunded's ~$1.3M shortfall over an AF of ~1,100), which
+        seed_underfunded's ~$1.3M shortfall over an AF of ~1,100), which
         exceeds the 23500 / 27 = $870.37 per-period limit headroom -- the
         honest over-headroom flag renders with the headroom figure, and
         the solved line reports 100.0% funded.
@@ -232,7 +234,7 @@ class TestReadinessFragment:
         runs on reaches one.  The figure was the 26 of a typical year until
         then, $903.85.
         """
-        _seed_underfunded(seed_user, db.session)
+        seed_underfunded(seed_user, db.session)
         resp = auth_client.get(
             "/retirement/readiness?months=24",
             headers={"HX-Request": "true"},

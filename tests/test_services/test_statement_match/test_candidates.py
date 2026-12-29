@@ -23,7 +23,8 @@ from app.enums import SettledDayBasisEnum, StatusEnum
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
-from app.services import pay_calendar
+from app.services import transaction_service
+from app.services.balance_at import BalanceContext
 from app.services.statement_match import (
     ReviewedRow,
     RowKind,
@@ -34,7 +35,12 @@ from app.services.statement_match import (
     DAY_WINDOW,
 )
 from tests._events import in_balance, payment_of
+from tests._ledger_rows import a_purchase, a_transaction, an_assertion
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
+    a_later_period,
     create_account_of_type,
     create_transfer,
     generate_row_of,
@@ -42,25 +48,11 @@ from tests._test_helpers import (
     settled_day_basis_id,
 )
 
-from ._builders import (
-    a_bank_line,
-    a_basis,
-    a_later_period,
-    a_purchase,
-    a_scope,
-    a_submission,
-    a_transaction,
-    an_assertion,
-    an_import,
-)
-
 
 def _candidate(seed_user, row_id, kind):
     """Return the candidate the matcher offers for one row, or ``None``."""
     rows = candidates_for(
-        seed_user["account"].id,
-        pay_calendar.calendar_for(seed_user["user"].id),
-        a_basis(seed_user),
+        seed_user["account"].id, BalanceContext.build(seed_user["user"].id),
     ).rows
     return next(
         (r for r in rows if r.row_id == row_id and r.kind is kind), None,
@@ -599,10 +591,9 @@ class TestEveryOFFEREDRowCanCarryItsOwnTokenBack:
             seed_user["bootstrap_period"], amount=Decimal("250.00"),
         )
         db.session.flush()
-        calendar = pay_calendar.calendar_for(seed_user["user"].id)
 
         offered = candidates_for(
-            seed_user["account"].id, calendar, a_basis(seed_user),
+            seed_user["account"].id, BalanceContext.build(seed_user["user"].id),
         ).rows
 
         assert offered, "the fixture offered nothing, so this graded nothing"
@@ -625,8 +616,8 @@ class TestTheCalendarIsTheOwnershipSCOPE:
     That property is the one constructor's (``_valuation.transaction_candidate``,
     and ``leg_candidate`` for a transfer), which a planned row and a recorded one
     are both built from: it answers nothing for a paycheck the calendar does not
-    carry.  Planned rows are also read by paycheck (``_candidates.planned_rows``),
-    which for them is defence in depth.
+    carry.  An UNPAID row in such a paycheck is refused before that, by the pass's list
+    of what is unpaid (a Decision on step#5219).
 
     **The scope is a PERIOD SET, not an owner comparison**, and it has been
     since pay-calendar plan step C4-a-4.  A first version of this docstring
@@ -647,9 +638,8 @@ class TestTheCalendarIsTheOwnershipSCOPE:
             a_purchase(seed_user, parent, amount="30.00")
             db.session.commit()
 
-            calendar = pay_calendar.calendar_for(seed_user["user"].id)
             rows = candidates_for(
-                seed_user["account"].id, calendar, a_basis(seed_user),
+                seed_user["account"].id, BalanceContext.build(seed_user["user"].id),
             ).rows
 
             assert rows
@@ -665,7 +655,7 @@ class TestTheCalendarIsTheOwnershipSCOPE:
         unstorable -- the builder states this owner, the period is somebody
         else's, and ``fk_transactions_owner_period`` refuses the INSERT -- so
         what it can still grade is the refusal.  The SCOPE is graded by
-        :func:`test_a_row_in_a_period_the_calendar_lacks_is_not_offered`
+        :func:`test_recorded_money_in_a_period_the_calendar_lacks_is_not_offered`
         below, which this step added for exactly that reason: without it,
         deleting either arm's filter leaves this suite green.
 
@@ -694,69 +684,76 @@ class TestTheCalendarIsTheOwnershipSCOPE:
                 pay_period_id=theirs.id,
             ).count() == 0
 
-    def test_a_row_in_a_period_the_calendar_lacks_is_not_offered(
+    @staticmethod
+    def _read_before(seed_user):
+        """Return a pass that has read its calendar, and a paycheck added after it did.
+
+        What a second tab adding a paycheck between a page's two reads does to it.
+        """
+        ctx = BalanceContext.build(seed_user["user"].id)
+        ctx.calendar()
+        return ctx, a_later_period(seed_user)
+
+    def test_recorded_money_in_a_period_the_calendar_lacks_is_not_offered(
         self, app, seed_user,
     ):
-        """Neither a bill nor a purchase is offered in a paycheck the calendar lacks.
+        """Neither a payment nor a purchase is offered in a paycheck the calendar lacks.
 
         **This replaces coverage plan step ``pay_calendar:C13-a`` removed.**
         The case it replaces fed the scan a FOREIGN-OWNER row, which the
         composite keys now refuse, and with it gone what keeps such a row out
         could be deleted with this module green -- measured, 869 passed.
 
-        The input is the one the keys still permit and the reconcile suite
-        already uses for the same clause
-        (``test_reconcile_service.test_the_outstanding_set
-        .TestTheScopeIsTheCALENDARsNotTheTables``):
-        the owner's OWN period, missing from the calendar the request was
-        scoped to.  Not hypothetical -- it is what a concurrent writer produces
-        between a request's calendar read and its scan.
-
-        **What this case fires on, measured rather than claimed** (2026-12-24,
-        each deleted in turn):
-
-        * the constructor's ``if period is None: return None`` -- **this case
-          FAILS**: the purchase is offered in no paycheck.
-        * ``planned_rows``' filter by paycheck -- this case still passes, and
-          so does every other here.  The constructor declines the row anyway, so
-          for one account's own page that filter is defence in depth.
+        The input is the one the keys still permit: the owner's OWN paycheck, added
+        after the pass read its calendar.  It fires on the constructors' ``if period is
+        None: return None``.
         """
         with app.app_context():
-            later = a_later_period(seed_user)
+            ctx, later = self._read_before(seed_user)
             bill = a_transaction(
                 seed_user, name="Internet", amount="60.00", period=later,
+                status=StatusEnum.DONE, settled_on=later.start_date,
             )
             envelope = a_transaction(
                 seed_user, name="Groceries", is_envelope=True, period=later,
             )
             purchase = a_purchase(seed_user, envelope, amount="30.00")
-            db.session.commit()
-
-            whole = pay_calendar.calendar_for(seed_user["user"].id)
-            short = pay_calendar.PayCalendar.from_paydays(
-                [
-                    (period.period_id, period.start_date)
-                    for period in whole.periods
-                    if period.period_id != later.id
-                ],
-                whole.eras,
-                seed_user["user"].id,
-                history_opens_on=None,
-            )
-            rows = candidates_for(
-                seed_user["account"].id, short, a_basis(seed_user),
-            ).rows
-            offered = {(row.kind, row.row_id) for row in rows}
-
-            assert (RowKind.TRANSACTION, bill.id) not in offered
-            assert (RowKind.PURCHASE, purchase.ref) not in offered
-            # ...and the same reader DOES offer a row the short calendar holds,
-            # so the assertions above cannot pass on an empty offer set.
+            transaction_service.settle_from_entries(envelope)
             inside = a_transaction(seed_user, name="Electricity")
             db.session.commit()
-            assert any(
-                row.row_id == inside.id and row.kind is RowKind.TRANSACTION
-                for row in candidates_for(
-                    seed_user["account"].id, short, a_basis(seed_user),
-                ).rows
+            recorded = {
+                (RowKind.SETTLEMENT, payment_of(bill).ref),
+                (RowKind.PURCHASE, purchase.ref),
+            }
+
+            def offered(read):
+                """Return the kind and id of each row checking is offered in *read*."""
+                rows = candidates_for(seed_user["account"].id, read).rows
+                return {(row.kind, row.row_id) for row in rows}
+
+            assert offered(ctx) == {(RowKind.TRANSACTION, inside.id)}
+            # ...and a pass that knows the paycheck offers all three.
+            assert offered(BalanceContext.build(seed_user["user"].id)) == {
+                (RowKind.TRANSACTION, inside.id), *recorded,
+            }
+
+    def test_an_unpaid_bill_in_a_period_the_calendar_lacks_is_refused_by_name(
+        self, app, seed_user,
+    ):
+        """The list refuses it, as every balance of the same pass does.
+
+        The bill was left out until step#5219 made what is unpaid one list, which a
+        balance reads too: leaving a bill out would take its money off the balance.
+        """
+        with app.app_context():
+            ctx, later = self._read_before(seed_user)
+            bill = a_transaction(
+                seed_user, name="Internet", amount="60.00", period=later,
             )
+            db.session.commit()
+
+            with pytest.raises(RuntimeError, match="does not hold") as refused:
+                candidates_for(seed_user["account"].id, ctx)
+
+            assert f"budget.transactions id={bill.id} " in str(refused.value)
+            assert f"pay period id={later.id}," in str(refused.value)

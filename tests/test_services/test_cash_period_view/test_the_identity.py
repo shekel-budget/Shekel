@@ -12,6 +12,7 @@ from app.services.balance_at._cash_fold import assembled_fold
 from app.services.balance_at._cash_periods import CashPeriodFigures, period_view_of
 from app.services.pay_calendar import PayCalendarError, PeriodWindow
 from tests._events import bought
+from tests._salary_profiles import job_paying, paycheck_of
 from tests._test_helpers import make_its_typed_balance_set_it, NO_TAX_LAW
 from tests._test_helpers import (
     add_txn,
@@ -19,6 +20,7 @@ from tests._test_helpers import (
     create_envelope_txn,
     create_settled_cash_transaction,
     derived_span,
+    generate_row_of,
     today_is,
     last_covered_day,
     period_window,
@@ -27,11 +29,6 @@ from tests._test_helpers import (
     restate_account_opening,
 )
 from tests._settle_days import display_instant
-from tests.test_services.test_income_service._helpers import (
-    _create_profile,
-    _make_salary_template,
-    _make_txn,
-)
 
 from ._helpers import _BOOKS_OPEN_ON, _EARLY_AS_OF, _view, _identity_holds
 
@@ -553,11 +550,11 @@ class TestTheViewCarriesTheBasisItWasValuedOn:
         tax_law(NO_TAX_LAW)
 
         account, scenario = seed_user["account"], seed_user["scenario"]
-        profile = _create_profile(seed_user["user"].id, scenario.id)
-        template = _make_salary_template(seed_user, profile)
+        profile = job_paying(seed_user["user"].id, scenario.id)
+        template = paycheck_of(seed_user, profile)
         db.session.commit()
         period = seed_periods[5]
-        txn = _make_txn(seed_user, period, template=template)
+        txn = generate_row_of(template, period)
         db.session.commit()
 
         view = period_view_of(

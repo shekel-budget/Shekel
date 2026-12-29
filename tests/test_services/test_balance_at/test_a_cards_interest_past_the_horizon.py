@@ -40,22 +40,18 @@ from app.services.balance_at import (
 )
 from app.services.balance_at._card_cycle_doors import card_interest
 from app.services.pay_period_admin import extend_pay_periods
+from tests._card_charges import post_charge
+from tests._card_payments import cancel_payment_due, worked_out_payment
+from tests._card_terms import a_visa, a_visa_with_no_terms, at_29_percent
+from tests._recurring_items import phone_bill_on_the_10th
 from tests._test_helpers import (
     make_transfer_template,
     populate_in_a_fresh_pass,
     today_is,
 )
+from tests._typed_balances import true_up_card
 from tests.test_services.test_balance_at.test_a_card_payment_past_the_horizon import (
-    _bill_on_the_10th,
     _past_the_horizon,
-)
-from tests.test_services.test_card_interest_for_a_cycle import _at_29, _spent
-from tests.test_services.test_card_interest_is_owed import _cancelled
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _dormant_card,
-    _works_out,
 )
 
 _ZERO = Decimal("0.00")
@@ -75,9 +71,9 @@ _EVERYTHING = CardPaymentModeEnum.CARD_BALANCE
 @pytest.fixture(name="card")
 def _owing(seed_user, seed_periods):
     """The card, $800.00 bought on it Apr 10, which is today only while it is recorded."""
-    card = _at_29(_card(seed_user))
+    card = at_29_percent(a_visa(seed_user))
     with today_is(_APR_10):
-        _spent(seed_user, card, seed_periods[7], "800.00", _APR_10)
+        post_charge(seed_user, card, seed_periods[7], "800.00", _APR_10)
     return card
 
 
@@ -115,7 +111,7 @@ class TestEachCloseAddsItsCharge:
         $794.32, x 0.016818166 = 13.359006; then 9 of $769.32, 782.679006 x
         0.007173453 = 5.614511.  Together 18.973516.
         """
-        _works_out(seed_user, card, _MINIMUM, on_due_dates=True)
+        worked_out_payment(seed_user, card, _MINIMUM, on_due_dates=True)
 
         assert _past_the_horizon(card) == {
             date(2026, 5, 27): Decimal("25.00"),
@@ -133,10 +129,10 @@ class TestEachCloseAddsItsCharge:
         0.007973673 = 0.109869: 13.888824.  Two statements paid in a row, so Jul 5
         charges nothing and Jul 27 pays $0.00.
         """
-        card = _at_29(_card(seed_user))
-        _spent(seed_user, card, seed_periods[4], "800.00", date(2026, 3, 10))
-        template = _works_out(seed_user, card, _STATEMENT, on_due_dates=True)
-        _cancelled(template, date(2026, 4, 27))
+        card = at_29_percent(a_visa(seed_user))
+        post_charge(seed_user, card, seed_periods[4], "800.00", date(2026, 3, 10))
+        template = worked_out_payment(seed_user, card, _STATEMENT, on_due_dates=True)
+        cancel_payment_due(template, date(2026, 4, 27))
 
         assert _past_the_horizon(card) == {
             date(2026, 5, 27): Decimal("819.29"),
@@ -160,9 +156,9 @@ def test_a_plan_saved_further_reads_the_same(seed_user, card, mode, as_of, more)
 
     With $100.00 billed to the card on the 10th of each month, saved or estimated.
     """
-    _bill_on_the_10th(seed_user, card)
+    phone_bill_on_the_10th(seed_user, card)
     if mode is not None:
-        _works_out(seed_user, card, mode, on_due_dates=mode is not _EVERYTHING)
+        worked_out_payment(seed_user, card, mode, on_due_dates=mode is not _EVERYTHING)
 
     def read():
         """Every day's balance and each close's charge, on a fresh pass."""
@@ -202,7 +198,7 @@ class TestAPassPastTheLastSavedPaycheck:
             card, _pass(card, _JUN_10), jun_8,
         ).balance == Decimal("-819.94")
 
-        _true_up(card, "819.94", jun_8)
+        true_up_card(card, "819.94", jun_8)
         ctx = _pass(card, _JUN_10)
 
         assert card_books(card, ctx).corrections[-1].delta == _ZERO
@@ -218,7 +214,7 @@ def test_a_card_with_no_terms_is_not_priced_for_its_closes(seed_user):
     $0.00 the card opened at.  Jun 5's charge, and Jun 19's balance, which holds
     payments of that statement, cannot be worked out.
     """
-    card = _dormant_card(seed_user)
+    card = a_visa_with_no_terms(seed_user)
     template = make_transfer_template(db.session, seed_user, card)
     db.session.add(CardPaymentSettings(
         template=template, user_id=template.user_id,

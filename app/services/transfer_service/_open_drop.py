@@ -49,9 +49,9 @@ from app.services.balance_at import (
     BalanceContext,
     UnexplainedDrop,
     unexplained_drop,
+    unpaid,
 )
 from app.services.cash_ledger import CashAnchorFact, cash_anchor_facts
-from app.services.transfer_legs import planned_transfer_legs
 from app.services.transfer_service._already_counted import (
     PaymentCounted,
     already_counted,
@@ -63,6 +63,7 @@ from app.services.transfer_service._could_hold import (
     has_an_amount_of_its_own,
     unanswered_payments,
 )
+from app.services.unpaid_item import key_of
 from app.utils.money import ZERO
 
 
@@ -179,7 +180,7 @@ def open_drops(
             continue
         if has_an_amount_of_its_own(transfer):
             counts_from.add(first[transfer.id])
-        elif drop.asked_before.get(transfer.id, ZERO) > ZERO:
+        elif drop.asked_before.get(key_of(transfer), ZERO) > ZERO:
             by_payment[transfer.id] = drop
             counts_from.add(first[transfer.id])
     return OpenDrops(
@@ -261,7 +262,7 @@ def drop_asked_of(
         return None
     return DropAsked(
         lower_by=drop.by, carried=drop.carried,
-        set_to_pay=drop.asked_before.get(transfer.id, ZERO),
+        set_to_pay=drop.asked_before.get(key_of(transfer), ZERO),
         counted=already_counted(card, ctx.scenario_id, drop.balances),
     )
 
@@ -289,9 +290,9 @@ def close_if_answered(card: Account, *, said_no: bool) -> None:
     ):
         return
     if said_no or any(
-        leg.is_income and leg.transfer.after_balance_id == last.anchor_id
-        and not has_an_amount_of_its_own(leg.transfer)
-        for leg in planned_transfer_legs(card.id, ctx.scenario_id, options=())
+        payment.after_balance_id == last.anchor_id
+        and not has_an_amount_of_its_own(payment)
+        for payment in (side.item.saved_row for side in unpaid(ctx).transfers_into(card.id))
     ):
         db.session.add(UnexplainedDropAnswer(
             account_id=card.id, anchor_id=last.anchor_id,

@@ -17,18 +17,18 @@ from datetime import date
 
 import pytest
 
+from tests._definition_edits import delete_by_its_popover, save_edit
+from tests._held_clock import held_at
+from tests._recurring_items import every_row_of, monthly_item, monthly_transfer, row_answering
 from tests.test_routes._coming_dates_list import listed_by
-from tests.test_routes.test_a_line_re_dated import _monthly, _pay, _rows
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete
+from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_loans_start_keeps_each_place import _loan
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_card_books_open_inside_a_paycheck import _card_opened
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
     _EVERY_PAYCHECK,
     _set_up,
 )
-from tests.test_routes.test_card_repeating_row_moved import _move, _row_of, _standing
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_card_repeating_row_moved import _move
 from tests.test_routes.test_the_next_due_pick import _press
 
 _FEB_25 = date(2026, 2, 25)
@@ -39,7 +39,7 @@ _APR_25 = date(2026, 4, 25)
 @pytest.fixture(name="on_feb_16", autouse=True)
 def _on_feb_16():
     """Today is Feb 16, inside Feb 13's paycheck."""
-    with _held_at(date(2026, 2, 16)):
+    with held_at(date(2026, 2, 16)):
         yield
 
 
@@ -73,10 +73,10 @@ def _holds(client, definition, expected, **typed):
     posted = {name: value for name, value in typed.items() if name != "next_due_taken_by"}
     if listed.marked:
         posted["next_due_taken_by"] = str(listed.marked[0])
-    _saved(client, definition, **posted)
+    save_edit(client, definition, **posted)
 
     assert sorted(
-        (row.occurs_on, row.pay_period.start_date) for row in _rows(definition).values()
+        (row.occurs_on, row.pay_period.start_date) for row in every_row_of(definition).values()
         if not row.is_deleted and not row.status.is_immutable
     ) == [
         (one.due_after, one.paycheck) for one in listed.dates
@@ -96,7 +96,7 @@ class TestTheDatesAreTheSaves:
 
     def test_nothing_changed(self, auth_client, seed_user, kind):
         """The five next ones, on their own dates; May's and June's have no paycheck yet."""
-        listed = _holds(auth_client, _monthly(seed_user, kind, _FEB_25), [
+        listed = _holds(auth_client, monthly_item(seed_user, kind, _FEB_25), [
             ("Feb 25", "Feb 25"), ("Mar 25", "Mar 25"), ("Apr 25", "Apr 25"),
             ("May 25", "May 25"), ("Jun 25", "Jun 25"),
         ])
@@ -108,7 +108,7 @@ class TestTheDatesAreTheSaves:
 
     def test_a_date_months_ahead(self, auth_client, seed_user, kind):
         """Apr 20 typed: the two before it stay, April's takes it, the later ones follow."""
-        listed = _holds(auth_client, _monthly(seed_user, kind, _FEB_25), [
+        listed = _holds(auth_client, monthly_item(seed_user, kind, _FEB_25), [
             ("Feb 25", "Feb 25"), ("Mar 25", "Mar 25"), ("Apr 25", "Apr 20"),
             ("May 25", "May 20"), ("Jun 25", "Jun 20"),
         ], starts_on="2026-04-20")
@@ -117,7 +117,7 @@ class TestTheDatesAreTheSaves:
 
     def test_the_first_one_picked_for_it(self, auth_client, seed_user, kind):
         """The same date for February's: April's is due Jun 20, past the saved paychecks."""
-        listed = _holds(auth_client, _monthly(seed_user, kind, _FEB_25), [
+        listed = _holds(auth_client, monthly_item(seed_user, kind, _FEB_25), [
             ("Feb 25", "Apr 20"), ("Mar 25", "May 20"), ("Apr 25", "Jun 20"),
             ("May 25", "Jul 20"), ("Jun 25", "Aug 20"),
         ], starts_on="2026-04-20", next_due_taken_by="1")
@@ -126,7 +126,7 @@ class TestTheDatesAreTheSaves:
 
     def test_the_day_a_later_one_leaves(self, auth_client, seed_user, kind):
         """Mar 25 typed for February's: March's follows to Apr 25, so Mar 25 is free."""
-        listed = _holds(auth_client, _monthly(seed_user, kind, _FEB_25), [
+        listed = _holds(auth_client, monthly_item(seed_user, kind, _FEB_25), [
             ("Feb 25", "Mar 25"), ("Mar 25", "Apr 25"), ("Apr 25", "May 25"),
             ("May 25", "Jun 25"), ("Jun 25", "Jul 25"),
         ], starts_on="2026-03-25", next_due_taken_by="1")
@@ -135,7 +135,7 @@ class TestTheDatesAreTheSaves:
 
     def test_a_date_gone_by(self, auth_client, seed_user, kind):
         """Feb 10 typed on Feb 16 is "the 10th": February's keeps Feb 25, with no pick."""
-        listed = _holds(auth_client, _monthly(seed_user, kind, _FEB_25), [
+        listed = _holds(auth_client, monthly_item(seed_user, kind, _FEB_25), [
             ("Feb 25", "Feb 25"), ("Mar 25", "Mar 10"), ("Apr 25", "Apr 10"),
             ("May 25", "May 10"), ("Jun 25", "Jun 10"),
         ], starts_on="2026-02-10")
@@ -144,9 +144,9 @@ class TestTheDatesAreTheSaves:
 
     def test_a_paid_and_a_deleted_one(self, auth_client, seed_user, kind):
         """February is paid and March deleted: neither is listed, and neither comes back."""
-        paying = _monthly(seed_user, kind, _FEB_25)
-        _pay(auth_client, _row_of(paying, _FEB_25))
-        _delete(auth_client, _row_of(paying, _MAR_25))
+        paying = monthly_item(seed_user, kind, _FEB_25)
+        _pay(auth_client, row_answering(paying, _FEB_25))
+        delete_by_its_popover(auth_client, row_answering(paying, _MAR_25))
 
         _holds(auth_client, paying, [
             ("Apr 25", "Apr 28"), ("May 25", "May 28"), ("Jun 25", "Jun 28"),
@@ -155,8 +155,8 @@ class TestTheDatesAreTheSaves:
 
     def test_one_moved_by_hand(self, auth_client, seed_user, seed_periods, kind):
         """April put in Apr 10's paycheck stays there, on its own day."""
-        paying = _monthly(seed_user, kind, _FEB_25)
-        _move(auth_client, _row_of(paying, _APR_25), seed_periods[7])
+        paying = monthly_item(seed_user, kind, _FEB_25)
+        _move(auth_client, row_answering(paying, _APR_25), seed_periods[7])
 
         listed = _holds(auth_client, paying, [
             ("Feb 25", "Feb 28"), ("Mar 25", "Mar 28"), ("Apr 25", "Apr 25"),
@@ -167,14 +167,14 @@ class TestTheDatesAreTheSaves:
 
     def test_an_end_date(self, auth_client, seed_user, kind):
         """Stopped on Mar 31 the list ends at March's, and April's row goes."""
-        _holds(auth_client, _monthly(seed_user, kind, _FEB_25), [
+        _holds(auth_client, monthly_item(seed_user, kind, _FEB_25), [
             ("Feb 25", "Feb 25"), ("Mar 25", "Mar 25"),
         ], recurrence_end_mode="on_date", end_date="2026-03-31")
 
     def test_an_end_taken_away(self, auth_client, seed_user, kind):
         """Twice only, then for good: April's was in no plan, so it has no date now."""
-        paying = _monthly(seed_user, kind, _FEB_25)
-        _saved(
+        paying = monthly_item(seed_user, kind, _FEB_25)
+        save_edit(
             auth_client, paying,
             recurrence_end_mode="after_occurrences", max_occurrences="2",
         )
@@ -186,7 +186,7 @@ class TestTheDatesAreTheSaves:
 
     def test_the_list_goes_on_past_the_one_typed_for(self, auth_client, seed_user, kind):
         """From Jan 25, still unpaid: April's is the 4th, so two after it make six."""
-        listed = _holds(auth_client, _monthly(seed_user, kind, date(2026, 1, 25)), [
+        listed = _holds(auth_client, monthly_item(seed_user, kind, date(2026, 1, 25)), [
             ("Jan 25", "Jan 25"), ("Feb 25", "Feb 25"), ("Mar 25", "Mar 25"),
             ("Apr 25", "Apr 20"), ("May 25", "May 20"), ("Jun 25", "Jun 20"),
         ], starts_on="2026-04-20")
@@ -195,7 +195,7 @@ class TestTheDatesAreTheSaves:
 
     def test_an_archived_one(self, auth_client, seed_user, kind):
         """Its unpaid rows are hidden and still owed once it is brought back."""
-        paying = _monthly(seed_user, kind, _FEB_25)
+        paying = monthly_item(seed_user, kind, _FEB_25)
         _press(auth_client, paying, "archive")
 
         listed = listed_by(auth_client, paying, starts_on="2026-03-28")
@@ -211,7 +211,7 @@ class TestTheDatesAreTheSaves:
         The loan's next installment is Mar 1, March's; February's 1st has passed, so
         February stays on the 25th.
         """
-        paying = _standing(
+        paying = monthly_transfer(
             seed_user, _loan(seed_user, date(2025, 12, 10)), _FEB_25, price="100.00",
         )
 
@@ -233,18 +233,18 @@ class TestABillMovedOntoACard:
     @pytest.mark.usefixtures("seed_periods")
     def test_the_paycheck_in_progress_is_listed(self, seed_user, request, ended):
         """*ended*: it stopped on Jan 10, and the move starts it again."""
-        with _held_at(date(2026, 1, 22)):
+        with held_at(date(2026, 1, 22)):
             client = request.getfixturevalue("auth_client")
             card = _card_opened(seed_user, date(2026, 1, 20))
             bill = _set_up(
                 client, seed_user, seed_user["account"], _EVERY_PAYCHECK,
                 starts_on="2026-01-02",
             )
-            for row in _rows(bill).values():
+            for row in every_row_of(bill).values():
                 if row.occurs_on == date(2026, 1, 2):
                     _pay(client, row)
             if ended:
-                _saved(client, bill, recurrence_end_mode="on_date", end_date="2026-01-10")
+                save_edit(client, bill, recurrence_end_mode="on_date", end_date="2026-01-10")
             moved = {"account_id": str(card.id), "recurrence_end_mode": "never"}
 
             listed = listed_by(client, bill, **moved)
@@ -253,10 +253,10 @@ class TestABillMovedOntoACard:
             ]
             assert [one.due_now is None for one in listed.dates] == [ended] * 5
 
-            _saved(client, bill, **moved)
+            save_edit(client, bill, **moved)
             assert [
                 row.due_date for row in sorted(
-                    _rows(bill).values(), key=lambda row: row.occurs_on,
+                    every_row_of(bill).values(), key=lambda row: row.occurs_on,
                 )
                 if not row.is_deleted and not row.status.is_immutable
             ][:5] == [one.due_after for one in listed.dates]
@@ -269,7 +269,7 @@ class TestASaveThatIsRefused:
     def test_a_date_past_the_end(self, auth_client, seed_user, kind):
         """Stopped on Mar 31 with Apr 20 typed."""
         listed = listed_by(
-            auth_client, _monthly(seed_user, kind, _FEB_25), starts_on="2026-04-20",
+            auth_client, monthly_item(seed_user, kind, _FEB_25), starts_on="2026-04-20",
             recurrence_end_mode="on_date", end_date="2026-04-10",
         )
 

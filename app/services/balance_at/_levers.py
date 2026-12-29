@@ -27,14 +27,13 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.investment_projection import AccountPayrollFeed
-from app.services.pay_calendar import DerivedPeriod, FiledRow
-from app.services.transfer_legs import TransferLeg
+from app.services.pay_calendar import DerivedPeriod
 from app.utils.money import round_money
 
 from ._cash_fold import AssembledCashFold
+from ._cash_plan import is_a_transfers_side
 
 
 @dataclass(frozen=True)
@@ -126,24 +125,28 @@ class LeversInForce:
         """
         return self.levers.contribution is not None and self.governs(payday)
 
-    def replaces(self, transfer: Transfer, payday: date) -> bool:
-        """Return whether the typed contribution stands in for *transfer*.
+    def replaces(self, definition: TransferTemplate | None, payday: date) -> bool:
+        """Return whether the typed contribution stands in for a transfer of *definition*.
 
         **The payroll deduction's twin is the RECURRING transfer**
         (ruling#4842): one whose template has a recurrence rule
-        (:attr:`~app.models.transfer.Transfer.recurs`).  A one-time transfer in
+        (:attr:`~app.models.transfer_template.TransferTemplate.recurs`).  A one-time transfer in
         and every withdrawal stay, so they are in both lines.  The estimated
         tier holds a recurring template's transfers alone, so it is asked
         :meth:`replaces_transfers_on` and not this.
 
         Args:
-            transfer: A transfer INTO the account.
+            definition: What a transfer INTO the account is one of, ``None`` for one that
+                has none.
             payday: The payday of the paycheck it is filed under.
 
         Returns:
             ``True`` for a recurring transfer on a typed-over paycheck.
         """
-        return self.replaces_transfers_on(payday) and transfer.recurs
+        return (
+            self.replaces_transfers_on(payday)
+            and definition is not None and definition.recurs
+        )
 
     def feed(self, stored: AccountPayrollFeed) -> AccountPayrollFeed:
         """Return what payroll, or the typed amount, puts in on each paycheck.
@@ -243,13 +246,8 @@ class LeversInForce:
             (day, -cash.plan.deltas[item])
             for day, items in cash.plan.by_day.items()
             for item in items
-            if isinstance(item, TransferLeg) and item.is_income
-            and self.replaces(
-                item.transfer,
-                cash.calendar.require_period(
-                    FiledRow.for_row(item.transfer),
-                ).start_date,
-            )
+            if is_a_transfers_side(item) and item.is_income
+            and self.replaces(item.item.definition, item.item.period.start_date)
         ]
         steps.extend(
             (flow.attributed_on, -flow.signed)

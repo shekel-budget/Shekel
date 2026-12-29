@@ -19,8 +19,8 @@ browser posts it (``_statement_forms.form_fields``).  The quick edit is reached
 by its own URL: no page draws the cell that opens it (task#3810), so the
 browser drive of this task reached the full edit alone.
 
-**Cancel puts the payment off.**  Only Projected rows are in the plan
-(``cash_ledger/_facts.planned_cash_rows``), so a cancelled payoff row pays
+**Cancel puts the payment off.**  Only Projected rows are unpaid
+(:func:`app.services.balance_at.unpaid`), so a cancelled payoff row pays
 nothing and the next paycheck's row pays what the card still owes.  Cancel and
 Paid post what the popover's buttons post bar ``shown_lines``, which Paid sends
 through ``hx-include``: they post what the grid's one-click Mark Paid posts, the
@@ -38,7 +38,7 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from tests._cards import payoffs_around_a_charge
 from tests._events import event_of
-from tests.test_routes._statement_forms import form_fields
+from tests._statement_forms import form_fields
 
 _ZERO = Decimal("0.00")
 _OWED = Decimal("75.00")

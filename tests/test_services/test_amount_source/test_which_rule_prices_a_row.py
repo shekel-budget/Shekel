@@ -31,6 +31,8 @@ from app.services.cash_ledger._rule_answers import _RULE_ANSWERS, _TRANSFER_RULE
 from app.services.cash_ledger._definition_cash import _DEFINITION_RULE_ANSWERS
 from app.services.obligations_aggregator import _TODAYS_PRICE_BY_RULE
 from app.models.transfer_template import TransferTemplate
+from tests._card_payments import worked_out_payment
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_LIST
 from tests._events import paid
 from tests._test_helpers import (
@@ -38,7 +40,6 @@ from tests._test_helpers import (
     priced_alone,
     settlement_if_settling,
 )
-from tests.test_services.test_card_payment_price import _card, _works_out
 
 from ._helpers import (
     _OLD_PRICE,
@@ -134,7 +135,7 @@ class TestTheDispatchIsTotal:
         assert set(AmountSourceEnum) - set(_TRANSFER_RELATION_RULES) == set()
 
     def test_each_pricer_of_a_transfer_definition_answers_the_rules_it_can_take(self):
-        """The estimate's pricer and the Recurring page's answer the same three rules.
+        """The estimate's pricer and the Recurring page's answer the same three rules of it.
 
         ruling#4548: one reading says which rule prices a transfer
         definition (:func:`transfer_definition_rule`), and each pricer of a
@@ -147,11 +148,15 @@ class TestTheDispatchIsTotal:
         arrives with a decision at both, where plan step credit_card:CC-6
         taught the card's rule to the row and the Recurring page but not the
         estimate.
+
+        **The estimate's pricer takes rule 2 as well** (step#5219, a Decision on it):
+        it prices a bill, a paycheck and a transfer through one table, and a
+        paycheck was priced by a second one until then.
         """
         definition_rules = {
             AmountRule.TEMPLATE, AmountRule.LOAN_PAYMENT, AmountRule.CARD_PAYMENT,
         }
-        assert set(_DEFINITION_RULE_ANSWERS) == definition_rules
+        assert set(_DEFINITION_RULE_ANSWERS) == definition_rules | {AmountRule.SALARY}
         assert set(_TODAYS_PRICE_BY_RULE) == definition_rules
         assert set(_TRANSFER_RULE_ANSWERS) - definition_rules == {AmountRule.OWN}
 
@@ -196,8 +201,8 @@ class TestOneReadingOfATransferDefinition:
     @pytest.mark.usefixtures("seed_periods")
     def test_a_cards_worked_out_payment_is_the_cards_rule(self, seed_user):
         """Card-payment settings: every row it generated reads the card's rule too."""
-        template = _works_out(
-            seed_user, _card(seed_user), CardPaymentModeEnum.CARD_BALANCE,
+        template = worked_out_payment(
+            seed_user, a_visa(seed_user), CardPaymentModeEnum.CARD_BALANCE,
         )
         assert transfer_definition_rule(
             template, template.newest_to_account_id,
@@ -213,7 +218,7 @@ class TestOneReadingOfATransferDefinition:
         template = TransferTemplate(
             user_id=seed_user["user"].id,
             newest_from_account_id=seed_user["account"].id,
-            newest_to_account_id=_card(seed_user).id,
+            newest_to_account_id=a_visa(seed_user).id,
             name="Fixed to the Visa",
         )
         assert transfer_definition_rule(
@@ -401,9 +406,9 @@ class TestThePinsAreTheContractNow:
     this step's own build pointed out that its replacement control proved the
     SAFE direction -- a basis answers for a row it was not built over -- while
     the unsafe one had nothing asserting it.  The unsafe direction is not a
-    miss, it is a silently different number: ``LoanPricing`` resolves a loan
-    against ITS scenario's payment history, so a foreign basis answers a
-    different ``monthly_payment`` and says nothing.
+    miss, it is a silently different number: ``basis.salary`` answers from ITS
+    scenario's profiles, so a foreign basis prices a paycheck another scenario's
+    way and says nothing.
 
     ``scenario_id`` is a NOT NULL column on every row, so the check is total
     where the membership set was only ever as good as the caller's row list.

@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 from app.models.account import Account
 from app.services.account_projection import is_revolving
 from app.services.card_statement import CycleWindow, cycle_containing
+from app.services.unpaid_item import ItemKey
 
 from ._card_charges import (
     CardCharge,
@@ -197,8 +198,8 @@ def interest_by_close(card: Account, ctx: "BalanceContext") -> CardInterest:
 
 def payments_raised_on(
     card: Account, ctx: "BalanceContext",
-) -> "dict[int, RaisedPayment]":
-    """Return the planned payments *card*'s interest raises, by transfer id.
+) -> "dict[ItemKey, RaisedPayment]":
+    """Return the planned payments *card*'s interest raises, by which item each is.
 
     What the grid marks a payment's cell from (ruling#6717): how much more it asks than
     it would with no interest, and which closes' charges raise it

@@ -54,19 +54,6 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ``resolve_anchor``'s ruling verbatim -- a stored user-asserted FACT,
     # not a computed projection.
     "governing_anchor",
-    # The PLAN loader (plan step X-b), a non-producer on the same ground
-    # as its settled twin ``money_moved.moved_on``: it SELECTS rows and
-    # returns them unchanged.  Its WINDOWED sibling
-    # ``load_balance_transactions`` carried this same ruling until plan step
-    # X-g4b deleted it with the anchor-forward producer that was its last
-    # caller.  It is the weaker of the two shapes, deliberately -- the
-    # settled loader returns facts
-    # already VALUED and DATED, while this one cannot date anything, because
-    # a projected row's effective date is ``max(attribution, as_of + 1d)``
-    # (ruling R-G) and this package reads no clock.  Rows in, rows out; the
-    # dating, the valuation and the prefix-sum that make them a balance are
-    # all seam-private in ``balance_at._cash_fold``.
-    "planned_cash_rows",
     # ``_amounts`` -- what ONE row is worth to checking.  An amount per
     # TRANSACTION is not a balance per ACCOUNT.  The cash analog of
     # ``loan_ledger``'s ``split_*`` rulings below, and carried for the same
@@ -131,11 +118,6 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # (ruling#1983), were ruled here until step#4093 made all three private
     # (ruling#4123).
     "amount_basis",
-    # Its BASELINE-pinned form (plan step X-au-j): the same constructor
-    # with the Phase-1 scenario pin resolved, for the one surface left that
-    # makes it and holds no read pass.  Non-producer for the identical reason --
-    # it resolves nothing, folds nothing, and reads no anchor.
-    "baseline_amount_basis",
     # Its PASS-LESS form (plan step salary:C12, ledger row P63): the same
     # constructor over a pricer that derives the owner's calendar on the
     # first paycheck, for a producer holding no read pass.  Non-producer
@@ -172,6 +154,12 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # one-occurrence form ``definition_cash`` was ruled here until that step
     # made it private.
     "definition_cash_by_row",
+    # The three ways the value it prices is made (step#5219): from a saved row, from an unpaid
+    # item with none, and from a definition asked about on a day.  Each gathers what is stated
+    # already and prices nothing.
+    "of_record",
+    "of_item",
+    "on_a_day",
     "is_loan_payment_definition",
     # Its twin for the card's rule (plan step credit_card:CC-6): whether a
     # settings row hangs off one definition.  A predicate over a row's link,
@@ -186,16 +174,14 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # pricer.  It answers a rule, never a figure: nothing priced, folded,
     # dated, summed or anchored.
     "transfer_definition_rule",
-    # Their TRANSACTION twins (plan step pay_calendar:C9, task#3940; a
-    # set since step#4093, ruling#4162): what each occurrence of a
-    # transaction template no row answers yet would resolve to, rule 2 or
-    # rule 3 by the arms a written row takes, keyed by the occurrence, and
-    # the salary refinement the row classifier and that estimate both ask.
-    # ROW amounts and a bool, non-producers on the ground of the two above.
-    # Its one-occurrence form ``transaction_definition_cash`` was ruled here
-    # until step#4093 made it private.
-    "transaction_definition_cash_by_row",
+    # The salary refinement of a bill's or an income's definition (plan step
+    # pay_calendar:C9, task#3940), and the reading that puts it together with the
+    # transfer's above for either kind (step#5219): which rule prices one
+    # definition's rows.  A bool and a rule, never a figure.  The door that priced a
+    # transaction template's occurrences, ``transaction_definition_cash_by_row``, was
+    # ruled here until that step made it ``definition_cash_by_row``.
     "is_paycheck_definition",
+    "definition_rule",
     # Rule 3's series arm as a SET door, for a reader pricing DEFINITIONS on
     # a day rather than rows (plan step X-bp, ruling#2693: the Recurring
     # and savings pages price a definition as of the read pass's day; a set
@@ -225,9 +211,7 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # step#4093, ruling#4121): it re-selects by primary key what
     # a settle's figure would fetch an input for, and returns nothing.
     # It prices nothing, folds nothing, dates nothing and reads no anchor --
-    # a load, on the ground ``planned_cash_rows`` stands on as a loader that
-    # SELECTS rows and returns them unchanged, and further from a balance
-    # still, since it returns none at all.
+    # a load that returns nothing, and a balance is a figure returned.
     "load_settlement_inputs",
     # Its twin for a read pass's owner-wide load of the recurring
     # definitions (ruling#4826): the same loader over the definition
@@ -408,9 +392,10 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # and should not reach up into a loan service to price a row (the
     # unwind :mod:`app.services.row_valuation` says ``X-au-g`` owes).
     #
-    # **FOUR names were ruled here at X-au-g-2a and TWO remain**: plan step
+    # **FOUR names were ruled here at X-au-g-2a and ONE remains**: plan step
     # X-au-g-2c-2 deleted ``live_cash`` and ``config_by_transfer`` with the
-    # read-time repair they existed for, and their entries are removed here
+    # read-time repair they existed for, step#7306 made the constructor and its
+    # class this one function, and each entry was removed
     # in the same edit rather than left standing.  A ruling for a function
     # its module no longer defines is not inert -- it would silently
     # un-fence whatever name later takes it, which is findings N-28 / N-31's
@@ -429,13 +414,6 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # model answered what the override used to, until plan step
     # ``balance:X-bi-6-4d-2`` deleted the shadows.
     "derive_cash",
-    # The named constructor for the derivation.  Ingredients; it resolves
-    # nothing when it is called.  Word for word from the
-    # ``loan_payment_service`` entry.  ``config_by_transfer`` -- the
-    # scenario-wide loan-payment CONFIG map that sat beside it -- went with
-    # ``live_cash``, and it was the cash-ledger package's ONLY
-    # ``budget.transfers`` query.
-    "loan_pricing",
     # The clearing rule off a walk a caller already holds (``CashLedgerWalk.coverage``), and
     # the day an account counts a movement from (step#6768): which statement holds a line, and
     # a day.  Neither is a figure; the rule itself is ruled in

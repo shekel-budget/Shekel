@@ -28,8 +28,8 @@ from app.models.transaction import Transaction
 from app.utils.dates import display_today
 from tests._cards import add_card, add_savings
 from tests._events import bought, purchases_of
+from tests._statement_forms import ReconcileFormReader
 from tests._test_helpers import current_pay_period, generate_row_of, make_expense_template
-from tests.test_routes._statement_forms import ReconcileFormReader
 
 
 @pytest.fixture(name="now")

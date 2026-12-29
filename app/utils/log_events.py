@@ -565,8 +565,9 @@ EVT_STATEMENT_IMPORT_DELETED = _register(
     "pairing went with it if that was the account's last import from that "
     "source.  It MOVES MONEY where the review had CREATED a row from one of "
     "those lines (ruling R-GG): the row goes with the line, and rows_removed "
-    "and cash_removed say how many and how much.  A settle day an accepted "
-    "match wrote is the app's own record and stays.  It destroys what the "
+    "and cash_removed say how many and how much.  What the owner had put down "
+    "shows again, and a row only the match marked Paid stays Paid on that day.  "
+    "It destroys what the "
     "BANK said, which is the fact this whole arc exists to hold; "
     "anchors_released counts the other imports whose placed balance rested "
     "on those lines and was released with them.",
@@ -579,8 +580,9 @@ EVT_STATEMENT_LINE_REMOVED = _register(
     "sighting and still stands, the match naming it was released whole, and "
     "every placed balance worked out over its day was withdrawn.  It MOVES "
     "MONEY where the review had CREATED a row from that match (ruling R-GG): "
-    "rows_removed and cash_removed say how many and how much.  A settle day "
-    "the match wrote is the app's own record and stays.  Its own event beside "
+    "rows_removed and cash_removed say how many and how much.  What the owner "
+    "had put down shows again, and a row only the match marked Paid stays Paid "
+    "on that day.  Its own event beside "
     "statement_import_deleted because the two acts destroy different things: "
     "one line every import had shown, against one import and only the lines "
     "no other import showed.",
@@ -642,8 +644,8 @@ EVT_STATEMENT_RESIDUAL_RECORDED = _register(
     "row, which MOVES MONEY: the app now records a movement the bank showed "
     "and no row of the owner's accounted for (ruling R-FN).  Its own event "
     "beside the match that produced it, because it is a different act with a "
-    "different consequence -- a match re-dates and re-prices rows that already "
-    "existed, and this CREATES one, in the per-owner Uncategorized bucket that "
+    "different consequence -- a match shows the bank's day and amount on rows that "
+    "already existed, and this CREATES one, in the per-owner Uncategorized bucket that "
     "nothing else in the app has ever written.",
 )
 

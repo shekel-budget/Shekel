@@ -42,7 +42,7 @@ from app.services import template_amount_service, transaction_service
 from app.services.card_item import NO_PRICE
 from app.services.one_off import OneOffToPlace, place_one_off, place_row_of
 from app.utils.dates import display_today
-from tests._card_items import cash_back_item_for
+from tests._card_items import cash_back_item_for, redeemed_by_hand
 from tests._empty import EMPTY_LIST
 from tests._events import bought, event, event_of, events_of, purchases_of
 from tests._test_helpers import (
@@ -53,7 +53,6 @@ from tests._test_helpers import (
     is_an_envelope,
 )
 from tests.test_routes._undo_button import said, undo_button
-from tests.test_services.test_statement_match._builders import redeemed_by_hand
 
 
 def _visa(seed_user):

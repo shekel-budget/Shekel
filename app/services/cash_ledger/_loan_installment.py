@@ -10,14 +10,8 @@ here too until plan step X-au-g-2c-2; see the note at the foot of this file for
 where it went and why.
 
 **Nothing here takes a ROW, and plan step X-au-f-2 is what re-typed it**
-(ruling **R-BAL10**).  :func:`_installment_cash` took the payment SHADOW and
-read two columns off it; the answer's home is the PARENT transfer now, which
-carries the identical two facts under the identical names and is not a
-:class:`~app.models.transaction.Transaction`.  So it takes the two VALUES --
-the same shape :func:`app.services.loan_loaders.installment_for` beneath it
-already had, and the same shape
-:func:`app.services.settle_day.settle_day_from_columns` takes precisely so a
-transfer can answer it.  The module names no model at all as a result.
+(ruling **R-BAL10**).  :func:`_installment_cash` takes the payment's due date,
+so the module names no model at all.
 
 **Every contractual term here resolves on the INSTALLMENT it governs, never on
 a read date** (ruling **R-IJ**, plan step X-au-g-2b), and the installment is the
@@ -106,9 +100,9 @@ task#2649), and ``test_a_loans_price_reads_its_terms
 moves a price and that an installment before the last issues no statement
 against the payment rows.
 
-Imports no sibling, so it is the bottom of this package's pricing line:
-``_loan_installment`` -> :mod:`._loan_pricing` -> :mod:`._amount_basis` ->
-:mod:`._amount_source`.
+Imports no sibling, so it is the bottom of this package's pricing line, beside
+:mod:`._amount_basis`: both -> :mod:`._loan_pricing` -> :mod:`._definition_cash` ->
+:mod:`._rule_answers` -> :mod:`._amount_source`.
 """
 
 from collections.abc import Callable
@@ -121,15 +115,13 @@ from app.services.installment_calendar import (
     installment_paid_by,
 )
 from app.services.loan_ledger import LoanCalendar, LoanEventStream, closing_cash
-from app.services.loan_loaders import installment_for
 from app.services.rate_period_engine import period_billing
 from app.utils.money import round_money
 
 
 def _installment_cash(
     calendar: LoanCalendar,
-    due_date: "date | None",
-    period_start: date,
+    due_date: date,
     extra_principal: Decimal,
     record: Callable[[], LoanEventStream],
 ) -> Decimal:
@@ -143,25 +135,14 @@ def _installment_cash(
     (:func:`._amount_source._resolve_transfer_amount`), so the display figure and
     the booked one are one expression rather than two kept in step.
 
-    **It takes the two DATING COLUMNS rather than the row that carries them,
-    and plan step X-au-f-2 is what re-typed it** (ruling **R-BAL10**).  It was
-    ``_shadow_live_amount(basis, escrow_lines, shadow, extra_principal)`` and
-    read ``shadow.due_date`` and ``shadow.pay_period.start_date`` through
-    :func:`app.services.loan_loaders.loan_payment_due_date`.  R-BAL10 puts a
-    loan payment's amount on the PARENT transfer, which carries both of those
-    facts under the same names and is not a
-    :class:`~app.models.transaction.Transaction`, so a row-shaped reader could
-    not be handed one.  Taking the values is the shape
-    :func:`app.services.loan_loaders.installment_for` beneath it already had
-    for exactly this reason -- the transfer WRITE boundary must date an
-    installment before any row exists -- and the shape
-    :func:`app.services.settle_day.settle_day_from_columns` takes *precisely so
-    a transfer can answer it*.
+    **It takes the due DATE rather than the row that carries it** (plan step X-au-f-2, ruling
+    **R-BAL10**), so a saved transfer and a payment no row is saved for are priced alike.  It
+    took the payday beside it until step#5219, for a payment due on no day, and none it
+    prices is (:func:`._loan_pricing.derive_cash`).
 
     **BOTH contractual terms resolve on the INSTALLMENT the payment pays, and
     that is ruling R-IJ** (plan step X-au-g-2b) **as ruling R-R104 amends
-    it**.  The payment's own due date in contract time
-    (:func:`app.services.loan_loaders.installment_for`) is placed on the loan's
+    it**.  The payment's own due date is placed on the loan's
     installment calendar ONCE here -- the latest installment due on or before
     it (:func:`~app.services.installment_calendar.installment_paid_by`, worked
     out from the calendar's one rule rather than searched for, ruling
@@ -269,12 +250,7 @@ def _installment_cash(
             -- the last two place the installment whose period and escrow are
             read -- so passing them separately would let a call site pair one
             loan's terms with another's calendar.
-        due_date: The payment's own stored due date, or ``None``.  Both dating
-            values come off ONE row at every call site, for the reason
-            *calendar* is taken whole.
-        period_start: The start date of the payment's pay period -- the
-            fallback basis, read on every call because
-            :func:`~app.services.loan_loaders.installment_for` takes it eagerly.
+        due_date: The day the payment is due.
         extra_principal: The recurring payment's standing extra principal
             (``0.00`` when none), from :func:`loan_payment_config`.
         record: Loads the loan's recorded stream
@@ -293,7 +269,7 @@ def _installment_cash(
     """
     installment = installment_paid_by(
         calendar.origination_date, calendar.payment_day,
-        installment_for(due_date, period_start, calendar.payment_day),
+        due_date,
     )
     if installment == final_installment_date(
         calendar.origination_date, calendar.payment_day, calendar.term_months,
@@ -315,7 +291,7 @@ def _installment_cash(
 # from then: it declared ``PARENT_TRANSFER`` and read its parent through the
 # amount model (plan step ``balance:X-bi-6-4d-2`` deleted the shadows, and
 # ``balance:X-bi-6-5`` the relation), so the manual arm is the parent's own
-# series price plus the extra (:func:`._rule_answers._loan_payment_cash`) --
+# series price plus the extra (:func:`._definition_cash._loan_payment_cash`) --
 # the DEFINITION's price rather than a copy of it, which is the same arm ruling
 # **R-FI** gives every other manually-priced row.  Plan step X-au-f-2 moved
 # that arm off the SHADOW dispatch onto the TRANSFER's (**R-BAL10**), which is

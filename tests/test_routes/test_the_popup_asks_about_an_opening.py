@@ -31,15 +31,15 @@ from app.services.balance_at import BalanceContext, balance_at
 from app.services.cash_ledger import account_opening_fact
 from app.services.transfer_service import BalanceAnswer, SideDay
 from app.utils.balance_predicates import is_projected
+from tests._events import shown
 from tests._form_controls import BrowserHoldsThePress, press
+from tests._held_clock import held_at
 from tests._settle_days import as_paid_before_it_asked
 from tests._test_helpers import (
     an_entered_day,
-    an_observed_day,
     create_account_via_service,
     create_transfer,
 )
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _JAN_16, _JAN_17, _JAN_19 = date(2026, 1, 16), date(2026, 1, 17), date(2026, 1, 19)
 
@@ -50,7 +50,7 @@ _OUT_OF = "Was it already out of the $1,000.00 you opened Savings with on Jan 16
 @pytest.fixture(name="today", autouse=True)
 def _on_jan_19():
     """Today is Jan 19, from before the client signs in."""
-    with _held_at(_JAN_19):
+    with held_at(_JAN_19):
         yield
 
 
@@ -428,9 +428,7 @@ class TestWhatShowsAfterwards:
     def test_a_yes_shows_beside_the_line_its_bank_posted_later(self, into):
         """Savings' own line of Jan 17: it was in the $1,000.00 all the same, and he may say no."""
         into.pays(_said(into.savings, True))
-        transfer_service.update_transfer(into.row.id, into.row.user_id, side_days=(
-            SideDay(into.savings.id, an_observed_day(_JAN_17)),
-        ))
+        shown(into.row, Decimal("200.00"), _JAN_17, account=into.savings)
         db.session.commit()
         assert into.reads(into.savings, _JAN_19) == Decimal("1000.00")
         assert "Already in the $1,000.00 you opened Savings with" in into.says()
@@ -473,7 +471,7 @@ class TestWhatShowsAfterwards:
 def test_an_opening_of_another_year_says_which(popup):
     """The year stands beside the day once it is not this one."""
     popup.plan(popup.checking, popup.savings)
-    with _held_at(_JAN_19 + timedelta(days=365)):
+    with held_at(_JAN_19 + timedelta(days=365)):
         question, = transfer_service.opening_questions(
             popup.row, BalanceContext.build(popup.row.user_id).calendar(),
         )

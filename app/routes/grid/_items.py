@@ -65,8 +65,8 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
     **The grid's scope, stated once** (**step#2130**): the set, the
     pass's scenario, the paychecks of ``all_periods``, every status (a cell
     decides what it shows, a cancelled row's included) and every type, which
-    :func:`~app.services.cash_flow_set.load_plan_items` turns into the rows'
-    query and the transfers' alike.  The rows come in id order then the
+    :func:`~app.services.cash_flow_set.load_plan_items` applies to the rows
+    and the transfers alike.  The rows come in id order then the
     sides (**finding#2186**): a cell holding two rows -- a
     carried-forward row beside its period's own -- lists them in that order
     on every render, where it listed them in whatever order the planner
@@ -106,15 +106,15 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
     Returns:
         This render's plan items: the rows, then the transfer sides.
     """
-    # Read before the no-account answer, so a missing baseline raises here
+    # Asked before the no-account answer, so a missing baseline raises here
     # for every owner (``_resolve_grid_context`` names this as where it does).
-    scenario_id = balance_ctx.scenario_id
+    _ = balance_ctx.scenario_id
     if cash_flow is None:
         return []
     return load_plan_items(
         PlanScope(
             cash_flow=cash_flow,
-            scenario_id=scenario_id,
+            ctx=balance_ctx,
             window=Paychecks(tuple(p.period_id for p in all_periods)),
             band=PlanBand.EVERY,
             expenses_only=False,

@@ -12,15 +12,10 @@ from datetime import date
 from app.routes.accounts._statement_receipt import filing_sentence
 from app.services.statement_match import file_new_swipes
 from tests._cards import add_card
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_purchase,
-    a_rule,
-    a_scope,
-    a_transaction,
-    an_envelope,
-    an_import,
-)
+from tests._filed_lines import an_envelope
+from tests._ledger_rows import a_purchase, a_transaction
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_rule, an_import
 
 _DAY = date(2024, 1, 10)
 

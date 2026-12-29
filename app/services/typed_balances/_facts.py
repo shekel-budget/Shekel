@@ -35,7 +35,7 @@ in, frozen dataclasses out; no Flask symbol, no writes.  All money is
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
@@ -47,7 +47,7 @@ from app.utils.dates import utc_instant
 from app.utils.kinds_of_day import ObservedOn
 from app.utils.money import ZERO
 
-from ._holding import StatementCoverage, statement_coverage
+from ._holding import StatementCoverage
 from ._openings import from_the_opening_on_clause
 
 #: The id of a balance nobody has saved.  Every stored one is a serial from 1.
@@ -62,7 +62,8 @@ class CashAnchorFact:
     to replay.  Rows are ordered by ``(observed_on, created_at, id)`` --
     BUSINESS date first, with the recording instant and then ``id`` breaking a
     same-day tie -- the same key :func:`app.services.cash_ledger.resolve_anchor`
-    takes descending, and the FIRST is the account's OPENING.
+    takes descending.  Where the account's opening names a balance, that one is
+    the FIRST.
 
     **That order is a CONTRACT the one replay depends on, not a convenience.**
     :class:`~._holding.StatementCoverage` bisects it for a side no statement
@@ -172,14 +173,15 @@ class CashAnchorFact:
 def cash_anchor_facts(account_id: int) -> list[CashAnchorFact]:
     """Return an account's balance assertions as facts, in assertion order.
 
-    Loads every :class:`~app.models.account.AccountAnchorHistory` row for the
-    account ordered by ``(observed_on, created_at, id)`` -- BUSINESS date first,
+    Loads the account's :class:`~app.models.account.AccountAnchorHistory` rows
+    (:func:`anchor_facts_by_account` says which) ordered by
+    ``(observed_on, created_at, id)`` -- BUSINESS date first,
     the recording instant breaking a same-day tie so the last one recorded is
     that day's closing balance, and ``id`` breaking a same-instant tie
-    deterministically -- and marks the first as the OPENING.
+    deterministically.
 
-    **The order is BUSINESS-DATE, and the flag is set on THIS list, because
-    every consumer of both reads business-date order.**  The rows were loaded
+    **The order is BUSINESS-DATE, because every consumer reads business-date
+    order.**  The rows were loaded
     ``(created_at, id)`` while ``observed_on`` was DERIVED from ``created_at``
     and therefore monotone in it; plan step 2 made the column user-supplied and
     broke that, so the loader now states the order the partition actually uses.
@@ -282,10 +284,43 @@ def anchor_facts_by_account(
     return by_account
 
 
+def statement_coverage(anchors: Iterable[CashAnchorFact]) -> StatementCoverage:
+    """Return the clearing rule for an account, from its assertion facts.
+
+    Takes the facts rather than an account id, so a caller already holding them
+    -- a :class:`~app.services.cash_ledger.CashLedgerWalk`, whose ``coverage`` this is --
+    pays no second query, and a caller that does not (:func:`coverage_for`) has exactly
+    one place that turns an id into them.
+
+    Args:
+        anchors: The account's assertions in walk order
+            (:func:`cash_anchor_facts`, ``(observed_on, created_at, id)``
+            ascending).  **The day order is this function's precondition
+            and its only one**: :meth:`.StatementCoverage.anchor_holding`
+            bisects ``observed_days``, so a list not ascending in
+            ``observed_on`` would answer the UNKNOWN arm wrongly.  It is stated
+            once at the loader (finding N-133 / R1) rather than re-sorted here.
+            An empty list is legal and yields a coverage that clears nothing,
+            which is the honest answer for an account whose owner has never
+            declared a balance -- production-unreachable (migration
+            ``cfb15e782f86`` plus ``account_service.create_account`` guarantee
+            an opening row) and answered rather than raised, exactly as the walk
+            answers it.
+
+    Returns:
+        The account's :class:`~._holding.StatementCoverage`.
+    """
+    ordered = list(anchors)
+    return StatementCoverage(
+        anchor_ids=tuple(anchor.anchor_id for anchor in ordered),
+        observed_days=tuple(anchor.observed_on for anchor in ordered),
+    )
+
+
 def coverage_for(account_id: int) -> StatementCoverage:
     """Return *account_id*'s clearing rule, loading its assertions.
 
-    The DATABASE twin of :func:`~._holding.statement_coverage`, for a caller that
+    The DATABASE twin of :func:`statement_coverage`, for a caller that
     holds no walk: the card's list of payments already marked paid
     (``reconcile_service._marked``).  A caller holding the walk reads
     :attr:`~app.services.cash_ledger.CashLedgerWalk.coverage` and pays no query.  Both

@@ -9,7 +9,6 @@ import pytest
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.services import statement_match, status_seam, transaction_service
 from app.services.statement_match import Afterwards, accept_match
@@ -26,7 +25,7 @@ from tests._test_helpers import (
     create_savings_account,
     create_settled_transfer,
     leftover_answer_for,
-    rows_hydrated,
+    matches_hydrated,
     typed,
 )
 from tests._undo_outcomes import a_match_that_may_not_be_undone, outcomes
@@ -426,7 +425,7 @@ class TestTheRegisterBoundsWhatItRenders:
         db.session.commit()
         db.session.expunge_all()
 
-        with rows_hydrated(StatementMatch) as loaded:
+        with matches_hydrated() as loaded:
             register = statement_match.accepted_register(owner_id, account_id, 1)
 
         assert [act.id for act in loaded] == [newest.match_id]

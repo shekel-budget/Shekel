@@ -5,7 +5,7 @@ While a line is matched to a record the line is read in its place
 beneath it.  Undoing the match asks whether anybody did (step#7253): $115.00 he marked paid on
 Oct 4 is still paid once the line goes, and a bill he never marked paid is not.
 
-**A match stores nothing on a record that was there before it** (step#7252), so a day stored
+**A match writes no day over one put down for a record** (step#7252), so a day stored
 there as the bank's own says the match recorded the payment, and that nobody had until then.
 """
 

@@ -18,16 +18,20 @@ from app.services import statement_match
 from app.services.statement_import import delete_import
 from app.services.statement_match import Afterwards
 from app.services.template_amount_service import amount_versions
+from app.services.transfer_service import SideDay
 
 from tests._by_hand import saved_by_hand
 from tests._empty import EMPTY_LIST
-from tests._events import Plan, all_made, matches
+from tests._events import (
+    BankDay, HowKnown, Plan, all_made, event_of, matches, shown, unmatched,
+)
 from tests._form_controls import enabled_form_controls
 from tests._made_transfers import MOVED, a_savings, make_transfer, transfers_of
 from tests._match_submission import a_submission
 from tests._plans import day_of
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
+from tests._test_helpers import an_entered_day, create_transfer
 from tests._undo_outcomes import outcomes
 
 from ._helpers import balance_of, definitions_of
@@ -224,6 +228,37 @@ class TestItGoesWithTheLastLine:
         assert transfers_of(seed_user) == EMPTY_LIST
         assert definitions_of(seed_user) == EMPTY_LIST
         assert (len(last.removed), last.removed_cash) == (1, Decimal("-500.00"))
+
+
+def test_a_day_he_gave_the_other_side_is_kept_when_both_lines_go(seed_user):
+    """A transfer he planned, paid by checking's line of day 5, reached savings on day 8, he says.
+
+    Savings' own line of day 7 is read in place of his day while it is matched.  With
+    checking's undone and then savings', the $500.00 is there still, on the day he gave.
+    """
+    savings = a_savings(seed_user)
+    transfer = create_transfer(
+        seed_user, seed_user["account"], savings, seed_user["bootstrap_period"], MOVED,
+        due_date=day_of(seed_user, 5),
+    )
+    db.session.commit()
+    from_checking = shown(
+        transfer, -MOVED, day_of(seed_user, 5), account=seed_user["account"],
+    )
+    saved_by_hand(
+        transfer, side_days=(SideDay(savings.id, an_entered_day(day_of(seed_user, 8))),),
+    )
+    savings_own = shown(transfer, MOVED, day_of(seed_user, 7), account=savings)
+    db.session.commit()
+
+    unmatched(from_checking)
+    unmatched(savings_own)
+    db.session.commit()
+
+    assert {side.account_id: side.bank_day for side in event_of(transfer).sides} == {
+        savings.id: BankDay(day_of(seed_user, 8), HowKnown.OWNER),
+        seed_user["account"].id: BankDay(day_of(seed_user, 8), HowKnown.WORKED_OUT),
+    }
 
 
 class TestMatchingTheOtherLineIsNotAnEdit:

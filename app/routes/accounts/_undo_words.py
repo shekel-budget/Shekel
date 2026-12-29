@@ -28,7 +28,6 @@ from app.services.statement_match import (
     Became,
     FreedLine,
     KeptBy,
-    Reading,
     UndoneItem,
     UndoPlan,
     listed,
@@ -386,7 +385,7 @@ class _Words:
         """Return what an item is afterwards, why, and how a receipt puts it."""
         item = one.item
         if item.afterwards is Afterwards.BACK:
-            return _as_entered(one), _what_the_bank_says(item, one.reading), _AS_ENTERED
+            return _as_entered(one), _what_the_bank_says(one), _AS_ENTERED
         if item.afterwards is Afterwards.UNPAID:
             if one.cancelled is not None:
                 return "", one.cancelled, _CANCELLED
@@ -448,23 +447,26 @@ def _is_transfer(item: UndoneItem) -> bool:
 
 def _as_entered(one: Became) -> str:
     """Return the amount and the days an item that goes back is recorded at."""
-    item, reading = one.item, one.reading
-    if item.purchase_id is None:
-        verb = (
-            "moved" if _is_transfer(item)
-            else "received" if item.plan.is_income else "paid"
-        )
-    elif one.card_item is not None:
-        verb = _CARD_ITEM_VERBS[one.card_item]
-    else:
-        verb = "refunded" if reading.amount < 0 else "bought"
+    reading = one.reading
     posted = (
         "" if reading.posted_on is None
         else f", posted {day_with_year_if_not_this(reading.posted_on)}"
     )
     return (
-        f"{money_text(reading.amount)}, {verb} {day_with_year_if_not_this(reading.day)}{posted}"
+        f"{money_text(reading.amount)}, {_verb(one)} "
+        f"{day_with_year_if_not_this(reading.day)}{posted}"
     )
+
+
+def _verb(one: Became) -> str:
+    """Return what was done on the day an item that goes back is recorded at."""
+    if one.item.purchase_id is None:
+        if _is_transfer(one.item):
+            return "moved"
+        return "received" if one.item.plan.is_income else "paid"
+    if one.card_item is not None:
+        return _CARD_ITEM_VERBS[one.card_item]
+    return "refunded" if one.reading.amount < 0 else "bought"
 
 
 def _what_stays(one: Became) -> str:
@@ -478,13 +480,13 @@ def _what_stays(one: Became) -> str:
     return "" if closed_on is None else f"closed {day_with_year_if_not_this(closed_on)}"
 
 
-def _what_the_bank_says(item: UndoneItem, now: Reading) -> str:
-    """Return what the bank's line says of *item* where that is not what he entered.
+def _what_the_bank_says(one: Became) -> str:
+    """Return what the bank's line says of an item where that is not what he entered.
 
     Args:
-        item: An item that goes back.
-        now: What is recorded of it afterwards.
+        one: An item that goes back.
     """
+    item, now = one.item, one.reading
     was = item.matched.reading
     if was == now:
         return "The same amount and day as the bank's line."
@@ -497,10 +499,12 @@ def _what_the_bank_says(item: UndoneItem, now: Reading) -> str:
     if amount is not None and item.matched.shares_them:
         said = f"Its share of the bank's {line} is {amount}{'' if day is None else f', on {day}'}."
     else:
-        said = (
-            f"The bank's {line} {'says' if item.matched.lines == 1 else 'say'} "
-            f"{' on '.join(word for word in (amount, day) if word is not None)}."
-        )
+        told = " on ".join(word for word in (amount, day) if word is not None)
+        if not told:
+            # A purchase whose posting day he gave rightly, and whose first line came before
+            # the day he said he bought it.
+            told = f"it was {_verb(one)} {day_with_year_if_not_this(was.day)}"
+        said = f"The bank's {line} {'says' if item.matched.lines == 1 else 'say'} {told}."
     return f"Not posted yet. {said}" if item.purchase_id is not None and own_day is None else said
 
 

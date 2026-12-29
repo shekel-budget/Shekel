@@ -293,7 +293,6 @@ from ._calendar import (
     rebuild_calendar_on,
     rebuild_calendar_from_spans,
     pay_periods_hydrated,
-    rows_hydrated,
     a_later_period,
     a_payday_on,
 )
@@ -302,6 +301,7 @@ from ._matches import (
     a_match_of,
     a_match_of_one_purchase,
     match_two_lines,
+    matches_hydrated,
 )
 from ._amount_bases_and_stubs import (
     rendered_transfer_amount,

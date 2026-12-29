@@ -1,8 +1,8 @@
 """What a record is left saying once the bank line matched to it goes.
 
-A match stores nothing on a record that was there before it (step#7252), so most records say
-again what was put down for them, and nothing is written.  **What the match recorded itself is
-stored as the bank's word**, and undoing it takes that word back (step#7253):
+A match writes no amount and no day over what was put down for a record (step#7252), so most
+records say that again, and nothing is written.  **What the match recorded itself is stored as
+the bank's word**, and undoing it takes that word back (step#7253):
 
 * **a thing the match made that he has made his own stays**, with the amount its page showed
   and the day its account counted it from.  They are written once as his (:class:`AsShown`),
@@ -125,9 +125,9 @@ def _had_by(record: TransactionEntry) -> int | None:
     A card's line says two days of a payment: when it was sent, and when it posted
     (step#6768).  A balance typed between them had it by the first, which goes with the line.
 
-    ``None`` where he said that balance had not got it: the line overruled him while it was
-    matched, and his answer stands once it goes
-    (:meth:`~app.services.typed_balances.StatementCoverage.anchor_holding`).
+    ``None`` where the books had said that balance had not got it before the line was
+    matched, by his answer or by the payment's days: they say so again once it goes
+    (``transfer_service._card_dates``, which writes that down as the line is matched).
 
     Args:
         record: A matched record, its line still matched.

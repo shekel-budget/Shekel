@@ -13,7 +13,7 @@ order (step#7253):
 4. what they made goes, each thing through the door that owns it: purchases, then the envelopes
    that held them and the items made whole, then transfers with their one-time item;
 5. an envelope left standing that closed on an ended line's day closes on the latest day of what
-   is still in it (:func:`_close_again`).
+   is still in it (:func:`_close_again`), but for one he has changed, which keeps its day.
 
 **Only what a match recorded making is removed.**  The 230 matches accepted before the record
 existed carry none, and no migration can infer it: the tightest rule tried also claimed 62

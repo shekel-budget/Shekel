@@ -7,9 +7,9 @@ filled one envelope empty it together, and either alone leaves it standing.
 **Only the act asks it** (:mod:`._release`).  The question a page asks before an undo is the act
 itself, done and taken back, so no page works out a second answer.
 
-**An undo takes back what the match said and what it made, and nothing else.**  A match stores
-nothing on a record that was there before it (step#7252), so of each record it names one of
-these is true, asked in this order:
+**An undo takes back what the match said and what it made, and nothing else.**  A match writes
+no amount and no day over what was put down for a record (step#7252), so of each record it names
+one of these is true, asked in this order:
 
 1. another match still shows the transfer, by its other account's line: **it stays**;
 2. the match made it: it is **removed**, unless the owner has changed it, and then **it stays**
@@ -17,6 +17,11 @@ these is true, asked in this order:
    change of the thing: the Transfer button asks it as it makes a transfer;
 3. the match recorded the payment and nobody else has said it moved: it is **unpaid** again;
 4. it was recorded before the match: it goes **back** to what he entered.
+
+**Two things a match writes on a transfer stay written**, and neither is an amount or a day it
+moved: the last balance typed for a card that its payment came after, which is what the books
+said until the card's line was matched (``transfer_service._card_dates``), and the due date and
+paycheck its paying account's line gave one the Transfer button made (ruling#5260).
 
 **An envelope a match made for its purchases goes with the last bank line that shows something
 in it**, as a transfer the Transfer button made goes with the last line that shows it

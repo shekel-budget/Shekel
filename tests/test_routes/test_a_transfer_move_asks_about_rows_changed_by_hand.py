@@ -24,6 +24,7 @@ from app.models.transfer import Transfer
 from app.services import transfer_recurrence
 from app.services.balance_at import BalanceContext, balance_at
 from tests import _events
+from tests._card_terms import a_visa
 from tests._statement_forms import form_fields
 from tests._test_helpers import create_account_of_type, month_brought_back
 from tests.test_routes.test_an_answer_takes_the_whole_edit import (
@@ -51,7 +52,6 @@ from tests.test_routes.test_card_repeating_row_moved import (
     _standing,
 )
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_payment_price import _card
 
 _ZERO = Decimal("0.00")
 
@@ -312,7 +312,7 @@ class TestOntoACard:
         template = _standing(seed_user, savings, _JAN_30)
         row = _move(auth_client, _row_of(template, _JAN_30), seed_periods[3])
         assert (row.due_date, row.pay_period_id) == (_JAN_30, seed_periods[3].id)
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         db.session.commit()
 
         _answered(auth_client, template, _where(row, "use"), to_account_id=str(card.id))

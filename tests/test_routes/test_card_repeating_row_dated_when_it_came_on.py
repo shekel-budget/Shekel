@@ -39,6 +39,8 @@ from app.services import recurrence_engine, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.leftover_setting_service import AnswerSave, save_answer
+from tests._card_payments import checking_and_card, payday_payoff, payment_price
+from tests._card_terms import a_visa
 from tests._seed_owner_fixtures import log_in_seed_user
 from tests._statement_forms import form_fields
 from tests._test_helpers import (
@@ -49,13 +51,8 @@ from tests._test_helpers import (
     months_offered,
     restate_account_opening,
 )
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _payoff,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import _card, _price
 
 _JAN_16 = date(2026, 1, 16)
 _JAN_18 = date(2026, 1, 18)
@@ -92,10 +89,10 @@ def _the_card(request):
     request.getfixturevalue("on_jan_22")
     seed_user = request.getfixturevalue("seed_user")
     request.getfixturevalue("seed_periods")
-    card = _card(seed_user)
-    payoff = _payoff(seed_user, card)
+    card = a_visa(seed_user)
+    payoff = payday_payoff(seed_user, card)
     db.session.commit()
-    _true_up(card, "0.00", _JAN_20)
+    true_up_card(card, "0.00", _JAN_20)
     return card, payoff
 
 
@@ -240,10 +237,10 @@ class TestABillSetUpOnTheCard:
         assert _dates(bill)[:3] == [
             (_JAN_22, _JAN_22), (_JAN_30, _JAN_22), (_FEB_13, _JAN_22),
         ]
-        assert _balances(seed_user, card, _JAN_22, _JAN_29)[1] == Decimal("-100.00")
-        assert _price(payoff, _JAN_30, _JAN_22) == Decimal("100.00")
-        assert _balances(seed_user, card, _JAN_22, _JAN_30)[0] == Decimal("900.00")
-        assert _balances(seed_user, card, _JAN_22, _FEB_13)[0] == Decimal("800.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_29)[1] == Decimal("-100.00")
+        assert payment_price(payoff, _JAN_30, _JAN_22) == Decimal("100.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_30)[0] == Decimal("900.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _FEB_13)[0] == Decimal("800.00")
 
     @pytest.mark.parametrize("unit", [_EVERY_PAYCHECK, _EVERY_MONTH])
     def test_a_day_typed_before_today_is_kept(
@@ -260,8 +257,8 @@ class TestABillSetUpOnTheCard:
         )
 
         assert _dates(bill)[0] == (_JAN_18, _JAN_18)
-        assert _price(payoff, _JAN_30, _JAN_22) == Decimal("0.00")
-        assert _balances(seed_user, card, _JAN_22, _JAN_30)[0] == Decimal("1000.00")
+        assert payment_price(payoff, _JAN_30, _JAN_22) == Decimal("0.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_30)[0] == Decimal("1000.00")
 
     def test_a_day_typed_ahead_is_kept(self, the_card, auth_client, seed_user):
         """"Starts on" Feb 3, in Jan 30's paycheck: the first row is due Feb 3."""
@@ -394,7 +391,7 @@ class TestALaterEditKeepsTheDay:
             _edit(auth_client, bill, starts_on=_JAN_28.isoformat())
 
         assert _dates(bill)[:2] == [(_JAN_28, _JAN_28), (date(2026, 2, 28), _FEB_3)]
-        assert _price(payoff, _JAN_30, _JAN_25) == Decimal("100.00")
+        assert payment_price(payoff, _JAN_30, _JAN_25) == Decimal("100.00")
 
     def test_the_day_it_came_on_is_no_move_so_a_handed_back_row_is_not_held(
         self, the_card, auth_client, seed_user,
@@ -438,8 +435,8 @@ class TestABillMovedOntoTheCard:
         _edit(auth_client, bill, account_id=str(card.id))
 
         assert _dates(bill)[:2] == [(_JAN_22, _JAN_22), (_JAN_30, _JAN_22)]
-        assert _price(payoff, _JAN_30, _JAN_22) == Decimal("100.00")
-        assert _balances(seed_user, card, _JAN_22, _JAN_30)[0] == Decimal("900.00")
+        assert payment_price(payoff, _JAN_30, _JAN_22) == Decimal("100.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_30)[0] == Decimal("900.00")
         with _later(auth_client, _JAN_25):
             _edit(auth_client, bill, name="Streaming HD")
         assert _dates(bill)[0] == (_JAN_22, _JAN_22)
@@ -458,13 +455,13 @@ class TestABillMovedOntoTheCard:
         )
         db.session.commit()
         bill = _set_up(auth_client, seed_user, card, _EVERY_PAYCHECK)
-        _true_up(amex, "0.00", _JAN_24)
+        true_up_card(amex, "0.00", _JAN_24)
 
         with _later(auth_client, _JAN_25):
             _edit(auth_client, bill, account_id=str(amex.id))
 
         assert _dates(bill)[:2] == [(_JAN_25, _JAN_25), (_JAN_30, _JAN_25)]
-        assert _balances(seed_user, amex, _JAN_25, _JAN_25)[1] == Decimal("-100.00")
+        assert checking_and_card(seed_user, amex, _JAN_25, _JAN_25)[1] == Decimal("-100.00")
 
     def test_moved_back_off_it_takes_its_repeats_day(
         self, the_card, auth_client, seed_user,
@@ -513,7 +510,7 @@ class TestABillMovedOntoTheCard:
         row = _first_row(bill)
         assert (row.due_date, row.on_card_from) == (_JAN_22, _JAN_22)
         assert row.is_override is True
-        assert _price(payoff, _JAN_30, _JAN_22) == Decimal("150.00")
+        assert payment_price(payoff, _JAN_30, _JAN_22) == Decimal("150.00")
 
     def test_a_row_he_keeps_on_checking_keeps_its_date(
         self, the_card, auth_client, seed_user,
@@ -707,11 +704,11 @@ class TestAStandingTransferIntoTheCard:
         Dated Jan 16 the true-up held it and the card read $800.00 until Jan 30.
         """
         card, _ = the_card
-        _true_up(card, "800.00", date(2026, 1, 21))
+        true_up_card(card, "800.00", date(2026, 1, 21))
         extra = _send(auth_client, seed_user, card, _EVERY_PAYCHECK)
 
         assert _dates(extra)[:2] == [(_JAN_22, _JAN_22), (_JAN_30, _JAN_22)]
-        assert _balances(seed_user, card, _JAN_22, _JAN_29)[1] == Decimal("-600.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_29)[1] == Decimal("-600.00")
 
     def test_a_typed_start_is_kept_and_a_rename_leaves_it(
         self, the_card, auth_client, seed_user,

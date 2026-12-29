@@ -33,6 +33,9 @@ from app.services.balance_at import BalanceContext, balance_at
 from app.services.cash_anchor_service import apply_anchor_true_up
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
+from tests._card_charges import plan_charge
+from tests._card_payments import one_off_payment
+from tests._card_terms import a_visa
 from tests._form_controls import BrowserHoldsThePress, press
 from tests._statement_forms import reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
@@ -49,7 +52,6 @@ from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_payment import (
     _Reconcile,
 )
-from tests.test_services.test_card_payment_price import _card, _one_off, _spend
 
 _JAN_3, _JAN_13, _JAN_15 = date(2026, 1, 3), date(2026, 1, 13), date(2026, 1, 15)
 
@@ -76,12 +78,12 @@ class _Spare:
     def __init__(self, client, seed_user, paychecks):
         """Open the accounts, plan the payment and type Jan 15's $500.00 for Spare."""
         self.client, self.seed_user, self.paychecks = client, seed_user, paychecks
-        self.card = _card(seed_user)
-        _spend(seed_user, self.card, paychecks[0], "1000.00", _JAN_3)
+        self.card = a_visa(seed_user)
+        plan_charge(seed_user, self.card, paychecks[0], "1000.00", _JAN_3)
         self.account = create_account_via_service(
             seed_user, db.session, "Savings", "Spare", Decimal("500.00"), _JAN_13,
         )
-        self.row = _one_off(seed_user, self.card, paychecks[0], "200.00", _JAN_13)
+        self.row = one_off_payment(seed_user, self.card, paychecks[0], "200.00", _JAN_13)
         transfer_service.update_transfer(
             self.row.id, self.row.user_id, from_account_id=self.account.id,
         )
@@ -405,7 +407,7 @@ class TestOnABankLine:
 
     def test_two_payments_the_bank_took_as_one(self, spare):
         """$200.00 and $50.00 on one line of $250.00: each one's second stands by its own first."""
-        other = _one_off(spare.seed_user, spare.card, spare.paychecks[0], "50.00", _JAN_13)
+        other = one_off_payment(spare.seed_user, spare.card, spare.paychecks[0], "50.00", _JAN_13)
         transfer_service.update_transfer(
             other.id, other.user_id, from_account_id=spare.account.id,
         )

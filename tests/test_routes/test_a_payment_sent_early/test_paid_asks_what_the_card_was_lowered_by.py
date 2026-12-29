@@ -30,23 +30,15 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.unexplained_drop_answer import UnexplainedDropAnswer
 from app.utils.balance_predicates import is_projected
+from tests._card_charges import groceries_envelope, swipe_card
+from tests._card_payments import payday_payoff
 from tests._cards import tick_the_purchases
 from tests._events import all_events, event_of, events_of, side_on
 from tests._form_controls import BrowserHoldsThePress, press
 from tests._statement_forms import form_fields, reconcile_offerable
+from tests._typed_balances import say_checking_holds, true_up_card
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import _says
-from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
-    _checking_typed,
-)
 from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_services.test_card_bill_counts_from_its_date import (
-    _envelope,
-    _swipe,
-)
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _payoff,
-    _true_up,
-)
 
 from .test_one_window_after_a_cards_balance import _last_balance
 from .test_the_cards_page_asks_about_a_payment import _box, _page
@@ -172,7 +164,7 @@ class TestPaidOnTheGrid:
 def test_a_balance_the_ticks_explain_marks_it_paid_at_once(client, card, payment, bought):
     """$850.00 typed and both ticked: one click, for the $850.00 it asks."""
     assert bought
-    _true_up(card, "850.00", _JAN_28)
+    true_up_card(card, "850.00", _JAN_28)
     tick_the_purchases(card)
 
     response = client.post(f"/transfers/instance/{payment.id}/mark-done", data={})
@@ -344,8 +336,9 @@ class TestThePopup:
         Pylint: ``too-many-arguments`` -- the example's fixtures, and the answer.
         """
         popup = _popup(client, payment)
-        _swipe(
-            seed_user, _envelope(seed_user, seed_periods[1], "50.00"), card, "50.00", _JAN_22,
+        swipe_card(
+            seed_user, groceries_envelope(seed_user, seed_periods[1], "50.00"), card, "50.00",
+            _JAN_22,
         )
         tick_the_purchases(card)
 
@@ -358,7 +351,7 @@ class TestThePopup:
     def test_another_balance_typed_since(self, client, card, payment):
         """$300.00 typed for the same day, $50.00 more than before, so $550.00 is unexplained."""
         popup = _popup(client, payment)
-        _true_up(card, "300.00", _JAN_28)
+        true_up_card(card, "300.00", _JAN_28)
 
         said = _refused(client, press(popup, "Save", **_said(popup, True)))
 
@@ -379,13 +372,14 @@ class TestTwoPaymentsItCouldBe:
     @pytest.fixture(name="both")
     def _both(self, seed_user, seed_periods, card):
         """The two payments, the purchases they pay ticked after the balance."""
-        payoff = _payoff(seed_user, card)
+        payoff = payday_payoff(seed_user, card)
         for period, amount, day in ((0, "500.00", _JAN_5), (1, "800.00", _JAN_20)):
-            _swipe(
-                seed_user, _envelope(seed_user, seed_periods[period], amount), card, amount,
+            swipe_card(
+                seed_user, groceries_envelope(seed_user, seed_periods[period], amount), card,
+                amount,
                 day,
             )
-        _true_up(card, "0.00", _JAN_28)
+        true_up_card(card, "0.00", _JAN_28)
         tick_the_purchases(card)
         return _row_of(payoff, _JAN_16), _row_of(payoff, _JAN_30)
 
@@ -480,7 +474,7 @@ class TestTheListOnChecking:
         *payment* is the card's half, made first.
         """
         request.getfixturevalue("payment")
-        _checking_typed(seed_user, "400.00", _JAN_28)
+        say_checking_holds(seed_user, "400.00", _JAN_28)
         return _List(client, seed_user["account"])
 
     def _answers(self, listed, payment, already_in, **typed):

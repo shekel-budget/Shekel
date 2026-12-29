@@ -25,6 +25,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.pay_period import PayPeriod
 from app.services.balance_at import BalanceContext, balance_at
+from tests._card_terms import named_card
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     create_account_of_type,
@@ -55,7 +56,6 @@ from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _saved
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
 from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of, _save
 from tests.test_routes.test_definition_edit_strands_no_row import _account_opened_on
-from tests.test_services.test_due_date_repeat_read_pass import _card
 
 _NOV_28 = date(2025, 11, 28)
 _DEC_1 = date(2025, 12, 1)
@@ -158,7 +158,7 @@ def _phone(seed_user, kind):
 @pytest.fixture(name="card")
 def _a_card(seed_user):
     """A card opened on Nov 28."""
-    card = _card(seed_user)
+    card = named_card(seed_user)
     restate_account_opening(db.session, card, _NOV_28)
     db.session.commit()
     return card
@@ -823,7 +823,7 @@ def test_an_overdue_one_a_card_dates_by_the_day_it_came_on_stays(auth_client, se
     cards = {}
     for name, opened_on in (("Amex", date(2025, 12, 2)), ("Visa", opened)):
         with _later(auth_client, opened_on):
-            card = _card(seed_user, name)
+            card = named_card(seed_user, name)
             # The helper opens every account's books before the calendar.
             restate_account_opening(db.session, card, opened_on)
             db.session.commit()

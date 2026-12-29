@@ -32,6 +32,7 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext, balance_at
+from tests._card_terms import a_visa
 from tests._test_helpers import state_template_price
 from tests.test_routes.test_an_answer_takes_the_whole_edit import (
     _answered,
@@ -49,7 +50,6 @@ from tests.test_routes.test_an_edit_keeps_a_leftover_row import (
 )
 from tests.test_routes.test_card_repeating_row_moved import (
     _bill,
-    _card,
     _move,
     _reads,
     _row_of,
@@ -392,7 +392,7 @@ class TestACardMovesItsDateAndNotTheAnswer:
         again, and the re-date or the rename after it deleted a charge the card is owed.
         Off the card it is Feb 5's again, at $100.00.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = _paying(seed_user, "bill")
         row_id = _left_over(auth_client, seed_periods, bill)
 
@@ -420,7 +420,7 @@ class TestACardMovesItsDateAndNotTheAnswer:
 
         $100.00 is Feb 5's price, and the $120.00 is from Feb 14 (step#5218's Decision 36).
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = _paying(seed_user, "bill")
         row_id = _left_over(auth_client, seed_periods, bill)
 
@@ -440,7 +440,7 @@ class TestACardMovesItsDateAndNotTheAnswer:
         self, auth_client, seed_user,
     ):
         """Feb 5's, funded by Feb 13's paycheck: on the card, then the 20th, it is one charge."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = _paying(seed_user, "bill")
         _funded_from(bill, _ON_OR_AFTER)
 
@@ -460,7 +460,7 @@ class TestACardMovesItsDateAndNotTheAnswer:
         today; followed again at $125.00 it still does.  It was deleted, and the card read as
         unpaid.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         paying = _standing(seed_user, card, _FEB_5, price="100.00")
         row = _move(auth_client, _row_of(paying, _FEB_5), seed_periods[3])
         assert (row.due_date, row.first_due_on) == (_FEB_14, _FEB_5)
@@ -488,7 +488,7 @@ class TestACardMovesItsDateAndNotTheAnswer:
         The first payday on or after Feb 20 is Feb 27, so its $115.00 leaves with that
         paycheck, and checking still holds the $1,000.00 the day before.
         """
-        paying = _standing(seed_user, _card(seed_user), _FEB_5, price="100.00")
+        paying = _standing(seed_user, a_visa(seed_user), _FEB_5, price="100.00")
         row = _move(auth_client, _row_of(paying, _FEB_5), seed_periods[3])
         _type_over(auth_client, row, "130.00")
 
@@ -515,7 +515,7 @@ class TestAOneTimeItemMadeToRepeat:
         it is due that day, in a paycheck still open, so with Feb 5 saved nowhere the
         rename after it would delete a payment still owed.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         response = auth_client.post("/transfers", data={
             "name": "Once",
             "amount": "100.00",

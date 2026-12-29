@@ -41,6 +41,14 @@ from app.services.carry_forward_service import (
 )
 from app.utils.balance_predicates import is_projected
 from app.utils.log_events import EVT_TRANSFER_UPDATED
+from tests._card_charges import plan_charge
+from tests._card_payments import (
+    checking_and_card,
+    payday_payoff,
+    settle_payment,
+    type_over_payment,
+)
+from tests._card_terms import a_visa
 from tests._test_helpers import LogCapture
 from tests.test_routes.test_card_repeating_row_moved import (
     _date_box,
@@ -52,16 +60,6 @@ from tests.test_routes.test_card_repeating_row_moved import (
     _standing,
 )
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _payoff,
-)
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _settle,
-    _spend,
-    _type_over,
-)
 
 _ZERO = Decimal("0.00")
 _FIFTY = Decimal("50.00")
@@ -108,11 +106,11 @@ def _owed(seed_user, seed_periods, *, bought_jan_31=True):
     Returns:
         The card and the payment's definition, committed.
     """
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_10)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_10)
     if bought_jan_31:
-        _spend(seed_user, card, seed_periods[2], "50.00", _JAN_31)
-    return card, _payoff(seed_user, card)
+        plan_charge(seed_user, card, seed_periods[2], "50.00", _JAN_31)
+    return card, payday_payoff(seed_user, card)
 
 
 def _carry(client, period):
@@ -153,7 +151,7 @@ def _asking(payoff):
 
 def _checking(seed_user, card, as_of, *days):
     """What checking holds at the end of each of *days*, read at *as_of*."""
-    return tuple(_balances(seed_user, card, as_of, day)[0] for day in days)
+    return tuple(checking_and_card(seed_user, card, as_of, day)[0] for day in days)
 
 
 class _Captions(HTMLParser):
@@ -208,7 +206,7 @@ class TestCarryForward:
         old = _row_of(payoff, _JAN_16)
         if typed is not None:
             # A figure typed raises the hold; the carry adds none of its own.
-            _type_over(old, typed)
+            type_over_payment(old, typed)
 
         assert _carry(auth_client, seed_periods[1]).status_code == 200
 
@@ -286,9 +284,9 @@ class TestCarryForward:
         card, payoff = _owed(seed_user, seed_periods, bought_jan_31=False)
         own = _row_of(payoff, _JAN_30)
         if changed in ("typed", "paid"):
-            _type_over(own, "500.00")
+            type_over_payment(own, "500.00")
         if changed == "paid":
-            _settle(own, _JAN_30)
+            settle_payment(own, _JAN_30)
         elif changed == "cancelled":
             transfer_service.update_transfer(
                 own.id, own.user_id,
@@ -319,8 +317,8 @@ class TestCarryForward:
         800 - 500 - 100 = $200.00, the first later row still the card's to work out.
         """
         _, payoff = _owed(seed_user, seed_periods, bought_jan_31=False)
-        _type_over(_row_of(payoff, _JAN_30), "500.00")
-        _type_over(_row_of(payoff, _FEB_13), "100.00")
+        type_over_payment(_row_of(payoff, _JAN_30), "500.00")
+        type_over_payment(_row_of(payoff, _FEB_13), "100.00")
 
         said = _window(auth_client, seed_periods[1])
         assert _carry(auth_client, seed_periods[1]).status_code == 200
@@ -482,10 +480,10 @@ class TestThePopup:
         gone, so it stays paid, and the popup names only the two it cancels.
         """
         _, payoff = _owed(seed_user, seed_periods)
-        _type_over(_row_of(payoff, _JAN_30), "300.00")
+        type_over_payment(_row_of(payoff, _JAN_30), "300.00")
         paid = _row_of(payoff, _FEB_13)
-        _type_over(paid, "100.00")
-        _settle(paid, _JAN_20)
+        type_over_payment(paid, "100.00")
+        settle_payment(paid, _JAN_20)
         row = _row_of(payoff, _JAN_16)
 
         words, _hidden = _captions(auth_client, row)[seed_periods[4].id]

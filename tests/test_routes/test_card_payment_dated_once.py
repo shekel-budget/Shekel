@@ -29,23 +29,21 @@ from app.services import transfer_service
 from app.services.balance_at import BalanceContext, statements_to_fall_due
 from app.services.cash_ledger import amounts_by_key
 from app.services.payoff_row import is_payoff_row
+from tests._card_charges import plan_charge
+from tests._card_payments import (
+    checking_and_card,
+    due_date_payment,
+    one_off_payment,
+    payday_payoff,
+    settle_payment,
+    type_over_payment,
+)
+from tests._card_terms import a_visa
 from tests._test_helpers import priced_alone
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import _rebuild
 from tests.test_routes.test_card_repeating_row_moved import _save
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _payoff,
-    _scheduled,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _one_off,
-    _settle,
-    _spend,
-    _type_over,
-)
 
 _ZERO = Decimal("0.00")
 _EIGHT_HUNDRED = Decimal("800.00")
@@ -81,8 +79,8 @@ def _row_of(template, occurs_on):
 
 def _the_card(seed_user, seed_periods):
     """The module's card, due the 15th, 26 days: closing Jan 20, due Feb 15; $800 Jan 10."""
-    card = _card(seed_user, due_day=15, days=26)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_10)
+    card = a_visa(seed_user, due_day=15, days=26)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_10)
     return card
 
 
@@ -106,7 +104,7 @@ def _read(seed_user, card, *rows):
         due for due in statements_to_fall_due(card, ctx) if due.closes == _JAN_20
     )
     return (
-        _balances(seed_user, card, _FEB_1, _FEB_2)[0],
+        checking_and_card(seed_user, card, _FEB_1, _FEB_2)[0],
         statement.balance,
         *(priced_alone(amounts_by_key, row, ctx.amounts()) for row in rows),
     )
@@ -132,11 +130,11 @@ class TestACarriedPaymentIsDatedOnce:
         statement still $800.00.
         """
         card = _the_card(seed_user, seed_periods)
-        payoff = _payoff(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-        _true_up(card, "800.00", _JAN_20)
+        payoff = payday_payoff(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        true_up_card(card, "800.00", _JAN_20)
         carried = _row_of(payoff, _JAN_16)
         if typed is not None:
-            _type_over(carried, typed)
+            type_over_payment(carried, typed)
 
         _carry(auth_client, seed_periods[1])
 
@@ -157,8 +155,8 @@ class TestACarriedPaymentIsDatedOnce:
         $0.00.  Checking is 1,000 - 800 = $200.00 and the statement $800.00 at each step.
         """
         card = _the_card(seed_user, seed_periods)
-        scheduled = _scheduled(seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE)
-        _true_up(card, "800.00", _JAN_20)
+        scheduled = due_date_payment(seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE)
+        true_up_card(card, "800.00", _JAN_20)
         carried = _row_of(scheduled, _JAN_15)
         _carry(auth_client, seed_periods[0])
         assert (carried.due_date, carried.occurs_on) == (_FEB_1, _JAN_15)
@@ -166,9 +164,9 @@ class TestACarriedPaymentIsDatedOnce:
         rows = (carried, _row_of(scheduled, date(2026, 2, 15)))
 
         worked_out = _read(seed_user, card, *rows)
-        _type_over(carried, "800.00")
+        type_over_payment(carried, "800.00")
         typed = _read(seed_user, card, *rows)
-        _settle(carried, _FEB_1)
+        settle_payment(carried, _FEB_1)
         marked = _read(seed_user, card, *rows)
 
         once = (Decimal("200.00"), _EIGHT_HUNDRED, _EIGHT_HUNDRED, _ZERO)
@@ -193,13 +191,13 @@ _FEB_27 = date(2026, 2, 27)
 
 #: Each payment mode's definition, as the card's page makes it (``card_payoff.PAYMENT_CHOICES``).
 _MODES = {
-    "minimum": lambda seed_user, card: _scheduled(
+    "minimum": lambda seed_user, card: due_date_payment(
         seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT,
     ),
-    "statement": lambda seed_user, card: _scheduled(
+    "statement": lambda seed_user, card: due_date_payment(
         seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE,
     ),
-    "payoff": lambda seed_user, card: _payoff(
+    "payoff": lambda seed_user, card: payday_payoff(
         seed_user, card, CardPaymentModeEnum.CARD_BALANCE,
     ),
 }
@@ -259,11 +257,11 @@ def _dated_outside(seed_user, seed_periods, case):
     Returns:
         The card, the payment's definition and the $200 transfer.
     """
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     bought_on, bought_in = case["bought"]
-    _spend(seed_user, card, seed_periods[bought_in], "800.00", bought_on)
+    plan_charge(seed_user, card, seed_periods[bought_in], "800.00", bought_on)
     payment = _MODES[case["mode"]](seed_user, card)
-    extra = _one_off(seed_user, card, seed_periods[1], "200.00", case["paid"])
+    extra = one_off_payment(seed_user, card, seed_periods[1], "200.00", case["paid"])
     return card, payment, extra
 
 
@@ -312,7 +310,7 @@ class TestAPaymentDatedOutsideItsPaycheckIsDatedOnce:
         with _held_at(case["as_of"]):
             card, payment, extra = _dated_outside(seed_user, seed_periods, case)
             if marked_on is not None:
-                _settle(extra, case[marked_on])
+                settle_payment(extra, case[marked_on])
             read = _statement_and_row(seed_user, card, payment, case)
 
         assert read == tuple(Decimal(figure) for figure in case["figures"])
@@ -334,8 +332,8 @@ class TestAPaymentDatedOutsideItsPaycheckIsDatedOnce:
             read_early = {**_case(_MIRROR, "minimum", _FEB_27, None), "as_of": _JAN_21}
             card, payment, _extra = _dated_outside(seed_user, seed_periods, read_early)
             figures = _statement_and_row(seed_user, card, payment, read_early)
-            jan_29 = _balances(seed_user, card, _JAN_21, _JAN_29)
-            feb_6 = _balances(seed_user, card, _JAN_21, _FEB_6)
+            jan_29 = checking_and_card(seed_user, card, _JAN_21, _JAN_29)
+            feb_6 = checking_and_card(seed_user, card, _JAN_21, _FEB_6)
 
         assert figures == (_EIGHT_HUNDRED, _ZERO)
         assert jan_29 == (_EIGHT_HUNDRED, -_EIGHT_HUNDRED)
@@ -363,9 +361,9 @@ class TestAPayoffRowDatedAfterItsPaycheck:
         last day alone as the last day it counts money from left the $100 out: it asked
         $800.00 and the card ended $100.00 in credit (measured with the rule changed).
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        payment = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        payment = payday_payoff(seed_user, card)
         row = _row_of(payment, _FEB_13)
         assert auth_client.post(
             f"/transfers/instance/{row.id}/cancel",
@@ -379,7 +377,7 @@ class TestAPayoffRowDatedAfterItsPaycheck:
                 other.id, other.user_id,
                 status_id=ref_cache.status_id(StatusEnum.CANCELLED),
             )
-        _one_off(
+        one_off_payment(
             seed_user, card, _row_of(payment, date(2026, 2, 20)).pay_period,
             "100.00", _FEB_13,
         )
@@ -393,4 +391,4 @@ class TestAPayoffRowDatedAfterItsPaycheck:
 
         ctx = BalanceContext.build(seed_user["user"].id, as_of=date(2026, 1, 8))
         assert priced_alone(amounts_by_key, row, ctx.amounts()) == Decimal("700.00")
-        assert _balances(seed_user, card, date(2026, 1, 8), _FEB_27)[1] == _ZERO
+        assert checking_and_card(seed_user, card, date(2026, 1, 8), _FEB_27)[1] == _ZERO

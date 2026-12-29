@@ -15,6 +15,9 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.utils.dates import display_today
+from tests._card_charges import plan_charge
+from tests._card_payments import payment_due, worked_out_payment
+from tests._card_terms import a_visa
 from tests._cards import add_card
 from tests._events import (
     BankDay,
@@ -46,8 +49,6 @@ from tests._ledger_rows import an_assertion
 from tests._plans import a_plan, day_of, savings_of
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_transfer, freeze_today
-
-from tests.test_services.test_card_payment_price import _card, _row, _spend, _works_out
 
 
 def _transfer(seed_user, to_account, *, due_date=None):
@@ -267,12 +268,12 @@ class TestTransferred:
         """$800.00 due Jan 27, today Feb 2: a press today records Jan 27, so asking for today
         is refused, and asking for Jan 27 makes the same payment."""
         freeze_today(monkeypatch, date(2026, 2, 2))
-        card = _card(seed_user)
-        template = _works_out(
+        card = a_visa(seed_user)
+        template = worked_out_payment(
             seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE, on_due_dates=True,
         )
-        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        due = _row(template, date(2026, 1, 27))
+        plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        due = payment_due(template, date(2026, 1, 27))
 
         if asked == date(2026, 2, 2):
             with pytest.raises(AssertionError, match="day 2026-02-02, and it is 2026-01-27"):

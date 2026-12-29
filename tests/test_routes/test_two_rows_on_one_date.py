@@ -34,6 +34,7 @@ from app.extensions import db
 from app.models.scenario import Scenario
 from app.models.transfer_template import TransferTemplate
 from app.services import recurrence_engine, transfer_recurrence
+from tests._card_terms import named_card
 from tests._test_helpers import rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
@@ -54,7 +55,6 @@ from tests.test_routes.test_card_repeating_row_moved import (
     _save,
     _schedule,
 )
-from tests.test_services.test_due_date_repeat_read_pass import _card
 
 _JAN_1 = date(2026, 1, 1)
 _JAN_9 = date(2026, 1, 9)
@@ -472,8 +472,8 @@ def test_a_transfer_put_on_a_cards_due_dates(auth_client, seed_user, paid_into, 
     over, March's goes to the Visa only where its owner says so (task#6540), and is
     March's once either way.
     """
-    visa = _card(seed_user, "Visa", due_day=10, days=23)
-    discover = _card(seed_user, "Discover")
+    visa = named_card(seed_user, "Visa", due_day=10, days=23)
+    discover = named_card(seed_user, "Discover")
     paying = _made(seed_user, "transfer", MONTHLY, date(2026, 3, 10), "100.00")
     if paid_into == "another card":
         _saved(auth_client, paying, to_account_id=str(discover.id))

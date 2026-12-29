@@ -31,7 +31,10 @@ from app.services import (
     template_amount_service,
     transfer_service,
 )
+from tests._card_payments import checking_and_card, payday_payoff
+from tests._card_terms import a_visa
 from tests._test_helpers import transfer_amount
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _placement, _saved
 from tests.test_routes.test_card_repeating_row_moved import _reads
 from tests.test_routes.test_card_row_moved import _move, _save_row, _save_transfer
@@ -44,12 +47,6 @@ from tests.test_routes.test_recurrence_clear import (
     _recurring_transfer_template,
     _savings_account,
 )
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _payoff,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import _card
 
 _JAN_16 = date(2026, 1, 16)
 _JAN_30 = date(2026, 1, 30)
@@ -216,19 +213,19 @@ class TestARepeatAddedToABillOnTheCard:
         and checking holds 1,000 - 100 = $900.00.  Dated Feb 20, the day of the save, it
         would be owed on top: $200.00 paid and $800.00 left.
         """
-        card = _card(seed_user)
-        _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payday_payoff(seed_user, card)
         row = _add_bill(auth_client, seed_user, card, seed_periods[3])
         row.on_card_from = _FEB_16
         db.session.commit()
-        _true_up(card, "100.00", _FEB_18)
+        true_up_card(card, "100.00", _FEB_18)
         assert _held(row) == (None, None, _FEB_16)
 
         _made_monthly(auth_client, row.template, _FEB_16)
 
         assert _held(row) == (_FEB_16, _FEB_16, _FEB_16)
         assert row.on_card_from == _FEB_16
-        assert _balances(seed_user, card, _FEB_20, _FEB_27) == (
+        assert checking_and_card(seed_user, card, _FEB_20, _FEB_27) == (
             Decimal("900.00"), Decimal("0.00"),
         )
 

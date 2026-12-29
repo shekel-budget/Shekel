@@ -21,7 +21,7 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.services import bank_agreement, entry_service
+from app.services import bank_agreement
 from app.services.balance_at import (
     BalanceContext,
     balance_at,
@@ -36,30 +36,22 @@ from app.services.balance_at import (
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.balance_at._cash_periods import period_view_of
 from app.services.cash_ledger import walk_cash_ledger
+from tests._card_charges import groceries_envelope, plan_charge, post_charge, swipe_card
+from tests._card_payments import (
+    due_date_payment,
+    one_off_payment,
+    payday_payoff,
+    payment_price,
+    settle_payment,
+)
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import bought
 from tests._statement_rows import seed_import
-from tests._test_helpers import (
-    add_txn,
-    generate_row_of,
-    make_expense_template,
-    typed,
-)
+from tests._test_helpers import add_txn
+from tests._typed_balances import true_up_card
 from tests.test_services.test_card_payment_dates import _bought_and_refunded
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _on_the_card,
-    _payoff,
-    _scheduled,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _one_off,
-    _price,
-    _settle,
-    _spend,
-    _spent,
-)
+from tests.test_services.test_card_payment_follows_what_is_owed import _on_the_card
 
 _ZERO = Decimal("0.00")
 _JAN_1 = date(2026, 1, 1)
@@ -101,34 +93,6 @@ def _named_lines(account, ctx, day):
     return [(line.amount, line.name) for line in books_lines_on(account, ctx, day)]
 
 
-def _envelope(seed_user, period, budget, *, on_card=None):
-    """A Projected envelope of *budget* in *period*, on *on_card* or on checking."""
-    template = make_expense_template(
-        db.session, seed_user, amount=budget, name="Groceries",
-        category_key="Groceries", is_envelope=True, account=on_card,
-    )
-    row = generate_row_of(template, period)
-    db.session.commit()
-    return row
-
-
-def _swipe(seed_user, row, card, amount, on, *, name="Kroger"):
-    """A purchase of *amount* on *card* under *row*, the bank not yet seen to take it.
-
-    Under a row that lives on *card* it is filed on the row's own account;
-    under any other row the CC tick puts it on *card*, as the forms post.
-    """
-    on_another_account = row.account_id != card.id
-    entry_service.create_entry(
-        row.id, seed_user["user"].id, entry_service.EntryDetails(
-            figure=typed(Decimal(amount)), description=name, purchased_on=on,
-            on_card=on_another_account,
-            card_account_id=card.id if on_another_account else None,
-        ),
-    )
-    db.session.commit()
-
-
 class TestItCountsFromItsDate:
     """ruling#2926: "whichever day you look", marked or not."""
 
@@ -141,12 +105,12 @@ class TestItCountsFromItsDate:
         As R-G landed it, read Jan 20 gave Jan 16 $0.00 and Jan 30 $800.00.  That
         read is this test's failing control.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        template = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        template = payday_payoff(seed_user, card)
 
-        assert _price(template, _JAN_16, read) == Decimal("800.00")
-        assert _price(template, _JAN_30, read) == _ZERO
+        assert payment_price(template, _JAN_16, read) == Decimal("800.00")
+        assert payment_price(template, _JAN_30, read) == _ZERO
         assert _card_at(seed_user, card, read, _JAN_3) == Decimal("-800.00")
         assert _card_at(seed_user, card, read, date(2026, 1, 2)) == _ZERO
 
@@ -158,12 +122,12 @@ class TestItCountsFromItsDate:
 
         As R-G landed it, read Jan 26 put it on the Feb 5 statement, due Feb 27.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        template = _scheduled(seed_user, card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        template = due_date_payment(seed_user, card)
 
-        assert _price(template, _JAN_27, read) == Decimal("800.00")
-        assert _price(template, _FEB_27, read) == _ZERO
+        assert payment_price(template, _JAN_27, read) == Decimal("800.00")
+        assert payment_price(template, _FEB_27, read) == _ZERO
 
     def test_checking_pays_it_from_the_next_payday(self, seed_user, seed_periods):
         """Read Jan 10: checking $1,000.00 through Jan 15 and 1,000 - 800 = $200.00 Jan 16.
@@ -171,9 +135,9 @@ class TestItCountsFromItsDate:
         Read Jan 20 the row is overdue and leaves Jan 21, and still pays the $800.00.
         As R-G landed the bill that read held checking at $1,000.00 through Jan 29.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        payday_payoff(seed_user, card)
 
         assert _checking_at(seed_user, _JAN_10, date(2026, 1, 15)) == Decimal("1000.00")
         assert _checking_at(seed_user, _JAN_10, _JAN_16) == Decimal("200.00")
@@ -188,12 +152,12 @@ class TestItCountsFromItsDate:
         ruling#2910.  Read at the row's paycheck's clamp (Jan 16) it would be
         Jan 16 $0.00 and Jan 30 $800.00.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 14))
-        template = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 14))
+        template = payday_payoff(seed_user, card)
 
-        assert _price(template, _JAN_16, _JAN_1) == Decimal("800.00")
-        assert _price(template, _JAN_30, _JAN_1) == _ZERO
+        assert payment_price(template, _JAN_16, _JAN_1) == Decimal("800.00")
+        assert payment_price(template, _JAN_30, _JAN_1) == _ZERO
         assert _card_at(seed_user, card, _JAN_1, date(2026, 1, 13)) == _ZERO
         assert _card_at(seed_user, card, _JAN_1, date(2026, 1, 14)) == Decimal("-800.00")
 
@@ -205,12 +169,12 @@ class TestItCountsFromItsDate:
         Clamped to that paycheck's last day, Jan 15, Jan 16's row would pay a
         purchase not yet made.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_20)
-        template = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_20)
+        template = payday_payoff(seed_user, card)
 
-        assert _price(template, _JAN_16, _JAN_1) == _ZERO
-        assert _price(template, _JAN_30, _JAN_1) == Decimal("800.00")
+        assert payment_price(template, _JAN_16, _JAN_1) == _ZERO
+        assert payment_price(template, _JAN_30, _JAN_1) == Decimal("800.00")
         assert _card_at(seed_user, card, _JAN_1, date(2026, 1, 19)) == _ZERO
 
     def test_the_columns_still_reconcile_when_its_date_leaves_its_paycheck(
@@ -222,8 +186,8 @@ class TestItCountsFromItsDate:
         net -$800.00, timing +$800.00, balance still -$800.00, so each column's change
         is its net plus its timing.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 14))
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 14))
         ctx = _pass(seed_user, _JAN_1)
 
         columns = period_view_of(
@@ -243,16 +207,16 @@ class TestItCountsFromItsDate:
 
         Jan 27's row is 800 - 100 = $700.00.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         add_txn(
             db.session, seed_user, seed_periods[0], "Refund", Decimal("100.00"),
             is_income=True, due_date=_JAN_3, account=card,
         )
         db.session.commit()
-        template = _scheduled(seed_user, card)
+        template = due_date_payment(seed_user, card)
 
-        assert _price(template, _JAN_27, _JAN_10) == Decimal("700.00")
+        assert payment_price(template, _JAN_27, _JAN_10) == Decimal("700.00")
         assert _card_at(seed_user, card, _JAN_10, _JAN_3) == Decimal("-700.00")
         assert _card_at(seed_user, card, _JAN_10, _JAN_11) == Decimal("-700.00")
 
@@ -265,16 +229,16 @@ class TestItCountsFromItsDate:
         Jan 27's row counts money dated by Jan 27.  At the paycheck's clamp, Jan 15,
         the refund would read 800 - 100 = $700.00 and leave $100 of the statement unpaid.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         add_txn(
             db.session, seed_user, seed_periods[0], "Refund", Decimal("100.00"),
             is_income=True, due_date=date(2026, 1, 28), account=card,
         )
         db.session.commit()
-        template = _scheduled(seed_user, card)
+        template = due_date_payment(seed_user, card)
 
-        assert _price(template, _JAN_27, _JAN_1) == Decimal("800.00")
+        assert payment_price(template, _JAN_27, _JAN_1) == Decimal("800.00")
 
 
 class TestWhatKeepsTheStandingRule:
@@ -289,7 +253,7 @@ class TestWhatKeepsTheStandingRule:
         The same with or without a card, so an owner with no card reads as he did.
         """
         if with_a_card:
-            _card(seed_user)
+            a_visa(seed_user)
         add_txn(
             db.session, seed_user, seed_periods[0], "Rent", Decimal("100.00"),
             due_date=_JAN_3,
@@ -310,7 +274,7 @@ class TestWhatKeepsTheStandingRule:
         names no definition (``ck_transfers_template_row_needs_due_date``).  It
         is the card's only item.
         """
-        _one_off(seed_user, card, period, "500.00", None)
+        one_off_payment(seed_user, card, period, "500.00", None)
 
     def test_an_undated_transfer_into_a_card_lands_tomorrow(
         self, seed_user, seed_periods,
@@ -320,7 +284,7 @@ class TestWhatKeepsTheStandingRule:
         It has no date to count from, so it is dated by its paycheck, Jan 16,
         and ruling R-G lands that passed day tomorrow.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         self._undated_transfer_into_the_card(seed_user, card, seed_periods[1])
 
         assert _card_at(seed_user, card, _JAN_20, _JAN_20) == _ZERO
@@ -334,9 +298,9 @@ class TestWhatKeepsTheStandingRule:
         Not marked paid, it comes on top, dated or not (ruling#6503): -300 + 500 =
         $200.00.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         self._undated_transfer_into_the_card(seed_user, card, seed_periods[1])
-        _true_up(card, "300.00", _JAN_18)
+        true_up_card(card, "300.00", _JAN_18)
 
         assert _card_at(seed_user, card, _JAN_20, _JAN_20) == Decimal("-300.00")
         assert _card_at(seed_user, card, _JAN_20, _JAN_21) == Decimal("200.00")
@@ -349,8 +313,8 @@ class TestWhatKeepsTheStandingRule:
         Neither the opening nor the $0.00 stated Jan 2 is taken to hold a purchase nobody
         has seen post (ruling#5060, which changed this test from $0.00 on Jan 10).
         """
-        card = _card(seed_user)
-        row = _envelope(seed_user, seed_periods[0], "60.00", on_card=card)
+        card = a_visa(seed_user)
+        row = groceries_envelope(seed_user, seed_periods[0], "60.00", on_card=card)
         bought(row, Decimal("60.00"), _JAN_1)
         db.session.commit()
 
@@ -364,15 +328,15 @@ class TestWhatKeepsTheStandingRule:
         The card reads $0.00, Jan 16's row counts only the $50 dated Jan 3, the
         control, and the true-up of Jan 2 books no correction.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_1)
-        _spend(seed_user, card, seed_periods[0], "50.00", _JAN_3)
-        template = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_1)
+        plan_charge(seed_user, card, seed_periods[0], "50.00", _JAN_3)
+        template = payday_payoff(seed_user, card)
         ctx = _pass(seed_user, _JAN_10)
 
         assert _card_at(seed_user, card, _JAN_10, _JAN_2) == _ZERO
         assert _card_at(seed_user, card, _JAN_10, _JAN_3) == Decimal("-50.00")
-        assert _price(template, _JAN_16, _JAN_10) == Decimal("50.00")
+        assert payment_price(template, _JAN_16, _JAN_10) == Decimal("50.00")
         assert assembled_fold(card, ctx).corrections[0].delta == _ZERO
 
 
@@ -385,13 +349,13 @@ class TestAnEnvelopeOnTheCard:
         Jan 27's row pays the swipe, $60.00.  The unspent 500 - 60 = $440.00 has not
         been spent, so it lands Jan 11 and is on the Feb 5 statement: Feb 27 $440.00.
         """
-        card = _card(seed_user)
-        row = _envelope(seed_user, seed_periods[0], "500.00", on_card=card)
-        _swipe(seed_user, row, card, "60.00", _JAN_3)
-        template = _scheduled(seed_user, card)
+        card = a_visa(seed_user)
+        row = groceries_envelope(seed_user, seed_periods[0], "500.00", on_card=card)
+        swipe_card(seed_user, row, card, "60.00", _JAN_3)
+        template = due_date_payment(seed_user, card)
 
-        assert _price(template, _JAN_27, _JAN_10) == Decimal("60.00")
-        assert _price(template, _FEB_27, _JAN_10) == Decimal("440.00")
+        assert payment_price(template, _JAN_27, _JAN_10) == Decimal("60.00")
+        assert payment_price(template, _FEB_27, _JAN_10) == Decimal("440.00")
         assert _card_at(seed_user, card, _JAN_10, _JAN_3) == Decimal("-60.00")
         assert _card_at(seed_user, card, _JAN_10, _JAN_10) == Decimal("-60.00")
         assert _card_at(seed_user, card, _JAN_10, _JAN_11) == Decimal("-500.00")
@@ -405,10 +369,10 @@ class TestAnEnvelopeOnTheCard:
         changed this test from -$60.00 and -$500.00).  The 500 - 60 = $440.00 unspent is
         still to come, or the budget would vanish at each true-up.
         """
-        card = _card(seed_user)
-        row = _envelope(seed_user, seed_periods[0], "500.00", on_card=card)
-        _swipe(seed_user, row, card, "60.00", _JAN_3)
-        _true_up(card, "60.00", _JAN_5)
+        card = a_visa(seed_user)
+        row = groceries_envelope(seed_user, seed_periods[0], "500.00", on_card=card)
+        swipe_card(seed_user, row, card, "60.00", _JAN_3)
+        true_up_card(card, "60.00", _JAN_5)
 
         assert _card_at(seed_user, card, _JAN_10, _JAN_10) == Decimal("-120.00")
         assert _card_at(seed_user, card, _JAN_10, _JAN_11) == Decimal("-560.00")
@@ -419,12 +383,12 @@ class TestAnEnvelopeOnTheCard:
         Jan 27's row is $60.00.  Checking holds $1,000.00 Jan 10, 1,000 - 440 =
         $560.00 from Jan 11 and 560 - 60 = $500.00 from Jan 27.
         """
-        card = _card(seed_user)
-        row = _envelope(seed_user, seed_periods[0], "500.00")
-        _swipe(seed_user, row, card, "60.00", _JAN_3)
-        template = _scheduled(seed_user, card)
+        card = a_visa(seed_user)
+        row = groceries_envelope(seed_user, seed_periods[0], "500.00")
+        swipe_card(seed_user, row, card, "60.00", _JAN_3)
+        template = due_date_payment(seed_user, card)
 
-        assert _price(template, _JAN_27, _JAN_10) == Decimal("60.00")
+        assert payment_price(template, _JAN_27, _JAN_10) == Decimal("60.00")
         assert _checking_at(seed_user, _JAN_10, _JAN_10) == Decimal("1000.00")
         assert _checking_at(seed_user, _JAN_10, _JAN_11) == Decimal("560.00")
         assert _checking_at(seed_user, _JAN_10, _JAN_27) == Decimal("500.00")
@@ -441,13 +405,13 @@ class TestATrueUpIncludesARowDatedByIt:
         The card reads -$800.00 from Jan 3 through Jan 26, and checking 1,000 - 800 =
         $200.00 from Jan 27.  Laid on top of the true-up it would be $1,600.00.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _true_up(card, "800.00", _JAN_4)
-        template = _scheduled(seed_user, card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        true_up_card(card, "800.00", _JAN_4)
+        template = due_date_payment(seed_user, card)
 
-        assert _price(template, _JAN_27, _JAN_25) == Decimal("800.00")
-        assert _price(template, _FEB_27, _JAN_25) == _ZERO
+        assert payment_price(template, _JAN_27, _JAN_25) == Decimal("800.00")
+        assert payment_price(template, _FEB_27, _JAN_25) == _ZERO
         assert _card_at(seed_user, card, _JAN_25, _JAN_4) == Decimal("-800.00")
         assert _card_at(seed_user, card, _JAN_25, _JAN_26) == Decimal("-800.00")
         assert _checking_at(seed_user, _JAN_25, _JAN_27) == Decimal("200.00")
@@ -460,12 +424,12 @@ class TestATrueUpIncludesARowDatedByIt:
         self, seed_user, seed_periods, stated, row, checking,
     ):
         """$800 dated Jan 3, a lower figure stated Jan 4: Jan 27 pays what was stated."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _true_up(card, stated, _JAN_4)
-        template = _scheduled(seed_user, card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        true_up_card(card, stated, _JAN_4)
+        template = due_date_payment(seed_user, card)
 
-        assert _price(template, _JAN_27, _JAN_25) == Decimal(row)
+        assert payment_price(template, _JAN_27, _JAN_25) == Decimal(row)
         assert _card_at(seed_user, card, _JAN_25, _JAN_26) == -Decimal(stated)
         assert _checking_at(seed_user, _JAN_25, _JAN_27) == Decimal(checking)
 
@@ -476,9 +440,9 @@ class TestATrueUpIncludesARowDatedByIt:
 
         On top of the true-up it would read -$1,600.00 from the day after.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_4)
-        _true_up(card, "800.00", _JAN_4)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_4)
+        true_up_card(card, "800.00", _JAN_4)
 
         assert _card_at(seed_user, card, _JAN_25, _JAN_4) == Decimal("-800.00")
         assert _card_at(seed_user, card, _JAN_25, _JAN_26) == Decimal("-800.00")
@@ -487,9 +451,9 @@ class TestATrueUpIncludesARowDatedByIt:
         self, seed_user, seed_periods,
     ):
         """$100 stated Jan 4, $800 dated Jan 5: -$100.00, then 100 + 800 = -$900.00."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_5)
-        _true_up(card, "100.00", _JAN_4)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_5)
+        true_up_card(card, "100.00", _JAN_4)
 
         assert _card_at(seed_user, card, _JAN_25, _JAN_4) == Decimal("-100.00")
         assert _card_at(seed_user, card, _JAN_25, _JAN_5) == Decimal("-900.00")
@@ -498,10 +462,10 @@ class TestATrueUpIncludesARowDatedByIt:
         self, seed_user, seed_periods,
     ):
         """$800 dated Jan 3, stated $800 Jan 4 and $500 Jan 10: corrections $0.00 and +$300.00."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _true_up(card, "800.00", _JAN_4)
-        _true_up(card, "500.00", _JAN_10)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        true_up_card(card, "800.00", _JAN_4)
+        true_up_card(card, "500.00", _JAN_10)
 
         corrections = assembled_fold(card, _pass(seed_user, _JAN_25)).corrections
 
@@ -516,10 +480,10 @@ class TestATrueUpIncludesARowDatedByIt:
         A swipe the $60.00 did hold is ticked to say so (ruling#5060, which changed
         this test from -$60.00).
         """
-        card = _card(seed_user)
-        row = _envelope(seed_user, seed_periods[0], "60.00", on_card=card)
-        _swipe(seed_user, row, card, "60.00", _JAN_3)
-        _true_up(card, "60.00", _JAN_5)
+        card = a_visa(seed_user)
+        row = groceries_envelope(seed_user, seed_periods[0], "60.00", on_card=card)
+        swipe_card(seed_user, row, card, "60.00", _JAN_3)
+        true_up_card(card, "60.00", _JAN_5)
 
         assert _card_at(seed_user, card, _JAN_25, _JAN_26) == Decimal("-120.00")
 
@@ -527,12 +491,12 @@ class TestATrueUpIncludesARowDatedByIt:
         self, seed_user, seed_periods,
     ):
         """$800 dated Jan 3, $300 stated Jan 4: "Shekel has" -$800.00, correction +$500.00."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         ctx = _pass(seed_user, _JAN_10)
         assert records_balance_at(card, ctx, _JAN_4).balance == Decimal("-800.00")
 
-        _true_up(card, "300.00", _JAN_4)
+        true_up_card(card, "300.00", _JAN_4)
         ctx = _pass(seed_user, _JAN_10)
         newest = cash_anchor_history(card, ctx).rows[0]
 
@@ -546,9 +510,9 @@ class TestATrueUpIncludesARowDatedByIt:
         self, seed_user, seed_periods,
     ):
         """The stored ledger holds no plan: its correction reads $0.00 before, not -$800.00."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _true_up(card, "300.00", _JAN_4)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        true_up_card(card, "300.00", _JAN_4)
 
         walk = walk_cash_ledger(card, seed_user["scenario"].id)
 
@@ -560,10 +524,10 @@ class TestATransferDatedBeforeATrueUp:
 
     def _owed_and_sent(self, seed_user, seed_periods):
         """$800 owed from Jan 3, $200 one-off dated Jan 5, each-payday row."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        extra = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
-        return card, _payoff(seed_user, card), extra
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        extra = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_5)
+        return card, payday_payoff(seed_user, card), extra
 
     def test_not_marked_it_comes_on_top_of_the_true_up(self, seed_user, seed_periods):
         """$600 stated Jan 10 and nobody says it is in there, read Jan 11: Jan 16 $400.00.
@@ -573,9 +537,9 @@ class TestATransferDatedBeforeATrueUp:
         if the $600 did hold it, which is what the save that types it asks.
         """
         card, template, _extra = self._owed_and_sent(seed_user, seed_periods)
-        _true_up(card, "600.00", _JAN_10)
+        true_up_card(card, "600.00", _JAN_10)
 
-        assert _price(template, _JAN_16, _JAN_11) == Decimal("400.00")
+        assert payment_price(template, _JAN_16, _JAN_11) == Decimal("400.00")
         assert _card_at(seed_user, card, _JAN_11, _JAN_11) == Decimal("-600.00")
         assert _card_at(seed_user, card, _JAN_11, _JAN_12) == Decimal("-400.00")
         assert _checking_at(seed_user, _JAN_11, _JAN_11) == Decimal("1000.00")
@@ -585,10 +549,10 @@ class TestATransferDatedBeforeATrueUp:
     def test_marked_on_its_date_it_is_inside_the_true_up(self, seed_user, seed_periods):
         """Paid Jan 5, then $600 stated: Jan 16 $600.00 and checking $200.00 from Jan 16."""
         card, template, extra = self._owed_and_sent(seed_user, seed_periods)
-        _settle(extra, _JAN_5)
-        _true_up(card, "600.00", _JAN_10)
+        settle_payment(extra, _JAN_5)
+        true_up_card(card, "600.00", _JAN_10)
 
-        assert _price(template, _JAN_16, _JAN_11) == Decimal("600.00")
+        assert payment_price(template, _JAN_16, _JAN_11) == Decimal("600.00")
         assert _card_at(seed_user, card, _JAN_11, _JAN_12) == Decimal("-600.00")
         assert _checking_at(seed_user, _JAN_11, _JAN_16) == Decimal("200.00")
 
@@ -604,20 +568,20 @@ class TestATransferDatedBeforeATrueUp:
         assert _checking_at(seed_user, _JAN_11, _JAN_11) == Decimal("1000.00")
         assert _card_at(seed_user, card, _JAN_11, _JAN_12) == Decimal("-600.00")
         assert _checking_at(seed_user, _JAN_11, _JAN_12) == Decimal("800.00")
-        assert _price(template, _JAN_16, _JAN_11) == Decimal("600.00")
+        assert payment_price(template, _JAN_16, _JAN_11) == Decimal("600.00")
 
     def test_dated_after_the_true_up_it_comes_on_top(self, seed_user, seed_periods):
         """$800 stated Jan 10, $200 dated Jan 12, read Jan 13: -$800.00, then -$600.00 Jan 14."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_12)
-        template = _payoff(seed_user, card)
-        _true_up(card, "800.00", _JAN_10)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_12)
+        template = payday_payoff(seed_user, card)
+        true_up_card(card, "800.00", _JAN_10)
         read = date(2026, 1, 13)
 
         assert _card_at(seed_user, card, read, read) == Decimal("-800.00")
         assert _card_at(seed_user, card, read, date(2026, 1, 14)) == Decimal("-600.00")
-        assert _price(template, _JAN_16, read) == Decimal("600.00")
+        assert payment_price(template, _JAN_16, read) == Decimal("600.00")
 
     def test_dated_before_its_paycheck_it_comes_on_top_too(
         self, seed_user, seed_periods,
@@ -628,14 +592,14 @@ class TestATransferDatedBeforeATrueUp:
         decides: not marked, the $200 comes off the $800.  Checking reads 1,000 - 200 -
         600 = $200.00 from Jan 16.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _one_off(seed_user, card, seed_periods[1], "200.00", date(2026, 1, 14))
-        template = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        one_off_payment(seed_user, card, seed_periods[1], "200.00", date(2026, 1, 14))
+        template = payday_payoff(seed_user, card)
         read = date(2026, 1, 15)
-        _true_up(card, "800.00", read)
+        true_up_card(card, "800.00", read)
 
-        assert _price(template, _JAN_16, read) == Decimal("600.00")
+        assert payment_price(template, _JAN_16, read) == Decimal("600.00")
         assert _checking_at(seed_user, read, _JAN_16) == Decimal("200.00")
 
     def test_dated_past_its_paycheck_it_stays_out_of_the_true_up(
@@ -645,10 +609,10 @@ class TestATransferDatedBeforeATrueUp:
 
         Read Jan 19 the card reads -$800.00, then -$600.00 once it lands Jan 20.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_20)
-        _true_up(card, "800.00", _JAN_18)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_20)
+        true_up_card(card, "800.00", _JAN_18)
         read = date(2026, 1, 19)
 
         assert _card_at(seed_user, card, read, read) == Decimal("-800.00")
@@ -661,12 +625,12 @@ class TestATransferDatedBeforeATrueUp:
 
         Read at its paycheck's clamp, Jan 15, it would read 800 - 100 = $700.00.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _one_off(seed_user, card, seed_periods[0], "100.00", date(2026, 1, 28))
-        template = _scheduled(seed_user, card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        one_off_payment(seed_user, card, seed_periods[0], "100.00", date(2026, 1, 28))
+        template = due_date_payment(seed_user, card)
 
-        assert _price(template, _JAN_27, _JAN_1) == Decimal("800.00")
+        assert payment_price(template, _JAN_27, _JAN_1) == Decimal("800.00")
 
     def test_not_sent_when_the_balance_was_typed_marking_it_later_moves_nothing(
         self, seed_user, seed_periods,
@@ -679,16 +643,16 @@ class TestATransferDatedBeforeATrueUp:
         checking read $0.00 until he marked it.*
         """
         card, template, extra = self._owed_and_sent(seed_user, seed_periods)
-        _true_up(card, "800.00", _JAN_10)
+        true_up_card(card, "800.00", _JAN_10)
 
-        assert _price(template, _JAN_16, _JAN_11) == Decimal("600.00")
+        assert payment_price(template, _JAN_16, _JAN_11) == Decimal("600.00")
         assert _checking_at(seed_user, _JAN_11, _JAN_16) == Decimal("200.00")
 
-        _settle(extra, _JAN_12)
+        settle_payment(extra, _JAN_12)
         read = date(2026, 1, 13)
 
         assert _card_at(seed_user, card, read, _JAN_12) == Decimal("-600.00")
-        assert _price(template, _JAN_16, read) == Decimal("600.00")
+        assert payment_price(template, _JAN_16, read) == Decimal("600.00")
         assert _checking_at(seed_user, read, _JAN_16) == Decimal("200.00")
 
 
@@ -710,18 +674,18 @@ class TestARefundInFlight:
         owed, which is as much as Jan 27's row may pay (ruling#5060, which changed
         that half of this test from $950.00).  Feb 27's row is $0.00 either way.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         _bought_and_refunded(
             seed_user, card, seed_periods[0],
             bought=("1000.00", _JAN_3), refund=("50.00", _JAN_10, posted_on),
         )
-        _true_up(card, "950.00", _JAN_20)
-        template = _scheduled(seed_user, card)
+        true_up_card(card, "950.00", _JAN_20)
+        template = due_date_payment(seed_user, card)
 
         assert _card_at(seed_user, card, _JAN_25, _JAN_25) == -owed
         assert _card_at(seed_user, card, _JAN_25, _JAN_26) == -owed
-        assert _price(template, _JAN_27, _JAN_25) == owed
-        assert _price(template, _FEB_27, _JAN_25) == _ZERO
+        assert payment_price(template, _JAN_27, _JAN_25) == owed
+        assert payment_price(template, _FEB_27, _JAN_25) == _ZERO
 
     def test_posted_after_the_true_up_it_comes_on_top(self, seed_user, seed_periods):
         """Made Jan 10, the bank at $1,000 on Jan 20, posted Jan 22: -$1,000.00, then -$950.00.
@@ -729,12 +693,12 @@ class TestARefundInFlight:
         A movement dated after a true-up comes on top of it (ruling R-FL).  Marked with
         that later day, a refund the Jan 20 figure did hold would read $50 low.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         _bought_and_refunded(
             seed_user, card, seed_periods[0],
             bought=("1000.00", _JAN_3), refund=("50.00", _JAN_10, date(2026, 1, 22)),
         )
-        _true_up(card, "1000.00", _JAN_20)
+        true_up_card(card, "1000.00", _JAN_20)
 
         assert _card_at(seed_user, card, _JAN_25, _JAN_20) == Decimal("-1000.00")
         assert _card_at(seed_user, card, _JAN_25, date(2026, 1, 22)) == Decimal("-950.00")
@@ -753,12 +717,12 @@ class TestOutstandingDifferenceLearnsThem:
         bill that lives on the card, marked Paid there: one Credit put there counts on top
         until it is ticked (``test_a_credit_row_waits_for_its_tick``).
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         if marked:
-            _spent(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+            post_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         else:
-            _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _true_up(card, "800.00", _JAN_4)
+            plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        true_up_card(card, "800.00", _JAN_4)
 
         difference = cash_outstanding_difference(card, _pass(seed_user, _JAN_10))
 
@@ -769,9 +733,9 @@ class TestOutstandingDifferenceLearnsThem:
         self, seed_user, seed_periods,
     ):
         """$100 stated Jan 4, $800 dated Jan 5: books $0.00, difference -$100.00."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_5)
-        _true_up(card, "100.00", _JAN_4)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_5)
+        true_up_card(card, "100.00", _JAN_4)
 
         difference = cash_outstanding_difference(card, _pass(seed_user, _JAN_10))
 
@@ -780,9 +744,9 @@ class TestOutstandingDifferenceLearnsThem:
 
     def test_a_row_dated_by_the_opening_is_not_in_it(self, seed_user, seed_periods):
         """Books open Jan 1, $800 dated Jan 1, $0.00 stated Jan 4: books and difference $0.00."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_1)
-        _true_up(card, "0.00", _JAN_4)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_1)
+        true_up_card(card, "0.00", _JAN_4)
 
         difference = cash_outstanding_difference(card, _pass(seed_user, _JAN_10))
 
@@ -795,10 +759,10 @@ class TestOutstandingDifferenceLearnsThem:
         The marked row is a later day than the declaration, though it comes first in
         the list the books are built from.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_5)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_5)
         _on_the_card(seed_user, card, seed_periods[0], "100.00", _JAN_10)
-        _true_up(card, "800.00", date(2026, 1, 7))
+        true_up_card(card, "800.00", date(2026, 1, 7))
 
         difference = cash_outstanding_difference(card, _pass(seed_user, _JAN_12))
 
@@ -807,13 +771,13 @@ class TestOutstandingDifferenceLearnsThem:
 
     def test_the_books_of_checking_still_hold_no_plan(self, seed_user, seed_periods):
         """Checking stated $1,000.00 Jan 4, $100 dated Jan 3 unmarked: books $1,000.00."""
-        _card(seed_user)
+        a_visa(seed_user)
         add_txn(
             db.session, seed_user, seed_periods[0], "Rent", Decimal("100.00"),
             due_date=_JAN_3,
         )
         db.session.commit()
-        _true_up(seed_user["account"], "-1000.00", _JAN_4)
+        true_up_card(seed_user["account"], "-1000.00", _JAN_4)
 
         difference = cash_outstanding_difference(
             seed_user["account"], _pass(seed_user, _JAN_10),
@@ -828,8 +792,8 @@ class TestADaysFacts:
 
     def test_the_row_is_what_moved_that_day(self, seed_user, seed_periods):
         """Read Jan 20: Jan 3 balance and recorded -$800.00, planned $0.00; Jan 4 moved nothing."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
         facts = cash_daily_facts_series(
             card, _pass(seed_user, _JAN_20), _JAN_3, _JAN_4,
@@ -847,10 +811,10 @@ class TestADaysFacts:
         Every day from Jan 2 to Jan 20 moves the balance by exactly its three parts,
         and a true-up on the row's own date books what the row did not explain.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _true_up(card, "300.00", _JAN_4)
-        _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        true_up_card(card, "300.00", _JAN_4)
+        payday_payoff(seed_user, card)
 
         facts = cash_daily_facts_series(
             card, _pass(seed_user, _JAN_10), _JAN_2, _JAN_20,
@@ -885,9 +849,9 @@ class TestBooksVersusBank:
         Counting marked rows alone, Jan 4 alone would read an $800.00 disagreement
         though the balances agree from Jan 4.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _spend(seed_user, card, seed_periods[0], "10.00", _JAN_3)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        plan_charge(seed_user, card, seed_periods[0], "10.00", _JAN_3)
         self._statement(card, (_JAN_3, "-10.00"), (_JAN_4, "-800.00"))
 
         agreement = bank_agreement.bank_agreement(card, _pass(seed_user, _JAN_10))
@@ -903,10 +867,10 @@ class TestBooksVersusBank:
         The swipe is not posted, so it waits (ruling#5371): the row is the day's
         recorded, -$800.00, and the swipe its waiting, -$60.00.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        row = _envelope(seed_user, seed_periods[0], "60.00", on_card=card)
-        _swipe(seed_user, row, card, "60.00", _JAN_3)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        row = groceries_envelope(seed_user, seed_periods[0], "60.00", on_card=card)
+        swipe_card(seed_user, row, card, "60.00", _JAN_3)
         self._statement(card, (_JAN_3, "-860.00"))
         ctx = _pass(seed_user, _JAN_10)
 
@@ -933,21 +897,21 @@ class TestBooksVersusBank:
         The money has not reached the card that day, so there is nothing to compare with
         the bank's.  Marked paid Jan 5 it is listed at +$200.00.
         """
-        card = _card(seed_user)
-        extra = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
-        _true_up(card, "600.00", _JAN_10)
+        card = a_visa(seed_user)
+        extra = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_5)
+        true_up_card(card, "600.00", _JAN_10)
 
         assert _named_lines(card, _pass(seed_user, _JAN_11), _JAN_5) == EMPTY_LIST
 
-        _settle(extra, _JAN_5)
+        settle_payment(extra, _JAN_5)
         assert _named_lines(card, _pass(seed_user, _JAN_11), _JAN_5) == [
             (Decimal("200.00"), "Transfer from Checking"),
         ]
 
     def test_a_row_worth_nothing_is_not_listed(self, seed_user, seed_periods):
         """A $0.00 row dated Jan 3 moved nothing, so nothing is offered to chase."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "0.00", _JAN_3)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "0.00", _JAN_3)
 
         assert _named_lines(card, _pass(seed_user, _JAN_10), _JAN_3) == EMPTY_LIST
 

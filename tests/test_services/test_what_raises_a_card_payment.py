@@ -41,21 +41,21 @@ from app.services.card_payment_notes import (
 )
 from app.services.cash_ledger import amounts_by_key
 from app.services.transfer_legs import leg_of
+from tests._card_charges import post_charge, visa_at_29_owing_800
 from tests._card_items import charged_under, posting_days_cleared
+from tests._card_payments import (
+    cancel_payment_due,
+    one_off_payment,
+    payment_due,
+    payment_price,
+    worked_out_payment,
+)
+from tests._card_terms import a_visa, at_29_percent, visa_earning_cash_back
 from tests._empty import EMPTY_DICT
 from tests._test_helpers import capture_sql_statements, priced_alone
-from tests.test_services.test_card_interest_for_a_cycle import _at_29, _bought
-from tests.test_services.test_card_interest_is_owed import _cancelled, _pass
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _one_off,
-    _price,
-    _row,
-    _spent,
-    _works_out,
-)
-from tests.test_services.test_card_rewards import _bill, _visa
+from tests._typed_balances import true_up_card
+from tests.test_services.test_card_interest_is_owed import _pass
+from tests.test_services.test_card_rewards import _bill
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_27 = date(2026, 1, 27)
@@ -85,14 +85,14 @@ def _raised(card, as_of=_FEB_6):
 @pytest.fixture(name="card")
 def _missed(seed_user, seed_periods):
     """The module's card."""
-    return _bought(seed_user, seed_periods)
+    return visa_at_29_owing_800(seed_user, seed_periods)
 
 
 @pytest.fixture(name="template")
 def _statement_payer(seed_user, card):
     """The statement balance paid on each due date from Feb 27, Jan 27's row cancelled."""
-    template = _works_out(seed_user, card, _STATEMENT, on_due_dates=True)
-    _cancelled(template, _JAN_27)
+    template = worked_out_payment(seed_user, card, _STATEMENT, on_due_dates=True)
+    cancel_payment_due(template, _JAN_27)
     return template
 
 
@@ -154,9 +154,9 @@ class TestAPaymentOfTheStatement:
         819.94 - 119.94 = $700.00; with no interest, 800.00 - 119.94 = $680.06: $19.94
         more all the same.
         """
-        _true_up(card, "700.00", _FEB_10)
+        true_up_card(card, "700.00", _FEB_10)
 
-        assert _price(template, _FEB_27, _FEB_10) == Decimal("700.00")
+        assert payment_price(template, _FEB_27, _FEB_10) == Decimal("700.00")
         assert _raised(card, _FEB_10)[_FEB_27] == (
             Decimal("19.94"), {_FEB_5: Decimal("19.94")},
         )
@@ -168,15 +168,15 @@ class TestAMinimum:
     @staticmethod
     def _minimum(seed_user, card):
         """The minimum paid on each due date from Feb 27."""
-        template = _works_out(seed_user, card, _MINIMUM, on_due_dates=True)
-        _cancelled(template, _JAN_27)
+        template = worked_out_payment(seed_user, card, _MINIMUM, on_due_dates=True)
+        cancel_payment_due(template, _JAN_27)
         return template
 
     def test_held_at_its_floor_it_says_nothing(self, seed_user, card):
         """2% of $819.94 is $16.40: Feb 27 asks $25.00 with the interest or without."""
         template = self._minimum(seed_user, card)
 
-        assert _price(template, _FEB_27, _FEB_6) == Decimal("25.00")
+        assert payment_price(template, _FEB_27, _FEB_6) == Decimal("25.00")
         assert not _raised(card)
 
     def test_above_it_goes_up_by_its_share_and_names_every_charge_carried(
@@ -190,8 +190,8 @@ class TestAMinimum:
         0.005574918 = 11.391368: 45.866086, $45.87.  Mar 27: 2% of 2,008.85 + 45.87 =
         2,054.72 is $41.09; with no interest, 2% of 2,000 - 40 = 1,960 is $39.20.
         """
-        card = _at_29(_card(seed_user))
-        _spent(seed_user, card, seed_periods[0], "2000.00", _JAN_3)
+        card = at_29_percent(a_visa(seed_user))
+        post_charge(seed_user, card, seed_periods[0], "2000.00", _JAN_3)
         self._minimum(seed_user, card)
 
         raised = _raised(card)
@@ -208,9 +208,9 @@ class TestAPaymentOfEverythingOwed:
     @pytest.fixture(name="paydays", autouse=True)
     def _each_payday(self, seed_user, card):
         """The payments, those up to Jan 30 cancelled."""
-        template = _works_out(seed_user, card, _CARD)
+        template = worked_out_payment(seed_user, card, _CARD)
         for payday in (_JAN_3.replace(day=2), _JAN_3.replace(day=16), _JAN_30):
-            _cancelled(template, payday)
+            cancel_payment_due(template, payday)
 
     def test_the_first_after_the_close_pays_the_charge(self, card):
         """Feb 13 asks $819.94, $19.94 of it Feb 5's.
@@ -226,7 +226,7 @@ class TestAPaymentOfEverythingOwed:
 
     def test_a_balance_typed_since_holds_the_charge(self, card):
         """$819.94 typed Feb 10: Feb 13 asks it with the interest or without, and says nothing."""
-        _true_up(card, "819.94", _FEB_10)
+        true_up_card(card, "819.94", _FEB_10)
 
         assert _FEB_13 not in _raised(card, _FEB_10)
 
@@ -245,7 +245,7 @@ class TestAPaymentOfEverythingOwed:
         )
         if cleared:
             posting_days_cleared(row)
-        _true_up(card, "820.10", _FEB_10)
+        true_up_card(card, "820.10", _FEB_10)
 
         assert _raised(card, _FEB_10).get(_FEB_13) == (
             (Decimal("20.10"), {_FEB_5: Decimal("20.10")}) if cleared else None
@@ -273,7 +273,7 @@ class TestWhereThereIsNoneToName:
         self, seed_user, card, monkeypatch,
     ):
         """Jan 27 pays the $800.00, so no close charges; checking has none."""
-        _works_out(seed_user, card, _STATEMENT, on_due_dates=True)
+        worked_out_payment(seed_user, card, _STATEMENT, on_due_dates=True)
         asked = self._comparisons(monkeypatch)
 
         for account in (card, seed_user["account"]):
@@ -288,7 +288,7 @@ class TestWhereThereIsNoneToName:
         ctx = _pass(card, _FEB_6)
         # The grid prices its rows before it asks what raised them.
         assert priced_alone(
-            amounts_by_key, _row(template, _FEB_27), ctx.amounts(),
+            amounts_by_key, payment_due(template, _FEB_27), ctx.amounts(),
         ) == Decimal("819.94")
 
         (first, second), statements = capture_sql_statements(
@@ -315,10 +315,10 @@ class TestTheNote:
 
     def test_the_whole_of_a_charge_is_said_in_the_ruled_words(self, card, template):
         """ruling#6786's sentence on Feb 27, read Feb 6, and Mar 27's of a close to come."""
-        assert _notes(card, _row(template, _FEB_27)) == [(PaymentNote(
+        assert _notes(card, payment_due(template, _FEB_27)) == [(PaymentNote(
             raises=True, sentence="$19.94 more: interest the card charged on Feb 5.",
         ),)] * 2
-        assert _notes(card, _row(template, _MAR_27)) == [(PaymentNote(
+        assert _notes(card, payment_due(template, _MAR_27)) == [(PaymentNote(
             raises=True, sentence="$13.87 more: interest the card charges on Mar 5.",
         ),)] * 2
 
@@ -327,7 +327,7 @@ class TestTheNote:
     ):
         """Read Feb 5: "charged"; read Feb 4: "charges"."""
         said = {
-            as_of: _notes(card, _row(template, _FEB_27), as_of)[0][0].sentence
+            as_of: _notes(card, payment_due(template, _FEB_27), as_of)[0][0].sentence
             for as_of in (date(2026, 2, 4), _FEB_5)
         }
 
@@ -340,9 +340,9 @@ class TestTheNote:
         self, seed_user, seed_periods, card, template,
     ):
         """Apr 27 has nothing to pay; a one-off into the card asks its own figure."""
-        extra = _one_off(seed_user, card, seed_periods[4], "10.00", _FEB_27)
+        extra = one_off_payment(seed_user, card, seed_periods[4], "10.00", _FEB_27)
 
-        assert _notes(card, _row(template, date(2026, 4, 27))) == [(), ()]
+        assert _notes(card, payment_due(template, date(2026, 4, 27))) == [(), ()]
         assert _notes(card, extra) == [(), ()]
 
     def test_one_raised_and_lowered_says_the_interest_first(self, seed_user, seed_periods):
@@ -351,15 +351,15 @@ class TestTheNote:
         Feb 5 charges $19.94.  The $1,100 at 2.00% brings the cash back to 3.00 + 22.00 =
         $25.00, redeemed Feb 11.  Feb 13 asks 819.94 + 1,100.00 - 25.00 = $1,894.94.
         """
-        card = _at_29(_visa(seed_user))
-        _spent(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        template = _works_out(seed_user, card, _CARD)
+        card = at_29_percent(visa_earning_cash_back(seed_user))
+        post_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        template = worked_out_payment(seed_user, card, _CARD)
         for payday in (date(2026, 1, 2), date(2026, 1, 16), _JAN_30):
-            _cancelled(template, payday)
+            cancel_payment_due(template, payday)
         _bill(seed_user, seed_periods, card, "1100.00", _FEB_10)
 
-        assert _price(template, _FEB_13, _FEB_6) == Decimal("1894.94")
-        assert _notes(card, _row(template, _FEB_13)) == [(
+        assert payment_price(template, _FEB_13, _FEB_6) == Decimal("1894.94")
+        assert _notes(card, payment_due(template, _FEB_13)) == [(
             PaymentNote(
                 raises=True, sentence="$19.94 more: interest the card charged on Feb 5.",
             ),

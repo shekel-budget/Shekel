@@ -37,6 +37,9 @@ from app.services.cash_anchor_service import Told, apply_anchor_true_up
 from app.services.transfer_legs import leg_of
 from app.services.transfer_service import BalanceAnswer, PaymentsUnanswered, SideDay
 from app.utils.balance_predicates import is_projected
+from tests._card_charges import plan_charge
+from tests._card_payments import checking_and_card, one_off_payment
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, entered_at, event_of, events_of, side_on
 from tests._form_controls import BrowserHoldsThePress, press
@@ -46,6 +49,7 @@ from tests._test_helpers import (
     left_unexplained,
     restate_opening_equity,
 )
+from tests._typed_balances import say_checking_holds
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
     _no,
@@ -55,16 +59,9 @@ from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _window,
     _yes,
 )
-from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
-    _checking_typed,
-    _said,
-    _typed,
-    _words,
-)
+from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import _said, _typed, _words
 from tests.test_routes.test_an_unpaid_payment_asks_before_paid import _popup, _pressed
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_payment_follows_what_is_owed import _balances
-from tests.test_services.test_card_payment_price import _card, _one_off, _spend
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_9 = date(2026, 1, 9)
@@ -105,15 +102,15 @@ def _client(request):
 @pytest.fixture(name="card")
 def _the_card(seed_user, seed_periods):
     """A card with $1,000.00 bought on it on Jan 3."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "1000.00", _JAN_3)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "1000.00", _JAN_3)
     return card
 
 
 @pytest.fixture(name="sent")
 def _the_payment(seed_user, seed_periods, card):
     """$200.00 from checking to the card, planned for Jan 13 and unpaid."""
-    return _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_13)
+    return one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_13)
 
 
 @pytest.fixture(name="checking")
@@ -125,7 +122,7 @@ def _the_balance_of_checking(seed_user):
 
 def _balance_typed(seed_user, holds, on):
     """Type *holds* for checking on *on*, and return the stored balance's id."""
-    _checking_typed(seed_user, holds, on)
+    say_checking_holds(seed_user, holds, on)
     return cash_ledger.governing_anchor(seed_user["account"].id).anchor_id
 
 
@@ -137,7 +134,7 @@ def _paying(row, balance, already_out):
 def _holds(seed_user, card, on, as_of=None):
     """``(checking, what the card owes)`` at the end of *on*."""
     db.session.expire_all()
-    checking, held = _balances(seed_user, card, as_of or on, on)
+    checking, held = checking_and_card(seed_user, card, as_of or on, on)
     return checking, -held
 
 
@@ -217,7 +214,7 @@ class TestTheExample:
         _paid(client, seed_user, card, sent, False)
         assert left_unexplained(seed_user["account"], _JAN_15) == _NOT_YET
 
-        _checking_typed(seed_user, "1750.00", _JAN_15)
+        say_checking_holds(seed_user, "1750.00", _JAN_15)
 
         assert left_unexplained(seed_user["account"], _JAN_15) == Decimal("-50.00")
         assert _holds(seed_user, card, _JAN_15)[0] == _SENT
@@ -273,7 +270,7 @@ class TestWhenItAsks:
             seed_user, db.session, "Savings", "Spare", anchor_balance=Decimal("500.00"),
             observed_on=_JAN_13,
         )
-        row = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_13)
+        row = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_13)
         transfer_service.update_transfer(row.id, row.user_id, from_account_id=savings.id)
         db.session.commit()
 
@@ -314,7 +311,7 @@ class TestAnsweredShort:
         self, client, seed_user, seed_periods, card, sent, checking,
     ):
         """Two payments, one answered whole: drawn again with both its answers chosen."""
-        other = _one_off(seed_user, card, seed_periods[0], "50.00", _JAN_12)
+        other = one_off_payment(seed_user, card, seed_periods[0], "50.00", _JAN_12)
         window = _window(client, card, "800.00")
         again = _refused(
             client, card, window, **_yes(sent), **_paying(sent, checking, False),
@@ -348,7 +345,7 @@ class TestAnsweredShort:
     def test_a_balance_typed_since(self, client, seed_user, card, sent, checking):
         """$1,900.00 typed for checking in another tab: the answer was about the $2,000.00."""
         window = _window(client, card, "800.00")
-        _checking_typed(seed_user, "1900.00", _JAN_13)
+        say_checking_holds(seed_user, "1900.00", _JAN_13)
 
         again = _refused(client, card, window, **_yes(sent), **_paying(sent, checking, True))
 

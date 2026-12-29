@@ -37,24 +37,20 @@ from app.services.balance_at import (
     statements_to_fall_due,
 )
 from app.services.card_terms import set_terms
+from tests._card_charges import plan_charge
+from tests._card_payments import (
+    cancel_payment,
+    due_date_payment,
+    one_off_payment,
+    payday_payoff,
+    payment_due,
+    payment_price,
+    settle_payment,
+    type_over_payment,
+)
+from tests._card_terms import a_visa, a_visa_with_no_terms, card_terms
 from tests._test_helpers import add_txn, append_balance_assertion
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _cancel,
-    _payoff,
-    _scheduled,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _dormant_card,
-    _one_off,
-    _price,
-    _row,
-    _settle,
-    _spend,
-    _type_over,
-)
-from tests.test_services.test_due_date_repeat_read_pass import _terms
+from tests._typed_balances import true_up_card
 
 _ZERO = Decimal("0.00")
 _JAN_3 = date(2026, 1, 3)
@@ -81,9 +77,9 @@ _CARD = CardPaymentModeEnum.CARD_BALANCE
 
 def _paid_off_by_payoff_rows(seed_user, seed_periods):
     """A card with payoff rows each payday and $800 bought Jan 3; the card and its payment."""
-    card = _card(seed_user)
-    template = _payoff(seed_user, card)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    card = a_visa(seed_user)
+    template = payday_payoff(seed_user, card)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
     return card, template
 
 
@@ -145,7 +141,7 @@ class TestTheStatementsListed:
     @pytest.mark.usefixtures("seed_periods")
     def test_a_statement_due_on_the_horizon_is_listed(self, seed_user):
         """Due on the 21st, the last listed falls due May 21, the horizon itself."""
-        card = _card(seed_user, due_day=21)
+        card = a_visa(seed_user, due_day=21)
 
         assert [statement.due_on for statement in _statements(card)][-1] == (
             date(2026, 5, 21)
@@ -165,9 +161,9 @@ class TestTheStatementsListed:
 
         Its payoff rows read no terms, so the card has a payment all the same.
         """
-        card = _dormant_card(seed_user)
-        _payoff(seed_user, card)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        card = a_visa_with_no_terms(seed_user)
+        payday_payoff(seed_user, card)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
         assert not _statements(card)
 
@@ -179,8 +175,8 @@ class TestTheStatementsListed:
         The terms outlive a re-type, so only the account's type says it is no
         longer a card.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         assert len(_statements(card)) == len(_DUE_DATES)
         card.account_type = seed_user["account"].account_type
         db.session.commit()
@@ -216,11 +212,11 @@ class TestATermsChange:
         the card owes ``900.00`` by then; the Jan 20 statement holds ``800.00
         + 100.00 = 900.00``.
         """
-        card = _card(seed_user)
-        set_terms(card.id, card.user_id, date(2026, 1, 10), _terms(15, 26))
+        card = a_visa(seed_user)
+        set_terms(card.id, card.user_id, date(2026, 1, 10), card_terms(15, 26))
         db.session.commit()
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _spend(seed_user, card, seed_periods[0], "100.00", date(2026, 1, 12))
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        plan_charge(seed_user, card, seed_periods[0], "100.00", date(2026, 1, 12))
 
         statements = _statements(card)
 
@@ -248,8 +244,8 @@ class TestATermsChange:
         holding all of Feb 20's balance, so a payment dated Mar 19 pays the
         Mar 5 statement, which is listed under Mar 6 and Mar 19 both.
         """
-        card = _card(seed_user, due_day=19, days=27)
-        set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(6, 1))
+        card = a_visa(seed_user, due_day=19, days=27)
+        set_terms(card.id, card.user_id, date(2026, 3, 1), card_terms(6, 1))
         db.session.commit()
 
         statements = _statements(card)
@@ -273,12 +269,12 @@ class TestATermsChange:
         statement closing that day: 2% of $800 is $16.00, under both floors, and
         the terms before asked $25.00.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         set_terms(card.id, card.user_id, _JAN_5, {
-            **_terms(27, 22), "min_payment_floor": Decimal("40.00"),
+            **card_terms(27, 22), "min_payment_floor": Decimal("40.00"),
         })
         db.session.commit()
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
         jan_27 = _statements(card)[0]
 
@@ -300,7 +296,7 @@ class TestTheWorkedExample:
         every amount is a choice.
         """
         card, template = _paid_off_by_payoff_rows(seed_user, seed_periods)
-        _cancel(_row(template, _JAN_16))
+        cancel_payment(payment_due(template, _JAN_16))
 
         jan_27 = _statements(card)[0]
 
@@ -325,7 +321,7 @@ class TestTheWorkedExample:
         500.00``.  Interest on the rest, and the minimum is no choice.
         """
         card, template = _paid_off_by_payoff_rows(seed_user, seed_periods)
-        _type_over(_row(template, _JAN_16), "300.00")
+        type_over_payment(payment_due(template, _JAN_16), "300.00")
 
         jan_27 = _statements(card)[0]
 
@@ -348,8 +344,8 @@ class TestTheWorkedExample:
         owes ``800.00 + 150.00 = 950.00``.
         """
         card, template = _paid_off_by_payoff_rows(seed_user, seed_periods)
-        _cancel(_row(template, _JAN_16))
-        _spend(seed_user, card, seed_periods[1], "150.00", _JAN_20)
+        cancel_payment(payment_due(template, _JAN_16))
+        plan_charge(seed_user, card, seed_periods[1], "150.00", _JAN_20)
 
         jan_27 = _statements(card, as_of=_JAN_20)[0]
 
@@ -390,7 +386,7 @@ class TestPaidInFull:
         one is short of nothing and offers nothing to pay.
         """
         card, _template = _paid_off_by_payoff_rows(seed_user, seed_periods)
-        _spend(seed_user, card, seed_periods[1], "150.00", _JAN_20)
+        plan_charge(seed_user, card, seed_periods[1], "150.00", _JAN_20)
 
         jan_27 = _statements(card)[0]
 
@@ -410,25 +406,25 @@ class TestAScheduledPaymentReadsTheSameFigure:
         = 775.00``, and everything on the card, ``800.00`` owed at the end of
         Jan 26 less the ``25.00`` dated Jan 27, ``775.00``.
         """
-        card = _card(seed_user)
-        template = _scheduled(seed_user, card, _MINIMUM)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        card = a_visa(seed_user)
+        template = due_date_payment(seed_user, card, _MINIMUM)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
         jan_27 = _statements(card)[0]
 
-        assert _price(template, _JAN_27, as_of=_JAN_8) == Decimal("25.00")
+        assert payment_price(template, _JAN_27, as_of=_JAN_8) == Decimal("25.00")
         assert _left(jan_27) == (_ZERO, Decimal("775.00"), Decimal("775.00"))
         assert jan_27.shortfall is StatementShortfall.PAID_IN_PART
 
     def test_a_scheduled_statement_balance_pays_it(self, seed_user, seed_periods):
         """The Jan 27 statement row pays $800.00, so nothing is left of it."""
-        card = _card(seed_user)
-        template = _scheduled(seed_user, card, _STATEMENT)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        card = a_visa(seed_user)
+        template = due_date_payment(seed_user, card, _STATEMENT)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
         jan_27 = _statements(card)[0]
 
-        assert _price(template, _JAN_27, as_of=_JAN_8) == Decimal("800.00")
+        assert payment_price(template, _JAN_27, as_of=_JAN_8) == Decimal("800.00")
         assert _left(jan_27) == (_ZERO, _ZERO, _ZERO)
         assert jan_27.shortfall is None
 
@@ -446,14 +442,14 @@ class TestAScheduledPaymentReadsTheSameFigure:
         and ``800.00`` on the card are left; a payment of each amount then
         scheduled on each due date is priced at its own.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         left = _statements(card)[0].still_to_pay[mode]
 
-        template = _scheduled(seed_user, card, mode)
+        template = due_date_payment(seed_user, card, mode)
 
         assert left == figure
-        assert _price(template, _JAN_27, as_of=_JAN_8) == figure
+        assert payment_price(template, _JAN_27, as_of=_JAN_8) == figure
 
     @pytest.mark.parametrize("mode", [_MINIMUM, _STATEMENT, _CARD])
     def test_a_true_up_on_the_due_day_is_read_as_a_row_reads_it(
@@ -466,16 +462,16 @@ class TestAScheduledPaymentReadsTheSameFigure:
         27.  Without it the card owes ``800.00`` until then, and ``25.00``,
         ``800.00`` and ``800.00`` would be left.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _true_up(card, "0.00", _JAN_27)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        true_up_card(card, "0.00", _JAN_27)
         jan_27 = _statements(card, as_of=_JAN_27)[0]
 
-        template = _scheduled(seed_user, card, mode)
+        template = due_date_payment(seed_user, card, mode)
 
         assert jan_27.still_to_pay[mode] == _ZERO
         assert jan_27.shortfall is None
-        assert _price(template, _JAN_27, as_of=_JAN_27) == _ZERO
+        assert payment_price(template, _JAN_27, as_of=_JAN_27) == _ZERO
 
 
 class TestTheMoneyCounted:
@@ -491,8 +487,8 @@ class TestTheMoneyCounted:
         ``800.00`` and ``800.00`` are still to pay.
         """
         card, template = _paid_off_by_payoff_rows(seed_user, seed_periods)
-        _cancel(_row(template, _JAN_16))
-        _one_off(seed_user, card, seed_periods[1], "800.00", _JAN_28)
+        cancel_payment(payment_due(template, _JAN_16))
+        one_off_payment(seed_user, card, seed_periods[1], "800.00", _JAN_28)
 
         jan_27 = _statements(card)[0]
 
@@ -512,11 +508,11 @@ class TestTheMoneyCounted:
         ``800.00`` and ``800.00`` are left, below the minimum.
         """
         card, template = _paid_off_by_payoff_rows(seed_user, seed_periods)
-        _one_off(seed_user, card, seed_periods[1], "800.00", _JAN_28)
+        one_off_payment(seed_user, card, seed_periods[1], "800.00", _JAN_28)
 
         jan_27 = _statements(card)[0]
 
-        assert _price(template, _JAN_16, as_of=_JAN_8) == _ZERO
+        assert payment_price(template, _JAN_16, as_of=_JAN_8) == _ZERO
         assert _left(jan_27) == (
             Decimal("25.00"), Decimal("800.00"), Decimal("800.00"),
         )
@@ -525,8 +521,8 @@ class TestTheMoneyCounted:
     def test_money_dated_on_the_due_date_counts(self, seed_user, seed_periods):
         """The same $800 dated Jan 27 pays it in full: nothing is left."""
         card, template = _paid_off_by_payoff_rows(seed_user, seed_periods)
-        _cancel(_row(template, _JAN_16))
-        _one_off(seed_user, card, seed_periods[1], "800.00", _JAN_27)
+        cancel_payment(payment_due(template, _JAN_16))
+        one_off_payment(seed_user, card, seed_periods[1], "800.00", _JAN_27)
 
         jan_27 = _statements(card)[0]
 
@@ -544,7 +540,7 @@ class TestTheMoneyCounted:
         15, ``600.00``, so nothing is left of it by Jan 27.
         """
         card, _template = _paid_off_by_payoff_rows(seed_user, seed_periods)
-        _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
+        one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_5)
 
         jan_27 = _statements(card)[0]
 
@@ -568,7 +564,7 @@ class TestTheMoneyCounted:
         its credits.  Jan 16's payoff row is cancelled, so nothing else pays it.
         """
         card, template = _paid_off_by_payoff_rows(seed_user, seed_periods)
-        _cancel(_row(template, _JAN_16))
+        cancel_payment(payment_due(template, _JAN_16))
         if refund:
             add_txn(
                 db.session, seed_user, seed_periods[0], "Visa refund",
@@ -576,7 +572,7 @@ class TestTheMoneyCounted:
             )
             db.session.commit()
         else:
-            _one_off(seed_user, card, seed_periods[0], "200.00", dated)
+            one_off_payment(seed_user, card, seed_periods[0], "200.00", dated)
 
         jan_27 = _statements(card)[0]
 
@@ -595,7 +591,7 @@ class TestTheMoneyCounted:
         (ruling#4258, which changed this test's minimum from ``0.00``).
         """
         card, template = _paid_off_by_payoff_rows(seed_user, seed_periods)
-        _cancel(_row(template, _JAN_16))
+        cancel_payment(payment_due(template, _JAN_16))
         add_txn(
             db.session, seed_user, seed_periods[0], "Visa refund",
             Decimal("100.00"), is_income=True, due_date=date(2026, 1, 10),
@@ -627,7 +623,7 @@ class TestATrueUpThatLoweredTheCard:
     def _unpaid(seed_user, seed_periods):
         """The card with $800 bought Jan 3 and Jan 16's payoff row cancelled."""
         card, template = _paid_off_by_payoff_rows(seed_user, seed_periods)
-        _cancel(_row(template, _JAN_16))
+        cancel_payment(payment_due(template, _JAN_16))
         return card
 
     def test_the_rulings_example_leaves_the_minimum_and_names_the_drop(
@@ -642,7 +638,7 @@ class TestATrueUpThatLoweredTheCard:
         card owing ``300.00`` now; everything on the card ``300.00``.
         """
         card = self._unpaid(seed_user, seed_periods)
-        _true_up(card, "300.00", _JAN_20)
+        true_up_card(card, "300.00", _JAN_20)
 
         jan_27 = _statements(card, as_of=_JAN_20)[0]
 
@@ -663,8 +659,8 @@ class TestATrueUpThatLoweredTheCard:
         +300.00``, and together ``+500.00``, dated the latest.
         """
         card = self._unpaid(seed_user, seed_periods)
-        _true_up(card, "600.00", _JAN_10)
-        _true_up(card, "300.00", _JAN_20)
+        true_up_card(card, "600.00", _JAN_10)
+        true_up_card(card, "300.00", _JAN_20)
 
         assert _statements(card, as_of=_JAN_20)[0].lowered_by_true_ups == (
             TrueUpDrop(on=_JAN_20, by=Decimal("500.00"))
@@ -680,8 +676,8 @@ class TestATrueUpThatLoweredTheCard:
         are the unpaid statement's, ``25.00``, ``800.00`` and ``800.00``.
         """
         card = self._unpaid(seed_user, seed_periods)
-        _true_up(card, "300.00", _JAN_10)
-        _true_up(card, "800.00", _JAN_20)
+        true_up_card(card, "300.00", _JAN_10)
+        true_up_card(card, "800.00", _JAN_20)
 
         jan_27 = _statements(card, as_of=_JAN_20)[0]
 
@@ -700,9 +696,9 @@ class TestATrueUpThatLoweredTheCard:
         ``-815.00 - (-800.00) = -15.00``, together ``0.00``.  Read Jan 23.
         """
         card = self._unpaid(seed_user, seed_periods)
-        _spend(seed_user, card, seed_periods[1], "15.00", _JAN_18)
-        _true_up(card, "800.00", _JAN_20)
-        _true_up(card, "815.00", date(2026, 1, 23))
+        plan_charge(seed_user, card, seed_periods[1], "15.00", _JAN_18)
+        true_up_card(card, "800.00", _JAN_20)
+        true_up_card(card, "815.00", date(2026, 1, 23))
 
         jan_27 = _statements(card, as_of=date(2026, 1, 23))[0]
 
@@ -719,8 +715,8 @@ class TestATrueUpThatLoweredTheCard:
         -100.00``, together ``+400.00``.
         """
         card = self._unpaid(seed_user, seed_periods)
-        _true_up(card, "300.00", _JAN_10)
-        _true_up(card, "400.00", _JAN_20)
+        true_up_card(card, "300.00", _JAN_10)
+        true_up_card(card, "400.00", _JAN_20)
 
         assert _statements(card, as_of=_JAN_20)[0].lowered_by_true_ups == (
             TrueUpDrop(on=_JAN_20, by=Decimal("400.00"))
@@ -733,7 +729,7 @@ class TestATrueUpThatLoweredTheCard:
         +200.00``, together ``+500.00``; the last that day is the day's balance.
         """
         card = self._unpaid(seed_user, seed_periods)
-        _true_up(card, "500.00", _JAN_20)
+        true_up_card(card, "500.00", _JAN_20)
         append_balance_assertion(
             db.session, card, Decimal("-300.00"),
             datetime(2026, 1, 20, 20, tzinfo=timezone.utc),
@@ -758,7 +754,7 @@ class TestATrueUpThatLoweredTheCard:
         owed went up; the minimum ``25.00`` is still to pay.
         """
         card = self._unpaid(seed_user, seed_periods)
-        _true_up(card, "900.00", _JAN_20)
+        true_up_card(card, "900.00", _JAN_20)
 
         jan_27 = _statements(card, as_of=_JAN_20)[0]
 
@@ -772,7 +768,7 @@ class TestATrueUpThatLoweredTheCard:
         ``25.00`` stands; the drop is ``500.00``.
         """
         card = self._unpaid(seed_user, seed_periods)
-        _true_up(card, "300.00", _JAN_6)
+        true_up_card(card, "300.00", _JAN_6)
 
         jan_27 = _statements(card, as_of=_JAN_20)[0]
 
@@ -792,7 +788,7 @@ class TestATrueUpThatLoweredTheCard:
         6.00) = 25.00``, still to pay.  The drop is the statement's own.
         """
         card = self._unpaid(seed_user, seed_periods)
-        _true_up(card, "300.00", _JAN_5)
+        true_up_card(card, "300.00", _JAN_5)
 
         jan_27 = _statements(card, as_of=_JAN_20)[0]
 
@@ -809,7 +805,7 @@ class TestATrueUpThatLoweredTheCard:
         300.00) = 300.00``, and the minimum ``25.00`` stands.
         """
         card = self._unpaid(seed_user, seed_periods)
-        _true_up(card, "300.00", _JAN_27)
+        true_up_card(card, "300.00", _JAN_27)
 
         jan_27 = _statements(card, as_of=_JAN_27)[0]
 
@@ -825,7 +821,7 @@ class TestATrueUpThatLoweredTheCard:
     ):
         """Jan 20's drop is before the Feb 5 statement's balance: Feb 27 names none."""
         card = self._unpaid(seed_user, seed_periods)
-        _true_up(card, "300.00", _JAN_20)
+        true_up_card(card, "300.00", _JAN_20)
 
         statements = _statements(card, as_of=_JAN_20)
 
@@ -843,9 +839,9 @@ class TestATrueUpThatLoweredTheCard:
         statement is still to pay: paid in part.
         """
         card = self._unpaid(seed_user, seed_periods)
-        sent = _one_off(seed_user, card, seed_periods[1], "500.00", _JAN_18)
-        _settle(sent, _JAN_18)
-        _true_up(card, "300.00", _JAN_20)
+        sent = one_off_payment(seed_user, card, seed_periods[1], "500.00", _JAN_18)
+        settle_payment(sent, _JAN_18)
+        true_up_card(card, "300.00", _JAN_20)
 
         jan_27 = _statements(card, as_of=_JAN_20)[0]
 
@@ -865,8 +861,8 @@ class TestATrueUpThatLoweredTheCard:
         ``300 - 500`` are below zero, ``0.00`` left each way.
         """
         card = self._unpaid(seed_user, seed_periods)
-        _one_off(seed_user, card, seed_periods[1], "500.00", _JAN_18)
-        _true_up(card, "300.00", _JAN_20)
+        one_off_payment(seed_user, card, seed_periods[1], "500.00", _JAN_18)
+        true_up_card(card, "300.00", _JAN_20)
 
         jan_27 = _statements(card, as_of=_JAN_20)[0]
 
@@ -883,7 +879,7 @@ class TestATrueUpThatLoweredTheCard:
         ``800.00``, and the drop is not this statement's to name.
         """
         card = self._unpaid(seed_user, seed_periods)
-        _true_up(card, "300.00", _JAN_27)
+        true_up_card(card, "300.00", _JAN_27)
 
         jan_27 = _statements(card, as_of=_JAN_20)[0]
 
@@ -905,7 +901,7 @@ class TestATrueUpThatLoweredTheCard:
         is what clears the drop.
         """
         card, _template = _paid_off_by_payoff_rows(seed_user, seed_periods)
-        _true_up(card, "0.00", _JAN_20)
+        true_up_card(card, "0.00", _JAN_20)
 
         jan_27 = _statements(card, as_of=date(2026, 1, 21))[0]
 
@@ -926,10 +922,10 @@ class TestATrueUpThatLoweredTheCard:
         25.00) = 750.00``, the row landing Jan 22, after the true-up: paid in
         part.
         """
-        card = _card(seed_user)
-        _payoff(seed_user, card, _MINIMUM)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _true_up(card, "775.00", _JAN_20)
+        card = a_visa(seed_user)
+        payday_payoff(seed_user, card, _MINIMUM)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        true_up_card(card, "775.00", _JAN_20)
 
         jan_27 = _statements(card, as_of=date(2026, 1, 21))[0]
 

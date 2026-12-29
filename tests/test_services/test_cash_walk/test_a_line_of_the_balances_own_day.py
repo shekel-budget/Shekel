@@ -23,19 +23,15 @@ import pytest
 from app.extensions import db
 from app.services import transfer_service
 from app.services.statement_match import release_match
+from tests._card_charges import post_charge
+from tests._card_payments import one_off_payment, payday_payoff, payment_price, settle_payment
+from tests._card_terms import a_visa
 from tests._events import event_of, side_on
 from tests._review_pass import accepted_acts
 from tests._statement_rows import a_sighting, an_import
 from tests._test_helpers import freeze_today
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_services.test_card_payment_follows_what_is_owed import _payoff, _true_up
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _one_off,
-    _price,
-    _settle,
-    _spent,
-)
 from tests.test_services.test_cash_walk.test_a_payment_by_the_day_it_was_sent import (
     _JAN,
     _line,
@@ -65,7 +61,7 @@ class _Owner:
 
     def plans(self, day):
         """The $200.00 planned for *day*."""
-        return _one_off(self.seed, self.card, self.periods[1], "200.00", _JAN[day])
+        return one_off_payment(self.seed, self.card, self.periods[1], "200.00", _JAN[day])
 
     def presses_paid(self, payment, day):
         """Press Paid on *payment* on *day*, typing nothing."""
@@ -102,8 +98,8 @@ class _Owner:
 @pytest.fixture(name="owner")
 def _the_owner(seed_user, seed_periods, monkeypatch):
     """The example before anything is typed or paid."""
-    card = _card(seed_user)
-    _spent(seed_user, card, seed_periods[0], "1000.00", _JAN[3])
+    card = a_visa(seed_user)
+    post_charge(seed_user, card, seed_periods[0], "1000.00", _JAN[3])
     return _Owner(seed_user, seed_periods, card, monkeypatch)
 
 
@@ -111,7 +107,7 @@ def _the_owner(seed_user, seed_periods, monkeypatch):
 def _a_payment_still_to_come(owner):
     """The $200.00 planned for Jan 20, and $800.00 typed for Jan 17."""
     payment = owner.plans(20)
-    _true_up(owner.card, "800.00", _JAN[17])
+    true_up_card(owner.card, "800.00", _JAN[17])
     return payment
 
 
@@ -126,13 +122,13 @@ class TestALineOfTheBalancesDayMovesNothing:
         so 1,000 - 1,000 + 1,000 = $1,000.00 is typed for Jan 17.  The Jan 30 payoff of it
         is marked Paid on Jan 18.
         """
-        template = _payoff(owner.seed, owner.card)
-        _settle(_row_of(template, _JAN[16]), _JAN[16])
-        _spent(owner.seed, owner.card, owner.periods[1], "1000.00", _JAN[16])
-        _true_up(owner.card, "1000.00", _JAN[17])
+        template = payday_payoff(owner.seed, owner.card)
+        settle_payment(_row_of(template, _JAN[16]), _JAN[16])
+        post_charge(owner.seed, owner.card, owner.periods[1], "1000.00", _JAN[16])
+        true_up_card(owner.card, "1000.00", _JAN[17])
         payoff = _row_of(template, _JAN[30])
         if typed:
-            _settle(payoff, _JAN[18])
+            settle_payment(payoff, _JAN[18])
         else:
             owner.presses_paid(payoff, 18)
         assert owner.owes(17, 22) == ["1000.00", "0.00"]
@@ -140,14 +136,14 @@ class TestALineOfTheBalancesDayMovesNothing:
         owner.matches(payoff, sent=17, amount="1000.00")
 
         assert owner.owes(17, 19, 22) == ["1000.00", "0.00", "0.00"]
-        assert _price(template, date(2026, 2, 13), _JAN[22]) == Decimal("0.00")
+        assert payment_price(template, date(2026, 2, 13), _JAN[22]) == Decimal("0.00")
 
     @pytest.mark.parametrize("pressed_on", [17, 18, 19])
     @pytest.mark.parametrize("planned", [18, 20])
     def test_one_still_to_come_when_the_balance_was_typed(self, owner, planned, pressed_on):
         """800 - 200 = $600.00 from the press, whichever day he pressed Paid."""
         payment = owner.plans(planned)
-        _true_up(owner.card, "800.00", _JAN[17])
+        true_up_card(owner.card, "800.00", _JAN[17])
         owner.presses_paid(payment, pressed_on)
         assert owner.owes(pressed_on, 22) == ["600.00", "600.00"]
 
@@ -159,7 +155,7 @@ class TestALineOfTheBalancesDayMovesNothing:
         """Planned Jan 20, paid early on Jan 17, and $800.00 typed that evening has it."""
         payment = owner.plans(20)
         owner.presses_paid(payment, 17)
-        _true_up(owner.card, "800.00", _JAN[17])
+        true_up_card(owner.card, "800.00", _JAN[17])
         assert owner.owes(17, 22) == _IN
 
         owner.matches(payment, sent=17)
@@ -172,7 +168,7 @@ class TestALineOfTheBalancesDayMovesNothing:
     ])
     def test_a_day_he_typed_for_the_card(self, owner, later, typed, owes):
         """What his day said of the $800.00 stands: the line of Jan 17 says no more."""
-        _settle(later, _JAN[typed])
+        settle_payment(later, _JAN[typed])
         assert owner.owes(17, 22) == owes
 
         owner.matches(later, sent=17)
@@ -200,7 +196,7 @@ def test_a_wrong_line_undone_leaves_no_day_of_his(owner, wrongly_sent):
     """
     payment = owner.plans(17)
     owner.presses_paid(payment, 17)
-    _true_up(owner.card, "800.00", _JAN[17])
+    true_up_card(owner.card, "800.00", _JAN[17])
     owner.matches(payment, sent=wrongly_sent)
     owner.undoes()
 

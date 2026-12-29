@@ -33,12 +33,13 @@ from app.services.ledger_report_service import (
     compute_balance_sheet,
     compute_income_statement,
 )
+from tests._card_charges import groceries_envelope, plan_charge, post_charge, swipe_card
+from tests._card_payments import one_off_payment
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_DICT
 from tests._ledger_reads import route_pass
 from tests._test_helpers import add_txn
-from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import _card, _one_off, _spend, _spent
+from tests._typed_balances import true_up_card
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_5 = date(2026, 1, 5)
@@ -79,8 +80,8 @@ def _lines(seed_user, read_on=_JAN_25):
 @pytest.fixture(name="card")
 def _bill_on_the_card(seed_user, seed_periods):
     """The Visa holding the example's $800.00 of groceries, unmarked; no Jan 20 true-up."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
     return card
 
 
@@ -113,7 +114,7 @@ class TestTheWorkedExample:
         Over the records alone the books held $0.00, so the true-up booked the
         whole $800.00 against equity and the groceries were in no statement.
         """
-        _true_up(card, "800.00", _JAN_20)
+        true_up_card(card, "800.00", _JAN_20)
 
         assert _sheet(seed_user, _JAN_20) == _THE_BILL_COUNTED
 
@@ -123,7 +124,7 @@ class TestTheWorkedExample:
         Equity: 1,000 opening - 50 correction - 800 spent = $150.00, which is
         1,000 held - 850 owed.
         """
-        _true_up(card, "850.00", _JAN_20)
+        true_up_card(card, "850.00", _JAN_20)
 
         sheet = _sheet(seed_user, _JAN_20)
 
@@ -137,7 +138,7 @@ class TestTheWorkedExample:
 
     def test_january_holds_the_groceries(self, seed_user, card):
         """January: Groceries $800.00 and net income -$800.00, the true-up no part of it."""
-        _true_up(card, "800.00", _JAN_20)
+        true_up_card(card, "800.00", _JAN_20)
 
         report = _income(seed_user)
 
@@ -147,7 +148,7 @@ class TestTheWorkedExample:
 
     def test_marking_the_bill_on_its_date_moves_no_statement(self, seed_user, seed_periods):
         """The same purchase recorded as moved on Jan 3: both statements, figure for figure."""
-        _spent(seed_user, _card(seed_user), seed_periods[0], "800.00", _JAN_3)
+        post_charge(seed_user, a_visa(seed_user), seed_periods[0], "800.00", _JAN_3)
 
         assert _sheet(seed_user, _JAN_10) == _THE_BILL_COUNTED
         assert _income(seed_user).net_income == Decimal("-800.00")
@@ -159,7 +160,7 @@ class TestEachStatementStopsAtItsReadersDay:
     @pytest.fixture(autouse=True)
     def _a_bill_dated_ahead(self, seed_user, seed_periods):
         """$60.00 on the Visa dated Jan 20, in the Jan 16 paycheck, unmarked."""
-        _spend(seed_user, _card(seed_user), seed_periods[1], "60.00", _JAN_20)
+        plan_charge(seed_user, a_visa(seed_user), seed_periods[1], "60.00", _JAN_20)
 
     @pytest.mark.parametrize("window", ["month", "year", "pay_period"])
     def test_every_income_window(self, seed_user, seed_periods, window):
@@ -209,8 +210,8 @@ class TestWhereEachItemsOtherHalfGoes:
         equity.  The $600.00 typed Jan 10 does not put it in (ruling#6503).  It was in the
         Visa's books and in transit from checking, $600.00 owed and -$200.00 in transit.
         """
-        _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
-        _true_up(card, "600.00", _JAN_10)
+        one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_5)
+        true_up_card(card, "600.00", _JAN_10)
 
         assert not [line for line in _lines(seed_user) if line.entry_date == _JAN_5]
         assert _sheet(seed_user, _JAN_9) == {
@@ -225,11 +226,11 @@ class TestWhereEachItemsOtherHalfGoes:
 
     def test_a_purchase_is_its_envelopes_spending(self, seed_user, seed_periods):
         """$60.00 swiped Jan 5 under an envelope on checking: its category, and its paycheck."""
-        card = _card(seed_user)
-        envelope = _envelope(seed_user, seed_periods[1], "100.00")
+        card = a_visa(seed_user)
+        envelope = groceries_envelope(seed_user, seed_periods[1], "100.00")
         envelope.category = seed_user["categories"]["Rent"]
         db.session.commit()
-        _swipe(seed_user, envelope, card, "60.00", _JAN_5)
+        swipe_card(seed_user, envelope, card, "60.00", _JAN_5)
 
         lines = [line for line in _lines(seed_user) if line.entry_date == _JAN_5]
 
@@ -252,7 +253,7 @@ class TestWhatDoesNotChange:
         The Visa beside it holds the same bill, so the pass that skips
         checking's is one that does count a card's.
         """
-        _spend(seed_user, _card(seed_user), seed_periods[0], "800.00", _JAN_3)
+        plan_charge(seed_user, a_visa(seed_user), seed_periods[0], "800.00", _JAN_3)
         add_txn(
             db.session, seed_user, seed_periods[0], "Rent", Decimal("100.00"),
             due_date=_JAN_3,
@@ -271,11 +272,11 @@ class TestACardHoldingOnlyAnUnmarkedBill:
 
         Its opening and its Jan 2 balance are both $0.00, so the bill is all it holds.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         db.session.commit()
         assert accounts_hold_lines([card], route_pass(seed_user["user"].id, _JAN_10)) is False
 
-        _spend(seed_user, card, seed_periods[1], "60.00", _JAN_20)
+        plan_charge(seed_user, card, seed_periods[1], "60.00", _JAN_20)
 
         assert db.session.query(Transaction).filter_by(account_id=card.id).count() == 1
         assert accounts_hold_lines([card], route_pass(seed_user["user"].id, _JAN_10)) is True

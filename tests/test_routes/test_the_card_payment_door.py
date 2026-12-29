@@ -46,6 +46,9 @@ from app.services import card_payoff
 from app.services.balance_at import BalanceContext, balance_at
 from app.services.card_terms import set_terms
 from app.services.recurrence import recurrence_spec
+from tests._card_charges import plan_charge
+from tests._card_payments import DUE_ON_THE_27TH, worked_out_payment
+from tests._card_terms import TERMS_FROM, card_terms
 from tests._test_helpers import create_account_of_type, freeze_today, months_deleted
 from tests.test_routes._not_in_the_balance import says_it_is_not_in
 from tests.test_routes._notices import LEFT_IN_PLACE
@@ -60,12 +63,6 @@ from tests.test_routes.test_a_terms_change_moves_the_payments import (
 )
 from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_routes.test_card_repeating_row_moved import _bill, _save
-from tests.test_services.test_card_payment_price import _spend, _works_out
-from tests.test_services.test_due_date_repeat_read_pass import (
-    _DUE_ON_27,
-    _TERMS_FROM,
-    _terms,
-)
 
 #: Today, for every request and pass here but one class's: inside the Jan 2 paycheck.
 _TODAY = date(2026, 1, 8)
@@ -103,7 +100,7 @@ def _dormant_card(seed_user):
 def _card(seed_user):
     """:func:`_dormant_card`, closing on the 5th and due on the 27th, flushed."""
     card = _dormant_card(seed_user)
-    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(27, 22))
+    set_terms(card.id, card.user_id, TERMS_FROM, card_terms(27, 22))
     db.session.flush()
     return card
 
@@ -114,8 +111,8 @@ def _with_its_payoff(seed_user, seed_periods, card):
     Built as :func:`app.services.card_payoff.make_payoff` builds it: the
     whole balance worked out, each payday, no figure stored.
     """
-    template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-    _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+    template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
     return template
 
 
@@ -226,7 +223,7 @@ class TestTheSwitch:
                 RecurrenceUnitEnum.DUE_DATE,
                 date(2026, 1, 2),
             )
-            assert _live_dates(template) == _DUE_ON_27
+            assert _live_dates(template) == DUE_ON_THE_27TH
             assert _price_on(template, date(2026, 1, 27), seed_user) == Decimal("800.00")
             assert _price_on(template, date(2026, 2, 27), seed_user) == Decimal("0.00")
 
@@ -272,7 +269,7 @@ class TestTheSwitch:
             template = _with_its_payoff(seed_user, seed_periods, card)
             _deleted(seed_user, template, date(2026, 1, 2))
             assert _switch(auth_client, card, "statement").status_code == 302
-            assert _live_dates(template) == _DUE_ON_27
+            assert _live_dates(template) == DUE_ON_THE_27TH
 
             resp = _switch(auth_client, card, "payoff")
 
@@ -396,7 +393,7 @@ class TestADayAlreadyPaidIsNotPaidTwice:
 
     @pytest.mark.parametrize("today", [date(2026, 3, 2)], indirect=True)
     @pytest.mark.parametrize("then, still_to_come", [
-        ("statement", _DUE_ON_27[2:]), ("payoff", _PAYDAYS[5:]),
+        ("statement", DUE_ON_THE_27TH[2:]), ("payoff", _PAYDAYS[5:]),
     ])
     def test_a_payday_that_is_a_due_date_too(
         self, auth_client, seed_user, seed_periods, then, still_to_come,
@@ -491,7 +488,7 @@ class TestATypedOverPaymentIsAskedAbout:
             assert _payment_of(template)[:2] == (
                 CardPaymentModeEnum.STATEMENT_BALANCE, RecurrenceUnitEnum.DUE_DATE,
             )
-            assert _live_dates(template) == sorted([date(2026, 1, 16), *_DUE_ON_27])
+            assert _live_dates(template) == sorted([date(2026, 1, 16), *DUE_ON_THE_27TH])
             assert _figure(typed, seed_user) == Decimal("300.00")
             assert _price_on(template, date(2026, 1, 27), seed_user) == Decimal("500.00")
             assert _price_on(template, date(2026, 2, 27), seed_user) == Decimal("0.00")
@@ -508,7 +505,7 @@ class TestATypedOverPaymentIsAskedAbout:
 
             _apply(auth_client, page, {f"conflict_decision_{typed}": "use"})
 
-            assert _live_dates(template) == _DUE_ON_27
+            assert _live_dates(template) == DUE_ON_THE_27TH
             assert _price_on(template, date(2026, 1, 27), seed_user) == Decimal("800.00")
 
     def test_one_on_a_date_both_repeats_name_is_not_asked(
@@ -523,7 +520,7 @@ class TestATypedOverPaymentIsAskedAbout:
             resp = _switch(auth_client, card, "statement")
 
             assert resp.status_code == 302
-            assert _live_dates(template) == _DUE_ON_27
+            assert _live_dates(template) == DUE_ON_THE_27TH
             assert _row_on(template, date(2026, 2, 27)).id == typed
             assert _figure(typed, seed_user) == Decimal("300.00")
 
@@ -569,7 +566,7 @@ class TestATypedOverPaymentIsAskedAbout:
 
             assert resp.status_code == 302
             assert any(LEFT_IN_PLACE in message for message in _flashes(auth_client))
-            assert _live_dates(template) == sorted([date(2026, 1, 16), *_DUE_ON_27])
+            assert _live_dates(template) == sorted([date(2026, 1, 16), *DUE_ON_THE_27TH])
             assert _figure(typed, seed_user) == Decimal("300.00")
 
     def test_a_deleted_one_is_not_asked_about(
@@ -584,7 +581,7 @@ class TestATypedOverPaymentIsAskedAbout:
             resp = _switch(auth_client, card, "statement")
 
             assert resp.status_code == 302
-            assert _live_dates(template) == _DUE_ON_27
+            assert _live_dates(template) == DUE_ON_THE_27TH
             assert months_deleted(template) == [(None, date(2026, 1, 16))]
 
 

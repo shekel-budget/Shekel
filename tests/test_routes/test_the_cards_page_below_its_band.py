@@ -14,7 +14,7 @@ fold would save.  The band, the gates and the regions' order are
 **The calendar** is ``seed_periods``': paychecks every 14 days from Fri Jan 2
 2026.  **The card** closes on the 5th and falls due on the 27th, its minimum 2%
 of the balance with a $25.00 floor, cash back 1.5% redeemed by hand, no credit
-limit, from Dec 1 2025 (``_TERMS_FROM``), unless a test states other terms.
+limit, from Dec 1 2025 (``TERMS_FROM``), unless a test states other terms.
 **Today is held at Thu Jan 8**, so the open cycle runs Jan 6 to Feb 5, the
 day it closes.
 """
@@ -28,8 +28,19 @@ import pytest
 from app.extensions import db
 from app.services.card_apr import set_apr
 from app.services.card_terms import set_terms
+from tests._card_charges import (
+    Charge,
+    card_with_a_cycle_of_charges,
+    groceries_envelope,
+    place_charge,
+    plan_charge,
+    swipe_charge,
+)
+from tests._card_terms import TERMS_FROM, a_visa_with_no_terms, terms_in_force
 from tests._events import event, events_of, shown
+from tests._reconcile_ticks import panel_of, tick_and_save
 from tests._test_helpers import freeze_today
+from tests._typed_balances import true_up_card
 from tests.test_routes._card_terms_page import first_match, terms_form, whole_div
 from tests.test_routes.test_the_card_payment_door import _card
 from tests.test_routes.test_the_cards_own_page import (
@@ -39,21 +50,6 @@ from tests.test_routes.test_the_cards_own_page import (
     _paid_by_payoff,
     _words,
 )
-from tests.test_services.test_card_page_figures import (
-    _bill,
-    _bought_this_cycle,
-    _envelope,
-    _Item,
-    _swipe,
-    _terms_from,
-)
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import _dormant_card, _spend
-from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
-    _statement,
-    _tick,
-)
-from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_6 = date(2026, 1, 6)
@@ -131,7 +127,7 @@ class TestThisCyclesPurchases:
         reader.  The planned two are in secondary ink, every cell, with no
         check.
         """
-        card = _bought_this_cycle(seed_user, seed_periods)
+        card = card_with_a_cycle_of_charges(seed_user, seed_periods)
 
         page = _page(auth_client, card)
 
@@ -164,14 +160,14 @@ class TestThisCyclesPurchases:
         own page does (step#6891).
         """
         card = _card(seed_user)
-        groceries = _envelope(seed_user, seed_periods[0], "200.00")
-        _swipe(seed_user, groceries, card, _Item("Kroger", "55.00", _JAN_6))
+        groceries = groceries_envelope(seed_user, seed_periods[0], "200.00")
+        swipe_charge(seed_user, groceries, card, Charge("Kroger", "55.00", _JAN_6))
         [kroger] = events_of(groceries)
-        _true_up(card, "55.00", _JAN_6)
-        assert _tick(_statement(seed_user, card), purchases={kroger.ref}) == 1
+        true_up_card(card, "55.00", _JAN_6)
+        assert tick_and_save(panel_of(seed_user, card), purchases={kroger.ref}) == 1
         shown(event(kroger.ref), Decimal("-55.00"), _JAN_8, account=card)
-        _swipe(
-            seed_user, groceries, card, _Item("Shell", "25.00", _JAN_7), posted_on=_JAN_7,
+        swipe_charge(
+            seed_user, groceries, card, Charge("Shell", "25.00", _JAN_7), posted_on=_JAN_7,
         )
         db.session.commit()
 
@@ -184,7 +180,7 @@ class TestThisCyclesPurchases:
     def test_a_cycle_with_nothing_on_it_says_so(self, auth_client, seed_user, seed_periods):
         """$800 Jan 3 is the Jan 5 statement's: nothing this cycle, no table, a sentence."""
         card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
         page = _page(auth_client, card)
 
@@ -202,14 +198,14 @@ class TestThisCyclesPurchases:
         12's Groceries, as ``balanceChanged`` would redraw it.
         """
         card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "100.00", _JAN_12)
+        plan_charge(seed_user, card, seed_periods[0], "100.00", _JAN_12)
         path = f"/accounts/{card.id}/card/purchases"
 
         fragment = _get(auth_client, path, **_HX)
 
         assert "<html" not in fragment
         assert fragment.strip() in _page(auth_client, card)
-        _bill(seed_user, card, seed_periods[2], _Item("Books", "20.00", date(2026, 2, 4)))
+        place_charge(seed_user, card, seed_periods[2], Charge("Books", "20.00", date(2026, 2, 4)))
         redrawn = _get(auth_client, path, **_HX)
         assert [cells[1][1] for cells, _row in _purchases(redrawn)] == ["Groceries", "Books"]
 
@@ -235,7 +231,7 @@ class TestADormantCard:
         Saving the terms is the one thing to do on a dormant card, so the box
         is no summary: no Edit, no panel, the form in the page.
         """
-        card = _dormant_card(seed_user)
+        card = a_visa_with_no_terms(seed_user)
         db.session.commit()
 
         page = _page(auth_client, card)
@@ -252,7 +248,7 @@ class TestADormantCard:
     @pytest.mark.usefixtures("seed_periods")
     def test_its_fragment_draws_nothing(self, auth_client, seed_user):
         """A dormant card has no cycle, so its list's fragment is empty."""
-        card = _dormant_card(seed_user)
+        card = a_visa_with_no_terms(seed_user)
         db.session.commit()
 
         assert _get(auth_client, f"/accounts/{card.id}/card/purchases", **_HX).strip() == ""
@@ -327,8 +323,8 @@ class TestTheTermsSummary:
         Dec 15, the one in effect.
         """
         card = _card(seed_user)
-        _terms_from(card, date(2026, 1, 10), due_day=15, days=26,
-                    credit_limit=Decimal("5000.00"))
+        terms_in_force(card, date(2026, 1, 10), due_day=15, days=26,
+                       credit_limit=Decimal("5000.00"))
         set_apr(card.id, date(2025, 11, 1), Decimal("0.2499"))
         set_apr(card.id, date(2025, 12, 15), Decimal("0.2899"))
         db.session.commit()
@@ -353,8 +349,8 @@ class TestTheTermsSummary:
         The one APR row is dated Feb 1, after today: none is in effect, and
         the summary says so rather than "none recorded"; its history holds it.
         """
-        card = _dormant_card(seed_user)
-        set_terms(card.id, card.user_id, _TERMS_FROM, {
+        card = a_visa_with_no_terms(seed_user)
+        set_terms(card.id, card.user_id, TERMS_FROM, {
             "payment_due_day": 27, "days_from_close_to_due": 22,
             "min_payment_percent": Decimal("0.0250"),
             "min_payment_floor": Decimal("35.00"),
@@ -386,7 +382,7 @@ class TestTheTermsSummary:
         ``card_terms.js`` opens).  APR history opens the rates.
         """
         card = _card(seed_user)
-        _terms_from(card, date(2026, 1, 10), due_day=15, days=26)
+        terms_in_force(card, date(2026, 1, 10), due_day=15, days=26)
         set_apr(card.id, date(2025, 12, 15), Decimal("0.2899"))
         db.session.commit()
 

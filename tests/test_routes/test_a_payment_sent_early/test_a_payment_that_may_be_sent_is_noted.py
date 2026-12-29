@@ -19,27 +19,24 @@ from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.transfer_service import MayBeSent, may_be_sent_from
+from tests._card_charges import groceries_envelope, plan_charge, swipe_card
+from tests._card_payments import (
+    due_date_payment,
+    one_off_payment,
+    payday_payoff,
+    worked_out_payment,
+)
+from tests._card_terms import a_visa
 from tests._cards import tick_the_purchases
 from tests._empty import EMPTY_LIST
 from tests._form_controls import press
 from tests._grid_reads import by_id, grid_page, read_address, read_again, whole
 from tests._test_helpers import create_hysa_account
 from tests._two_factor_sign_in import sign_in_seed_companion
+from tests._typed_balances import true_up_card
 from tests.figures.page import parsed
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import _says
 from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _payoff,
-    _scheduled,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _one_off,
-    _spend,
-    _works_out,
-)
 
 from .test_one_window_after_a_cards_balance import _choice, _says_yes
 from .test_paid_asks_what_the_card_was_lowered_by import _popup, _said, _sent
@@ -84,7 +81,7 @@ def _may_be_sent(account):
 
 def _paid_from(seed_user, card, account):
     """An automatic payoff of *card* from *account*, each payday."""
-    return _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE, paid_from=account)
+    return worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE, paid_from=account)
 
 
 @pytest.mark.usefixtures("typed")
@@ -136,10 +133,10 @@ class TestHowMuch:
         the next, whose payment is out of reach.  $0.00 is typed for Jan 28.  The card's page
         fills in the same $800.00.
         """
-        _scheduled(seed_user, card)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _spend(seed_user, card, seed_periods[0], "100.00", _JAN_10)
-        _true_up(card, "0.00", _JAN_28)
+        due_date_payment(seed_user, card)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        plan_charge(seed_user, card, seed_periods[0], "100.00", _JAN_10)
+        true_up_card(card, "0.00", _JAN_28)
 
         assert _may_be_sent(seed_user["account"]) == (
             MayBeSent(card.id, "Visa", Decimal("800.00")),
@@ -154,13 +151,14 @@ class TestHowMuch:
         $500.00 bought Jan 5 and $800.00 bought Jan 20, and $0.00 typed for Jan 28.  Jan 16's
         marked Paid from its popup, in the balance, leaves 1,300 - 500 = $800.00.
         """
-        payoff = _payoff(seed_user, card)
+        payoff = payday_payoff(seed_user, card)
         for period, amount, day in ((0, "500.00", _JAN_5), (1, "800.00", _JAN_20)):
-            _swipe(
-                seed_user, _envelope(seed_user, seed_periods[period], amount), card, amount,
+            swipe_card(
+                seed_user, groceries_envelope(seed_user, seed_periods[period], amount), card,
+                amount,
                 day,
             )
-        _true_up(card, "0.00", _JAN_28)
+        true_up_card(card, "0.00", _JAN_28)
         tick_the_purchases(card)
         assert [words for words, _ in _lines(client)] == [
             "$1,300.00 may already be sent to Visa",
@@ -186,8 +184,8 @@ class TestWhichAccount:
             seed_user, db.session, seed_periods[0], Decimal("1000.00"), apy=Decimal("0.00000"),
         )
         _paid_from(seed_user, card, savings)
-        _spend(seed_user, card, seed_periods[1], "600.00", _JAN_20)
-        _true_up(card, "0.00", _JAN_28)
+        plan_charge(seed_user, card, seed_periods[1], "600.00", _JAN_20)
+        true_up_card(card, "0.00", _JAN_28)
 
         assert 'id="anchor-cell"' not in grid_page(client, f"?account_id={savings.id}")
         assert _lines(client, savings) == [(_NOTE, f"/accounts/{card.id}/card")]
@@ -205,9 +203,9 @@ class TestWhichAccount:
             seed_user, db.session, seed_periods[0], Decimal("1000.00"), apy=Decimal("0.00000"),
         )
         _paid_from(seed_user, card, savings)
-        _spend(seed_user, card, seed_periods[1], "600.00", _JAN_20)
-        _one_off(seed_user, card, seed_periods[2], "50.00", date(2026, 2, 6))
-        _true_up(card, "0.00", _JAN_28)
+        plan_charge(seed_user, card, seed_periods[1], "600.00", _JAN_20)
+        one_off_payment(seed_user, card, seed_periods[2], "50.00", date(2026, 2, 6))
+        true_up_card(card, "0.00", _JAN_28)
 
         assert [
             _may_be_sent(account) for account in (savings, seed_user["account"])
@@ -220,12 +218,12 @@ class TestWhichAccount:
         """$600.00 to the Amex and $200.00 to the Visa: two lines, by name."""
         card.name = "Amex"
         db.session.commit()
-        cards = (card, _card(seed_user))
+        cards = (card, a_visa(seed_user))
         for one, amount in zip(cards, ("600.00", "200.00"), strict=True):
-            _payoff(seed_user, one).name = f"Pay the {one.name}"
+            payday_payoff(seed_user, one).name = f"Pay the {one.name}"
             db.session.commit()
-            _spend(seed_user, one, seed_periods[1], amount, _JAN_20)
-            _true_up(one, "0.00", _JAN_28)
+            plan_charge(seed_user, one, seed_periods[1], amount, _JAN_20)
+            true_up_card(one, "0.00", _JAN_28)
 
         assert _lines(client) == [
             ("$600.00 may already be sent to Amex", f"/accounts/{cards[0].id}/card"),
@@ -234,8 +232,8 @@ class TestWhichAccount:
 
     def test_no_payment_planned(self, client, seed_user, seed_periods, card):
         """The card is $600.00 lower and nothing is planned to it: its own page says that."""
-        _spend(seed_user, card, seed_periods[1], "600.00", _JAN_20)
-        _true_up(card, "0.00", _JAN_28)
+        plan_charge(seed_user, card, seed_periods[1], "600.00", _JAN_20)
+        true_up_card(card, "0.00", _JAN_28)
 
         assert (
             "The balance went down $600.00 by Jan 28 with no payment recorded."
@@ -244,9 +242,9 @@ class TestWhichAccount:
 
     def test_one_planned_too_far_on(self, client, seed_user, seed_periods, card):
         """$50.00 planned for Feb 27 is not asked about at Jan 28's balance, so no line."""
-        _spend(seed_user, card, seed_periods[1], "600.00", _JAN_20)
-        _one_off(seed_user, card, seed_periods[4], "50.00", date(2026, 2, 27))
-        _true_up(card, "0.00", _JAN_28)
+        plan_charge(seed_user, card, seed_periods[1], "600.00", _JAN_20)
+        one_off_payment(seed_user, card, seed_periods[4], "50.00", date(2026, 2, 27))
+        true_up_card(card, "0.00", _JAN_28)
 
         assert _box(_page(client, card)) is None
         assert _lines(client) == EMPTY_LIST

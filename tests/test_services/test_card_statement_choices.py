@@ -29,20 +29,18 @@ from app.services.balance_at import (
     statement_choices,
     statements_to_fall_due,
 )
+from tests._card_charges import plan_charge
+from tests._card_payments import (
+    cancel_payment,
+    due_date_payment,
+    one_off_payment,
+    payday_payoff,
+    payment_due,
+    payment_price,
+)
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_TUPLE
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _cancel,
-    _payoff,
-    _scheduled,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _one_off,
-    _price,
-    _row,
-    _spend,
-)
+from tests._typed_balances import true_up_card
 
 _ZERO = Decimal("0.00")
 _JAN_3 = date(2026, 1, 3)
@@ -87,9 +85,9 @@ def _left(statement):
 
 def _scheduled_minimum(seed_user, seed_periods):
     """The minimum scheduled on each due date, and $800 bought Jan 3: card, payment."""
-    card = _card(seed_user)
-    template = _scheduled(seed_user, card, _MINIMUM)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    card = a_visa(seed_user)
+    template = due_date_payment(seed_user, card, _MINIMUM)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
     return card, template
 
 
@@ -103,10 +101,10 @@ def _payoff_shrunk_by(seed_user, seed_periods, amount):
     Returns:
         ``(card, the payoff's definition)``.
     """
-    card = _card(seed_user)
-    template = _payoff(seed_user, card)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-    _one_off(seed_user, card, seed_periods[1], amount, _JAN_28)
+    card = a_visa(seed_user)
+    template = payday_payoff(seed_user, card)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    one_off_payment(seed_user, card, seed_periods[1], amount, _JAN_28)
     return card, template
 
 
@@ -129,7 +127,7 @@ class TestTheRulingsExample:
         jan_27 = _jan_27(card)
         offered = _offered(card)
 
-        assert _price(template, _JAN_27, as_of=_JAN_8) == Decimal("25.00")
+        assert payment_price(template, _JAN_27, as_of=_JAN_8) == Decimal("25.00")
         assert _left(jan_27) == (_ZERO, Decimal("775.00"), Decimal("775.00"))
         assert offered.offered == (
             (_STATEMENT, Decimal("800.00")), (_CARD, Decimal("800.00")),
@@ -145,10 +143,10 @@ class TestTheRulingsExample:
         """
         card, template = _scheduled_minimum(seed_user, seed_periods)
 
-        _one_off(seed_user, card, seed_periods[1], "800.00", _JAN_27)
+        one_off_payment(seed_user, card, seed_periods[1], "800.00", _JAN_27)
 
         jan_27 = _jan_27(card)
-        assert _price(template, _JAN_27, as_of=_JAN_8) == _ZERO
+        assert payment_price(template, _JAN_27, as_of=_JAN_8) == _ZERO
         assert _left(jan_27) == (_ZERO, _ZERO, _ZERO)
         assert jan_27.shortfall is None
         assert _offered(card).offered == EMPTY_TUPLE
@@ -161,7 +159,7 @@ class TestTheRulingsExample:
         """
         card, _template = _scheduled_minimum(seed_user, seed_periods)
 
-        _one_off(seed_user, card, seed_periods[1], "799.99", _JAN_27)
+        one_off_payment(seed_user, card, seed_periods[1], "799.99", _JAN_27)
 
         jan_27 = _jan_27(card)
         assert _left(jan_27) == (_ZERO, Decimal("0.01"), Decimal("0.01"))
@@ -187,7 +185,7 @@ class TestAPayoffRowWhosePaycheckHoldsTheDueDate:
         """
         card, template = _payoff_shrunk_by(seed_user, seed_periods, "500.00")
 
-        assert _price(template, _JAN_16, as_of=_JAN_8) == Decimal("300.00")
+        assert payment_price(template, _JAN_16, as_of=_JAN_8) == Decimal("300.00")
         assert _left(_jan_27(card)) == (
             _ZERO, Decimal("500.00"), Decimal("500.00"),
         )
@@ -204,9 +202,9 @@ class TestAPayoffRowWhosePaycheckHoldsTheDueDate:
         """
         card, template = _payoff_shrunk_by(seed_user, seed_periods, "500.00")
 
-        _one_off(seed_user, card, seed_periods[1], "800.00", _JAN_27)
+        one_off_payment(seed_user, card, seed_periods[1], "800.00", _JAN_27)
 
-        assert _price(template, _JAN_16, as_of=_JAN_8) == _ZERO
+        assert payment_price(template, _JAN_16, as_of=_JAN_8) == _ZERO
         assert _jan_27(card).shortfall is None
 
     def test_a_row_that_absorbs_a_payment_one_for_one_is_searched_past(
@@ -228,7 +226,7 @@ class TestAPayoffRowWhosePaycheckHoldsTheDueDate:
             (_STATEMENT, Decimal("800.00")), (_CARD, Decimal("800.00")),
         )
 
-        _one_off(seed_user, card, seed_periods[1], "799.99", _JAN_27)
+        one_off_payment(seed_user, card, seed_periods[1], "799.99", _JAN_27)
 
         assert _left(_jan_27(card)) == (_ZERO, Decimal("0.01"), Decimal("0.01"))
 
@@ -272,9 +270,9 @@ class TestAPressMovesTheFigures:
         """
         card, template = _scheduled_minimum(seed_user, seed_periods)
 
-        _one_off(seed_user, card, seed_periods[1], "20.00", _JAN_27)
+        one_off_payment(seed_user, card, seed_periods[1], "20.00", _JAN_27)
 
-        assert _price(template, _JAN_27, as_of=_JAN_8) == Decimal("5.00")
+        assert payment_price(template, _JAN_27, as_of=_JAN_8) == Decimal("5.00")
         assert _left(_jan_27(card)) == (_ZERO, Decimal("775.00"), Decimal("775.00"))
         assert _offered(card).offered == (
             (_STATEMENT, Decimal("780.00")), (_CARD, Decimal("780.00")),
@@ -293,11 +291,11 @@ class TestADueDateWhoseBalanceIsStated:
         planned dated Jan 27 comes off the ``800.00``, and nothing else counts
         it, so each offer is what is left.
         """
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _cancel(_row(template, _JAN_16))
-        _true_up(card, "800.00", _JAN_27)
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        cancel_payment(payment_due(template, _JAN_16))
+        true_up_card(card, "800.00", _JAN_27)
 
         jan_27 = _jan_27(card, as_of=_JAN_27)
         offered = _offered(card, as_of=_JAN_27)
@@ -320,11 +318,11 @@ class TestADueDateWhoseBalanceIsStated:
         A payment dated Jan 27 comes off what was stated: ``25.00``, ``800.00``
         and ``800.00``, as with no true-up.
         """
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _cancel(_row(template, _JAN_16))
-        _true_up(card, "800.00", _JAN_8)
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        cancel_payment(payment_due(template, _JAN_16))
+        true_up_card(card, "800.00", _JAN_8)
 
         offered = _offered(card)
 
@@ -344,10 +342,10 @@ class TestADueDateWhoseBalanceIsStated:
         else counts it, so each offer is what is left: ``25.00``, ``800.00``
         and ``800.00``.
         """
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _cancel(_row(template, _JAN_16))
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        cancel_payment(payment_due(template, _JAN_16))
 
         offered = _offered(card, as_of=_JAN_27)
 
@@ -379,11 +377,11 @@ class TestAFigureThatRises:
     @staticmethod
     def _built(seed_user, seed_periods):
         """The case, its Feb 5 statement listed by a pass held at Feb 27."""
-        card = _card(seed_user)
-        _scheduled(seed_user, card, _MINIMUM)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _spend(seed_user, card, seed_periods[1], "1000.00", date(2026, 1, 20))
-        _one_off(seed_user, card, seed_periods[2], "770.00", date(2026, 1, 30))
+        card = a_visa(seed_user)
+        due_date_payment(seed_user, card, _MINIMUM)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        plan_charge(seed_user, card, seed_periods[1], "1000.00", date(2026, 1, 20))
+        one_off_payment(seed_user, card, seed_periods[2], "770.00", date(2026, 1, 30))
         return card
 
     @staticmethod
@@ -422,7 +420,7 @@ class TestAFigureThatRises:
         ``1,030.00 - 10.00 = 1,020.00``.
         """
         card = self._built(seed_user, seed_periods)
-        _one_off(seed_user, card, seed_periods[4], "10.00", _FEB_27)
+        one_off_payment(seed_user, card, seed_periods[4], "10.00", _FEB_27)
 
         ctx, statement = self._feb_27(card)
 
@@ -434,7 +432,7 @@ class TestAFigureThatRises:
     def test_a_cent_less_than_the_offer_leaves_a_cent(self, seed_user, seed_periods):
         """$1,029.99 planned Feb 27: both rows ``0.00``, ``0.01`` left; $1,030 pays it."""
         card = self._built(seed_user, seed_periods)
-        _one_off(seed_user, card, seed_periods[4], "1029.99", _FEB_27)
+        one_off_payment(seed_user, card, seed_periods[4], "1029.99", _FEB_27)
 
         _ctx, statement = self._feb_27(card)
 

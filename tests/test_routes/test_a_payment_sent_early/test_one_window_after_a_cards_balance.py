@@ -31,11 +31,14 @@ from app.models.account import AccountAnchorHistory
 from app.models.transaction import Transaction
 from app.services import transaction_service
 from app.utils.balance_predicates import is_projected
+from tests._card_payments import one_off_payment
+from tests._card_terms import a_visa
 from tests._cards import tick_the_purchases
 from tests._events import all_events, event_of, side_on
 from tests._form_controls import press
 from tests._statement_forms import reconcile_offerable
 from tests._test_helpers import generate_row_of, make_expense_template
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
     _asking,
@@ -46,8 +49,6 @@ from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _stored,
     _window,
 )
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import _card, _one_off
 
 _JAN_26 = date(2026, 1, 26)
 _JAN_27 = date(2026, 1, 27)
@@ -242,7 +243,7 @@ class TestWhenItOpens:
 
     def test_for_a_payment_alone(self, client, card, payment, bought):
         """Ticked on the balance before: no list and no word of one, the cursor on the answer."""
-        _true_up(card, "850.00", _JAN_27)
+        true_up_card(card, "850.00", _JAN_27)
         tick_the_purchases(card)
         assert None not in _ticked_on(card, bought).values()
 
@@ -256,7 +257,7 @@ class TestWhenItOpens:
     @pytest.mark.usefixtures("payment")
     def test_with_neither_it_saves_at_once(self, client, card):
         """Everything ticked and $860.00 typed: saved, and no list opens."""
-        _true_up(card, "850.00", _JAN_27)
+        true_up_card(card, "850.00", _JAN_27)
         tick_the_purchases(card)
 
         saved = _enter(client, card, "860.00")
@@ -268,7 +269,7 @@ class TestWhenItOpens:
     @pytest.mark.usefixtures("bought")
     def test_a_day_before_the_last_balance_lists_nothing(self, client, card):
         """The list is the last balance's; one for Jan 26 is saved at once."""
-        _true_up(card, "250.00", _JAN_27)
+        true_up_card(card, "250.00", _JAN_27)
 
         assert _enter(client, card, "600.00", on=_JAN_26).status_code == 200
 
@@ -279,7 +280,7 @@ class TestWhenItOpens:
         self, client, seed_user, seed_periods, card,
     ):
         """$50.00 planned for Jan 28 is asked about, so the list has no tick for it too."""
-        extra = _one_off(seed_user, card, seed_periods[1], "50.00", _JAN_28)
+        extra = one_off_payment(seed_user, card, seed_periods[1], "50.00", _JAN_28)
 
         window = _window(client, card, "150.00")
 
@@ -307,7 +308,7 @@ class TestWhatIsLeftFromAnEarlierBalance:
     def _unasked(self, card, payment, bought):
         """$250.00 stands for Jan 27, both purchases ticked on it, nobody asked."""
         assert payment is not None and len(bought) == 2
-        _true_up(card, "250.00", _JAN_27)
+        true_up_card(card, "250.00", _JAN_27)
         tick_the_purchases(card)
 
     def test_it_says_which_balances(self, client, card, payment):
@@ -333,7 +334,7 @@ class TestAWindowOutOfDate:
         The balance moves, which alone acknowledges nothing.
         """
         window = _window(client, card, "860.00")
-        _true_up(card, "850.00", _JAN_28)
+        true_up_card(card, "850.00", _JAN_28)
         tick_the_purchases(card)
 
         saved = _answered(client, window, **_ticks(bought[0]))
@@ -345,7 +346,7 @@ class TestAWindowOutOfDate:
 
     def test_all_ticks_landing_says_nothing(self, client, card, bought):
         """The control: $850.00 typed again, which the acknowledgement names."""
-        _true_up(card, "850.00", _JAN_28)
+        true_up_card(card, "850.00", _JAN_28)
 
         saved = _answered(client, _window(client, card, "850.00"), **_ticks(*bought))
 
@@ -450,7 +451,7 @@ class TestWhoMayAsk:
 
     def test_another_owners_card(self, client, second_user):
         """Not found, as a card that is not there."""
-        theirs = _card(second_user)
+        theirs = a_visa(second_user)
         assert client.post(
             f"/accounts/{theirs.id}/balance-questions", data=self._TYPED,
         ).status_code == 404

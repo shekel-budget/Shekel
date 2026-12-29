@@ -49,6 +49,8 @@ from werkzeug.datastructures import MultiDict
 from app.enums import CardPaymentModeEnum, RecurrenceUnitEnum
 from app.extensions import db
 from app.models.transfer import Transfer
+from tests._card_charges import plan_charge
+from tests._card_payments import DUE_ON_THE_27TH
 from tests._statement_forms import form_fields
 from tests._test_helpers import freeze_today
 from tests.test_routes._not_in_the_balance import not_in_it
@@ -65,8 +67,6 @@ from tests.test_routes.test_the_card_payment_door import (
     _switch,
     _with_its_payoff,
 )
-from tests.test_services.test_card_payment_price import _spend
-from tests.test_services.test_due_date_repeat_read_pass import _DUE_ON_27
 
 _TODAY = date(2026, 1, 8)
 _JAN_16 = date(2026, 1, 16)
@@ -127,7 +127,7 @@ def _scheduled(auth_client, seed_user, seed_periods):
         RecurrenceUnitEnum.DUE_DATE,
         date(2026, 1, 2),
     )
-    assert _live_dates(template) == _DUE_ON_27
+    assert _live_dates(template) == DUE_ON_THE_27TH
     return card, template
 
 
@@ -262,7 +262,7 @@ class TestThePartialPayment:
             assert _price_on(template, _JAN_27, seed_user) == Decimal("300.00")
             assert _price_on(template, _FEB_27, seed_user) == Decimal("500.00")
             assert _price_on(template, _MAR_27, seed_user) == _ZERO
-            assert _live_dates(template) == _DUE_ON_27
+            assert _live_dates(template) == DUE_ON_THE_27TH
 
     def test_a_new_charge_is_added_to_what_is_left(
         self, app, auth_client, seed_user, seed_periods,
@@ -276,7 +276,7 @@ class TestThePartialPayment:
         """
         with app.app_context():
             card, template = _scheduled(auth_client, seed_user, seed_periods)
-            _spend(seed_user, card, seed_periods[1], "150.00", date(2026, 1, 20))
+            plan_charge(seed_user, card, seed_periods[1], "150.00", date(2026, 1, 20))
 
             offered = _type_over(auth_client, seed_user, template, _JAN_27, "300.00")
 
@@ -352,7 +352,7 @@ class TestTheExtraPayment:
         """
         with app.app_context():
             card, template = _scheduled(auth_client, seed_user, seed_periods)
-            _spend(seed_user, card, seed_periods[1], "500.00", date(2026, 1, 20))
+            plan_charge(seed_user, card, seed_periods[1], "500.00", date(2026, 1, 20))
             extra = _send_extra(auth_client, seed_user, card, seed_periods[1], "200.00")
 
             _save_in_popover(auth_client, seed_user, extra, due_date=_JAN_28.isoformat())

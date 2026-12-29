@@ -37,6 +37,8 @@ from app.utils.error_fragments import (
     RESWAP_HEADER,
     RETARGET_HEADER,
 )
+from tests._card_payments import checking_and_card, payday_payoff, payment_price
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_TUPLE
 from tests._events import events_of
 from tests._test_helpers import (
@@ -44,6 +46,7 @@ from tests._test_helpers import (
     resolved_amount,
     restate_account_opening,
 )
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_card_books_open_inside_a_paycheck import _card_opened
 from tests.test_routes.test_card_repeating_row_moved import _bill, _move, _row_of, _save
 from tests.test_routes.test_card_row_with_no_date import (
@@ -52,12 +55,6 @@ from tests.test_routes.test_card_row_with_no_date import (
     _THE_ADD_FORM,
     _THE_CELL,
 )
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _payoff,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import _card, _price
 
 _ZERO = Decimal("0.00")
 _DEC_20 = date(2025, 12, 20)
@@ -120,8 +117,8 @@ class TestTheDateBox:
         holds 1,000 - 100 = $900.00.  Dated by the opening it was in no payoff: Jan 30
         asked $0.00 and Feb 13 read $1,000.00.
         """
-        card = _card(seed_user)
-        payoff = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payoff = payday_payoff(seed_user, card)
         row = _move(
             auth_client, _row_of(_bill(seed_user, card, _JAN_30), _JAN_30),
             seed_periods[1],
@@ -137,14 +134,14 @@ class TestTheDateBox:
             "Jan 2, 2026 or later."
         ) in _said(response)
         assert _due(row) == _JAN_22
-        assert _price(payoff, _JAN_30, _JAN_22) == Decimal("100.00")
-        assert _balances(seed_user, card, _JAN_22, _FEB_13)[0] == Decimal("900.00")
+        assert payment_price(payoff, _JAN_30, _JAN_22) == Decimal("100.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _FEB_13)[0] == Decimal("900.00")
 
     def test_nothing_else_typed_beside_it_is_saved(
         self, auth_client, seed_user, seed_periods,
     ):
         """The words say so: the note and the amount in the same save are not kept."""
-        row = _add_bill(auth_client, seed_user, _card(seed_user), seed_periods[1])
+        row = _add_bill(auth_client, seed_user, a_visa(seed_user), seed_periods[1])
 
         response = _save(
             auth_client, row, due_date=_JAN_1.isoformat(), notes="ask them",
@@ -168,8 +165,8 @@ class TestTheDateBox:
 
         assert response.status_code == 200, response.data[:400]
         assert _due(row) == _JAN_10
-        assert _balances(seed_user, card, _JAN_22, _JAN_9)[1] == _ZERO
-        assert _balances(seed_user, card, _JAN_22, _JAN_10)[1] == Decimal("-100.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_9)[1] == _ZERO
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_10)[1] == Decimal("-100.00")
 
     def test_a_date_before_a_later_balance_is_saved(
         self, auth_client, seed_user, seed_periods,
@@ -178,15 +175,15 @@ class TestTheDateBox:
 
         The card owes $300.00 on Jan 22, and not $400.00.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _add_bill(auth_client, seed_user, card, seed_periods[1])
-        _true_up(card, "300.00", _JAN_20)
+        true_up_card(card, "300.00", _JAN_20)
 
         response = _save(auth_client, row, due_date=_JAN_10.isoformat())
 
         assert response.status_code == 200, response.data[:400]
         assert _due(row) == _JAN_10
-        assert _balances(seed_user, card, _JAN_22, _JAN_22)[1] == Decimal("-300.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_22)[1] == Decimal("-300.00")
 
     @pytest.mark.parametrize("beside", [
         {"status": StatusEnum.CANCELLED},
@@ -201,8 +198,8 @@ class TestTheDateBox:
         30's payoff asked $0.00 for it and checking read $1,000.00.  Refused, it stays the
         bill due Jan 22 that Jan 30 pays, so on Feb 13 checking holds 1,000 - 100 = $900.00.
         """
-        card = _card(seed_user)
-        payoff = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payoff = payday_payoff(seed_user, card)
         row = _add_bill(auth_client, seed_user, card, seed_periods[1])
         typed = {**beside, "status_id": str(ref_cache.status_id(beside["status"]))}
         del typed["status"]
@@ -216,13 +213,13 @@ class TestTheDateBox:
             ref_cache.status_id(StatusEnum.PROJECTED)
         )
         assert events_of(row) == EMPTY_TUPLE
-        assert _price(payoff, _JAN_30, _JAN_22) == Decimal("100.00")
-        assert _balances(seed_user, card, _JAN_22, _FEB_13)[0] == Decimal("900.00")
+        assert payment_price(payoff, _JAN_30, _JAN_22) == Decimal("100.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _FEB_13)[0] == Decimal("900.00")
 
     def test_an_envelope_takes_any_date(self, auth_client, seed_user, seed_periods):
         """No card counts an envelope's budget from its date, so none is refused."""
         row = _add_bill(
-            auth_client, seed_user, _card(seed_user), seed_periods[1], envelope=True,
+            auth_client, seed_user, a_visa(seed_user), seed_periods[1], envelope=True,
         )
 
         response = _save(auth_client, row, due_date=_DEC_20.isoformat())
@@ -269,7 +266,7 @@ class TestABillTheOpeningPassedOver:
     @pytest.fixture(name="left_behind")
     def _left_behind(self, auth_client, seed_user, seed_periods):
         """A bill dated Jan 10 on a card whose opening then moved to Jan 20."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _add_bill(auth_client, seed_user, card, seed_periods[1])
         assert _save(auth_client, row, due_date=_JAN_10.isoformat()).status_code == 200
         restate_account_opening(db.session, card, _JAN_20)
@@ -373,7 +370,7 @@ class TestAddedTheDayTheCardIsOpened:
         assert response.status_code == 201, response.data[:400]
         row = db.session.query(Transaction).filter_by(name="Added today").one()
         assert row.due_date == _JAN_22
-        assert _balances(seed_user, card, _JAN_22, _JAN_22)[1] == Decimal("-50.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_22)[1] == Decimal("-50.00")
 
     def test_for_a_paycheck_to_come_it_is_saved(
         self, auth_client, seed_user, seed_periods, door,

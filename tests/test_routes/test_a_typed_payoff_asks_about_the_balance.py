@@ -26,7 +26,7 @@ Every save posts what the page rendered, with what a person typed over it.
 """
 
 import re
-from datetime import date, datetime, timezone
+from datetime import date
 from decimal import Decimal
 from html import unescape
 
@@ -40,10 +40,18 @@ from app.models.transfer import Transfer
 from app.services import cash_ledger, transfer_service
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
-from tests._events import event_of, events_of, shown, side_on
+from tests._card_charges import plan_charge
+from tests._card_payments import (
+    checking_and_card,
+    due_date_payment,
+    one_off_payment,
+    payday_payoff,
+)
+from tests._card_terms import a_visa
+from tests._events import event_of, events_of, shown
 from tests._form_controls import BrowserHoldsThePress, press
 from tests._statement_forms import form_fields, reconcile_offerable
-from tests._test_helpers import append_balance_assertion
+from tests._typed_balances import balance_it_is_not_in, say_checking_holds, true_up_card
 from tests.test_routes.test_card_repeating_row_moved import (
     _reads,
     _rendered,
@@ -51,13 +59,6 @@ from tests.test_routes.test_card_repeating_row_moved import (
     _save,
 )
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _payoff,
-    _scheduled,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import _card, _one_off, _spend
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_10 = date(2026, 1, 10)
@@ -98,20 +99,20 @@ def _client(request):
 @pytest.fixture(name="card")
 def _the_card(seed_user, seed_periods):
     """The module's card: $800.00 bought on it Jan 3."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
     return card
 
 
 @pytest.fixture(name="payoff")
 def _the_payoff(seed_user, card):
     """The module's payoff definition, a payment each payday."""
-    return _payoff(seed_user, card)
+    return payday_payoff(seed_user, card)
 
 
 def _typed(card, owed, on=_JAN_17):
     """Type *owed* for *card* on *on*, and return the stored balance's id."""
-    _true_up(card, owed, on)
+    true_up_card(card, owed, on)
     return cash_ledger.governing_anchor(card.id).anchor_id
 
 
@@ -172,11 +173,6 @@ def _press_paid(client, row):
     db.session.refresh(row)
 
 
-def _not_yet_in(row, card):
-    """The last balance typed for *card* that *row*, which is Paid, is said not to be in."""
-    return side_on(event_of(row), card).after_balance_id
-
-
 def _status(member):
     """*member*'s id as the Status menu posts it."""
     return str(ref_cache.status_id(member))
@@ -185,8 +181,8 @@ def _status(member):
 def _ends_at(seed_user, card, payoff):
     """``(checking on Jan 30, what the card owes today, what Jan 30's payoff asks)``."""
     db.session.expire_all()
-    checking, _ = _balances(seed_user, card, _JAN_17, _JAN_30)
-    _, held = _balances(seed_user, card, _JAN_17, _JAN_17)
+    checking, _ = checking_and_card(seed_user, card, _JAN_17, _JAN_30)
+    _, held = checking_and_card(seed_user, card, _JAN_17, _JAN_17)
     return checking, -held, _reads(_row_of(payoff, _JAN_30), _JAN_17)
 
 
@@ -254,14 +250,14 @@ class TestThePopupAsks:
 
         assert is_projected(row) is not already_in
         if already_in:
-            assert _not_yet_in(row, card) is None
+            assert balance_it_is_not_in(row, card) is None
         else:
             assert row.after_balance_id == balance
         assert _ends_at(seed_user, card, payoff) == (_RIGHT[0], Decimal(owed), _RIGHT[2])
         if not already_in:
             _press_paid(client, row)
         assert _ends_at(seed_user, card, payoff) == _RIGHT
-        assert _not_yet_in(row, card) == (None if already_in else balance)
+        assert balance_it_is_not_in(row, card) == (None if already_in else balance)
 
     @_ORDERS
     def test_marked_paid_in_the_same_save(
@@ -297,7 +293,7 @@ class TestThePopupAsks:
 
         db.session.refresh(row)
         assert event_of(row).amount == Decimal("300.00")
-        assert _not_yet_in(row, card) == (None if already_in else balance)
+        assert balance_it_is_not_in(row, card) == (None if already_in else balance)
         assert _ends_at(seed_user, card, payoff) == _RIGHT
 
     def test_the_question_holds_paid_until_it_is_answered(self, client, card, payoff):
@@ -346,7 +342,7 @@ class TestThePopupAsks:
         (ruling#6516); its due date places it only at the figure the card works out.  Not in
         it: owes 800 - 300 = $500.00 once Paid.
         """
-        row = _row_of(_scheduled(seed_user, card), _JAN_27)
+        row = _row_of(due_date_payment(seed_user, card), _JAN_27)
         with _held_at(_JAN_27):
             balance = _typed(card, "800.00", _JAN_27)
         assert _save(client, row, amount="300.00").status_code == 400
@@ -355,7 +351,7 @@ class TestThePopupAsks:
             transfer_service.press_paid(row.id, row.user_id)
             db.session.commit()
             db.session.expire_all()
-            assert _balances(seed_user, card, _JAN_27, _JAN_27)[1] == Decimal("-500.00")
+            assert checking_and_card(seed_user, card, _JAN_27, _JAN_27)[1] == Decimal("-500.00")
 
 
 class TestItAsksOnlyWhereItCannotTell:
@@ -374,7 +370,7 @@ class TestItAsksOnlyWhereItCannotTell:
         self, client, seed_user, seed_periods, card,
     ):
         """$200.00 dated Feb 13: Jan 17's balance came first."""
-        extra = _one_off(seed_user, card, seed_periods[3], "200.00", _FEB_13)
+        extra = one_off_payment(seed_user, card, seed_periods[3], "200.00", _FEB_13)
         _typed(card, "800.00")
         self._saves_without_asking(client, extra)
 
@@ -507,7 +503,7 @@ class TestTheAnswerAfterwards:
         _press_paid(client, row)
         _saved(client, row, settled_on_from=_JAN_15.isoformat())
 
-        assert _not_yet_in(row, card) is None
+        assert balance_it_is_not_in(row, card) is None
         assert _ends_at(seed_user, card, payoff) == _INSIDE
 
     def test_an_answer_changed_beside_that_day_wins(self, client, seed_user, card, payoff):
@@ -523,7 +519,7 @@ class TestTheAnswerAfterwards:
             balance_answer=_said(balance, False),
         )
 
-        assert _not_yet_in(row, card) == balance
+        assert balance_it_is_not_in(row, card) == balance
         assert _ends_at(seed_user, card, payoff) == _RIGHT
 
     def test_in_a_later_balance_it_still_came_after_the_first(self, client, card, payoff):
@@ -545,19 +541,10 @@ class TestTheAnswerAfterwards:
             balance_sent_on=_JAN_17.isoformat(),
         )
         assert not is_projected(row)
-        assert _not_yet_in(row, card) == first
+        assert balance_it_is_not_in(row, card) == first
 
         _saved(client, row, balance_answer=_said(second, False))
-        assert _not_yet_in(row, card) == second
-
-
-def _checking_typed(seed_user, holds, on=_JAN_17):
-    """Type *holds* for checking on *on*, which draws its reconcile list."""
-    append_balance_assertion(
-        db.session, seed_user["account"], Decimal(holds),
-        datetime(on.year, on.month, on.day, 18, tzinfo=timezone.utc),
-    )
-    db.session.commit()
+        assert balance_it_is_not_in(row, card) == second
 
 
 class _List:
@@ -591,7 +578,7 @@ class TestThePayersListAsks:
     def test_the_row_carries_the_question(self, client, seed_user, card, payoff):
         """Hidden and disabled, about its own box and tick, with neither chosen."""
         balance = _typed(card, "800.00")
-        _checking_typed(seed_user, "700.00")
+        say_checking_holds(seed_user, "700.00")
         row = _row_of(payoff, _JAN_16)
         listed = _List(client, seed_user["account"])
         html = listed.page.get_data(as_text=True)
@@ -616,7 +603,7 @@ class TestThePayersListAsks:
         """
         owed, already_in = order
         balance = _typed(card, owed)
-        _checking_typed(seed_user, "700.00")
+        say_checking_holds(seed_user, "700.00")
         row = _row_of(payoff, _JAN_16)
         sent = {f"transfer_sent_amount__{row.id}": "300.00"} if already_in else {}
         response = _List(client, seed_user["account"]).saved(row, **sent, **{
@@ -634,7 +621,7 @@ class TestThePayersListAsks:
     def test_ticked_at_300_with_no_answer(self, client, seed_user, card, payoff):
         """Refused whole: the row stays unpaid and the list is drawn again."""
         _typed(card, "800.00")
-        _checking_typed(seed_user, "700.00")
+        say_checking_holds(seed_user, "700.00")
         row = _row_of(payoff, _JAN_16)
         response = _List(client, seed_user["account"]).saved(
             row, **{f"transfer_amount__{row.id}": "300.00"},
@@ -651,7 +638,7 @@ class TestThePayersListAsks:
     def test_ticked_as_it_asks(self, client, seed_user, card, payoff):
         """$800.00 as drawn needs no answer: 1,000 - 800 leaves $200.00 and nothing owed."""
         _typed(card, "800.00")
-        _checking_typed(seed_user, "200.00")
+        say_checking_holds(seed_user, "200.00")
         row = _row_of(payoff, _JAN_16)
         response = _List(client, seed_user["account"]).saved(row)
 
@@ -662,9 +649,9 @@ class TestThePayersListAsks:
 
     def test_typed_and_not_ticked(self, client, seed_user, seed_periods, card, payoff):
         """$300.00 in an unticked row's box holds up no other row's save."""
-        extra = _one_off(seed_user, card, seed_periods[1], "50.00", _JAN_16)
+        extra = one_off_payment(seed_user, card, seed_periods[1], "50.00", _JAN_16)
         balance = _typed(card, "800.00")
-        _checking_typed(seed_user, "950.00")
+        say_checking_holds(seed_user, "950.00")
         row = _row_of(payoff, _JAN_16)
         response = _List(client, seed_user["account"]).saved(
             extra, **{
@@ -688,5 +675,5 @@ class TestThePayersListAsks:
 
         assert response.status_code == 200
         db.session.refresh(row)
-        assert (event_of(row).amount, _not_yet_in(row, card)) == (Decimal("300.00"), None)
+        assert (event_of(row).amount, balance_it_is_not_in(row, card)) == (Decimal("300.00"), None)
         assert _ends_at(seed_user, card, payoff) == _INSIDE

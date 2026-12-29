@@ -33,6 +33,7 @@ from app.services.balance_at import BalanceContext, balance_at
 from app.services.recurrence import ClosesOn
 from app.services.recurring_definition import resolved_definition
 from app.services.use_the_template import PassAhead
+from tests._card_terms import a_visa
 from tests._statement_forms import form_fields
 from tests._test_helpers import (
     bind_rule_to_loan,
@@ -43,19 +44,18 @@ from tests._test_helpers import (
     month_brought_back,
     restate_account_opening,
 )
+from tests._typed_balances import true_up_card
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._notices import LEFT_IN_PLACE
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _live_dates, _saved
 from tests.test_routes.test_card_repeating_row_moved import (
     _bill,
-    _card,
     _move,
     _reads,
     _row_of,
     _save,
     _schedule,
     _standing,
-    _true_up,
 )
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_routes.test_definition_edit_strands_no_row import _account_opened_on
@@ -439,9 +439,9 @@ class TestARowItsOwnerPutSomewhere:
         Followed with the dates moved, the charge keeps its typed date: put back on Jan 30
         it would be inside the true-up, and the card would owe it nowhere.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         template = _bill(seed_user, card, _JAN_30)
-        _true_up(card, "0.00", _FEB_10)
+        true_up_card(card, "0.00", _FEB_10)
         row = _move(auth_client, _row_of(template, _JAN_30), seed_periods[3])
         assert _save(auth_client, row, due_date=_FEB_13.isoformat()).status_code == 200
         _type_over(auth_client, row, "130.00")

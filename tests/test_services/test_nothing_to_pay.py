@@ -35,6 +35,7 @@ from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.transfer_legs import cell_key, leg_of
 from tests._empty import EMPTY_LIST
 from tests._events import bought, purchases_of
+from tests._reconcile_ticks import panel_typed_for
 from tests._test_helpers import (
     add_txn,
     bare_expense_template,
@@ -53,7 +54,6 @@ from tests.test_services.test_carry_forward_service._helpers import (
     _create_envelope_template,
     _fires_in_no_seed_paycheck,
 )
-from tests.test_services.test_reconcile_service._helpers import _reconciled
 
 _ZERO = Decimal("0.00")
 _JAN_16 = date(2026, 1, 16)
@@ -117,7 +117,7 @@ def _drawn(seed_user, month, day):
 
 def _offered(seed_user, day):
     """The statement typed for *day*, and what Reconcile offers to settle against it."""
-    statement = _reconciled(seed_user, observed_on=day)
+    statement = panel_typed_for(seed_user, observed_on=day)
     return statement, {
         group.name: group.settle for group in outstanding_set_of(statement).groups
         if group.settle is not None

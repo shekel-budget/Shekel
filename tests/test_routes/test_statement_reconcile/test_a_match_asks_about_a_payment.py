@@ -30,6 +30,9 @@ from app.models.transfer import Transfer
 from app.services import cash_ledger
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
+from tests._card_charges import plan_charge
+from tests._card_payments import checking_and_card, one_off_payment, payday_payoff
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, entered_at, event_of, events_of, matches, side_on
 from tests._statement_forms import (
@@ -46,14 +49,10 @@ from tests._test_helpers import (
     left_unexplained,
     restate_opening_equity,
 )
-from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
-    _checking_typed,
-    _typed,
-)
+from tests._typed_balances import say_checking_holds
+from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import _typed
 from tests.test_routes.test_card_repeating_row_moved import _row_of
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_payment_follows_what_is_owed import _balances, _payoff
-from tests.test_services.test_card_payment_price import _card, _one_off, _spend
 
 from ._helpers import (
     PaneSpan,
@@ -99,8 +98,8 @@ def _client(request):
 @pytest.fixture(name="card")
 def _the_card(seed_user, seed_periods):
     """A card with $800.00 bought on it on Jan 3."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
     return card
 
 
@@ -117,7 +116,7 @@ def _the_payment(request, seed_user, seed_periods, card):
     *balance* orders the typing before the payment.
     """
     request.getfixturevalue("balance")
-    return _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_17)
+    return one_off_payment(seed_user, card, seed_periods[1], "200.00", _JAN_17)
 
 
 def _line(seed_user, amount="-200.00", on=_JAN_20, **line):
@@ -257,13 +256,13 @@ def _on_checking(line, payment, balance, already_out):
 def _holds(seed_user, card, on=_JAN_22):
     """``(checking, what the card owes)`` at the end of *on*, read on Jan 22."""
     db.session.expire_all()
-    checking, held = _balances(seed_user, card, _JAN_22, on)
+    checking, held = checking_and_card(seed_user, card, _JAN_22, on)
     return checking, -held
 
 
 def _balance_of_checking(seed_user, on, holds="2000.00"):
     """*holds* typed for checking for *on*; its id."""
-    _checking_typed(seed_user, holds, on)
+    say_checking_holds(seed_user, holds, on)
     return cash_ledger.governing_anchor(seed_user["account"].id).anchor_id
 
 
@@ -473,7 +472,7 @@ class TestWhichLinesAsk:
 
     def test_a_payment_with_no_date(self, client, seed_user, seed_periods, card, balance):
         """In Jan 2's paycheck, which ends before the balance: a Yes keeps it in, $800.00."""
-        payment = _one_off(seed_user, card, seed_periods[0], "200.00", None)
+        payment = one_off_payment(seed_user, card, seed_periods[0], "200.00", None)
         line = _line(seed_user)
         page = _Reconcile(client, seed_user["account"]).picks(line, "-200.00")
         said = page.applies(line, **_on_card(line, payment, balance, True))
@@ -483,7 +482,7 @@ class TestWhichLinesAsk:
 
     def test_a_payment_with_a_date_keeps_it(self, client, seed_user, seed_periods, card, balance):
         """Dated Jan 15: a Yes leaves the card that day, never the $800.00's or the bank line's."""
-        payment = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_15)
+        payment = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_15)
         line = _line(seed_user)
         page = _Reconcile(client, seed_user["account"]).picks(line, "-200.00")
         said = page.applies(line, **_on_card(line, payment, balance, True))
@@ -577,7 +576,7 @@ class TestUnderAYes:
         spending (step#1226's Decision).  Recorded before it, it was out of it, and $200.00
         is unexplained, where the No about checking, had it been kept, would still say $0.00.
         """
-        payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_17)
+        payment = one_off_payment(seed_user, card, seed_periods[1], "200.00", _JAN_17)
         checking = _balance_of_checking(seed_user, _JAN_20)
         line = _line(seed_user)
         page = _Reconcile(client, seed_user["account"]).picks(line, "-200.00")
@@ -641,7 +640,7 @@ class TestAnAutomaticPayment:
         *balance* orders the typing before the payoff.
         """
         request.getfixturevalue("balance")
-        row = _row_of(_payoff(seed_user, card), _JAN_16)
+        row = _row_of(payday_payoff(seed_user, card), _JAN_16)
         db.session.commit()
         return row
 
@@ -731,7 +730,7 @@ class TestASuggestedMatch:
     @pytest.mark.usefixtures("client", "balance")
     def test_an_automatic_payment_at_its_own_amount_keeps_it(self, client, seed_user, card):
         """$800.00 against the $800.00 the card works out asks nothing."""
-        _payoff(seed_user, card)
+        payday_payoff(seed_user, card)
         line = _line(seed_user, "-800.00")
 
         assert self._one_click(_Reconcile(client, seed_user["account"]), line)
@@ -739,7 +738,7 @@ class TestASuggestedMatch:
     @pytest.mark.usefixtures("client", "balance")
     def test_an_automatic_payment_near_it_does_not(self, client, seed_user, card):
         """The bank's $800.10 to the Visa would be written over the $800.00, so that one asks."""
-        _payoff(seed_user, card)
+        payday_payoff(seed_user, card)
         line = _line(seed_user, "-800.10", merchant=card.name)
         page = _Reconcile(client, seed_user["account"])
 
@@ -826,7 +825,7 @@ class TestOnThePage:
 
         Pylint: ``too-many-arguments`` -- the fixtures the two payments stand on.
         """
-        other = _one_off(seed_user, card, seed_periods[1], "75.00", _JAN_17)
+        other = one_off_payment(seed_user, card, seed_periods[1], "75.00", _JAN_17)
         line = _line(seed_user, "-275.00")
         page = _Reconcile(client, seed_user["account"]).picks(line, "-200.00", "-75.00")
         assert page.pane(line).count(_ASKS) == 2
@@ -914,8 +913,8 @@ class TestACraftedAnswer:
         self, client, seed_user, seed_periods, card, balance,
     ):
         """It answers for no payment of this match, so the one matched is still unanswered."""
-        payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_17)
-        other = _one_off(seed_user, card, seed_periods[1], "75.00", _JAN_17)
+        payment = one_off_payment(seed_user, card, seed_periods[1], "200.00", _JAN_17)
+        other = one_off_payment(seed_user, card, seed_periods[1], "75.00", _JAN_17)
         line = _line(seed_user)
         page = _Reconcile(client, seed_user["account"]).picks(line, "-200.00")
         response = client.post(_url(seed_user["account"].id), data=MultiDict(
@@ -930,12 +929,12 @@ class TestACraftedAnswer:
 
 def test_a_first_balance_put_right_later_is_not_asked_about(client, seed_user, seed_periods):
     """One planned past the paycheck after the card's last balance raises none on its line."""
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     append_balance_assertion(
         db.session, card, Decimal("-800.00"),
         datetime(2026, 1, 15, 18, tzinfo=timezone.utc),
     )
-    payment = _one_off(seed_user, card, seed_periods[2], "200.00", _JAN_30)
+    payment = one_off_payment(seed_user, card, seed_periods[2], "200.00", _JAN_30)
     line = _line(seed_user)
     page = _Reconcile(client, seed_user["account"]).picks(line, "-200.00")
     assert "Is this payment already in" not in page.pane(line)

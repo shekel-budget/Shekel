@@ -36,6 +36,14 @@ from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services import statement_match
 from app.services.statement_match import RowKind
+from tests._card_charges import post_charge
+from tests._card_payments import (
+    one_off_payment,
+    payment_due,
+    type_over_payment,
+    worked_out_payment,
+)
+from tests._card_terms import a_visa
 from tests._events import event_of
 from tests._statement_forms import reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
@@ -45,14 +53,6 @@ from tests.test_routes.test_statement_reconcile._helpers import (
     _page,
     _post,
     _url,
-)
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _one_off,
-    _row,
-    _spent,
-    _type_over,
-    _works_out,
 )
 
 _FEB_2 = datetime(2026, 2, 2, 17, 0, tzinfo=timezone.utc)
@@ -71,9 +71,9 @@ def _read_on_feb_2():
 @pytest.fixture(name="template")
 def _template(seed_user, seed_periods):
     """$500.00 recorded on the Visa Jan 5, and its payment each payday."""
-    card = _card(seed_user)
-    _spent(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
-    return _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+    card = a_visa(seed_user)
+    post_charge(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
+    return worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
 
 @dataclass(frozen=True)
@@ -178,7 +178,7 @@ class TestEachPaymentIsOneRow:
         Jan 16's row asks what the card owed at the end of Jan 15, $500.00;
         Jan 30's asks 500 - 500 = $0.00 and is proposed for nothing.
         """
-        payoff = _row(template, _JAN_16)
+        payoff = payment_due(template, _JAN_16)
         (line,) = statement.shows(seed_user, [("500.00", _JAN_16)])
         page = _the_page(auth_client, statement.account)
 
@@ -199,10 +199,10 @@ class TestEachPaymentIsOneRow:
         owed at the end of Jan 29 less the $300.00 not yet inside it, 500 - 300 =
         $200.00.  The bank shows each payment as it was sent.
         """
-        typed = _row(template, _JAN_16)
-        _type_over(typed, "300.00")
+        typed = payment_due(template, _JAN_16)
+        type_over_payment(typed, "300.00")
         says_it_is_not_in(auth_client, typed)
-        rest = _row(template, _JAN_30)
+        rest = payment_due(template, _JAN_30)
         lines = statement.shows(
             seed_user, [("300.00", _JAN_16), ("200.00", _JAN_30)],
         )
@@ -232,8 +232,8 @@ class TestEachPaymentIsOneRow:
         are what the card owed.  Each line is proposed with its own row, never the
         two rows as a group against one line.
         """
-        payoff = _row(template, _JAN_16)
-        extra = _one_off(
+        payoff = payment_due(template, _JAN_16)
+        extra = one_off_payment(
             seed_user, db.session.get(Account, template.newest_to_account_id),
             seed_periods[1], "100.00", _JAN_20,
         )
@@ -278,7 +278,7 @@ class TestALineTheBankFilesAsACardPayment:
         self, auth_client, seed_user, template,
     ):
         """A -$500.00 card-payment line: off Transfers, proposed Jan 16's row, booked."""
-        payoff = _row(template, _JAN_16)
+        payoff = payment_due(template, _JAN_16)
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="-500.00", posted_on=_JAN_16,
             description="ACH VISA ONLINE PMT", merchant="Visa",

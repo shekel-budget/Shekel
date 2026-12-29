@@ -31,6 +31,8 @@ from app.services.cash_ledger._rule_answers import _RULE_ANSWERS, _TRANSFER_RULE
 from app.services.cash_ledger._definition_cash import _DEFINITION_RULE_ANSWERS
 from app.services.obligations_aggregator import _TODAYS_PRICE_BY_RULE
 from app.models.transfer_template import TransferTemplate
+from tests._card_payments import worked_out_payment
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_LIST
 from tests._events import paid
 from tests._test_helpers import (
@@ -38,7 +40,6 @@ from tests._test_helpers import (
     priced_alone,
     settlement_if_settling,
 )
-from tests.test_services.test_card_payment_price import _card, _works_out
 
 from ._helpers import (
     _OLD_PRICE,
@@ -196,8 +197,8 @@ class TestOneReadingOfATransferDefinition:
     @pytest.mark.usefixtures("seed_periods")
     def test_a_cards_worked_out_payment_is_the_cards_rule(self, seed_user):
         """Card-payment settings: every row it generated reads the card's rule too."""
-        template = _works_out(
-            seed_user, _card(seed_user), CardPaymentModeEnum.CARD_BALANCE,
+        template = worked_out_payment(
+            seed_user, a_visa(seed_user), CardPaymentModeEnum.CARD_BALANCE,
         )
         assert transfer_definition_rule(
             template, template.newest_to_account_id,
@@ -213,7 +214,7 @@ class TestOneReadingOfATransferDefinition:
         template = TransferTemplate(
             user_id=seed_user["user"].id,
             newest_from_account_id=seed_user["account"].id,
-            newest_to_account_id=_card(seed_user).id,
+            newest_to_account_id=a_visa(seed_user).id,
             name="Fixed to the Visa",
         )
         assert transfer_definition_rule(

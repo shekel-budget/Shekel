@@ -31,13 +31,22 @@ from app.models.transfer import Transfer
 from app.services import reconcile_service, transfer_service
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
+from tests._card_charges import only_row_on, plan_charge
+from tests._card_payments import (
+    checking_and_card,
+    due_date_payment,
+    one_off_payment,
+    payday_payoff,
+    payment_price,
+)
+from tests._card_terms import a_visa
 from tests._events import WhoSaid, event_of, share_for, shown
+from tests._reconcile_ticks import panel_of, sides_of, tick_and_save
 from tests._statement_forms import form_fields, reconcile_offerable
 from tests._test_helpers import create_account_via_service
+from tests._typed_balances import balance_it_is_not_in, say_checking_holds
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
-    _checking_typed,
     _chosen,
-    _not_yet_in,
     _said,
     _saved,
     _typed,
@@ -45,18 +54,6 @@ from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
 )
 from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _payoff,
-    _scheduled,
-)
-from tests.test_services.test_card_payment_price import _card, _one_off, _price, _spend
-from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
-    _sides,
-    _statement,
-    _the_row,
-    _tick,
-)
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_10 = date(2026, 1, 10)
@@ -98,15 +95,15 @@ def _client(request):
 @pytest.fixture(name="card")
 def _the_card(seed_user, seed_periods):
     """The module's card: $800.00 bought on it Jan 3."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
     return card
 
 
 @pytest.fixture(name="payoff")
 def _the_payoff(seed_user, card):
     """The module's payoff definition, a payment each payday."""
-    return _payoff(seed_user, card)
+    return payday_payoff(seed_user, card)
 
 
 @pytest.fixture(name="bill_ticked")
@@ -117,7 +114,7 @@ def _the_bill_ticked(request, seed_user, card):
     """
     request.getfixturevalue("payoff")
     _typed(card, "800.00", _JAN_10)
-    assert _tick(_statement(seed_user, card), rows={_the_row(card).id}) == 1
+    assert tick_and_save(panel_of(seed_user, card), rows={only_row_on(card).id}) == 1
 
 
 @pytest.fixture(name="paid")
@@ -140,8 +137,8 @@ def _pay(row, on):
 def _ends_at(seed_user, card, payoff, *, as_of=_JAN_17):
     """``(checking on Jan 30, what the card owes *as_of*, what Jan 30's payoff asks)``."""
     db.session.expire_all()
-    checking, _ = _balances(seed_user, card, as_of, _JAN_30)
-    _, held = _balances(seed_user, card, as_of, as_of)
+    checking, _ = checking_and_card(seed_user, card, as_of, _JAN_30)
+    _, held = checking_and_card(seed_user, card, as_of, as_of)
     return checking, -held, _reads(_row_of(payoff, _JAN_30), as_of)
 
 
@@ -203,7 +200,7 @@ def _unticked(client, card, row):
 def _unticked_on(day, seed_user, card, row):
     """:func:`_unticked` on *day*, asked of the service: the sign-in does not reach it."""
     with _held_at(day):
-        statement = _statement(seed_user, card)
+        statement = panel_of(seed_user, card)
         listed = {
             payment.transfer_id: payment
             for payment in reconcile_service.marked_payments(statement).held
@@ -264,10 +261,10 @@ class TestTheWindowThatOpens:
 
         Nothing else on the list, so only this payment opens it.
         """
-        before = _statement(seed_user, card).anchor.anchor_id
+        before = panel_of(seed_user, card).anchor.anchor_id
         window = _window(client, card, "800.00")
 
-        assert _statement(seed_user, card).anchor.anchor_id == before, "nothing is saved yet"
+        assert panel_of(seed_user, card).anchor.anchor_id == before, "nothing is saved yet"
         assert _HEADING in _words(window)
         assert "01/16" in _words(window) and "$800.00" in _words(window)
         assert "First tick" not in _words(window)
@@ -275,13 +272,13 @@ class TestTheWindowThatOpens:
 
         _saved_in(client, card, window, untick=(paid,))
 
-        balance = _statement(seed_user, card).anchor.anchor_id
+        balance = panel_of(seed_user, card).anchor.anchor_id
         db.session.refresh(paid)
         assert balance != before
-        assert _not_yet_in(paid, card) == balance
+        assert balance_it_is_not_in(paid, card) == balance
         assert _ends_at(seed_user, card, payoff) == _CLEARED
         # Checking is unmoved: the money left it on Jan 16.
-        assert _sides(paid)[seed_user["account"].id][0] == _JAN_16
+        assert sides_of(paid)[seed_user["account"].id][0] == _JAN_16
 
     @pytest.mark.usefixtures("bill_ticked")
     def test_left_ticked_it_is_inside_the_balance(
@@ -291,7 +288,7 @@ class TestTheWindowThatOpens:
         _saved_in(client, card, _window(client, card, "800.00"))
 
         db.session.refresh(paid)
-        assert _not_yet_in(paid, card) is None
+        assert balance_it_is_not_in(paid, card) is None
         assert _ends_at(seed_user, card, payoff) == _STILL_OWED
 
     def test_left_ticked_at_nothing_owed(self, client, seed_user, card, payoff, paid):
@@ -300,7 +297,7 @@ class TestTheWindowThatOpens:
         _saved_in(client, card, _window(client, card, "0.00"))
 
         db.session.refresh(paid)
-        assert (_not_yet_in(paid, card), paid.version_id) == (None, version)
+        assert (balance_it_is_not_in(paid, card), paid.version_id) == (None, version)
         assert _ends_at(seed_user, card, payoff) == _CLEARED
 
     @pytest.mark.usefixtures("bill_ticked")
@@ -329,7 +326,7 @@ class TestTheWindowThatOpens:
         assert _chosen(client, paid) == _said(balance, False)
 
         _saved(client, paid, balance_answer=_said(balance, True))
-        assert _not_yet_in(paid, card) is None
+        assert balance_it_is_not_in(paid, card) is None
         assert _ends_at(seed_user, card, payoff) == _STILL_OWED
         assert _shown(_list(client, card)) == {(_field(paid), _said(balance, True))}
 
@@ -342,14 +339,14 @@ class TestEveryKindOfPayment:
 
         Checking: 1,000 - 200 = $800.00.  The control owes $800.00.
         """
-        extra = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_16)
+        extra = one_off_payment(seed_user, card, seed_periods[1], "200.00", _JAN_16)
         _pay(extra, _JAN_16)
         _typed(card, "800.00")
-        assert _balances(seed_user, card, _JAN_17, _JAN_17)[1] == Decimal("-800.00")
+        assert checking_and_card(seed_user, card, _JAN_17, _JAN_17)[1] == Decimal("-800.00")
 
         _unticked(client, card, extra)
         db.session.expire_all()
-        assert _balances(seed_user, card, _JAN_17, _JAN_17) == (
+        assert checking_and_card(seed_user, card, _JAN_17, _JAN_17) == (
             Decimal("800.00"), Decimal("-600.00"),
         )
 
@@ -358,17 +355,17 @@ class TestEveryKindOfPayment:
 
         Feb 27's payment asks $0.00, and the control asked $800.00.
         """
-        template = _scheduled(seed_user, card)
+        template = due_date_payment(seed_user, card)
         row = _row_of(template, _JAN_27)
         _pay(row, _JAN_27)
         with _held_at(_JAN_28):
             _typed(card, "800.00", _JAN_28)
-            assert _price(template, _FEB_27, _JAN_28) == Decimal("800.00")
+            assert payment_price(template, _FEB_27, _JAN_28) == Decimal("800.00")
         _unticked_on(_JAN_28, seed_user, card, row)
 
         db.session.expire_all()
-        assert _balances(seed_user, card, _JAN_28, _JAN_28)[1] == _ZERO
-        assert _price(template, _FEB_27, _JAN_28) == _ZERO
+        assert checking_and_card(seed_user, card, _JAN_28, _JAN_28)[1] == _ZERO
+        assert payment_price(template, _FEB_27, _JAN_28) == _ZERO
 
     def test_a_day_typed_before_the_balance(self, client, seed_user, card, payoff, paid):
         """Jan 15 typed for checking: listed by that day, and unticked it still comes off."""
@@ -379,7 +376,7 @@ class TestEveryKindOfPayment:
 
         _save(client, card, drawn, untick=(paid,))
         assert _ends_at(seed_user, card, payoff) == _CLEARED
-        assert _sides(paid)[seed_user["account"].id][0] == _JAN_15
+        assert sides_of(paid)[seed_user["account"].id][0] == _JAN_15
 
     def test_two_payments_answered_apart(
         self, client, seed_user, seed_periods, card, paid,
@@ -388,7 +385,7 @@ class TestEveryKindOfPayment:
 
         By hand: 800 typed, which already took the $100.00 off, less 800 = $0.00.
         """
-        extra = _one_off(seed_user, card, seed_periods[1], "100.00", _JAN_16)
+        extra = one_off_payment(seed_user, card, seed_periods[1], "100.00", _JAN_16)
         _pay(extra, _JAN_16)
         balance = _typed(card, "800.00")
         assert _shown(_list(client, card)) == {
@@ -397,9 +394,11 @@ class TestEveryKindOfPayment:
         _unticked(client, card, paid)
 
         db.session.refresh(extra)
-        assert (_not_yet_in(paid, card), _not_yet_in(extra, card)) == (balance, None)
+        assert (balance_it_is_not_in(paid, card), balance_it_is_not_in(extra, card)) == (
+            balance, None,
+        )
         db.session.expire_all()
-        assert _balances(seed_user, card, _JAN_17, _JAN_17)[1] == _ZERO
+        assert checking_and_card(seed_user, card, _JAN_17, _JAN_17)[1] == _ZERO
 
 
 class TestTheNextBalance:
@@ -433,7 +432,7 @@ class TestTheNextBalance:
         assert _shown(_list(client, card)) == {(_field(paid), _said(second, True))}
 
         _unticked_on(_JAN_19, seed_user, card, paid)
-        assert _not_yet_in(paid, card) == second
+        assert balance_it_is_not_in(paid, card) == second
         assert _ends_at(seed_user, card, payoff, as_of=_JAN_19) == _CLEARED
 
     def test_shown_by_a_later_balance(self, client, seed_user, card, payoff, paid):
@@ -445,7 +444,7 @@ class TestTheNextBalance:
         assert _save(client, card, _list(client, card)).status_code == 200
 
         db.session.refresh(paid)
-        assert _not_yet_in(paid, card) == first
+        assert balance_it_is_not_in(paid, card) == first
         assert _ends_at(seed_user, card, payoff, as_of=_JAN_19) == _CLEARED
 
     def test_a_second_balance_the_same_day_asks_again(
@@ -457,7 +456,7 @@ class TestTheNextBalance:
         assert _shown(_list(client, card)) == {(_field(paid), _said(second, True))}
 
         _unticked(client, card, paid)
-        assert _not_yet_in(paid, card) == second
+        assert balance_it_is_not_in(paid, card) == second
         assert _ends_at(seed_user, card, payoff) == _CLEARED
 
     def test_unticked_then_shown_the_same_day(
@@ -494,7 +493,7 @@ class TestWhatIsNotListed:
         """The card's balance showed it: he said so by the tick (ruling#3046)."""
         _typed(card, "800.00")
         row = _row_of(payoff, _JAN_16)
-        assert _tick(_statement(seed_user, card), transfers={row.id}) == 1
+        assert tick_and_save(panel_of(seed_user, card), transfers={row.id}) == 1
         assert _shown(_list(client, card)) == set()
 
     @pytest.mark.parametrize("side", ["card", "checking"])
@@ -526,7 +525,7 @@ class TestWhatIsNotListed:
     def test_the_paying_accounts_list(self, client, seed_user, card, paid):
         """Checking's list says nothing of it, before or after checking's balance."""
         _typed(card, "800.00")
-        _checking_typed(seed_user, "200.00")
+        say_checking_holds(seed_user, "200.00")
         drawn = _list(client, seed_user["account"])
         assert _HEADING not in _words(drawn)
         assert _field(paid) not in drawn.get_data(as_text=True)
@@ -545,7 +544,7 @@ class TestAPageOutOfDate:
         assert response.status_code == 400
         assert "The balance it asked about is no longer the last one" in _words(response)
         db.session.refresh(paid)
-        assert _not_yet_in(paid, card) is None
+        assert balance_it_is_not_in(paid, card) is None
         assert _ends_at(seed_user, card, payoff)[1] == Decimal("810.00")
 
     def test_set_back_to_unpaid_since(self, client, card, paid):
@@ -574,7 +573,7 @@ class TestAPageOutOfDate:
         self, client, seed_user, seed_periods, card, paid,
     ):
         """A bill of the list ticked beside it: neither is recorded."""
-        extra = _one_off(seed_user, card, seed_periods[1], "50.00", _JAN_16)
+        extra = one_off_payment(seed_user, card, seed_periods[1], "50.00", _JAN_16)
         _typed(card, "800.00")
         drawn = _list(client, card)
         _typed(card, "810.00")
@@ -601,7 +600,7 @@ class TestAPageOutOfDate:
         assert response.status_code == 400
         assert _GONE in _words(response)
         db.session.refresh(paid)
-        assert _not_yet_in(paid, card) is None
+        assert balance_it_is_not_in(paid, card) is None
 
 
 def test_ticks_are_saved_first(client, seed_user, seed_periods, card, payoff):
@@ -615,7 +614,7 @@ def test_ticks_are_saved_first(client, seed_user, seed_periods, card, payoff):
 
     By hand the card owes 600 - 200 = $400.00.
     """
-    extra = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_16)
+    extra = one_off_payment(seed_user, card, seed_periods[1], "200.00", _JAN_16)
     _pay(extra, _JAN_16)
     balance = _typed(card, "600.00")
     row = _row_of(payoff, _JAN_16)
@@ -625,9 +624,9 @@ def test_ticks_are_saved_first(client, seed_user, seed_periods, card, payoff):
     assert "alert" not in response.get_data(as_text=True)
     db.session.expire_all()
     row, extra = (db.session.get(Transfer, xfer.id) for xfer in (row, extra))
-    assert _not_yet_in(extra, card) == balance
+    assert balance_it_is_not_in(extra, card) == balance
     moved = event_of(row)
     assert (moved.amount, share_for(moved, row).said_by) == (
         Decimal("600.00"), WhoSaid.PLAN,
     )
-    assert _balances(seed_user, card, _JAN_17, _JAN_17)[1] == Decimal("-400.00")
+    assert checking_and_card(seed_user, card, _JAN_17, _JAN_17)[1] == Decimal("-400.00")

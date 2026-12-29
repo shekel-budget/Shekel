@@ -26,6 +26,9 @@ import pytest
 from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.services import calendar_service, dashboard_service, transfer_service
+from tests._card_charges import plan_charge
+from tests._card_payments import payment_due, type_over_payment, worked_out_payment
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     add_txn,
@@ -36,13 +39,6 @@ from tests._test_helpers import (
     state_template_price,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _row,
-    _spend,
-    _type_over,
-    _works_out,
-)
 
 _ZERO = Decimal("0.00")
 _JAN_2 = date(2026, 1, 2)
@@ -51,8 +47,8 @@ _JAN_5 = date(2026, 1, 5)
 
 def _paid_each_payday(seed_user):
     """The Visa and its payment each payday, nothing owed yet; return ``(card, payment)``."""
-    card = _card(seed_user)
-    return card, _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+    card = a_visa(seed_user)
+    return card, worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
 
 def _due(seed_user, monkeypatch, day):
@@ -99,7 +95,7 @@ class TestTheDashboardsDueList:
     def test_an_amount_typed_over_it_lists_it(self, seed_user, monkeypatch):
         """$50.00 typed over the Jan 2 payment: due at $50.00, and in still due."""
         _card, payment = _paid_each_payday(seed_user)
-        _type_over(_row(payment, _JAN_2), "50.00")
+        type_over_payment(payment_due(payment, _JAN_2), "50.00")
 
         due, pulse = _due(seed_user, monkeypatch, _JAN_5)
 
@@ -133,7 +129,7 @@ class TestTheCalendar:
         draw nothing, on checking's calendar and on the card's.
         """
         card, _payment = _paid_each_payday(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
 
         on_checking = _month(seed_user, monkeypatch, 1, _JAN_5)
         on_the_card = _month(seed_user, monkeypatch, 1, _JAN_5, card)
@@ -166,7 +162,7 @@ class TestTheCalendar:
     def test_one_marked_paid_at_zero_is_drawn(self, seed_user, monkeypatch):
         """The Jan 2 payment marked Paid: a record of paying nothing, drawn $0.00 and paid."""
         _card, payment = _paid_each_payday(seed_user)
-        paid = _row(payment, _JAN_2)
+        paid = payment_due(payment, _JAN_2)
         # No day: a $0.00 close moved no money, so the door takes none.
         transfer_service.settle_transfer(paid.id, paid.user_id)
         db.session.commit()

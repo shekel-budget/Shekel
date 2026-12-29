@@ -25,6 +25,7 @@ from tests._ledger_reads import (
     linked_net_by_date,
 )
 from tests._ledger_rows import an_assertion
+from tests._reconcile_ticks import OBSERVED_ON, balance_typed_for, panel_typed_for
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
     open_books_before_the_first_assertion,
@@ -34,9 +35,6 @@ from tests._test_helpers import create_transfer
 
 from ._helpers import (
     _make_entry,
-    _OBSERVED_ON,
-    _statement,
-    _reconciled,
     _transaction_arm_bill,
     _transaction_arm_offered,
     _transaction_arm_settle,
@@ -150,7 +148,7 @@ class TestTheTransferArm:
         """
         with app.app_context():
             transfer = self._transfer_out(seed_user, seed_periods)
-            statement = _statement(seed_user["account"].id)
+            statement = balance_typed_for(seed_user["account"].id)
 
             assert self._settle(seed_user, [], transfer_ids=[transfer.id]) == 1
             db.session.commit()
@@ -193,7 +191,7 @@ class TestTheTransferArm:
             db.session.expire_all()
             settled = ref_cache.status_id(StatusEnum.DONE)
             assert [side.bank_day.day for side in event_of(transfer).sides] == [
-                _OBSERVED_ON, _OBSERVED_ON,
+                OBSERVED_ON, OBSERVED_ON,
             ]
             assert db.session.get(
                 type(transfer), transfer.id,
@@ -213,7 +211,7 @@ class TestTheTransferArm:
         with app.app_context():
             transfer = self._transfer_out(seed_user, seed_periods)
 
-            groups = outstanding_set_of(_reconciled(seed_user)).groups
+            groups = outstanding_set_of(panel_typed_for(seed_user)).groups
             block = next(
                 group for group in groups
                 if group.key == (transfer.id, seed_user["account"].id)
@@ -249,12 +247,12 @@ class TestTheTransferArm:
             )
             db.session.commit()
 
-            outgoing = outstanding_set_of(_reconciled(seed_user))
+            outgoing = outstanding_set_of(panel_typed_for(seed_user))
             assert outgoing.settles[SettleNoun.PAYMENT].total >= Decimal("75.00")
             assert SettleNoun.DEPOSIT not in outgoing.settles
 
             incoming = outstanding_set_of(
-                _reconciled(
+                panel_typed_for(
                     seed_user, account_id=savings.id, observed_on=display_today(),
                 ),
             )
@@ -373,7 +371,7 @@ class TestTheTransferArm:
 
             db.session.expire_all()
             assert [side.bank_day.day for side in event_of(transfer).sides] == [
-                _OBSERVED_ON, _OBSERVED_ON,
+                OBSERVED_ON, OBSERVED_ON,
             ]
 
     @pytest.mark.usefixtures("seed_entry_template")
@@ -397,7 +395,7 @@ class TestTheTransferArm:
         with app.app_context():
             transfer = self._transfer_out(seed_user, seed_periods)
             # What Checking's bank showed once it had taken the $74.11: 1,000.00 - 74.11.
-            an_assertion(seed_user, observed_on=_OBSERVED_ON, balance="925.89")
+            an_assertion(seed_user, observed_on=OBSERVED_ON, balance="925.89")
             assert self._offered(seed_user)[
                 (transfer.id, seed_user["account"].id)
             ].is_correctable is True
@@ -437,7 +435,7 @@ class TestTheTransferArm:
                     db.session,
                     linked_key_of(db.session, account_id),
                     scenario_id,
-                ).get(_OBSERVED_ON) == posted, (
+                ).get(OBSERVED_ON) == posted, (
                     f"the correction did not reach the {side}'s leg on "
                     f"account {account_id}"
                 )
@@ -652,7 +650,7 @@ class TestWhatATickBooks:
             )
             db.session.commit()
 
-            result = outstanding_set_of(_reconciled(seed_user))
+            result = outstanding_set_of(panel_typed_for(seed_user))
             assert result.settles == {
                 SettleNoun.DEPOSIT: Tally(count=1, total=Decimal("1958.87")),
             }
@@ -678,7 +676,7 @@ class TestWhatATickBooks:
             _make_entry(txn, amount="60.00")
             db.session.commit()
 
-            result = outstanding_set_of(_reconciled(seed_user))
+            result = outstanding_set_of(panel_typed_for(seed_user))
             assert result.purchase_count == 2
             assert result.purchase_total == Decimal("100.00")
             assert result.settles == {

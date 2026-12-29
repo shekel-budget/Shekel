@@ -19,6 +19,7 @@ import sqlalchemy
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, TxnTypeEnum
 from app.extensions import db
+from tests._card_terms import a_visa
 from tests._test_helpers import (
     load_migration_module,
     one_off_row_of,
@@ -27,7 +28,6 @@ from tests._test_helpers import (
 )
 from tests.test_routes.test_card_repeating_row_moved import _bill, _standing
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _funded_from
-from tests.test_services.test_card_payment_price import _card
 
 _MIGRATION = load_migration_module("b3d7f1a9c5e2_the_day_a_repeat_first_gave_its_row.py")
 
@@ -64,7 +64,7 @@ class TestTheDayARepeatFirstGaveItsRow:
         Each card row is put on Feb 20 as a card would date it, which the saved day must
         not follow.
         """
-        checking, card = seed_user["account"], _card(seed_user)
+        checking, card = seed_user["account"], a_visa(seed_user)
         rows = {}
         for name, account, make, on_or_after, first in (
             ("covering", checking, _bill, False, _FEB_5),

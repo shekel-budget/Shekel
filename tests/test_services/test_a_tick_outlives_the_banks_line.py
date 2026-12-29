@@ -30,7 +30,21 @@ from app.services.balance_at import (
     cash_balance_at,
     statement_closed_on,
 )
+from tests._card_charges import (
+    envelope_on_card as _bought_earning,
+    groceries_envelope,
+    only_row_on,
+    pharmacy_put_on_the_card,
+    pharmacy_row,
+    plan_charge,
+    press_credit,
+    swipe_card,
+    swiped_from_checking,
+    visa_at_29_owing_800 as _unpaid_800,
+)
 from tests._card_items import charged_under, posting_days_cleared, redeemed_by_hand
+from tests._card_payments import payday_payoff, payment_price
+from tests._card_terms import a_visa, visa_earning_cash_back
 from tests._events import (
     all_events,
     bought,
@@ -40,6 +54,7 @@ from tests._events import (
     payment_of,
     purchases_of,
 )
+from tests._reconcile_ticks import panel_of, tick_and_save
 from tests._review_pass import accepted_acts
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
@@ -50,28 +65,9 @@ from tests._test_helpers import (
     make_its_typed_balance_set_it,
     settle_instant_on,
 )
-from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought
-from tests.test_services.test_a_credit_row_waits_for_its_tick import (
-    _credit,
-    _offers,
-    _pharmacy,
-    _put_on_the_card,
-)
-from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
-from tests.test_services.test_card_interest_for_a_cycle import _bought as _unpaid_800
+from tests._typed_balances import true_up_card
+from tests.test_services.test_a_credit_row_waits_for_its_tick import _offers
 from tests.test_services.test_card_interest_for_a_cycle import _charge
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _payoff,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import _card, _price, _spend
-from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
-    _statement,
-    _the_row,
-    _tick,
-)
-from tests.test_services.test_card_rewards import _bought as _bought_earning
-from tests.test_services.test_card_rewards import _visa
 
 
 _JAN_16, _JAN_17, _JAN_18, _JAN_19, _JAN_20, _JAN_21, _JAN_22, _JAN_23 = (
@@ -91,19 +87,19 @@ _EVERY_KIND = pytest.mark.parametrize("kind", [_PURCHASE, _CREDIT, _BILL])
 
 def _ticked(seed_user, seed_periods, kind):
     """The example, ticked: ``(card, the payment of its whole balance, the money)``."""
-    card = _card(seed_user)
-    template = _payoff(seed_user, card)
+    card = a_visa(seed_user)
+    template = payday_payoff(seed_user, card)
     if kind == _BILL:
-        _spend(seed_user, card, seed_periods[1], "55.00", _JAN_18)
-        _true_up(card, "305.00", _JAN_20)
-        assert _tick(_statement(seed_user, card), rows={_the_row(card).id}) == 1
-        return card, template, payment_of(_the_row(card))
+        plan_charge(seed_user, card, seed_periods[1], "55.00", _JAN_18)
+        true_up_card(card, "305.00", _JAN_20)
+        assert tick_and_save(panel_of(seed_user, card), rows={only_row_on(card).id}) == 1
+        return card, template, payment_of(only_row_on(card))
     if kind == _PURCHASE:
-        money = _bought(seed_user, seed_periods, card, _JAN_18)
+        money = swiped_from_checking(seed_user, seed_periods, card, _JAN_18)
     else:
-        money = _put_on_the_card(seed_user, seed_periods, _JAN_18)
-    _true_up(card, "305.00", _JAN_20)
-    assert _tick(_statement(seed_user, card), purchases={money.ref}) == 1
+        money = pharmacy_put_on_the_card(seed_user, seed_periods, _JAN_18)
+    true_up_card(card, "305.00", _JAN_20)
+    assert tick_and_save(panel_of(seed_user, card), purchases={money.ref}) == 1
     return card, template, money
 
 
@@ -118,20 +114,20 @@ def _unpaid_and(  # pylint: disable=too-many-arguments
     (amount, made), (shows, balance_day) = charge, typed
     card = _unpaid_800(seed_user, seed_periods)
     if kind == _PURCHASE:
-        groceries = _envelope(seed_user, seed_periods[1], amount)
-        _swipe(seed_user, groceries, card, amount, made)
+        groceries = groceries_envelope(seed_user, seed_periods[1], amount)
+        swipe_card(seed_user, groceries, card, amount, made)
         ticks = {"purchases": {purchases_of(groceries)[0].ref}}
     elif kind == _CREDIT:
-        ticks = {"purchases": {_credit(
-            _pharmacy(seed_user, seed_periods[1], made, amount=amount),
+        ticks = {"purchases": {press_credit(
+            pharmacy_row(seed_user, seed_periods[1], made, amount=amount),
         ).ref}}
     else:
         ticks = {"rows": {add_txn(
             db.session, seed_user, seed_periods[1], "Groceries", amount,
             due_date=made, account=card,
         ).id}}
-    _true_up(card, shows, balance_day)
-    assert _tick(_statement(seed_user, card), **ticks) == 1
+    true_up_card(card, shows, balance_day)
+    assert tick_and_save(panel_of(seed_user, card), **ticks) == 1
     [money] = [
         one for one in all_events()
         if one.side.account_id == card.id and one.side.in_balance_id is not None
@@ -186,7 +182,7 @@ class TestTheCardsOwnLine:
 
         assert event(money.ref).side.bank_day.day == _JAN_22
         assert _owed(card) == ["305.00"] * 4
-        assert _price(template, _JAN_30, _JAN_23) == Decimal("305.00")
+        assert payment_price(template, _JAN_30, _JAN_23) == Decimal("305.00")
         assert _offers(seed_user, card).is_empty
 
     def test_the_match_undone(self, seed_user, seed_periods, kind):
@@ -293,10 +289,10 @@ class TestTheStatement:
 
     def test_a_close_between_the_two(self, seed_user, seed_periods):
         """$55.00 of Feb 3 in the $305.00 of Feb 4, its line Feb 6: Feb 5 closed at $305.00."""
-        card = _card(seed_user)
-        money = _bought(seed_user, seed_periods, card, _FEB_3)
-        _true_up(card, "305.00", _FEB_4)
-        assert _tick(_statement(seed_user, card), purchases={money.ref}) == 1
+        card = a_visa(seed_user)
+        money = swiped_from_checking(seed_user, seed_periods, card, _FEB_3)
+        true_up_card(card, "305.00", _FEB_4)
+        assert tick_and_save(panel_of(seed_user, card), purchases={money.ref}) == 1
 
         _line(seed_user, card, money, "-55.00", _FEB_6)
 
@@ -355,19 +351,19 @@ def test_interest_is_asked_for_once(seed_user, seed_periods):
     payment asked for it twice, $39.88.*
     """
     card = _unpaid_800(seed_user, seed_periods)
-    template = _payoff(seed_user, card)
+    template = payday_payoff(seed_user, card)
     row = charged_under(
         seed_user, seed_periods, card, CardItemKindEnum.INTEREST, ("19.94", _FEB_5, None),
     )
     posting_days_cleared(row)
     [interest] = purchases_of(row)
-    _true_up(card, "819.94", _FEB_10)
-    assert _tick(_statement(seed_user, card), purchases={interest.ref}) == 1
-    assert _price(template, _FEB_13, _FEB_12) == Decimal("19.94")
+    true_up_card(card, "819.94", _FEB_10)
+    assert tick_and_save(panel_of(seed_user, card), purchases={interest.ref}) == 1
+    assert payment_price(template, _FEB_13, _FEB_12) == Decimal("19.94")
 
     _line(seed_user, card, interest, "-19.94", _FEB_14)
 
-    assert _price(template, _FEB_13, _FEB_12) == Decimal("19.94")
+    assert payment_price(template, _FEB_13, _FEB_12) == Decimal("19.94")
     assert _owed(card, (_FEB_10,), _FEB_12) == ["819.94"]
 
 
@@ -379,11 +375,11 @@ def test_a_redemption_is_taken_off_once(seed_user, seed_periods):
     from Feb 5, and $3.00 left.  *Dated by its line, his was still to come on Feb 4, so the
     card's own was worked out for Feb 4 too, inside the balance typed that day: $2,475.00.*
     """
-    card = _visa(seed_user, opening="3.00")
+    card = visa_earning_cash_back(seed_user, opening="3.00")
     _bought_earning(seed_user, seed_periods, card, ("2500.00", _FEB_3, _FEB_3))
     his = redeemed_by_hand(seed_user, card, "25.00", on=_FEB_4)
-    _true_up(card, "2475.00", _FEB_4)
-    assert _tick(_statement(seed_user, card), purchases={his.side.id}) == 1
+    true_up_card(card, "2475.00", _FEB_4)
+    assert tick_and_save(panel_of(seed_user, card), purchases={his.side.id}) == 1
 
     _line(seed_user, card, event(his.side.id), "25.00", _FEB_6)
 

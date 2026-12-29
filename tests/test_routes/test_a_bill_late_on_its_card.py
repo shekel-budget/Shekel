@@ -23,6 +23,7 @@ from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
 from app.services.definition_accounts import accounts_of
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import leftover_answer_for, rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, MONTHLY_FIRST, WEEKLY
@@ -34,7 +35,6 @@ from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _saved
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
 from tests.test_routes.test_card_repeating_row_moved import _row_of, _save
 from tests.test_routes.test_the_next_due_box import _box, _refused_with
-from tests.test_services.test_card_payment_price import _card
 
 _JAN_31 = date(2026, 1, 31)
 _FEB_6 = date(2026, 2, 6)
@@ -84,7 +84,7 @@ def _kind(request):
 @pytest.fixture(name="on_the_card")
 def _on_the_card(seed_user, kind):
     """What the form posts once the card is picked: a bill's account, a transfer's "To"."""
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     db.session.commit()
     return {"account_id" if kind == "bill" else "to_account_id": str(card.id)}
 

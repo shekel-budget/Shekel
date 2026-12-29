@@ -27,6 +27,8 @@ from app.models.transfer_template import TransferTemplate
 from app.services import recurring_view
 from app.services.balance_at import BalanceContext
 from app.services.recurrence_engine import generate_for_template
+from tests._card_payments import generated_on_a_fresh_pass, worked_out_payment
+from tests._card_terms import a_visa
 from tests._test_helpers import (
     create_savings_account,
     freeze_today,
@@ -35,11 +37,6 @@ from tests._test_helpers import (
     state_template_price,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _generated,
-    _works_out,
-)
 
 _JAN_20 = date(2026, 1, 20)
 _ZERO = Decimal("0.00")
@@ -51,7 +48,7 @@ def _phone_on_the_card(seed_user, card):
         db.session, seed_user, "100.00", name="Phone", account=card,
     )
     db.session.commit()
-    return _generated(seed_user, generate_for_template, template)
+    return generated_on_a_fresh_pass(seed_user, generate_for_template, template)
 
 
 def _payment_paying_jan_16s_phone(seed_user, card):
@@ -64,7 +61,7 @@ def _payment_paying_jan_16s_phone(seed_user, card):
     phone's $100 the card owes on Jan 29.  Until then the Jan 2 row answered,
     $0.00, and this fixture cancelled both rows to reach Jan 30's.
     """
-    return _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+    return worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
 
 def _plain_transfer(seed_user, to_account, amount, cadence, name, **rule):
@@ -102,7 +99,7 @@ def test_the_phone_counts_and_the_payment_that_pays_it_off_does_not(seed_user, m
     Net -$433.34 before the ruling.
     """
     freeze_today(monkeypatch, _JAN_20)
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     phone = _phone_on_the_card(seed_user, card)
     payment = _payment_paying_jan_16s_phone(seed_user, card)
 
@@ -130,7 +127,7 @@ def test_a_transfer_to_savings_still_counts_beside_it(seed_user, monkeypatch):
     It takes the whole share (100.0%) and the card's payment beside it none.
     """
     freeze_today(monkeypatch, _JAN_20)
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     phone = _phone_on_the_card(seed_user, card)
     payment = _payment_paying_jan_16s_phone(seed_user, card)
     savings = create_savings_account(
@@ -159,7 +156,7 @@ def test_a_fixed_amount_sent_to_the_card_is_left_out_too(seed_user, monkeypatch)
     counting as well, as only the bills are counted.
     """
     freeze_today(monkeypatch, _JAN_20)
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     fixed = _plain_transfer(
         seed_user, card, "500.00", MONTHLY, "Extra to the Visa", fires_on_day=15,
     )

@@ -18,12 +18,13 @@ from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.services.money_moved import moved_on, payment_of, share_of, shares_of
 from app.services.statement_match import accepted_register, removals_by_match
+from tests._card_payments import one_off_payment, settle_payment
+from tests._card_terms import a_visa
 from tests._events import matched
 from tests._made_transfers import make_transfer
 from tests._review_pass import accepted_acts
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import capture_sql_statements
-from tests.test_services.test_card_payment_price import _card, _one_off, _settle
 
 
 def _jan(day):
@@ -34,7 +35,7 @@ def _jan(day):
 @pytest.fixture(name="card")
 def _the_card(seed_user):
     """The owner's card."""
-    return _card(seed_user)
+    return a_visa(seed_user)
 
 
 def _its_line(seed_user, card, sent, amount):
@@ -55,8 +56,8 @@ def _a_matched_payment(seed_user, seed_periods, card, sent):
     paycheck between the same accounts cannot be for the same amount.
     """
     amount = f"200.{sent}"
-    payment = _one_off(seed_user, card, seed_periods[1], amount, _jan(sent))
-    _settle(payment, _jan(sent))
+    payment = one_off_payment(seed_user, card, seed_periods[1], amount, _jan(sent))
+    settle_payment(payment, _jan(sent))
     matched(_its_line(seed_user, card, sent, amount), payment)
     db.session.commit()
     return payment

@@ -66,6 +66,7 @@ from app.services.transfer_legs._leg import side_movements_key
 from app.utils.dates import display_today
 from tests._empty import EMPTY_LIST
 from tests._match_submission import a_submission
+from tests._reconcile_ticks import panel_typed_for
 from tests._review_pass import a_basis, a_scope
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import outstanding_set_of
@@ -75,7 +76,6 @@ from tests._test_helpers import (
     open_books_before_the_first_assertion,
 )
 from tests.test_services.test_loan_settled_legs._helpers import _loan
-from tests.test_services.test_reconcile_service._helpers import _reconciled
 
 from ._helpers import _savings
 
@@ -666,7 +666,7 @@ class TestNoActReadsASideAlone:
 
             with _sides_read_alone() as alone:
                 reconcile_service.record_reconciliation(
-                    _reconciled(seed_user, observed_on=display_today()),
+                    panel_typed_for(seed_user, observed_on=display_today()),
                     reconcile_service.Ticks(
                         entry_ids=set(), transaction_ids=set(), corrections={},
                         transfer_ids=ticked, transfer_corrections={},
@@ -826,7 +826,7 @@ class TestAReconcileFetchesItsTransfersRecordsOnce:
 
             with _sides_read_alone() as alone, _side_record_fetches() as fetches:
                 reconcile_service.record_reconciliation(
-                    _reconciled(seed_user, observed_on=display_today()),
+                    panel_typed_for(seed_user, observed_on=display_today()),
                     reconcile_service.Ticks(
                         entry_ids=set(), transaction_ids=set(), corrections={},
                         transfer_ids=ticked, transfer_corrections={},
@@ -856,7 +856,7 @@ class TestAReconcileFetchesItsTransfersRecordsOnce:
 
             with _side_record_fetches() as fetches:
                 groups = outstanding_set_of(
-                    _reconciled(seed_user, observed_on=display_today()),
+                    panel_typed_for(seed_user, observed_on=display_today()),
                 ).groups
 
             assert {

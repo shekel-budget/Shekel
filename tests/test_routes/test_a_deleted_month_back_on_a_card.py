@@ -17,6 +17,8 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from tests._card_payments import checking_and_card, payday_payoff, payment_price
+from tests._card_terms import a_visa
 from tests._test_helpers import (
     append_balance_assertion,
     create_account_of_type,
@@ -24,6 +26,7 @@ from tests._test_helpers import (
     months_offered,
     restate_account_opening,
 )
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
     _EVERY_PAYCHECK,
@@ -45,12 +48,6 @@ from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
 )
 from tests.test_routes.test_card_repeating_row_moved import _row_of
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _payoff,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import _card, _price
 
 
 @pytest.fixture(name="on_jan_22")
@@ -65,10 +62,10 @@ def _on_jan_22(request):
 def _the_card(request, seed_user):
     """``(card, payoff)``: a card owing $0.00 on Jan 20, and what pays it off each payday."""
     request.getfixturevalue("on_jan_22")
-    card = _card(seed_user)
-    payoff = _payoff(seed_user, card)
+    card = a_visa(seed_user)
+    payoff = payday_payoff(seed_user, card)
     db.session.commit()
-    _true_up(card, "0.00", _JAN_20)
+    true_up_card(card, "0.00", _JAN_20)
     return card, payoff
 
 
@@ -85,7 +82,8 @@ def _typed_since(card, item):
 def _owes(seed_user, card, payoff, as_of):
     """What the card owes on Jan 29, and what Jan 30's payment is, read on *as_of*."""
     return (
-        -_balances(seed_user, card, as_of, _JAN_29)[1], _price(payoff, _JAN_30, as_of),
+        -checking_and_card(seed_user, card, as_of, _JAN_29)[1],
+        payment_price(payoff, _JAN_30, as_of),
     )
 
 
@@ -251,7 +249,7 @@ class TestACardWhoseBooksOpenAfterTheSchedulesDay:
     @pytest.mark.usefixtures("on_jan_22")
     def test_moved_onto_it(self, auth_client, seed_user, make):
         """Deleted elsewhere and moved here on Jan 22, it comes onto this card that day."""
-        first = seed_user["account"] if make is _set_up else _card(seed_user)
+        first = seed_user["account"] if make is _set_up else a_visa(seed_user)
         db.session.commit()
         item = make(auth_client, seed_user, first, _EVERY_PAYCHECK)
         _delete(auth_client, _row_of(item, _JAN_16))

@@ -25,6 +25,7 @@ from app.services import balance_at, transaction_service
 from app.services.card_terms import set_terms
 from app.services.statement_match import accept_match
 from app.utils.dates import CALENDAR_DATE_MAX, days_in_range, display_today
+from tests._card_terms import TERMS_FROM, card_terms
 from tests._events import bought, matched
 from tests._match_submission import a_submission
 from tests._repo_root import REPO_ROOT
@@ -44,7 +45,6 @@ from tests.figures import pages, past_days, plant, spending
 from tests.figures.controls import paid_estimate
 from tests.figures.families import FAMILIES, read_figures
 from tests.figures.report_days import windows
-from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
 
 _DAY = timedelta(days=1)
 _CONTROLS = REPO_ROOT / "tests" / "figures" / "controls"
@@ -454,7 +454,7 @@ class TestACard:
     ):
         """Its statement and its path follow from the terms: the limit speaks for them."""
         _an_envelope(seed_user, periods[5], "Rent")
-        set_terms(charged.id, seed_user["user"].id, _TERMS_FROM, _terms(due_day=27, days=22))
+        set_terms(charged.id, seed_user["user"].id, TERMS_FROM, card_terms(due_day=27, days=22))
         db.session.commit()
         planted = plant_and_read(
             "card_charge", "income", "outstanding", "card", beside=_read_today())
@@ -463,8 +463,8 @@ class TestACard:
         assert planted.after == planted.must
 
     @pytest.mark.parametrize("limits", [
-        {_TERMS_FROM: "500.00"}, {None: "500.00"},
-        {None: "400.00", _TERMS_FROM: "500.00"}, {None: "500.00", CALENDAR_DATE_MAX: "400.00"},
+        {TERMS_FROM: "500.00"}, {None: "500.00"},
+        {None: "400.00", TERMS_FROM: "500.00"}, {None: "500.00", CALENDAR_DATE_MAX: "400.00"},
     ], ids=["terms from a day", "starting terms", "changed since", "to change later"])
     def test_a_limit_a_dollar_more(self, plant_and_read, charged, seed_user, limits):
         """100.00 of 500.00 is 20.00%; of 501.00 it is 19.96%, with 401.00 left.
@@ -474,7 +474,7 @@ class TestACard:
         """
         for begin, limit in limits.items():
             set_terms(charged.id, seed_user["user"].id, begin, {
-                **_terms(due_day=27, days=22), "credit_limit": Decimal(limit),
+                **card_terms(due_day=27, days=22), "credit_limit": Decimal(limit),
             })
         db.session.commit()
         planted = plant_and_read("card_limit", "card")
@@ -487,7 +487,7 @@ class TestACard:
 
     def test_a_limit_stated_where_the_terms_left_it_out(self, plant_and_read, charged, seed_user):
         """100.00 of the 1,000.00 is 10.00%, with 900.00 left."""
-        set_terms(charged.id, seed_user["user"].id, _TERMS_FROM, _terms(due_day=27, days=22))
+        set_terms(charged.id, seed_user["user"].id, TERMS_FROM, card_terms(due_day=27, days=22))
         db.session.commit()
         planted = plant_and_read("card_limit", "card")
         used = f"card/{charged.id}/credit_used"

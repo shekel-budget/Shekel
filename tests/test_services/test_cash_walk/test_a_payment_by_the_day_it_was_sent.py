@@ -28,6 +28,16 @@ from app.services import transfer_service
 from app.services.money_moved import moved_on, payment_of, share_of
 from app.services.statement_match import accept_match, release_match
 from app.services.transfer_legs import leg_of
+from tests._card_charges import post_charge
+from tests._card_payments import (
+    checking_and_card,
+    due_date_payment,
+    one_off_payment,
+    payday_payoff,
+    payment_price,
+    settle_payment,
+)
+from tests._card_terms import a_visa
 from tests._cards import add_savings
 from tests._events import match_on, matched, unmatched
 from tests._made_transfers import make_transfer
@@ -40,20 +50,8 @@ from tests._test_helpers import (
     capture_sql_statements,
     make_its_typed_balance_set_it,
 )
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _payoff,
-    _scheduled,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _one_off,
-    _price,
-    _settle,
-    _spent,
-)
 
 _JAN = {day: date(2026, 1, day) for day in range(1, 32)}
 
@@ -61,16 +59,16 @@ _JAN = {day: date(2026, 1, day) for day in range(1, 32)}
 @pytest.fixture(name="card")
 def _the_card(seed_user, seed_periods):
     """A card with $1,000.00 bought on it on Jan 3."""
-    card = _card(seed_user)
-    _spent(seed_user, card, seed_periods[0], "1000.00", _JAN[3])
+    card = a_visa(seed_user)
+    post_charge(seed_user, card, seed_periods[0], "1000.00", _JAN[3])
     return card
 
 
 @pytest.fixture(name="paid")
 def _the_paid_payment(seed_user, seed_periods, card):
     """The $200.00, marked Paid on Jan 17."""
-    payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN[17])
-    _settle(payment, _JAN[17])
+    payment = one_off_payment(seed_user, card, seed_periods[1], "200.00", _JAN[17])
+    settle_payment(payment, _JAN[17])
     return payment
 
 
@@ -95,7 +93,7 @@ def _matched(line, payment):
 def _owes(seed_user, card, *days):
     """What *card* owes at the end of each of *days*, read on Jan 22."""
     return [
-        str(-_balances(seed_user, card, _JAN[22], _JAN[day])[1]) for day in days
+        str(-checking_and_card(seed_user, card, _JAN[22], _JAN[day])[1]) for day in days
     ]
 
 
@@ -111,7 +109,7 @@ class TestAPaymentAlreadyPaid:
         self, seed_user, card, paid, sent, owes,
     ):
         """800 where it was sent by Jan 17, and 800 - 200 = 600 from Jan 18 where after."""
-        _true_up(card, "800.00", _JAN[17])
+        true_up_card(card, "800.00", _JAN[17])
         _matched(_line(seed_user, card, sent=sent), paid)
 
         assert _owes(seed_user, card, 17, 18, 22) == owes
@@ -132,14 +130,14 @@ class TestAPaymentAlreadyPaid:
         _matched(_line(seed_user, card, sent=17), paid)
         assert _owes(seed_user, card, 17, 18, 22) == ["1000.00", "800.00", "800.00"]
 
-        _true_up(card, "800.00", _JAN[17])
+        true_up_card(card, "800.00", _JAN[17])
         assert _owes(seed_user, card, 16, 17, 18, 22) == [
             "1000.00", "800.00", "800.00", "800.00",
         ]
 
     def test_a_later_file_that_says_it_was_sent_earlier(self, seed_user, card, paid):
         """Sent Jan 18 by the first file, and Jan 17 by the second: the earliest stands."""
-        _true_up(card, "800.00", _JAN[17])
+        true_up_card(card, "800.00", _JAN[17])
         line = _line(seed_user, card, sent=18)
         _matched(line, paid)
         assert _owes(seed_user, card, 22) == ["600.00"]
@@ -151,7 +149,7 @@ class TestAPaymentAlreadyPaid:
 
     def test_a_line_that_says_it_was_sent_after_it_posted(self, seed_user, card, paid):
         """Posted Jan 18, stated sent Jan 20: the card had it by Jan 18, so in Jan 19's $800.00."""
-        _true_up(card, "800.00", _JAN[19])
+        true_up_card(card, "800.00", _JAN[19])
         _matched(_line(seed_user, card, sent=20, posted=18), paid)
 
         assert _owes(seed_user, card, 19, 20, 22) == ["800.00", "800.00", "800.00"]
@@ -161,7 +159,7 @@ class TestAPaymentAlreadyPaid:
 
         While the match stands the day is the line's, and his is refused (ruling#563).
         """
-        _true_up(card, "800.00", _JAN[17])
+        true_up_card(card, "800.00", _JAN[17])
         line = _line(seed_user, card, sent=17)
         _matched(line, paid)
         his = {"side_days": (transfer_service.SideDay(card.id, an_entered_day(_JAN[19])),)}
@@ -185,7 +183,7 @@ class TestAPaymentAlreadyPaid:
         Jan 18 stays on the payment, after the balance, until its right line is matched.
         step#6237 stores no such day, and this figure goes with it.
         """
-        _true_up(card, "800.00", _JAN[17])
+        true_up_card(card, "800.00", _JAN[17])
         _matched(_line(seed_user, card, sent=17), paid)
         (act,) = accepted_acts(seed_user, card)
         release_match(act.match_id, card.user_id, card.id)
@@ -198,13 +196,13 @@ class TestAPaymentAlreadyPaid:
         self, seed_user, seed_periods, card,
     ):
         """Sent and $800.00 typed Jan 4, closed Jan 5 at $800.00, posted Jan 6: Jan 27 pays 800."""
-        payment = _one_off(seed_user, card, seed_periods[0], "200.00", _JAN[4])
-        _settle(payment, _JAN[4])
-        _true_up(card, "800.00", _JAN[4])
+        payment = one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN[4])
+        settle_payment(payment, _JAN[4])
+        true_up_card(card, "800.00", _JAN[4])
         _matched(_line(seed_user, card, sent=4, posted=6), payment)
-        template = _scheduled(seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE)
+        template = due_date_payment(seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE)
 
-        assert _price(template, _JAN[27], _JAN[22]) == Decimal("800.00")
+        assert payment_price(template, _JAN[27], _JAN[22]) == Decimal("800.00")
 
 
 class TestAPaymentTheLinePays:
@@ -229,8 +227,8 @@ class TestAPaymentTheLinePays:
         Pylint: ``too-many-arguments`` -- the example's fixtures and its row of the table.
         """
         period, day = dated
-        payment = _one_off(seed_user, card, seed_periods[period], "200.00", day)
-        _true_up(card, "800.00", _JAN[17])
+        payment = one_off_payment(seed_user, card, seed_periods[period], "200.00", day)
+        true_up_card(card, "800.00", _JAN[17])
         _matched(_line(seed_user, card, sent=sent), payment)
 
         assert _owes(seed_user, card, 17, 22) == ["800.00", owes]
@@ -242,16 +240,16 @@ class TestAPaymentTheLinePays:
         sent by the end of its day (ruling#4906).  By the day alone it would read as owed for
         good.
         """
-        _true_up(card, "1000.00", _JAN[17])
-        payoff = _row_of(_payoff(seed_user, card), _JAN[16])
+        true_up_card(card, "1000.00", _JAN[17])
+        payoff = _row_of(payday_payoff(seed_user, card), _JAN[16])
         _matched(_line(seed_user, card, sent=17, amount="1000.00"), payoff)
 
         assert _owes(seed_user, card, 17, 18, 22) == ["1000.00", "0.00", "0.00"]
 
     def test_two_lines_for_one_payment(self, seed_user, seed_periods, card):
         """$150.00 sent Jan 16 and $50.00 sent Jan 18, posted 18 and 19: sent by the first."""
-        payment = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN[17])
-        _true_up(card, "800.00", _JAN[17])
+        payment = one_off_payment(seed_user, card, seed_periods[1], "200.00", _JAN[17])
+        true_up_card(card, "800.00", _JAN[17])
         lines = [
             _line(seed_user, card, sent=16, posted=18, amount="150.00"),
             _line(seed_user, card, sent=18, posted=19, amount="50.00"),
@@ -264,7 +262,7 @@ class TestAPaymentTheLinePays:
 
     def test_one_the_transfer_button_makes(self, seed_user, card):
         """Not in the app until its line is pressed: dated Jan 18 by the bank, not by a plan."""
-        _true_up(card, "800.00", _JAN[17])
+        true_up_card(card, "800.00", _JAN[17])
         make_transfer(
             seed_user, _line(seed_user, card, sent=17), seed_user["account"], account=card,
         )
@@ -282,8 +280,8 @@ def test_an_account_that_is_no_card_goes_by_its_bank(seed_user, seed_periods):
     savings = make_its_typed_balance_set_it(
         add_savings(seed_user, observed_on=_JAN[2]),
     )
-    payment = _one_off(seed_user, savings, seed_periods[1], "200.00", _JAN[17])
-    _settle(payment, _JAN[17])
+    payment = one_off_payment(seed_user, savings, seed_periods[1], "200.00", _JAN[17])
+    settle_payment(payment, _JAN[17])
     append_balance_assertion(
         db.session, savings, Decimal("500.00"),
         datetime(2026, 1, 17, 18, tzinfo=timezone.utc),
@@ -292,15 +290,15 @@ def test_an_account_that_is_no_card_goes_by_its_bank(seed_user, seed_periods):
     _matched(_line(seed_user, savings, sent=17), payment)
 
     assert [
-        str(_balances(seed_user, savings, _JAN[22], _JAN[day])[1]) for day in (17, 18)
+        str(checking_and_card(seed_user, savings, _JAN[22], _JAN[day])[1]) for day in (17, 18)
     ] == ["500.00", "700.00"]
 
 
 def test_the_lines_are_read_once_for_every_payment(seed_user, seed_periods, card):
     """One query for the card's two payments, and none for the account that paid them."""
     for sent, amount in ((16, "200.00"), (17, "150.00")):
-        payment = _one_off(seed_user, card, seed_periods[1], amount, _JAN[17])
-        _settle(payment, _JAN[17])
+        payment = one_off_payment(seed_user, card, seed_periods[1], amount, _JAN[17])
+        settle_payment(payment, _JAN[17])
         _matched(_line(seed_user, card, sent=sent, amount=amount), payment)
     scenario_id = seed_user["scenario"].id
 

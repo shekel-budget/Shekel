@@ -27,6 +27,7 @@ import pytest
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
 from app.models.pay_period import PayPeriod
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import rebuild_calendar
 from tests.oracles.recurrence_baseline import ANNUAL, EVERY_PERIOD, MONTHLY
@@ -54,7 +55,6 @@ from tests.test_routes.test_card_repeating_row_moved import (
     _row_of,
     _save,
 )
-from tests.test_services.test_card_payment_price import _card
 
 _EVERY_WEEK = replace(EVERY_PERIOD, unit=RecurrenceUnitEnum.WEEK)
 #: Funded by the first payday on or after the day it is due.
@@ -458,7 +458,7 @@ class TestBillsFromBeforeTheCurrentDates:
         Both are owed, March's and April's: $200.00.  March's keeps the date its owner gave it,
         which only a card's bill has a box for.
         """
-        bill = _bill(seed_user, _card(seed_user), _FEB_25)
+        bill = _bill(seed_user, a_visa(seed_user), _FEB_25)
         db.session.commit()
         with _later(auth_client, _MAR_15):
             _pay(auth_client, _row_of(bill, _FEB_25))

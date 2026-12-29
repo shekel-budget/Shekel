@@ -35,17 +35,16 @@ from app import ref_cache
 from app.enums import AcctCategoryEnum
 from app.extensions import db
 from app.models.ref import AccountType
+from tests._card_charges import groceries_envelope, post_charge, swiped_from_checking
+from tests._card_terms import a_visa
 from tests._events import bought
 from tests._test_helpers import (
     append_balance_assertion,
     create_account_via_service,
     settle_instant_on,
 )
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought
-from tests.test_services.test_card_bill_counts_from_its_date import _envelope
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import _card, _spent
 
 _JAN_10 = date(2026, 1, 10)
 _JAN_15 = date(2026, 1, 15)
@@ -114,7 +113,7 @@ def _account(seed_user, seed_periods, built: _Kind):
         Decimal(built.opened), _JAN_10,
     )
     db.session.commit()
-    _spent(seed_user, account, seed_periods[0], built.spent, _JAN_15)
+    post_charge(seed_user, account, seed_periods[0], built.spent, _JAN_15)
     append_balance_assertion(
         db.session, account, Decimal(built.recorded), settle_instant_on(_JAN_20),
     )
@@ -344,9 +343,9 @@ class TestTheReconcileList:
         self, auth_client, seed_user, seed_periods, typed, shown,
     ):
         """Typed as owing $1,000.00, or as a $50.00 credit (``-50.00`` owed)."""
-        card = _card(seed_user)
-        _bought(seed_user, seed_periods, card, _JAN_18)
-        _true_up(card, typed, _JAN_20)
+        card = a_visa(seed_user)
+        swiped_from_checking(seed_user, seed_periods, card, _JAN_18)
+        true_up_card(card, typed, _JAN_20)
 
         words = _words(_get(auth_client, f"/accounts/{card.id}/reconcile"))
 
@@ -360,9 +359,9 @@ class TestTheReconcileList:
     ):
         """$1,000.00 typed for Checking: a check, so what he typed and not his balance."""
         checking = seed_user["account"]
-        row = _envelope(seed_user, seed_periods[1], "500.00")
+        row = groceries_envelope(seed_user, seed_periods[1], "500.00")
         bought(row, Decimal("55.00"), _JAN_18)
-        _true_up(checking, "-1000.00", _JAN_20)
+        true_up_card(checking, "-1000.00", _JAN_20)
 
         words = _words(_get(auth_client, f"/accounts/{checking.id}/reconcile"))
 
@@ -379,7 +378,7 @@ class TestTheReconcileList:
         the debt, as checking's above, so the panel asks.
         """
         stated = _account(seed_user, seed_periods, _CUSTOM_DEBT)
-        row = _envelope(seed_user, seed_periods[1], "500.00", on_card=stated)
+        row = groceries_envelope(seed_user, seed_periods[1], "500.00", on_card=stated)
         bought(row, Decimal("55.00"), _JAN_18)
         db.session.commit()
 

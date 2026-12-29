@@ -36,9 +36,19 @@ from app.services.cash_anchor_service import Told, apply_anchor_true_up
 from app.services.cash_ledger import cash_anchor_facts
 from app.services.transfer_service import PaymentAnswer, PaymentsUnanswered
 from app.utils.balance_predicates import is_projected
+from tests._card_charges import groceries_envelope, plan_charge, swipe_card
+from tests._card_payments import (
+    checking_and_card,
+    one_off_payment,
+    payday_payoff,
+    type_over_payment,
+)
+from tests._card_terms import a_visa
 from tests._events import event_of
 from tests._form_controls import BrowserHoldsThePress, press
+from tests._reconcile_ticks import panel_of, tick_and_save
 from tests._statement_rows import a_bank_line, an_import
+from tests._typed_balances import say_checking_holds
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
     _no,
@@ -49,7 +59,6 @@ from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _yes,
 )
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
-    _checking_typed,
     _List,
     _popup,
     _said,
@@ -63,10 +72,6 @@ from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_paymen
     _on_card,
     _Reconcile,
 )
-from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
-from tests.test_services.test_card_payment_follows_what_is_owed import _balances, _payoff
-from tests.test_services.test_card_payment_price import _card, _one_off, _spend, _type_over
-from tests.test_services.test_card_reconcile_tick_keeps_its_date import _statement, _tick
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_16 = date(2026, 1, 16)
@@ -109,15 +114,15 @@ def _client(request):
 @pytest.fixture(name="card")
 def _the_card(seed_user, seed_periods):
     """The module's card: $800.00 bought on it Jan 20."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[1], "800.00", _JAN_20)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[1], "800.00", _JAN_20)
     return card
 
 
 @pytest.fixture(name="payoff")
 def _the_payoff(seed_user, card):
     """What is left is paid each payday."""
-    return _payoff(seed_user, card)
+    return payday_payoff(seed_user, card)
 
 
 @pytest.fixture(name="planned")
@@ -125,9 +130,9 @@ def _planned(seed_user, seed_periods, card, payoff):
     """Plan the module's $300.00 for Jan 30, as either kind; the payment."""
     def plan(kind="an extra one"):
         if kind == "an extra one":
-            return _one_off(seed_user, card, seed_periods[2], "300.00", _JAN_30)
+            return one_off_payment(seed_user, card, seed_periods[2], "300.00", _JAN_30)
         row = _row_of(payoff, _JAN_30)
-        _type_over(row, "300.00")
+        type_over_payment(row, "300.00")
         return row
     return plan
 
@@ -137,7 +142,7 @@ def _ends_right(seed_user, card, today):
     """Assert the module's one right ending, read on *today*."""
     def check():
         db.session.expire_all()
-        assert _balances(seed_user, card, today, _FEB_13) == (
+        assert checking_and_card(seed_user, card, today, _FEB_13) == (
             Decimal("200.00"), Decimal("0.00"),
         )
     return check
@@ -253,7 +258,7 @@ class TestTheSaveAsks:
         Pylint: ``too-many-arguments`` -- the three fixtures the example stands on, and its
         case.
         """
-        _one_off(seed_user, card, seed_periods[period], "300.00", planned_for)
+        one_off_payment(seed_user, card, seed_periods[period], "300.00", planned_for)
         if is_asked:
             with pytest.raises(PaymentsUnanswered):
                 _save(card, "800.00")
@@ -286,7 +291,7 @@ class TestTheSaveAsks:
 
         _save(card, "850.00", _in_it(asked))
 
-        assert _balances(seed_user, card, today, _FEB_13) == (
+        assert checking_and_card(seed_user, card, today, _FEB_13) == (
             Decimal("-150.00"), Decimal("0.00"),
         )
 
@@ -301,7 +306,7 @@ class TestTheSaveAsksAboutThePayoff:
     @pytest.fixture(name="owed_since")
     def _owed_since(self, seed_user, seed_periods, card):
         """$500.00 more, bought Jan 3, which Jan 16's payoff asks and nobody has marked paid."""
-        _spend(seed_user, card, seed_periods[0], "500.00", _JAN_3)
+        plan_charge(seed_user, card, seed_periods[0], "500.00", _JAN_3)
 
     @pytest.mark.parametrize(("typed", "amount", "checking"), [
         ("0.00", None, "200.00"), ("500.00", "300.00", "200.00"),
@@ -330,7 +335,7 @@ class TestTheSaveAsksAboutThePayoff:
         event = event_of(db.session.get(Transfer, asked.transfer_id))
         assert event.amount == Decimal(amount or "800.00")
         assert {side.bank_day.day for side in event.sides} == {_JAN_27}
-        assert _balances(seed_user, card, today, _FEB_13) == (
+        assert checking_and_card(seed_user, card, today, _FEB_13) == (
             Decimal(checking), Decimal("0.00"),
         )
 
@@ -342,7 +347,7 @@ class TestTheSaveAsksAboutThePayoff:
         _save(card, typed, _not_in(asked))
 
         _is_unpaid(db.session.get(Transfer, asked.transfer_id))
-        assert _balances(seed_user, card, today, _FEB_13) == (
+        assert checking_and_card(seed_user, card, today, _FEB_13) == (
             Decimal(checking), Decimal("0.00"),
         )
 
@@ -403,7 +408,7 @@ class TestTheSaveAsksAboutThePayoff:
 
         _save(card, "800.00", _in_it(asked))
 
-        assert _balances(seed_user, card, today, _FEB_13) == (
+        assert checking_and_card(seed_user, card, today, _FEB_13) == (
             Decimal("-300.00"), Decimal("0.00"),
         )
 
@@ -429,7 +434,7 @@ class TestTheSaveAsksAboutThePayoff:
 
         _save(card, typed, {**said(first), **_in_it(second)})
 
-        assert _balances(seed_user, card, today, _FEB_13) == (
+        assert checking_and_card(seed_user, card, today, _FEB_13) == (
             Decimal("-300.00"), Decimal("0.00"),
         )
 
@@ -525,7 +530,7 @@ class TestTheWindow:
         assert _answered(client, window).status_code == 200
 
         _is_unpaid(_row_of(payoff, _JAN_30))
-        assert _balances(seed_user, card, today, _FEB_13) == (
+        assert checking_and_card(seed_user, card, today, _FEB_13) == (
             Decimal("160.00"), Decimal("0.00"),
         )
 
@@ -560,9 +565,9 @@ class TestThePopupAsks:
     @pytest.fixture(name="bought_since")
     def _bought_since(self, seed_user, seed_periods, card):
         """$850.00 more, bought Jan 27 and entered; returns the tick that says it posted."""
-        envelope = _envelope(seed_user, seed_periods[1], "850.00")
-        _swipe(seed_user, envelope, card, "850.00", _JAN_27)
-        return lambda: _tick(_statement(seed_user, card), purchases={event_of(envelope).ref})
+        envelope = groceries_envelope(seed_user, seed_periods[1], "850.00")
+        swipe_card(seed_user, envelope, card, "850.00", _JAN_27)
+        return lambda: tick_and_save(panel_of(seed_user, card), purchases={event_of(envelope).ref})
 
     def test_a_payoff_the_save_could_not_ask_about(
         self, client, seed_user, card, payoff, bought_since,
@@ -581,7 +586,7 @@ class TestThePopupAsks:
 
         assert bought_since() == 1
         assert unexplained in _says(client.get(page).get_data(as_text=True))
-        assert _balances(seed_user, card, _JAN_28, _FEB_13) == (
+        assert checking_and_card(seed_user, card, _JAN_28, _FEB_13) == (
             Decimal("150.00"), Decimal("0.00"),
         )
 
@@ -596,7 +601,7 @@ class TestThePopupAsks:
         ).status_code == 200
 
         db.session.expire_all()
-        assert _balances(seed_user, card, _JAN_28, _FEB_13) == (
+        assert checking_and_card(seed_user, card, _JAN_28, _FEB_13) == (
             Decimal("-650.00"), Decimal("0.00"),
         )
         assert unexplained not in _says(client.get(page).get_data(as_text=True))
@@ -715,7 +720,7 @@ class TestTheBankShowsIt:
         """
         balance = _typed(card, typed, _JAN_28)
         payment = planned()
-        _checking_typed(seed_user, "700.00", _JAN_30)
+        say_checking_holds(seed_user, "700.00", _JAN_30)
         listed = _List(client, seed_user["account"])
         assert _asks(typed) in _words(listed.page)
 

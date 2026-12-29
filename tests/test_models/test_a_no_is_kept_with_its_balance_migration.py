@@ -19,13 +19,14 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.unexplained_drop_answer import UnexplainedDropAnswer
 from app.services import cash_ledger
+from tests._card_payments import one_off_payment, payday_payoff, payment_due
+from tests._card_terms import a_visa
 from tests._test_helpers import (
     load_migration_module,
     run_migration_callable,
 )
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_payment_follows_what_is_owed import _payoff, _true_up
-from tests.test_services.test_card_payment_price import _card, _one_off, _row
 
 _MIGRATION = load_migration_module("f2d8b6a4c935_a_no_is_kept_with_its_balance.py")
 
@@ -67,11 +68,11 @@ def _on_jan_16():
 @pytest.fixture(name="said_no")
 def _said_no(seed_user, seed_periods):
     """A card, and the two balances its automatic payment and a $50.00 one say they are not in."""
-    card = _card(seed_user)
-    automatic = _row(_payoff(seed_user, card), _JAN_16)
-    of_its_own = _one_off(seed_user, card, seed_periods[1], "50.00", _JAN_30)
-    _true_up(card, "300.00", date(2026, 1, 15))
-    _true_up(card, "200.00", _JAN_16)
+    card = a_visa(seed_user)
+    automatic = payment_due(payday_payoff(seed_user, card), _JAN_16)
+    of_its_own = one_off_payment(seed_user, card, seed_periods[1], "50.00", _JAN_30)
+    true_up_card(card, "300.00", date(2026, 1, 15))
+    true_up_card(card, "200.00", _JAN_16)
     first, last = [fact.anchor_id for fact in cash_ledger.cash_anchor_facts(card.id)][-2:]
     automatic.after_balance_id, of_its_own.after_balance_id = first, last
     db.session.add(UnexplainedDropAnswer(account_id=card.id, anchor_id=first))

@@ -29,8 +29,8 @@ from app.utils.log_events import (
     EVT_TRANSACTION_SETTLED_FROM_ENTRIES,
 )
 from tests._events import event, events_of, payment_of
+from tests._reconcile_ticks import balance_typed_for
 from tests._test_helpers import add_txn, LogCapture, typed
-from tests.test_services.test_reconcile_service._helpers import _statement
 
 from tests._cards import add_card
 
@@ -227,7 +227,7 @@ class TestReconcileServiceLogging:
             )
             db.session.commit()
             observed_on = date(2026, 1, 5)
-            statement = _statement(seed_user["account"].id, observed_on)
+            statement = balance_typed_for(seed_user["account"].id, observed_on)
             with LogCapture("app.services.reconcile_service") as cap:
                 count = reconcile_service.record_settled_days(
                     reconcile_service.Statement(
@@ -269,7 +269,7 @@ class TestReconcileServiceLogging:
                 ),
             )
             db.session.commit()
-            statement = _statement(seed_user["account"].id, date(2026, 1, 5))
+            statement = balance_typed_for(seed_user["account"].id, date(2026, 1, 5))
             with LogCapture("app.services.reconcile_service") as cap:
                 count = reconcile_service.record_settled_days(
                     reconcile_service.Statement(

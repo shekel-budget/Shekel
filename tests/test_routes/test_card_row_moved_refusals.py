@@ -17,6 +17,7 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from tests._card_terms import a_visa
 from tests._test_helpers import (
     clear_the_schedule,
     create_account_of_type,
@@ -47,7 +48,6 @@ from tests.test_routes.test_card_row_with_no_date import (
     _held_at,
     _THE_ADD_FORM,
 )
-from tests.test_services.test_card_payment_price import _card
 
 
 @pytest.fixture(name="on_jan_22")
@@ -70,7 +70,7 @@ class TestADayAnotherRowAnswers:
     @pytest.mark.usefixtures("on_jan_22")
     def test_the_popover_refuses_it(self, auth_client, seed_user, seed_periods):
         """Today is the day it would take, and a sibling answers Jan 22: a designed 400."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _add_bill(auth_client, seed_user, card, seed_periods[2])
         _a_second_row_of(row, seed_periods[3], _JAN_22, seed_user)
 
@@ -91,7 +91,7 @@ class TestADayAnotherRowAnswers:
         naming it too, and nothing moved.  Unasked, the index answered with an
         ``IntegrityError`` this door has no handler for.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _add_bill(
             auth_client, seed_user, card, seed_periods[1],
             door=_THE_ADD_FORM, typed=_FEB_5,
@@ -119,7 +119,7 @@ class TestADayAnotherRowAnswers:
 
         Neither answers Feb 1 until the batch writes it, so only the batch can see it.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _add_bill(
             auth_client, seed_user, card, seed_periods[1],
             door=_THE_ADD_FORM, typed=_FEB_5,
@@ -148,7 +148,7 @@ class TestADayAnotherRowAnswers:
         R-BAL94's shape), so the row's own date can be a day its sibling answers.  It
         answers what it answered, so nothing collides, and the batch carries it.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _add_bill(
             auth_client, seed_user, card, seed_periods[1],
             door=_THE_ADD_FORM, typed=_JAN_16,
@@ -174,7 +174,7 @@ class TestADayAnotherRowAnswers:
         self, auth_client, seed_user, seed_periods,
     ):
         """The target holds a row of the definition: the modal blocks what the batch refuses."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _add_bill(
             auth_client, seed_user, card, seed_periods[1],
             door=_THE_ADD_FORM, typed=_JAN_16,
@@ -248,7 +248,7 @@ class TestADayAnotherRowAnswers:
         self, auth_client, seed_user, seed_periods,
     ):
         """The remedy the modal names: Jan 18 typed on one, which then keeps it."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _add_bill(
             auth_client, seed_user, card, seed_periods[1],
             door=_THE_ADD_FORM, typed=_FEB_5,
@@ -409,7 +409,7 @@ def _two_of_one_item(seed_user, to_account, seed_periods):
 
 def _one_waiting_in_jan_30s_paycheck(seed_user, seed_periods):
     """:func:`_two_of_one_item` into the card, the later one moved there on Jan 31."""
-    carried, waiting = _two_of_one_item(seed_user, _card(seed_user), seed_periods)
+    carried, waiting = _two_of_one_item(seed_user, a_visa(seed_user), seed_periods)
     waiting.on_card_from = _JAN_31
     db.session.commit()
     return carried, waiting
@@ -420,7 +420,7 @@ def _two_survivors_in_one_paycheck(seed_user, seed_periods):
 
     The first was dated on its payday, which stopping the repeat empties (step#6536).
     """
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     template = make_transfer_template(db.session, seed_user, card)
     first = generate_transfer_of(template, seed_periods[1])
     second = generate_transfer_of(template, seed_periods[0])

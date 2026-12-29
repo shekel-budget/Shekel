@@ -20,6 +20,7 @@ import pytest
 
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
@@ -31,7 +32,6 @@ from tests.test_routes.test_an_edit_keeps_a_leftover_row import _funded_from, _s
 from tests.test_routes.test_an_end_before_the_current_dates import _ended, _ends
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
 from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_services.test_card_payment_price import _card
 
 _JAN_1 = date(2026, 1, 1)
 _JAN_20 = date(2026, 1, 20)
@@ -163,7 +163,7 @@ def test_a_bill_leaving_its_card_keeps_the_day_it_was_moved_to(auth_client, seed
     Feb 28's and Mar 28's are due on days of their own.  The days the 25th gave them are not
     theirs any more.
     """
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     bill = _made(seed_user, "bill", MONTHLY, _FEB_25, "100.00")
     with _later(auth_client, _FEB_16):
         _saved(auth_client, bill, account_id=str(card.id))

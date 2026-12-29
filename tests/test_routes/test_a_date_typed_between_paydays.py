@@ -24,7 +24,10 @@ import pytest
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.pay_period import PayPeriod
+from tests._card_payments import payday_payoff, payment_price
+from tests._card_terms import a_visa
 from tests._test_helpers import leftover_answer_for, rebuild_calendar
+from tests._typed_balances import true_up_card
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes.test_a_change_of_rhythm import _made, _repeats, _starts
@@ -38,13 +41,7 @@ from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import _answer
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_an_end_before_the_current_dates import _ends
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
-    _card,
-    _later,
-    _payoff,
-    _price,
-    _true_up,
-)
+from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
 from tests.test_routes.test_card_repeating_row_moved import _bill, _row_of
 from tests.test_routes.test_the_next_due_box import _refused_with
 
@@ -578,18 +575,18 @@ def test_a_card_counts_it_from_that_day(auth_client, seed_user):
     $600.00.  Counted from Jan 30, the day of the save, the $0.00 held it and Feb 6 paid $0.00.
     """
     with _later(auth_client, date(2026, 1, 29)):
-        card = _card(seed_user)
-        payoff = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payoff = payday_payoff(seed_user, card)
         db.session.commit()
-        _true_up(card, "0.00", date(2026, 1, 28))
+        true_up_card(card, "0.00", date(2026, 1, 28))
         streaming = _bill(seed_user, card, date(2026, 3, 1), price="1200.00")
     with _later(auth_client, _JAN_30):
         _saved(
             auth_client, streaming, starts_on="2026-02-04", amount="600.00",
             **_repeats(_EVERY_PAYCHECK),
         )
-        assert _price(payoff, _FEB_6, _JAN_30) == _HALF_RENT
+        assert payment_price(payoff, _FEB_6, _JAN_30) == _HALF_RENT
     with _later(auth_client, _FEB_3):
-        _true_up(card, "0.00", _FEB_2)
+        true_up_card(card, "0.00", _FEB_2)
         db.session.expire_all()
-        assert _price(payoff, _FEB_6, _FEB_3) == _HALF_RENT
+        assert payment_price(payoff, _FEB_6, _FEB_3) == _HALF_RENT

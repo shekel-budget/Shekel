@@ -24,6 +24,7 @@ import pytest
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
+from tests._card_terms import a_visa
 from tests._test_helpers import rebuild_calendar
 from tests.oracles.recurrence_baseline import MONTHLY, MONTHLY_FIRST
 from tests.test_routes._coming_dates_list import listed_by
@@ -39,7 +40,6 @@ from tests.test_routes.test_card_repeating_row_moved import (
     _standing,
 )
 from tests.test_routes.test_the_next_due_box import _box, _refused_with
-from tests.test_services.test_card_payment_price import _card
 
 _JAN_25 = date(2026, 1, 25)
 _FEB_16 = date(2026, 2, 16)
@@ -84,7 +84,7 @@ def _paying(seed_user, paychecks, kind):
     """The bill on the card, or the transfer into it, its rows written."""
     assert _APR_3 in paychecks
     make = _bill if kind == "bill" else _standing
-    return make(seed_user, _card(seed_user), _FEB_25)
+    return make(seed_user, a_visa(seed_user), _FEB_25)
 
 
 @pytest.fixture(name="on_mar_15")
@@ -179,7 +179,7 @@ class TestWhatThePageSays:
     @pytest.mark.usefixtures("paychecks")
     def test_one_moved_with_its_date_left_as_it_was(self, auth_client, seed_user, paychecks):
         """A card bill whose day has passed keeps it in a later paycheck (ruling#2991)."""
-        bill = _bill(seed_user, _card(seed_user), _MAR_25)
+        bill = _bill(seed_user, a_visa(seed_user), _MAR_25)
         with _later(auth_client, date(2026, 3, 28)):
             _move(auth_client, _row_of(bill, _MAR_25), paychecks[_APR_3])
 
@@ -197,7 +197,7 @@ class TestWhatThePageSays:
         Moved with it, the list has it on Mar 15 and the box, the schedule's, on Mar 10; given
         Apr 12 by its owner, the list has it on Apr 12 and the box goes on to April's.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = _made(seed_user, "bill", MONTHLY, _MAR_10, "100.00")
         _saved(auth_client, bill, account_id=str(card.id))
         moved = _move(auth_client, _row_of(bill, _MAR_10), paychecks[_APR_3])
@@ -346,7 +346,7 @@ class TestAChangeOfHowOften:
     def test_the_one_the_app_starts_it_with(self, auth_client, seed_user, paychecks, kind):
         """On Feb 16, January paid: every 2 months starts with March's, which nobody moved."""
         make = _bill if kind == "bill" else _standing
-        paying = make(seed_user, _card(seed_user), _JAN_25)
+        paying = make(seed_user, a_visa(seed_user), _JAN_25)
         repeats = _repeats(*_EVERY_2_MONTHS)
         with _later(auth_client, _FEB_16):
             _pay(auth_client, _row_of(paying, _JAN_25))

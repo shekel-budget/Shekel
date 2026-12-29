@@ -20,16 +20,13 @@ import pytest
 from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.utils.balance_predicates import is_projected
+from tests._card_charges import groceries_envelope, swipe_card
+from tests._card_payments import checking_and_card
 from tests._cards import tick_the_purchases
 from tests._events import event_of, events_of, side_on
 from tests._statement_forms import card_markup, consent_options, reconcile_offerable
 from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import _says
-from tests.test_services.test_card_bill_counts_from_its_date import (
-    _envelope,
-    _swipe,
-)
-from tests.test_services.test_card_payment_follows_what_is_owed import _balances
 from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_payment import _Reconcile
 
 from .test_one_window_after_a_cards_balance import _last_balance
@@ -54,7 +51,7 @@ def _sent(card, overdue):
 def _ends_at(seed_user, card):
     """``(checking, what the card holds)`` once every payment planned by Feb 13 is made."""
     db.session.expire_all()
-    return _balances(seed_user, card, _JAN_28, _FEB_13)
+    return checking_and_card(seed_user, card, _JAN_28, _FEB_13)
 
 
 def _line(seed_user, amount, on=_JAN_28, account=None, **line):
@@ -170,8 +167,8 @@ def test_a_match_beside_it_that_changes_what_is_unexplained(
     bank's $600.00, so it is taken, and the card's page asks about the $50.00 left:
     1,000 - 600 - 250 = $150.00.
     """
-    _swipe(
-        seed_user, _envelope(seed_user, seed_periods[0], "50.00"), card, "50.00", _JAN_10,
+    swipe_card(
+        seed_user, groceries_envelope(seed_user, seed_periods[0], "50.00"), card, "50.00", _JAN_10,
     )
     bought = _line(seed_user, "-50.00", on=_JAN_10, account=card, description="GROCER")
     line = _line(

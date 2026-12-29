@@ -26,6 +26,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.services.balance_at import BalanceContext, balance_at
 from app.utils.account_validation import DUE_DATE_PAYMENTS_KEEP_THEIR_CARD
+from tests._card_terms import named_card
 from tests._test_helpers import create_account_of_type, restate_account_opening
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes._not_in_the_balance import says_it_is_not_in
@@ -46,7 +47,6 @@ from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_card_payment_doors import _store_credit_type
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
 from tests.test_routes.test_card_repeating_row_moved import _row_of, _save
-from tests.test_services.test_due_date_repeat_read_pass import _card
 
 from ._helpers import _another, _paying
 
@@ -194,7 +194,7 @@ class TestWithNoDateTyped:
         the Visa, then Mar 10 and Apr 10, since a date the opening holds takes no place.
         """
         with _later(auth_client, _FEB_10):
-            amex = _card(seed_user, "Amex", due_day=10)
+            amex = named_card(seed_user, "Amex", due_day=10)
             # The helper opens every account's books before the calendar.
             restate_account_opening(db.session, amex, _FEB_10)
             db.session.commit()

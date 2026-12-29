@@ -24,19 +24,14 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import definition_edit
+from tests._card_terms import a_visa
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _savings
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import (
     _funded_from,
     _placement,
     _saved,
 )
-from tests.test_routes.test_card_repeating_row_moved import (
-    _bill,
-    _card,
-    _move,
-    _row_of,
-    _standing,
-)
+from tests.test_routes.test_card_repeating_row_moved import _bill, _move, _row_of, _standing
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests._test_helpers import clear_the_schedule
 
@@ -94,7 +89,7 @@ class TestACardDoesNotMoveIt:
 
     def test_a_bill_put_on_a_card_and_taken_off(self, auth_client, seed_user):
         """Written for Feb 13 and put on the card Feb 14, it is due Feb 14 there."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = _paying(seed_user, "bill")
         _funded_from(bill, PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER)
 
@@ -172,7 +167,7 @@ class TestARepeatThatStopped:
         Found by its id: with no repeat, the occurrence it answers follows its due date
         (ruling **R-BAL94**).
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         paying = _paying(seed_user, "transfer")
         savings, row_id = paying.newest_to_account_id, _row_of(paying, _FEB_5).id
         _saved(auth_client, paying, recurrence_unit="")

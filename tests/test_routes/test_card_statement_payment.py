@@ -35,9 +35,17 @@ from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
+from tests._card_charges import plan_charge
+from tests._card_payments import (
+    cancel_payment,
+    due_date_payment,
+    one_off_payment,
+    type_over_payment,
+)
 from tests._request_race import race_two_requests, signed_in_clients
 from tests._statement_forms import form_fields
 from tests._test_helpers import freeze_today
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_a_terms_change_moves_the_payments import (
     _figure,
     _row_on,
@@ -46,16 +54,6 @@ from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_routes.test_the_card_payment_door import (
     _card,
     _with_its_payoff,
-)
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _cancel,
-    _scheduled,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import (
-    _one_off,
-    _spend,
-    _type_over,
 )
 
 _TODAY = date(2026, 1, 8)
@@ -84,7 +82,7 @@ def _unpaid(seed_user, seed_periods):
     """
     card = _card(seed_user)
     template = _with_its_payoff(seed_user, seed_periods, card)
-    _cancel(_row_on(template, _JAN_16))
+    cancel_payment(_row_on(template, _JAN_16))
     return card, template
 
 
@@ -158,8 +156,8 @@ def _scheduled_minimum(seed_user, seed_periods):
         ``(card, the payment's definition)``.
     """
     card = _card(seed_user)
-    template = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    template = due_date_payment(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
     return card, template
 
 
@@ -175,7 +173,7 @@ def _payoff_shrunk(seed_user, seed_periods):
     """
     card = _card(seed_user)
     template = _with_its_payoff(seed_user, seed_periods, card)
-    _one_off(seed_user, card, seed_periods[1], "500.00", _JAN_28)
+    one_off_payment(seed_user, card, seed_periods[1], "500.00", _JAN_28)
     return card, template
 
 
@@ -262,7 +260,7 @@ class TestTheWarning:
             card = _card(seed_user)
             template = _with_its_payoff(seed_user, seed_periods, card)
             row = _row_on(template, _JAN_16)
-            _type_over(row, "300.00")
+            type_over_payment(row, "300.00")
 
             page = _page(auth_client, card)
 
@@ -299,7 +297,7 @@ class TestTheWarning:
         """
         with app.app_context():
             card, _payoff = _unpaid(seed_user, seed_periods)
-            _true_up(card, "300.00", _TODAY)
+            true_up_card(card, "300.00", _TODAY)
 
             page = _page(auth_client, card)
 
@@ -664,7 +662,7 @@ class TestTheRefusals:
         with app.app_context():
             card = _card(seed_user)
             template = _with_its_payoff(seed_user, seed_periods, card)
-            _type_over(_row_on(template, _JAN_16), "300.00")
+            type_over_payment(_row_on(template, _JAN_16), "300.00")
 
             resp = _press(auth_client, card, _page(auth_client, card), "minimum")
 
@@ -729,7 +727,7 @@ class TestTheDoorIsTheOwnersCards:
         """A card no door made a payment for: its page draws no form, the door is 404."""
         with app.app_context():
             card = _card(seed_user)
-            _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+            plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
             page = _page(auth_client, card)
             assert "needs at least" in page
             assert _door(card.id) not in page

@@ -22,6 +22,7 @@ import pytest
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.services import template_amount_service
+from tests._card_terms import named_card
 from tests._statement_forms import form_fields
 from tests._test_helpers import (
     leftover_answer_for,
@@ -44,7 +45,6 @@ from tests.test_routes.test_an_answer_takes_the_whole_edit import _savings, _typ
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _saved, _url
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
 from tests.test_routes.test_card_repeating_row_moved import _move, _reads, _row_of
-from tests.test_services.test_due_date_repeat_read_pass import _card
 
 _DEC_1 = date(2025, 12, 1)
 _DEC_10 = date(2025, 12, 10)
@@ -271,7 +271,7 @@ class TestWhichPriceABillTheLineTakesInReads:
         on which day says so).
         """
         rent = _made(seed_user, "bill", MONTHLY, _DEC_15, "1200.00")
-        visa = _card(seed_user)
+        visa = named_card(seed_user)
         with _later(auth_client, _DEC_10):
             _saved(auth_client, rent, amount="600.00", **_repeats(_EVERY_PAYCHECK))
         with _later(auth_client, _DEC_20):

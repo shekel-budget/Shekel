@@ -30,10 +30,10 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.routes._mobile_card import render_mobile_card
 from app.services.transfer_legs import leg_of
+from tests._card_payments import worked_out_payment
 from tests._test_helpers import add_txn, current_pay_period
 from tests.test_routes.test_card_rewards_card import _card
 from tests.test_routes.test_grid.test_a_payoff_with_nothing_to_pay import _cell, _opener
-from tests.test_services.test_card_payment_price import _works_out
 
 
 @pytest.fixture(name="lowered")
@@ -46,7 +46,7 @@ def _lowered(seed_user, seed_periods_today):
         lowered one says.
     """
     card = _card(seed_user, threshold=Decimal("25.00"), opening="3.00")
-    template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+    template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
     here = [period.id for period in seed_periods_today].index(
         current_pay_period(seed_user["user"].id).id,
     )

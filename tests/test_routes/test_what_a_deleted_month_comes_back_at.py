@@ -17,6 +17,8 @@ import pytest
 from app.extensions import db
 from app.services import recurrence_engine, transfer_recurrence
 from app.utils.money import money_text
+from tests._card_payments import payday_payoff
+from tests._card_terms import a_visa
 from tests._test_helpers import (
     make_income_template,
     make_loan_payment_template,
@@ -24,6 +26,7 @@ from tests._test_helpers import (
     month_brought_back,
     resolved_amount,
 )
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_a_loans_start_keeps_each_place import _loan
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
@@ -39,8 +42,6 @@ from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
 from tests.test_routes.test_card_repeating_row_moved import _row_of, _schedule
 from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_routes.test_the_deleted_months_list import _list_on, _listed
-from tests.test_services.test_card_payment_follows_what_is_owed import _payoff, _true_up
-from tests.test_services.test_card_payment_price import _card
 
 
 @pytest.fixture(name="on_jan_22", autouse=True)
@@ -88,10 +89,10 @@ def test_a_paycheck(auth_client, seed_user):
 
 def test_a_cards_own_payment(auth_client, seed_user):
     """Its card works it out once it is planned: the line says so, and it comes back."""
-    card = _card(seed_user)
-    payoff = _payoff(seed_user, card)
+    card = a_visa(seed_user)
+    payoff = payday_payoff(seed_user, card)
     db.session.commit()
-    _true_up(card, "300.00", date(2026, 1, 20))
+    true_up_card(card, "300.00", date(2026, 1, 20))
     _delete(auth_client, _row_of(payoff, _JAN_30))
 
     (line,) = _listed(auth_client, payoff).lines
@@ -103,7 +104,7 @@ def test_a_cards_own_payment(auth_client, seed_user):
 
 def test_a_bill_that_was_on_a_card(auth_client, seed_user):
     """Listed on the day it was due there: Jan 16's, on a card from Jan 22, was due Jan 22."""
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     db.session.commit()
     bill = _set_up(auth_client, seed_user, card, _EVERY_PAYCHECK)
     assert _row_of(bill, _JAN_16).due_date == _JAN_22
@@ -118,9 +119,9 @@ def test_a_bill_on_a_card_since(auth_client, seed_user):
     $100.00 due Jan 16 on checking, deleted, and its item moved to a card whose balance is typed
     for Jan 20: back on Jan 28 it is due that day, or the card would take it for paid.
     """
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     db.session.commit()
-    _true_up(card, "0.00", date(2026, 1, 20))
+    true_up_card(card, "0.00", date(2026, 1, 20))
     bill = _set_up(auth_client, seed_user, seed_user["account"], _EVERY_PAYCHECK)
     _delete(auth_client, _row_of(bill, _JAN_16))
     _edit(auth_client, bill, account_id=str(card.id))

@@ -32,6 +32,7 @@ from app.services.one_off import place_row_of
 from app.services.row_valuation import settled_figure
 from app.utils.dates import day_with_year_if_not_this
 from tests import _events
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     bare_expense_template,
@@ -44,7 +45,6 @@ from tests._test_helpers import (
     state_template_price,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
-from tests.test_services.test_card_payment_price import _card
 
 from ._helpers import _assert_rolled_into, _plan_of
 
@@ -309,7 +309,7 @@ class TestTheDayTheLineIsDue:
             here, there = seed_periods[:2]
             _template, (source, _bill) = _gas(
                 seed_user, [here, there], there,
-                account=_card(seed_user) if on_a_card else None,
+                account=a_visa(seed_user) if on_a_card else None,
             )
             _spend(source, "52.10")
             _carry(seed_user, here, there)
@@ -332,7 +332,7 @@ class TestTheDayTheLineIsDue:
             here, there = seed_periods[:2]
             (source,) = _trip(
                 seed_user, [here], there,
-                account=_card(seed_user) if on_a_card else None,
+                account=a_visa(seed_user) if on_a_card else None,
             )
             _spend(source, "52.10")
             _carry(seed_user, here, there)
@@ -351,7 +351,7 @@ class TestTheDayTheLineIsDue:
         freeze_today(monkeypatch, date(2026, 1, 22))
         with app.app_context():
             here, there = seed_periods[:2]
-            made = make(seed_user, [here], there, account=_card(seed_user))
+            made = make(seed_user, [here], there, account=a_visa(seed_user))
             (empty,) = made[1] if isinstance(made, tuple) else made
             _type_zero(empty)
 

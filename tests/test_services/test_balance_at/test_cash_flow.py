@@ -18,6 +18,9 @@ from app.services.scenario_resolver import get_baseline_scenario
 from app.services.balance_at import BalanceContext
 from app.services.balance_at._cash_fold import assembled_fold
 from app.services.balance_at._cash_periods import period_view_of
+from tests._card_charges import plan_charge
+from tests._card_payments import worked_out_payment
+from tests._card_terms import a_visa
 from tests._test_helpers import (
     add_txn,
     all_periods,
@@ -31,12 +34,6 @@ from tests._test_helpers import (
     make_investment_account,
     make_salary_profile,
     one_off_row_of,
-)
-
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _spend,
-    _works_out,
 )
 
 from ._helpers import (
@@ -681,9 +678,9 @@ class TestACardPurchaseCountsOnce:
         self, seed_user, seed_periods,
     ):
         """$800 on the card Jan 3: checking reads $0 on Jan 2 and $800 on Jan 16, once."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
         user_id = seed_user["user"].id
 
         assert self._columns(seed_user["account"], user_id, seed_periods) == [
@@ -702,9 +699,9 @@ class TestACardPurchaseCountsOnce:
 
     def test_bought_and_paid_off_in_one_paycheck(self, seed_user, seed_periods):
         """Bought Jan 14 with its row in the Jan 16 paycheck: Jan 16 reads $800, not $1,600."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 14))
-        _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 14))
+        worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
         assert self._columns(
             seed_user["account"], seed_user["user"].id, seed_periods,

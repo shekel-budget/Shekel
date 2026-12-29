@@ -19,13 +19,11 @@ a $25.00 floor, unless a test states other terms.
 
 from datetime import date
 from decimal import Decimal
-from typing import NamedTuple
 
 import pytest
 
-from app.enums import CardPaymentModeEnum, StatusEnum
+from app.enums import CardPaymentModeEnum
 from app.extensions import db
-from app.services import entry_service
 from app.services.balance_at import (
     BalanceContext,
     CardCharge,
@@ -38,29 +36,23 @@ from app.services.balance_at import (
 from app.services.card_figures import CardNextPayment, CardPaymentLines, CreditUsed
 from app.services.card_page import card_page_figures
 from app.services.card_statement import CycleWindow
-from app.services.card_terms import load_card_term_versions, set_terms
-from tests._empty import EMPTY_TUPLE
-from tests._test_helpers import (
-    add_txn,
-    an_entered_day,
-    generate_row_of,
-    make_expense_template,
-    typed,
+from app.services.card_terms import load_card_term_versions
+from tests._card_charges import (
+    Charge,
+    card_with_a_cycle_of_charges,
+    groceries_envelope,
+    place_charge,
+    plan_charge,
+    swipe_charge,
 )
+from tests._card_payments import one_off_payment, payday_payoff
+from tests._card_terms import TERMS_FROM, a_visa, a_visa_with_no_terms, terms_in_force
+from tests._empty import EMPTY_TUPLE
+from tests._test_helpers import add_txn
+from tests._typed_balances import true_up_card
 from tests.test_services.test_balance_at.test_a_card_payment_past_the_horizon import (
     _bill_on_the_10th,
 )
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _payoff,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _dormant_card,
-    _one_off,
-    _spend,
-)
-from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
 
 _ZERO = Decimal("0.00")
 _JAN_3 = date(2026, 1, 3)
@@ -95,16 +87,8 @@ def _left(statement):
 
 def _bought(seed_user, card, seed_periods):
     """$800 on *card* Jan 3 and $100 Jan 12, both in the Jan 2 paycheck."""
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-    _spend(seed_user, card, seed_periods[0], "100.00", _JAN_12)
-
-
-def _terms_from(card, effective_date, due_day, days, credit_limit=None):
-    """State *card*'s terms in force from *effective_date*, flushed."""
-    set_terms(card.id, card.user_id, effective_date, {
-        **_terms(due_day, days), "credit_limit": credit_limit,
-    })
-    db.session.flush()
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    plan_charge(seed_user, card, seed_periods[0], "100.00", _JAN_12)
 
 
 class TestWhatItOwes:
@@ -117,7 +101,7 @@ class TestWhatItOwes:
         the paycheck than the pass's day, and inside the figure, as on the tile
         and the grid's column.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         _bought(seed_user, card, seed_periods)
 
         figures = _figures(card, _JAN_8)
@@ -133,9 +117,9 @@ class TestWhatItOwes:
         Jan 16, after the figure's day, so no line is above it.  Jan 2's row is
         dated before the pass's day, so it is no line at all.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         _bought(seed_user, card, seed_periods)
-        _payoff(seed_user, card)
+        payday_payoff(seed_user, card)
 
         figures = _figures(card, _JAN_8)
 
@@ -150,7 +134,7 @@ class TestWhatItOwes:
 
     def test_no_payment_has_no_line(self, seed_user, seed_periods):
         """A card no payment names has no payment line; the rest still stands."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         _bought(seed_user, card, seed_periods)
 
         figures = _figures(card, _JAN_8)
@@ -171,9 +155,9 @@ class TestTheLatestStatement:
         below zero) and grace is kept.  It is the listing's Jan 27 entry, field
         for field: one body prices both.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         _bought(seed_user, card, seed_periods)
-        _payoff(seed_user, card)
+        payday_payoff(seed_user, card)
         ctx = BalanceContext.build(card.user_id, as_of=_JAN_8)
 
         latest = _figures_off(card, ctx).statement.latest
@@ -195,15 +179,15 @@ class TestTheLatestStatement:
         $700 + $100 = $800, not below the $800 balance.  The payments alone,
         $700, would leave grace lost.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         add_txn(
             db.session, seed_user, seed_periods[0], "Visa refund",
             Decimal("100.00"), is_income=True, due_date=date(2026, 1, 10),
             account=card,
         )
         db.session.commit()
-        _one_off(seed_user, card, seed_periods[1], "700.00", date(2026, 1, 20))
+        one_off_payment(seed_user, card, seed_periods[1], "700.00", date(2026, 1, 20))
 
         latest = _figures(card, _JAN_8).statement.latest
 
@@ -224,10 +208,10 @@ class TestTheLatestStatement:
         $300; and everything on the card is $300.00 too.  The first payment
         after Jan 27 is Jan 29's $200.00.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _one_off(seed_user, card, seed_periods[1], "300.00", date(2026, 1, 20))
-        _one_off(seed_user, card, seed_periods[1], "200.00", date(2026, 1, 29))
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        one_off_payment(seed_user, card, seed_periods[1], "300.00", date(2026, 1, 20))
+        one_off_payment(seed_user, card, seed_periods[1], "200.00", date(2026, 1, 29))
 
         figures = _figures(card, _JAN_30)
         latest = figures.statement.latest
@@ -256,9 +240,9 @@ class TestTheLatestStatement:
         stands, $25.00 left; the statement is capped at what is owed now,
         $300.00.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _true_up(card, "300.00", date(2026, 1, 20))
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        true_up_card(card, "300.00", date(2026, 1, 20))
 
         latest = _figures(card, _JAN_30).statement.latest
 
@@ -278,8 +262,8 @@ class TestTheLatestStatement:
         paid, so all of it is left and grace is lost.  The next close is Feb 17
         (Mar 15 less 26).
         """
-        card = _card(seed_user)
-        _terms_from(card, date(2026, 1, 10), due_day=15, days=26)
+        card = a_visa(seed_user)
+        terms_in_force(card, date(2026, 1, 10), due_day=15, days=26)
         _bought(seed_user, card, seed_periods)
 
         statement = _figures(card, date(2026, 1, 22)).statement
@@ -309,10 +293,10 @@ class TestTheLatestStatement:
         payment that day pays, the Mar 5 statement: $800 + $100 (Feb 25) =
         $900.00, its minimum 2% of $900 = $18.00, so $25.00.
         """
-        card = _card(seed_user, due_day=15, days=23)
-        _terms_from(card, date(2026, 3, 1), due_day=15, days=10)
-        _spend(seed_user, card, seed_periods[2], "800.00", date(2026, 2, 10))
-        _spend(seed_user, card, seed_periods[3], "100.00", date(2026, 2, 25))
+        card = a_visa(seed_user, due_day=15, days=23)
+        terms_in_force(card, date(2026, 3, 1), due_day=15, days=10)
+        plan_charge(seed_user, card, seed_periods[2], "800.00", date(2026, 2, 10))
+        plan_charge(seed_user, card, seed_periods[3], "100.00", date(2026, 2, 25))
         ctx = BalanceContext.build(card.user_id, as_of=date(2026, 3, 3))
 
         statement = _figures_off(card, ctx).statement
@@ -358,9 +342,9 @@ class TestWhatWasLeftAtTheDueDate:
         $800.00.  Now Jan 29's $800 counts: $800 - $800 = $0.00 left three
         ways.  The first payment after the due date is Jan 29's $800.00.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _one_off(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 29))
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        one_off_payment(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 29))
 
         latest = _figures(card, _JAN_30).statement.latest
 
@@ -387,10 +371,10 @@ class TestWhatWasLeftAtTheDueDate:
         $0.00 against $800.00, lost it.  The true-up lowered the card by $0 -
         $900 owed: $900.00 on Jan 17 (ruling#5786 states it).
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         _bought(seed_user, card, seed_periods)
-        _payoff(seed_user, card)
-        _true_up(card, "0.00", date(2026, 1, 17))
+        payday_payoff(seed_user, card)
+        true_up_card(card, "0.00", date(2026, 1, 17))
 
         latest = _figures(card, date(2026, 1, 18)).statement.latest
 
@@ -432,9 +416,9 @@ class TestWhatWasLeftAtTheDueDate:
         (everything on the card at the end of Jan 26 is $800.00 too).
         Either way nothing is left now, and the drop is $800.00 on its day.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _true_up(card, "0.00", trued_up_on)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        true_up_card(card, "0.00", trued_up_on)
 
         latest = _figures(card, _JAN_30).statement.latest
 
@@ -451,9 +435,9 @@ class TestWhatWasLeftAtTheDueDate:
         $800.00 - $799.99 = $0.01 of the statement left by Jan 27, so it is
         paid in part; the $25.00 minimum is met by the $799.99.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _one_off(seed_user, card, seed_periods[1], "799.99", date(2026, 1, 20))
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        one_off_payment(seed_user, card, seed_periods[1], "799.99", date(2026, 1, 20))
 
         latest = _figures(card, _JAN_8).statement.latest
 
@@ -471,8 +455,8 @@ class TestCreditUsed:
 
         900 / 5,000 = 0.18.
         """
-        card = _dormant_card(seed_user)
-        _terms_from(card, _TERMS_FROM, 27, 22, credit_limit=Decimal("5000.00"))
+        card = a_visa_with_no_terms(seed_user)
+        terms_in_force(card, TERMS_FROM, 27, 22, credit_limit=Decimal("5000.00"))
         _bought(seed_user, card, seed_periods)
 
         assert _figures(card, _JAN_8).statement.credit_used == CreditUsed(
@@ -486,9 +470,9 @@ class TestCreditUsed:
         The $900.00 is as of Jan 15, under the $2,000.00 limit: $1,100.00 left,
         900 / 2,000 = 45.00% used.
         """
-        card = _dormant_card(seed_user)
-        _terms_from(card, _TERMS_FROM, 27, 22, credit_limit=Decimal("5000.00"))
-        _terms_from(card, date(2026, 1, 10), 27, 22, credit_limit=Decimal("2000.00"))
+        card = a_visa_with_no_terms(seed_user)
+        terms_in_force(card, TERMS_FROM, 27, 22, credit_limit=Decimal("5000.00"))
+        terms_in_force(card, date(2026, 1, 10), 27, 22, credit_limit=Decimal("2000.00"))
         _bought(seed_user, card, seed_periods)
 
         used = _figures(card, _JAN_8).statement.credit_used
@@ -500,9 +484,9 @@ class TestCreditUsed:
     @pytest.mark.usefixtures("seed_periods")
     def test_a_card_in_credit_uses_none(self, seed_user):
         """Trued up to a $50.00 credit: $5,050.00 left, 0% used."""
-        card = _dormant_card(seed_user)
-        _terms_from(card, _TERMS_FROM, 27, 22, credit_limit=Decimal("5000.00"))
-        _true_up(card, "-50.00", _JAN_4)
+        card = a_visa_with_no_terms(seed_user)
+        terms_in_force(card, TERMS_FROM, 27, 22, credit_limit=Decimal("5000.00"))
+        true_up_card(card, "-50.00", _JAN_4)
 
         used = _figures(card, _JAN_8).statement.credit_used
 
@@ -512,7 +496,7 @@ class TestCreditUsed:
 
     def test_no_limit_stated_has_none(self, seed_user, seed_periods):
         """Terms with no credit limit: no credit used, the statement all the same."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         _bought(seed_user, card, seed_periods)
 
         statement = _figures(card, _JAN_8).statement
@@ -531,9 +515,9 @@ class TestTheDayPath:
         $900, so $0.00 from Jan 16.  Jan 5 is the last day the Jan 5
         statement covers.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         _bought(seed_user, card, seed_periods)
-        _payoff(seed_user, card)
+        payday_payoff(seed_user, card)
 
         path = _figures(card, _JAN_8).statement.day_path
 
@@ -553,10 +537,10 @@ class TestTheDayPath:
         reach the card tomorrow, Jan 31: $800 - $500 = $300.00 from then.
         Jan 5 to Jan 31 is 27 days and Feb 1 to Feb 27 is 27: 54 points.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _one_off(seed_user, card, seed_periods[1], "300.00", date(2026, 1, 20))
-        _one_off(seed_user, card, seed_periods[1], "200.00", date(2026, 1, 29))
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        one_off_payment(seed_user, card, seed_periods[1], "300.00", date(2026, 1, 20))
+        one_off_payment(seed_user, card, seed_periods[1], "200.00", date(2026, 1, 29))
 
         path = _figures(card, _JAN_30).statement.day_path
 
@@ -577,8 +561,8 @@ class TestTheDayPath:
         The latest statement closed Jan 20, due Feb 15, and the Jan 5 one is
         still due Jan 27: the path runs Jan 20 to Feb 15 and marks both.
         """
-        card = _card(seed_user)
-        _terms_from(card, date(2026, 1, 10), due_day=15, days=26)
+        card = a_visa(seed_user)
+        terms_in_force(card, date(2026, 1, 10), due_day=15, days=26)
         _bought(seed_user, card, seed_periods)
 
         path = _figures(card, date(2026, 1, 22)).statement.day_path
@@ -587,87 +571,6 @@ class TestTheDayPath:
         assert path.owed_by_day[-1][0] == date(2026, 2, 15)
         assert path.closes == (date(2026, 1, 20),)
         assert path.due_dates == (_JAN_27, date(2026, 2, 15))
-
-
-class _Item(NamedTuple):
-    """Money out of a card as a test places it: what it is called, its figure, its day."""
-
-    name: str
-    amount: str
-    on: date
-
-
-def _bill(seed_user, card, period, item, **settled):
-    """A row of *item* on *card*, dated its day, committed.
-
-    Projected unless *settled* lays a settled state on it (:func:`add_txn`).
-    """
-    add_txn(
-        db.session, seed_user, period, item.name, Decimal(item.amount),
-        due_date=item.on, account=card, **settled,
-    )
-    db.session.commit()
-
-
-def _swipe(seed_user, envelope, card, item, posted_on=None):
-    """*item*, bought on its day under *envelope*, put on *card* by the add door's CC tick.
-
-    Posted on *posted_on* where given, the day the owner typed the bank took
-    it; else nobody has seen it post.  Committed.
-    """
-    entry_service.create_entry(
-        envelope.id, seed_user["user"].id, entry_service.EntryDetails(
-            figure=typed(Decimal(item.amount)), description=item.name,
-            purchased_on=item.on, on_card=True, card_account_id=card.id,
-            settle_day=(
-                None if posted_on is None
-                else an_entered_day(posted_on)
-            ),
-        ),
-    )
-    db.session.commit()
-
-
-def _envelope(seed_user, period, amount, account=None):
-    """A Groceries envelope of *amount* in *period*, on *account* or checking, committed."""
-    template = make_expense_template(
-        db.session, seed_user, amount=amount, name="Groceries",
-        category_key="Groceries", is_envelope=True,
-        **({"account": account} if account is not None else {}),
-    )
-    row = generate_row_of(template, period)
-    db.session.commit()
-    return row
-
-
-def _bought_this_cycle(seed_user, seed_periods):
-    """task#5609's example: three charges this cycle, and what is not one.
-
-    $800 Jan 3 (the Jan 5 statement's); Gas, $40, recorded as moved Jan 6;
-    Groceries, $100 Jan 12, and Books, $20 Feb 5, the closing day, planned; a
-    $15 refund Jan 10 (no charge); Dinner, $30 on Feb 6, the day after the close
-    (the next cycle's).
-
-    Returns:
-        The card.
-    """
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-    _bill(
-        seed_user, card, seed_periods[0], _Item("Gas", "40.00", date(2026, 1, 6)),
-        status_enum=StatusEnum.DONE, settled_amount=Decimal("40.00"),
-        settled_on=date(2026, 1, 6),
-    )
-    _spend(seed_user, card, seed_periods[0], "100.00", _JAN_12)
-    add_txn(
-        db.session, seed_user, seed_periods[0], "Visa refund",
-        Decimal("15.00"), is_income=True, due_date=date(2026, 1, 10),
-        account=card,
-    )
-    db.session.commit()
-    _bill(seed_user, card, seed_periods[2], _Item("Books", "20.00", date(2026, 2, 5)))
-    _bill(seed_user, card, seed_periods[2], _Item("Dinner", "30.00", date(2026, 2, 6)))
-    return card
 
 
 class TestThisCyclesPurchases:
@@ -687,7 +590,7 @@ class TestThisCyclesPurchases:
         5 one $800 + $40 + $100 + $20 - $15 = $945.00: the charges listed,
         $160.00, are what it took in beyond the Jan 5 one, less the refund.
         """
-        card = _bought_this_cycle(seed_user, seed_periods)
+        card = card_with_a_cycle_of_charges(seed_user, seed_periods)
         ctx = BalanceContext.build(card.user_id, as_of=_JAN_8)
 
         this_cycle = _figures_off(card, ctx).statement.purchases.charges
@@ -721,13 +624,13 @@ class TestThisCyclesPurchases:
         listed Jan 6, recorded.  Shell, $25 bought Jan 7 and not seen to post,
         is listed Jan 7, not recorded.
         """
-        card = _card(seed_user)
-        groceries = _envelope(seed_user, seed_periods[0], "200.00")
-        _swipe(
-            seed_user, groceries, card, _Item("Kroger", "55.00", _JAN_3),
+        card = a_visa(seed_user)
+        groceries = groceries_envelope(seed_user, seed_periods[0], "200.00")
+        swipe_charge(
+            seed_user, groceries, card, Charge("Kroger", "55.00", _JAN_3),
             posted_on=date(2026, 1, 6),
         )
-        _swipe(seed_user, groceries, card, _Item("Shell", "25.00", date(2026, 1, 7)))
+        swipe_charge(seed_user, groceries, card, Charge("Shell", "25.00", date(2026, 1, 7)))
         ctx = BalanceContext.build(card.user_id, as_of=_JAN_8)
 
         statement = _figures_off(card, ctx).statement
@@ -754,10 +657,10 @@ class TestThisCyclesPurchases:
         The day it posted decides, and the closing day is the statement's last:
         the Jan 5 statement is $55.00 and the cycle after it lists nothing.
         """
-        card = _card(seed_user)
-        groceries = _envelope(seed_user, seed_periods[0], "200.00")
-        _swipe(
-            seed_user, groceries, card, _Item("Kroger", "55.00", _JAN_3),
+        card = a_visa(seed_user)
+        groceries = groceries_envelope(seed_user, seed_periods[0], "200.00")
+        swipe_charge(
+            seed_user, groceries, card, Charge("Kroger", "55.00", _JAN_3),
             posted_on=_JAN_5,
         )
 
@@ -778,7 +681,7 @@ class TestThisCyclesPurchases:
         self, seed_user, read_on, latest_closed,
     ):
         """Read Feb 5 the latest statement is Jan 5's, its last day not over; Feb 6, Feb 5's."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
 
         statement = _figures(card, read_on).statement
 
@@ -795,8 +698,8 @@ class TestThisCyclesPurchases:
         card takes it in Jan 9: the Jan 5 statement is $0.00 and the Feb 5 one
         $800.00.  The list puts it Jan 9, in the cycle that statement ends.
         """
-        card = _card(seed_user)
-        row = _envelope(seed_user, seed_periods[0], "800.00", account=card)
+        card = a_visa(seed_user)
+        row = groceries_envelope(seed_user, seed_periods[0], "800.00", on_card=card)
         ctx = BalanceContext.build(card.user_id, as_of=_JAN_8)
 
         statement = _figures_off(card, ctx).statement
@@ -821,11 +724,13 @@ class TestThisCyclesPurchases:
         Jan 12, and Books, $20 Jan 20, its closing day.  Dinner, $30 on Jan 21,
         is the next cycle's, and Jan 3's $800 the last one's.
         """
-        card = _card(seed_user)
-        _terms_from(card, date(2026, 1, 10), due_day=15, days=26)
+        card = a_visa(seed_user)
+        terms_in_force(card, date(2026, 1, 10), due_day=15, days=26)
         _bought(seed_user, card, seed_periods)
-        _bill(seed_user, card, seed_periods[1], _Item("Books", "20.00", date(2026, 1, 20)))
-        _bill(seed_user, card, seed_periods[1], _Item("Dinner", "30.00", date(2026, 1, 21)))
+        place_charge(seed_user, card, seed_periods[1], Charge("Books", "20.00", date(2026, 1, 20)))
+        place_charge(
+            seed_user, card, seed_periods[1], Charge("Dinner", "30.00", date(2026, 1, 21)),
+        )
 
         statement = _figures(card, _JAN_12).statement
 
@@ -853,7 +758,7 @@ class TestThisCyclesPurchases:
         estimate, on Jun 10, not recorded.  The day path steps on it too: $500.00
         owed Jun 9 (the saved Jan 10 to May 10 bills, 5 x $100), $600.00 Jun 10.
         """
-        card = _card(seed_user, due_day=15, days=26)
+        card = a_visa(seed_user, due_day=15, days=26)
         _bill_on_the_10th(seed_user, card)
 
         statement = _figures(card, date(2026, 5, 21)).statement
@@ -879,9 +784,9 @@ class TestWhatACardCannotAnswer:
         $800 bought Jan 3, payoff rows each payday, which read no terms: owed
         $800.00 as of Jan 15, and Jan 16's row pays it.
         """
-        card = _dormant_card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        _payoff(seed_user, card)
+        card = a_visa_with_no_terms(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        payday_payoff(seed_user, card)
 
         figures = _figures(card, _JAN_8)
 
@@ -900,9 +805,9 @@ class TestWhatACardCannotAnswer:
         and 53 fortnights is Jan 16 2026, which pays the $250.00.  No line was
         drawn until then.
         """
-        card = _card(seed_user)
-        _payoff(seed_user, card)
-        _true_up(card, "250.00", _JAN_3)
+        card = a_visa(seed_user)
+        payday_payoff(seed_user, card)
+        true_up_card(card, "250.00", _JAN_3)
 
         figures = _figures(card, _JAN_8)
 

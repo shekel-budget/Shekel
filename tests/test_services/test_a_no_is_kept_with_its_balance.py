@@ -34,16 +34,14 @@ from app.services.transfer_service import (
     still_asked,
     went_down,
 )
+from tests._card_charges import groceries_envelope, swipe_card
+from tests._card_payments import one_off_payment, payday_payoff
+from tests._card_terms import a_visa
 from tests._cards import tick_the_purchases
 from tests._events import transferred
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_card_repeating_row_moved import _row_of
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_bill_counts_from_its_date import (
-    _envelope,
-    _swipe,
-)
-from tests.test_services.test_card_payment_follows_what_is_owed import _payoff, _true_up
-from tests.test_services.test_card_payment_price import _card, _one_off
 
 _JAN_5 = date(2026, 1, 5)
 _JAN_16 = date(2026, 1, 16)
@@ -65,24 +63,24 @@ def _on_jan_29():
 @pytest.fixture(name="card")
 def _the_card(seed_user):
     """A card owing nothing."""
-    return _card(seed_user)
+    return a_visa(seed_user)
 
 
 @pytest.fixture(name="payoff")
 def _the_payoff(seed_user, seed_periods, card):
     """The payoff of everything owed, one each payday of the schedule."""
     assert seed_periods[1].start_date == _JAN_16, "the example's paydays"
-    return _payoff(seed_user, card)
+    return payday_payoff(seed_user, card)
 
 
 @pytest.fixture(name="lower")
 def _lower(seed_user, seed_periods, card, payoff):
     """The example, its $600.00 unexplained and nobody asked; Jan 30's payment."""
-    _true_up(card, "200.00", _JAN_17)
-    envelope = _envelope(seed_user, seed_periods[1], "650.00")
-    _swipe(seed_user, envelope, card, "400.00", _JAN_20)
-    _swipe(seed_user, envelope, card, "250.00", _JAN_27)
-    _true_up(card, "250.00", _JAN_28)
+    true_up_card(card, "200.00", _JAN_17)
+    envelope = groceries_envelope(seed_user, seed_periods[1], "650.00")
+    swipe_card(seed_user, envelope, card, "400.00", _JAN_20)
+    swipe_card(seed_user, envelope, card, "250.00", _JAN_27)
+    true_up_card(card, "250.00", _JAN_28)
     tick_the_purchases(card)
     return _row_of(payoff, _JAN_30)
 
@@ -95,10 +93,11 @@ def _lower_by_two(seed_user, seed_periods, card, payoff):
     and Jan 30's the 1,300 - 500 = $800.00 bought since.
     """
     for period, amount, day in ((0, "500.00", _JAN_5), (1, "800.00", _JAN_20)):
-        _swipe(
-            seed_user, _envelope(seed_user, seed_periods[period], amount), card, amount, day,
+        swipe_card(
+            seed_user, groceries_envelope(seed_user, seed_periods[period], amount), card, amount,
+            day,
         )
-    _true_up(card, "0.00", _JAN_28)
+    true_up_card(card, "0.00", _JAN_28)
     tick_the_purchases(card)
     return _row_of(payoff, _JAN_16), _row_of(payoff, _JAN_30)
 
@@ -234,11 +233,12 @@ def test_a_no_about_an_extra_payment_keeps_nothing(seed_user, seed_periods, card
     The balance is no lower than the records, so nothing is said of what lowered it.
     """
     assert _row_of(payoff, _JAN_30) is not None
-    _swipe(
-        seed_user, _envelope(seed_user, seed_periods[1], "100.00"), card, "100.00", _JAN_20,
+    swipe_card(
+        seed_user, groceries_envelope(seed_user, seed_periods[1], "100.00"), card, "100.00",
+        _JAN_20,
     )
-    extra = _one_off(seed_user, card, seed_periods[2], "50.00", _JAN_30)
-    _true_up(card, "100.00", _JAN_28)
+    extra = one_off_payment(seed_user, card, seed_periods[2], "50.00", _JAN_30)
+    true_up_card(card, "100.00", _JAN_28)
     last = cash_ledger.cash_anchor_facts(card.id)[-1]
 
     transfer_service.update_transfer(

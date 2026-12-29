@@ -36,19 +36,13 @@ from app.services.transfer_service import (
     still_asked,
     went_down,
 )
+from tests._card_charges import groceries_envelope, swipe_card
+from tests._card_payments import checking_and_card, one_off_payment
 from tests._cards import tick_the_purchases
 from tests._events import all_events, event, event_of, shown
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_card_repeating_row_moved import _row_of
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_bill_counts_from_its_date import (
-    _envelope,
-    _swipe,
-)
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import _one_off
 
 from .test_a_cards_balance_is_saved_with_its_ticks import _last_balance, _refusal, _save, _ticked
 
@@ -76,7 +70,7 @@ def _ends_at(seed_user, card):
     """What checking holds once the card is paid off."""
     def read():
         db.session.expire_all()
-        checking, held = _balances(seed_user, card, _FEB_10, _FEB_27)
+        checking, held = checking_and_card(seed_user, card, _FEB_10, _FEB_27)
         assert held == Decimal("0.00"), "the card is paid off"
         return checking
     return read
@@ -125,8 +119,9 @@ class TestTheNextPayment:
 
         1,000 - 600 - 220 - 100 = $80.00.
         """
-        _swipe(
-            seed_user, _envelope(seed_user, seed_periods[2], "100.00"), card, "100.00", _FEB_5,
+        swipe_card(
+            seed_user, groceries_envelope(seed_user, seed_periods[2], "100.00"), card, "100.00",
+            _FEB_5,
         )
         bought = max(event.ref for event in all_events() if event.ref is not None)
         ticked = _ticked(bought)
@@ -150,7 +145,7 @@ class TestTheNextPayment:
 
     def test_marking_it_paid_asks_the_same(self, card, payoff):
         """The payment's popup: $220.00 lower, all it was set to pay; and again after his No."""
-        _true_up(card, "0.00", _FEB_10)
+        true_up_card(card, "0.00", _FEB_10)
         first = self._asked_in_the_popup(card, payoff)
         assert (first.already_in, first.drop.lower_by, first.drop.set_to_pay) == (
             None, Decimal("220.00"), Decimal("220.00"),
@@ -180,7 +175,7 @@ def test_a_payment_moved_to_where_a_balance_could_hold_it_asks_first(card, payof
 
     Jan 28's $250.00 is $600.00 lower, so the new date is saved first and the question asked.
     """
-    _true_up(card, "250.00", _JAN_28)
+    true_up_card(card, "250.00", _JAN_28)
     tick_the_purchases(card)
     payment = _row_of(payoff, _FEB_13)
     assert len(bought) == 2
@@ -213,11 +208,12 @@ def _both_sent(seed_user, seed_periods, card, bought):
     Jan 28's $220.00 is 850 - 220 = $630.00 lower.  $300.00 is bought Feb 5, and Feb 10's
     $300.00 is 220 + 300 - 300 = $220.00 lower.
     """
-    _true_up(card, "220.00", _JAN_28)
-    _swipe(
-        seed_user, _envelope(seed_user, seed_periods[2], "300.00"), card, "300.00", _FEB_5,
+    true_up_card(card, "220.00", _JAN_28)
+    swipe_card(
+        seed_user, groceries_envelope(seed_user, seed_periods[2], "300.00"), card, "300.00",
+        _FEB_5,
     )
-    _true_up(card, "300.00", _FEB_10)
+    true_up_card(card, "300.00", _FEB_10)
     since = max(event.ref for event in all_events() if event.ref is not None)
     for purchase, day in zip((*bought, since), (_JAN_21, _JAN_28, _FEB_5), strict=True):
         what = event(purchase)
@@ -281,8 +277,8 @@ def test_one_he_said_no_about_is_asked_about_later_balances_alone(
     off what Jan 30's was set to pay since: 250 - 50 = $200.00.  Under checking, the grid
     says 150 + 50 = $200.00 may be sent.
     """
-    extra = _one_off(seed_user, card, seed_periods[2], "50.00", _FEB_5)
-    _true_up(card, "250.00", _JAN_28)
+    extra = one_off_payment(seed_user, card, seed_periods[2], "50.00", _FEB_5)
+    true_up_card(card, "250.00", _JAN_28)
     tick_the_purchases(card)
     first = _row_of(payoff, _JAN_30)
     said_no = next(
@@ -295,7 +291,7 @@ def test_one_he_said_no_about_is_asked_about_later_balances_alone(
     )
     db.session.commit()
     assert len(bought) == 2
-    _true_up(card, "100.00", _FEB_10)
+    true_up_card(card, "100.00", _FEB_10)
 
     asked = {payment.transfer_id: _asked(payment) for payment in _open(card).in_turn}
 
@@ -319,7 +315,7 @@ class TestWhatThePageSaysWentDown:
     @pytest.mark.usefixtures("refunded")
     def test_a_balance_since_the_close_is_counted_by_itself(self, card):
         """$210.00 typed for Feb 10 after another $10.00 back: $10.00, not $40.00."""
-        _true_up(card, "210.00", _FEB_10)
+        true_up_card(card, "210.00", _FEB_10)
 
         assert _went_down(card, _FEB_5) == (Decimal("10.00"), _FEB_10)
         assert _went_down(card, _JAN_5) == (Decimal("40.00"), _FEB_10)

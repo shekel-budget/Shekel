@@ -35,14 +35,12 @@ from app.services.balance_at import BalanceContext, card_payments_through
 from app.services.card_page import card_page_figures
 from app.services.card_terms import load_card_term_versions
 from app.utils.dates import display_today
+from tests._card_charges import plan_charge
+from tests._card_payments import due_date_payment, payday_payoff, payment_due
+from tests._card_terms import a_visa
 from tests._the_only import the_only
 from tests._test_helpers import freeze_today, rebuild_calendar
 from tests.test_routes.test_card_repeating_row_moved import _bill, _standing
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _payoff,
-    _scheduled,
-)
-from tests.test_services.test_card_payment_price import _card, _row, _spend
 
 _MAY_3 = date(2026, 5, 3)
 _MAY_8 = date(2026, 5, 8)
@@ -102,10 +100,10 @@ def _paid_each_payday(seed_user, paychecks):
     Returns:
         ``(card, payment)``.
     """
-    card = _card(seed_user)
-    _spend(seed_user, card, paychecks[_LAST_OF_TEN], "800.00", _MAY_9)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, paychecks[_LAST_OF_TEN], "800.00", _MAY_9)
     _bill(seed_user, card, _JUN_1, price="60.00")
-    return card, _payoff(seed_user, card)
+    return card, payday_payoff(seed_user, card)
 
 
 class TestPaidEachPayday:
@@ -175,7 +173,7 @@ class TestPaidEachPayday:
         paychecks pays; the page drew no line for it until this task.
         """
         card, payment = _paid_each_payday(seed_user, paychecks)
-        _spend(seed_user, card, paychecks[_LAST_OF_TEN - 1], "100.00", _MAY_3)
+        plan_charge(seed_user, card, paychecks[_LAST_OF_TEN - 1], "100.00", _MAY_3)
         today = (_MAY_8, Decimal("100.00"))
 
         assert _recurring(seed_user, payment, _MAY_8) == today
@@ -192,7 +190,7 @@ class TestPaidEachPayday:
         saved it was the last row there was.
         """
         card, payment = _paid_each_payday(seed_user, paychecks)
-        row = _row(payment, _MAY_8)
+        row = payment_due(payment, _MAY_8)
         transfer_service.update_transfer(
             row.id, row.user_id, status_id=ref_cache.status_id(StatusEnum.CANCELLED),
         )
@@ -215,10 +213,10 @@ class TestPaidOnItsDueDates:
         The other transfer lowers what May 27 pays, 800 - 100 = $700.00, and is no payment
         of this one's: naming it would say May 23 and $100.00.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, paychecks[_LAST_OF_TEN - 1], "800.00", _MAY_3)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, paychecks[_LAST_OF_TEN - 1], "800.00", _MAY_3)
         _standing(seed_user, card, date(2026, 5, 23), price="100.00")
-        payment = _scheduled(seed_user, card)
+        payment = due_date_payment(seed_user, card)
         pays = (_MAY_27, Decimal("700.00"))
 
         assert _recurring(seed_user, payment, _MAY_10) == pays
@@ -233,10 +231,10 @@ class TestPaidOnItsDueDates:
         A saved row, and yet not the next: May 27's comes first and pays the statement.
         What the row dated Jun 1 asks for beside it is step#7077's.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, paychecks[_LAST_OF_TEN - 1], "800.00", _MAY_3)
-        payment = _scheduled(seed_user, card)
-        row = _row(payment, date(2026, 4, 27))
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, paychecks[_LAST_OF_TEN - 1], "800.00", _MAY_3)
+        payment = due_date_payment(seed_user, card)
+        row = payment_due(payment, date(2026, 4, 27))
         transfer_service.update_transfer(
             row.id, row.user_id,
             pay_period_id=paychecks[_LAST_OF_TEN].id, due_date=_JUN_1,
@@ -251,9 +249,9 @@ class TestPaidOnItsDueDates:
 
 def test_an_archived_payment_has_none_to_come(seed_user, seed_periods):
     """Archived, read May 25: $0.00 in the Archived drawer, as before; nothing repeats from it."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[_LAST_OF_TEN], "800.00", _MAY_9)
-    payment = _payoff(seed_user, card)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[_LAST_OF_TEN], "800.00", _MAY_9)
+    payment = payday_payoff(seed_user, card)
     payment.archive(display_today())
     db.session.commit()
 

@@ -22,6 +22,7 @@ from app.models.savings_goal import SavingsGoal
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
 from app.services.paycheck_contributions import contributions_per_paycheck
+from tests._card_payments import worked_out_payment
 from tests._test_helpers import (
     create_account_of_type,
     make_investment_account,
@@ -33,7 +34,6 @@ from tests.test_routes.test_a_save_from_a_later_date import _moved_to
 from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
 from tests.test_routes.test_the_card_payment_door import _card
-from tests.test_services.test_card_payment_price import _works_out
 
 _NOV_28 = date(2025, 11, 28)
 _DEC_8 = date(2025, 12, 8)
@@ -125,7 +125,7 @@ class TestWhatCheckingMustCover:
         then.
         """
         card = _card(seed_user)
-        _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
         with _later(auth_client, _DEC_10):
             _saved(auth_client, phone, account_id=str(card.id), **_FROM_MAR_1)
 

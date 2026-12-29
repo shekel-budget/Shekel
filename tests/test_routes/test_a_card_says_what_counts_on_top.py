@@ -23,15 +23,20 @@ from werkzeug.datastructures import MultiDict
 from app.extensions import db
 from app.services import transaction_service
 from app.services.cash_ledger import governing_anchor
+from tests._card_charges import (
+    groceries_envelope,
+    only_purchase_on,
+    plan_charge,
+    swipe_card,
+    swiped_from_checking,
+)
+from tests._card_payments import one_off_payment
+from tests._card_terms import a_visa
 from tests._events import bought, event
 from tests._statement_forms import form_fields
 from tests._test_helpers import add_txn, create_account_via_service
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought
-from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import _card, _one_off, _spend
-from tests.test_services.test_card_reconcile_tick_keeps_its_date import _the_swipe
 
 _JAN_17 = date(2026, 1, 17)
 _JAN_18 = date(2026, 1, 18)
@@ -60,9 +65,9 @@ def _words(response):
 
 def _spent_on_the_card(seed_user, seed_periods):
     """The module's Visa: ``(card, the $55.00 purchase)``."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[1], "250.00", _JAN_17)
-    return card, _bought(seed_user, seed_periods, card, _JAN_18)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[1], "250.00", _JAN_17)
+    return card, swiped_from_checking(seed_user, seed_periods, card, _JAN_18)
 
 
 def _opened_jan_20(seed_user, seed_periods, kind, held):
@@ -72,9 +77,9 @@ def _opened_jan_20(seed_user, seed_periods, kind, held):
     )
     db.session.commit()
     if kind == "Credit Card":
-        _bought(seed_user, seed_periods, account, _JAN_18)
+        swiped_from_checking(seed_user, seed_periods, account, _JAN_18)
     else:
-        row = _envelope(seed_user, seed_periods[1], "500.00", on_card=account)
+        row = groceries_envelope(seed_user, seed_periods[1], "500.00", on_card=account)
         bought(row, Decimal("55.00"), _JAN_18)
         db.session.commit()
     return account
@@ -155,7 +160,7 @@ class TestTheBalanceForm:
         the records leave it out too (step#1226's Decision).  It checks the records, so
         the form says whether the two match (ruling#7032).
         """
-        row = _envelope(seed_user, seed_periods[1], "500.00")
+        row = groceries_envelope(seed_user, seed_periods[1], "500.00")
         bought(row, Decimal("55.00"), _JAN_18)
         db.session.commit()
         words = _words(_preview(auth_client, seed_user["account"], _JAN_20, "945.00"))
@@ -177,7 +182,7 @@ class TestTheOutstandingDifferenceCard:
         step#1035 the books read -$250.00 and the purchases -$55.00.
         """
         card, _ = _spent_on_the_card(seed_user, seed_periods)
-        _true_up(card, "250.00", _JAN_20)
+        true_up_card(card, "250.00", _JAN_20)
 
         words = _words(auth_client.get(f"/accounts/{card.id}/outstanding-difference"))
 
@@ -191,7 +196,7 @@ class TestTheOutstandingDifferenceCard:
     def test_ticked_the_line_is_gone(self, auth_client, seed_user, seed_periods):
         """$305.00 typed and the purchase ticked: $0.00 apart, nothing left out."""
         card, _ = _spent_on_the_card(seed_user, seed_periods)
-        _true_up(card, "305.00", _JAN_20)
+        true_up_card(card, "305.00", _JAN_20)
         assert _tick_all(auth_client, card).status_code == 200
 
         words = _words(auth_client.get(f"/accounts/{card.id}/outstanding-difference"))
@@ -208,7 +213,7 @@ class TestTheCardsList:
     ):
         """"1 purchase ($55.00) counting on top of that balance until ticked"."""
         card, _ = _spent_on_the_card(seed_user, seed_periods)
-        _true_up(card, "250.00", _JAN_20)
+        true_up_card(card, "250.00", _JAN_20)
 
         words = _words(_list(auth_client, card))
 
@@ -243,9 +248,9 @@ class TestTheCardsList:
         self, auth_client, seed_user, seed_periods,
     ):
         """The purchase alone on the card, ticked: the empty list's card words."""
-        card = _card(seed_user)
-        purchase = _bought(seed_user, seed_periods, card, _JAN_18)
-        _true_up(card, "55.00", _JAN_20)
+        card = a_visa(seed_user)
+        purchase = swiped_from_checking(seed_user, seed_periods, card, _JAN_18)
+        true_up_card(card, "55.00", _JAN_20)
 
         words = _words(_tick_all(auth_client, card))
 
@@ -264,9 +269,9 @@ class TestTheCardsList:
         The envelope's own close is offered too, at the $55.00 it holds.
         """
         checking = seed_user["account"]
-        row = _envelope(seed_user, seed_periods[1], "500.00")
+        row = groceries_envelope(seed_user, seed_periods[1], "500.00")
         bought(row, Decimal("55.00"), _JAN_18)
-        _true_up(checking, "-1000.00", _JAN_20)
+        true_up_card(checking, "-1000.00", _JAN_20)
 
         words = _words(_list(auth_client, checking))
         assert (
@@ -306,14 +311,14 @@ class TestWhatTheListCounts:
 
     def _says(self, client, account):
         """*account*'s list for a balance typed Jan 20, as one line of words."""
-        _true_up(account, "250.00", _JAN_20)
+        true_up_card(account, "250.00", _JAN_20)
         return _words(_list(client, account))
 
     def test_two_bills_on_the_card_are_charges(
         self, auth_client, seed_user, seed_periods,
     ):
         """$250.00 and $40.00 on the Visa: 250 + 40 = $290.00 in 2 charges."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         self._planned(seed_user, seed_periods[1], card, "250.00")
         self._planned(seed_user, seed_periods[1], card, "40.00")
 
@@ -324,8 +329,8 @@ class TestWhatTheListCounts:
 
     def test_a_transfer_in_is_a_payment(self, auth_client, seed_user, seed_periods):
         """$100.00 from checking to the Visa: a payment on the Visa's list, never a deposit."""
-        card = _card(seed_user)
-        _one_off(seed_user, card, seed_periods[1], "100.00", _JAN_17)
+        card = a_visa(seed_user)
+        one_off_payment(seed_user, card, seed_periods[1], "100.00", _JAN_17)
 
         words = self._says(auth_client, card)
 
@@ -339,7 +344,7 @@ class TestWhatTheListCounts:
         self, auth_client, seed_user, seed_periods,
     ):
         """$15.00 coming back to the Visa, under a "Refunds" heading."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         self._planned(seed_user, seed_periods[1], card, "15.00", is_income=True)
 
         words = self._says(auth_client, card)
@@ -358,7 +363,7 @@ class TestWhatTheListCounts:
         It counts on top of the balance as a purchase below zero does (bank_import:R-II);
         the heading above it is the card's.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = self._planned(seed_user, seed_periods[1], None, "15.00", is_income=True)
         transaction_service.settle_transaction(row, tender_account_id=card.id)
         db.session.commit()
@@ -374,7 +379,7 @@ class TestWhatTheListCounts:
     def test_each_is_summed_apart(self, auth_client, seed_user, seed_periods):
         """$55.00 bought, a $250.00 bill, $100.00 paid in and $15.00 back: four totals."""
         card, _ = _spent_on_the_card(seed_user, seed_periods)
-        _one_off(seed_user, card, seed_periods[1], "100.00", _JAN_17)
+        one_off_payment(seed_user, card, seed_periods[1], "100.00", _JAN_17)
         self._planned(seed_user, seed_periods[1], card, "15.00", is_income=True)
 
         assert (
@@ -392,7 +397,7 @@ class TestWhatTheListCounts:
         """
         checking = seed_user["account"]
         self._planned(seed_user, seed_periods[1], checking, "250.00")
-        _one_off(seed_user, _card(seed_user), seed_periods[1], "100.00", _JAN_17)
+        one_off_payment(seed_user, a_visa(seed_user), seed_periods[1], "100.00", _JAN_17)
         self._planned(seed_user, seed_periods[1], checking, "15.00", is_income=True)
 
         words = self._says(auth_client, checking)
@@ -426,9 +431,9 @@ class TestARowCreditPutOnTheCard:
         One line under Bills, the row's name and paycheck on it, not a heading over a list
         of one.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         self._put_there(auth_client, seed_user, seed_periods)
-        _true_up(card, "250.00", _JAN_20)
+        true_up_card(card, "250.00", _JAN_20)
 
         response = _list(auth_client, card)
         page, words = response.get_data(as_text=True), _words(response)
@@ -504,7 +509,7 @@ class TestTheDayTheCardsBooksOpen:
 
         assert response.status_code == 400
         assert "books open on 2026-01-20" in _words(response)
-        assert _the_swipe(card).side.bank_day is None
+        assert only_purchase_on(card).side.bank_day is None
 
     def test_doing_what_it_says_works(self, auth_client, seed_user, seed_periods):
         """$250.00 typed again for Jan 21 and the $55.00 ticked there: $250.00 owed that day.
@@ -527,7 +532,7 @@ class TestTheDayTheCardsBooksOpen:
 
         assert saved.status_code == 200
 
-        assert _the_swipe(card).side.bank_day.day == _JAN_21
+        assert only_purchase_on(card).side.bank_day.day == _JAN_21
         words = _words(_preview(auth_client, card, _JAN_22, "250.00"))
         assert "Your records $250.00 You entered $250.00 Difference $0.00" in words
         assert "count on top" not in words
@@ -577,13 +582,13 @@ class TestThePurchaseRow:
         The same for a purchase ticked CC under a checking row and for one under a row
         that lives on the card.
         """
-        card = _card(seed_user)
-        row = _envelope(
+        card = a_visa(seed_user)
+        row = groceries_envelope(
             seed_user, seed_periods[1], "500.00",
             on_card=card if row_on_the_card else None,
         )
-        _swipe(seed_user, row, card, "55.00", _JAN_18)
-        _true_up(card, "55.00", _JAN_20)
+        swipe_card(seed_user, row, card, "55.00", _JAN_18)
+        true_up_card(card, "55.00", _JAN_20)
         assert self._titles(auth_client, row) == [(
             "Not yet seen to post, so it counts on top of the balance you type for the "
             "card. Tick it on the card's list once it posts.",
@@ -601,7 +606,7 @@ class TestThePurchaseRow:
         self, auth_client, seed_user, seed_periods,
     ):
         """One not posted and one posted Jan 18, from checking."""
-        row = _envelope(seed_user, seed_periods[1], "500.00")
+        row = groceries_envelope(seed_user, seed_periods[1], "500.00")
         bought(row, Decimal("30.00"), _JAN_17)
         bought(row, Decimal("55.00"), _JAN_18, bank_day=_JAN_18)
         db.session.commit()
@@ -623,8 +628,8 @@ class TestThePurchaseRow:
         self, auth_client, seed_user, seed_periods,
     ):
         """The phone card draws the list from the grid's own context, key by key."""
-        card = _card(seed_user)
-        _bought(seed_user, seed_periods, card, _JAN_18)
+        card = a_visa(seed_user)
+        swiped_from_checking(seed_user, seed_periods, card, _JAN_18)
 
         page = auth_client.get("/grid")
 

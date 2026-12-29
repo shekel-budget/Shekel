@@ -44,6 +44,8 @@ from app.services.cash_ledger import amounts_by_key
 from app.services.generation_schedule import GenerationSchedule
 from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
+from tests._card_payments import checking_and_card, due_date_payment, payday_payoff, payment_price
+from tests._card_terms import a_visa
 from tests._statement_forms import form_fields
 from tests._test_helpers import (
     create_account_of_type,
@@ -52,15 +54,9 @@ from tests._test_helpers import (
     state_template_price,
     leftover_answer_for,
 )
+from tests._typed_balances import true_up_card
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _payoff,
-    _scheduled,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import _card, _price
 
 _ZERO = Decimal("0.00")
 _JAN_16 = date(2026, 1, 16)
@@ -269,17 +265,17 @@ class TestARepeatingBillMoved:
         The true-up cannot hold it, so Jan 30 pays $100.00 and checking is 1,000 - 100 =
         $900.00.  Left on Jan 30 it paid Feb 13 and checking read $1,000.00 on Jan 30.
         """
-        card = _card(seed_user)
-        payoff = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payoff = payday_payoff(seed_user, card)
         bill = _bill(seed_user, card, _JAN_30)
-        _true_up(card, "0.00", _JAN_20)
+        true_up_card(card, "0.00", _JAN_20)
         row = _row_of(bill, _JAN_30)
 
         _move(auth_client, row, seed_periods[1])
 
         assert _dates(row) == (_JAN_22, _JAN_30)
-        assert _price(payoff, _JAN_30, _JAN_22) == Decimal("100.00")
-        assert _balances(seed_user, card, _JAN_22, _JAN_30)[0] == Decimal("900.00")
+        assert payment_price(payoff, _JAN_30, _JAN_22) == Decimal("100.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_30)[0] == Decimal("900.00")
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_example_2_moved_forward_it_follows_its_paycheck(
@@ -289,18 +285,18 @@ class TestARepeatingBillMoved:
 
         Checking is 1,000 - 100 = $900.00 on Feb 27.  Left on Jan 30, Feb 13 paid it.
         """
-        card = _card(seed_user)
-        payoff = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payoff = payday_payoff(seed_user, card)
         bill = _bill(seed_user, card, _JAN_30)
-        _true_up(card, "0.00", _JAN_20)
+        true_up_card(card, "0.00", _JAN_20)
         row = _row_of(bill, _JAN_30)
 
         _move(auth_client, row, seed_periods[3])
 
         assert _dates(row) == (_FEB_13, _JAN_30)
-        assert _price(payoff, _FEB_13, _JAN_22) == _ZERO
-        assert _price(payoff, _FEB_27, _JAN_22) == Decimal("100.00")
-        assert _balances(seed_user, card, _JAN_22, _FEB_27)[0] == Decimal("900.00")
+        assert payment_price(payoff, _FEB_13, _JAN_22) == _ZERO
+        assert payment_price(payoff, _FEB_27, _JAN_22) == Decimal("100.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _FEB_27)[0] == Decimal("900.00")
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_example_3_across_a_price_change_it_is_re_priced(
@@ -310,28 +306,28 @@ class TestARepeatingBillMoved:
 
         Checking is 1,000 - 120 = $880.00 on Feb 27.  Left on Jan 30 it read $100.00.
         """
-        card = _card(seed_user)
-        payoff = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payoff = payday_payoff(seed_user, card)
         bill = _bill(seed_user, card, _JAN_30)
         state_template_price(bill, Decimal("120.00"), effective_on=_FEB_1)
         db.session.commit()
-        _true_up(card, "0.00", _JAN_20)
+        true_up_card(card, "0.00", _JAN_20)
         row = _row_of(bill, _JAN_30)
         assert _reads(row, _JAN_22) == Decimal("100.00")
 
         _move(auth_client, row, seed_periods[3])
 
         assert _reads(row, _JAN_22) == Decimal("120.00")
-        assert _price(payoff, _FEB_27, _JAN_22) == Decimal("120.00")
-        assert _balances(seed_user, card, _JAN_22, _FEB_27)[0] == Decimal("880.00")
+        assert payment_price(payoff, _FEB_27, _JAN_22) == Decimal("120.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _FEB_27)[0] == Decimal("880.00")
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_a_typed_over_figure_is_not_re_priced(
         self, auth_client, seed_user, seed_periods,
     ):
         """The same move of a row typed to $150: it owns its figure, and stays $150."""
-        card = _card(seed_user)
-        _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payday_payoff(seed_user, card)
         bill = _bill(seed_user, card, _JAN_30)
         state_template_price(bill, Decimal("120.00"), effective_on=_FEB_1)
         db.session.commit()
@@ -349,8 +345,8 @@ class TestARepeatingBillMoved:
         self, auth_client, seed_user, seed_periods,
     ):
         """The row answers its occurrence, so a pass writes no second row for Jan 30."""
-        card = _card(seed_user)
-        _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payday_payoff(seed_user, card)
         bill = _bill(seed_user, card, _JAN_30)
         row = _row_of(bill, _JAN_30)
         before = db.session.query(Transaction).filter_by(template_id=bill.id).count()
@@ -375,10 +371,10 @@ class TestABillAlreadyBought:
 
         The true-up holds it, so it counts once and checking is $900.00 on Feb 13.
         """
-        card = _card(seed_user)
-        _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payday_payoff(seed_user, card)
         bill = _bill(seed_user, card, _JAN_16)
-        _true_up(card, "100.00", _JAN_20)
+        true_up_card(card, "100.00", _JAN_20)
         row = _row_of(bill, _JAN_16)
 
         _carry(auth_client, seed_periods[1])
@@ -387,7 +383,7 @@ class TestABillAlreadyBought:
         assert _dates(row) == (_JAN_16, _JAN_16)
         assert row.pay_period_id == seed_periods[2].id
         assert row.is_override is True
-        assert _balances(seed_user, card, _FEB_1, _FEB_13)[0] == Decimal("900.00")
+        assert checking_and_card(seed_user, card, _FEB_1, _FEB_13)[0] == Decimal("900.00")
 
 
 class TestCarriedOffItsDate:
@@ -403,8 +399,8 @@ class TestCarriedOffItsDate:
         Feb 10, is still ahead, and the paycheck it reaches is its own, so it takes its
         rule's day, Feb 5.  Neither answers a new occurrence.
         """
-        card = _card(seed_user)
-        _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payday_payoff(seed_user, card)
         bought = _row_of(_bill(seed_user, card, _JAN_16), _JAN_16)
         ahead = _row_of(_bill(seed_user, card, _FEB_5), _FEB_5)
         _move(auth_client, ahead, seed_periods[1])
@@ -437,26 +433,26 @@ class TestAStandingTransfer:
         and checking is 1,000 - 200 - 600 = $200.00.  Left on Jan 16 the true-up held it:
         Jan 30 $800.00, checking $0.00, $200.00 too low.
         """
-        card = _card(seed_user)
-        payoff = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payoff = payday_payoff(seed_user, card)
         standing = _standing(seed_user, card, _JAN_16)
-        _true_up(card, "800.00", _JAN_20)
+        true_up_card(card, "800.00", _JAN_20)
         xfer = _row_of(standing, _JAN_16)
 
         _move(auth_client, xfer, seed_periods[2])
 
         assert _dates(xfer) == (_JAN_30, _JAN_16)
-        _true_up(card, "800.00", _JAN_25)
-        assert _price(payoff, _JAN_30, _JAN_25) == Decimal("600.00")
-        assert _balances(seed_user, card, _JAN_25, _JAN_30) == (Decimal("200.00"), _ZERO)
+        true_up_card(card, "800.00", _JAN_25)
+        assert payment_price(payoff, _JAN_30, _JAN_25) == Decimal("600.00")
+        assert checking_and_card(seed_user, card, _JAN_25, _JAN_30) == (Decimal("200.00"), _ZERO)
 
     @pytest.mark.usefixtures("on_feb_1")
     def test_carried_forward_it_takes_today_and_the_modal_says_so(
         self, auth_client, seed_user, seed_periods,
     ):
         """Carry Forward on Feb 1 from Jan 16's paycheck: dated Feb 1, occurrence Jan 16."""
-        card = _card(seed_user)
-        _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payday_payoff(seed_user, card)
         standing = _standing(seed_user, card, _JAN_16)
         xfer = _row_of(standing, _JAN_16)
         modal = auth_client.get(
@@ -474,8 +470,8 @@ class TestAStandingTransfer:
         self, auth_client, seed_user, seed_periods,
     ):
         """Its box open from one move, a second move with Feb 3 typed: Feb 3 stands."""
-        card = _card(seed_user)
-        _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payday_payoff(seed_user, card)
         standing = _standing(seed_user, card, _JAN_16)
         xfer = _row_of(standing, _JAN_16)
         _move(auth_client, xfer, seed_periods[2])
@@ -502,7 +498,7 @@ class TestUnchanged:
     @pytest.mark.usefixtures("on_jan_22")
     def test_an_envelope_on_a_card_stays(self, auth_client, seed_user, seed_periods):
         """No card counts from an envelope's date: moved, it stays Jan 30."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = _bill(seed_user, card, _JAN_30)
         bill.leftover_answer_id = leftover_answer_for(is_envelope=True)
         db.session.commit()
@@ -530,8 +526,8 @@ class TestTheCardsOwnPayment:
         self, auth_client, seed_user, seed_periods,
     ):
         """Its box open from the move: empty is refused, Feb 20 typed stands."""
-        card = _card(seed_user)
-        scheduled = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
+        card = a_visa(seed_user)
+        scheduled = due_date_payment(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
         xfer = _row_of(scheduled, _JAN_27)
         refused = auth_client.patch(
             f"/transfers/instance/{xfer.id}",
@@ -553,8 +549,8 @@ class TestTheCardsOwnPayment:
         self, auth_client, seed_user, seed_periods,
     ):
         """Carry Forward on Feb 1 from Jan 16's paycheck: dated Feb 1, answering Jan 27."""
-        card = _card(seed_user)
-        scheduled = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
+        card = a_visa(seed_user)
+        scheduled = due_date_payment(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
         xfer = _row_of(scheduled, _JAN_27)
 
         modal = auth_client.get(
@@ -575,8 +571,8 @@ class TestTheCardsOwnPayment:
         Its repeat dates a row on the due date, and Jan 27 is not in Jan 30-Feb 12, so the
         paycheck's first day stands (ruling#3038), Jan 22 having passed it.
         """
-        card = _card(seed_user)
-        scheduled = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
+        card = a_visa(seed_user)
+        scheduled = due_date_payment(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
         xfer = _row_of(scheduled, _JAN_27)
 
         _move(auth_client, xfer, seed_periods[2])
@@ -592,7 +588,7 @@ class TestTheDateBox:
         self, auth_client, seed_user,
     ):
         """No box, and a crafted date is the designed 400."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = _bill(seed_user, card, _JAN_30)
         row = _row_of(bill, _JAN_30)
 
@@ -610,7 +606,7 @@ class TestTheDateBox:
         self, auth_client, seed_user,
     ):
         """The hold alone is not a move: a figure typed leaves the box closed."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = _bill(seed_user, card, _JAN_30)
         row = _row_of(bill, _JAN_30)
         assert _save(auth_client, row, estimated_amount="150.00").status_code == 200
@@ -627,7 +623,7 @@ class TestTheDateBox:
 
         Its occurrence stays Jan 30.  The price is $120 from Feb 1, so it reads $120.00.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = _bill(seed_user, card, _JAN_30)
         state_template_price(bill, Decimal("120.00"), effective_on=_FEB_1)
         db.session.commit()
@@ -645,7 +641,7 @@ class TestTheDateBox:
     @pytest.mark.usefixtures("on_jan_22")
     def test_a_moved_row_may_not_clear_it(self, auth_client, seed_user, seed_periods):
         """Its price is resolved on that day: empty, it is refused and stays."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = _bill(seed_user, card, _JAN_30)
         row = _row_of(bill, _JAN_30)
         _move(auth_client, row, seed_periods[1])
@@ -659,7 +655,7 @@ class TestTheDateBox:
     @pytest.mark.usefixtures("on_jan_22")
     def test_a_moved_transfer_opens_it_too(self, auth_client, seed_user, seed_periods):
         """The transfer popover and its gate read the same answer."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         standing = _standing(seed_user, card, _JAN_16)
         xfer = _row_of(standing, _JAN_16)
         assert _date_box(auth_client, xfer) is False
@@ -690,8 +686,8 @@ class TestAMoveBackToItsOwnPaycheck:
         Its box closes, because it is at home on its rule's date.  The paycheck's first
         day, the one-time row's default, would read Jan 30 and $100.00.
         """
-        card = _card(seed_user)
-        payoff = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payoff = payday_payoff(seed_user, card)
         bill = _bill(seed_user, card, _FEB_5)
         state_template_price(bill, Decimal("120.00"), effective_on=_FEB_1)
         db.session.commit()
@@ -707,8 +703,8 @@ class TestAMoveBackToItsOwnPaycheck:
         assert _reads(row, _JAN_22) == Decimal("120.00")
         assert _date_box(auth_client, row) is False
         # 1,000 - 120, as if it had never moved.
-        assert _price(payoff, _FEB_13, _JAN_22) == Decimal("120.00")
-        assert _balances(seed_user, card, _JAN_22, _FEB_13)[0] == Decimal("880.00")
+        assert payment_price(payoff, _FEB_13, _JAN_22) == Decimal("120.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _FEB_13)[0] == Decimal("880.00")
 
     @pytest.mark.usefixtures("on_feb_8")
     def test_moved_home_once_its_rules_day_has_passed_it_takes_today(
@@ -718,7 +714,7 @@ class TestAMoveBackToItsOwnPaycheck:
 
         Dated Feb 5, a true-up made since would hold a bill nobody has bought.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = _bill(seed_user, card, _FEB_5)
         row = _row_of(bill, _FEB_5)
         _move(
@@ -739,7 +735,7 @@ class TestAMoveBackToItsOwnPaycheck:
 
         At home on another date than its rule's, so only the box can correct it.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = _bill(seed_user, card, _FEB_5)
         row = _row_of(bill, _FEB_5)
         _move(auth_client, row, seed_periods[1])
@@ -767,7 +763,7 @@ class TestTheRepeatLeavesAMovedDate:
         next pass dated it Jan 30 again and it read $100.00: a rename moving $20.00 and a
         paycheck.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         template = (
             _bill(seed_user, card, _JAN_30) if kind == "bill"
             else _standing(seed_user, card, _JAN_30, price="100.00")
@@ -797,7 +793,7 @@ class TestTheRepeatLeavesAMovedDate:
         self, auth_client, seed_user, seed_periods,
     ):
         """Typed to $150 and moved to Feb 13's: "use" reads the series on Feb 13, $120."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = _bill(seed_user, card, _JAN_30)
         state_template_price(bill, Decimal("120.00"), effective_on=_FEB_1)
         db.session.commit()
@@ -821,13 +817,13 @@ class TestTheRepeatLeavesAMovedDate:
         pays $0.00, checking is $900.00 on Feb 13.  Re-dated Feb 5 by the pass it came on
         top of the true-up: checking $800.00, the bill counted twice.
         """
-        card = _card(seed_user)
-        payoff = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payoff = payday_payoff(seed_user, card)
         bill = _bill(seed_user, card, _FEB_5)
         row = _row_of(bill, _FEB_5)
         _move(auth_client, row, seed_periods[1])
         assert _save(auth_client, row, due_date=_JAN_18.isoformat()).status_code == 200
-        _true_up(card, "100.00", _JAN_20)
+        true_up_card(card, "100.00", _JAN_20)
         _move(auth_client, row, seed_periods[2])
         assert _dates(row) == (_JAN_18, _FEB_5)
 
@@ -836,15 +832,15 @@ class TestTheRepeatLeavesAMovedDate:
 
         assert _dates(row) == (_JAN_18, _FEB_5)
         assert _date_box(auth_client, row) is True
-        assert _price(payoff, _FEB_13, _JAN_22) == _ZERO
-        assert _balances(seed_user, card, _JAN_22, _FEB_13)[0] == Decimal("900.00")
+        assert payment_price(payoff, _FEB_13, _JAN_22) == _ZERO
+        assert checking_and_card(seed_user, card, _JAN_22, _FEB_13)[0] == Decimal("900.00")
 
     @pytest.mark.usefixtures("on_jan_22")
     def test_use_at_home_on_its_rules_date_makes_it_the_rules_again(
         self, auth_client, seed_user, seed_periods,
     ):
         """There and back on its rule's date, "use" clears the hold and a pass takes it."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         bill = _bill(seed_user, card, _FEB_5)
         row = _row_of(bill, _FEB_5)
         _move(auth_client, row, seed_periods[3])
@@ -868,8 +864,8 @@ class TestTheRepeatLeavesAMovedDate:
         cleared the row read as dropped by its rule and was deleted, and checking on Feb 27
         went from $900.00 to $1,000.00.  Its hold stays, so it is asked about instead.
         """
-        card = _card(seed_user)
-        _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payday_payoff(seed_user, card)
         bill = _bill(seed_user, card, _JAN_30)
         row = _row_of(bill, _JAN_30)
         _move(auth_client, row, seed_periods[3])
@@ -880,7 +876,8 @@ class TestTheRepeatLeavesAMovedDate:
 
         assert conflict.overridden == [row.id]
         assert db.session.get(Transaction, row.id) is not None
-        assert _balances(seed_user, card, date(2026, 2, 14), _FEB_27)[0] == Decimal("900.00")
+        checking, _owed = checking_and_card(seed_user, card, date(2026, 2, 14), _FEB_27)
+        assert checking == Decimal("900.00")
 
 
 class TestAMovedRowIsKnownByItsHold:
@@ -912,8 +909,8 @@ class TestAMovedRowIsKnownByItsHold:
         Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` -- pytest hands
         the fixtures and each row of the table to the test by name.
         """
-        card = _card(seed_user)
-        payoff = _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payoff = payday_payoff(seed_user, card)
         bill = _bill(seed_user, card, _FEB_5)
         rule = bill.recurrence_rule
         other = (
@@ -938,13 +935,13 @@ class TestAMovedRowIsKnownByItsHold:
 
         assert _dates(row) == (after, _FEB_5)
         assert _date_box(auth_client, row) is False
-        assert _price(payoff, _FEB_13, _JAN_22) == Decimal(feb_13)
-        assert _price(payoff, _FEB_27, _JAN_22) == Decimal(feb_27)
+        assert payment_price(payoff, _FEB_13, _JAN_22) == Decimal(feb_13)
+        assert payment_price(payoff, _FEB_27, _JAN_22) == Decimal(feb_27)
 
     @pytest.mark.usefixtures("on_jan_22", "seed_periods")
     def test_a_row_answering_no_occurrence_reads_not_moved(self, seed_user):
         """Held, in any paycheck, with no occurrence: nothing to compare, so ``False``."""
-        bill = _bill(seed_user, _card(seed_user), _FEB_5)
+        bill = _bill(seed_user, a_visa(seed_user), _FEB_5)
         row = _row_of(bill, _FEB_5)
         row.is_override = True
         # An undated row answers no place either (the table refuses one).
@@ -962,7 +959,7 @@ class TestAMovedRowIsKnownByItsHold:
 
         Under a rule dating a row from its paycheck, so nothing can read a date off none.
         """
-        bill = _bill(seed_user, _card(seed_user), _FEB_5)
+        bill = _bill(seed_user, a_visa(seed_user), _FEB_5)
         bill.recurrence_rule.newest.placement_id = ref_cache.period_placement_id(
             PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
         )
@@ -978,7 +975,7 @@ class TestAMovedRowIsKnownByItsHold:
         self, seed_user, seed_periods,
     ):
         """Moved and re-pointed off the card in one update, the date stays: off a card."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         savings = create_account_of_type(
             seed_user, db.session, "Savings", "Rainy Day",
             anchor_balance=_ZERO, observed_on=date(2026, 1, 2),

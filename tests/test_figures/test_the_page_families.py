@@ -25,6 +25,9 @@ from app.services.card_terms import set_terms
 from app.services.statement_import import last_import_page
 from app.services.statement_match import Tab
 from app.utils.dates import days_in_range, display_today
+from tests._card_charges import plan_charge, post_charge
+from tests._card_payments import due_date_payment, payday_payoff
+from tests._card_terms import TERMS_FROM, a_visa, a_visa_with_no_terms, card_terms
 from tests._cards import add_card
 from tests._events import bought
 from tests._statement_rows import seed_import
@@ -39,24 +42,13 @@ from tests._test_helpers import (
     make_salary_profile,
     one_off_row_of,
 )
+from tests._typed_balances import true_up_card
 from tests.figures import pages
 from tests.figures.addresses import LEFT_OUT, WINDOWS, Address, addresses
 from tests.figures.families import FAMILIES, read_figures
 from tests.figures.names import NothingMeasured, figure_name
 from tests.figures.page import parsed
 from tests.test_figures._world import family
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _payoff,
-    _scheduled,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _dormant_card,
-    _spend,
-    _spent,
-)
-from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
 
 _DAY = timedelta(days=1)
 #: How many cases share the pages of one owner, so that none nears the suite's time limit.
@@ -220,11 +212,11 @@ class TestCards:
         pay.
         """
         freeze_today(monkeypatch, date(2026, 1, 8))
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         for amount, day in (("800.00", 3), ("100.00", 12), ("20.00", 12)):
-            _spend(seed_user, card, seed_periods[0], amount, date(2026, 1, day))
-        _spent(seed_user, card, seed_periods[0], "40.00", date(2026, 1, 6))
-        _payoff(seed_user, card)
+            plan_charge(seed_user, card, seed_periods[0], amount, date(2026, 1, day))
+        post_charge(seed_user, card, seed_periods[0], "40.00", date(2026, 1, 6))
+        payday_payoff(seed_user, card)
 
         said = {name.partition("/")[2]: value for name, value in read("card").items()}
 
@@ -267,10 +259,10 @@ class TestCards:
         Feb 27 pays that.
         """
         freeze_today(monkeypatch, date(2026, 1, 18))
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         for amount, day in (("800.00", 3), ("100.00", 12)):
-            _spend(seed_user, card, seed_periods[0], amount, date(2026, 1, day))
-        _scheduled(seed_user, card)
+            plan_charge(seed_user, card, seed_periods[0], amount, date(2026, 1, day))
+        due_date_payment(seed_user, card)
         said = {
             "owed": "100.00", "owed_on": "2026-01-29",
             "taken_off/2026-01-27/amount": "800.00", "taken_off/2026-01-27/leaves": "Checking",
@@ -283,8 +275,8 @@ class TestCards:
     def test_a_card_with_no_terms(self, read, monkeypatch, seed_user, seed_periods):
         """What it owes at the end of the paycheck, and no statement."""
         freeze_today(monkeypatch, date(2026, 1, 8))
-        card = _dormant_card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        card = a_visa_with_no_terms(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
         assert read("card") == {
             f"{card.id}/{figure}": value for figure, value in {
                 "owed": "800.00", "owed_on": "2026-01-15", "pays_it": "None",
@@ -297,10 +289,10 @@ class TestCards:
     ):
         """800.00 bought Jan 3, 300.00 typed for Jan 17: 500.00 lower, and Jan 16's payoff asks."""
         freeze_today(monkeypatch, date(2026, 1, 18))
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        _payoff(seed_user, card)
-        _true_up(card, "300.00", date(2026, 1, 17))
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        payday_payoff(seed_user, card)
+        true_up_card(card, "300.00", date(2026, 1, 17))
 
         page = read("card")
 
@@ -315,9 +307,9 @@ class TestCards:
     ):
         """800.00 bought Jan 3 and 300.00 typed for Jan 17: 500.00 lower since the Jan 5 close."""
         freeze_today(monkeypatch, date(2026, 1, 18))
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        _true_up(card, "300.00", date(2026, 1, 17))
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        true_up_card(card, "300.00", date(2026, 1, 17))
 
         page = read("card")
 
@@ -493,9 +485,9 @@ class TestPages:
 def _add_terms(seed_user):
     """Give the owner a card, its terms stated twice, and return the pages that edit them."""
     card = add_card(seed_user).id
-    for begin in (None, _TERMS_FROM):
-        set_terms(card, seed_user["user"].id, begin, _terms(due_day=27, days=22))
-    return {f"accounts/{card}/card/terms/{begin}/edit" for begin in ("starting", _TERMS_FROM)}
+    for begin in (None, TERMS_FROM):
+        set_terms(card, seed_user["user"].id, begin, card_terms(due_day=27, days=22))
+    return {f"accounts/{card}/card/terms/{begin}/edit" for begin in ("starting", TERMS_FROM)}
 
 
 def _the_windows_are_all_there(named, world, job):

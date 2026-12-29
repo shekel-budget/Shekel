@@ -28,6 +28,7 @@ from app.services import pay_period_admin
 from app.services.leftover_setting_service import AnswerSave, save_answer
 from app.services.recurrence import DueOn
 from tests import _events
+from tests._card_terms import a_visa
 from tests._test_helpers import add_txn, clear_the_schedule, rhythm_of, shift_form_value
 from tests.test_routes.test_a_line_re_dated import _re_date
 from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import (
@@ -44,7 +45,6 @@ from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
 )
 from tests.test_routes.test_card_repeating_row_moved import _regenerate, _row_of
 from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_services.test_card_payment_price import _card
 from tests.test_services.test_carry_forward_service.test_what_goes_back import (
     _assert_closed_carrying_nothing,
     _carry,
@@ -170,7 +170,7 @@ def _reset(client, start, days):
 
 def _the_card(seed_user):
     """A card of the owner's, committed."""
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     db.session.commit()
     return card
 

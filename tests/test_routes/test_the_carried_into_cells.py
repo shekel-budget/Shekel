@@ -14,6 +14,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import event
 
 from app import ref_cache
 from app.enums import StatusEnum
@@ -29,6 +30,28 @@ from tests._two_factor_sign_in import sign_in_seed_companion
 _PURCHASED_ON = date(2026, 1, 5)
 
 _OOB_CELL = re.compile(r'<div id="txn-cell-(\d+-\d+)" hx-swap-oob="true"')
+
+
+@pytest.fixture(name="reads")
+def _reads(monkeypatch):
+    """The reads of the owner's money opened since the last save was committed.
+
+    Where an item is comes from the owner's one list of unpaid items, which each read lists for
+    itself, so what one press draws again is drawn on one (step#6533).
+    """
+    opened, build = [], BalanceContext.build
+
+    def counted(*args, **kwargs):
+        opened.append(args)
+        return build(*args, **kwargs)
+
+    def starts_again(_session):
+        opened.clear()
+
+    monkeypatch.setattr(BalanceContext, "build", counted)
+    event.listen(db.session, "after_commit", starts_again)
+    yield opened
+    event.remove(db.session, "after_commit", starts_again)
 
 
 def _spend(row, *amounts):
@@ -177,6 +200,16 @@ class TestThePurchaseListRedrawsTheNextPaycheck:
             assert "Spending Money: $175.00 -- Projected" in cells[third.id]
 
 
+    def test_one_read_draws_them_all(self, app, auth_client, seed_user, seed_periods, reads):
+        """The list, the envelope's own cell and the next paycheck's, after one purchase."""
+        with app.app_context():
+            source, target, _ = _carried(seed_user, seed_periods, "65.00")
+
+            cells = _oob_cells(_post_purchase(auth_client, source, "10.00"))
+
+            assert set(cells) == {source.id, target.id}
+            assert len(reads) == 1
+
     def test_the_next_ones_cell_is_where_it_is_unpaid(
         self, app, monkeypatch, auth_client, seed_user, seed_periods,
     ):
@@ -252,6 +285,14 @@ class TestTheEditCardRedrawsTheNextPaycheck:
             db.session.expire_all()
             assert source.rolled_into is None
             assert source.closed_on is None
+
+    def test_one_read_draws_both_cells(self, app, auth_client, seed_user, seed_periods, reads):
+        """The envelope's own cell and the next paycheck's, after one Save."""
+        with app.app_context():
+            source, target, _ = _carried(seed_user, seed_periods, "65.00")
+
+            assert list(_oob_cells(_set_back(auth_client, source))) == [target.id]
+            assert len(reads) == 1
 
     def test_setting_it_back_is_refused_once_the_next_one_is_paid(
         self, app, auth_client, seed_user, seed_periods,

@@ -726,7 +726,7 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
     **It is the cell the request came from**, so where the element around it is
     drawn too (``wrap_div``), that one is named by the paycheck sent
     (:func:`what_is_drawn`).  A cell of another row is
-    :func:`render_carried_into_cells`'s.
+    :func:`render_changed_cells`'s.
 
     Args:
         item: The row, or the transfer side, to render.
@@ -772,11 +772,14 @@ def _draw_cell(drawn: Drawn, read_pass: BalanceContext, **extra: Any) -> str:
     )
 
 
-def render_carried_into_cells(target: Transaction | None) -> str:
-    """Render *target*'s cell and every cell its own budget was carried on to, out of band.
+def render_changed_cells(
+    txn: Transaction, carried_into: Transaction | None, read_pass: BalanceContext,
+    **extra: Any,
+) -> str:
+    """Render *txn*'s cell, then every cell its budget was carried on to, out of band.
 
     An envelope Carry Forward Unpaid settled is linked to the next paycheck's
-    row, *target*, whose figure is worked out from what the envelope recorded
+    row, *carried_into*, whose figure is worked out from what the envelope recorded
     (plan step ``balance:X-ax``, **ruling#3973**).  So a door that changes
     that record moves a figure in ANOTHER paycheck's column, which neither its
     own cell nor the ``balanceChanged`` refreshes (the balance row, the
@@ -803,8 +806,12 @@ def render_carried_into_cells(target: Transaction | None) -> str:
     open across a payday), and a cell withheld on that answer is the stale
     figure this exists to prevent.
 
-    Owner's desktop surface only, as the row's own out-of-band cell is: the
-    markup carries the row's notes, so the caller holds the gate.
+    Owner's desktop surface only: the markup carries the rows' notes, so the
+    caller holds the gate.
+
+    **All on the caller's one read pass.**  Where an item is comes from the
+    owner's one list of unpaid items, which each pass lists for itself, so a
+    pass a cell would list it again for each (step#6533).
 
     **It takes the row the carry landed in, not the envelope it came from**,
     because undoing a carry clears the link: asked of the envelope afterwards,
@@ -813,20 +820,23 @@ def render_carried_into_cells(target: Transaction | None) -> str:
     writes.
 
     Args:
-        target: The row the changed envelope's budget was carried into
+        txn: The row a save changed.
+        carried_into: The row its budget was carried into
             (``Transaction.rolled_into``), read before the write where the
-            write may clear it and rendered after the commit; ``None`` for an
-            envelope that carried nothing forward.
+            write may clear it and rendered after the commit; ``None`` for a
+            row that carried nothing forward.
+        read_pass: *txn*'s pass (:func:`fragment_pass`), opened after the commit.
+        **extra: :func:`render_transaction_cell`'s, for *txn*'s own cell.
 
     Returns:
-        The rendered cells, nearest paycheck first; ``""`` for ``None``.
+        The rendered cells, *txn*'s first and then the nearest paycheck's.
 
     Raises:
-        AmountUnresolvable: From :func:`render_transaction_cell`.
+        AmountUnresolvable: As :func:`render_transaction_cell`.
     """
-    cells = []
+    cells = [_draw_cell(what_is_drawn(txn, read_pass), read_pass, **extra)]
+    target = carried_into
     while target is not None:
-        read_pass = fragment_pass(target)
         # In its own paycheck, never the one the request came from, which is
         # the changed envelope's.
         part = plan_parts([target], read_pass)[0]

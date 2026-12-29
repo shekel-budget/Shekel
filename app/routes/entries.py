@@ -28,8 +28,7 @@ from app.enums import CardItemKindEnum
 from app.routes._render_helpers import (
     fragment_pass,
     refresh_after,
-    render_carried_into_cells,
-    render_transaction_cell,
+    render_changed_cells,
     what_is_drawn,
 )
 from app.schemas.validation import (
@@ -150,6 +149,7 @@ def _render_entry_list(
     editing_id: int | None = None,
     host: str = "",
     notice: "_Notice | None" = None,
+    read_pass: BalanceContext | None = None,
 ) -> str:
     """Render the entry list partial for a transaction.
 
@@ -169,6 +169,8 @@ def _render_entry_list(
             (:func:`_entry_list_host_id`).  ``""`` for the bare list.
         notice: The ONE banner about the last submission (:class:`_Notice`),
             or ``None``.
+        read_pass: The pass of an answer that draws more than this list, opened
+            after whatever the door wrote; ``None`` opens the list's own.
 
     Returns:
         Rendered HTML string.
@@ -191,7 +193,8 @@ def _render_entry_list(
     # commit or rollback and this redraw (finding **BAL-565**, ruled to ship
     # so, **R-BAL156**); plan step ``balance:X-dc`` makes each save one
     # transaction.
-    read_pass = fragment_pass(txn)
+    if read_pass is None:
+        read_pass = fragment_pass(txn)
     # The accounts a new purchase may name (plan step credit_card:CC-5-2) and
     # the cards its CC tick offers (task#2930): the row's own plus
     # every account of the OWNER's that holds cash (ruling#3227), and the
@@ -361,7 +364,9 @@ def _gone_entry_list_response(
     )
 
 
-def _cash_back_notice(txn: Transaction) -> "_Notice | None":
+def _cash_back_notice(
+    txn: Transaction, read_pass: BalanceContext,
+) -> "_Notice | None":
     """Say where a saved redemption leaves its card's cash back short, or ``None``.
 
     task#6168: the answer Redeem gives (``routes.card.cash_back``), in the same
@@ -370,6 +375,7 @@ def _cash_back_notice(txn: Transaction) -> "_Notice | None":
 
     Args:
         txn: The row, after the write is committed.
+        read_pass: Its owner's pass, opened after that.
 
     Returns:
         The notice; ``None`` for any row that is not a card's Cash back item's,
@@ -377,7 +383,7 @@ def _cash_back_notice(txn: Transaction) -> "_Notice | None":
     """
     if item_kind_of_row(txn) is not CardItemKindEnum.CASH_BACK:
         return None
-    short = short_after_the_press(txn.account, BalanceContext.build(txn.user_id))
+    short = short_after_the_press(txn.account, read_pass)
     return None if short is None else _Notice("cash_back_short", short)
 
 
@@ -393,7 +399,7 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     The refreshed entry list for the requesting surface plus, on the
     OWNER's desktop popover surface only, the grid cells the mutation moved,
     out of band: the parent's ("spent / budget") and those of the rows its
-    budget was carried into (:func:`render_carried_into_cells`).  The primary
+    budget was carried into (:func:`render_changed_cells`).  The primary
     swap replaces only the list inside the popover, so without them the grid
     shows old figures until it reloads.
 
@@ -430,12 +436,16 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
         return render_mobile_card(txn, card_prefix=host, can_edit=False), 200, {
             "HX-Retarget": f"#{card_dom_id(txn, host)}",
         }
+    # One pass for all of it, opened after the save: nothing below writes.
+    read_pass = fragment_pass(txn)
     response = _render_entry_list(
-        txn, host=host, notice=_cash_back_notice(txn) if is_owner else None,
+        txn, host=host, read_pass=read_pass,
+        notice=_cash_back_notice(txn, read_pass) if is_owner else None,
     )
     if host == "" and is_owner:
-        response += render_transaction_cell(txn, wrap_div=True, wrap_oob=True)
-        response += render_carried_into_cells(txn.rolled_into)
+        response += render_changed_cells(
+            txn, txn.rolled_into, read_pass, wrap_div=True, wrap_oob=True,
+        )
     return response, 200, {"HX-Trigger": refresh_after(txn)} if is_owner else {}
 
 

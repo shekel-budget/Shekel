@@ -1,12 +1,12 @@
 """Controls for ``ci.yml``'s wiring to the CI modules: every grader is judged, nothing fails green.
 
-Every pull request runs every grader: no job carries a condition (ruling
-``balance:R-BAL399`` deleted the scope that let a change set touching only
-planning documents skip lint and the shards, and these controls' guard
-cases with it), and the ``lint-and-test`` aggregate judges every grader
-through ``ci_verdict``.  (Re-expressed over jobs when ``bank_import:X-gy``
-split the single job, the developer confirming the change under rule 5,
-2026-09-22.)  The merge queue's ``merge_group`` event triggers the workflow.
+Each set of files is graded in full once, by the merge queue (step#7592): the first job,
+``owed``, says which jobs a run leaves out, each job's own condition says the same, and the
+``lint-and-test`` aggregate judges every job through ``ci_verdict``, red unless exactly the
+jobs the run owes passed.  No condition reads which files a change touches (ruling
+``balance:R-BAL399``).  (Expressed over jobs since ``bank_import:X-gy`` split the single
+job, the developer confirming the change under rule 5, 2026-09-22.)  Two events trigger the
+workflow, a pull request and the merge queue's ``merge_group``.
 Since M2 the ``landing`` job judges the ship markers the merge it checked out
 writes, for the one pull request its event names, which it reads through the
 job's own token (ruling balance:R-BAL359).  Since step 9.1 (card step#4279) it
@@ -24,7 +24,7 @@ from pathlib import Path
 
 import yaml
 
-from tools.ci import ci_verdict, repo_root
+from tools.ci import ci_verdict, owed, repo_root
 from tools.quill import landing
 from tools.update import workflow_audit
 
@@ -49,9 +49,9 @@ STEP_CONDITIONS = {
     ("test", REHEARSAL_STEP): f"strategy.job-index == {REHEARSAL_SHARD}",
 }
 
-#: The jobs whose every step grades: the seven ``lint-and-test`` needs, and the
+#: The jobs whose every step grades: the eight ``lint-and-test`` needs, and the
 #: aggregate itself.
-GRADED_JOBS = ("landing", "tools", "tax-law", "lint", "tests-lint", "test", "image",
+GRADED_JOBS = ("owed", "landing", "tools", "tax-law", "lint", "tests-lint", "test", "image",
                "lint-and-test")
 
 #: The tools job's one grading step.
@@ -85,6 +85,7 @@ SUITE_RUN = "./scripts/test.sh "
 #: install nothing so a failed install cannot stop them (task#2481).  None restores a cache, as
 #: no workflow does (ruling#2471).
 INSTALLS = {
+    ("ci.yml", "owed"): {"install": "python"},
     ("ci.yml", "landing"): {"install": "landing"},
     ("ci.yml", "tools"): {"install": "all"},
     ("ci.yml", "tax-law"): {"install": "runtime"},
@@ -276,21 +277,34 @@ def _dangerous_callers(workflows: dict[str, dict]) -> list[str]:
 class TestTheWorkflowIsWiredToTheAnswer:
     """Claim 4: read ``ci.yml`` and hold every job to what it must run."""
 
-    def test_no_job_runs_on_a_condition_but_the_aggregate(self):
-        """Every grader runs on every change set (R-BAL399): no job carries an ``if:`` or
-        waits on another job, but the aggregate, which runs ``if: always()`` after them all."""
-        for name, job in _jobs().items():
+    #: What a job's ``if:`` says, by the answers that leave it out (:data:`owed.SKIPS`).
+    CONDITIONS = {
+        frozenset({owed.QUEUED, owed.LANDED}): "needs.owed.outputs.suite == 'everything'",
+        frozenset({owed.QUEUED}): "needs.owed.outputs.suite != 'queued'",
+    }
+
+    def test_each_job_runs_on_exactly_the_answers_that_owe_it(self):
+        """A job some answer leaves out waits for ``owed`` and runs on the rest; every other
+        job but the aggregate waits for nothing and runs on every event, so the landing and
+        tax-law checks and the polyglot linters judge every pull request.  The two spellings
+        fail closed: with no answer the ``owed`` job has failed, GitHub skips each job that
+        needs it, and the verdict owes every job."""
+        assert (owed.EVERYTHING, owed.QUEUED) == ("everything", "queued")
+        jobs = _jobs()
+        assert frozenset().union(*owed.SKIPS.values()) <= set(jobs)
+        for name, job in jobs.items():
             if name == "lint-and-test":
                 continue
-            assert "if" not in job, name
-            assert "needs" not in job, name
+            left_out = frozenset(answer for answer, skips in owed.SKIPS.items() if name in skips)
+            assert job.get("if") == self.CONDITIONS.get(left_out), name
+            assert job.get("needs") == ("owed" if left_out else None), name
 
     def test_every_job_carries_a_time_limit(self):
         """Every job carries a whole ``timeout-minutes`` under GitHub's default
         (ruling#2328; its size, twice the job's longest recorded run, is ruling#2330's, which
         this test does not grade).
 
-        Every job here holds a merge: the six graders through the aggregate, and the
+        Every job here holds a merge: each grader through the aggregate, and the
         aggregate and the polyglot linters as the required checks.  One with no limit waits
         out GitHub's 360 minutes behind a stalled runner (:func:`_is_a_limit`).
         """
@@ -581,21 +595,21 @@ class TestTheWorkflowIsWiredToTheAnswer:
 class TestTheEventIsReadWhereItIsUsed:
     """The merge queue's trigger, and the one pull request the landing check judges."""
 
-    #: The landing check's ``PULL``: a pull request's number on its own event, a queue
-    #: group's branch on its, and nothing on a push, read from the event in the step that
-    #: uses it (the scope job that handed it over went with R-BAL399).
+    #: The landing check's ``PULL``: a pull request's number on its own event and a queue
+    #: group's branch on its, read from the event in the step that uses it (the scope job
+    #: that handed it over went with R-BAL399).
     PULL = "${{ github.event.pull_request.number || github.event.merge_group.head_ref || '' }}"
 
     def test_the_merge_queue_triggers_the_workflow(self):
-        """``merge_group`` beside ``pull_request``, neither filtered; ``push`` still only to
-        ``main``.  A branch filter on ``pull_request`` (``branches: [main]``) would stop the
-        landing check on every pull request into ``dev`` (the L9d delta review's LOW-5)."""
+        """``merge_group`` beside ``pull_request``, neither filtered, and nothing else: a push
+        to ``main`` brings the commit its queue has just graded (step#7592).  A branch filter
+        on ``pull_request`` (``branches: [main]``) would stop the landing check on every pull
+        request into ``dev`` (the L9d delta review's LOW-5)."""
         text = (repo_root.REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         # PyYAML reads the bare key ``on`` as the boolean True (YAML 1.1), and a bare
         # trigger, one with no filter, as None.
         triggers = yaml.safe_load(text)[True]
-        assert triggers == {"push": {"branches": ["main"]}, "pull_request": None,
-                            "merge_group": None}
+        assert triggers == {"pull_request": None, "merge_group": None}
 
     def test_the_landing_check_reads_its_pull_request_from_its_own_event(self):
         """Each event carries only its own field, so the first non-empty one is the event's;
@@ -611,10 +625,9 @@ class TestTheEventIsReadWhereItIsUsed:
     def test_only_a_pull_request_s_newer_run_cancels_an_older(self):
         """A pull request's runs share one group, keyed by its number, and each other run is
         a group of its own, keyed by its run's id, so a newer push cancels only a pull
-        request's older run (task#5147).  A group shared by main's pushes would wait each
-        behind the last, and GitHub keeps one run waiting, so a third would cancel the one
-        waiting; one shared by queue groups would cancel a group the queue is judging.  The
-        two keys' prefixes differ, so pull request 19 and run 19 never meet."""
+        request's older run (task#5147).  One shared by queue groups would cancel a group the
+        queue is judging.  The two keys' prefixes differ, so pull request 19 and run 19 never
+        meet."""
         text = (repo_root.REPO / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         concurrency = yaml.safe_load(text)["concurrency"]
         assert concurrency == {
@@ -723,6 +736,7 @@ class TestTheLandingCheckAsksTheDoorWithSecretsOfItsOwn:
         runtime = {re.match(r"[\w.-]+", entry)[0] for entry in project["project"]["dependencies"]}
         assert set(group) <= runtime, group
 
+
 class TestTheRequiredCheckJudgesEveryGrader:
     """``lint-and-test`` -- the check branch protection requires -- answers for every job.
 
@@ -746,13 +760,15 @@ class TestTheRequiredCheckJudgesEveryGrader:
         assert set(jobs) - {"lint-and-test", "polyglot-lint"} == set(job["needs"])
 
     def test_the_aggregate_hands_the_whole_needs_context_to_the_verdict(self):
-        """The verdict step pipes ``toJSON(needs)`` into ``ci_verdict.py``."""
+        """The verdict step pipes ``toJSON(needs)`` into ``ci_verdict.py`` and names the run's
+        event, which the answer it judges by must fit."""
         step = _steps("lint-and-test")["Verdict"]
-        assert step["env"] == {"NEEDS": "${{ toJSON(needs) }}"}
+        assert step["env"] == {"NEEDS": "${{ toJSON(needs) }}",
+                               "EVENT_NAME": "${{ github.event_name }}"}
         # EXACTLY this: a ``|| true`` or a second command after the pipe would
         # let the verdict's exit 1 fall on the floor.
         assert step["run"].strip() == (
-            "printf '%s' \"${NEEDS}\" | python -m tools.ci.ci_verdict"
+            "printf '%s' \"${NEEDS}\" | python -m tools.ci.ci_verdict \"${EVENT_NAME}\""
         )
 
 

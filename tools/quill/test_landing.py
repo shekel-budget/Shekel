@@ -544,12 +544,10 @@ def test_a_merge_that_is_not_the_pull_requests_refuses_to_judge(capsys, code):
                               "was checked: ") and said in err
 
 
-def test_a_push_and_a_pull_request_into_another_branch_judge_nothing(capsys, code):
-    """A push to main was judged in main's queue; a pull request into a branch stacked on
-    another lands nothing on dev or main yet: each exits 0, saying so."""
+def test_a_pull_request_into_another_branch_judges_nothing(capsys, code):
+    """A pull request into a branch stacked on another lands nothing on dev or main yet: it
+    exits 0, saying so."""
     root, base = code
-    assert main(["push", base, ""], _never, _pull("x", base), root) == 0
-    assert "judged in main's merge queue" in capsys.readouterr().out
     assert main(["pull_request", base, "7"], _never, _pull("x", base, "feat/a"), root) == 0
     assert capsys.readouterr().out == (
         "landing check: pull request #7 merges into feat/a, neither dev nor main: what it "

@@ -3,7 +3,7 @@
 ``docker-publish.yml`` builds the release image only from ``main`` (on a push and weekly), so
 before task#2366 a change that broke the build landed in ``dev`` and failed only at the
 release.  The
-job builds the image on every pull request, queue group and push to ``main`` by the release's
+job builds the image in every queue group, before the merge lands, by the release's
 own recipe (:mod:`tools.ci.test_build_image_action`), never pushes it, and checks that it runs
 psycopg's C implementation, holds exactly the lock's runtime set and its ``server`` group,
 holds no pip and no uv, and runs its process clock in the app's zone, then deploys it three
@@ -30,9 +30,8 @@ from tools.ci.test_dockerfile_uv_action import USES as DOCKERFILE_UV
 
 
 class TestTheImageIsBuiltAndCheckedBeforeAMerge:
-    """The ``image`` job: the app image built from the Dockerfile on every pull request,
-    queue group and push to ``main``, never pushed, and what it holds checked
-    (task#2366).
+    """The ``image`` job: the app image built from the Dockerfile in every queue group, never
+    pushed, and what it holds checked (task#2366).
 
     Its four ``run`` steps in the image are RUN here with a stand-in ``docker``, the step
     naming main's commit in a repository of the test's, its deploys' step with a stand-in
@@ -107,7 +106,7 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
         (ruling#2742).  Another way of setting up a builder is not read here: review holds that
         line."""
         job = _jobs()["image"]
-        assert set(job) == {"runs-on", "timeout-minutes", "env", "steps"}
+        assert set(job) == {"needs", "if", "runs-on", "timeout-minutes", "env", "steps"}
         assert job["env"] == {"IMAGE": self.IMAGE, "MAIN_IMAGE": self.MAIN_IMAGE}
         assert [step["name"] for step in job["steps"]] == [
             CHECKOUT_STEP, INSTALL_STEP, self.BUILD, self.DIGEST, self.UV, self.IMPL,
@@ -344,29 +343,6 @@ class TestTheImageIsBuiltAndCheckedBeforeAMerge:
         assert scratch.run(temp / "main", "rev-parse", "HEAD") == main
         assert scratch.run(repo, "rev-parse", "HEAD") == head
         assert (repo / "Dockerfile").read_text(encoding="utf-8") == "the head's\n"
-
-    def test_a_commit_main_holds_is_upgraded_from_the_release_before_it(self, tmp_path):
-        """The same step on a push to main, RUN where the commit under test is a release merged
-        into main: the release built is that merge's first parent, what main was before it,
-        whether main is still at the commit or has moved on since, as when a run is made
-        again."""
-        step = _steps("image")[self.MAIN_COMMIT]
-        repo = scratch.repository(tmp_path)
-        before = scratch.commit(repo, "the release before")
-        released = scratch.commit(repo, "the release", parents=(
-            before, scratch.commit(repo, "dev's cut", parents=(before,))))
-        after = scratch.commit(repo, "the release after", parents=(released,))
-        scratch.run(repo, "checkout", "--quiet", "--detach", released)
-        for name, main in (("still there", released), ("moved on", after)):
-            temp, output = tmp_path / name, tmp_path / f"{name} output"
-            temp.mkdir()
-            scratch.point_main(repo, main)
-            ran = _run_step(step["run"], {"HOME": str(tmp_path), "RUNNER_TEMP": str(temp),
-                                          "GITHUB_OUTPUT": str(output)}, cwd=repo)
-            assert ran.returncode == 0, ran.stderr
-            assert output.read_text(encoding="utf-8") == (
-                f"commit={before}\nfolder={temp / 'main'}\n")
-            assert scratch.run(temp / "main", "rev-parse", "HEAD") == before
 
     def test_the_deploys_are_of_the_images_the_job_built(self, tmp_path):
         """The deploys' step, RUN: the tool, by the job's own Python, on the image the build

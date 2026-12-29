@@ -1,11 +1,23 @@
 # Shekel Budget App -- Continuous Integration
 #
-# Eight jobs grade a pull request, and a ninth -- lint-and-test -- answers
-# for the seven it needs (polyglot-lint is a required check of its own).
-# Every pull request runs every one of them: ruling balance:R-BAL399 deleted
-# the scope that let a change set touching only planning documents skip lint
-# and the shards.
+# A first job says what the run owes, eight grade it, and lint-and-test
+# answers for all of those but polyglot-lint, a required check of its own.
 #
+# EACH SET OF FILES IS GRADED IN FULL ONCE, by the merge queue's run on the
+# exact merge that lands (step#7592; tools/ci/owed.py holds the rule and
+# which jobs each answer leaves out):
+#
+#   a pull request into dev or main    owed, landing, tax-law, polyglot-lint
+#   a queue group of files that have   those and image
+#   landed already (a release, its
+#   resync)
+#   any other queue group, and a       every job
+#   pull request into another branch
+#
+# Nothing here reads which files a change touches (ruling balance:R-BAL399
+# deleted the scope that did): only which commit already held them all.
+#
+#   owed           says which of the three the run is.
 #   landing        refuses a merge writing a ship marker the one write rule
 #                  forbids, or changing what production runs and writing
 #                  none (tools/quill/landing.py; step 4e).
@@ -23,10 +35,12 @@
 #                  commit, and by a restore (step 8).
 #   polyglot-lint  the non-Python linters (its own check).
 #   lint-and-test  the check the ``dev`` and ``main`` rulesets require.  It
-#                  NEEDS the first seven and runs ``if: always()``, because a
-#                  SKIPPED required check counts as passing and a job that
-#                  merely depended on a failed shard would be skipped --
-#                  green.  tools/ci/ci_verdict.py judges every result.
+#                  NEEDS all the others but polyglot-lint and runs
+#                  ``if: always()``, because a SKIPPED required check counts
+#                  as passing and a job that merely depended on a failed
+#                  shard would be skipped -- green.  tools/ci/ci_verdict.py
+#                  judges every result, and is red unless exactly the jobs
+#                  the run owes passed and exactly the rest were skipped.
 #
 # WHY SEVERAL JOBS AND NOT ONE (plan step bank_import:X-gy, ledger BI-496,
 # rulings R-BI38..R-BI41).  One job ran for 41-61 min, 35-52 of them the
@@ -76,21 +90,15 @@
 name: CI
 
 # ── Triggers ──────────────────────────────────────────────────────
-# Run on pushes to main and on all pull requests.  An open PR (open it
-# as a draft early for pre-merge feedback) runs this check on every
-# push to its branch, and the rulesets on dev and main require that
-# check green before merge.  ``push`` is intentionally NOT
-# extended to dev: dev work is already covered by the pull_request
-# trigger, and listing dev here double-runs CI (push + pull_request)
-# on every PR'd dev push for zero added coverage.
-#
-# ``merge_group`` is what GitHub's merge queue runs the required checks on:
+# Every pull request, on every push to its branch: the rulesets on dev and
+# main require its check green before the queue takes it.  And
+# ``merge_group``, what GitHub's merge queue runs the required checks on:
 # since 2026-10-19 dev and main each take a change only through a queue
-# (rulesets ``dev-queue`` and ``main-queue``, ruling R-BAL322), and each
-# queued group is a change set of its own, checked like a pull request.
+# (rulesets ``dev-queue`` and ``main-queue``, ruling R-BAL322).
+#
+# No push to either: what a push brings, its queue's run has just graded, at
+# that very commit.  The record of what main took is that run.
 on:
-  push:
-    branches: [main]
   pull_request:
   merge_group:
 
@@ -107,10 +115,9 @@ permissions:
 # A push to a pull request's branch cancels the run of the head it replaced,
 # whose merge no one can land any more: on the six CI machines of the
 # project's own computer that run would hold machines the new one waits for
-# (task#5147).  Every other run, a push to main's or a queue group's, is a
-# group of its own, named by its run's id, so nothing cancels it: the queue
-# lands a group on its checks, and a run of main's is the record of what main
-# took.  The prefixes keep a pull request's number from naming a run's id.
+# (task#5147).  A queue group's run is a group of its own, named by its run's
+# id, so nothing cancels it: the queue lands a group on its checks.  The
+# prefixes keep a pull request's number from naming a run's id.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && format('pull-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: true
@@ -141,6 +148,34 @@ env:
 
 # ── Jobs ──────────────────────────────────────────────────────────
 jobs:
+  # ── What this run owes ───────────────────────────────────────────
+  # One word, which each slow job's ``if:`` reads: ``everything``, ``queued``
+  # or ``landed`` (the header; tools/ci/owed.py).  It is read from git alone,
+  # in the checkout every job makes, which holds dev's and main's whole
+  # history.  Git that cannot be read fails the job, the slow jobs are then
+  # skipped, and the verdict is red.
+  owed:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5  # longest: not yet run; lint-and-test, of the same steps, took 1.32 min
+    outputs:
+      suite: ${{ steps.owed.outputs.suite }}
+    steps:
+      - name: Checkout code
+        uses: $/.github/actions/checkout
+
+      # The interpreter alone: the program reads git with the standard library.
+      - name: Install the lock
+        uses: $/.github/actions/install-lock
+        with:
+          install: python
+
+      - name: What this run owes
+        id: owed
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.ref || '' }}
+        run: python -m tools.ci.owed "${EVENT_NAME}" "${BASE}" >> "${GITHUB_OUTPUT}"
+
   landing:
     runs-on: ubuntu-26.04
     timeout-minutes: 5  # longest: 0.65 min (GitHub), 0.20 (the copy)
@@ -178,13 +213,10 @@ jobs:
       # judged as the change it makes to its first parent, the target's tip as
       # the event found it, for the ONE pull request the event names: a pull
       # request's number, or a queue group's branch, which ends with the number
-      # of the one it merges (each event carries only its own field, and a push
-      # neither, so ``PULL`` is empty on a push).  The job's own token reads
-      # that pull request's base, head branch and head commit, from the API
-      # address the runner names (``GITHUB_API_URL``), and a merge whose second
-      # parent is not that head is not judged (exit 2).  A push to main was
-      # judged in main's queue, its only way in (R-BAL322), so the check says
-      # so and exits 0.
+      # of the one it merges (each event carries only its own field).  The job's
+      # own token reads that pull request's base, head branch and head commit,
+      # from the API address the runner names (``GITHUB_API_URL``), and a merge
+      # whose second parent is not that head is not judged (exit 2).
       #
       # Rule 7 is the plan tracker's to judge (its /ci/landing door; step 9.1,
       # card step#4279), asked only when the change records a card or writes a
@@ -222,6 +254,8 @@ jobs:
         run: python -m tools.quill.landing "${EVENT_NAME}" "$(git rev-parse HEAD)" "${PULL}"
 
   tools:
+    needs: owed
+    if: needs.owed.outputs.suite == 'everything'
     runs-on: ubuntu-26.04
     timeout-minutes: 30  # longest: 13.38 min (GitHub, run 51157685724), 9.23 (the copy, run 39)
     steps:
@@ -356,6 +390,8 @@ jobs:
         run: python -m scripts.check_tax_law refuse
 
   lint:
+    needs: owed
+    if: needs.owed.outputs.suite == 'everything'
     runs-on: ubuntu-26.04
     timeout-minutes: 10  # longest: 4.82 min (the copy), 4.50 (GitHub)
     steps:
@@ -458,6 +494,8 @@ jobs:
   # commit the change holds and only what it adds is refused, until none is left
   # and step 5's command takes over (tools/ci/tests_lint.py; step#2000).
   tests-lint:
+    needs: owed
+    if: needs.owed.outputs.suite == 'everything'
     runs-on: ubuntu-26.04
     timeout-minutes: 20  # longest: 7.10 min (GitHub)
     steps:
@@ -473,6 +511,8 @@ jobs:
         run: python -m tools.ci.tests_lint
 
   test:
+    needs: owed
+    if: needs.owed.outputs.suite == 'everything'
     runs-on: ubuntu-26.04
     timeout-minutes: 55  # longest: 25.22 min (the copy, run 39, shard 3), 20.12 (GitHub)
     strategy:
@@ -639,6 +679,8 @@ jobs:
   # daemon: the built image passes them, and an extra package, a missing one
   # and no psycopg-c are each refused.
   image:
+    needs: owed
+    if: needs.owed.outputs.suite != 'queued'
     runs-on: ubuntu-26.04
     timeout-minutes: 15  # longest: 5.93 min (the copy, run 39), 4.02 (GitHub), each building main's release too
     env:
@@ -667,8 +709,8 @@ jobs:
           tags: ${{ env.IMAGE }}
 
       # The digest the build action hands back is the one the release signs.
-      # Read here on every pull request, an action that hands back none fails
-      # a pull request, not first the release's signing.  Measured 2026-11-03
+      # Read here before every merge, an action that hands back none fails
+      # that merge, not first the release's signing.  Measured 2026-11-03
       # on the rootless daemon: a load's metadata names the loaded image's
       # digest (``containerimage.digest``), which the action's ``digest``
       # output reads.
@@ -819,10 +861,7 @@ jobs:
       # no internet, could not fetch it (finding#4897).  So no pull request
       # proves the published image can be pulled with no credential.  The
       # commit is the one the checkout's history names main's, resolved here
-      # once: the build and the deploys take it from this step.  On a push to
-      # main, main already holds the commit under test, and the release before
-      # it is that commit's first parent, so no run upgrades a release to
-      # itself, nor one made again after main moved on to an older one.  Its
+      # once: the build and the deploys take it from this step.  Its
       # tree is a worktree outside the workspace, so the build reads main's
       # files alone and the checkout the deploys run from stays where it was.
       - name: Main's commit, beside the checkout
@@ -831,9 +870,6 @@ jobs:
         run: |
           set -euo pipefail
           commit="$(git rev-parse --verify 'refs/remotes/origin/main^{commit}')"
-          if git merge-base --is-ancestor HEAD "${commit}"; then
-              commit="$(git rev-parse --verify 'HEAD^1^{commit}')"
-          fi
           folder="${RUNNER_TEMP}/main"
           git worktree add --quiet --detach "${folder}" "${commit}"
           echo "Main's release is built from ${commit}."
@@ -874,7 +910,7 @@ jobs:
               --released "${MAIN_IMAGE}" --released-revision "${MAIN_COMMIT}"
 
   lint-and-test:
-    needs: [landing, tools, tax-law, lint, tests-lint, test, image]
+    needs: [owed, landing, tools, tax-law, lint, tests-lint, test, image]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 5  # longest: 1.32 min (GitHub), 0.18 (the copy)
@@ -889,14 +925,16 @@ jobs:
         with:
           install: python
 
-      # The verdict, fail-closed: every grader succeeded.  A failed,
-      # cancelled or skipped job, a job the verdict does not know, or one
-      # missing from ``needs`` is red.  The rules and why each exists:
-      # tools/ci/ci_verdict.py.
+      # The verdict, fail-closed: every job the run owes succeeded, and every
+      # other was skipped.  A failed or cancelled job, one skipped that was
+      # owed, an answer of ``owed``'s its event may not have, a job the
+      # verdict does not know, or one missing from ``needs`` is red.  The
+      # rules and why each exists: tools/ci/ci_verdict.py.
       - name: Verdict
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: printf '%s' "${NEEDS}" | python -m tools.ci.ci_verdict
+          EVENT_NAME: ${{ github.event_name }}
+        run: printf '%s' "${NEEDS}" | python -m tools.ci.ci_verdict "${EVENT_NAME}"
 
   # ── Polyglot linters ──────────────────────────────────────────────
   # Non-Python lint floors adopted in docs/audits/polyglot-cleanup

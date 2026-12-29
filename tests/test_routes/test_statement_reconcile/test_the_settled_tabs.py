@@ -3,14 +3,16 @@ the settled bound wired to the page.
 """
 
 import re
+from decimal import Decimal
 
 import pytest
 
 from app.extensions import db
 from app.services import entry_service
 from app.services.statement_match import REGISTER_LIMIT
-from tests._events import all_events, event, matches
+from tests._events import all_events, event, matches, shown
 from tests.test_services.test_statement_match._builders import (
+    a_transaction,
     an_envelope,
     an_unexplained_outflow,
     filed_acts,
@@ -127,6 +129,20 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         assert response.status_code == 302
         assert not matches()
         assert event(purchase_id) is None
+
+    def test_an_undo_counts_the_rows_of_his_own_it_names(self, auth_client, seed_user):
+        """One line matched to Electric, which he had: "1 of your own row(s)".
+
+        It said 0 of every match from step#7250 on, which renamed what the page counted.
+        """
+        bill = a_transaction(seed_user, name="Electric", amount="180.00")
+        day = seed_user["bootstrap_period"].start_date
+        shown(bill, Decimal("-180.00"), day)
+        db.session.commit()
+
+        assert "the record that 1 statement line(s) are 1 of your own row(s)" in _page(
+            auth_client, seed_user, "explained",
+        )
 
     def test_the_undo_comes_back_to_the_tab_it_was_pressed_on(self, auth_client, seed_user):
         """Ruling **R-HU**'s tab is part of the page the control was on.

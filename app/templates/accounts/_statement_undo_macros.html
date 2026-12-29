@@ -106,7 +106,7 @@
       {% if group.removes.rows %}
       data-confirm="Undo this match? It puts {{ group.descriptions | length }} statement line(s) back among the unexplained, and it REMOVES {% if group.removes.made.rows %}the {{ group.removes.made.rows | length }} row(s) this match created{% if group.removes.made.moves_money %}, worth {{ money(group.removes.made.cash_amount) }} of money the app currently records{% endif %}{% endif %}{% if group.removes.made.rows and group.removes.inherited.rows %}, and {% endif %}{% if group.removes.inherited.rows %}the {{ group.removes.inherited.rows | length }} transfer(s) made by a Transfer press, since this is the last statement line still matched to each{% if group.removes.inherited.moves_money %}, worth {{ money(group.removes.inherited.cash_amount) }} of money the app currently records{% endif %}{% endif %}. Settle dates on rows the match only re-dated are NOT changed."
       {% elif not group.removes.refusal %}
-      data-confirm="Undo this match? It destroys the record that {{ group.descriptions | length }} statement line(s) are {{ group.rows | length }} of your own row(s), and puts those lines back among the unexplained. No money moves and no settle date changes -- but the match itself is gone, and matching them again is by hand."
+      data-confirm="Undo this match? It destroys the record that {{ group.descriptions | length }} statement line(s) are {{ group.labels | length }} of your own row(s), and puts those lines back among the unexplained. No money moves and no settle date changes -- but the match itself is gone, and matching them again is by hand."
       {% endif %}>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="match_id" value="{{ group.match_id }}">

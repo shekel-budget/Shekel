@@ -28,7 +28,6 @@ from app.models.statement_import import (
 )
 from app.models.statement_line_skip import StatementLineSkip
 from app.models.statement_match import StatementMatchMember
-from app.services.statement_match import removals_by_match
 
 from ._adapters import (
     adapter_for,
@@ -37,16 +36,10 @@ from ._adapters import (
 )
 from ._anchor import (
     ImportedBalance,
-    LineChange,
     PlacementRelease,
     dated_outside,
-    resting_on,
 )
-from ._balance import (
-    BankRecord,
-    file_names_of,
-    placements_of,
-)
+from ._balance import BankRecord, file_names_of
 
 
 @dataclass(frozen=True)
@@ -163,12 +156,7 @@ def recorded_span(account_id: int, record: BankRecord) -> RecordedSpan:
 def matches_by_import(account_id: int) -> "dict[int, list[int]]":
     """Return which accepted matches name a line each of *account_id*'s imports ALONE holds.
 
-    **ONE statement, and ONE spelling of the question**, because two callers
-    ask it for different reasons and a confirmation that counted differently
-    from the act it confirms would be a confirmation that lies:
-    :func:`import_history` takes ``len()`` of each list to say what a delete
-    would release, and :func:`~._undo.delete_import` iterates the list to
-    release them.
+    What :func:`~._undo.delete_import` releases.
 
     **A line another import also sighted is not this import's to lose**
     (ruling **R-BI10**, plan step ``bank_import:X-f6b-1``): deleting this
@@ -183,8 +171,7 @@ def matches_by_import(account_id: int) -> "dict[int, list[int]]":
     Returns:
         ``{import_id: [match_id, ...]}``, each list ascending, covering only
         the imports that alone hold a matched line.  An import with none is
-        absent, and both callers read that as the empty list -- which is the
-        honest answer rather than an absence to branch on.
+        absent.
     """
     sole = StatementLineSighting.sole_import_of_each_line(account_id)
     rows = (
@@ -217,19 +204,14 @@ def skips_by_import(account_id: int) -> "dict[int, int]":
     :func:`matches_by_import` gives: a line another import holds survives
     the delete, and its skip with it.
 
-    **ONE derivation for the confirmation and the act**, which is
-    :func:`matches_by_import`' own rule and for its own reason: the page reads
-    it to say what a delete WOULD take and :func:`~._undo.delete_import` reads
-    it to say what it DID, so a confirmation cannot count differently from the
-    act it confirms.
+    :func:`~._undo.delete_import` counts them here, before they go.
 
     Args:
         account_id: The account whose imports to read.
 
     Returns:
         ``{import_id: count}``, covering only the imports that alone hold a
-        skipped line.  An import with none is absent, and both callers read
-        that as zero -- the honest answer rather than an absence to branch on.
+        skipped line.  An import with none is absent.
     """
     sole = StatementLineSighting.sole_import_of_each_line(account_id)
     rows = (
@@ -264,23 +246,16 @@ class OwnedLines:
 def lines_by_import(account_id: int) -> "dict[int, OwnedLines]":
     """Return, per import that alone holds a line, how many and on which days.
 
-    Plan step ``bank_import:X-gr``, finding **BI-490**.  **ONE derivation for
-    the confirmation and the act**, which is :func:`matches_by_import`' rule
-    and for its reason: :func:`~._undo.delete_import` reads it to say how many
-    lines went and which days the placements it releases are asked about, and
-    :func:`import_history` reads it to preview that release before the button
-    is pressed.  The act computed the same two aggregates for its one import
-    inline until this step; a preview beside it would have been a second
-    spelling of *the days this import's lines post on*, and two
-    spellings that agree today are still two spellings.
+    :func:`~._undo.delete_import` reads it to say how many lines went and
+    which days the placements it releases are asked about.
 
     **The lines an import holds ALONE, since plan step ``bank_import:X-f6b-1``**
     (ruling **R-BI10**): deleting the import removes exactly those
     (``budget.remove_line_left_unsighted``), so this is what the receipt
     counts and the days the release is keyed on.  A line another import also
     sighted stays, and an import that sighted nothing on its own -- a
-    re-import of a span already held -- is absent, which both callers read
-    as *no lines, no days*: it removes nothing and so releases nothing.
+    re-import of a span already held -- is absent: it removes nothing and so
+    releases nothing.
 
     Args:
         account_id: The account whose imports to read.
@@ -363,17 +338,9 @@ def orphan_merchants_by_import(account_id: int) -> "dict[int, list[int]]":
 
     Plan step ``bank_import:X-gr``, finding **BI-490**: deleting an import
     takes its sightings, so it orphans exactly the unanswered merchants that
-    only its own sightings name (:func:`_orphan_merchants_by`).  **ONE
-    derivation for the confirmation and the act**, :func:`matches_by_import`'
-    rule: :func:`import_history` takes ``len()`` of each list to say what a
-    delete would forget, and :func:`~._undo.delete_import` deletes the list.
-    The act swept the table AFTER the rows were gone until this step, which
-    answered a different question -- *what is orphaned now* -- and a preview
-    could only have agreed with it by an invariant rather than by being the
-    same read.  Over one stored state the two are one count; across the
-    window between the page's GET and the act's POST a concurrent write makes
-    the act REFUSE rather than diverge
-    (:func:`~._merchants.forget_merchants`).
+    only its own sightings name (:func:`_orphan_merchants_by`).
+    :func:`~._undo.delete_import` reads the list before the rows go and
+    deletes it after (:func:`~._merchants.forget_merchants`).
 
     **Read over the SIGHTINGS and not over the lines' derived merchant**,
     because that is the question: an import's deletion takes its sightings,
@@ -396,7 +363,7 @@ def orphan_merchants_by_import(account_id: int) -> "dict[int, list[int]]":
     Returns:
         ``{import_id: [merchant_id, ...]}``, each list ascending, covering
         only the imports that would orphan a merchant.  An import with none is
-        absent, and both callers read that as the empty list.
+        absent.
     """
     return _orphan_merchants_by(account_id, StatementLineSighting.import_id)
 
@@ -406,148 +373,28 @@ def orphan_merchants_by_line(account_id: int) -> "dict[int, list[int]]":
 
     step#1241 (ruling#5281): removing one line takes every sighting of it,
     whichever imports wrote them, so it orphans the unanswered merchants that
-    only that line's sightings name (:func:`_orphan_merchants_by`).  ONE
-    derivation for the confirmation and the act, as
-    :func:`orphan_merchants_by_import` is for an import:
-    :func:`~._line_removal.lines_posted_on` previews the list and
-    :func:`~._line_removal.remove_line` deletes it.
+    only that line's sightings name (:func:`_orphan_merchants_by`), as
+    :func:`orphan_merchants_by_import` is for an import.
+    :func:`~._line_removal.remove_line` deletes the list.
 
     Args:
         account_id: The account whose lines to read.
 
     Returns:
         ``{line_id: [merchant_id, ...]}``, each list ascending, covering only
-        the lines that would orphan a merchant.  A line with none is absent,
-        and both callers read that as the empty list.
+        the lines that would orphan a merchant.  A line with none is absent.
     """
     return _orphan_merchants_by(account_id, StatementLineSighting.line_id)
 
 
 @dataclass(frozen=True)
-class ImportRemovalPreview:
-    """What deleting one import would take back, and what stops it.
-
-    Plan step ``bank_import:X-f6f``, ruling **R-GG**.  A delete releases every
-    match naming one of this import's lines, and a release removes the rows
-    its act CREATED -- so the destructive control has to say how many and how
-    much before it is pressed.
-
-    **A BLOCKED delete is the most important thing this value carries**, and a
-    first version left it out: a release that refuses takes the whole import
-    delete down with it, so the page went on printing *"DESTROYS 2 row(s) ...
-    worth -$57.96"* over a press that destroys nothing and cannot succeed,
-    which is a money figure attached to a no-op and an import the owner cannot
-    delete until they find the row by hand.  Reproduced by adversarial security
-    review 2026-08-24 in one ordinary edit of a created purchase.
-
-    Attributes:
-        lines: How many bank lines the delete would remove -- the lines this
-            import ALONE holds (:func:`lines_by_import`), which is what goes
-            (plan step ``bank_import:X-f6b-1``, ruling **R-BI10**).  **Not
-            the import's recorded count**: that is how many lines it was the
-            FIRST to sight, and the two part the moment a later import
-            re-sights one -- the developer's own re-import of his 306-line
-            CSV makes the first import's confirmation say 306 while its
-            delete removes 0.  Found by adversarial review 2026-09-18; the
-            confirmation printed ``recorded_count`` until then, which was
-            exact while an import owned its lines.
-        rows: How many rows the delete would destroy.
-        cash: The signed money the account would stop recording, positive INTO
-            the account.  Beside the count for the reason ruling **R-GD(a)**
-            gives one door over: a consent naming a count and no figure is a
-            consent to an amount nobody stated.
-        blocked: The sentence explaining why the delete would be REFUSED, or
-            ``None``.  When it is set, :attr:`rows` and :attr:`cash` describe a
-            removal that cannot happen yet, and the page says the refusal
-            instead of the figure.
-        skips: How many SKIP decisions the delete would destroy (plan step
-            ``bank_import:X-gj-4a``, ruling **R-JG**).  **On the CONSENT and
-            not only on the receipt**, which is this value's founding
-            argument: ``ImportRemoval.skips_forgotten`` says how many went
-            AFTER the irreversible act, and an owner who has worked a
-            378-line statement down to zero is entitled to know before they
-            press that their answers go with it.  A skip cascades away with
-            its line rather than blocking the delete, so nothing else would
-            tell them.  Named by adversarial review 2026-09-02.
-        anchors: How many OTHER imports' placed balances the delete would
-            release, because they were worked out over a day it removes a
-            line from (:func:`~._anchor.resting_on`).  Plan step ``bank_import:X-gr``,
-            finding **BI-490**, on the developer's ruling of 2026-09-11 that
-            the confirmation previews both figures the receipt reports.  The
-            receipt has said it since ``aa31bedf``; until this step the owner
-            learned that the account's checked balance went only after
-            pressing the destructive button.
-        merchants: How many merchants the delete would forget -- named by
-            this import's lines alone, with no standing rule
-            (:func:`orphan_merchants_by_import`).  Same step, same ruling.
-    """
-
-    lines: int
-    rows: int
-    cash: Decimal
-    blocked: "str | None"
-    skips: int
-    anchors: int
-    merchants: int
-
-
-def _removal_preview(  # pylint: disable=too-many-arguments,too-many-positional-arguments
-    match_ids, removals, lines: int, skips: int, anchors: int, merchants: int,
-) -> ImportRemovalPreview:
-    """Fold one import's acts into what deleting it would do.
-
-    Pylint: ``too-many-arguments``, ``too-many-positional-arguments`` (6/5)
-    -- six because the confirmation states six facts, each from the ONE read
-    the act itself counts with; a parameter object for them would be this
-    very value built twice.
-
-    Args:
-        match_ids: The acts naming a line this import alone holds.
-        removals: ``{match_id: PlannedRemovals}`` from
-            ``statement_match.removals_by_match``.
-        lines: How many lines it alone holds (:func:`lines_by_import`).
-        skips: How many SKIP decisions those lines carry
-            (:func:`skips_by_import`).
-        anchors: How many other imports' placements rest on those lines.
-        merchants: How many merchants those lines alone name, rule aside.
-
-    Returns:
-        Its :class:`ImportRemovalPreview`.
-    """
-    planned = [
-        removals[match_id] for match_id in match_ids if match_id in removals
-    ]
-    return ImportRemovalPreview(
-        lines=lines,
-        rows=sum(len(one.rows) for one in planned),
-        cash=sum((one.cash_amount for one in planned), Decimal("0.00")),
-        skips=skips,
-        anchors=anchors,
-        merchants=merchants,
-        # The FIRST refusal, because one is enough to stop the whole delete and
-        # the owner fixes them one at a time anyway.
-        blocked=next(
-            (one.refusal for one in planned if one.refusal is not None), None,
-        ),
-    )
-
-
-@dataclass(frozen=True)
 class ImportRecord:  # pylint: disable=too-many-instance-attributes
-    """One import as the page shows it: what it DID, and what undoing it costs.
+    """One import as the page shows it: what it did.
 
-    Pylint: too-many-instance-attributes -- **ten because the page's import
-    row shows ten things** (10/7), not because the value wants splitting.  The
-    ninth arrived with plan step ``bank_import:X-f6f``: a delete now destroys
-    rows the review CREATED from these lines, and a destructive control that
-    does not name them is the one thing this class exists to prevent; the
-    tenth, :attr:`balance`, with ``X-f6e-1``.  *This paragraph read "nine"
-    from X-f6e-1 until ``bank_import:X-gr``: a count in a rationale goes stale
-    in the commit that makes it stale.*  It is
-    ONE field rather than three because the three are read together and only
-    together -- what would go, what it is worth, and whether it can go at all
-    -- and a template branching on one of them while printing another is
-    exactly the defect that shape prevents.
+    Pylint: too-many-instance-attributes -- **eight because the page's import
+    row shows eight things** (8/7), not because the value wants splitting.
+    What deleting it would take back is asked when Delete is pressed and not
+    before (step#7253).
     ``StatementLine``, ``CandidateRow``, ``CreatedPurchase`` and
     ``PurchaseDestination`` carry the same disable for the same reason: a row
     that genuinely states N things is not improved by hiding ``N - 7`` of them.
@@ -562,8 +409,7 @@ class ImportRecord:  # pylint: disable=too-many-instance-attributes
     premise -- that only the import's own cascade removes a line -- which the
     sighting relation made false: a line goes with its LAST sighting, so an
     import's own line count is exactly the kind of figure a stored column
-    could drift from.  :attr:`matches_affected` is genuinely live -- a match
-    can be released independently -- and earns its query as it always did.
+    could drift from.
 
     Attributes:
         import_id: The act, so a delete control can name it.
@@ -579,11 +425,6 @@ class ImportRecord:  # pylint: disable=too-many-instance-attributes
         recorded_count: Lines this act was the first to sight.  The
             difference from :attr:`line_count` is the overlap with what was
             already known, and showing it is what makes idempotency VISIBLE.
-        matches_affected: Accepted matches naming at least one of those lines.
-            Each would be RELEASED by a delete, so the control says so before
-            it is pressed.
-        removes: What deleting this import would take back, and what stops it
-            (:class:`ImportRemovalPreview`, ruling **R-GG**).
         balance: What the file said the account held and how firmly, or
             ``None`` when it stated no balance.  How firmly is worked out from
             the statements standing NOW, so deleting the one that confirmed it
@@ -597,8 +438,6 @@ class ImportRecord:  # pylint: disable=too-many-instance-attributes
     declared_end: date
     line_count: int
     recorded_count: int
-    matches_affected: int
-    removes: "ImportRemovalPreview"
     balance: "ImportedBalance | None"
 
 
@@ -701,17 +540,10 @@ class ImportPage:
         return _pages_for(self.import_count)
 
 
-def import_history(
-    owner_id: int, account_id: int, record: BankRecord, page: int = 1,
-) -> ImportPage:
+def import_history(account_id: int, record: BankRecord, page: int = 1) -> ImportPage:
     """Return one page of *account_id*'s imports, newest first.
 
     Args:
-        owner_id: The user the route proved owns the account.  **Taken
-            since plan step ``bank_import:X-f6f``**, because this page now
-            offers a control that DESTROYS rows and the reader feeding its
-            confirmation narrows by the same two columns the write door
-            itself uses.
         account_id: The account whose imports to list.
         record: The account's :func:`~._balance.bank_record`, for which figure
             stands and how firmly, and which was withdrawn and why.  ONE read
@@ -730,10 +562,10 @@ def import_history(
         The :class:`ImportPage`: one :class:`ImportRecord` per import on the
         page, newest first, with how many imports there are in all.
         **Values rather than ORM rows** (plan step ``bank_import:X-f6a-4``):
-        the page needs two facts that are not columns -- what an import still
-        owns, and what undoing it would release -- and a template reaching
-        through a mapped row for one and a passed-in map for the other is two
-        shapes for one table section.
+        the page needs facts that are not columns, its counts and how firmly
+        its balance stands, and a template reaching through a mapped row for
+        some and a passed-in map for the others is two shapes for one table
+        section.
 
     Raises:
         NotFoundError: When *page* is not one of the account's pages, from 1
@@ -765,41 +597,7 @@ def import_history(
             StatementLineSighting.counts_by_import(account_id),
         )
     }
-    by_import = matches_by_import(account_id)
-    # ONE derivation, shared with the act: the delete releases every match
-    # naming one of this import's lines, and what each release removes is that
-    # door's answer rather than this page's guess.  **Bounded to the acts the
-    # imports on THIS page name**, because an unbounded fold cost 475 queries
-    # on a 230-act account (adversarial security review 2026-08-24).  *Until
-    # step#1241 this comment said so while the fold read every import's acts,
-    # the page's and every one past it.*
-    removals = removals_by_match(
-        owner_id, account_id,
-        {
-            match_id
-            for row in imports
-            for match_id in by_import.get(row.id, ())
-        },
-    )
-    # ONE aggregate for every rendered import, shared with the act that
-    # performs the delete -- see :func:`skips_by_import`.
-    skips = skips_by_import(account_id)
-    # **The two figures the receipt reports and the confirmation did not**
-    # (plan step ``bank_import:X-gr``, finding **BI-490**), each from the ONE
-    # read the act counts with.  The placements are ONE fetch partitioned per
-    # import by the release door's own predicate, keyed on the days the
-    # import's lines post on; the merchants are one aggregate keyed by
-    # import.  An import owning no line releases nothing and is absent from
-    # ``owned``, which is the act's own reading of that absence.
-    # Standing levels feed the same predicate the delete acts on; every level
-    # feeds the badge.
-    standing = placements_of(
-        account_id,
-        [level for level, release in record.levels if release is None],
-    )
     balances = _imported_balances(imports, record)
-    owned = lines_by_import(account_id)
-    orphans = orphan_merchants_by_import(account_id)
     records = [
         ImportRecord(
             import_id=row.id,
@@ -809,19 +607,6 @@ def import_history(
             declared_end=row.declared_end,
             line_count=counts.get(row.id, (0, 0))[0],
             recorded_count=counts.get(row.id, (0, 0))[1],
-            matches_affected=len(by_import.get(row.id, ())),
-            removes=_removal_preview(
-                by_import.get(row.id, ()), removals,
-                lines=owned[row.id].count if row.id in owned else 0,
-                skips=skips.get(row.id, 0),
-                anchors=(
-                    len(resting_on(standing, LineChange(
-                        days=owned[row.id].days, import_id=row.id,
-                    )))
-                    if row.id in owned else 0
-                ),
-                merchants=len(orphans.get(row.id, ())),
-            ),
             balance=balances[row.id],
         )
         for row in imports

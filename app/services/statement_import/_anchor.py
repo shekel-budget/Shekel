@@ -728,13 +728,7 @@ def resting_on(
     **BI-490**, rule 14).  A placement is a conclusion drawn from the lines in
     the stretch of days that were imported when it was worked out
     (:meth:`LineChange.undercuts_from`, **ruling#4890**).
-    :func:`release_anchors_from` acts on this list;
-    the delete confirmation counts it BEFORE the rows go
-    (:func:`~._reads.import_history`), and the receipt counts it after -- and
-    because both reach this one function, the confirmation cannot count
-    differently from the act it confirms.  It lived inline in the release as a
-    SQL filter until this step, which would have left a preview as a second
-    spelling of the same question.
+    :func:`release_anchors_from` acts on this list.
 
     Args:
         standing: :func:`~._balance.placements_of` over

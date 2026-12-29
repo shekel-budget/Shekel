@@ -208,33 +208,11 @@ def run_one_id_door(
 ) -> Response:
     """Grade a form naming ONE row id, then run *act_for* on it.
 
-    Plan step ``bank_import:X-gj-4c-2`` extracted this, and the reason is the
-    module docstring's own: *three copies of a rollback-and-flash are three
-    places for a refusal to stop being rendered.*  Two doors here name exactly
-    one act and nothing else -- releasing a match
-    (:func:`~._statement_release.release_and_return`) and undoing a skip
-    (:func:`~.statement_reconcile.unskip_from_reconcile`) -- and they were
-    STRUCTURALLY identical for eight lines, five of them byte-identical:
-    build the payload, validate, flash the refusal and redirect, load the id,
-    hand it to :func:`run_statement_door`.  The three that differed named the
-    schema and the field.
-
-    **Pylint's cross-file ``duplicate-code`` did NOT report it**, and that is
-    why this is written down rather than left to the gate.  The longest
-    byte-identical run was FOUR lines (``return run_statement_door(`` through
-    ``refusal=ValidationError,``), and the checker requires more than its
-    ``min-similarity-lines`` to fire -- so at the default of 4 a four-line run
-    is silent, and it takes 5 to report.  *An earlier version of this
-    paragraph said "byte-identical for seven lines" and "three consecutive
-    lines against a minimum of four"; both were measured false, and the second
-    would have taught a reader that four identical lines ARE caught.*  A gate
-    is a floor.  Named by adversarial review 2026-09-04.
-
-    **It is the VALIDATE half only, and the two acts stay separate.**  What
-    the doors share is the shape of grading a one-id form; what they do not
-    share is the act, the receipt or the refusal story, which is why undoing a
-    skip does not go through ``release_and_return``.  Folding those would be a
-    helper for two things that only look alike.
+    For a door that names exactly one act and asks nothing the server has to
+    answer first: undoing a skip
+    (:func:`~.statement_reconcile.unskip_from_reconcile`).  A press that
+    undoes matches answers with a question before it acts, so it has a door
+    of its own (:func:`~._undo_doors.run_undo_door`).
 
     Args:
         schema: The Marshmallow schema naming the id field, one instance
@@ -248,11 +226,7 @@ def run_one_id_door(
             id -- THIS function wraps it in the zero-argument callable
             :func:`run_statement_door` takes, so *act_for* is not itself a
             factory.  It MUST NOT
-            commit; that function owns the unit of work.  *An earlier version
-            documented ``row_id -> (() -> result)``, which both live callers
-            contradict: a third written to that contract would hand
-            ``on_success`` a lambda object where the service's return value
-            belongs, and build a receipt off a function.*
+            commit; that function owns the unit of work.
         on_success: ``result -> (message, category)``, called AFTER the commit.
 
     Returns:

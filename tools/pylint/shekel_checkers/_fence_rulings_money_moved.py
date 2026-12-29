@@ -98,4 +98,11 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     "explained",
     "other_sides_explained",
     "lines_explaining_money_on",
+    # Which match, and the lines it names (step#7253): the bank's own figures, for the page
+    # that says why a matched record is locked.  Nothing sums them.
+    "matches_of",
+    # What is stored beneath the line (step#7253): one purchase as it was entered, and
+    # whether anybody but the bank said a payment moved.
+    "only_a_line_says_so",
+    "put_down",
 })

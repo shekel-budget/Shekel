@@ -46,6 +46,7 @@ from app.services import (
     transfer_service,
 )
 from app.services.card_terms import configured_card_ids
+from app.services.money_writer import HandEdit
 from app.services.off_schedule import by_hand_off_schedule
 from app.services.pay_calendar import DerivedPeriod, calendar_for
 from app.services.recurrence import (
@@ -696,6 +697,7 @@ def update_transfer_template(template_id):
     # loan-resolution memo.  Regeneration afterwards builds its own, as a
     # writer must.
     pass_ctx = BalanceContext.build(current_user.id)
+    by_hand = HandEdit.before(template)
     submission = refused_or_next_due_settled(
         template, data, submission, pass_ctx=pass_ctx, redirect=edit_form,
     )
@@ -787,7 +789,9 @@ def update_transfer_template(template_id):
     if namedup_redirect is not None:
         return namedup_redirect
 
-    return _regenerate_and_commit_template(template, before, takes_effect, stranding)
+    return _regenerate_and_commit_template(
+        template, before, takes_effect, stranding, by_hand,
+    )
 
 
 def _apply_update_fields(template, data, calendar, *, begins):
@@ -817,7 +821,9 @@ def _apply_update_fields(template, data, calendar, *, begins):
             setattr(template, field, value)
 
 
-def _regenerate_and_commit_template(template, before, takes_effect, stranding):
+def _regenerate_and_commit_template(
+    template, before, takes_effect, stranding, by_hand,
+):
     """Regenerate a transfer template's future transfers, then commit.
 
     FIRST brings the standing payment of the destination the edit LEAVES
@@ -872,6 +878,8 @@ def _regenerate_and_commit_template(template, before, takes_effect, stranding):
             built before the edit: the rows the definition's unarchive would
             restore as it stood.  The refusal builds its own read pass after
             the sync, and the regeneration its own after that.
+        by_hand: The save as seen before its first write, for the date undoing a
+            match reads where a match made the item's one transfer (step#7253).
 
     Returns:
         A ``Response`` -- the chooser, or the edit form on a stale-data or
@@ -926,6 +934,7 @@ def _regenerate_and_commit_template(template, before, takes_effect, stranding):
         transfer_service.undate_transfers_of_a_stopped_repeat(template)
 
     try:
+        by_hand.record()
         db.session.commit()
     except StaleDataError:
         return handle_stale_conflict(StaleConflictContext(

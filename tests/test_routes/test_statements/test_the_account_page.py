@@ -17,6 +17,7 @@ from app.services.statement_import import bank_levels
 from app.utils.log_events import EVT_STATEMENT_IMPORTED
 
 from tests import _csv_builder as build
+from tests._undo_question import undo
 from tests.test_routes._statement_upload import upload_statement
 
 from ._helpers import _ENTRIES, _flash_toasts, _payload, _placed_on, _remove, _toasts
@@ -724,10 +725,9 @@ class TestTheAccountPageLinksHere:
         inserted = db.session.query(StatementImport).filter(
             StatementImport.id != first.id,
         ).one()
-        response = auth_client.post(
-            f"/accounts/{seed_user['account'].id}/statements/delete",
-            data={"import_id": str(inserted.id)},
-            follow_redirects=True,
+        response = undo(
+            auth_client, f"/accounts/{seed_user['account'].id}/statements/delete",
+            import_id=inserted.id,
         )
         assert response.status_code == 200
         assert db.session.get(StatementImport, inserted.id) is None

@@ -124,9 +124,7 @@ def _held(card):
     """Return ``{file name: (its day, how firmly)}`` as the statements page has it."""
     return {
         record.file_name: (record.balance.effective_on, record.balance.evidence)
-        for record in import_history(
-            card.user_id, card.id, bank_record(card.id),
-        ).records
+        for record in import_history(card.id, bank_record(card.id)).records
     }
 
 
@@ -321,16 +319,10 @@ class TestDeletingOneOfTwoThatAgree:
     def test_the_survivor_keeps_its_day_and_loses_its_confirmation(
         self, card, order, deleted, survivor, day, figure,
     ):
-        """Deleting 08-16 takes the charge of 08-03, which only it held.  Neither
-        the act nor the sentence asking about it says a balance is released."""
+        """Deleting 08-16 takes the charge of 08-03, which only it held, and the act
+        says no balance is released."""
         outcomes = _import_all(card, _AUGUST, order)
         assert _held(card)[survivor] == (day, _CORROBORATED)
-        previewed = {
-            record.file_name: record.removes.anchors
-            for record in import_history(
-                card.user_id, card.id, bank_record(card.id),
-            ).records
-        }
 
         removal = delete_import(
             outcomes[deleted].import_id, card.user_id, card.id,
@@ -338,7 +330,6 @@ class TestDeletingOneOfTwoThatAgree:
 
         assert removal.lines_removed == 1
         assert removal.anchors_released == 0
-        assert previewed == {"aug16": 0, "aug21": 0}
         assert _held(card) == {survivor: (day, _UNCORROBORATED)}
         assert _bank_says(card, day) == _money(figure)
 

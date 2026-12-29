@@ -50,9 +50,7 @@ def test_one_side_alone_is_refused_and_nothing_is_written(paid):
     paying, _ = _both(paid)
 
     with pytest.raises(ValueError, match="sides leave the books together"):
-        money_writer.remove(
-            [paying], paid.user_id, because=money_writer.UNDONE, press=None,
-        )
+        money_writer.remove([paying])
 
     db.session.commit()
     moved = event_of(paid)
@@ -69,7 +67,7 @@ def test_a_side_does_not_move_to_another_account_alone(paid, seed_user):
     paying, _ = _both(paid)
 
     with pytest.raises(ValueError, match="does not move alone"):
-        money_writer.move_account(paying, other.id, day=None, press=None)
+        money_writer.move_account(paying, other.id, day=None)
 
     db.session.commit()
     assert [side.account_id for side in event_of(paid).sides] == [

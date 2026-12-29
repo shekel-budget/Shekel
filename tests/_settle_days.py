@@ -14,8 +14,6 @@ from app.extensions import db
 from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import (
-    match_press,
-    match_withdrawal,
     money_writer,
     transaction_service,
     transfer_legs,
@@ -379,35 +377,18 @@ def side_records_by_key(xfer):
 def press_undo(item):
     """Take a paid row or transfer back to Projected as its page's Undo does; does not commit.
 
-    The undo removes the payment and withdraws a match naming nothing else
-    (step#6229), so the press names each bank line that frees, as the page's
-    question does (ruling **R-CC127**).
-
     Args:
         item: A settled :class:`~app.models.transaction.Transaction` or
             :class:`~app.models.transfer.Transfer`.
 
     Raises:
-        ValidationError: The door refuses it, an *item* that is not paid
-            among them.
+        ValidationError: The door refuses it: an *item* that is not paid, or whose
+            payment a bank line is matched to (**ruling#563**), among them.
     """
-    is_transfer = isinstance(item, Transfer)
-    records = item.covering_movements if not is_transfer else [
-        record for record in (
-            transfer_side_record(db.session, item.id, account_id)
-            for account_id in (item.from_account_id, item.to_account_id)
-        ) if record is not None
-    ]
-    named = match_press.Shown(
-        match_withdrawal.pending_for_movements(
-            [record.id for record in records],
-        ).line_ids,
-    )
-    with match_press.Press(named) as press:
-        if is_transfer:
-            transfer_service.undo_transfer(item.id, item.user_id, press=press)
-        else:
-            transaction_service.undo_payment(item, press=press)
+    if isinstance(item, Transfer):
+        transfer_service.undo_transfer(item.id, item.user_id)
+    else:
+        transaction_service.undo_payment(item)
 
 
 def undo_payment(item):

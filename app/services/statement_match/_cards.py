@@ -439,14 +439,11 @@ class ActCard:
 
     Attributes:
         act: The :class:`~._accepted_view.AcceptedGroup` -- what the bank
-            showed, what it named, and what an Undo would destroy.
+            showed and what it named.
         sentence: The past-tense sentence (:func:`~._sentence.for_accepted`).
 
     **Two fields and not a flattened copy**, because everything else the
-    settled card renders is already on the act and a second spelling of it is
-    how the Undo control comes to promise something the door will not do --
-    which is the argument :attr:`~._accepted_view.AcceptedGroup.removes`
-    already makes for reading the release door's own derivation.
+    settled card renders is already on the act.
     """
 
     act: "AcceptedGroup"
@@ -468,9 +465,8 @@ class ActCard:
         developer's own account: **217 name one row, 2 name two, and 1 names
         four** -- so this is non-empty for exactly ONE of them, and the card
         stays one line for the other 219.  An earlier draft of this module's
-        card claimed *0 of 221 acts have either to say*; that figure is
-        :attr:`~._release.PlannedRemovals.rows`' (removals), and applying it
-        to member rows was measured false by adversarial review.
+        card claimed *0 of 221 acts have either to say*, which adversarial
+        review measured false.
 
         Returns:
             The labels beyond what the sentence names, in the act's own order;
@@ -504,11 +500,9 @@ class SkipCard:
 
     **It is NOT an** :class:`ActCard`, and the distinction is a field rather
     than a preference: that value carries an
-    :class:`~._accepted_view.AcceptedGroup`, whose ``labels`` and ``removes``
-    a skip has none of -- there is no app row to name, and nothing for an Undo
-    to remove (:func:`~._skipping.unskip_line`).  Reusing it would mean two
-    empty fields and a template one condition away from printing *Undo removes
-    0 row(s)* over a decision.
+    :class:`~._accepted_view.AcceptedGroup`, whose ``labels`` a skip has none
+    of -- there is no app row to name, and nothing for an Undo to take back
+    (:func:`~._skipping.unskip_line`).
 
     **It is NOT a** :class:`LineCard` **either**, though both print a bank
     line: that value carries a :class:`~._panel.VerbPanel` and an OK, and a

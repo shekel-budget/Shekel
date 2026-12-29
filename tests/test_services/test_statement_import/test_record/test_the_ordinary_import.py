@@ -126,8 +126,7 @@ class TestItRecordsWhatTheBankSaid:
         assert outcome.balance.effective_on == level.observed_on
         assert outcome.balance.evidence is StatementBalanceEvidenceEnum.FILE_CHAIN
         [shown] = import_history(
-            seed_user["user"].id, seed_user["account"].id,
-            bank_record(seed_user["account"].id),
+            seed_user["account"].id, bank_record(seed_user["account"].id),
         ).records
         assert shown.balance.evidence is outcome.balance.evidence
 

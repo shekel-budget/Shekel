@@ -49,6 +49,7 @@ from tests._card_terms import a_visa
 from tests._events import BankDay, HowKnown, event_of, shown
 from tests._statement_forms import form_fields
 from tests._test_helpers import freeze_today
+from tests.figures.page import parsed
 from tests.test_routes._not_in_the_balance import says_it_is_not_in
 
 #: Today for every class but one: in the Jan 30 paycheck, after the Jan 27 due date.
@@ -245,4 +246,4 @@ class TestThePopoverSaysWhichDayTheCardHolds:
 
             assert "01-16 (a guess)" in page
             assert "same as" not in page
-            assert "From the bank's 1/20 $800.00 line." in " ".join(page.split())
+            assert "Matched to the bank's 1/20 $800.00 line." in parsed(page).text()

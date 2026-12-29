@@ -13,7 +13,7 @@ from app.services.statement_match import Tab, reconcile_page, accepted_register
 from app.services.statement_match._accepted_view import accepted_counts
 from app.services.bank_agreement import AgreementDay, BankAgreement, ComparedSpan
 from app.services.statement_import import RecordedRun
-from app.services.statement_match._release import acts_of
+from app.services.statement_match._acts import newest_acts
 from tests._dated_books import a_row_settled_on, an_account_opened_on
 from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_by
 from tests._review_pass import a_scope
@@ -455,7 +455,7 @@ class TestACaptionCountsOnlyWhatItsTabCanDraw:
         counts = accepted_counts(owner, account)
 
         assert (counts.total, counts.at_import, counts.by_hand) == (1, 0, 1)
-        assert len(acts_of(owner, account)) == 1
+        assert len(newest_acts(owner, account, None)[0]) == 1
         assert len(accepted_register(owner, account).shown) == 1
 
     def test_reaching_one_is_an_alarm_and_not_a_silence(self, seed_user, caplog):

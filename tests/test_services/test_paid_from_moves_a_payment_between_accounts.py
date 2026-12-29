@@ -23,19 +23,18 @@ import pytest
 
 from app import ref_cache
 from app.enums import AcctTypeEnum, StatusEnum
-from app.exceptions import NotFoundError, PageOutOfDate, ValidationError
+from app.exceptions import MatchedToABankLine, NotFoundError, ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import transaction_service
 from app.services.entry_service import EntryDetails, create_entry
 from app.services.grid_view_service import drawn_status
-from app.services.match_press import NOTHING_SHOWN, Press, Shown
 from app.services.statement_match import accept_match
 from app.utils.dates import display_today
 from tests._card_payments import checking_and_card
 from tests._card_terms import a_visa
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_card, add_savings
-from tests._events import BankDay, HowKnown, events_of, payment_of
+from tests._events import events_of, match_on, payment_of, unmatched
 from tests._explained import lines_explained_on
 from tests._match_submission import a_submission
 from tests._review_pass import a_scope
@@ -89,10 +88,10 @@ def _paid(row, account):
     return row
 
 
-def _correct(row, account, *, status=StatusEnum.DONE, press=None, day=None):
+def _correct(row, account, *, status=StatusEnum.DONE, day=None):
     """Save *row*'s page with "Paid from" *account*, and commit."""
     transaction_service.apply_requested_status(
-        row, _status(status), press=press,
+        row, _status(status),
         settle_day=None if day is None else an_entered_day(day),
         stated=transaction_service.StatedRecord(tender_account_id=account.id),
     )
@@ -270,48 +269,37 @@ def _matched(seed_user, row, account):
     return line
 
 
-class TestAMatchedPayment:
-    """Moving a payment a bank line explains frees that line, on a press that named it."""
+@pytest.mark.parametrize("was, now", [
+    ("Checking", "Visa"), ("Visa", "Checking"), ("Visa", "Amex"),
+])
+def test_a_matched_payment_waits_for_its_match_to_be_undone(seed_user, seed_periods, was, now):
+    """Refused with all as it was (ruling#563); undone, the $80.00 is on the new account.
 
-    @pytest.mark.parametrize("was, now", [
-        ("Checking", "Visa"), ("Visa", "Checking"), ("Visa", "Amex"),
-    ])
-    def test_it_moves_and_its_line_is_free(self, seed_user, seed_periods, was, now):
-        """The $80.00 is on the new account; the old account's line is unmatched.
+    It moved and freed its line until step#7253, on a press that named the line.  Its
+    day is the Jan 3 he entered, since the bank's word went with the match.
+    """
+    accounts = {
+        "Checking": seed_user["account"], "Visa": a_visa(seed_user),
+        "Amex": add_card(seed_user, "Amex"),
+    }
+    row = _paid(_bill(seed_user, seed_periods[0]), accounts[was])
+    line = _matched(seed_user, row, accounts[was])
 
-        It keeps Jan 3, the day that line showed, as undoing a match by hand leaves a payment
-        its day (``statement_match/_release.py``; step#6237 settles whether both should).
-        """
-        accounts = {
-            "Checking": seed_user["account"], "Visa": a_visa(seed_user),
-            "Amex": add_card(seed_user, "Amex"),
-        }
-        row = _paid(_bill(seed_user, seed_periods[0]), accounts[was])
-        line = _matched(seed_user, row, accounts[was])
+    before = _payment(row.id)
 
-        with Press(Shown(frozenset({line.id}))) as press:
-            _correct(row, accounts[now], press=press)
+    with pytest.raises(MatchedToABankLine, match="undo the match first"):
+        _correct(row, accounts[now])
+    db.session.rollback()
+    assert _payment(row.id) == before
+    assert lines_explained_on(accounts[was].id) == {line.id}
 
-        payment = _payment(row.id)
-        assert (payment.side.account_id, payment.amount) == (accounts[now].id, _EIGHTY)
-        assert payment.side.bank_day == BankDay(_JAN_3, HowKnown.BANK)
-        assert lines_explained_on(accounts[was].id) == set()
+    unmatched(match_on(line.id))
+    _correct(row, accounts[now])
 
-    def test_a_page_that_did_not_name_the_line_moves_nothing(
-        self, seed_user, seed_periods,
-    ):
-        """A press naming no line: refused (R-CC127), the payment and its match as they were."""
-        card = a_visa(seed_user)
-        row = _paid(_bill(seed_user, seed_periods[0]), seed_user["account"])
-        line = _matched(seed_user, row, seed_user["account"])
-        before = _payment(row.id)
-
-        with pytest.raises(PageOutOfDate), Press(NOTHING_SHOWN) as press:
-            _correct(row, card, press=press)
-
-        db.session.rollback()
-        assert _payment(row.id) == before
-        assert lines_explained_on(seed_user["account"].id) == {line.id}
+    payment = _payment(row.id)
+    assert (payment.side.account_id, payment.amount) == (accounts[now].id, _EIGHTY)
+    assert payment.happened_on == _JAN_3
+    assert lines_explained_on(accounts[was].id) == set()
 
 
 class TestWhatIsRefused:

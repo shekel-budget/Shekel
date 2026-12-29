@@ -36,14 +36,15 @@ from app.services import account_service
 from app.services.statement_import import (
     available_sources,
     bank_record,
+    delete_import,
     import_history,
     recent_lines,
     record_statement,
     recorded_span,
 )
-# The two reads the delete confirmation shares with the act have no importer
-# outside the package, so exporting them from ``statement_import.__init__``
-# would be the public surface ``CLAUDE.md`` rule 13 forbids.  Reaching into
+# The reads the delete door counts with have no importer outside the package,
+# so exporting them from ``statement_import.__init__`` would be the public
+# surface ``CLAUDE.md`` rule 13 forbids.  Reaching into
 # the module from its own tests is the allowance ``test_merchant_schema``
 # takes for ``_merchants``.
 from app.services.statement_import._reads import (
@@ -55,7 +56,7 @@ from app.services.statement_import._reads import (
 
 from tests import _csv_builder as build
 from tests._empty import EMPTY_DICT, EMPTY_LIST
-from tests._events import matched
+from tests._events import match_on, matched
 from tests._ledger_rows import a_transaction
 from tests._statement_rows import a_bank_line, a_merchant, a_sighting, an_import
 from tests._test_helpers import create_account_of_type, create_custom_debt
@@ -100,9 +101,9 @@ def _span(account_id):
     return recorded_span(account_id, bank_record(account_id))
 
 
-def _history(owner_id, account_id):
+def _history(account_id):
     """The imports the statements page lists first for *account_id*: its newest page."""
-    return import_history(owner_id, account_id, bank_record(account_id)).records
+    return import_history(account_id, bank_record(account_id)).records
 
 
 @pytest.fixture(name="two_accounts")
@@ -181,19 +182,19 @@ class TestEveryReaderIsScopedToItsOwnAccount:
             file_name="theirs.csv",
         )
 
-        assert [row.file_name for row in _history(seed_user["user"].id, mine.id)] == [
+        assert [row.file_name for row in _history(mine.id)] == [
             "mine.csv",
         ]
 
 
-class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
+class TestTheReadsADeleteCountsWith:
     """Plan step ``bank_import:X-gr``, finding **BI-490**.
 
-    The receipt reports the placements a delete released and the merchants it
-    forgot; the confirmation previews both, and the developer ruled it does so
-    from the ONE read the act counts with.  These grade the reads on their own:
-    what each keys, what each leaves absent, and that each sees ITS OWN
-    account alone -- the scoping this file exists for.
+    The question before a delete and its receipt say how many placements it
+    releases and how many merchants it forgets, both off the act's own count.
+    These grade the reads it counts with on their own: what each keys, what
+    each leaves absent, and that each sees ITS OWN account alone -- the scoping
+    this file exists for.
     """
 
     def test_lines_by_import_keys_each_imports_count_and_days(self, seed_user):
@@ -337,8 +338,9 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
 
         assert elsewhere.import_id not in orphan_merchants_by_import(mine.id)
 
-    def test_import_history_previews_both_figures_from_those_reads(self, seed_user):
-        """The page's row carries what deleting it would release and forget.
+    @pytest.mark.parametrize("which, anchors, merchants", [(0, 1, 2), (1, 0, 0)])
+    def test_a_delete_counts_both_from_those_reads(self, seed_user, which, anchors, merchants):
+        """What deleting each of two imports releases and forgets.
 
         Two imports: the first names two merchants and is placed at 03-04;
         the second adds a line on 03-05 and is placed there.  Deleting the
@@ -350,22 +352,20 @@ class TestTheTwoReadsTheDeleteConfirmationSharesWithTheAct:
         is satisfied by a constant.
         """
         account = seed_user["account"]
-        first = _record(seed_user, account, _NAMED)
-        second = _record(
-            seed_user, account,
-            [(date(2026, 3, 5), "-12.00", "POINT OF SALE DEBIT L340 X")],
-            file_name="second.csv",
+        imports = (
+            _record(seed_user, account, _NAMED),
+            _record(
+                seed_user, account,
+                [(date(2026, 3, 5), "-12.00", "POINT OF SALE DEBIT L340 X")],
+                file_name="second.csv",
+            ),
         )
 
-        by_id = {
-            row.import_id: row
-            for row in _history(seed_user["user"].id, account.id)
-        }
+        removal = delete_import(
+            imports[which].import_id, seed_user["user"].id, account.id,
+        )
 
-        assert by_id[first.import_id].removes.anchors == 1
-        assert by_id[first.import_id].removes.merchants == 2
-        assert by_id[second.import_id].removes.anchors == 0
-        assert by_id[second.import_id].removes.merchants == 0
+        assert (removal.anchors_released, removal.merchants_forgotten) == (anchors, merchants)
 
 
 class TestTheImportRowCarriesWhatTheBankSaid:
@@ -386,7 +386,7 @@ class TestTheImportRowCarriesWhatTheBankSaid:
         mine, _ = two_accounts
         _record(seed_user, mine, _ENTRIES)
 
-        balance = _history(seed_user["user"].id, mine.id)[0].balance
+        balance = _history(mine.id)[0].balance
 
         assert balance is not None
         assert balance.stated == Decimal("1534.19")
@@ -408,7 +408,7 @@ class TestTheImportRowCarriesWhatTheBankSaid:
             file_name="nobalance.csv", payload=without,
         )
 
-        assert _history(seed_user["user"].id, mine.id)[0].balance is None
+        assert _history(mine.id)[0].balance is None
 
 
 class TestTheSpanIsArithmeticallyTrue:
@@ -471,7 +471,7 @@ class TestTheLineListIsOrderedAndBounded:
         _record(seed_user, seed_user["account"], _ENTRIES, file_name="two.csv")
 
         assert [row.file_name for row in
-                _history(seed_user["user"].id, seed_user["account"].id)][0] == "two.csv"
+                _history(seed_user["account"].id)][0] == "two.csv"
 
     def test_the_counts_and_the_window_are_derived_per_import(self, seed_user):
         """What a file held, what it added, and the window it declared.
@@ -490,7 +490,7 @@ class TestTheLineListIsOrderedAndBounded:
             [(date(2026, 3, 9), "-99.00", "LATER")], file_name="later.csv",
         )
 
-        rows = _history(seed_user["user"].id, account.id)
+        rows = _history(account.id)
 
         assert [
             (row.file_name, row.line_count, row.recorded_count,
@@ -502,28 +502,34 @@ class TestTheLineListIsOrderedAndBounded:
             ("first.csv", 3, 3, date(2026, 3, 2), date(2026, 3, 4)),
         ]
 
-    def test_a_match_on_a_line_two_imports_hold_is_neither_imports_to_release(self, seed_user):
-        """The delete preview and the act read one derivation (**R-BI10**).
+    @pytest.mark.parametrize("which", [0, 1])
+    def test_a_match_on_a_line_two_imports_hold_is_neither_imports_to_release(
+        self, seed_user, which,
+    ):
+        """A match on a line both show stands whichever is deleted (**R-BI10**).
 
         A re-import re-sighted the matched line, so deleting either import
-        leaves the line -- and the match -- standing; the confirmation must
-        preview no release for either.  *Until plan step ``bank_import:
+        leaves the line -- and the match -- standing.  *Until plan step ``bank_import:
         X-f6b-1`` the first import owned the line and its match was released
         by that import's deletion even though the re-import had shown it.*
         """
         account = seed_user["account"]
-        first = _record(seed_user, account, _ENTRIES, file_name="first.csv")
-        again = _record(seed_user, account, _ENTRIES, file_name="again.csv")
+        imports = [
+            _record(seed_user, account, _ENTRIES, file_name=name)
+            for name in ("first.csv", "again.csv")
+        ]
         line = db.session.query(BankStatementLine).order_by(
             BankStatementLine.posted_on,
         ).first()
         matched(line, a_transaction(seed_user, name="Coffee", amount="25.00"))
 
         assert matches_by_import(account.id) == EMPTY_DICT
-        assert {
-            row.import_id: row.matches_affected
-            for row in _history(seed_user["user"].id, account.id)
-        } == {first.import_id: 0, again.import_id: 0}
+        removal = delete_import(
+            imports[which].import_id, seed_user["user"].id, account.id,
+        )
+
+        assert removal.matches_released == 0
+        assert match_on(line.id).line_ids == {line.id}
 
 
 class TestTheOfferedSourcesAreTheUSABLEOnes:

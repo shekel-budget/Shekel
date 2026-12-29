@@ -31,7 +31,7 @@ from tests._test_helpers import (
     settle_instant_on,
     typed,
 )
-from tests.test_routes.test_cc5_4a5_popover_presses import dialog_delete_values
+from tests._popup_presses import dialog_delete_values
 
 from ._helpers import (
     _category_chart_key,

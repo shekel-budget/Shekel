@@ -157,7 +157,7 @@ from app.utils.log_events import (
 from app.utils.money import round_money
 
 from ._cash_back_lines import reject_a_new_row, reject_not_a_redemption
-from ._made_transfers import MadeTransfers
+from ._made_transfers import made_transfers
 from ._moving import TransferActs, move_members
 from ._paying_day import paying_days
 from ._payment_asks import heard_answers
@@ -601,11 +601,8 @@ def record_match(
     the MEMBERS move in is :func:`~._moving.move_members`'.
 
     **A transfer the Transfer button made is read once, before any write**
-    (:class:`~._made_transfers.MadeTransfers`): its record says where the
-    transfer moves, and once the act's last write is done the record is
-    RESTAMPED at the revision this match left the transfer, where it was
-    still current (ruling#5259), so the undo does not read this match's own
-    writes as the owner's edit.
+    (:func:`~._made_transfers.made_transfers`): its record says whether the
+    owner has changed it, and so whether this match moves it.
 
     **A GROUP's difference is a MEMBER this function mints**, not an exception
     to the balance it checks (plan step ``bank_import:X-f6d-4``, ruling
@@ -736,9 +733,8 @@ def record_match(
     # residual's reason** (ruling#5260): matching the paying account's line
     # moves such a transfer to the paycheck holding that line's day, and that
     # lookup can refuse too, as an argument resolved before ``move_members``
-    # writes anything.  Its record is read BEFORE the writes, which is when
-    # whether its revision is still current can be told.
-    made = MadeTransfers.among(scope, rows)
+    # writes anything.
+    made = made_transfers(scope, rows)
 
     moved = move_members(
         scope, rows, landing, days,
@@ -786,7 +782,6 @@ def record_match(
             content.created if minted is None
             else (*content.created, minted.created)
         ),
-        still_unedited=made.current,
     ), rest_side_id=_takes_the_rest(rows, members, landing).row_id)
     _reject_read_otherwise(scope, members, [
         *(landing.agreed_for(row) for row in rows),

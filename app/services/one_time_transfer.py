@@ -333,10 +333,9 @@ def remove_one_time_transfer(transfer: Transfer, user_id: int) -> None:
     Raises:
         app.exceptions.NotFoundError: From ``delete_transfer``, when
             *transfer* is not *user_id*'s.
-        app.exceptions.ValidationError: From ``delete_transfer``'s removal
-            act, when taking a side's record off the books would free a bank
-            line, which no caller names (``press`` is ``None``): the caller
-            withdraws every act naming one first.
+        app.exceptions.MatchedToABankLine: From ``delete_transfer``'s removal
+            act, when a bank line is matched to a side's record: the caller ends
+            the match first.
     """
     definition = (
         transfer.template if _is_last_transfer_of_its_definition(transfer)

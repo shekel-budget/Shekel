@@ -193,8 +193,7 @@ def last_import(owner_id: int, account_id: int) -> "LastImport | None":
     # made a third and fourth reader of the same key, at which point one home
     # stopped being the speculative abstraction rule 13 forbids and became
     # rule 14.  It lives on the model because ``statement_import`` imports
-    # THIS package (``_reads`` takes ``removals_by_match``, ``_undo`` takes
-    # ``release_match``), so an edge back would close a cycle.
+    # THIS package (``_undo`` takes ``release_matches``), so an edge back would close a cycle.
     found = (
         db.session.query(StatementImport.id, StatementImport.created_at)
         .filter(StatementImport.account_id == account_id)

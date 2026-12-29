@@ -90,9 +90,8 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.statement_import import BankStatementLine, StatementLineSighting
-from app.models.statement_match import StatementMatch
 
-from ._accepted_view import AcceptedGroup, accepted_groups
+from ._accepted_view import AcceptedGroup, accepted_register
 from ._bars import CreationBars, MerchantAnswers
 from ._batch import Consent, ReviewedBatch, apply_reviewed
 from ._creations import IncomeCreation, PurchaseCreation
@@ -364,14 +363,10 @@ def import_filed_acts(
     after a reload, still there tomorrow, and identical whether the owner
     arrived from the import they just performed or from the menu.
 
-    **It is the REGISTER's OWN value type**
-    (:class:`~._accepted_view.AcceptedGroup`), narrowed.  That list already
-    answers everything a receipt item needs: what the bank showed, and what an
-    Undo would remove and what that is worth, from
-    :func:`~._release.planned_removals`, which is the door's own derivation
-    rather than a second estimate of it.  A receipt with its own value would be
-    a second description of one act, and the figure on the undo control is
-    exactly where the two must not differ.
+    **It is the REGISTER's own list** (:func:`~._accepted_view.accepted_register`),
+    the half an import filed and a shorter bound.  That list already says everything a
+    receipt item needs: what the bank showed, and which act its Undo ends.  A receipt with
+    its own read would be a second description of one act.
 
     Args:
         owner_id: The user the route proved owns the account.
@@ -383,20 +378,9 @@ def import_filed_acts(
         One :class:`~._accepted_view.AcceptedGroup` per act filed at an import,
         newest first.  Empty for an account no import has filed anything on.
     """
-    ids = (
-        db.session.query(StatementMatch.id)
-        .filter(
-            StatementMatch.account_id == account_id,
-            StatementMatch.user_id == owner_id,
-            StatementMatch.filed_at_import.is_(True),
-        )
-        .order_by(StatementMatch.created_at.desc(), StatementMatch.id.desc())
-        .limit(limit)
-        .all()
+    return list(
+        accepted_register(owner_id, account_id, limit, filed_at_import=True).shown
     )
-    if not ids:
-        return []
-    return accepted_groups(owner_id, account_id, {row[0] for row in ids})
 
 
 #: The answers whose placement is an act this door performs: a container for a
@@ -720,7 +704,7 @@ def file_new_swipes(scope: ReviewScope, import_id: int) -> ImportFiling:
             exception queue since, which is the backfill that ruling forbids.
             **Taking the ``ImportOutcome`` instead would make that structural
             and CANNOT be done** -- ``statement_import`` imports this package
-            (``_reads`` and ``_undo`` take ``removals_by_match``), so the edge
+            (``_undo`` takes ``release_matches``), so the edge
             back is a cycle, which is the same wall
             :mod:`._vocabulary` documents for the source adapter's own
             knowledge.  Named by adversarial security review 2026-08-26; the

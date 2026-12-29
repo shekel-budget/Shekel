@@ -5,8 +5,9 @@ Shekel Budget App -- Transaction Service: what UNDOING a payment means.
 deposit on money that came in, Reopen on an envelope closed from its purchases
 (``status_seam.undo_act`` says which).  :func:`undo_payment` sets the row back
 to Projected through the one status door, and the status seam takes its payment
-away, out of every match naming it, so the row is waiting to be paid again on
-its own account at its plan's figure.  A row's purchases are no payment of its
+away, so the row is waiting to be paid again on its own account at its plan's
+figure.  One a bank line is matched to is not undone: undo the match first
+(**ruling#563**).  A row's purchases are no payment of its
 own, so a reopened envelope keeps them.
 
 **A row on a credit card is undone by the same act** (ruling#2887: "Paid means
@@ -33,7 +34,6 @@ from app.services.balance_at import (
     BalanceContext,
     cash_balance_without_movement,
 )
-from app.services.match_press import Press
 from app.services.money_moved import payment_of
 from app.services.status_seam import (
     card_paid_on,
@@ -44,7 +44,7 @@ from app.services.transaction_service._door import apply_requested_status
 from app.utils.money import ZERO
 
 
-def undo_payment(txn: Transaction, *, press: Press | None = None) -> None:
+def undo_payment(txn: Transaction) -> None:
     """Take *txn* back from paid: its payment goes, and it waits to be paid again.
 
     Goes through ``apply_requested_status``, the door every status change of a
@@ -58,19 +58,15 @@ def undo_payment(txn: Transaction, *, press: Press | None = None) -> None:
 
     Args:
         txn: The row pressed, already proven the caller's by the door.
-        press: The save's :class:`~app.services.match_press.Press`, over the
-            bank lines the row's page named.
 
     Raises:
         ValidationError: When *txn* is not paid
-            (``status_seam.reject_an_undo_of_nothing``), on the seam's
-            refusals above, or when the press would free other lines than its
-            page named (ruling **R-CC127**).
+            (``status_seam.reject_an_undo_of_nothing``), or on the seam's
+            refusals above.
+        MatchedToABankLine: When a bank line is matched to its payment.
     """
     reject_an_undo_of_nothing(txn)
-    apply_requested_status(
-        txn, ref_cache.status_id(StatusEnum.PROJECTED), press=press,
-    )
+    apply_requested_status(txn, ref_cache.status_id(StatusEnum.PROJECTED))
 
 
 @dataclass(frozen=True)

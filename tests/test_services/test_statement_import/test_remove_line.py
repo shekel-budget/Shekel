@@ -1,21 +1,20 @@
-"""The door that removes ONE recorded bank line, and its preview.
+"""The door that removes ONE recorded bank line.
 
 step#1241, finding#1458, ruling#5281.  The import refusals are about one LINE,
 and the only undo was a whole IMPORT: a line went only with the last import
 showing it, so repairing one reworded line meant deleting every import that
 showed it.  This door removes the line itself.
 
-**What these grade, each as a property of the act and of its preview:**
+**What these grade, each as a property of the act:**
 
 * the line goes with every sighting, source id and skip it has, and every
   import that showed it STANDS, one line fewer;
 * the match naming it is released whole, taking any row the review created
-  from it, and a refusing release blocks the whole act;
+  from it that he has not changed, and a refused undo blocks the whole act;
 * every placed balance worked out over its day is withdrawn, the imports' own
   among them, and the release names no import;
 * a merchant only that line named, with no rule, is forgotten -- keyed by the
   LINE, so a merchant two imports' sightings of the one line name goes too;
-* the preview the page reads says what the press does, figure for figure;
 * the reworded line the import refusals are about is repaired end to end.
 """
 
@@ -24,6 +23,8 @@ from decimal import Decimal
 
 import pytest
 
+from app import ref_cache
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.anchor_release import AnchorRelease
@@ -43,17 +44,19 @@ from app.services.statement_import import (
     remove_line,
 )
 from app.services.statement_import._reads import orphan_merchants_by_import
+from app.services.statement_match import Afterwards, UndoPlan
 
 from tests import _csv_builder as build
 from tests._empty import EMPTY_DICT, EMPTY_TUPLE
-from tests._events import event, matches
-from tests._explained import lines_explained_on, payment_is_explained
+from tests._events import event, match_on, matches, payment_of
+from tests._explained import lines_explained_on
 from tests._filed_lines import a_purchase_in_a_minted_envelope
 from tests._ledger_rows import a_transaction
 from tests._match_submission import a_submission
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_line_id, an_import
 from tests._test_helpers import capture_sql_statements, create_second_checking
+from tests._undo_outcomes import a_match_that_may_not_be_undone, outcomes
 
 from .test_undo import _ENTRIES, _file, _import, _match, _placements, _rows
 
@@ -79,23 +82,10 @@ def _remove(seed_user, line_id):
     return remove_line(line_id, seed_user["user"].id, seed_user["account"].id)
 
 
-def _preview(seed_user, line_id):
-    """Return the page's preview of removing *line_id*, off its day's page."""
-    day = db.session.get(BankStatementLine, line_id).posted_on
-    return {
-        recorded.line.id: recorded.removal
-        for recorded in lines_posted_on(
-            seed_user["user"].id, seed_user["account"].id, day,
-        )
-    }[line_id]
-
-
 def _in_file(seed_user):
     """Return ``{file_name: line_count}`` off the imports table's first page."""
     account_id = seed_user["account"].id
-    page = import_history(
-        seed_user["user"].id, account_id, bank_record(account_id),
-    )
+    page = import_history(account_id, bank_record(account_id))
     return {record.file_name: record.line_count for record in page.records}
 
 
@@ -173,7 +163,7 @@ class TestTheOwnersSkipGoesWithIt:
     """A skip claims nothing but its line, and goes with it, counted."""
 
     def test_a_skipped_line_takes_its_skip_and_says_so(self, seed_user):
-        """The preview and the receipt both name the answer that goes."""
+        """The act names the answer that goes."""
         _import(seed_user)
         doomed = _line_on(date(2026, 3, 2))
         statement_match.skip_line(
@@ -181,7 +171,6 @@ class TestTheOwnersSkipGoesWithIt:
         )
         db.session.flush()
 
-        assert _preview(seed_user, doomed.id).skipped is True
         removal = _remove(seed_user, doomed.id)
 
         assert removal.skip_forgotten is True
@@ -198,7 +187,6 @@ class TestTheOwnersSkipGoesWithIt:
         db.session.flush()
         doomed = _line_on(date(2026, 3, 2))
 
-        assert _preview(seed_user, doomed.id).skipped is False
         removal = _remove(seed_user, doomed.id)
 
         assert removal.skip_forgotten is False
@@ -209,27 +197,27 @@ class TestTheOwnersSkipGoesWithIt:
 class TestTheMatchIsReleasedWhole:
     """``fk_statement_match_members_line_account`` refuses the delete otherwise."""
 
-    def test_the_match_goes_and_its_row_is_matchable_again(self, seed_user):
-        """What comes back is the question, as the import delete's does."""
+    def test_the_match_goes_and_its_bill_waits_to_be_paid(self, seed_user):
+        """Only the match said it was paid, so it is a plan again."""
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement, amount="-180.00")
         txn = a_transaction(seed_user, amount="180.00")
         _match(seed_user, line, txn)
 
-        assert _preview(seed_user, line.id).match_id is not None
         removal = _remove(seed_user, line.id)
 
         assert removal.match_released is True
         assert removal.freed_lines == 0
         assert not matches()
-        assert not payment_is_explained(txn)
+        assert payment_of(txn) is None
+        assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
 
     def test_a_match_naming_two_lines_frees_the_other_and_says_so(self, seed_user):
         """The other line goes back to unexplained and stays recorded.
 
         A match is one movement; releasing half of it is not a smaller match,
-        so it is released whole, and the confirmation says one other line
-        will be unexplained again.
+        so it is released whole, and the act says one other line is
+        unexplained again.
         """
         statement = an_import(seed_user)
         posted = seed_user["bootstrap_period"].start_date
@@ -248,7 +236,6 @@ class TestTheMatchIsReleasedWhole:
             scope,
         )
 
-        assert _preview(seed_user, going.id).freed_lines == 1
         removal = _remove(seed_user, going.id)
 
         assert removal.freed_lines == 1
@@ -256,7 +243,7 @@ class TestTheMatchIsReleasedWhole:
         assert _rows("budget.bank_statement_lines", "id", kept.id) == 1
         assert lines_explained_on(seed_user["account"].id) == frozenset()
 
-    def test_a_row_the_review_created_goes_with_it_and_is_previewed(self, seed_user):
+    def test_a_row_the_review_created_goes_with_it(self, seed_user):
         """MONEY: the purchase the line became goes, and the figure says so.
 
         The create door filed the -25.00 line as a purchase in an envelope it
@@ -268,22 +255,17 @@ class TestTheMatchIsReleasedWhole:
             seed_user, amount="-25.00",
         )
 
-        preview = _preview(seed_user, line.id)
-        removal = _remove(seed_user, line.id)
+        undone = _remove(seed_user, line.id).undone
 
-        assert (preview.rows, preview.cash) == (2, Decimal("-25.00"))
-        assert (removal.rows_removed, removal.cash_removed) == (
-            2, Decimal("-25.00"),
-        )
+        assert outcomes(undone) == {Afterwards.REMOVED: [
+            ("Public Library: ACH DEBIT DUKEENERGY", Decimal("-25.00")),
+            ("Public Library", Decimal("0.00")),
+        ]}
+        assert undone.removed_cash == Decimal("-25.00")
         assert event(created.entry_id) is None
 
-    def test_a_refusing_release_blocks_the_whole_act(self, seed_user):
-        """The owner edited the created purchase, so nothing may go.
-
-        The preview says the refusal instead of a figure, and the press
-        raises it before anything is written: the line, its match and the
-        purchase all stand.
-        """
+    def test_a_created_row_the_owner_edited_stays_when_its_line_goes(self, seed_user):
+        """It is his now (Decision 6077): the line goes, and his $25.00 purchase does not."""
         line, created = a_purchase_in_a_minted_envelope(
             seed_user, amount="-25.00",
         )
@@ -293,17 +275,28 @@ class TestTheMatchIsReleasedWhole:
         )
         db.session.flush()
 
-        preview = _preview(seed_user, line.id)
-        assert "you have edited that row since" in preview.blocked
-        assert (preview.rows, preview.cash) == (0, Decimal("0.00"))
+        undone = _remove(seed_user, line.id).undone
 
-        with pytest.raises(ValidationError) as caught:
-            _remove(seed_user, line.id)
+        assert outcomes(undone) == {Afterwards.STAYS: [
+            ("Public Library: Public Library -- late fee", Decimal("-25.00")),
+            ("Public Library", Decimal("0.00")),
+        ]}
+        assert undone.removed_cash == Decimal("0.00")
+        assert event(created.entry_id).amount == Decimal("25.00")
 
-        assert str(caught.value) == preview.blocked
+    def test_a_refused_undo_blocks_the_whole_act(self, seed_user, seed_periods):
+        """The rent may not go back to waiting, so the line, its match and the rent all stand.
+
+        The press raises the refusal before anything is written.
+        """
+        account, line, bill, _ = a_match_that_may_not_be_undone(seed_user, seed_periods)
+
+        with pytest.raises(ValidationError, match="would leave it unpaid, and that is refused"):
+            remove_line(line.id, seed_user["user"].id, account.id)
+        db.session.commit()
+
         assert _rows("budget.bank_statement_lines", "id", line.id) == 1
-        assert len(matches()) == 1
-        assert event(created.entry_id) is not None
+        assert match_on(line.id).event_refs == {payment_of(bill).ref}
 
 
 class TestTheBalancesWorkedOutOverItsDayAreWithdrawn:
@@ -320,7 +313,6 @@ class TestTheBalancesWorkedOutOverItsDayAreWithdrawn:
         """
         outcome = _import(seed_user)
         doomed = _line_on(date(2026, 3, 2))
-        assert _preview(seed_user, doomed.id).anchors == 1
 
         removal = _remove(seed_user, doomed.id)
 
@@ -332,8 +324,7 @@ class TestTheBalancesWorkedOutOverItsDayAreWithdrawn:
         assert release.released_by_import_id is None
         assert release.lines_changed_from == date(2026, 3, 2)
         page = import_history(
-            seed_user["user"].id, seed_user["account"].id,
-            bank_record(seed_user["account"].id),
+            seed_user["account"].id, bank_record(seed_user["account"].id),
         )
         assert page.records[0].balance.release.by_file_name is None
 
@@ -432,43 +423,36 @@ class TestTheMerchantsOnlyItNamed:
         ]
 
 
-class TestThePreviewIsWhatThePressDoes:
-    """One value for the page and the act."""
+def test_every_figure_of_one_removal(seed_user):
+    """Two imports, a skip, a balance and a merchant, all at once.
 
-    def test_every_figure_of_the_preview_is_the_receipts(self, seed_user):
-        """Two imports, a skip, a balance and a merchant, all at once.
+    2 imports show the 03-02 line; it is skipped; it names one merchant
+    nothing else names; and each import placed its own balance on 03-04,
+    100.00 - 25.00 - 40.81 = 34.19, worked out over 03-02 and 03-04, so
+    both are withdrawn: 2.
+    """
+    _import(seed_user)
+    _import(seed_user, file_name="again.csv")
+    doomed = _line_on(date(2026, 3, 2))
+    statement_match.skip_line(
+        doomed.id, seed_user["user"].id, seed_user["account"].id,
+    )
+    db.session.flush()
 
-        2 imports show the 03-02 line; it is skipped; it names one merchant
-        nothing else names; and each import placed its own balance on 03-04,
-        100.00 - 25.00 - 40.81 = 34.19, worked out over 03-02 and 03-04, so
-        both are withdrawn: 2.
-        """
-        _import(seed_user)
-        _import(seed_user, file_name="again.csv")
-        doomed = _line_on(date(2026, 3, 2))
-        statement_match.skip_line(
-            doomed.id, seed_user["user"].id, seed_user["account"].id,
-        )
-        db.session.flush()
+    removal = _remove(seed_user, doomed.id)
 
-        preview = _preview(seed_user, doomed.id)
-        removal = _remove(seed_user, doomed.id)
+    assert (
+        removal.imports, removal.match_released, removal.freed_lines,
+        removal.undone, removal.skip_forgotten, removal.anchors_released,
+        removal.merchants_forgotten,
+    ) == (2, False, 0, UndoPlan(), True, 2, 1)
 
-        assert (
-            removal.imports, removal.match_released, removal.freed_lines,
-            removal.rows_removed, removal.cash_removed,
-            removal.skip_forgotten, removal.anchors_released,
-            removal.merchants_forgotten,
-        ) == (
-            preview.imports, preview.match_id is not None,
-            preview.freed_lines, preview.rows, preview.cash,
-            preview.skipped, preview.anchors, len(preview.merchant_ids),
-        ) == (
-            2, False, 0, 0, Decimal("0.00"), True, 2, 1,
-        )
 
-    def test_a_days_previews_cost_the_same_statements_as_one(self, seed_user):
-        """The page previews a day's lines at once, in a fixed count.
+class TestTheDaysPageReadsEveryLineOfItsDay:
+    """The page offering Remove: one day's lines, each with its imports."""
+
+    def test_a_days_lines_cost_the_same_statements_as_one(self, seed_user):
+        """The page reads a day's lines at once, in a fixed count.
 
         03-02 holds two lines and 03-04 one, so a read issuing a statement
         per line, or per sighting's import, costs more on 03-02.
@@ -486,10 +470,6 @@ class TestThePreviewIsWhatThePressDoes:
         assert len(single) == 1
         assert len(pair) == 2
         assert len(together) == len(alone)
-
-
-class TestTheDaysPageReadsEveryLineOfItsDay:
-    """The page offering Remove: one day's lines, each with its imports."""
 
     def test_each_line_comes_with_the_imports_that_show_it_newest_first(self, seed_user):
         """Two lines on 03-02, shown by two imports; a third shows only 03-04.
@@ -522,10 +502,6 @@ class TestTheDaysPageReadsEveryLineOfItsDay:
             [statement.file_name for statement in recorded.imports]
             for recorded in page
         ] == [["again.csv", "statement.csv"], ["again.csv", "statement.csv"]]
-        assert [recorded.removal.imports for recorded in page] == [2, 2]
-        assert [recorded.removal.line_id for recorded in page] == [
-            recorded.line.id for recorded in page
-        ]
 
     def test_a_day_with_nothing_recorded_is_an_empty_page(self, seed_user):
         """03-03 sits inside the file's span and holds no line."""

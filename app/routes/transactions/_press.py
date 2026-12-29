@@ -2,13 +2,11 @@
 
 **Split out of :mod:`.mutations` at plan step ``credit_card:CC-5-4a-5``**,
 whose popover wiring pushed that module past ``max-module-lines`` -- the
-shape :mod:`._gates` took at X-au-j.  What it holds is the transaction
-package's call of the ONE decision both route packages share
-(:func:`app.routes._refused_press.answer_refused_press`): only what differs
-here is spelled here -- the transaction popover's redraw
-(:func:`~app.routes.transactions.forms.redraw_full_edit`) and the designed
-error fragment of the cell the press targeted
-(:func:`~app.routes.transactions._helpers._error_transaction_response`) --
+shape :mod:`._gates` took at X-au-j.  What it holds is the designed error
+fragment of the cell a refused save targeted (:func:`_refused`), a refused
+delete's call of the ONE decision both route packages share
+(:func:`app.routes._refused_press.answer_refused_press`), with the transaction
+popover's redraw (:func:`~app.routes.transactions.forms.redraw_full_edit`),
 the sentence a popup press on a deleted row is refused with
 (:func:`_popup_press_on_a_gone_row`), and what the popup's Credit and Undo ask
 for (:func:`read_asked`).
@@ -21,7 +19,6 @@ from typing import NamedTuple
 from app.exceptions import NotFoundError
 from app.routes._popup_act import pressed_a_payment
 from app.routes._refused_press import answer_refused_press
-from app.routes._shown_lines import Posted
 from app.schemas.validation import PopupAct
 from app.services import status_seam
 from app.routes.transactions._helpers import (
@@ -33,31 +30,41 @@ from app.utils.error_fragments import ROW_NO_LONGER_EXISTS_MSG
 from app.utils.rendered_figure import as_rendered_field
 
 
-def _refused(txn_id, exc, posted: Posted):
-    """Answer a press a service refused, on the surface the press came from.
-
-    The popover's doors' call of the one decision
-    (:func:`app.routes._refused_press.answer_refused_press`): a popover out
-    of date is redrawn (ruling **R-CC128**), and every other refusal is the
-    designed error fragment it always was -- the 404 for a "Paid from"
-    account that is not the row owner's (plan step ``credit_card:CC-5-3``),
-    else a 400.
+def _refused(txn_id, exc):
+    """Answer a press a service refused with the designed error fragment of its cell.
 
     Args:
         txn_id: The row the press named.
         exc: What the service raised.
-        posted: What the request said about its page.
+
+    Returns:
+        A Flask response tuple: the 404 for a "Paid from" account that is not the
+        row owner's (plan step ``credit_card:CC-5-3``), else a 400.
+    """
+    return _error_transaction_response(
+        txn_id, str(exc), status=404 if isinstance(exc, NotFoundError) else 400,
+    )
+
+
+def _refused_delete(txn_id, exc, *, from_popup: bool):
+    """Answer a delete a service refused, on the surface the press came from.
+
+    A popover whose question counted other purchases than the row holds now is drawn
+    again (rulings **R-CC128** / **R-CC131**), and every other refusal is
+    :func:`_refused`'s.
+
+    Args:
+        txn_id: The row the press named.
+        exc: What the service raised.
+        from_popup: Whether the press came from the popover's own question.
 
     Returns:
         A Flask response tuple.
     """
     return answer_refused_press(
-        exc, posted,
+        exc, from_popup=from_popup,
         redraw=partial(redraw_full_edit, txn_id),
-        refuse=lambda: _error_transaction_response(
-            txn_id, str(exc),
-            status=404 if isinstance(exc, NotFoundError) else 400,
-        ),
+        refuse=lambda: _refused(txn_id, exc),
         gone_says=ROW_NO_LONGER_EXISTS_MSG,
     )
 

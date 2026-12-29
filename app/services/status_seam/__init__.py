@@ -41,9 +41,7 @@ subjects**: :mod:`._seam` (the mechanics -- ``apply_status_change`` and the two
 form-submission readings), :mod:`._record` (WHAT a settle records: the
 ``Settlement`` value and the reads over it), and :mod:`._refusals` (the
 invariants stated as guards); :mod:`._covering` writes a row's covering
-movement (the read twin of its match withdrawals,
-``pending_payment_withdrawal``, sits beside the writes) and, since plan step
-``balance:X-bi-6-4d-2``, :mod:`._side` a
+movement and, since plan step ``balance:X-bi-6-4d-2``, :mod:`._side` a
 transfer side's record (the Transfer arm); :mod:`._way_back` (step#6229) says
 whether a paid row's payment may be undone, and in what words.  The split is
 the one ``transfer_service`` and ``cash_ledger`` already made at the same
@@ -65,8 +63,7 @@ Architecture:
     (``settle_day``, ``cash_ledger``, ``pay_period_service``,
     ``transfer_legs``), the books grade (``planned_rows_books``), whether a
     row is one of a card's own items (``card_item``), the figure
-    and press values (``stated_figure``, ``match_press``), what would come
-    free (``match_withdrawal``), the writer of money that moved
+    value (``stated_figure``), the writer of money that moved
     (``money_writer``) -- never on the higher-level services
     that call it (``transaction_service``, ``transfer_service``, the route
     layer, and the loan / paycheck settle paths).  Living below its callers is
@@ -94,10 +91,8 @@ Architecture:
     ``pay_period_service`` imports no other service, so the read adds no
     caller of the seam to what the seam imports.
   - No Flask imports.  Mutates the passed row in place and does NOT commit
-    -- the caller owns the session boundary; it flushes explicitly only in
-    the covering movement's own teardown and re-point
-    (:func:`apply_status_change`'s docstring says which) and in a side
-    record's own teardown (:mod:`._side`).
+    -- the caller owns the session boundary; it flushes explicitly only a record the
+    same save made, which has no id until then (:mod:`._covering`, :mod:`._side`).
 """
 
 from app.services.status_seam._record import (
@@ -123,7 +118,6 @@ from app.services.status_seam._refusals import (
     reject_tender_without_settled_status,
 )
 from app.services.status_seam._covering import (
-    pending_payment_withdrawal,
     record_clearing,
     say_when_closed,
 )
@@ -150,7 +144,6 @@ __all__ = [
     "Settlement",
     "StatusBearingRow",
     "apply_status_change",
-    "pending_payment_withdrawal",
     "record_clearing",
     "say_when_closed",
     "SideDays",

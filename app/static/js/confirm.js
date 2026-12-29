@@ -3,22 +3,20 @@
  *
  * This file exists at all because of WHEN it runs, not what it contains.  It
  * carries the one dialog standing between a click and an irreversible act --
- * an Undo that destroys money records, a Delete that takes bank lines with it
+ * the grid's Delete, a payment's Undo, an account's permanent delete
  * -- and it used to live at the bottom of app.js, loaded after the whole
  * document (base.html).  Every control it guards was therefore clickable
  * BEFORE the listener that guards it existed: the statement review page is
  * 537 KB of HTML, and finding N-345 records an Undo submitted before the modal
- * bound, so the act ran with no dialog shown (ruling R-GP).  24 controls
- * across 18 templates depend on this listener (re-counted 2026-09-04 over
- * data-confirm= and hx-confirm= ATTRIBUTES, excluding the two documentation
- * examples in _confirm_modal.html and one occurrence inside a Jinja comment;
- * a first count said 29 and had counted all three).  **The 24th is the
- * SKIPPED tab's Undo** (plan step bank_import:X-gj-4c-2), which is also
- * what took the template count to 18: _statement_reconcile_macros.html
- * carried no confirm control until then.  It read 22 until plan
- * step bank_import:X-gf-2, whose ruling bank_import:R-GY gave the statement
- * undo a SECOND dialog -- the arm for a press that destroys the match record
- * without destroying a row.
+ * bound, so the act ran with no dialog shown (ruling R-GP).  30 controls
+ * across 21 templates depend on this listener (counted 2026-12-29 over
+ * data-confirm= and hx-confirm= attributes outside Jinja comments).
+ *
+ * **A press that undoes a bank line's match is not among them** (step#7253):
+ * Undo, Remove on a bank line and Delete on an import are answered by the
+ * server with a list of what will change (accounts/_undo_question_modal.html),
+ * which plain text here cannot be, and a press made before any script runs is
+ * answered with the same list as a page.
  *
  * **So it is loaded in <head>, and NOT deferred.**  A blocking script in the
  * head runs before the parser reaches <body>, so no element carrying
@@ -62,8 +60,8 @@
   // for.  Throwing instead would leave the press doing nothing at all, with
   // the submit already prevented and no way for the user to know why.
   //
-  // **Its blast radius was enumerated rather than assumed**: all 22 armed
-  // controls were read, and every data-confirm one is a plain method="POST"
+  // **Its blast radius was enumerated rather than assumed**: the 22 controls
+  // of 2026-08-25 were read, and every data-confirm one is a plain method="POST"
   // form with a real action and no hx-post, so form.submit() on this path is
   // an ordinary full-page POST.  An htmx-driven data-confirm form would break
   // here, which is the thing to check before adding one.

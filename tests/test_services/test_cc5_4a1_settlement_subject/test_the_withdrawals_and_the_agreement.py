@@ -1,5 +1,5 @@
-"""A re-point or a deleted bill withdraws the match naming the payment, and the bank agreement
-reads a payment's claim through the movement.
+"""A payment a bank line is matched to moves to no other account, and its bill is not deleted,
+until the match is undone; and the bank agreement reads a payment's claim through the movement.
 
 A payment goes on the card by a Credit press, and a "Paid from" correction
 re-points one onto Savings: since ruling#3227 "Paid from" names a cash
@@ -8,24 +8,16 @@ account, never a card.
 
 from __future__ import annotations
 
-from decimal import Decimal
-
 import pytest
 
-from app.exceptions import ValidationError
+from app.exceptions import MatchedToABankLine
 from app.extensions import db
-from app.services import (
-    bank_agreement,
-    match_press,
-    match_withdrawal,
-    status_seam,
-    transaction_service,
-)
+from app.services import bank_agreement, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import RowKind
 from app.services.transaction_service import settle_transaction
-from tests._empty import EMPTY_LIST, EMPTY_TUPLE
-from tests._events import match_on, matches
+from tests._empty import EMPTY_LIST
+from tests._events import match_on, matches, unmatched
 from tests._explained import lines_explained_on
 from tests._ledger_rows import a_transaction
 from tests._statement_rows import a_bank_line, an_import
@@ -45,13 +37,16 @@ from ._helpers import (
 )
 
 
-class TestARePointWithdrawsTheMatchNamingThePayment:
-    """Ruling **R-CC46**: the correction goes through; the match it falsifies goes."""
+class TestAMatchedPaymentMovesToNoOtherAccount:
+    """**ruling#563**, **ruling#7558**: refused, "undo the match first", then it goes through.
 
-    def test_a_paid_from_correction_withdraws_the_match_and_frees_the_line(
+    It went through and took the match with it (ruling **R-CC46**) until step#7253.
+    """
+
+    def test_a_paid_from_correction_waits_for_the_match_to_be_undone(
         self, app, seed_user,
     ):
-        """The disclosure before, the withdrawal at the seam, the line free after."""
+        """Refused with the match and the account as they were; undone, it moves."""
         with app.app_context():
             checking = seed_user["account"]
             savings = _savings(seed_user)
@@ -66,17 +61,18 @@ class TestARePointWithdrawsTheMatchNamingThePayment:
             db.session.commit()
             _accept(seed_user, checking, [line], [txn])
 
-            pending = status_seam.pending_payment_withdrawal(txn)
-            assert pending.matches == 1
-            assert [freed.line_id for freed in pending.lines] == [line.id]
-            assert pending.lines[0].description == "GROCERIES"
-            assert pending.lines[0].amount == Decimal("-120.00")
-            assert len(matches()) == 1
+            [match] = matches()
 
+            with pytest.raises(MatchedToABankLine, match="undo the match first"):
+                _correct_tender(txn, savings.id)
+            db.session.rollback()
+            assert matches() == (match,)
+            assert _payment(txn).side.account_id == checking.id
+
+            unmatched(match)
             _correct_tender(txn, savings.id)
 
             assert _payment(txn).side.account_id == savings.id
-            assert not matches()
             assert lines_explained_on(checking.id) == set()
             # ...and the payment is the SAVINGS screen's candidate now.
             (on_savings,) = _offered_for(seed_user, savings, txn)
@@ -116,10 +112,7 @@ class TestARePointWithdrawsTheMatchNamingThePayment:
             assert match.event_refs == {_payment(hotel).ref, _payment(other).ref}
             assert not match.transfer_ids
 
-            pending = status_seam.pending_payment_withdrawal(hotel)
-            assert pending.matches == 0 and pending.lines == EMPTY_TUPLE
-
-            with pytest.raises(ValidationError, match="with 1 other item[.]"):
+            with pytest.raises(MatchedToABankLine, match="undo the match first"):
                 _correct_tender(hotel, savings.id)
             db.session.rollback()
 
@@ -127,27 +120,25 @@ class TestARePointWithdrawsTheMatchNamingThePayment:
             assert _payment(hotel).side.account_id == checking.id
             assert lines_explained_on(checking.id) == {line.id}
 
-    def test_an_unmatched_payments_re_point_withdraws_nothing(
+    def test_an_unmatched_payment_moves(
         self, app, seed_user,
     ):
-        """The ordinary case, so the door's cost is a query and a no-op."""
+        """The control: a payment no line is matched to."""
         with app.app_context():
             savings = _savings(seed_user)
             txn = _hotel_bill(seed_user, seed_user["bootstrap_period"])
             settle_transaction(txn, settle_day=an_entered_day(_first_day(seed_user)))
             db.session.commit()
 
-            pending = status_seam.pending_payment_withdrawal(txn)
-            assert pending.matches == 0 and not pending.frees_a_line
             _correct_tender(txn, savings.id)
 
             assert _payment(txn).side.account_id == savings.id
 
 
-class TestADeletedBillWithdrawsTheActNamingItsPaymentOnAnotherAccount:
-    """The withdrawal's scope is the going SUBJECTS, not the going rows' account."""
+class TestABillWhosePaymentIsMatchedOnAnotherAccountIsNotDeleted:
+    """The refusal's scope is the payment's own account, not the bill's."""
 
-    def test_deleting_a_checking_bill_matched_on_the_card_withdraws_the_cards_act(
+    def test_a_checking_bill_matched_on_the_card_waits_for_the_cards_match(
         self, app, seed_user,
     ):
         """A bill that does not repeat, so nothing remembers it."""
@@ -166,22 +157,19 @@ class TestADeletedBillWithdrawsTheActNamingItsPaymentOnAnotherAccount:
             db.session.commit()
             _accept(seed_user, card, [line], [txn])
 
-            pending = match_withdrawal.pending_for_rows([txn])
-            assert pending.matches == 1
-            assert [freed.line_id for freed in pending.lines] == [line.id]
+            [match] = matches()
 
-            with match_press.Press(match_press.Shown(
-                    transaction_service.preview_deletion(txn).withdrawn.line_ids,
-                )) as press:
-                outcome = transaction_service.delete_transaction(
-                    txn, seed_user["user"].id,
-                    press=press,
-                )
+            with pytest.raises(MatchedToABankLine, match="undo the match first"):
+                transaction_service.delete_transaction(txn, seed_user["user"].id)
+            db.session.rollback()
+            assert matches() == (match,)
+            assert _payment(txn).side.account_id == card.id
+
+            unmatched(match)
+            outcome = transaction_service.delete_transaction(txn, seed_user["user"].id)
             db.session.commit()
 
             assert outcome.is_remembered is False
-            assert outcome.withdrawn.matches == 1
-            assert not matches()
             assert lines_explained_on(card.id) == set()
 
 

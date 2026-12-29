@@ -248,9 +248,10 @@ class MovementFigureSourceEnum(enum.Enum):
     ``corrected`` member was defined as *a human typed it*, which a bank-born
     purchase would have to claim falsely.
 
-    **It records who last WROTE the figure, and a withdrawal does not
-    launder it**: releasing the match that recorded a purchase or paid a bill
-    leaves its ``observed`` day in place, and the figure's source stays with it.
+    **It records who last WROTE the figure.**  What only a match recorded goes
+    when the match is undone, figure and all, and a thing the match made that the
+    owner has changed stays with its figure ``typed``, no bank line being there to
+    state it (step#7253).
     A match of money recorded already writes neither (step#7252).  A day-only
     edit leaves the source alone; the source changes only when someone WRITES
     the figure -- the human PATCH makes it ``typed``, a purchase recorded from a

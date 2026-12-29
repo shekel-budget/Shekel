@@ -13,20 +13,22 @@ first import that named the wrong Shekel account -- ended that account's ability
 to import for good, while the refusal's own message promised a repair the app
 could not perform.  This is that repair.
 
-**It takes what the BANK said, and nothing the owner entered** (step#7252).  Each
-accepted match of these lines ends as an undo ends it
-(:func:`~app.services.statement_match.release_match`): its rows are matchable again and
-read as they were entered, so where the bank's day or amount was another, a balance
-changes.
+**It takes what the BANK said, and nothing the owner entered** (step#7252).  The accepted
+matches of these lines end as an undo ends them, all at once
+(:func:`~app.services.statement_match.release_matches`): their rows are matchable again and
+read as they were entered, or are unpaid where only the match said they were paid, so a
+balance can change.
 
 **A row the review pass CREATED from one of these lines is not the app's own
 record**: it exists only because that line did, and destroying the line while
 keeping it leaves a movement in the books that nothing accounts for.  So it
-goes with the line, through the same release door (plan step ``bank_import:X-f6f``,
-ruling **R-GG**, which amends **R-GB**).  The receipt says how many rows and how
-much (:class:`ImportRemoval`), and the confirmation names them before the
-button is pressed -- a destructive act whose report is a single word leaves the
-owner unable to tell a no-op from a much larger removal than they meant.
+goes with the line, unless the owner has changed it (step#7253), through the same
+release door (plan step ``bank_import:X-f6f``, ruling **R-GG**, which amends
+**R-GB**).  What became of each thing is on the answer
+(:attr:`ImportRemoval.undone`), and the question asked before the button is
+pressed is this act, done and taken back by the route: a destructive act whose
+report is a single word leaves the owner unable to tell a no-op from a much
+larger removal than they meant.
 
 **It reaches only what was recorded AFTER the marker existed, and saying so is
 the point.**  An act carries a creation record because the door that made the
@@ -38,14 +40,13 @@ entry member, an ``observed`` posting day equal to the line's, and the line's
 own figure -- matched **62 purchases the app already had** alongside the 103,
 because an accepted match wrote exactly those facts onto a row it merely
 re-dated and could re-price (until step#7252).  A marker inferred from it would arm this door to
-delete the owner's own records, which is the guess ``created_version_id``
-exists to replace.  What those 165 rows have instead is the door
+delete the owner's own records.  What those 165 rows have instead is the door
 ``entry_service`` gained in the same step: measured on that database, all 103
 are removable by hand and 0 are refused.
 
 **A match is RELEASED before its lines are removed, never orphaned.**  A match
 act with no bank line left asserts nothing about a bank:
-:func:`~app.services.statement_match._accepted_view.accepted_groups` cannot
+the register (:mod:`app.services.statement_match._accepted_view`) cannot
 render one, so no release button ever exists for it, while
 :func:`app.services.money_moved.explained` reads the member rows
 directly and goes on reporting its records as already matched -- which
@@ -84,12 +85,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
 
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.statement_import import StatementImport
-from app.services.statement_match import release_match
+from app.services.statement_match import UndoPlan, release_matches
 
 from ._anchor import LineChange, release_anchors_from
 from ._identity import forget_identity_if_last
@@ -107,21 +107,17 @@ class ImportRemoval:  # pylint: disable=too-many-instance-attributes
     """What undoing one import actually removed.
 
     Pylint: ``too-many-instance-attributes`` (11/7) -- eleven because a delete
-    undoes eleven distinct things, not because the value wants splitting.  The
-    ninth and tenth arrived with plan step ``bank_import:X-f6f`` and they are
-    the two that say this act MOVES MONEY; hiding either to satisfy a limit is
-    how a destructive receipt comes to under-report what it destroyed.  *It
-    read ten until plan step ``bank_import:X-gj-4a``* -- a count in a rationale
-    is a measurement, and this one went stale in the commit that made it stale.
+    undoes that many distinct things, not because the value wants splitting:
+    hiding one to satisfy a limit is how a destructive receipt comes to
+    under-report what it destroyed.
     ``ImportRecord`` in :mod:`._reads` carries the identical disable for the
     identical reason: a receipt that genuinely states N facts is not improved
     by hiding ``N - 7`` of them from the person who pressed a destructive
     button.
 
     Every field is COUNTED as the act ran rather than read back afterwards,
-    because afterwards the rows are gone.  The page reports these, and the
-    reporting is the point: a destructive act that says only "done" leaves the
-    owner unable to tell a no-op from a much larger removal than they meant.
+    because afterwards the rows are gone.  The question asked before the press
+    and the receipt after it are both written from this one value (step#7253).
 
     Attributes:
         import_id: The act that was undone.
@@ -138,23 +134,16 @@ class ImportRemoval:  # pylint: disable=too-many-instance-attributes
         matches_released: Accepted matches that named at least one of those
             lines.  Each is released whole, so a match spanning two imports
             frees the other import's lines back to unexplained as well.
-        rows_removed: Rows the review pass had CREATED from those lines and
-            which went with them (ruling **R-GG**) -- a purchase a bank line
-            became, a recorded difference, or a budget line minted to hold a
-            purchase and now holding nothing.
-        cash_removed: The signed money the account has stopped recording as a
-            result, positive INTO the account.  **A figure and not only a
-            count**, because this is the one field on this receipt that says
-            the act moved money at all.
+        undone: What became of everything those matches named or made
+            (:class:`~app.services.statement_match.UndoPlan`), which is what
+            says the act moved money at all.
         anchors_released: OTHER imports' balance anchors this delete withdrew
             by removing a line from a day they were worked out over
             (:class:`~._balance.Placement`) -- this import's own level,
             if it placed one, cascades with it and is not counted.  Reported
             rather than silent because an account that had a checked bank
             balance and now has none is a change the owner should see stated,
-            not discover later -- and since plan step ``bank_import:X-gr``
-            (finding **BI-490**) the confirmation previews it from the same
-            predicate (:func:`~._anchor.resting_on`).
+            not discover later.
         identity_forgotten: Whether the source-account pairing went too, which
             happens exactly when this was the account's LAST import from that
             source.
@@ -162,9 +151,7 @@ class ImportRemoval:  # pylint: disable=too-many-instance-attributes
             reason to remember -- the ones this import's lines alone named and
             no standing rule is about
             (:func:`~._reads.orphan_merchants_by_import`), deleted by
-            :func:`~._merchants.forget_merchants`.  Previewed on the
-            confirmation from that same read since plan step
-            ``bank_import:X-gr``.
+            :func:`~._merchants.forget_merchants`.
         skips_forgotten: Decisions that a line was explained by nothing, which
             went with the lines they were about (plan step
             ``bank_import:X-gj-4a``, ruling **R-JG**).  **Counted rather than
@@ -187,8 +174,7 @@ class ImportRemoval:  # pylint: disable=too-many-instance-attributes
     anchors_released: int
     identity_forgotten: bool
     merchants_forgotten: int
-    rows_removed: int
-    cash_removed: Decimal
+    undone: UndoPlan
     skips_forgotten: int
 
 
@@ -267,52 +253,14 @@ def _owned_import(
     return statement_import
 
 
-def _release_matches(
-    import_id: int, owner_id: int, account_id: int,
-) -> "tuple[int, int, Decimal]":
-    """Release every accepted match naming a line this import owns, and tally.
-
-    **Each goes through the ONE door that releases a match**, which is why this
-    package calls up into its sibling at all (see the module docstring).  What
-    that door removes is what this function counts: it decides which created
-    rows go and which containers stay, and a tally re-derived here would be a
-    second answer to a question the act has already answered.
-
-    Args:
-        import_id: The import being undone.
-        owner_id: The user the route proved owns the account.
-        account_id: The account.
-
-    Returns:
-        ``(matches_released, rows_removed, cash_removed)``.
-
-    Raises:
-        ValidationError: From a release -- a match gone since it was read, or
-            one whose created row the owner has edited.  It takes the whole
-            delete with it rather than leaving an import half undone.
-    """
-    # The SAME read the page previews with, so a confirmation cannot count
-    # differently from the act it confirms.
-    match_ids = matches_by_import(account_id).get(import_id, [])
-    released = [
-        release_match(match_id, owner_id, account_id)
-        for match_id in match_ids
-    ]
-    return (
-        len(match_ids),
-        sum(one.removed_rows for one in released),
-        sum((one.removed_cash for one in released), Decimal("0.00")),
-    )
-
-
 def delete_import(
     import_id: int, owner_id: int, account_id: int,
 ) -> ImportRemoval:
     """Undo one import: its lines, the matches naming them, and its pairing.
 
     The order is the guarantee.  Every fact the report needs is read while the
-    rows still exist; the affected matches are RELEASED, each through the one
-    door that releases a match; only then is the import removed, taking its
+    rows still exist; the affected matches are RELEASED together, through the one
+    door that releases any; only then is the import removed, taking its
     sightings and every line it alone sighted with it; and the source-account
     pairing is reconsidered afterwards, because whether it survives depends
     on what is left.
@@ -330,9 +278,8 @@ def delete_import(
     Raises:
         ValidationError: When *import_id* names no import on this owner's
             account, when a match naming its lines has gone since it was read,
-            or when one of those matches created a row the owner has EDITED
-            since -- that release refuses, and the refusal takes the whole
-            delete with it rather than leaving an import half undone.
+            or when one of those matches may not be undone -- the refusal takes
+            the whole delete with it rather than leaving an import half undone.
     """
     statement_import = _owned_import(import_id, owner_id, account_id)
     doomed = _Doomed.of(statement_import)
@@ -346,30 +293,18 @@ def delete_import(
     # sighted removes nothing and must therefore release nothing -- measured
     # on the developer's own database, where undoing a re-import of his
     # 2026-08-16 export took a good anchor with it while deleting 0 lines.
-    # **The SAME read the page previews with**
-    # (:func:`~._reads.lines_by_import`), for the reason the two reads below
-    # give: the confirmation keys its preview of the release on these days,
-    # and a second spelling of them here could disagree.
     owned = lines_by_import(account_id).get(import_id)
-    # **Decided BEFORE the rows go, from the ONE read the confirmation
-    # previews with** (:func:`~._reads.orphan_merchants_by_import`); deleted
-    # after, once the lines naming them are gone.
+    # **Decided BEFORE the rows go**; deleted after, once the lines naming
+    # them are gone.
     orphaned = orphan_merchants_by_import(account_id).get(import_id, [])
     # Counted BEFORE the cascade takes them, for the reason the line count
     # above is: afterwards the rows are gone and the receipt would have nothing
     # to read.  A skip is not released the way a match is -- it claims no app
     # row, so there is nothing for a door to give back -- it simply goes with
     # its line (``fk_statement_line_skips_line_account``).
-    #
-    # **The SAME read the page previews with** (:func:`~._reads
-    # .skips_by_import`), which is what ``_release_matches`` says of
-    # ``matches_by_import`` one line down and for the identical reason: a
-    # confirmation that counted differently from the act it confirms would be
-    # a confirmation that lies, and this figure is on both.
     skips_forgotten = skips_by_import(account_id).get(import_id, 0)
-    matches_released, rows_removed, cash_removed = _release_matches(
-        import_id, owner_id, account_id,
-    )
+    match_ids = matches_by_import(account_id).get(import_id, [])
+    undone = release_matches(match_ids, owner_id, account_id)
 
     # **Every anchor this delete undercuts is withdrawn BEFORE the rows go,
     # naming this import as the cause**, because an anchor is a conclusion
@@ -384,9 +319,7 @@ def delete_import(
     # while this import still exists puts the cause into ``system.audit_log``
     # before the key's ``SET NULL`` takes it off the row, and the released
     # set is the same either side of the delete because this import's own
-    # level is excluded by name -- the SAME expression the confirmation
-    # previewed with rather than its equivalent by ordering (plan step
-    # ``bank_import:X-gr``, finding **BI-490**).  That own level goes with
+    # level is excluded by name.  That own level goes with
     # the import by cascade, as a placement is the file's conclusion.  **Every
     # day is passed, as the recording door does**: an earlier placement may
     # rest on the last of them and not the first.
@@ -426,11 +359,10 @@ def delete_import(
         declared_start=doomed.declared_start,
         declared_end=doomed.declared_end,
         lines_removed=0 if owned is None else owned.count,
-        matches_released=matches_released,
+        matches_released=len(match_ids),
         identity_forgotten=identity_forgotten,
         merchants_forgotten=merchants_forgotten,
         anchors_released=anchors_released,
-        rows_removed=rows_removed,
-        cash_removed=cash_removed,
+        undone=undone,
         skips_forgotten=skips_forgotten,
     )

@@ -13,10 +13,10 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
-from app.exceptions import ValidationError
+from app.exceptions import MatchedToABankLine, ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import entry_service, match_press, transaction_service
+from app.services import entry_service, transaction_service
 from app.utils.dates import display_today
 from tests._events import (
     Kind,
@@ -24,8 +24,10 @@ from tests._events import (
     all_made,
     events_of,
     made_by,
+    match_on,
     matches,
     payment_of,
+    unmatched,
 )
 from tests._filed_lines import a_purchase_in_a_minted_envelope
 from tests._test_helpers import make_every_period_rule, typed
@@ -306,14 +308,14 @@ class TestTheDialogCountsPurchasesOnly:
             )
 
 
-class TestAnEnvelopeAStatementMadeCountsAsLeaving:
-    """R-CC84's reachable case: a statement-minted envelope given a cadence, then deleted."""
+class TestAnEnvelopeAStatementMadeGoesWithItsMatch:
+    """A statement-minted envelope given a cadence: its month is not deleted from under a match."""
 
-    def test_no_created_row_is_reported_kept(self, app, seed_user):
-        """The act minted the envelope; the owner made it recur; its month is deleted.
+    def test_the_undo_is_what_removes_it(self, app, seed_user):
+        """The match made the envelope and its purchase; the owner made it repeat.
 
-        The dialog and the receipt agree that no created row stays, and the act and both
-        creation records go.
+        The delete is refused, and undoing the match takes both away, with the match and
+        what it recorded making.
         """
         with app.app_context():
             line, created = a_purchase_in_a_minted_envelope(seed_user)
@@ -327,20 +329,17 @@ class TestAnEnvelopeAStatementMadeCountsAsLeaving:
             assert envelope.recurs is True
 
             preview = transaction_service.preview_deletion(envelope)
-            with match_press.Press(match_press.Shown(preview.withdrawn.line_ids)) as press:
-                outcome = transaction_service.delete_transaction(
+            with pytest.raises(MatchedToABankLine, match="undo the match first"):
+                transaction_service.delete_transaction(
                     envelope, seed_user["user"].id,
-                    # What the dialog names, as the card posts it back (plan step
-                    # credit_card:CC-5-4a-5, rulings R-CC127 / R-CC131).
-                    press=press,
                     purchases_named=preview.purchase_ids,
                 )
+            db.session.rollback()
+            assert preview.is_remembered is True
+
+            unmatched(match_on(line.id))
             db.session.commit()
             db.session.expire_all()
-
-            assert preview.is_remembered is True
-            assert preview.withdrawn == outcome.withdrawn
-            assert outcome.withdrawn.kept_rows == 0
             assert db.session.get(Transaction, created.transaction_id) is None
             assert not matches()
             assert not all_made()

@@ -17,7 +17,7 @@ bank line IS a movement, and one naming a line and no movement is
 UNREPRESENTABLE -- the accept door refuses to write one, and since plan step
 ``credit_card:CC-5-4a-4`` nothing can empty one either (ruling **R-CC54**: the
 member's movement key is NO ACTION, and the one act that takes a movement off
-the books withdraws an act it leaves naming none).  *Until that step a read
+the books refuses one a match names).  *Until that step a read
 predicate, ``act_still_names_a_row``, treated such an act as NOT A CLAIM, so a
 match holding a line alone left the line reading unexplained forever.*  The
 disposition therefore needs a store of its own.

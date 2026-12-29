@@ -18,7 +18,7 @@ from app.services.statement_match import RowKind, _valuation
 from app.services.transaction_service import settle_transaction
 
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
-from tests._events import payment_of
+from tests._events import match_on, payment_of, unmatched
 from tests._cards import add_savings
 from tests._match_submission import a_submission
 from tests._paid_on import paid_on
@@ -144,15 +144,15 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             assert _valuation.repriced(on_savings, calendar, basis, savings.id) == on_savings
             assert _valuation.repriced(on_savings, calendar, basis, checking.id) is None
 
-    def test_a_payment_moved_elsewhere_leaves_its_match_and_is_refused_at_re_pricing(
+    def test_a_payment_moved_elsewhere_is_refused_at_re_pricing(
         self, app, seed_user, seed_periods,
     ):
         """The accepted register and the accept door's re-price agree: the match is over.
 
         A match on Checking names the payment and shows it worth its ``-$120.00``.
-        Moved to Savings, it is money Checking never saw: it leaves the match, which
-        named nothing else, so the register lists none; and a page drawn before the
-        move is refused at its re-price.
+        The match undone and the payment moved to Savings, it is money Checking never
+        saw: the register lists none, and a page drawn before is refused at its
+        re-price.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -177,7 +177,8 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             assert paid_on(txn, checking.id) == -_HOTEL
             assert _valuation.repriced(candidate, calendar, basis, checking.id) is not None
 
-            _correct_tender(txn, savings.id, frees=[line])
+            unmatched(match_on(line.id))
+            _correct_tender(txn, savings.id)
 
             assert accepted_acts(seed_user, checking) == EMPTY_TUPLE
             assert paid_on(txn, savings.id) == -_HOTEL

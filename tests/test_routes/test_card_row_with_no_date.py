@@ -29,7 +29,7 @@ from app.models.transfer import Transfer
 from app.services.statement_match import IncomeCreation
 from tests._card_payments import checking_and_card, payday_payoff, payment_price
 from tests._card_terms import a_visa
-from tests._events import events_of
+from tests._events import events_of, match_on, unmatched
 from tests._filed_lines import add_income
 from tests._held_clock import held_at
 from tests._statement_rows import a_bank_line, a_rule, an_import
@@ -331,8 +331,8 @@ class TestABankLinesRow:
         on a card that is a row of its own there (ruling R-HT(a)): a refund goes back
         into its envelope (ruling#5048) and cash back goes under the card's Cash back
         item (ruling#5812), each as an entry.  Recorded, the card owes
-        500 - 100 = $400.00 and Jan 30 pays $400.00.  Undone to Projected, the bank
-        line the page named free again (step#6229), the row still counts from Jan 22
+        500 - 100 = $400.00 and Jan 30 pays $400.00.  He notes something on it, so
+        its match's undo leaves it; undone to Projected then, the row still counts from Jan 22
         (ruling#2926), so nothing moves and checking ends
         1,000 - 400 = $600.00.  Dated its paycheck's first day, Jan 16, the true-up
         would hold the undone row: Jan 30 $500.00, checking $500.00.
@@ -360,10 +360,15 @@ class TestABankLinesRow:
         assert row.occurs_on == _JAN_22
         assert payment_price(template, _JAN_30, _JAN_25) == Decimal("400.00")
 
+        assert auth_client.patch(f"/transactions/{row.id}", data={
+            "notes": "the lamp", "version_id": row.version_id,
+        }).status_code == 200
+        unmatched(match_on(line.id))
+        db.session.commit()
+
         response = auth_client.patch(f"/transactions/{row.id}", data={
             "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
             "version_id": row.version_id,
-            "shown_lines": str(line.id),
         })
 
         assert response.status_code == 200, response.data[:400]

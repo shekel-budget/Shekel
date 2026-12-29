@@ -1,18 +1,13 @@
-"""The imports table's pages: which imports a page holds, and what its previews fold.
+"""The imports table's pages: which imports a page holds.
 
 step#1241 (finding#1458, ruling#5281).  ``import_history`` listed the 20 newest
 imports and no more, so an import older than that could not be reached to be
 deleted -- and the oldest import is the one that first sighted nearly every
 line, which is the one the import refusals most often name.  It takes a page
 now, and says how many imports and pages there are.
-
-Its delete previews fold the acts of the imports ON THE PAGE alone: the comment
-above the fold said so while the code folded every import's, the page's and
-every one past it.
 """
 
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
 
 import pytest
 
@@ -23,14 +18,9 @@ from app.services.statement_import import (
     import_history,
     last_import_page,
 )
-from app.services.statement_import import _reads
-from app.services.statement_import._reads import (
-    IMPORTS_PER_PAGE,
-    matches_by_import,
-)
+from app.services.statement_import._reads import IMPORTS_PER_PAGE
 
 from tests._empty import EMPTY_LIST
-from tests._filed_lines import filed_acts
 from tests._statement_rows import an_import
 from tests._test_helpers import create_account_of_type
 
@@ -38,9 +28,7 @@ from tests._test_helpers import create_account_of_type
 def _page(seed_user, page, account=None):
     """Return *page* of the account's imports, as the statements page reads it."""
     account = account or seed_user["account"]
-    return import_history(
-        seed_user["user"].id, account.id, bank_record(account.id), page,
-    )
+    return import_history(account.id, bank_record(account.id), page)
 
 
 def _imports(seed_user, how_many, account=None):
@@ -141,37 +129,3 @@ class TestWhichImportsAPageHolds:
         assert (mine.import_count, mine.page_count) == (20, 1)
         assert last_import_page(seed_user["account"].id) == 1
         assert _page(seed_user, 1, account=other).import_count == 5
-
-
-class TestThePreviewsFoldOnlyThePage:
-    """What a delete would release is worked out for the page's imports alone."""
-
-    def test_page_two_folds_only_its_own_import_s_act(self, seed_user, monkeypatch):
-        """21 imports, each with one matched line: page 2 folds ONE act.
-
-        Every import holds one line that a purchase was made from, so every
-        import names one accepted match.  Page 2 shows the oldest import
-        alone, so the fold the delete preview reads must be asked for that
-        import's one act -- and it was asked for all 21 until step#1241.  The
-        preview it returns is still the act's own: deleting that import
-        removes the one purchase made from its line, -$10.00.
-        """
-        filed_acts(seed_user, IMPORTS_PER_PAGE + 1, by_rule=False)
-        account_id = seed_user["account"].id
-        by_import = matches_by_import(account_id)
-        asked = []
-        folded = _reads.removals_by_match
-
-        def recording(owner_id, account_id, match_ids):
-            """Record which acts the fold is asked for, then fold them."""
-            asked.append(set(match_ids))
-            return folded(owner_id, account_id, match_ids)
-
-        monkeypatch.setattr(_reads, "removals_by_match", recording)
-
-        [oldest] = _page(seed_user, 2).records
-
-        assert asked == [set(by_import[oldest.import_id])]
-        assert len(by_import[oldest.import_id]) == 1
-        assert oldest.removes.rows == 1
-        assert oldest.removes.cash == Decimal("-10.00")

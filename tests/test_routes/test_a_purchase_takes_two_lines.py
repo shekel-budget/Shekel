@@ -212,12 +212,12 @@ class TestTheEditFormsStoreHasItsOwnLine:
         ] == [["amount", "direction"]]
 
     def test_the_form_posts_the_fields_it_did(self, auth_client, payday, groceries):
-        """With no card to tick: its version, the lines it named, and the five a person sets."""
+        """With no card to tick: its version, and the five a person sets."""
         bought(groceries, Decimal("12.34"), payday, description="Kroger")
 
         form = _edit_form(auth_client, groceries, "Kroger")
 
         assert sorted(_names(form)) == [
             "amount", "description", "direction", "purchased_on", "settled_on",
-            "shown_lines", "version_id",
+            "version_id",
         ]

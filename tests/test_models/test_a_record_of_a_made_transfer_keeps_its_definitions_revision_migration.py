@@ -1,10 +1,10 @@
 """Migration ``e11ecf940de6`` -- a record of a made transfer keeps its definition's revision.
 
-task#5699 under step#5047.  What the undo does with the revision is
-``test_the_undo``'s; these cases grade the revision's claims about itself: the
-models build what it built, a record of a transfer must carry the revision and
-no other record may, the revision is positive, and the round trip leaves the
-schema and the rows it found.
+task#5699 under step#5047.  step#7253 dropped what it built, so each case steps
+down through that one first (:func:`_below_the_date`).  They grade the
+revision's claims about itself: a record of a transfer must carry the revision
+and no other record may, the revision is positive, and the round trip leaves
+the schema and the rows it found.
 """
 
 from __future__ import annotations
@@ -16,12 +16,13 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models.statement_match import StatementMatchCreation
 from tests._test_helpers import (
+    a_record_of_what_a_match_made,
     a_match_of_one_purchase,
     create_account_of_type,
     create_transfer,
     generate_row_of,
+    keep_the_version_of_what_a_match_made,
     load_migration_module,
     make_expense_template,
     run_migration_callable as _run,
@@ -35,34 +36,36 @@ _MIGRATION = load_migration_module(
 _WITH_TRANSFER = "ck_statement_match_creations_transfer_definition_version"
 _POSITIVE = "ck_statement_match_creations_definition_version_positive"
 
-#: The scratch schema the models are built into for the comparison.
-_MODEL_SCHEMA = "parity_budget"
+
+@pytest.fixture(name="_below_the_date", autouse=True)
+def _below_the_date_fixture(request):
+    """Every case runs where a record keeps versions."""
+    if "seed_user" in request.fixturenames:
+        request.getfixturevalue("seed_user")
+    keep_the_version_of_what_a_match_made(db.session)
 
 
-def _checks(schema="budget"):
-    """The two CHECKs' definitions on *schema*'s creations table, by name."""
+def _checks():
+    """The two CHECKs' definitions on the creations table, by name."""
     return dict(db.session.execute(text(
         "SELECT c.conname, pg_get_constraintdef(c.oid) "
         "  FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid "
         "  JOIN pg_namespace n ON n.oid = t.relnamespace "
-        " WHERE n.nspname = :schema "
+        " WHERE n.nspname = 'budget' "
         "   AND t.relname = 'statement_match_creations' "
         "   AND c.conname IN (:with_transfer, :positive)"
-    ), {
-        "schema": schema, "with_transfer": _WITH_TRANSFER,
-        "positive": _POSITIVE,
-    }).all())
+    ), {"with_transfer": _WITH_TRANSFER, "positive": _POSITIVE}).all())
 
 
-def _column(schema="budget"):
+def _column():
     """``(is_nullable, data_type, column_default)`` of the revision, or ``None``."""
     found = db.session.execute(text(
         "SELECT is_nullable, data_type, column_default "
         "  FROM information_schema.columns "
-        " WHERE table_schema = :schema "
+        " WHERE table_schema = 'budget' "
         "   AND table_name = 'statement_match_creations' "
         "   AND column_name = 'created_definition_version_id'"
-    ), {"schema": schema}).one_or_none()
+    )).one_or_none()
     return None if found is None else tuple(found)
 
 
@@ -71,15 +74,9 @@ def _an_act(bundle):
     return a_match_of_one_purchase(bundle)
 
 
-def _a_record(match, **fields):
-    """One record that *match* made a subject, at revision 1."""
-    creation = StatementMatchCreation(
-        match_id=match.id, account_id=match.account_id,
-        user_id=match.user_id, created_version_id=1, **fields,
-    )
-    db.session.add(creation)
-    db.session.flush()
-    return creation
+def _a_record(match, **columns):
+    """The id of one record that *match* made a subject, at revision 1."""
+    return a_record_of_what_a_match_made(db.session, match, **columns)
 
 
 def _a_row(bundle):
@@ -107,43 +104,21 @@ def _a_transfer(bundle):
     return transfer
 
 
-class TestTheTables:
-    """The migrated table and the models agree on the column and its two CHECKs.
+def test_what_the_revision_built():
+    """Nullable integer, no default, and both CHECKs.
 
-    ``scripts/init_database.py`` builds a fresh database from the MODELS and
-    stamps head, while the suite's template replays the chain, so the models
-    are built into a scratch schema and PostgreSQL's own definitions are
-    compared, as ``test_a_record_an_act_was_handed_says_so_migration`` does.
+    The models built the same until step#7253 dropped the column.
     """
-
-    def test_the_models_build_what_the_revision_built(self):
-        """Nullable integer, no default, and both CHECKs, read off both builds."""
-        db.session.execute(text(f"CREATE SCHEMA {_MODEL_SCHEMA}"))
-        db.metadata.create_all(
-            bind=db.session.connection().execution_options(
-                schema_translate_map={"budget": _MODEL_SCHEMA},
+    assert (_column(), _checks()) == (
+        ("YES", "integer", None),
+        {
+            _WITH_TRANSFER: (
+                "CHECK (((transfer_id IS NULL) = "
+                "(created_definition_version_id IS NULL)))"
             ),
-            tables=[
-                table for table in db.metadata.sorted_tables
-                if table.schema == "budget"
-            ],
-        )
-
-        migrated = (_column(), _checks())
-        modelled = (_column(_MODEL_SCHEMA), _checks(_MODEL_SCHEMA))
-        db.session.rollback()
-
-        assert migrated == (
-            ("YES", "integer", None),
-            {
-                _WITH_TRANSFER: (
-                    "CHECK (((transfer_id IS NULL) = "
-                    "(created_definition_version_id IS NULL)))"
-                ),
-                _POSITIVE: "CHECK ((created_definition_version_id > 0))",
-            },
-        )
-        assert modelled == migrated
+            _POSITIVE: "CHECK ((created_definition_version_id > 0))",
+        },
+    )
 
 
 class TestTheRevisionGoesWithATransfer:
@@ -156,7 +131,10 @@ class TestTheRevisionGoesWithATransfer:
             created_definition_version_id=1,
         )
 
-        assert record.created_definition_version_id == 1
+        assert db.session.execute(text(
+            "SELECT created_definition_version_id "
+            "  FROM budget.statement_match_creations WHERE id = :id"
+        ), {"id": record}).scalar_one() == 1
 
     def test_a_record_of_a_transfer_without_it_is_refused(self, seed_user):
         """Every transfer the button makes has its definition, so its record keeps the revision."""
@@ -199,13 +177,8 @@ class TestBothDirections:
         fail its CHECK, which is why the revision's docstring rests on none
         existing where it runs: the transfer's arm ships in the same release.
         """
-        kept = _a_record(
-            _an_act(seed_user), transaction_id=_a_row(seed_user).id,
-        )
-        # Plain values, read while the mapped column exists: the ORM selects
-        # every mapped column on a refresh, so the record cannot be read back
-        # between the two directions.
-        record = (kept.id, kept.transaction_id, kept.transfer_id)
+        row = _a_row(seed_user)
+        record = (_a_record(_an_act(seed_user), transaction_id=row.id), row.id, None)
         held = (_column(), _checks())
 
         _run(_MIGRATION.downgrade, db.session)

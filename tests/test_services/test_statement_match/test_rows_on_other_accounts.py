@@ -22,7 +22,7 @@ from app.extensions import db
 from app.services.statement_match import RowKind, accept_match, review_set
 from app.services.transaction_service import settle_transaction
 from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
-from tests._events import payment_of
+from tests._events import matches, payment_of, unmatched
 from tests._cards import add_card, add_savings
 from tests._ledger_rows import a_purchase, a_transaction, an_unpriced_bill
 from tests._match_submission import a_submission
@@ -309,11 +309,7 @@ class TestAnAcceptedMatchTakesARowOut:
             assert _held(a_scope(seed_user, card)) == EMPTY_DICT
 
     def test_a_matched_bill_undone_is_read_again(self, app, seed_user):
-        """Water again: the undo takes the match with the payment, so it is a plan to read.
-
-        Its match stood while a revert kept the payment, and it stayed out,
-        until step#6229.
-        """
+        """Water again: its match undone and then its payment, so it is a plan to read."""
         with app.app_context():
             card = add_card(seed_user)
             _statement_covering(seed_user, card, _INSIDE)
@@ -332,6 +328,8 @@ class TestAnAcceptedMatchTakesARowOut:
             )
             db.session.commit()
 
+            (match,) = matches()
+            unmatched(match)
             undo_payment(water)
 
             assert _held(a_scope(seed_user, card)) == {

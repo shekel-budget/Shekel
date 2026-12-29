@@ -20,6 +20,7 @@ from tests._ledger_rows import a_transaction
 from tests._review_pass import accepted_acts
 from tests._statement_rows import a_rule
 from tests._test_helpers import create_account_of_type, create_custom_debt
+from tests._undo_question import undo
 from tests.test_routes._statement_upload import upload_statement
 
 from ._helpers import _ENTRIES, _payload, _flash_toasts
@@ -421,10 +422,9 @@ class TestTheImportPost:
         )
         (filed,) = accepted_acts(seed_user)
 
-        response = auth_client.post(
-            f"/accounts/{seed_user['account'].id}/statements/release",
-            data={"match_id": filed.match_id},
-            follow_redirects=True,
+        response = undo(
+            auth_client, f"/accounts/{seed_user['account'].id}/statements/release",
+            match_id=filed.match_id,
         )
 
         assert b"Match undone" in response.data

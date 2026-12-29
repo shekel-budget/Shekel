@@ -56,10 +56,10 @@ row's fields and told the owner to set it back to change them.  A purchase is
 not the row's payment and stays (ruling **R-BAL375**): an envelope closed
 from its purchases reopens with them.
 
-**Two acts take the movement off** (:func:`_withdraw`), each through the
-ONE act that does (``money_writer.remove``, ruling **R-CC54**),
-which takes it out of every match naming it before it deletes it (finding
-**CC-358**): that undo, and a correction to ``$0.00``, which
+**Two acts take the movement off** (:func:`_take_off`), each through the
+ONE act that does (``money_writer.remove``, ruling **R-CC54**), which
+refuses one a bank line is matched to (**ruling#563**): that undo, and a
+correction to ``$0.00``, which
 ``ck_transaction_entries_positive_amount`` lets no movement carry.  Every
 purchase-meaning reader still asks
 :attr:`~app.models.transaction.Transaction.purchases`, the entries less the
@@ -133,8 +133,7 @@ against the new account's opening); and a settled row is worth its
 covering movement's cash ON THE ACCOUNT ASKED ABOUT (ruling **R-CC40**).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask imports;
-mutates in place and never commits; the withdraw arm's match step FLUSHES
-when a match named the movement, and the caller owns the session boundary.
+mutates in place and never commits; the caller owns the session boundary.
 An undo takes the mirror off the books, so the worked-out ledger, which reads
 the movements, has nothing of the row's to post; on a card the reopened row is
 a plan item again, which its books count from its own date (task#4583,
@@ -147,22 +146,16 @@ task#3075 deleted the transfer doors'.  Money is
 ``Decimal`` throughout, read off the
 :class:`~app.services.status_seam._record.Settlement` the seam was handed.
 
-**One READ lives here too** (task#3114):
-:func:`pending_payment_withdrawal`, what the re-point and the withdrawal
-below would take out of the matches, for the screens that say so before the
-press.  It sits beside the two writes it twins.
 """
 
 from __future__ import annotations
 
 import logging
-from functools import partial
 from typing import Optional
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import match_withdrawal, money_writer
-from app.services.match_press import Press
+from app.services import money_writer
 from app.services.money_moved import payment_of
 from app.services.settle_day import SettleDay
 from app.services.status_seam._record import (
@@ -174,15 +167,13 @@ from app.utils.log_events import BUSINESS, EVT_CREDIT_UNMARKED, log_event
 logger = logging.getLogger(__name__)
 
 
-def _cover(
-    row: Transaction, settlement: Settlement, day: SettleDay, press: Press | None,
-) -> None:
+def _cover(row: Transaction, settlement: Settlement, day: SettleDay) -> None:
     """Record *row*'s payment, correct the one it holds, or take it away at ``$0.00``.
 
     **A ``$0.00`` settlement writes NO movement** -- zero movements is a
     legal count and ``ck_transaction_entries_positive_amount`` (``<> 0``)
     says a movement of nothing is not one -- so a re-record to zero
-    withdraws an existing mirror.  The same arm ruling **R-BAL40** gives the
+    takes an existing mirror off.  The same arm ruling **R-BAL40** gives the
     cutover.  Reachable: a bill budgeted at ``$0.00`` marked paid, or a typed
     ``$0.00`` on the panel or the popover (both schemas admit it).
 
@@ -217,10 +208,13 @@ def _cover(
         row: The row, its status already written.
         settlement: What moved, who said so and where.
         day: The day the act leaves the payment with.
-        press: The save's press, or ``None`` when its door named nothing.
+
+    Raises:
+        MatchedToABankLine: When a bank line is matched to the payment and this
+            would change its figure, its account or its day, or take it away.
     """
     if not settlement.amount:
-        _withdraw(row, press)
+        _take_off(row)
         return
     figure = money_writer.Figure(settlement.amount, settlement.source)
     account_id = booked_tender_id(row, settlement.account_id)
@@ -233,127 +227,63 @@ def _cover(
         )
         return
     (payment_id,) = held
-    money_writer.move_account(payment_id, account_id, day=day.day, press=press)
+    money_writer.move_account(payment_id, account_id, day=day.day)
     money_writer.edit(payment_id, figure=figure, name=row.name)
     money_writer.state_bank_day({payment_id: day})
 
 
-def _withdraw(
-    row: Transaction, press: Press | None, *,
-    because: str = money_writer.RE_RECORDED,
-) -> None:
+def _take_off(row: Transaction) -> None:
     """Take *row*'s covering movements off the books: the act leaves nothing for one to record.
 
     Its two callers' states (module docstring): a ``$0.00`` figure, which
     ``ck_transaction_entries_positive_amount`` lets no movement carry, and a
-    payment undone (:func:`_undo_payment`), which names itself in *because*,
-    the withdrawal event's sentence.
-
-    **Through the ONE act that takes a movement off the books** (plan step
-    ``credit_card:CC-5-4a-3``, ruling **R-CC54**;
-    ``money_writer.remove``): out of every match naming it,
-    deleted, and taken out of ``row.entries``.  Until that step this deleted the
-    payment itself and asked no match (finding **CC-358**): the act naming it
-    kept its bank line alone, and matching that line again raised on
-    ``uq_statement_match_members_line``.  The screen that offers the act
-    says what it frees first (ruling **R-CC56**: the full-edit popover,
-    reading :func:`pending_payment_withdrawal`) and posts back what it named;
-    the act refuses a press whose freed lines differ from what its page named
-    (plan step ``credit_card:CC-5-4a-5``, ruling **R-CC127**), so a door with
-    no caption withdraws nothing a match names.
+    payment undone (:func:`_undo_payment`).
 
     Args:
         row: The transaction, with ``entries`` loaded or loadable.
-        press: The save's press, or ``None`` when its door named nothing.
-        because: The withdrawal event's sentence.
+
+    Raises:
+        MatchedToABankLine: When a bank line is matched to the payment, before
+            anything is taken.
     """
     held = _payment_ids(row)
     if held:
-        money_writer.remove(held, row.user_id, because=because, press=press)
+        money_writer.remove(held)
 
 
-def pending_payment_withdrawal(
-    row: Transaction,
-) -> match_withdrawal.MatchWithdrawal | None:
-    """Return what taking *row*'s payment out of its matches would withdraw, or ``None``.
-
-    **The read twin of the two writes above**: the move to another account
-    (:func:`_cover` calls ``money_writer.move_account``)
-    and the removal an undo and a ``$0.00`` record make (:func:`_withdraw`
-    calls ``money_writer.remove``), so a caption that names the
-    lines and the act under it come from one derivation, the shape the delete
-    dialog has over ``preview_deletion``.  One read serves both, because an
-    act names the MOVEMENT and neither write keeps it named.
-
-    The full-edit popover's read, for its captions and the presses under
-    them.  The grid's cells asked it of many rows at once too, until step#6229
-    left Credit no payment to move.
-
-    Args:
-        row: The row, with ``entries`` loaded or loadable.
-
-    Returns:
-        A :class:`~app.services.match_withdrawal.MatchWithdrawal`, or
-        ``None`` when the row holds no payment, which asks nothing of the
-        session.
-
-    Raises:
-        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
-            holding two payments.
-    """
-    payment = payment_of(row)
-    if payment is None:
-        return None
-    return match_withdrawal.pending_for_movements([payment.side.id])
-
-
-def _undo_payment(
-    row: Transaction, press: Press | None, *, off_the_card: bool,
-) -> None:
+def _undo_payment(row: Transaction, *, off_the_card: bool) -> None:
     """Take *row*'s payment away: it left the settled band, so nothing moved.
 
     **Undo payment** (step#6229, ruling#2030), and every door that takes a row
-    out of the band reaches it, whichever account the payment is on.  The payment leaves through
-    the one removal act (:func:`_withdraw`), which withdraws a match naming it,
-    so its bank line waits to be matched again; it frees that line only where
-    *press*'s page named it (ruling **R-CC127**).  A row holding no payment --
-    an envelope closed from its purchases, a ``$0.00`` close -- has none to
+    out of the band reaches it, whichever account the payment is on.  A row holding no
+    payment -- an envelope closed from its purchases, a ``$0.00`` close -- has none to
     take, and its purchases are not touched.
 
     **A row taken off a credit card is logged here** (``credit_unmarked``,
-    naming the card), the one place every such door reaches.  Owed to the *press*,
-    which logs it only once the save is not refused.
+    naming the card), the one place every such door reaches.
 
     Args:
         row: The transaction, its status and day already written.
-        press: The save's press, or ``None`` when its door named nothing.
         off_the_card: Whether the payment is on a card the row was put on
             from another account (``status_seam.is_put_on_a_card``), read by
             the seam before it assigned the status.
 
     Raises:
-        PageOutOfDate: When the payment's match would free a line *press*'s
-            page did not name.
-        ValidationError: A companion's press that would free one (ruling
-            **R-CC130**).
+        MatchedToABankLine: When a bank line is matched to the payment.
     """
     card_account_id = (
         payment_of(row).side.account_id if off_the_card else None
     )
-    _withdraw(row, press, because=money_writer.UNDONE)
+    _take_off(row)
     if card_account_id is None:
         return
-    taken_off = partial(
-        log_event, logger, logging.INFO, EVT_CREDIT_UNMARKED, BUSINESS,
+    log_event(
+        logger, logging.INFO, EVT_CREDIT_UNMARKED, BUSINESS,
         "Transaction taken off a credit card",
         user_id=row.user_id,
         transaction_id=row.id,
         card_account_id=card_account_id,
     )
-    if press is None:
-        taken_off()
-    else:
-        press.owe_event(taken_off)
 
 
 def _payment_ids(row: Transaction) -> list[int]:
@@ -410,7 +340,6 @@ def sync_covering_movement(
     *,
     day: Optional[SettleDay],
     settlement: Optional[Settlement],
-    press: Press | None = None,
     off_the_card: bool = False,
 ) -> None:
     """Record what the act says of *row*'s payment.
@@ -457,20 +386,16 @@ def sync_covering_movement(
         day: The day the act leaves the row settled on, or ``None`` when it
             leaves the row out of the settled band.
         settlement: The record the seam was handed for this act, or ``None``.
-        press: The save's :class:`~app.services.match_press.Press` (ruling
-            **R-CC135**), over what the door's page named: every arm that takes
-            a payment out of its matches (:func:`_withdraw`,
-            :func:`_cover`) is reached through here and the act asks it
-            (plan step ``credit_card:CC-5-4a-5``, rulings **R-CC81** /
-            **R-CC127**).  Defaults to ``None`` -- *nothing shown* -- as
-            ``apply_status_change`` does, so a caller that says nothing is
-            refused if the record would free a line.
         off_the_card: Whether the row is one put on a card from another
             account (``status_seam.is_put_on_a_card``), which the seam reads
             before it assigns the status: what an undo logs.
+
+    Raises:
+        MatchedToABankLine: When a bank line is matched to the payment and the
+            act would change what the line says of it.
     """
     if day is None:
-        _undo_payment(row, press, off_the_card=off_the_card)
+        _undo_payment(row, off_the_card=off_the_card)
         return
     if settlement is None:
         money_writer.state_bank_day(dict.fromkeys(_payment_ids(row), day))
@@ -478,5 +403,5 @@ def sync_covering_movement(
     # one without the other), and only such a record has anything to mirror: a
     # ``purchases`` record has neither.
     elif settlement.source is not None:
-        _cover(row, settlement, day, press)
+        _cover(row, settlement, day)
     say_when_closed(row, day)

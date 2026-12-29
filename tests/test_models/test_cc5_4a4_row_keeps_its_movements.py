@@ -36,11 +36,12 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from app.exceptions import MatchedToABankLine
 from app.extensions import db
 from app.models.statement_match import StatementMatch, StatementMatchMember
 from app.models.transaction import Transaction
 from app.models.transaction_entry import TransactionEntry
-from app.services import match_press, match_withdrawal, money_writer
+from app.services import money_writer
 from tests._empty import EMPTY_LIST
 from tests._events import bought
 from tests._filed_lines import a_one_off_envelope, filed_by
@@ -262,33 +263,21 @@ class TestTheOneActStillRemovesAMovement:
             row = _unmatched_purchase(seed_user)
             (purchase,) = row.entries
             purchase_id = purchase.id
-            money_writer.remove(
-                [purchase.id], seed_user["user"].id,
-                because=money_writer.LEFT_THE_BOOKS,
-                press=None,
-            )
+            money_writer.remove([purchase.id])
             assert row.entries == EMPTY_LIST
             db.session.commit()
             assert db.session.get(TransactionEntry, purchase_id) is None
             assert db.session.get(Transaction, row.id) is not None
 
-    def test_a_matched_purchase_goes_with_its_act(self, app, seed_user):
-        """Out of the match FIRST, so the NO ACTION member key never meets it."""
+    def test_a_matched_purchase_is_refused_before_the_key_meets_it(self, app, seed_user):
+        """In words (ruling#563), and not by the member's NO ACTION key."""
         with app.app_context():
             row, created = _home_improvement(seed_user)
-            purchase = db.session.get(TransactionEntry, created.entry_id)
-            with match_press.Press(match_press.Shown(
-                    match_withdrawal.pending_for_movements([purchase.id]).line_ids,
-                )) as press:
-                money_writer.remove(
-                    [purchase.id],
-                    seed_user["user"].id,
-                    because=money_writer.LEFT_THE_BOOKS,
-                    press=press,
-                )
+            with pytest.raises(MatchedToABankLine, match="undo the match first"):
+                money_writer.remove([created.entry_id])
             db.session.commit()
-            assert db.session.get(TransactionEntry, created.entry_id) is None
-            assert db.session.get(StatementMatch, created.match_id) is None
+            assert db.session.get(TransactionEntry, created.entry_id) is not None
+            assert db.session.get(StatementMatch, created.match_id) is not None
             assert db.session.get(Transaction, row.id) is not None
 
 

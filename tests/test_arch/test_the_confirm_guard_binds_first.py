@@ -6,10 +6,10 @@ What the guard is
 -----------------
 
 One dialog stands between a click and an act the app cannot take back: the
-statement Undo that destroys money records, the grid Delete that takes bank
-lines with it, the import Delete that releases every match it recorded.  All of
+grid's Delete, a payment's Undo, an account's permanent delete.  All of
 them are wired the same way -- ``data-confirm`` on a form, or ``hx-confirm`` on
-an htmx element -- and one listener turns either into the modal.
+an htmx element -- and one listener turns either into the modal.  A press that
+undoes a bank line's match is asked by the server instead (step#7253).
 
 What went wrong
 ---------------
@@ -31,9 +31,7 @@ carrying a confirm attribute, on a real page that renders one.  Every future
 template gets that for free, and moving the tag back into ``<body>`` fails here
 whatever the file is called.
 
-22 controls across 17 templates depend on this listener (counted 2026-08-25
-over ``data-confirm=`` / ``hx-confirm=`` ATTRIBUTES; a first count said 29 and
-had included two documentation examples and one Jinja comment).
+``confirm.js`` counts the controls that depend on this listener.
 
 It reads the RENDERED page rather than ``base.html``'s source, deliberately: a
 template inherits its head from a parent it does not restate, so a source-level
@@ -43,8 +41,8 @@ assertion grades the wrong document.
 import re
 
 from app.extensions import db
-from app.models.statement_import import BankStatementLine, StatementImport
-from tests._statement_rows import a_bank_line, an_import
+from app.services.statement_match import skip_line
+from tests._filed_lines import an_unexplained_outflow
 
 #: The one script whose position is load-bearing.
 _GUARD = "js/confirm.js"
@@ -107,20 +105,17 @@ class TestTheGuardIsBoundBeforeAnythingItGuards:
     def test_it_precedes_the_first_confirm_control_on_a_real_page(self, auth_client, seed_user):
         """The property itself, graded on a page that arms the dialog.
 
-        The statements page renders a delete form carrying ``data-confirm``
-        once an import exists, so this seeds one rather than asserting over a
+        The Reconcile page's Skipped tab renders an undo carrying ``data-confirm``
+        once a line is skipped, so this skips one rather than asserting over a
         page with nothing to guard -- which would pass with the guard deleted.
         """
-        statement = an_import(seed_user)
-        a_bank_line(
-            seed_user, statement, amount="-11.11",
-            posted_on=seed_user["bootstrap_period"].start_date,
-            description="ACH DEBIT SOMETHING",
-        )
+        account_id = seed_user["account"].id
+        line = an_unexplained_outflow(seed_user)
+        skip_line(line.id, seed_user["user"].id, account_id)
         db.session.commit()
 
         body = auth_client.get(
-            f"/accounts/{seed_user['account'].id}/statements"
+            f"/accounts/{account_id}/statements/reconcile?tab=skipped",
         ).get_data(as_text=True)
 
         armed = [
@@ -132,8 +127,6 @@ class TestTheGuardIsBoundBeforeAnythingItGuards:
             "supposed to grade was never exercised"
         )
         assert _guard_position(body) < min(armed)
-        assert db.session.query(StatementImport).count() == 1
-        assert db.session.query(BankStatementLine).count() == 1
 
     def test_the_listener_is_registered_once(self, auth_client, seed_user):
         """Two copies would ask the same question twice, or arm two dialogs.

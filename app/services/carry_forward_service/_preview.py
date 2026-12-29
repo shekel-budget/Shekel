@@ -18,11 +18,12 @@ from app.services.cash_ledger import (
     AmountBasis,
     DefinitionDay,
     amounts_by_key,
+    money_by_key,
     stated_prices,
 )
 from app.services.money_moved import purchases_of
 from app.services.pay_calendar import DerivedPeriod
-from app.services.planned_and_spent import planned_and_spent
+from app.services.planned_and_spent import PlannedAndSpent, planned_amounts
 from app.services.transfer_legs import PlanItem, TransferLeg, cell_key, leg_of
 
 from ._carried_dates import _CarriedDate, _discrete_dates, _transfer_dates
@@ -334,7 +335,7 @@ def preview_carry_forward(
     # the amount model's set door (step#4093, ruling#4123),
     # which loads what it prices first.  The preview writes nothing, so no
     # read here can move another's figure.
-    budgets = amounts_by_key(
+    money = money_by_key(
         [
             *ctx.returning_txns, *ctx.envelope_txns, *ctx.discrete_txns,
             *transfer_items,
@@ -345,16 +346,16 @@ def preview_carry_forward(
     # Envelopes first: they settle money, so showing them at the
     # top of the modal puts what matters most in front of the user.
     plans = [
-        _build_envelope_plan(txn, budgets[txn.id], PLAN_KIND_RETURNING)
+        _build_envelope_plan(txn, money[txn.id], PLAN_KIND_RETURNING)
         for txn in ctx.returning_txns
     ]
-    plans += _envelope_plans(ctx, budgets)
+    plans += _envelope_plans(ctx, money)
 
     discrete_dates = _discrete_dates(ctx)
     for txn in ctx.discrete_txns:
         plans.append(
             _build_discrete_plan(
-                txn, budgets[txn.id], discrete_dates.get(txn.id),
+                txn, money[txn.id].planned, discrete_dates.get(txn.id),
             ),
         )
 
@@ -365,10 +366,10 @@ def preview_carry_forward(
         ).get(ctx.target_period.period_id)
         plans.append(
             _build_transfer_plan(
-                item, budgets[cell_key(item)],
+                item, money[cell_key(item)].planned,
                 transfer_dates.get(item.transfer.id),
             ) if put_off is None
-            else _build_payoff_plan(item, budgets[cell_key(item)], put_off)
+            else _build_payoff_plan(item, money[cell_key(item)].planned, put_off)
         )
 
     return CarryForwardPreview(
@@ -380,7 +381,7 @@ def preview_carry_forward(
 
 def _envelope_plans(
     ctx: _CarryForwardContext,
-    budgets: "dict[int | tuple[int, int], Decimal]",
+    money: "dict[int | tuple[int, int], PlannedAndSpent]",
 ) -> "list[CarryForwardPlan]":
     """Return the batch's envelope plans, in the modal's order.
 
@@ -409,14 +410,14 @@ def _envelope_plans(
 
     Args:
         ctx: The batch's context (``_build_carry_forward_context``).
-        budgets: The batch's figures (:func:`preview_carry_forward`), which
+        money: The batch's figures (:func:`preview_carry_forward`), which
             hold every envelope row's under its id.
 
     Returns:
         One :class:`CarryForwardPlan` per envelope row, in
         ``ctx.envelope_txns``' order.
     """
-    empty = _empty_rows(ctx.envelope_txns, budgets)
+    empty = _empty_rows(ctx.envelope_txns, planned_amounts(money))
     targets: "dict[int, _TargetResolution]" = {}
     for txn in ctx.envelope_txns:
         if txn.template_id not in targets:
@@ -431,10 +432,10 @@ def _envelope_plans(
         if target.kind is _TargetKind.MOVE and target.row is txn:
             finished.append(CarryForwardPlan(
                 item=txn, kind=PLAN_KIND_EMPTY_ENVELOPE,
-                budget=budgets[txn.id],
+                budget=money[txn.id].planned,
             ))
             continue
-        plan = _build_envelope_plan(txn, budgets[txn.id], PLAN_KIND_ENVELOPE)
+        plan = _build_envelope_plan(txn, money[txn.id], PLAN_KIND_ENVELOPE)
         fields = _resolve_envelope_target_fields(
             target,
             reached.get(txn.template_id, bases.get(txn.template_id)),
@@ -449,7 +450,7 @@ def _envelope_plans(
 
 
 def _build_envelope_plan(
-    source_txn: Transaction, budget: Decimal, kind: str,
+    source_txn: Transaction, money: PlannedAndSpent, kind: str,
 ) -> CarryForwardPlan:
     """Compute what closing *source_txn* does: what it spent, and what is left.
 
@@ -465,23 +466,19 @@ def _build_envelope_plan(
 
     Args:
         source_txn: The envelope source row.
-        budget: What its amount RESOLVES to, priced with the batch's other
-            figures, rather than read off the column a derived row does not
-            carry.  The SAME figure the amount model rolls from once the
-            source is linked (``cash_ledger.amounts_by_key``): the execution
-            computes no leftover of its own to drift from this one.
+        money: What its amount RESOLVES to and what was used of it, priced
+            with the batch's other figures.  The SAME figures the amount model
+            rolls from once the source is linked (``cash_ledger._carry``): the
+            execution computes no leftover of its own to drift from this one.
         kind: ``PLAN_KIND_ENVELOPE`` or ``PLAN_KIND_RETURNING``.
 
     Returns:
         The plan, its destination fields at their defaults.
     """
-    # What is left is the figure the amount model adds to the target once the
-    # source is linked (``cash_ledger._carry``): the one value answers both.
-    money = planned_and_spent(source_txn, budget)
     return CarryForwardPlan(
         item=source_txn,
         kind=kind,
-        budget=budget,
+        budget=money.planned,
         entries_sum=money.spent,
         holds_purchases=bool(purchases_of(source_txn)),
         leftover=money.left,

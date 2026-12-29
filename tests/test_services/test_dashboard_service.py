@@ -79,17 +79,17 @@ class TestBillRowSingleBase:
         assertions below still grade what the row is actually worth instead of
         a number the test handed itself.
 
-        The BUDGET is resolved the same way and off the SAME basis (plan step
-        X-au-c2b): an entry-tracked row answers on ruling E-21's base rather
-        than on its contribution, and the producer takes both.
+        The BUDGET, and what was used of it, is resolved the same way and off the
+        SAME basis (plan step X-au-c2b): an entry-tracked row answers on ruling
+        E-21's base rather than on its contribution, and the producer takes both.
         """
         basis = cash_ledger.derived_amount_basis(
             seed_user["user"].id, txn.scenario_id,
         )
         contributions = cash_ledger.contributions_by_key([txn], basis)
-        budgets = cash_ledger.amounts_by_key([txn], basis)
+        money = cash_ledger.money_by_key([txn], basis)
         return dashboard_service.txn_to_bill_dict(
-            txn, today, contributions[txn.id], budgets[txn.id],
+            txn, today, contributions[txn.id], money[txn.id],
         )
 
     @staticmethod

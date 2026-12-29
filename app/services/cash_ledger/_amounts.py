@@ -118,6 +118,12 @@ D1c deleted that mirror.  *The formula left this module at plan step
 balance:X-ax*: what an envelope has left is also what a settled one carries
 forward, so it is :class:`app.services.planned_and_spent.PlannedAndSpent`'s
 (step#6232), read by the reservation here, by the carry and by the pages.
+*What one parent is worth, and what it comes to in all, left at step#6129*
+(:func:`._amount_source._contribution_of`,
+:func:`._amount_source._whole_amount`): what one-time expenses took from the
+money set aside for them is part of what an envelope carries on, so the
+resolver of an amount asks what those expenses come to.  The doors that value
+a SET stay here.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture / B6-01): plain data
 in, ``Decimal`` out; no Flask import, no writes.
@@ -130,18 +136,16 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from app.services.money_moved import purchases_of
-from app.services.planned_and_spent import PlannedAndSpent, planned_and_spent
 from app.services.row_valuation import fixed_contribution
 from app.services.transfer_legs import PlanItem, PlanParent
-from app.utils.balance_predicates import is_projected
 
 from ._amount_source import (
     AmountBasis,
-    _resolve_amount,
-    _resolve_transaction_amount,
+    _contribution_of,
+    _open_envelope,
+    _whole_amount,
 )
-from ._input_graph import VALUATION
+from ._input_graph import SETTLEMENT, VALUATION
 from ._inputs import _first_refusal_raised, _priced_each, _refusals_as_none
 
 
@@ -421,10 +425,9 @@ def whole_amounts_by_key(
     for an item whose money is all on that account.
 
     Args:
-        items: The loaded rows and transfer legs, as
-            :func:`contributions_by_key` takes them, a row with its
-            ``entries`` loaded or loadable.  One load for the whole set, as
-            every set door's (:func:`._inputs._priced_each`).
+        items: The rows and transfer legs, as :func:`contributions_by_key` takes
+            them.  Each row's purchases and item are loaded with what prices it
+            (:data:`~._input_graph.SETTLEMENT`).
         basis: The read pass's :class:`~._amount_source.AmountBasis`.
 
     Returns:
@@ -439,77 +442,14 @@ def whole_amounts_by_key(
             :func:`contributions_by_key` raises it.
     """
     return _first_refusal_raised(
-        _priced_each(items, basis, VALUATION, _whole_amount),
+        _priced_each(items, basis, SETTLEMENT, _whole_amount),
     )
-
-
-def _whole_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
-    """Return what one parent comes to in all: its purchases and its unspent budget.
-
-    Only an open envelope with something spent has both halves
-    (:func:`_open_envelope`); every other parent, a settled envelope included, is
-    worth :func:`_contribution_of`.
-
-    Args:
-        parent: The plan row or transfer.
-        basis: The read pass's :class:`~._amount_source.AmountBasis`.
-
-    Returns:
-        The figure.
-    """
-    envelope = _open_envelope(parent, basis)
-    if envelope is None:
-        return _contribution_of(parent, basis)
-    return envelope.left + envelope.spent
-
-
-def _contribution_of(parent: PlanParent, basis: AmountBasis) -> Decimal:
-    """Value one parent against *basis*, resolving it only if it must.
-
-    The per-parent body of :func:`contributions_by_key`, and the ONE
-    valuation of a plan row or a transfer (**ruling#1983**): what the
-    parent is worth WITHOUT a producer -- ``0`` for one that does not
-    contribute, the figure it RECORDED once it has settled
-    (:func:`~app.services.row_valuation.fixed_contribution`) -- else its
-    resolved amount (:func:`~._amount_source._resolve_amount`).
-
-    That ordering is the point rather than an optimisation: an excluded row is
-    worth ``$0.00`` and its derived amount has no producer to answer it, so a
-    valuation that resolved first and gated afterwards would 500 on a row
-    nobody is counting.  A transfer leg is valued as its transfer, so both
-    legs of one transfer read one figure; ``leg_contribution_of`` restated
-    these two steps over a leg's parent (leaf ``X-bi-6-1b``) until that
-    ruling, and ``planned_leg_contribution`` restated the second alone for
-    the cash fold's legs, which are never settled (plan step **X-bi-6a**).
-
-    **Private since step#4093** (ruling#4123): it reads what it is
-    handed and loads nothing, so a caller values a SET through
-    :func:`contributions_by_key` (or the plan door,
-    :func:`._flows.planned_deltas`), whose load runs first, one parent being
-    a set of one.
-
-    Args:
-        parent: The plan row or transfer being valued
-            (:func:`~app.services.transfer_legs.parent_of` of a leg).
-        basis: The read pass's :class:`~._amount_source.AmountBasis`.
-
-    Returns:
-        What the parent contributes, as a magnitude.
-
-    Raises:
-        AmountUnresolvable: From the resolver, when the parent's rule cannot
-            answer.  A refusal is never a fallback.
-    """
-    fixed = fixed_contribution(parent)
-    if fixed is not None:
-        return fixed
-    return _resolve_amount(parent, basis)
 
 
 def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
     """Return what one still-planned expense parent still takes out of its account.
 
-    An open envelope takes what it has LEFT, its budget less everything spent of
+    An open envelope takes what it has LEFT, its budget less everything used of
     it and never below zero
     (:attr:`app.services.planned_and_spent.PlannedAndSpent.left`, which a settled
     envelope's carry reads too).  Every other parent takes what it is worth
@@ -525,7 +465,9 @@ def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
     account it moved through: a card purchase spends the envelope's budget and its
     money is the card's (ruling **R-BAL75**).  So recording a purchase and typing
     a balance lower by the same amount cannot move the projected balance (ruling
-    R-DH (c)).
+    R-DH (c)).  A one-time expense leaves it the same way, for the money set aside
+    for one-time expenses: the expense takes its own money out of the account, or
+    out of the card's, and this holds that much less (step#6129).
 
     **It asks no date.**  A purchase records something that happened, so the write
     doors refuse one dated in the future
@@ -556,31 +498,3 @@ def _entry_aware_amount(txn: PlanParent, basis: AmountBasis) -> Decimal:
     if envelope is None:
         return _contribution_of(txn, basis)
     return envelope.left
-
-
-def _open_envelope(
-    parent: PlanParent, basis: AmountBasis,
-) -> PlannedAndSpent | None:
-    """Return an open envelope's budget beside what was spent of it, or ``None``.
-
-    The budget is the RESOLVED amount (plan step X-au-c2), the figure
-    :func:`_contribution_of` answers for the row while nothing is spent, so the
-    two cannot price one row two ways.
-
-    Args:
-        parent: The plan row or transfer.
-        basis: The read pass's :class:`~._amount_source.AmountBasis`.
-
-    Returns:
-        The :class:`~app.services.planned_and_spent.PlannedAndSpent`, or ``None``
-        for a parent with no purchase, a transfer among them, and for one no
-        longer Projected, whose record is what it is worth.
-
-    Raises:
-        AmountUnresolvable: As :func:`_entry_aware_amount` raises it.
-    """
-    # The purchases first: ``is_projected`` resolves a ``ref_cache`` id, which is
-    # work a row holding none has no reason to pay for.
-    if not purchases_of(parent) or not is_projected(parent):
-        return None
-    return planned_and_spent(parent, _resolve_transaction_amount(parent, basis))

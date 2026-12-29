@@ -137,7 +137,7 @@ def _drawn_items(
 
 
 def _build_entry_lists(
-    parts, budgets, calendar, owner,
+    parts, money, calendar, owner,
 ) -> dict[PartKey, PurchaseList]:
     """Build the purchase list each ENVELOPE card opens onto, for the page.
 
@@ -158,7 +158,7 @@ def _build_entry_lists(
             for any row it draws, and narrowing it to the rendered window
             is a behaviour question plan step C4-a-3 did not open (R-PC35's own
             rejected list).
-        budgets: The page's ONE ``{cell_key: amount}`` map.
+        money: The page's ONE ``{cell_key: PlannedAndSpent}`` map.
         calendar: The owner's pay calendar, whose spans the out-of-period purchase
             warning is judged against.
         owner: The owner's accounts, from which
@@ -170,7 +170,7 @@ def _build_entry_lists(
         ``{part.key -> its PurchaseList}``.
     """
     return build_entry_lists_dict(
-        parts, budgets, calendar, owner,
+        parts, money, calendar, owner,
         # The OWNER is looking: the grid is owner-only, so its purchase
         # lists name the owner's bank lines (plan step
         # ``credit_card:CC-5-4a-5``).

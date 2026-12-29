@@ -3,7 +3,9 @@ Shekel Budget App -- which one-time expenses belong to a paycheck
 
 An owner's one-time expenses come out of the money he sets aside for them
 (ruling#7566, step#6129), and his real average beside its amount is counted from them
-(ruling#7565).  This module is the one read of which they are (:func:`one_time_expenses_of`).
+(ruling#7565).  This module is the one read of which they are: every one in some paychecks
+(:func:`one_time_expenses_in`), and those spent from one account's money
+(:func:`one_time_expenses_of`).
 What each says of the money, and which paycheck's it is, is
 :mod:`app.services.one_time_answer`'s.
 
@@ -25,16 +27,14 @@ from app.services.money_moved import recorded_load
 from app.services.one_time_answer import paycheck_of
 
 
-def one_time_expenses_of(
-    paycheck_ids: Collection[int], account: Account, scenario_id: int,
+def one_time_expenses_in(
+    paycheck_ids: Collection[int], scenario_id: int,
 ) -> list[Transaction]:
     """Return the one-time expenses of some paychecks, paid or not, whatever each answers.
 
-    **An expense that does not repeat, filed on *account* or on a credit card**, whichever
-    account paid it: a purchase on the card is money checking pays later, as groceries on it
-    are.  One filed on a savings account is that account's spending.  Whether it repeats is
-    asked of its item now, so one given a schedule since is no longer among them.  Income and
-    a card's own interest, fees and cash back are asked nothing
+    **An expense that does not repeat**, on any account.  Whether it repeats is asked of its
+    item now, so one given a schedule since is no longer among them.  Income and a card's own
+    interest, fees and cash back are asked nothing
     (:data:`~app.services.one_time_answer.NOT_ASKED`), so none is here.
 
     **In the paycheck it comes out of** (:func:`~app.services.one_time_answer.paycheck_of`):
@@ -42,7 +42,6 @@ def one_time_expenses_of(
 
     Args:
         paycheck_ids: The owner's saved paychecks to ask of.
-        account: The checking account the money is set aside on.
         scenario_id: The scenario.
 
     Returns:
@@ -66,11 +65,41 @@ def one_time_expenses_of(
         .all()
     )
     return [
-        row for row in rows
-        if row.is_placed
-        and paycheck_of(row) in paycheck_ids
-        and (row.account_id == account.id or is_revolving(row.account))
+        row for row in rows if row.is_placed and paycheck_of(row) in paycheck_ids
     ]
 
 
-__all__ = ["one_time_expenses_of"]
+def is_spent_from(row: Transaction, account_id: int) -> bool:
+    """Return whether a one-time expense is spent from the money set aside on an account.
+
+    **One filed on that account or on a credit card is**, whichever account paid it: a
+    purchase on the card is money checking pays later, as groceries on it are.  One filed on
+    a savings account is that account's spending.
+
+    Args:
+        row: A one-time expense.
+        account_id: The checking account the money is set aside on.
+    """
+    return row.account_id == account_id or is_revolving(row.account)
+
+
+def one_time_expenses_of(
+    paycheck_ids: Collection[int], account: Account, scenario_id: int,
+) -> list[Transaction]:
+    """Return those of :func:`one_time_expenses_in` that are spent from *account*'s money.
+
+    Args:
+        paycheck_ids: The owner's saved paychecks to ask of.
+        account: The checking account the money is set aside on (:func:`is_spent_from`).
+        scenario_id: The scenario.
+
+    Returns:
+        The rows by id, each with its item and what was recorded for it loaded.
+    """
+    return [
+        row for row in one_time_expenses_in(paycheck_ids, scenario_id)
+        if is_spent_from(row, account.id)
+    ]
+
+
+__all__ = ["is_spent_from", "one_time_expenses_in", "one_time_expenses_of"]

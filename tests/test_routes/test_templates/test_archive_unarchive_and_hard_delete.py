@@ -20,7 +20,6 @@ from app.utils.db_errors import sqlstate_of
 from app.services import recurrence_engine, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
-from app.services.planned_and_spent import planned_and_spent
 from app.services.row_valuation import settled_figure
 from app.services.statement_match import file_new_swipes
 from app.utils.dates import display_today
@@ -34,6 +33,7 @@ from tests._test_helpers import (
     generate_row_of,
     last_covered_day,
     make_income_template,
+    money_of,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests.test_routes._priced_items import priced_template
@@ -296,7 +296,7 @@ class TestTemplateHardDelete:
             assert filing.filed_count == 1
             (bought,) = purchases_of(envelope)
             assert bought.side.account_id == statement_account.id
-            assert planned_and_spent(envelope, Decimal("500.00")).left == Decimal("320.00")
+            assert money_of(envelope).left == Decimal("320.00")
 
     def test_moving_a_template_no_rule_names_still_works(
         self, app, auth_client, seed_user,

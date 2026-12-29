@@ -1,0 +1,173 @@
+"""
+Shekel Budget App -- Cash ledger: what one-time expenses TOOK from the money set aside for them.
+
+An owner sets money aside in every paycheck for spending nobody has planned, and his one-time
+expenses come out of it (ruling#7566, step#6129).  ``$350.00`` set aside and an ``$80.00``
+order leaves ``$270.00``, so buying what the money was for moves no later balance.  This
+module says how much came out of each row of it (:func:`_taken_from`), the one figure
+of a plan's three that is about other rows
+(:class:`app.services.planned_and_spent.PlannedAndSpent`).
+
+**Each expense takes what it comes to in all**: what was paid and what is still set aside for
+it, so a ``$200.00`` repair takes ``$200.00`` unpaid and ``$185.00`` once that is what it
+cost.  One cancelled takes nothing.  Nor does a refund alone: it is in checking already, and
+adding it here too would plan to spend it.
+
+**It takes from the paycheck it comes out of**
+(:func:`app.services.one_time_answer.paycheck_of`), which for one still unpaid when its
+paycheck ended is that one, wherever it waits now.
+
+What an expense comes to, and what a row was to cost, are the amount resolver's, which reads
+this module, so both are handed in.  It is apart from :mod:`._carry`, the money that moves on
+from one paycheck to the next, whose figure this lowers.
+
+Boundary discipline (``CLAUDE.md`` Architecture): plain data and ORM rows in, ``Decimal`` out;
+no Flask import, no write and no clock.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+from app.enums import OneTimeAnswerEnum
+from app.extensions import db
+from app.models.transaction import Transaction
+from app.models.transaction_template import TransactionTemplate
+from app.services.one_time_answer import paycheck_of, terms_of
+from app.services.one_time_expenses import is_spent_from, one_time_expenses_in
+from app.services.transfer_legs import PlanParent
+from app.utils.balance_predicates import is_balance_contributing
+
+from ._input_graph import SETTLEMENT
+from ._inputs import _load_inputs
+
+_NOTHING = Decimal("0")
+
+#: What pricing one row answers, handed in by the resolver.
+_Figure = Callable[[Transaction], Decimal]
+
+
+@dataclass
+class TakenOut:
+    """What one read pass has read of the money its owner sets aside, filled as it is asked.
+
+    Held by the pass's :class:`~._amount_basis.AmountBasis`, as the paychecks and the loans
+    it prices from are, and read and written by :func:`_taken_from` alone.
+
+    Attributes:
+        standing: Every row the owner sets aside, first made first, by its paycheck;
+            ``None`` until one is priced.
+        expenses: The one-time expenses that come out of them, by the paycheck they come
+            out of.
+        taken: What came out of each row of a paycheck, by the row's id, for the paychecks
+            asked about so far.
+    """
+
+    standing: dict[int, list[Transaction]] | None = None
+    expenses: dict[int, list[Transaction]] = field(default_factory=dict)
+    taken: dict[int, dict[int, Decimal]] = field(default_factory=dict)
+
+
+def _taken_from(
+    parent: PlanParent, held: TakenOut, *, comes_to: _Figure, room_in: _Figure,
+) -> Decimal:
+    """Return what one-time expenses took from *parent*.
+
+    **It reads nothing until a row set aside for them is priced**, so an owner who sets
+    nothing aside pays no query; then it reads all of them once, with every expense that
+    comes out of them.
+
+    Args:
+        parent: A plan row or a transfer.  Any but a row set aside for them answers zero,
+            and so does such a row cancelled or deleted: it holds no money.
+        held: What the pass has read already.
+        comes_to: What an expense comes to in all.
+        room_in: What a row set aside was to cost less what was spent on it itself, asked
+            only where a paycheck holds two.
+
+    Returns:
+        The figure, never below zero.  It can be more than the row holds: ``$400.00`` of
+        them against ``$350.00`` is ``$50.00`` over.
+    """
+    if not parent.takes_one_time_expenses:
+        return _NOTHING
+    if held.standing is None:
+        held.standing, held.expenses = _read(parent.user_id, parent.scenario_id)
+    paycheck_id = parent.pay_period_id
+    if paycheck_id not in held.taken:
+        held.taken[paycheck_id] = _shared_out(
+            held.standing.get(paycheck_id, []), held.expenses.get(paycheck_id, []),
+            comes_to=comes_to, room_in=room_in,
+        )
+    return held.taken[paycheck_id].get(parent.id, _NOTHING)
+
+
+def _read(
+    user_id: int, scenario_id: int,
+) -> tuple[dict[int, list[Transaction]], dict[int, list[Transaction]]]:
+    """Return every row an owner sets aside, and each expense that comes out of one.
+
+    Args:
+        user_id: The owner every row priced on the pass belongs to.
+        scenario_id: The scenario the pass prices.
+
+    Returns:
+        :attr:`TakenOut.standing` and :attr:`TakenOut.expenses`, what prices each expense
+        loaded.
+    """
+    standing: defaultdict[int, list[Transaction]] = defaultdict(list)
+    rows = (
+        db.session.query(Transaction)
+        .join(TransactionTemplate, Transaction.template)
+        .filter(
+            Transaction.user_id == user_id,
+            Transaction.scenario_id == scenario_id,
+            TransactionTemplate.takes_one_time_expenses.is_(True),
+        )
+        .order_by(Transaction.id)
+    )
+    for row in rows:
+        if is_balance_contributing(row):
+            standing[row.pay_period_id].append(row)
+    expenses: defaultdict[int, list[Transaction]] = defaultdict(list)
+    for row in one_time_expenses_in(standing.keys(), scenario_id):
+        if terms_of(row).answer is OneTimeAnswerEnum.COMES_OUT:
+            expenses[paycheck_of(row)].append(row)
+    _load_inputs([row for rows in expenses.values() for row in rows], SETTLEMENT)
+    return standing, expenses
+
+
+def _shared_out(
+    standing: list[Transaction], expenses: list[Transaction], *,
+    comes_to: _Figure, room_in: _Figure,
+) -> dict[int, Decimal]:
+    """Return what *expenses* took from each of one paycheck's *standing* rows, by its id.
+
+    **One row in almost every paycheck, which takes them all.**  There are two where its
+    owner archived the item with a purchase already in the row, which stays, and set up
+    another.  Then each expense comes out of the first row that has room for it, what is
+    left of it out of the next, and what no row has room for out of the last, so it is
+    taken off once.
+
+    Args:
+        standing: The rows set aside in the paycheck, first made first.
+        expenses: The one-time expenses that come out of it.
+        comes_to: As :func:`_taken_from`.
+        room_in: As :func:`_taken_from`.
+    """
+    taken = {row.id: _NOTHING for row in standing}
+    for expense in expenses:
+        spent_from = [row for row in standing if is_spent_from(expense, row.account_id)]
+        if not spent_from:
+            continue
+        remaining = max(comes_to(expense), _NOTHING)
+        *earlier, last = spent_from
+        for row in earlier:
+            part = min(remaining, max(room_in(row) - taken[row.id], _NOTHING))
+            taken[row.id] += part
+            remaining -= part
+        taken[last.id] += remaining
+    return taken

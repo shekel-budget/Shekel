@@ -22,7 +22,7 @@ def _worth(txn):
     The state-machine cases below walk ONE row through Projected, Cancelled
     and the settled band (and Credit, until step#1034 left no row in it), so
     they need the valuation that is total over
-    status: :func:`~app.services.cash_ledger._amounts._contribution_of`, which answers a
+    status: :func:`~app.services.cash_ledger._amount_source._contribution_of`, which answers a
     settled row from its record and an unsettled one from the amount model.
 
     They asked ``row_valuation.owned_contribution`` until plan step X-bx, which

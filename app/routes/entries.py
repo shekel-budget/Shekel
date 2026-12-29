@@ -40,7 +40,7 @@ from app.services import entry_service
 from app.services.balance_at import BalanceContext
 from app.services.card_cash_back import short_after_the_press
 from app.services.card_item import item_kind_of_row
-from app.services.cash_ledger import amounts_by_key
+from app.services.cash_ledger import money_by_key
 from app.services.grid_view_service import card_dom_id
 from app.services.movement_account import owner_accounts, purchase_choices
 from app.services.match_press import OwnerOnly, Press, Shown
@@ -207,7 +207,7 @@ def _render_entry_list(
     # off the same row the list is.
     purchase_list = entry_service.entry_list_view(
         what_is_drawn(txn, read_pass).part,
-        amounts_by_key([txn], read_pass.amounts())[txn.id],
+        money_by_key([txn], read_pass.amounts())[txn.id],
         read_pass.calendar(),
         purchase_choices(txn, owner_accounts(txn.user_id)),
         entry_service.purchase_controls([txn], current_user.id)[txn.id],

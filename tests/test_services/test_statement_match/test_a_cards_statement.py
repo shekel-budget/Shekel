@@ -32,7 +32,6 @@ from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.card_payoff import card_payment_on
 from app.services.definition_accounts import MoneyAccounts, accounts_of, moved, write_accounts
-from app.services.planned_and_spent import planned_and_spent
 from app.services.statement_match import (
     NewEnvelope,
     PlacementKind,
@@ -56,6 +55,7 @@ from tests._test_helpers import (
     a_later_period,
     create_account_of_type,
     last_covered_day,
+    money_of,
     restate_account_opening,
     set_default_grid_account,
 )
@@ -162,9 +162,7 @@ def _planned_on(bought):
 def _left_in(envelope_id):
     """Return what the Groceries envelope has left, off the stored purchases."""
     db.session.expire_all()
-    return planned_and_spent(
-        db.session.get(Transaction, envelope_id), _BUDGET,
-    ).left
+    return money_of(db.session.get(Transaction, envelope_id)).left
 
 
 def _a_new_envelope(seed_user, name="Corner Market"):

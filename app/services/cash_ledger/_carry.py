@@ -12,7 +12,7 @@ moves the target's figure with nothing to keep in step (``CLAUDE.md`` rule 14).
 **What an envelope carries is what it has left**, which is
 :class:`app.services.planned_and_spent.PlannedAndSpent`'s (step#6232), the
 figure a still-projected envelope holds back from its account
-(:func:`._amounts._open_envelope`) and the carry-forward confirmation shows.
+(:func:`._amount_source._open_envelope`) and the carry-forward confirmation shows.
 This module says WHICH envelopes carry into a row (:func:`_carries_into`).  It is
 apart from :mod:`._amount_source`, the rule dispatch, because a carry is not a
 fifth rule but a composition over them.
@@ -37,7 +37,7 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from app.models.transaction import Transaction
-from app.services.planned_and_spent import planned_and_spent
+from app.services.planned_and_spent import PlannedAndSpent
 
 
 class Carry(NamedTuple):
@@ -55,7 +55,7 @@ class Carry(NamedTuple):
 
 
 def _carries_into(
-    row: Transaction, budget_of: Callable[[Transaction], Decimal],
+    row: Transaction, money_of: Callable[[Transaction], PlannedAndSpent],
 ) -> Iterator[Carry]:
     """Yield what each envelope linked into *row* carries into it.
 
@@ -63,7 +63,8 @@ def _carries_into(
     **Everything recorded for it counts as spent**, not its purchases alone: an
     envelope carried with none can later be given a typed figure, and one that
     spent `$20.00` that way would otherwise carry its whole `$100.00` beside it,
-    one budget paying out `$120.00`.  A deleted envelope is none of them: its
+    one budget paying out `$120.00`.  So does what one-time expenses took from
+    one set aside for them (step#6129).  A deleted envelope is none of them: its
     link went with it (``ck_transactions_carry_not_from_a_deleted_row``).
     Two readers: the composition sums the amounts
     (:func:`._amount_source._resolve_transaction_amount`) and the edit forms
@@ -73,12 +74,12 @@ def _carries_into(
     Args:
         row: The row the envelopes rolled into, its carry inputs loaded by the
             door that asks (:data:`._input_graph.PRICING`).
-        budget_of: What a source's budget is: its resolved amount, carried
-            money included.  Handed in, because that is the amount resolver,
-            which reads this module.
+        money_of: What a source was to cost, carried money included, beside
+            what was spent of it (:func:`._amount_source._money_of`).  Handed
+            in, because that is the amount resolver's, which reads this module.
 
     Yields:
         One :class:`Carry` per source, in the relation's own order.
     """
     for source in row.carried_from:
-        yield Carry(source, planned_and_spent(source, budget_of(source)).left)
+        yield Carry(source, money_of(source).left)

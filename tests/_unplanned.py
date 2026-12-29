@@ -36,11 +36,13 @@ def set_aside(
 def bought_once(seed_user, period, name, *amounts, **said):
     """A one-time expense in *period*, each of *amounts* recorded on its first day, committed.
 
-    *said* is what else it says: the ``account`` it is filed on, checking by default, and its
-    ``answer``, "comes out of Unplanned" by default.
+    *said* is what else it says: the ``account`` it is filed on, checking by default; its
+    ``answer``, "comes out of Unplanned" by default; what it was ``planned`` at, $50.00 by
+    default; and, for a bill, ``is_envelope=False``.
     """
     row = one_off_row_of(
-        period, name=name, amount="50.00", is_envelope=True,
+        period, name=name, amount=said.get("planned", "50.00"),
+        is_envelope=said.get("is_envelope", True),
         user_id=seed_user["user"].id,
         account_id=said.get("account", seed_user["account"]).id,
         scenario_id=seed_user["scenario"].id,

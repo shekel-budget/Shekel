@@ -29,7 +29,7 @@ from app.services.cash_flow_set import (
     load_plan_items,
 )
 from app.services.money_moved import purchases_of, recorded_load
-from app.services.planned_and_spent import planned_and_spent
+from app.services.planned_and_spent import PlannedAndSpent
 from app.services.transfer_legs import PlanItem, cell_key
 
 
@@ -137,7 +137,7 @@ def _query_unpaid_expense_rows(
 
 
 def txn_to_bill_dict(
-    txn: PlanItem, today: date, contribution: Decimal, budget: Decimal,
+    txn: PlanItem, today: date, contribution: Decimal, money: PlannedAndSpent,
 ) -> dict:
     """Build a bill dict for the dashboard bills template from a plan item.
 
@@ -183,10 +183,10 @@ def txn_to_bill_dict(
             figure a SETTLED row RECORDED as moved, else the row's resolved
             amount.  Read only for a non-entry-tracked row; an envelope
             answers on its E-21 budget base instead.
-        budget: What the row's amount RESOLVES to, from the caller's
-            :func:`~app.services.cash_ledger.amounts_by_key` map -- the E-21
-            declared base.  An ARGUMENT rather than a read of
-            ``txn.estimated_amount`` since plan step X-au-c2b, for the reason
+        money: What the row's amount RESOLVES to, the E-21 declared base, and
+            what was used of it, from the caller's
+            :func:`~app.services.cash_ledger.money_by_key` map.  An ARGUMENT rather
+            than a read of ``txn.estimated_amount`` since plan step X-au-c2b, for the reason
             the contribution beside it is one: under the amount model a derived
             row stores no figure in that column, and this is the second of the
             two questions a caller must resolve for a whole row set at once.
@@ -199,17 +199,17 @@ def txn_to_bill_dict(
     bill = {
         "id": cell_key(txn),
         "name": txn.name,
-        "amount": budget if txn.tracks_purchases else contribution,
+        "amount": money.planned if txn.tracks_purchases else contribution,
         "due_date": txn.due_date,
         "category_group": txn.category.group_name if txn.category else None,
         "category_item": txn.category.item_name if txn.category else None,
         "days_until_due": days_until,
     }
-    bill.update(_entry_progress_fields(txn, budget))
+    bill.update(_entry_progress_fields(txn, money))
     return bill
 
 
-def _entry_progress_fields(txn: PlanItem, budget: Decimal) -> dict:
+def _entry_progress_fields(txn: PlanItem, money: PlannedAndSpent) -> dict:
     """Build the spending half of a bill dict: what was bought, and whether it is too much.
 
     ``entry_over_budget`` is read off the row's
@@ -221,9 +221,8 @@ def _entry_progress_fields(txn: PlanItem, budget: Decimal) -> dict:
     Args:
         txn: The row or transfer leg to inspect, what was recorded for it loaded
             by the caller; a leg tracks no purchases.
-        budget: The row's resolved amount -- the E-21 base, resolved once for
-            the whole row set by the caller, never the column, which a derived
-            row leaves NULL.
+        money: The row's figures, its resolved amount the E-21 base, worked out
+            once for the whole row set by the caller.
 
     Returns:
         ``is_tracked`` (whether the item takes purchases in its paycheck),
@@ -239,7 +238,6 @@ def _entry_progress_fields(txn: PlanItem, budget: Decimal) -> dict:
             "entry_total": None,
             "entry_over_budget": False,
         }
-    money = planned_and_spent(txn, budget)
     return {
         "is_tracked": True,
         "entry_total": money.spent,

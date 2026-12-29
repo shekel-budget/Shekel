@@ -238,7 +238,7 @@ def render_full_edit(txn, *, page_refusal):
         # matched to, which locks its amount and day (ruling#7314), and why it would
         # be refused where it would.  ``None`` for a row that is not paid, whose body
         # is the planned one.
-        undo=row_undo(txn, amounts.budgets[txn.id]),
+        undo=row_undo(txn, amounts.money[txn.id]),
         # **Why a cancelled row may not be planned again**, or ``None``: the
         # reason its card gives where Undo cancel would stand (ruling#6686),
         # and what the save's status door would refuse the press with.

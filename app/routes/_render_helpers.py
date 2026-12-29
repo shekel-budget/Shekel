@@ -31,6 +31,7 @@ from app.services.card_payment_notes import payment_notes_by_key
 from app.services.cash_ledger import (
     AmountBasis,
     amounts_by_key,
+    money_by_key,
     settled_amounts_by_key,
 )
 from app.services.account_resolver import resolve_cash_flow_set
@@ -41,6 +42,7 @@ from app.services.entry_service import build_entry_sums_dict
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay, settle_day_of
 from app.services.plan_parts import PlanPart, plan_parts
+from app.services.planned_and_spent import PlannedAndSpent, planned_amounts
 from app.services.transaction_service import (
     credit_opens_the_popover_by_key,
 )
@@ -81,8 +83,9 @@ class RenderAmounts:
     grid page keys its prices.
 
     Attributes:
-        budgets: ``{cell_key: what the item's amount IS}`` --
-            :func:`~app.services.cash_ledger.amounts_by_key`.
+        money: ``{cell_key: what the item was to cost and what was used of it}`` --
+            :func:`~app.services.cash_ledger.money_by_key`.  :attr:`budgets` is what its
+            amount IS, read off it.
         settled: ``{cell_key: what its money DID}``, ``None`` per item that
             has not settled --
             :func:`~app.services.cash_ledger.settled_amounts_by_key`.  It read a TOTAL twin
@@ -96,8 +99,13 @@ class RenderAmounts:
             typing the real figure is still the repair.
     """
 
-    budgets: "dict[int | tuple[int, int], Decimal]"
+    money: "dict[int | tuple[int, int], PlannedAndSpent]"
     settled: "dict[int | tuple[int, int], Decimal | None]"
+
+    @property
+    def budgets(self) -> "dict[int | tuple[int, int], Decimal]":
+        """``{cell_key: what the item's amount IS}``."""
+        return planned_amounts(self.money)
 
 
 def fragment_basis(item: PlanItem) -> AmountBasis:
@@ -265,7 +273,7 @@ def amounts_against(item: PlanItem, basis: AmountBasis) -> RenderAmounts:
         BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
     """
     return RenderAmounts(
-        budgets=amounts_by_key([item], basis),
+        money=money_by_key([item], basis),
         settled=settled_amounts_by_key([item]),
     )
 
@@ -755,7 +763,7 @@ def _draw_cell(drawn: Drawn, read_pass: BalanceContext, **extra: Any) -> str:
         **extra: :func:`render_transaction_cell`'s.
     """
     item = drawn.part.item
-    budgets = amounts_by_key([item], read_pass.amounts())
+    money = money_by_key([item], read_pass.amounts())
     owner = owner_accounts(item.user_id)
     return render_template(
         "grid/_transaction_cell.html",
@@ -765,8 +773,8 @@ def _draw_cell(drawn: Drawn, read_pass: BalanceContext, **extra: Any) -> str:
         # producer the grid page asks (task#3114): read off the
         # OWNER's accounts, the ones ``credit_cards`` takes.
         credit_opens_popover=credit_opens_the_popover_by_key([item], owner),
-        budgets=budgets,
-        entry_sums=build_entry_sums_dict([drawn.part], budgets, owner),
+        budgets=planned_amounts(money),
+        entry_sums=build_entry_sums_dict([drawn.part], money, owner),
         payment_notes=payment_notes_by_key([item], read_pass),
         **extra,
     )

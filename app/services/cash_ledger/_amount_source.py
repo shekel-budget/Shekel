@@ -11,6 +11,12 @@ would hold, and REFUSES rather than falling back for a row it cannot place;
 the row, derived from its source and stored nowhere (plan step balance:X-ax,
 :mod:`._carry`).
 
+**What was used of an amount is here too since step#6129** (:func:`_money_of`,
+:func:`money_by_key`), with what a plan comes to in all (:func:`_whole_amount`).
+What is left of a carried envelope is part of the next one's amount, and what is left
+of the money set aside for one-time expenses depends on what each of those comes to:
+one recursion, so one module.
+
 **This is the sibling of :mod:`._amounts`, not a second copy of it, and the two
 answer different questions.**  This module answers *what is this row's amount* --
 the quantity ``budget.transactions.estimated_amount`` and
@@ -172,14 +178,19 @@ from decimal import Decimal
 
 from app.exceptions import AmountUnresolvable
 from app.models.transfer import Transfer
+from app.services.money_moved import purchases_of, spent_on
+from app.services.planned_and_spent import PlannedAndSpent
+from app.services.row_valuation import fixed_contribution
 from app.services.transfer_legs import PlanItem, PlanParent
+from app.utils.balance_predicates import is_projected
 
 from ._amount_basis import AmountBasis
 from ._amount_rule import amount_rule, transfer_amount_rule
 from ._carry import _carries_into
-from ._input_graph import PRICING
+from ._input_graph import PRICING, SETTLEMENT
 from ._inputs import _first_refusal_raised, _priced_each, _refusals_as_none
 from ._rule_answers import _RULE_ANSWERS, _TRANSFER_RULE_ANSWERS
+from ._set_aside import _taken_from
 
 
 def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
@@ -194,15 +205,16 @@ def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     (**ruling#3973**)::
 
         amount(row) = own amount(row)
-                      + sum(what is left of amount(source)
+                      + sum(what source has left
                             for each source in row.carried_from)
 
     :func:`_own_transaction_amount` is the rule dispatch, which this function
     was until that step; the second term is what every settled envelope a
     carry-forward linked into the row carries into it
     (:func:`._carry._carries_into`), each source's budget being this same
-    function's answer for it, so a chain composes: a row carried into, settled
-    and carried on passes forward what it received and did not spend.  The
+    function's answer for it (:func:`_money_of`), so a chain composes: a row
+    carried into, settled and carried on passes forward what it received and did
+    not spend.  The
     sources are the row's own relation (``Transaction.carried_from``, **ruling#4052**), an
     input of :data:`~._input_graph.PRICING` like its definition, so each set
     door loads the whole chain before this runs, nothing here is cached, and a
@@ -326,9 +338,7 @@ def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
             (the usual case: a template whose rows fall in the saved
             calendar) until its state is one the law lists.
     """
-    carries = _carries_into(
-        txn, lambda source: _resolve_transaction_amount(source, basis),
-    )
+    carries = _carries_into(txn, lambda source: _money_of(source, basis))
     return _own_transaction_amount(txn, basis) + sum(
         (carry.amount for carry in carries), Decimal("0"),
     )
@@ -428,6 +438,134 @@ def _resolve_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
     if isinstance(parent, Transfer):
         return _resolve_transfer_amount(parent, basis)
     return _resolve_transaction_amount(parent, basis)
+
+
+def _money_of(parent: PlanParent, basis: AmountBasis) -> PlannedAndSpent:
+    """Return what *parent* was to cost, what was spent on it and what came out of it.
+
+    **The one place a plan's three figures are put together** (step#6129), so what a
+    page says is left, what a balance holds back and what an envelope carries on
+    cannot leave one out.
+
+    What came out of a plan is zero but for the money its owner sets aside for
+    one-time expenses (:func:`~._set_aside._taken_from`).  Those are priced by
+    :func:`_whole_amount`, and no such row is ever one of them, so the recursion ends.
+
+    Args:
+        parent: The plan row or transfer, what was recorded for it loaded or loadable.
+        basis: The read pass's :class:`AmountBasis`.
+
+    Returns:
+        The :class:`~app.services.planned_and_spent.PlannedAndSpent`.
+
+    Raises:
+        AmountUnresolvable: When the rule that owns *parent*, or an expense that
+            comes out of it, cannot answer.
+        UnsupportedStateError: From the salary rule's pricer.
+    """
+    return PlannedAndSpent(
+        planned=_resolve_amount(parent, basis),
+        spent=spent_on(parent),
+        taken=_taken_from(
+            parent, basis.set_aside,
+            comes_to=lambda expense: _whole_amount(expense, basis),
+            room_in=lambda row: _resolve_amount(row, basis) - spent_on(row),
+        ),
+    )
+
+
+def _contribution_of(parent: PlanParent, basis: AmountBasis) -> Decimal:
+    """Value one parent against *basis*, resolving it only if it must.
+
+    The per-parent body of :func:`contributions_by_key`, and the ONE
+    valuation of a plan row or a transfer (**ruling#1983**): what the
+    parent is worth WITHOUT a producer -- ``0`` for one that does not
+    contribute, the figure it RECORDED once it has settled
+    (:func:`~app.services.row_valuation.fixed_contribution`) -- else its
+    resolved amount (:func:`~._amount_source._resolve_amount`).
+
+    That ordering is the point rather than an optimisation: an excluded row is
+    worth ``$0.00`` and its derived amount has no producer to answer it, so a
+    valuation that resolved first and gated afterwards would 500 on a row
+    nobody is counting.  A transfer leg is valued as its transfer, so both
+    legs of one transfer read one figure; ``leg_contribution_of`` restated
+    these two steps over a leg's parent (leaf ``X-bi-6-1b``) until that
+    ruling, and ``planned_leg_contribution`` restated the second alone for
+    the cash fold's legs, which are never settled (plan step **X-bi-6a**).
+
+    **Private since step#4093** (ruling#4123): it reads what it is
+    handed and loads nothing, so a caller values a SET through
+    :func:`contributions_by_key` (or the plan door,
+    :func:`._flows.planned_deltas`), whose load runs first, one parent being
+    a set of one.
+
+    Args:
+        parent: The plan row or transfer being valued
+            (:func:`~app.services.transfer_legs.parent_of` of a leg).
+        basis: The read pass's :class:`~._amount_source.AmountBasis`.
+
+    Returns:
+        What the parent contributes, as a magnitude.
+
+    Raises:
+        AmountUnresolvable: From the resolver, when the parent's rule cannot
+            answer.  A refusal is never a fallback.
+    """
+    fixed = fixed_contribution(parent)
+    if fixed is not None:
+        return fixed
+    return _resolve_amount(parent, basis)
+
+
+def _open_envelope(
+    parent: PlanParent, basis: AmountBasis,
+) -> PlannedAndSpent | None:
+    """Return an open envelope's three figures (:func:`_money_of`), or ``None``.
+
+    Its budget is the RESOLVED amount (plan step X-au-c2), the figure
+    :func:`_contribution_of` answers for the row while nothing is spent, so the
+    two cannot price one row two ways.
+
+    Args:
+        parent: The plan row or transfer.
+        basis: The read pass's :class:`~._amount_source.AmountBasis`.
+
+    Returns:
+        The :class:`~app.services.planned_and_spent.PlannedAndSpent`, or ``None``
+        for a parent nothing was used of, which is worth its amount: one with no
+        purchase that is not set aside for one-time expenses, a transfer among
+        them.  ``None`` too for one no longer Projected, whose record is what it is
+        worth.
+
+    Raises:
+        AmountUnresolvable: As :func:`_money_of` raises it.
+    """
+    # What was used first: ``is_projected`` resolves a ``ref_cache`` id, which is
+    # work a row nothing was used of has no reason to pay for.
+    was_used = bool(purchases_of(parent)) or parent.takes_one_time_expenses
+    if not was_used or not is_projected(parent):
+        return None
+    return _money_of(parent, basis)
+
+
+def _whole_amount(parent: PlanParent, basis: AmountBasis) -> Decimal:
+    """Return what one parent comes to in all: its purchases and what it still holds.
+
+    Only an open envelope with something used has both halves
+    (:func:`_open_envelope`); every other parent, a settled envelope included, is
+    worth :func:`_contribution_of`.
+
+    Args:
+        parent: The plan row or transfer.
+        basis: The read pass's :class:`~._amount_source.AmountBasis`.
+
+    Returns:
+        The figure.
+    """
+    envelope = _open_envelope(parent, basis)
+    if envelope is None:
+        return _contribution_of(parent, basis)
+    return envelope.left + envelope.spent
 
 
 def amounts_by_key(
@@ -543,6 +681,36 @@ def amounts_by_key_or_none(
     """
     return _refusals_as_none(
         _priced_each(items, basis, PRICING, _resolve_amount),
+    )
+
+
+def money_by_key(
+    items: Iterable[PlanItem], basis: AmountBasis,
+) -> "dict[int | tuple[int, int], PlannedAndSpent]":
+    """Return ``{cell_key(item): its parent's three figures}`` for *items*.
+
+    What a reader asks that shows or adds up what is LEFT of a plan, or how far it
+    went over (:class:`~app.services.planned_and_spent.PlannedAndSpent`):
+    :func:`amounts_by_key` is one of the three, for a reader that wants it alone.
+    A page that needs both asks this once and reads the amounts off it
+    (:func:`~app.services.planned_and_spent.planned_amounts`).
+
+    Args:
+        items: The rows and transfer legs, as :func:`amounts_by_key` takes them.
+            What was recorded for each row is loaded with what prices it
+            (:data:`~._input_graph.SETTLEMENT`).
+        basis: The read pass's :class:`AmountBasis`.
+
+    Returns:
+        ``{cell_key: PlannedAndSpent}`` covering every item; a row's key is its id.
+
+    Raises:
+        AmountUnresolvable: For the first parent in item order whose rule cannot
+            answer; the set is refused whole.
+        UnsupportedStateError: From the salary rule's pricer.
+    """
+    return _first_refusal_raised(
+        _priced_each(items, basis, SETTLEMENT, _money_of),
     )
 
 

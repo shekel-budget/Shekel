@@ -301,6 +301,13 @@ _TRANSFER_DEFINITION_INPUTS = (
 # covering movement a settle books from.
 _ENTRIES = PricingInput(Transaction, RECORDED_KEY)
 
+# A row's item for what it says of the row whatever prices it: whether one-time
+# expenses come out of it (``Transaction.takes_one_time_expenses``, step#6129).
+# A row that owns its figure is asked too, so it has no condition, and it is
+# declared last: before the item as a price, it would count that one unasked
+# for such a row (:func:`_inputs_missing`).
+_ITEM = PricingInput(Transaction, "template")
+
 #: What pricing a DEFINITION reads, with no row: what its row on a day would
 #: cost or what it states on a day (``cash_ledger.definition_cash_by_row``,
 #: ``cash_ledger.stated_prices``; ruling#4162).  The same nodes
@@ -338,6 +345,7 @@ _CARRIED_FROM = PricingInput(
             Transaction, "template", DEFINITION[TransactionTemplate],
             read_when=_names_its_pricing_relation,
         ),
+        _ITEM,
     ),
     recurs=True,
 )
@@ -385,17 +393,18 @@ VALUATION: Mapping[type, tuple[PricingInput, ...]] = {
 }
 
 #: What a SETTLE reads to say what it would book
-#: (``transaction_service.settle_amounts_by_key``): every row's entries,
-#: whatever its status -- its purchases decide whether it settles from them --
-#: then the valuation's pricing graph.
+#: (``transaction_service.settle_amounts_by_key``), and what a row's three
+#: figures read (``cash_ledger.money_by_key``): every row's entries, whatever its
+#: status -- its purchases decide whether it settles from them, and are what was
+#: spent of it -- then the valuation's pricing graph and the row's item.
 SETTLEMENT: Mapping[type, tuple[PricingInput, ...]] = {
-    Transaction: (_ENTRIES, *PRICING[Transaction]),
+    Transaction: (_ENTRIES, *PRICING[Transaction], _ITEM),
     Transfer: PRICING[Transfer],
 }
 
 #: What the PLAN reads: what each still-planned item moves its account by
 #: (``cash_ledger.planned_deltas``, ruling#4568), the pricing graph plus
-#: a still-Projected expense's entries, the reservation's input.  It is not
+#: a still-Projected expense's entries and item, the reservation's inputs.  It is not
 #: :data:`VALUATION`, whose entries are a SETTLED row's record: a parent no
 #: longer projected moves the plan by nothing, so its record is never read
 #: here, and a projected expense's purchases are never read there.  A
@@ -406,6 +415,9 @@ PROJECTION: Mapping[type, tuple[PricingInput, ...]] = {
             Transaction, RECORDED_KEY, read_when=_reserves_its_purchases,
         ),
         *PRICING[Transaction],
+        PricingInput(
+            Transaction, "template", read_when=_reserves_its_purchases,
+        ),
     ),
     Transfer: PRICING[Transfer],
 }
@@ -530,7 +542,8 @@ def _inputs_missing(
     definition shared by a thousand rows is walked, and reported, once.  A row
     can be reached by two, as an item of the set and as an envelope carried
     into another item, and the second asks more of it (its purchases), so a
-    verdict under one is never the other's answer.
+    verdict under one is never the other's answer.  It is reported once all the
+    same, with what it misses under either, so nothing is re-selected twice.
 
     **The check itself never fetches, and that fixes when a condition is
     asked.**  A ``read_when`` reads the object's own columns and the nodes
@@ -556,22 +569,22 @@ def _inputs_missing(
             :data:`SETTLEMENT`, :data:`PROJECTION` or :data:`DEFINITION`.
 
     Returns:
-        The objects the loader must re-select, each with what it misses, in
-        the order the walk judged them: an object after those it holds.
+        The objects the loader must re-select, each once with what it misses, in
+        the order the walk first reported them.
 
     Raises:
         KeyError: For a row of a table *graph* does not name.
     """
     judged: dict[tuple[int, int], bool] = {}
-    report: list[_Missing] = []
+    report: dict[int, _Missing] = {}
     for row in rows:
         _reads_free(row, graph[type(row)], judged, report)
-    return report
+    return list(report.values())
 
 
 def _reads_free(
     obj, inputs: tuple[PricingInput, ...], judged: dict[tuple[int, int], bool],
-    report: list[_Missing],
+    report: dict[int, _Missing],
 ) -> bool:
     """Return whether reading *inputs* off *obj*, and all beneath it, fetches nothing.
 
@@ -588,8 +601,8 @@ def _reads_free(
             ``True`` where it and everything beneath it read free.  The
             graph's tuples live as long as the module (:func:`_beneath`), so
             an ``id()`` names one.
-        report: The call's report, which *obj* joins where it misses
-            something of its own.
+        report: The call's report by each object's ``id()``, which *obj* joins
+            where it misses something of its own.
 
     Returns:
         ``True`` when neither *obj* nor any object beneath it would issue a
@@ -606,7 +619,10 @@ def _reads_free(
             obj, inputs, judged, report, askable=not expired,
         )
         if expired or missing:
-            report.append(_Missing(obj, missing))
+            known = report[id(obj)].inputs if id(obj) in report else ()
+            report[id(obj)] = _Missing(
+                obj, known + tuple(node for node in missing if node not in known),
+            )
         free = held_free and not expired and not missing
     judged[key] = free
     return free
@@ -614,7 +630,7 @@ def _reads_free(
 
 def _nodes_missing(
     obj, inputs: tuple[PricingInput, ...], judged: dict[tuple[int, int], bool],
-    report: list[_Missing], *, askable: bool,
+    report: dict[int, _Missing], *, askable: bool,
 ) -> tuple[tuple[PricingInput, ...], bool]:
     """Return the nodes of *inputs* *obj* misses, and whether all it holds reads free.
 

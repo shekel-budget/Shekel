@@ -10,9 +10,8 @@ pricing them reads (step#4093).  All money is ``Decimal``.
 """
 
 from app.services import spending_analysis
-from app.services.cash_ledger import AmountBasis, amounts_by_key
-from app.services.planned_and_spent import planned_and_spent
-from app.services.transfer_legs import PlanItem, cell_key, key_order, parent_of
+from app.services.cash_ledger import AmountBasis, money_by_key
+from app.services.transfer_legs import PlanItem, cell_key, key_order
 from app.utils.money import ZERO
 
 from ._types import Surprise, Surprises
@@ -64,11 +63,11 @@ def _build_surprises(
     # ones answered what the column had held
     # (``tests/manual/measure_settled_derived_plan_reproduction.py``,
     # 2026-09-05): a measurement of that day's data, not a fact the schema holds.
-    planned = amounts_by_key(closed, basis)
+    figures = money_by_key(closed, basis)
     surprises: list[Surprise] = []
     net = ZERO
     for item in closed:
-        money = planned_and_spent(parent_of(item), planned[cell_key(item)])
+        money = figures[cell_key(item)]
         if money.variance == ZERO:
             continue
         group_name, item_name = spending_analysis.category_names(item)

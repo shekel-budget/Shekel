@@ -23,6 +23,7 @@ from app.services import cash_ledger, entry_service
 from app.services.balance_at import BalanceContext
 from app.services.movement_account import owner_accounts
 from app.services.plan_parts import plan_parts
+from app.services.planned_and_spent import planned_amounts
 from app.services.transfer_legs import PlanItem, cell_key, side_legs
 from tests.figures.names import plan_name
 from tests.figures.owners import Owner
@@ -38,16 +39,18 @@ def read(owner: Owner) -> "Iterator[tuple[tuple[str, str], Decimal]]":
     items: "list[PlanItem]" = [
         *rows, *(side for transfer in planned(Transfer, ctx) for side in side_legs(transfer)),
     ]
-    budgeted = cash_ledger.amounts_by_key(items, basis)
-    counts = cash_ledger.contributions_by_key(items, basis)
-    for figure, amounts in (("budgeted", budgeted), ("counts", counts)):
+    money = cash_ledger.money_by_key(items, basis)
+    for figure, amounts in (
+        ("budgeted", planned_amounts(money)),
+        ("counts", cash_ledger.contributions_by_key(items, basis)),
+    ):
         for key, amount in amounts.items():
             yield (plan_name(key), figure), amount
     for item, amount in cash_ledger.planned_deltas(items, basis).items():
         yield (plan_name(cell_key(item)), "held"), amount
     yield from _carried(cash_ledger.carries_by_key(items, basis))
     sums = entry_service.build_entry_sums_dict(
-        plan_parts(rows, ctx), budgeted, owner_accounts(owner.user_id),
+        plan_parts(rows, ctx), money, owner_accounts(owner.user_id),
     )
     for part, purchases in sums.items():
         for figure, amount in (

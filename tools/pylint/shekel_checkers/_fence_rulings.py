@@ -345,11 +345,11 @@ _FENCED_MODULE_RULINGS = {
     # :mod:`._fence_rulings_money_moved`.
     "app.services.money_moved": (frozenset(), MONEY_MOVED_NON_PRODUCERS),
     "app.services.typed_balances": (frozenset(), TYPED_BALANCES_NON_PRODUCERS),
-    # One plan's planned against spent: two figures of ONE plan and their
-    # difference.  It reads no anchor, date or account, so it is never what an
-    # account holds.
+    # One plan's planned against used: three figures of ONE plan and their
+    # difference, and the planned one of each of many.  It reads no anchor, date
+    # or account, so it is never what an account holds.
     "app.services.planned_and_spent": (frozenset(), frozenset({
-        "planned_and_spent",
+        "planned_amounts",
         "variance",
         "left",
         "over",

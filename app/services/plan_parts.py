@@ -18,7 +18,7 @@ one recorded money counts in (:meth:`~app.services.money_moved.Share.counted_in`
 one of those alone asks it there: what is still due asks the first, the ledger's lines the second.
 
 **A price stays the plan's.**  Pricing is the amount model's and is asked once for a page, so a
-part is handed its plan's figure (:meth:`PlanPart.against`).  How that figure divides between two
+part is handed its plan's figures (:meth:`PlanPart.against`).  How they divide between two
 parts of one plan is step#6538's to say; no plan has two today.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask symbol and no write.
@@ -27,7 +27,7 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask symbol and n
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import NamedTuple
 
@@ -96,13 +96,14 @@ class PlanPart:
         """
         return None if settled_figure(parent_of(self.item)) is None else self.spent
 
-    def against(self, planned: Decimal) -> PlannedAndSpent:
-        """Return the plan's figure beside what was spent on it here: what is left, or over.
+    def against(self, plan: PlannedAndSpent) -> PlannedAndSpent:
+        """Return the plan's figures with what was spent on it HERE: what is left, or over.
 
         Args:
-            planned: The plan's resolved figure, from the page's one price map.
+            plan: The plan's own, from the page's one map
+                (:func:`~app.services.cash_ledger.money_by_key`).
         """
-        return PlannedAndSpent(planned=planned, spent=self.spent)
+        return replace(plan, spent=self.spent)
 
 
 def plan_parts(items: Iterable[PlanItem], ctx: BalanceContext) -> list[PlanPart]:

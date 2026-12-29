@@ -42,9 +42,9 @@ from tests._card_payments import (
     payment_price,
     type_over_payment,
 )
-from tests._card_terms import a_visa
+from tests._card_terms import a_visa, visa_opened_owing
 from tests._events import (
-    HowKnown, WhoSaid, event_of, events_of, match_on, shown, unmatched,
+    HowKnown, WhoSaid, event_of, events_of, match_on, matched, shown, unmatched,
 )
 from tests._made_transfers import a_transfer_line, make_transfer, transfers_of
 from tests._reconcile_ticks import panel_of, sides_of, tick_and_save
@@ -298,14 +298,17 @@ class TestOneTheTransferButtonMade:
     """Made on a bank's line of Jan 8, renamed, and its match undone: it stays, as his."""
 
     @staticmethod
-    def _made_and_renamed(seed_user, card, *, on_the_card=False):
-        """The $200 to the card, made from checking's line or the card's, called Extra since."""
+    def _made_and_renamed(seed_user, card, *, on_the_card=False, sent_on=None):
+        """The $200 to the card, made from checking's line or the card's, called Extra since.
+
+        *sent_on* is the day the card's line says it was sent, where it says one.
+        """
         shown_on, other = seed_user["account"], card
         if on_the_card:
             shown_on, other = other, shown_on
         line = a_transfer_line(
             seed_user, account=shown_on, amount="200.00" if on_the_card else "-200.00",
-            posted_on=_JAN_8,
+            posted_on=_JAN_8, transaction_on=sent_on,
         )
         make_transfer(seed_user, line, other, account=shown_on)
         db.session.commit()
@@ -357,6 +360,108 @@ class TestOneTheTransferButtonMade:
         }
         assert event_of(transfer).amount == Decimal("200.00")
         assert _card_at(seed_user, card, _JAN_8) == Decimal("-600.00")
+
+    def test_a_balance_typed_between_its_days_still_has_it(self, seed_user, seed_periods):
+        """$800.00 owed; $200.00 sent Jan 5, $600.00 typed for Jan 6, and it posts Jan 8.
+
+        That line gone, the card still owes 800 - 200 = $600.00 from Jan 6, and not
+        600 - 200 = $400.00 from Jan 8, the day the line posted.  So the payment is dated by
+        that balance, and checking, which says no day of its own, had sent it by then.
+        """
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        transfer, match = self._made_and_renamed(
+            seed_user, card, on_the_card=True, sent_on=_JAN_5,
+        )
+        true_up_card(card, "600.00", _JAN_6)
+        days = (_JAN_5, _JAN_6, _JAN_7, _JAN_8, _JAN_20)
+        owed = [_card_at(seed_user, card, day) for day in days]
+        assert owed == [Decimal("-800.00"), *[Decimal("-600.00")] * 4]
+
+        unmatched(match)
+        db.session.commit()
+
+        assert [_card_at(seed_user, card, day) for day in days] == owed
+        assert _days_of(transfer) == {
+            card.id: (_JAN_6, _OWNER), seed_user["account"].id: (_JAN_6, _WORKED_OUT),
+        }
+
+    def test_a_balance_typed_after_it_posted_dates_nothing(self, seed_user, seed_periods):
+        """$800.00 owed; $200.00 sent Jan 5 and posted Jan 8, and $600.00 typed for Jan 20.
+
+        That balance has it by either day, so it stays on Jan 8, and the card owes $600.00 from
+        then as it did.
+        """
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        transfer, match = self._made_and_renamed(
+            seed_user, card, on_the_card=True, sent_on=_JAN_5,
+        )
+        true_up_card(card, "600.00", _JAN_20)
+
+        unmatched(match)
+        db.session.commit()
+
+        assert [_card_at(seed_user, card, day) for day in (_JAN_7, _JAN_8, _JAN_20)] == [
+            Decimal("-800.00"), Decimal("-600.00"), Decimal("-600.00"),
+        ]
+        assert _days_of(transfer)[card.id] == (_JAN_8, _OWNER)
+
+    def test_unless_he_said_that_balance_had_not_got_it(self, seed_user, seed_periods):
+        """Made on checking's Jan 8 line, and $800.00 typed for Jan 8: not in it, he says.
+
+        The card's own line, posted Jan 10, then says it was sent Jan 7, and is believed while
+        it is matched.  With both gone his answer stands: 800 - 200 = $600.00 from Jan 10,
+        the day the page showed, and $800.00 until then.
+        """
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        transfer, made = self._made_and_renamed(seed_user, card)
+        true_up_card(card, "800.00", _JAN_8)
+        transfer_service.update_transfer(
+            transfer.id, transfer.user_id, balance_answer=BalanceAnswer(
+                cash_ledger.governing_anchor(card.id).anchor_id, already_in=False,
+            ),
+        )
+        cards_own = matched(a_transfer_line(
+            seed_user, account=card, amount="200.00", posted_on=_JAN_10, transaction_on=_JAN_7,
+        ), transfer)
+        db.session.commit()
+        assert _card_at(seed_user, card, _JAN_10) == Decimal("-800.00")
+
+        unmatched(made)
+        unmatched(cards_own)
+        db.session.commit()
+
+        assert [_card_at(seed_user, card, day) for day in (_JAN_7, _JAN_8, _JAN_10)] == [
+            Decimal("-800.00"), Decimal("-800.00"), Decimal("-600.00"),
+        ]
+        assert _days_of(transfer)[card.id] == (_JAN_10, _OWNER)
+
+    @pytest.mark.usefixtures("seed_periods")
+    def test_the_balance_the_card_opened_with_still_has_it(self, seed_user):
+        """The card opened Jan 6 owing $600.00; the $200.00 was sent Jan 5 and posts Jan 8.
+
+        No payment can be dated the day the card opened, so it is kept as one that balance
+        had: the card owes $600.00 on every day, before the undo and after it.
+        """
+        card = visa_opened_owing(seed_user, "600.00", _JAN_6)
+        transfer, match = self._made_and_renamed(
+            seed_user, card, on_the_card=True, sent_on=_JAN_5,
+        )
+        days = (_JAN_6, _JAN_7, _JAN_8, _JAN_20)
+        assert [_card_at(seed_user, card, day) for day in days] == [Decimal("-600.00")] * 4
+
+        unmatched(match)
+        db.session.commit()
+
+        assert [_card_at(seed_user, card, day) for day in days] == [Decimal("-600.00")] * 4
+        assert sides_of(transfer) == {
+            seed_user["account"].id: (_JAN_6, _WORKED_OUT, None),
+            card.id: (
+                _JAN_6, _WORKED_OUT, cash_ledger.governing_anchor(card.id).anchor_id,
+            ),
+        }
 
 
 class TestWhatStillMovesIt:

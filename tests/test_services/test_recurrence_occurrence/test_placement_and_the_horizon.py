@@ -32,9 +32,10 @@ from app.services.recurrence import _placement
 
 from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import era_of
+from tests.test_services._resolved_recurrence import resolved_value
 from tests.test_services.test_recurrence_resolution import build_calendar
 
-from ._helpers import _USER_ID, resolved_value, _empty_calendar
+from ._helpers import _USER_ID, _empty_calendar
 
 
 class TestPlacement:

@@ -47,8 +47,8 @@ from app.services.statement_match import (
 from app.services.statement_match._near import near_misses
 from app.services.statement_match._pairing import days_outside
 from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
+from tests._ledger_rows import the_bank_day
 
-from ._builders import the_bank_day
 
 _DAY = date(2026, 7, 2)
 

@@ -11,18 +11,12 @@ from app.models.account import Account
 from app.services import balance_at, statement_match
 from app.services.statement_match import Consent, ReviewedBatch
 
+from tests._filed_lines import add_purchase, answered
 from tests._ledger_reads import linked_key_of, nets_by_key_and_day
+from tests._ledger_rows import a_purchase, a_transaction
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import last_covered_day
-
-from tests.test_services.test_statement_match._builders import (
-    add_purchase,
-    a_bank_line,
-    a_purchase,
-    a_scope,
-    a_transaction,
-    an_import,
-    answered,
-)
 
 from ._helpers import _creation, _match, _what_moved
 

@@ -44,17 +44,9 @@ from app.services.statement_match import (
 from app.services.statement_match._outcome import FiledMerchant
 from app.services.statement_match._offerable import offerable_templates
 from tests._empty import EMPTY_TUPLE
-from tests.test_services.test_statement_match._builders import (
-    answered,
-    a_bank_line,
-    a_merchant,
-    a_scope,
-    an_envelope,
-    an_import,
-    an_unexplained_outflow,
-    filed_by,
-    the_merchant_id,
-)
+from tests._filed_lines import an_envelope, an_unexplained_outflow, answered, filed_by
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_merchant, an_import, the_merchant_id
 
 
 def _two_swipes(seed_user, merchant="Lowe's"):

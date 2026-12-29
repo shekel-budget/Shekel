@@ -42,12 +42,12 @@ from app.services.balance_at import BalanceContext
 from app.services.outstanding_difference import StretchKind
 from tests._dated_books import a_balance_typed_on, a_row_settled_on, an_account_opened_on
 from tests._empty import EMPTY_TUPLE
+from tests._statement_rows import seed_import
 from tests._test_helpers import (
     account_never_asserted,
     create_account_of_type,
     freeze_today,
 )
-from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 _AGREES = StretchKind.AGREES
 _DISAGREES = StretchKind.DISAGREES
@@ -140,7 +140,7 @@ class TestTheRulingsWorkedExample:
         declared on Mar 31 is what the books then produce.
         """
         account = an_account_opened_on(seed_user, date(2026, 2, 1), balance="1000.00")
-        _seed_import(
+        seed_import(
             account,
             lines=[(date(2026, 1, 1), "-10.00"),
                    (date(2026, 2, 10), "-400.00"),
@@ -205,7 +205,7 @@ class TestTheRulingsWorkedExample:
         """
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 2, 1), balance="1000.00")
-            _seed_import(
+            seed_import(
                 account, period=(date(2026, 1, 1), date(2026, 3, 31)),
                 lines=[(date(2026, 2, 10), "-400.00"),
                        (date(2026, 3, 7), "-120.00")],
@@ -370,13 +370,13 @@ class TestDaysNoStatementCovers:
         """
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 2, 28))
-            _seed_import(
+            seed_import(
                 account,
                 lines=[(date(2026, 3, 1), "-50.00"),
                        (date(2026, 3, 2), "-20.00")],
                 file_name="first.csv",
             )
-            _seed_import(
+            seed_import(
                 account,
                 lines=[(date(2026, 3, 5), "-25.00"),
                        (date(2026, 3, 6), "-10.00")],
@@ -454,7 +454,7 @@ class TestEveryImportedDayTheBooksCoverIsCompared:
                 seed_user, db.session, "Checking", "Late Checking",
                 anchor_balance=Decimal("500.00"),
             )
-            _seed_import(
+            seed_import(
                 late,
                 period=(date(2026, 1, 2), date(2026, 3, 19)),
                 lines=[(date(2026, 1, 2), "-40.00"),
@@ -507,7 +507,7 @@ class TestEveryImportedDayTheBooksCoverIsCompared:
                 seed_user, db.session, "Checking", "Late Checking",
                 anchor_balance=Decimal("500.00"),
             )
-            _seed_import(
+            seed_import(
                 late,
                 lines=[(date(2025, 12, 31), "-10.00"),
                        (date(2026, 1, 10), "-40.00"),
@@ -556,7 +556,7 @@ class TestEveryImportedDayTheBooksCoverIsCompared:
         """
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 2, 2))
-            _seed_import(
+            seed_import(
                 account,
                 lines=[(date(2026, 2, 2), "-25.00"),
                        (date(2026, 2, 4), "-40.00")],
@@ -610,7 +610,7 @@ class TestDaysTheComparisonCannotTake:
         """
         with app.app_context():
             a_balance_typed_on(seed_user, "1000.00", date(2026, 3, 3))
-            _seed_import(
+            seed_import(
                 seed_user["account"],
                 lines=[(date(2024, 2, 1), "-5.00"),
                        (date(2026, 3, 2), "-50.00"),
@@ -651,13 +651,13 @@ class TestDaysTheComparisonCannotTake:
         """
         with app.app_context():
             a_balance_typed_on(seed_user, "1000.00", date(2026, 3, 3))
-            _seed_import(
+            seed_import(
                 seed_user["account"],
                 lines=[(date(2024, 1, 10), "-5.00"),
                        (date(2024, 1, 20), "-6.00")],
                 file_name="old.csv",
             )
-            _seed_import(
+            seed_import(
                 seed_user["account"],
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 3), "-25.00")],
@@ -690,7 +690,7 @@ class TestTheDaysAfterTheLatestBalance:
         """
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 3, 1))
-            _seed_import(
+            seed_import(
                 account,
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 4), "-25.00")],

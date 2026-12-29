@@ -24,11 +24,11 @@ from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.utils.dates import display_today
+from tests._statement_forms import reconcile_form_fields
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_account_of_type
-from tests.test_routes._statement_forms import reconcile_form_fields
-from tests.test_services.test_statement_match._builders import a_bank_line, an_import
+from tests.test_routes._grid_rows import row_figures
 
-from ._helpers import _row_figures
 
 #: What the card's Reconcile page says it does with a line of cash back: a
 #: redemption under the card's Cash back item since step#1038 (ruling#5568).
@@ -96,6 +96,6 @@ def test_the_checking_grid_totals_carry_none_of_a_cards_cash_back(
     page = auth_client.get("/grid?periods=1&offset=0").get_data(as_text=True)
 
     assert f'id="txn-cell-{row_id}"' in page
-    assert _row_figures(page, "Total Income") == ["$0"]
-    assert _row_figures(page, "Total Expenses") == ["$0"]
-    assert _row_figures(page, "Net Cash Flow") == ["$0"]
+    assert row_figures(page, "Total Income") == ["$0"]
+    assert row_figures(page, "Total Expenses") == ["$0"]
+    assert row_figures(page, "Net Cash Flow") == ["$0"]

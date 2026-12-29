@@ -31,6 +31,8 @@ from app.services import movement_account, transaction_service
 from app.services.cash_ledger import account_opening_fact
 from app.services.grid_view_service import drawn_status
 from app.utils.dates import display_today
+from tests._card_payments import checking_and_card, payday_payoff
+from tests._card_terms import a_visa
 from tests._cards import DRAWN_CREDIT, add_card
 from tests._events import event_of, events_of
 from tests._test_helpers import (
@@ -40,8 +42,6 @@ from tests._test_helpers import (
     make_expense_template,
     open_books_before_the_first_assertion,
 )
-from tests.test_services.test_card_payment_follows_what_is_owed import _balances, _payoff
-from tests.test_services.test_card_payment_price import _card
 
 _ZERO = Decimal("0.00")
 _EIGHT_HUNDRED = Decimal("800.00")
@@ -101,7 +101,7 @@ class TestThePressPutsTheRowOnTheCard:
 
     def test_the_row_is_paid_on_the_card_from_its_date(self, seed_user, seed_periods):
         """$800 dated Jan 3: Paid, ONE payment of $800.00 on the card, on Jan 3."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
 
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
@@ -117,11 +117,11 @@ class TestThePressPutsTheRowOnTheCard:
         No payoff row yet, so nothing leaves checking: 1000 - 0 = 1000.00, and
         the card owes the $800 from its own date, 0 - 800 = -800.00.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         _press(_groceries(seed_user, seed_periods[0]))
 
-        assert _balances(seed_user, card, _JAN_10, _JAN_2) == (Decimal("1000.00"), _ZERO)
-        assert _balances(seed_user, card, _JAN_10, _JAN_3) == (
+        assert checking_and_card(seed_user, card, _JAN_10, _JAN_2) == (Decimal("1000.00"), _ZERO)
+        assert checking_and_card(seed_user, card, _JAN_10, _JAN_3) == (
             Decimal("1000.00"), Decimal("-800.00"),
         )
 
@@ -135,18 +135,18 @@ class TestThePressPutsTheRowOnTheCard:
         owes the day before (ruling R-CC22), $800, so the card reads -$800.00
         Jan 15 and -800 + 800 = $0.00 Jan 16.
         """
-        card = _card(seed_user)
-        _payoff(seed_user, card)
+        card = a_visa(seed_user)
+        payday_payoff(seed_user, card)
         _press(_groceries(seed_user, seed_periods[0]))
 
-        assert _balances(seed_user, card, _JAN_10, _JAN_15) == (
+        assert checking_and_card(seed_user, card, _JAN_10, _JAN_15) == (
             Decimal("1000.00"), Decimal("-800.00"),
         )
-        assert _balances(seed_user, card, _JAN_10, _JAN_16) == (Decimal("200.00"), _ZERO)
+        assert checking_and_card(seed_user, card, _JAN_10, _JAN_16) == (Decimal("200.00"), _ZERO)
 
     def test_a_second_press_changes_nothing(self, seed_user, seed_periods):
         """A double click: the same one payment, the same day."""
-        _card(seed_user)
+        a_visa(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
         ref = event_of(row).ref
 
@@ -162,7 +162,7 @@ class TestThePressPutsTheRowOnTheCard:
         The undo took the checking payment away (step#6229); it was kept, and the
         press moved it, until then.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0])
         transaction_service.settle_transaction(row)
         db.session.commit()
@@ -184,7 +184,7 @@ class TestTheDay:
 
     def test_a_date_that_has_not_come_is_today(self, seed_user, seed_periods):
         """Dated ten days ahead: put on the card today, since money cannot move in the future."""
-        _card(seed_user)
+        a_visa(seed_user)
         ahead = display_today() + timedelta(days=10)
         row = _press(_groceries(seed_user, seed_periods[0], due_date=ahead))
 
@@ -192,7 +192,7 @@ class TestTheDay:
 
     def test_a_day_inside_the_cards_opening_is_refused(self, seed_user, seed_periods):
         """Dated the day the card's books open: the opening already holds it, so refused."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         opened_on = account_opening_fact(card.id).opened_on
         row = _groceries(seed_user, seed_periods[0], due_date=opened_on)
 
@@ -206,7 +206,7 @@ class TestTheDayTyped:
 
     def test_a_typed_day_is_the_day_it_goes_on_the_card(self, seed_user, seed_periods):
         """Dated Jan 3, Jan 5 typed: its payment on the card happened on Jan 5."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         jan_5 = date(2026, 1, 5)
         row = _press(_groceries(seed_user, seed_periods[0]), day=jan_5)
 
@@ -217,7 +217,7 @@ class TestTheDayTyped:
 
     def test_a_typed_day_that_has_not_come_is_refused(self, seed_user, seed_periods):
         """Tomorrow typed: money cannot have moved in the future (R-EJ), nothing written."""
-        _card(seed_user)
+        a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0])
 
         with pytest.raises(ValidationError):
@@ -299,7 +299,7 @@ class TestNothingToPutOnTheCard:
         Measured before the fix: an ``AttributeError`` (the press's log line
         read the movement a $0.00 settle never writes), a 500 at the door.
         """
-        _card(seed_user)
+        a_visa(seed_user)
         row = add_txn(
             db.session, seed_user, seed_periods[0], "Groceries", _ZERO, due_date=_JAN_3,
         )
@@ -323,7 +323,7 @@ class TestWhichCard:
 
     def test_with_two_cards_the_press_must_name_one(self, seed_user, seed_periods):
         """Two cards and none named: refused; the second named: the $800 is on it."""
-        _card(seed_user)
+        a_visa(seed_user)
         second = add_card(seed_user, name="Amex")
         db.session.commit()
         row = _groceries(seed_user, seed_periods[0])
@@ -342,7 +342,7 @@ class TestWhichCard:
         ruling#3225: on a bill that lives on a card, Paid with its card
         picked records that it went on it, so Credit means another card.
         """
-        visa = _card(seed_user)
+        visa = a_visa(seed_user)
         amex = add_card(seed_user, name="Amex")
         db.session.commit()
         row = _press(_groceries(seed_user, seed_periods[0], account=amex))
@@ -353,7 +353,7 @@ class TestWhichCard:
 
     def test_a_row_on_the_only_card_is_refused_in_words(self, seed_user, seed_periods):
         """The Visa alone, the row living on it: no other card to put it on, nothing written."""
-        visa = _card(seed_user)
+        visa = a_visa(seed_user)
         db.session.commit()
         row = _groceries(seed_user, seed_periods[0], account=visa)
 
@@ -366,7 +366,7 @@ class TestWhichCard:
 
     def test_a_row_on_one_of_three_cards_must_name_another(self, seed_user, seed_periods):
         """Visa, Amex and Discover, the row on the Amex, none named: refused, naming two others."""
-        _card(seed_user)
+        a_visa(seed_user)
         amex = add_card(seed_user, name="Amex")
         add_card(seed_user, name="Discover")
         db.session.commit()
@@ -383,7 +383,7 @@ class TestWhichCard:
         self, seed_user, seed_second_user, seed_periods,
     ):
         """Another owner's card: not found, as "Paid from" answers it, nothing written."""
-        _card(seed_user)
+        a_visa(seed_user)
         theirs = add_card(seed_second_user, name="Theirs")
         db.session.commit()
         row = _groceries(seed_user, seed_periods[0])
@@ -400,7 +400,7 @@ class TestWhichCard:
         self, seed_user, seed_periods, named, sentence,
     ):
         """Checking, or the owner's archived card: refused with a sentence, nothing written."""
-        _card(seed_user)
+        a_visa(seed_user)
         if named == "checking":
             account_id = seed_user["account"].id
         else:
@@ -431,7 +431,7 @@ class TestTheCardsAPressCouldMean:
         row = _groceries(seed_user, seed_periods[0])
         assert not self._cards(row)
 
-        visa = _card(seed_user)
+        visa = a_visa(seed_user)
         db.session.commit()
         assert [c.id for c in self._cards(row)] == [visa.id]
 
@@ -441,7 +441,7 @@ class TestTheCardsAPressCouldMean:
 
     def test_a_row_on_a_card_means_the_other_cards(self, seed_user, seed_periods):
         """A row on the Visa alone: none; beside the Amex: the Amex alone (ruling#3225)."""
-        visa = _card(seed_user)
+        visa = a_visa(seed_user)
         db.session.commit()
         row = _groceries(seed_user, seed_periods[0], account=visa)
         assert not self._cards(row)
@@ -455,7 +455,7 @@ class TestTheCardsAPressCouldMean:
 
     def test_a_row_on_an_archived_card_means_the_active_ones(self, seed_user, seed_periods):
         """The Visa archived under its row: none, then the Amex alone, never the Visa."""
-        visa = _card(seed_user)
+        visa = a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0], account=visa)
         visa.is_active = False
         db.session.commit()
@@ -482,7 +482,7 @@ class TestTheDoor:
         self, auth_client, seed_user, seed_periods,
     ):
         """POST mark-credit: 200, the grid refreshed, the $800.00 on the card from Jan 3."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0])
 
         response = auth_client.post(f"/transactions/{row.id}/mark-credit")
@@ -498,7 +498,7 @@ class TestTheDoor:
         self, companion_client, seed_user, seed_periods,
     ):
         """Review J: the companion may see the row, and the press is still a 404."""
-        _card(seed_user)
+        a_visa(seed_user)
         template = make_expense_template(
             db.session, seed_user, amount="800.00", name="Groceries",
             category_key="Groceries", companion_visible=True,

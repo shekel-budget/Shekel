@@ -30,16 +30,12 @@ from app.services.statement_import import (
     remove_line,
 )
 
+from tests import _csv_builder as build, _ofx_builder as ofx
 from tests._empty import EMPTY_LIST
+from tests._statement_rows import a_bank_line, an_import, seed_import
 from tests._test_helpers import create_account_of_type
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    an_import,
-)
 
-from . import _csv_builder as build
-from . import _ofx_builder as ofx
-from ._placement_builder import _seed_import, _standing_placements
+from ._placement_builder import _standing_placements
 from .test_undo import _import
 
 
@@ -265,7 +261,7 @@ class TestTheStretchABalanceRestsOn:
         its own included, and neither does 03-06..03-10, which holds no other.
         """
         account = seed_user["account"]
-        _seed_import(
+        seed_import(
             account, stated="100.00", effective_on=_march(4),
             period=(_march(5), _march(10)),
             lines=[(_march(5), "-10.00"), (_march(8), "-5.00")],

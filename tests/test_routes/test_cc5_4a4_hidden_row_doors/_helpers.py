@@ -13,8 +13,8 @@ from app.services.transaction_service import settle_transaction
 from app.utils.dates import display_today
 from app.utils.error_fragments import ROW_NO_LONGER_EXISTS_MSG
 from tests._events import Plan, events_of
+from tests._statement_forms import ReconcileFormReader
 from tests._test_helpers import an_entered_day, generate_row_of, make_expense_template
-from tests.test_routes._statement_forms import ReconcileFormReader
 
 
 def _occurrence(seed_user, period, *, name, amount, is_envelope):

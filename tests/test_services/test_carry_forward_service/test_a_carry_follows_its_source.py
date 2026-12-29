@@ -25,6 +25,12 @@ from app.services import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
+from tests._carried_envelopes import (
+    assert_rolled_into,
+    envelope_item,
+    purchase_on_jan_5,
+    repeats_in_no_seeded_paycheck,
+)
 from tests._events import purchases_of
 from tests._test_helpers import (
     definition_firing_twice_in_a_paycheck,
@@ -34,16 +40,9 @@ from tests._test_helpers import (
     repriced_by_the_owner,
     typed,
     leftover_answer_for,
+    resolved_amount,
 )
 from tests._test_helpers import clear_the_schedule
-
-from ._helpers import (
-    _add_entry,
-    _assert_rolled_into,
-    _create_envelope_template,
-    _fires_in_no_seed_paycheck,
-    _plan_of,
-)
 
 
 def _carry(seed_user, source_period, target_period):
@@ -82,10 +81,10 @@ def _carried(seed_user, seed_periods, *purchases):
     The target paycheck already holds the definition's row, so its own amount
     is `$100.00` in every case.
     """
-    template = _create_envelope_template(seed_user)
+    template = envelope_item(seed_user)
     source = generate_row_of(template, seed_periods[0])
     target = generate_row_of(template, seed_periods[1])
-    entries = [_add_entry(source, amount) for amount in purchases]
+    entries = [purchase_on_jan_5(source, amount) for amount in purchases]
     db.session.commit()
     _carry(seed_user, seed_periods[0], seed_periods[1])
     return source, target, entries
@@ -104,13 +103,13 @@ class TestALateChangeOnTheSourceMovesTheTarget:
         """`$65.00` spent, then `$10.00` more: `100 + (100 - 75) = $125.00`."""
         with app.app_context():
             source, target, _ = _carried(seed_user, seed_periods, "65.00")
-            _assert_rolled_into(target, "135.00", source)
+            assert_rolled_into(target, "135.00", source)
 
             _late_purchase(seed_user, source, typed(Decimal("10.00")))
 
             assert settled_figure(source) == Decimal("75.00")
-            _assert_rolled_into(target, "125.00", source)
-            assert settled_figure(source) + _plan_of(target) == Decimal("200.00")
+            assert_rolled_into(target, "125.00", source)
+            assert settled_figure(source) + resolved_amount(target) == Decimal("200.00")
 
     def test_a_purchase_removed(self, app, seed_user, seed_periods):
         """`$40.00` and `$25.00` spent, the `$25.00` removed: `100 + (100 - 40) = $160.00`."""
@@ -118,14 +117,14 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             source, target, (_, errant) = _carried(
                 seed_user, seed_periods, "40.00", "25.00",
             )
-            _assert_rolled_into(target, "135.00", source)
+            assert_rolled_into(target, "135.00", source)
 
             entry_service.delete_entry(errant.ref, seed_user["user"].id)
             db.session.commit()
 
             assert settled_figure(source) == Decimal("40.00")
-            _assert_rolled_into(target, "160.00", source)
-            assert settled_figure(source) + _plan_of(target) == Decimal("200.00")
+            assert_rolled_into(target, "160.00", source)
+            assert settled_figure(source) + resolved_amount(target) == Decimal("200.00")
 
     def test_a_purchase_corrected_by_hand(self, app, seed_user, seed_periods):
         """The question's own figures: a `$57.96` purchase that was `$67.96`.
@@ -135,15 +134,15 @@ class TestALateChangeOnTheSourceMovesTheTarget:
         in one step (**ruling#4901**).
         """
         with app.app_context():
-            template = _create_envelope_template(
+            template = envelope_item(
                 seed_user, amount="500.00",
             )
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
-            purchase = _add_entry(source, "57.96")
+            purchase = purchase_on_jan_5(source, "57.96")
             db.session.commit()
             _carry(seed_user, seed_periods[0], seed_periods[1])
-            _assert_rolled_into(target, "942.04", source)
+            assert_rolled_into(target, "942.04", source)
 
             entry_service.update_entry(
                 purchase.ref, seed_user["user"].id,
@@ -152,7 +151,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             db.session.commit()
 
             assert settled_figure(source) == Decimal("67.96")
-            _assert_rolled_into(target, "932.04", source)
+            assert_rolled_into(target, "932.04", source)
 
     def test_a_purchase_re_costed_from_a_statement(self, app, seed_user, seed_periods):
         """The bank took `$62.40`, not `$65.00`: `100 + (100 - 62.40) = $137.60`.
@@ -172,7 +171,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             db.session.commit()
 
             assert settled_figure(source) == Decimal("62.40")
-            _assert_rolled_into(target, "137.60", source)
+            assert_rolled_into(target, "137.60", source)
 
     def test_a_refund(self, app, seed_user, seed_periods):
         """A `-$20.00` refund on `$65.00` spent: `100 + (100 - 45) = $155.00`."""
@@ -182,7 +181,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             _late_purchase(seed_user, source, observed(Decimal("-20.00")))
 
             assert settled_figure(source) == Decimal("45.00")
-            _assert_rolled_into(target, "155.00", source)
+            assert_rolled_into(target, "155.00", source)
 
     def test_an_overspend_after_the_carry_stops_at_the_targets_own_amount(
         self, app, seed_user, seed_periods,
@@ -199,7 +198,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             _late_purchase(seed_user, source, typed(Decimal("50.00")))
 
             assert settled_figure(source) == Decimal("115.00")
-            _assert_rolled_into(target, "100.00", source)
+            assert_rolled_into(target, "100.00", source)
 
     def test_a_change_reaches_the_end_of_a_chain(self, app, seed_user, seed_periods):
         """Two carries on, a `$10.00` purchase in the first paycheck still arrives.
@@ -214,15 +213,15 @@ class TestALateChangeOnTheSourceMovesTheTarget:
         with app.app_context():
             first, second, _ = _carried(seed_user, seed_periods, "65.00")
             third = generate_row_of(first.template, seed_periods[2])
-            _add_entry(second, "50.00")
+            purchase_on_jan_5(second, "50.00")
             db.session.commit()
             _carry(seed_user, seed_periods[1], seed_periods[2])
-            _assert_rolled_into(third, "185.00", second)
+            assert_rolled_into(third, "185.00", second)
 
             _late_purchase(seed_user, first, typed(Decimal("10.00")))
 
-            _assert_rolled_into(second, "125.00", first)
-            _assert_rolled_into(third, "175.00", second)
+            assert_rolled_into(second, "125.00", first)
+            assert_rolled_into(third, "175.00", second)
 
     def test_an_actual_typed_on_an_envelope_that_recorded_nothing(
         self, app, seed_user, seed_periods,
@@ -237,7 +236,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
         """
         with app.app_context():
             source, target, _ = _carried(seed_user, seed_periods)
-            _assert_rolled_into(target, "200.00", source)
+            assert_rolled_into(target, "200.00", source)
 
             transaction_service.apply_requested_status(
                 source, source.status_id,
@@ -249,7 +248,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
 
             assert settled_figure(source) == Decimal("20.00")
             assert not purchases_of(source)
-            _assert_rolled_into(target, "180.00", source)
+            assert_rolled_into(target, "180.00", source)
 
 
 class TestAFullySpentEnvelopeIsLinkedToo:
@@ -261,12 +260,12 @@ class TestAFullySpentEnvelopeIsLinkedToo:
             source, target, (_, errant) = _carried(
                 seed_user, seed_periods, "60.00", "40.00",
             )
-            _assert_rolled_into(target, "100.00", source)
+            assert_rolled_into(target, "100.00", source)
 
             entry_service.delete_entry(errant.ref, seed_user["user"].id)
             db.session.commit()
 
-            _assert_rolled_into(target, "140.00", source)
+            assert_rolled_into(target, "140.00", source)
 
     def test_a_row_is_created_to_point_at_where_the_paycheck_holds_none(
         self, app, seed_user, seed_periods,
@@ -278,11 +277,11 @@ class TestAFullySpentEnvelopeIsLinkedToo:
         `$0.00`.
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user)
+            template = envelope_item(seed_user)
             source = generate_row_of(template, seed_periods[0])
-            _fires_in_no_seed_paycheck(template)
-            _add_entry(source, "60.00")
-            errant = _add_entry(source, "40.00")
+            repeats_in_no_seeded_paycheck(template)
+            purchase_on_jan_5(source, "60.00")
+            errant = purchase_on_jan_5(source, "40.00")
             db.session.commit()
 
             [plan] = _preview(seed_user, seed_periods[0], seed_periods[1]).plans
@@ -293,12 +292,12 @@ class TestAFullySpentEnvelopeIsLinkedToo:
             _carry(seed_user, seed_periods[0], seed_periods[1])
             target = source.rolled_into
             assert target.pay_period_id == seed_periods[1].id
-            _assert_rolled_into(target, "0.00", source, own="0.00")
+            assert_rolled_into(target, "0.00", source, own="0.00")
 
             entry_service.delete_entry(errant.ref, seed_user["user"].id)
             db.session.commit()
 
-            _assert_rolled_into(target, "40.00", source, own="0.00")
+            assert_rolled_into(target, "40.00", source, own="0.00")
 
     def test_a_closed_target_refuses_it_and_names_a_remedy_that_works(
         self, app, seed_user, seed_periods,
@@ -311,12 +310,12 @@ class TestAFullySpentEnvelopeIsLinkedToo:
         nothing.
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user, name="Father's Day")
+            template = envelope_item(seed_user, name="Father's Day")
             source = generate_row_of(template, seed_periods[0])
             sibling = generate_row_of(template, seed_periods[1])
             clear_the_schedule(template)
-            _add_entry(source, "100.00")
-            _add_entry(sibling, "5.00")
+            purchase_on_jan_5(source, "100.00")
+            purchase_on_jan_5(sibling, "5.00")
             transaction_service.settle_transaction(sibling)
             db.session.commit()
 
@@ -355,7 +354,7 @@ class TestTheTargetKeepsItsOwnPrice:
             source, target, _ = _carried(seed_user, seed_periods, "65.00")
             repriced_by_the_owner(target, "250.00")
             db.session.commit()
-            assert _plan_of(target) == Decimal("285.00")
+            assert resolved_amount(target) == Decimal("285.00")
 
             recurrence_engine.resolve_conflicts(
                 [target.id], action="update",
@@ -363,7 +362,7 @@ class TestTheTargetKeepsItsOwnPrice:
             )
             db.session.commit()
 
-            _assert_rolled_into(target, "135.00", source)
+            assert_rolled_into(target, "135.00", source)
 
 
 class TestTwoEnvelopesOfOneDefinitionInOneCarry:
@@ -386,7 +385,7 @@ class TestTwoEnvelopesOfOneDefinitionInOneCarry:
         sources = _rows_in(template, source_period)
         assert len(sources) == 2, "fixture: two envelopes in one paycheck"
         for source, spent in zip(sources, ("30.00", "50.00")):
-            _add_entry(source, spent)
+            purchase_on_jan_5(source, spent)
         db.session.commit()
         target_period = (
             db.session.query(PayPeriod)
@@ -423,8 +422,8 @@ class TestTwoEnvelopesOfOneDefinitionInOneCarry:
 
             _carry(seed_user, *periods)
 
-            _assert_rolled_into(earlier, "220.00", *sources)
-            _assert_rolled_into(later, "100.00")
+            assert_rolled_into(earlier, "220.00", *sources)
+            assert_rolled_into(later, "100.00")
 
     def test_into_a_paycheck_holding_none_creates_one_row(self, app, seed_user):
         """One row is created and holds both: `0 + 70 + 50 = $120.00`.
@@ -436,7 +435,7 @@ class TestTwoEnvelopesOfOneDefinitionInOneCarry:
             template, sources, periods = self._pair(seed_user)
             # Yearly on 15 June: inside the sources' paycheck (1 May to 29
             # June) and not the target's (30 June to 28 August).
-            _fires_in_no_seed_paycheck(template)
+            repeats_in_no_seeded_paycheck(template)
             db.session.commit()
 
             plans = _preview(seed_user, *periods).plans
@@ -449,7 +448,7 @@ class TestTwoEnvelopesOfOneDefinitionInOneCarry:
             _carry(seed_user, *periods)
 
             [created] = _rows_in(template, periods[1])
-            _assert_rolled_into(created, "120.00", *sources, own="0.00")
+            assert_rolled_into(created, "120.00", *sources, own="0.00")
 
 
 def _rows_in(template, period):

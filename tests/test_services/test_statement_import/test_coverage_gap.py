@@ -34,7 +34,8 @@ from app.services.statement_import import (
     resolve_anchor,
 )
 
-from . import _csv_builder as build
+from tests import _csv_builder as build
+
 from ._placement_builder import opening_of_a_file_on
 
 _SOURCE = StatementSourceEnum.SECU_CHECKING_CSV

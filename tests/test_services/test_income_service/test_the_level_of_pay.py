@@ -20,6 +20,7 @@ from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.paycheck_calculator import project_salary, year_at_terms_of
 from app.tax_law import TaxLaw
+from tests._salary_profiles import job_paying, paycheck_of
 from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import (
     NO_TAX_LAW,
@@ -31,7 +32,6 @@ from tests._test_helpers import (
     record_test_pay_stub_year_to_date,
 )
 
-from ._helpers import _create_profile, _make_salary_template
 
 _ENGINE = ("app.services.paycheck_calculator._pricing", "calculate_paycheck")
 
@@ -48,7 +48,7 @@ _TWO_YEARS = TaxLaw(years=(
 
 def _profile(seed_user, pay="2000.00"):
     """The seed owner's one active profile, paying *pay* from their first saved payday."""
-    profile = _create_profile(seed_user["user"].id, seed_user["scenario"].id, pay=pay)
+    profile = job_paying(seed_user["user"].id, seed_user["scenario"].id, pay=pay)
     db.session.commit()
     return profile
 
@@ -189,7 +189,7 @@ class TestTheSalaryRowsLevel:
         """The pass's own pricer's answer, the same object."""
         tax_law(NO_TAX_LAW)
         profile = _profile(seed_user)
-        template = _make_salary_template(seed_user, profile)
+        template = paycheck_of(seed_user, profile)
         db.session.commit()
         ctx = BalanceContext.build(seed_user["user"].id, as_of=date(2026, 7, 20))
         period = ctx.calendar().span_containing(date(2026, 7, 20))
@@ -203,7 +203,7 @@ class TestTheSalaryRowsLevel:
         """An income definition of the owner's that no active profile names answers ``None``."""
         tax_law(NO_TAX_LAW)
         profile = _profile(seed_user)
-        template = _make_salary_template(seed_user, profile)
+        template = paycheck_of(seed_user, profile)
         profile.is_active = False
         db.session.commit()
         ctx = BalanceContext.build(seed_user["user"].id, as_of=date(2026, 7, 20))

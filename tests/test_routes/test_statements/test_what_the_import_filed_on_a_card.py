@@ -22,18 +22,15 @@ from app.extensions import db
 from app.routes.accounts._statement_receipt import filing_sentence
 from app.services.statement_match import file_new_swipes
 from app.utils.log_events import EVT_STATEMENT_RULES_FILED
+from tests import _ofx_builder as ofx
+from tests._card_items import redeemed_by_hand
+from tests._ledger_rows import a_transaction
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import create_account_of_type, LogCapture
-from tests.test_services.test_statement_import import _ofx_builder as ofx
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    a_scope,
-    a_transaction,
-    an_import,
-    redeemed_by_hand,
-)
+from tests.test_routes._statement_upload import upload_statement
 
-from ._helpers import _flash_toasts, _upload
+from ._helpers import _flash_toasts
 
 #: Capital One's name for cash back, off the real files.
 _CASH_BACK = "CASH BACK"
@@ -116,7 +113,7 @@ class TestTheImportMessage:
         back apart from what was filed in all.
         """
         with LogCapture("app.routes.accounts.statements") as events:
-            response = _upload(
+            response = upload_statement(
                 auth_client, card.id, _cash_back_file(seed_user),
                 source="capital_one_card_ofx", filename="card.ofx",
             )

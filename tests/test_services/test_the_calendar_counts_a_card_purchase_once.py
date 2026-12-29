@@ -22,8 +22,10 @@ from decimal import Decimal
 
 from app.enums import CardPaymentModeEnum
 from app.services import calendar_service
+from tests._card_charges import plan_charge
+from tests._card_payments import worked_out_payment
+from tests._card_terms import a_visa
 from tests._test_helpers import freeze_today
-from tests.test_services.test_card_payment_price import _card, _spend, _works_out
 
 _ZERO = Decimal("0")
 
@@ -55,9 +57,9 @@ def test_bought_in_one_paycheck_and_paid_off_in_the_next(
     (through Jan 5) is $0 and Remaining $800.  It read expenses $1,600, the
     Jan 3 day $800 and So far $800 before the ruling.
     """
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-    _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+    worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
     january = _month(seed_user, monkeypatch, 1, date(2026, 1, 5))
 
@@ -91,9 +93,9 @@ def test_bought_and_paid_off_in_one_paycheck(seed_user, seed_periods, monkeypatc
     The row was drawn on Jan 16, its date clamped into its paycheck, until
     task#2959 (ruling#4576).
     """
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 14))
-    _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 14))
+    worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
     january = _month(seed_user, monkeypatch, 1, date(2026, 1, 16))
 
@@ -116,9 +118,9 @@ def test_bought_on_the_last_day_of_the_month_counts_in_the_next(
     purchase on its own day would put $800 in January and $0 in February,
     where checking's money moves the other way round.
     """
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[2], "800.00", date(2026, 1, 31))
-    _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[2], "800.00", date(2026, 1, 31))
+    worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
     january = _month(seed_user, monkeypatch, 1, date(2026, 1, 5))
     february = _month(seed_user, monkeypatch, 2, date(2026, 1, 5))

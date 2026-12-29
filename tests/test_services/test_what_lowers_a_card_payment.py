@@ -36,15 +36,11 @@ from app.services.balance_at._card_credits import _Credit
 from app.services.balance_at._card_payment_rule import _PricedPayment
 from app.services.cash_ledger import amounts_by_key
 from app.services.transfer_legs import leg_of
+from tests._card_payments import one_off_payment, payment_due, payment_price, worked_out_payment
+from tests._card_terms import visa_earning_cash_back
 from tests._empty import EMPTY_DICT
-from tests._test_helpers import capture_sql_statements, priced_alone
-from tests.test_services.test_card_payment_price import (
-    _one_off,
-    _price,
-    _row,
-    _works_out,
-)
-from tests.test_services.test_card_rewards import _auto, _bill, _day, _period, _visa
+from tests._test_helpers import capture_sql_statements, paycheck_holding, priced_alone
+from tests.test_services.test_card_rewards import _auto, _bill, _day
 
 _FEB_5 = _day(2, 5)
 _FEB_10 = _day(2, 10)
@@ -94,8 +90,8 @@ class TestEverythingOnTheCard:
         Mar 13 asks 1,225.00, not 1,250.00, and names Mar 3's alone, Feb 11's
         having come off Feb 13's.  Mar 27 on ask nothing either way.
         """
-        card = _visa(seed_user)
-        _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        worked_out_payment(seed_user, card, _CARD)
         _bill(seed_user, seed_periods, card, "1100.00", _FEB_10)
         _bill(seed_user, seed_periods, card, "1250.00", _day(3, 2))
 
@@ -111,8 +107,8 @@ class TestEverythingOnTheCard:
         runs to Feb 26, so Feb 13 asks 1,100.00 - 25.00 - 25.00 = $1,050.00.
         Feb 27 asks the $1,250.00 bought since either way, and says nothing.
         """
-        card = _visa(seed_user)
-        _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        worked_out_payment(seed_user, card, _CARD)
         _bill(seed_user, seed_periods, card, "1100.00", _FEB_10)
         _bill(seed_user, seed_periods, card, "1250.00", _day(2, 20))
 
@@ -128,10 +124,12 @@ class TestEverythingOnTheCard:
         Feb 13 asks nothing with Feb 11's $25.00 or without it, so it says
         nothing.  Feb 27 asks 100.00 - 25.00 = $75.00, not $100.00.
         """
-        card = _visa(seed_user)
-        _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        worked_out_payment(seed_user, card, _CARD)
         _bill(seed_user, seed_periods, card, "1100.00", _FEB_10)
-        _one_off(seed_user, card, _period(seed_periods, _FEB_10), "1100.00", _FEB_10)
+        one_off_payment(
+            seed_user, card, paycheck_holding(seed_periods, _FEB_10), "1100.00", _FEB_10,
+        )
         _bill(seed_user, seed_periods, card, "100.00", _day(2, 20))
 
         assert _lowered(card) == {_FEB_27: (_25, (_auto(2, 11),))}
@@ -147,12 +145,12 @@ class TestEverythingOnTheCard:
         asks nothing, not $20.00.  $100 on Feb 20 less the 50.00 - 20.00 =
         $30.00 of credit left: Feb 27 asks $70.00, not $100.00.
         """
-        card = _visa(seed_user)
-        _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        worked_out_payment(seed_user, card, _CARD)
         _bill(seed_user, seed_periods, card, "2200.00", _FEB_10)
         _bill(seed_user, seed_periods, card, "150.00", _day(2, 11))
-        _one_off(
-            seed_user, card, _period(seed_periods, _day(2, 11)), "2330.00", _day(2, 11),
+        one_off_payment(
+            seed_user, card, paycheck_holding(seed_periods, _day(2, 11)), "2330.00", _day(2, 11),
         )
         _bill(seed_user, seed_periods, card, "100.00", _day(2, 20))
 
@@ -172,8 +170,8 @@ class TestTheStatement:
 
         Apr 27 asks the $300.00 bought since either way, and says nothing.
         """
-        card = _visa(seed_user)
-        _works_out(seed_user, card, _STATEMENT, on_due_dates=True)
+        card = visa_earning_cash_back(seed_user)
+        worked_out_payment(seed_user, card, _STATEMENT, on_due_dates=True)
         _bill(seed_user, seed_periods, card, "800.00", _FEB_10)
         _bill(seed_user, seed_periods, card, "300.00", _day(3, 10))
 
@@ -191,8 +189,8 @@ class TestTheStatement:
         27's is of 1,975.00 + 400.00 - 25.00 - 39.50 = 2,310.50, $46.21, not
         2,400.00 - 40.00 = 2,360.00, $47.20: $0.99 less, and both are in it.
         """
-        card = _visa(seed_user)
-        _works_out(seed_user, card, _MINIMUM, on_due_dates=True)
+        card = visa_earning_cash_back(seed_user)
+        worked_out_payment(seed_user, card, _MINIMUM, on_due_dates=True)
         _bill(seed_user, seed_periods, card, "2000.00", _FEB_10)
         _bill(seed_user, seed_periods, card, "400.00", _day(3, 10))
 
@@ -210,8 +208,8 @@ class TestTheStatement:
         statement holds $30.00, minimum $25.00, and 30.00 - 25.00 = $5.00 of it is
         left: $20.00 less.  Apr 27's minimum is $25.00 of 1,070.00 or of 1,075.00.
         """
-        card = _visa(seed_user)
-        _works_out(seed_user, card, _MINIMUM, on_due_dates=True)
+        card = visa_earning_cash_back(seed_user)
+        worked_out_payment(seed_user, card, _MINIMUM, on_due_dates=True)
         _bill(seed_user, seed_periods, card, "30.00", _FEB_10)
         _bill(seed_user, seed_periods, card, "1070.00", _day(3, 10))
 
@@ -228,17 +226,17 @@ def test_a_payment_the_redemptions_raise_says_nothing(seed_user, seed_periods):
     475.00 - 25.00 = $575.00, not $600.00, and names the same redemption, the kept
     row having given back what Feb 27's came down by.
     """
-    card = _visa(seed_user)
-    template = _works_out(seed_user, card, _CARD)
+    card = visa_earning_cash_back(seed_user)
+    template = worked_out_payment(seed_user, card, _CARD)
     # Written past the door, which moves no payoff row (ruling#4910): the state one
     # cancelled, filed in another paycheck by a rebuild and set back to unpaid is in.
-    _row(template, _FEB_13).stated_due_date = _day(3, 2)
+    payment_due(template, _FEB_13).stated_due_date = _day(3, 2)
     db.session.commit()
     _bill(seed_user, seed_periods, card, "500.00", _FEB_10)
     _bill(seed_user, seed_periods, card, "600.00", _day(3, 4))
 
     assert [
-        _price(template, day, as_of=_FEB_5) for day in (_FEB_27, _day(3, 2), _day(3, 13))
+        payment_price(template, day, as_of=_FEB_5) for day in (_FEB_27, _day(3, 2), _day(3, 13))
     ] == [Decimal("475.00"), _25, Decimal("575.00")]
     assert _lowered(card) == {
         _FEB_27: (_25, (_auto(3, 5),)), _day(3, 13): (_25, (_auto(3, 5),)),
@@ -345,14 +343,14 @@ class TestTheSecondPricing:
         self, seed_user, seed_periods, monkeypatch,
     ):
         """Asked twice after the prices are read, it is worked out once and reads no table."""
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, _CARD)
         _bill(seed_user, seed_periods, card, "1100.00", _FEB_10)
         asked = self._repricings(monkeypatch)
         ctx = _pass(card)
         # The grid prices its rows before it asks what lowered them.
         assert priced_alone(
-            amounts_by_key, _row(template, _FEB_13), ctx.amounts(),
+            amounts_by_key, payment_due(template, _FEB_13), ctx.amounts(),
         ) == Decimal("1075.00")
 
         (first, second), statements = capture_sql_statements(
@@ -368,8 +366,8 @@ class TestTheSecondPricing:
         self, seed_user, seed_periods, monkeypatch,
     ):
         """$1,000 earns 20.00: 23.00 of cash back, below the $25.00.  Checking redeems nothing."""
-        card = _visa(seed_user)
-        _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        worked_out_payment(seed_user, card, _CARD)
         _bill(seed_user, seed_periods, card, "1000.00", _FEB_10)
         asked = self._repricings(monkeypatch)
 
@@ -381,8 +379,8 @@ class TestTheSecondPricing:
         self, seed_user, seed_periods, monkeypatch,
     ):
         """No threshold: $2,000 earns 30.00 at 1.50%, 33.00 in all, and it stays on the card."""
-        card = _visa(seed_user, threshold_from_feb=False)
-        _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user, threshold_from_feb=False)
+        worked_out_payment(seed_user, card, _CARD)
         _bill(seed_user, seed_periods, card, "2000.00", _FEB_10)
         asked = self._repricings(monkeypatch)
 
@@ -407,22 +405,22 @@ class TestTheSentence:
         self, seed_user, seed_periods,
     ):
         """Feb 13's says ruling#5805's sentence; Feb 27's, not lowered, says nothing."""
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, _CARD)
         _bill(seed_user, seed_periods, card, "1100.00", _FEB_10)
 
-        assert self._notes(card, _row(template, _FEB_13)) == [
+        assert self._notes(card, payment_due(template, _FEB_13)) == [
             "$25.00 less: the card redeems $25.00 of cash back by itself on Feb 11.",
         ] * 2
-        assert self._notes(card, _row(template, _FEB_27)) == [None, None]
+        assert self._notes(card, payment_due(template, _FEB_27)) == [None, None]
 
     def test_a_bill_and_an_extra_payment_say_nothing(self, seed_user, seed_periods):
         """Only the card's worked-out payment can: a one-off into the card asks its own figure."""
-        card = _visa(seed_user)
-        _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        worked_out_payment(seed_user, card, _CARD)
         _bill(seed_user, seed_periods, card, "1100.00", _FEB_10)
-        extra = _one_off(
-            seed_user, card, _period(seed_periods, _FEB_13), "10.00", _FEB_13,
+        extra = one_off_payment(
+            seed_user, card, paycheck_holding(seed_periods, _FEB_13), "10.00", _FEB_13,
         )
 
         assert self._notes(card, extra) == [None, None]
@@ -435,13 +433,13 @@ class TestTheSentence:
         19.  The statement's minimum is (7,000.00 - 125.00) x 2% = $137.50, not
         $140.00.
         """
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, _MINIMUM, on_due_dates=True)
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, _MINIMUM, on_due_dates=True)
         _bill(seed_user, seed_periods, card, "2000.00", _FEB_10)
         for day in (12, 14, 16, 18):
             _bill(seed_user, seed_periods, card, "1250.00", _day(2, day))
 
-        assert self._notes(card, _row(template, _MAR_27))[0] == (
+        assert self._notes(card, payment_due(template, _MAR_27))[0] == (
             "$2.50 less: the card redeems $125.00 of cash back by itself in "
             "5 redemptions from Feb 11 to Feb 19."
         )

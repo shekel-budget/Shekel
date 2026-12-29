@@ -14,7 +14,7 @@ from app.models.amount_ownership import AmountOwnership
 from app.services import template_amount_service
 from tests._events import event_of
 from tests._test_helpers import transfer_amount
-from tests.test_integration.test_transfer_settle_freeze._helpers import _derived_loan_transfer
+from tests.test_integration._live_loan_transfer import first_loan_payment
 
 from ._helpers import _CONTRACT, _TYPED, _reread
 
@@ -70,7 +70,7 @@ class TestALoanPaymentsLegsReadTheLoan:
         rows -- the one row left is asserted storing nothing above it.
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             basis = derived_amount_basis(
                 seed_user["user"].id, seed_user["scenario"].id,
             )
@@ -106,7 +106,7 @@ class TestALoanPaymentsLegsReadTheLoan:
         each twin row (ruling R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             loan_id = xfer.to_account_id
             scenario_id = seed_user["scenario"].id
 
@@ -161,7 +161,7 @@ class TestAnOwnerTypedFigureShowsBeforeItSettles:
         R-BAL167 class 1).
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             basis = derived_amount_basis(
                 seed_user["user"].id, seed_user["scenario"].id,
             )
@@ -228,7 +228,7 @@ class TestAModeFlipRewritesNoRow:
         above unchanged.  The figures are the same two.
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             loan_id = xfer.to_account_id
             xfer_id = xfer.id
             xfer.template.settings.derive_from_loan = False

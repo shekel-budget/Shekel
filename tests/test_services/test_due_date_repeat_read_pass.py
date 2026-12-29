@@ -38,105 +38,21 @@ import pytest
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.transfer import Transfer
-from app.models.transfer_template import TransferTemplate
-from app.services import transfer_recurrence
 from app.services.balance_at import BalanceContext, balance_at
 from app.services.card_statement import DueDateSchedule
 from app.services.card_terms import load_card_term_versions, set_terms
-from app.services.generation_schedule import GenerationSchedule
-from app.services.pay_calendar import calendar_for
-from app.services.recurrence import (
-    AuthoredLine,
-    RecurrenceResolutionError,
-    RecurrenceSpec,
-    author_rule,
-)
+from app.services.recurrence import AuthoredLine, RecurrenceResolutionError, RecurrenceSpec
 from app.services.recurring_definition import UnsavedDefinition, read_definition
 from app.utils.by_day import ByDay
-from tests._test_helpers import create_account_of_type, state_template_price
-
-#: The first payday, and the day each repeat below starts covering.
-_JAN_2 = date(2026, 1, 2)
-
-#: The terms a version states beside its two days, which no test here reads.
-_OTHER_TERMS = {
-    "min_payment_percent": Decimal("0.0200"),
-    "min_payment_floor": Decimal("25.00"),
-    "cashback_rate": Decimal("0.0150"),
-    "auto_redeem_threshold": None,
-    "credit_limit": None,
-}
-
-#: The day the first version governs from, before every close the tests read.
-_TERMS_FROM = date(2025, 12, 1)
-
-#: The card's due dates on or after Jan 2 inside the saved horizon.
-_DUE_ON_27 = [
-    date(2026, 1, 27), date(2026, 2, 27), date(2026, 3, 27), date(2026, 4, 27),
-]
-
-#: What a transfer into the card is priced at each due date.
-_PAYMENT = Decimal("200.00")
-
-
-def _terms(due_day, days):
-    """Every term a version states, due on *due_day* and closing *days* before it."""
-    return {
-        "payment_due_day": due_day, "days_from_close_to_due": days,
-        **_OTHER_TERMS,
-    }
-
-
-def _dormant_card(seed_user, name="Visa"):
-    """A Credit Card of *seed_user*'s with no terms version, flushed."""
-    card = create_account_of_type(seed_user, db.session, "Credit Card", name)
-    db.session.flush()
-    return card
-
-
-def _card(seed_user, name="Visa", *, due_day=27, days=22):
-    """A Credit Card of *seed_user*'s, its terms in force from Dec 1 2025, flushed.
-
-    Due the 27th, 22 days: it closes on the 5th of every month.
-    """
-    card = _dormant_card(seed_user, name)
-    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(due_day, days))
-    db.session.flush()
-    return card
-
-
-def _due_date_spec(seed_user, starts_on=_JAN_2):
-    """A repeat on each statement's due date covering from *starts_on*."""
-    return RecurrenceSpec(
-        user_id=seed_user["user"].id,
-        unit=RecurrenceUnitEnum.DUE_DATE,
-        starts_on=starts_on,
-    )
-
-
-def _payment(seed_user, to_account, *, name="Pay the Visa", starts_on=_JAN_2):
-    """A $200.00 transfer from checking into *to_account* on each due date.
-
-    Built as the doors build a definition: the template, its price stated,
-    then its rule authored through the write door (which resolves the spec
-    and never walks it, so no dates are needed to store it).
-    """
-    template = TransferTemplate(
-        user_id=seed_user["user"].id,
-        newest_from_account_id=seed_user["account"].id,
-        newest_to_account_id=to_account.id,
-        name=name,
-    )
-    db.session.add(template)
-    db.session.flush()
-    state_template_price(template, _PAYMENT)
-    author_rule(
-        _due_date_spec(seed_user, starts_on),
-        calendar_for(template.user_id),
-        template,
-    )
-    db.session.flush()
-    return template
+from tests._card_payments import (
+    DUE_ON_THE_27TH,
+    FIRST_PAYDAY,
+    due_date_spec,
+    due_date_transfer,
+    generate_payments,
+)
+from tests._card_terms import TERMS_FROM, card_terms, named_card, named_card_with_no_terms
+from tests._test_helpers import create_account_of_type
 
 
 def _occurrences(template, ctx):
@@ -173,8 +89,8 @@ class TestThePassAttachesTheCardsDates:
         compared by value.
         """
         with app.app_context():
-            card = _card(seed_user)
-            template = _payment(seed_user, card)
+            card = named_card(seed_user)
+            template = due_date_transfer(seed_user, card)
             ctx = BalanceContext.build(seed_user["user"].id)
 
             resolved = ctx.resolved_recurrence_of(template.recurrence_rule)
@@ -182,14 +98,14 @@ class TestThePassAttachesTheCardsDates:
             assert resolved.due_dates == ByDay(DueDateSchedule.of(
                 load_card_term_versions(card.id),
             ))
-            assert _occurrences(template, ctx) == _DUE_ON_27
+            assert _occurrences(template, ctx) == DUE_ON_THE_27TH
 
     def test_every_other_repeat_carries_no_dates_and_reads_no_terms(
         self, app, seed_user, monkeypatch,
     ):
         """A monthly transfer into the same card: no schedule, no terms read."""
         with app.app_context():
-            card = _card(seed_user)
+            card = named_card(seed_user)
             reads = _terms_reads(monkeypatch)
             ctx = BalanceContext.build(seed_user["user"].id)
             monthly = RecurrenceSpec(
@@ -216,9 +132,9 @@ class TestThePassAttachesTheCardsDates:
         start: Feb 27 on.
         """
         with app.app_context():
-            card = _card(seed_user)
-            first = _payment(seed_user, card)
-            second = _payment(
+            card = named_card(seed_user)
+            first = due_date_transfer(seed_user, card)
+            second = due_date_transfer(
                 seed_user, card, name="Second", starts_on=date(2026, 2, 1),
             )
             reads = _terms_reads(monkeypatch)
@@ -229,7 +145,7 @@ class TestThePassAttachesTheCardsDates:
 
             assert reads == [card.id]
             assert one.due_dates.newest is two.due_dates.newest
-            assert _occurrences(second, ctx) == _DUE_ON_27[1:]
+            assert _occurrences(second, ctx) == DUE_ON_THE_27TH[1:]
 
     def test_two_cards_with_one_spec_walk_apart(self, app, seed_user):
         """The memo is keyed on the dates: one spec, two cards, two walks.
@@ -240,17 +156,17 @@ class TestThePassAttachesTheCardsDates:
         second would be served the first card's dates.
         """
         with app.app_context():
-            visa = _card(seed_user)
-            amex = _card(seed_user, name="Amex", due_day=20)
-            to_visa = _payment(seed_user, visa)
-            to_amex = _payment(seed_user, amex, name="Pay the Amex")
+            visa = named_card(seed_user)
+            amex = named_card(seed_user, name="Amex", due_day=20)
+            to_visa = due_date_transfer(seed_user, visa)
+            to_amex = due_date_transfer(seed_user, amex, name="Pay the Amex")
             ctx = BalanceContext.build(seed_user["user"].id)
             # The plant: the two agree on the books, so only the dates part them.
             assert ctx.resolved_recurrence_of(to_visa.recurrence_rule).books_opened == (
                 ctx.resolved_recurrence_of(to_amex.recurrence_rule).books_opened
             )
 
-            assert _occurrences(to_visa, ctx) == _DUE_ON_27
+            assert _occurrences(to_visa, ctx) == DUE_ON_THE_27TH
             assert _occurrences(to_amex, ctx) == [
                 date(2026, 1, 20), date(2026, 2, 20), date(2026, 3, 20),
                 date(2026, 4, 20), date(2026, 5, 20),
@@ -274,7 +190,7 @@ class TestARepeatPayingNoCardIsRefused:
                 RecurrenceResolutionError,
                 match=f"pays account {savings.id}, which is not a credit card",
             ):
-                ctx.resolved_for(AuthoredLine(_due_date_spec(seed_user)), UnsavedDefinition(
+                ctx.resolved_for(AuthoredLine(due_date_spec(seed_user)), UnsavedDefinition(
                     newest_to_account_id=savings.id,
                     newest_from_account_id=seed_user["account"].id,
                 ))
@@ -282,14 +198,14 @@ class TestARepeatPayingNoCardIsRefused:
     def test_a_card_with_no_terms_is_refused(self, app, seed_user):
         """A dormant card has no statements, so no due dates to fall on."""
         with app.app_context():
-            card = _dormant_card(seed_user)
+            card = named_card_with_no_terms(seed_user)
             ctx = BalanceContext.build(seed_user["user"].id)
 
             with pytest.raises(
                 RecurrenceResolutionError,
                 match=f"pays card {card.id}, which has no terms yet",
             ):
-                ctx.resolved_for(AuthoredLine(_due_date_spec(seed_user)), UnsavedDefinition(
+                ctx.resolved_for(AuthoredLine(due_date_spec(seed_user)), UnsavedDefinition(
                     newest_to_account_id=card.id,
                     newest_from_account_id=seed_user["account"].id,
                 ))
@@ -315,23 +231,23 @@ class TestARepeatPayingNoCardIsRefused:
             )
 
             with pytest.raises(RecurrenceResolutionError, match="pays no account"):
-                ctx.resolved_for(AuthoredLine(_due_date_spec(seed_user)), definition)
+                ctx.resolved_for(AuthoredLine(due_date_spec(seed_user)), definition)
 
     def test_the_refusal_is_not_memoised(self, app, seed_user):
         """Terms stated after a refusal on the same pass are read on the next ask."""
         with app.app_context():
-            card = _dormant_card(seed_user)
+            card = named_card_with_no_terms(seed_user)
             ctx = BalanceContext.build(seed_user["user"].id)
             definition = UnsavedDefinition(
                 newest_to_account_id=card.id, newest_from_account_id=seed_user["account"].id,
             )
             with pytest.raises(RecurrenceResolutionError):
-                ctx.resolved_for(AuthoredLine(_due_date_spec(seed_user)), definition)
+                ctx.resolved_for(AuthoredLine(due_date_spec(seed_user)), definition)
 
-            set_terms(card.id, card.user_id, _TERMS_FROM, _terms(27, 22))
+            set_terms(card.id, card.user_id, TERMS_FROM, card_terms(27, 22))
             db.session.flush()
 
-            resolved = ctx.resolved_for(AuthoredLine(_due_date_spec(seed_user)), definition)
+            resolved = ctx.resolved_for(AuthoredLine(due_date_spec(seed_user)), definition)
             assert resolved.due_dates == ByDay(DueDateSchedule.of(
                 load_card_term_versions(card.id),
             ))
@@ -352,12 +268,12 @@ class TestATermsChangeMovesThemOnTheNextPass:
         before the change still walks the old dates: its memo is that pass's.
         """
         with app.app_context():
-            card = _card(seed_user)
-            template = _payment(seed_user, card)
+            card = named_card(seed_user)
+            template = due_date_transfer(seed_user, card)
             before = BalanceContext.build(seed_user["user"].id)
-            assert _occurrences(template, before) == _DUE_ON_27
+            assert _occurrences(template, before) == DUE_ON_THE_27TH
 
-            set_terms(card.id, card.user_id, date(2026, 3, 1), _terms(20, 15))
+            set_terms(card.id, card.user_id, date(2026, 3, 1), card_terms(20, 15))
             db.session.flush()
             after = BalanceContext.build(seed_user["user"].id)
 
@@ -365,20 +281,7 @@ class TestATermsChangeMovesThemOnTheNextPass:
                 date(2026, 1, 27), date(2026, 2, 27), date(2026, 3, 20),
                 date(2026, 4, 20), date(2026, 5, 20),
             ]
-            assert _occurrences(template, before) == _DUE_ON_27
-
-
-def _generate(seed_user, template):
-    """Run the transfer generate pass for *template* over every saved paycheck."""
-    ctx = BalanceContext.build(template.user_id)
-    transfer_recurrence.generate_for_template(
-        template,
-        GenerationSchedule.for_period_ids(
-            ctx, {period.period_id for period in ctx.calendar().periods},
-        ),
-        seed_user["scenario"].id,
-    )
-    db.session.flush()
+            assert _occurrences(template, before) == DUE_ON_THE_27TH
 
 
 class TestGenerationAndThePlannedTier:
@@ -394,9 +297,9 @@ class TestGenerationAndThePlannedTier:
         paychecks no due date falls in.
         """
         with app.app_context():
-            template = _payment(seed_user, _card(seed_user))
+            template = due_date_transfer(seed_user, named_card(seed_user))
 
-            _generate(seed_user, template)
+            generate_payments(seed_user, template)
 
             rows = (
                 db.session.query(Transfer)
@@ -409,10 +312,10 @@ class TestGenerationAndThePlannedTier:
                 (row.occurs_on, row.due_date, payday[row.pay_period_id])
                 for row in rows
             ] == [
-                (_DUE_ON_27[0], _DUE_ON_27[0], seed_periods[1].start_date),
-                (_DUE_ON_27[1], _DUE_ON_27[1], seed_periods[4].start_date),
-                (_DUE_ON_27[2], _DUE_ON_27[2], seed_periods[6].start_date),
-                (_DUE_ON_27[3], _DUE_ON_27[3], seed_periods[8].start_date),
+                (DUE_ON_THE_27TH[0], DUE_ON_THE_27TH[0], seed_periods[1].start_date),
+                (DUE_ON_THE_27TH[1], DUE_ON_THE_27TH[1], seed_periods[4].start_date),
+                (DUE_ON_THE_27TH[2], DUE_ON_THE_27TH[2], seed_periods[6].start_date),
+                (DUE_ON_THE_27TH[3], DUE_ON_THE_27TH[3], seed_periods[8].start_date),
             ]
 
     @pytest.mark.usefixtures("seed_periods")
@@ -428,11 +331,11 @@ class TestGenerationAndThePlannedTier:
         while owed) 200.00 higher.
         """
         with app.app_context():
-            card = _card(seed_user)
-            template = _payment(seed_user, card)
-            _generate(seed_user, template)
+            card = named_card(seed_user)
+            template = due_date_transfer(seed_user, card)
+            generate_payments(seed_user, template)
             checking = seed_user["account"]
-            ctx = BalanceContext.build(seed_user["user"].id, as_of=_JAN_2)
+            ctx = BalanceContext.build(seed_user["user"].id, as_of=FIRST_PAYDAY)
 
             def moved(account, day):
                 """The account's balance on *day* less on the day before."""
@@ -441,10 +344,10 @@ class TestGenerationAndThePlannedTier:
                     - balance_at(account, ctx, day - timedelta(days=1))
                 )
 
-            assert moved(checking, _DUE_ON_27[0]) == Decimal("-200.00")
-            assert moved(card, _DUE_ON_27[0]) == Decimal("200.00")
+            assert moved(checking, DUE_ON_THE_27TH[0]) == Decimal("-200.00")
+            assert moved(card, DUE_ON_THE_27TH[0]) == Decimal("200.00")
             assert balance_at(checking, ctx, date(2026, 1, 26)) == (
-                balance_at(checking, ctx, _JAN_2)
+                balance_at(checking, ctx, FIRST_PAYDAY)
             )
-            assert moved(checking, _DUE_ON_27[1]) == Decimal("-200.00")
-            assert moved(card, _DUE_ON_27[1]) == Decimal("200.00")
+            assert moved(checking, DUE_ON_THE_27TH[1]) == Decimal("-200.00")
+            assert moved(card, DUE_ON_THE_27TH[1]) == Decimal("200.00")

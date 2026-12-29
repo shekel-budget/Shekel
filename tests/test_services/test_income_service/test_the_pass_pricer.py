@@ -15,9 +15,10 @@ from app.services.pay_calendar import calendar_for, days_paid_for
 from app.services.salary_raises import RaiseTerms, terms_of
 from app.services import income_service, salary_row_pricing
 from app.services.balance_at import BalanceContext
+from tests._salary_profiles import job_paying, paycheck_of
 from tests._test_helpers import NO_TAX_LAW, all_periods, counting_calls, pricing_over
 
-from ._helpers import _create_profile, _derived, _make_salary_template, _make_txn, _net_of
+from ._helpers import _derived, _make_txn, _net_of
 
 
 # ── salary:C12: the amount model reads the pass's pricer ────────────
@@ -53,8 +54,8 @@ class TestTheAmountModelReadsThePassPricer:
         with app.app_context():
             user_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
-            profile = _create_profile(user_id, scenario_id)
-            template = _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario_id)
+            template = paycheck_of(seed_user, profile)
             db.session.commit()
             period = all_periods(user_id)[5]
             txn = _make_txn(seed_user, period, template=template)
@@ -94,8 +95,8 @@ class TestTheAmountModelReadsThePassPricer:
         with app.app_context():
             user_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
-            profile = _create_profile(user_id, scenario_id)
-            template = _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario_id)
+            template = paycheck_of(seed_user, profile)
             db.session.commit()
             txn = _make_txn(
                 seed_user, all_periods(user_id)[5], template=template,
@@ -136,8 +137,8 @@ class TestTheAmountModelReadsThePassPricer:
         with app.app_context():
             user_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
-            profile = _create_profile(user_id, scenario_id)
-            template = _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario_id)
+            template = paycheck_of(seed_user, profile)
             db.session.commit()
             txn = _make_txn(
                 seed_user, all_periods(user_id)[5], template=template,
@@ -179,8 +180,8 @@ class TestTheAmountModelReadsThePassPricer:
         with app.app_context():
             user_id = seed_user["user"].id
             scenario_id = seed_user["scenario"].id
-            profile = _create_profile(user_id, scenario_id)
-            template = _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario_id)
+            template = paycheck_of(seed_user, profile)
             db.session.commit()
             period = all_periods(user_id)[5]
             txn = _make_txn(seed_user, period, template=template)
@@ -233,7 +234,7 @@ class TestThePricerIsKeyedOnTheRaiseSet:
     @staticmethod
     def _profile_with_a_forever_raise(seed_user):
         """``$104,000`` with a recurring 5% March raise from 2026, no end."""
-        profile = _create_profile(
+        profile = job_paying(
             seed_user["user"].id, seed_user["scenario"].id,
         )
         merit = db.session.query(RaiseType).filter_by(name="merit").one()
@@ -357,7 +358,7 @@ class TestThePricerIsKeyedOnTheRaiseSet:
         reaches (ruling#3092), and 02-27 badges nothing.
         """
         with app.app_context():
-            profile = _create_profile(
+            profile = job_paying(
                 seed_user["user"].id, seed_user["scenario"].id,
             )
             db.session.commit()

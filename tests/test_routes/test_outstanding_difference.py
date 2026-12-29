@@ -32,6 +32,7 @@ from app.extensions import db
 from app.services import account_service, cash_anchor_service, outstanding_difference
 from app.services.balance_at import BalanceContext
 from tests._events import entered_at, event_of
+from tests._statement_rows import seed_import
 from tests._test_helpers import (
     append_balance_assertion,
     create_account_of_type,
@@ -39,7 +40,6 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
     settle_instant_on,
 )
-from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 #: The day this file settles a row on and declares a balance for -- inside
 #: ``seed_periods``' fourth period (2026-02-27..2026-03-12) and safely in the
@@ -92,7 +92,7 @@ def _reconciled_account(seed_user, seed_periods):
             observed_on=date(2026, 3, 1),
         ),
     )
-    _seed_import(
+    seed_import(
         account, stated="350.00",
         effective_on=date(2026, 3, 2),
         proved=True,
@@ -385,14 +385,14 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
                     observed_on=date(2026, 2, 28),
                 ),
             )
-            _seed_import(
+            seed_import(
                 account, stated="1000.00", effective_on=date(2026, 3, 2),
                 proved=True,
                 lines=[(date(2026, 3, 1), "-50.00"),
                        (date(2026, 3, 2), "-20.00")],
                 file_name="first.csv",
             )
-            _seed_import(
+            seed_import(
                 account,
                 lines=[(date(2026, 3, 5), "-25.00"),
                        (date(2026, 3, 6), "-10.00")],
@@ -434,13 +434,13 @@ class TestTheFooterSaysWhatHasCheckedTheDays:
         imported days never drawn -- each said once, by value.
         """
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"],
                 lines=[(date(2024, 1, 5), "-5.00"),
                        (date(2024, 1, 10), "-5.00")],
                 file_name="old.csv",
             )
-            _seed_import(
+            seed_import(
                 seed_user["account"],
                 lines=[(date(2026, 3, 2), "-50.00"),
                        (date(2026, 3, 3), "-25.00")],
@@ -524,7 +524,7 @@ class TestABankFileAnswersIt:
         _build_a_difference(seed_user, seed_periods)
         assert "$150.00" in self._card(auth_client, checking)
 
-        _seed_import(checking, lines=[(date(2026, 3, 1), "-5.00"), (_ON, "-9.00")])
+        seed_import(checking, lines=[(date(2026, 3, 1), "-5.00"), (_ON, "-9.00")])
         db.session.commit()
 
         assert self._card(auth_client, checking) == ""
@@ -539,7 +539,7 @@ class TestABankFileAnswersIt:
         checking = seed_user["account"]
         _build_a_difference(seed_user, seed_periods)
 
-        _seed_import(
+        seed_import(
             checking, lines=[(date(2026, 3, 1), "-5.00"), (date(2026, 3, 2), "-9.00")],
         )
         db.session.commit()
@@ -552,7 +552,7 @@ class TestABankFileAnswersIt:
         """$990.00 typed for Mar 3 once the file is in: 990 - 850 = $140.00."""
         checking = seed_user["account"]
         _build_a_difference(seed_user, seed_periods)
-        _seed_import(checking, lines=[(date(2026, 3, 1), "-5.00"), (_ON, "-9.00")])
+        seed_import(checking, lines=[(date(2026, 3, 1), "-5.00"), (_ON, "-9.00")])
 
         _types_after_the_file(checking, "990.00", _ON)
 
@@ -580,7 +580,7 @@ class TestABankFileAnswersIt:
         before = self._card(auth_client, card)
         assert "-$20.00" in before
 
-        _seed_import(card, lines=[(date(2026, 3, 1), "-5.00"), (_ON, "-9.00")])
+        seed_import(card, lines=[(date(2026, 3, 1), "-5.00"), (_ON, "-9.00")])
         db.session.commit()
 
         assert "-$20.00" in self._card(auth_client, card)

@@ -6,8 +6,7 @@
 from datetime import date
 
 from app.enums import StatementSourceEnum
-
-from tests.test_services.test_statement_import import _csv_builder as build
+from tests import _csv_builder as build
 
 
 _SOURCE = StatementSourceEnum.SECU_CHECKING_CSV

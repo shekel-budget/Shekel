@@ -18,8 +18,9 @@ from app.routes.accounts import statement_reconcile
 from app.services.statement_match import Verb
 from tests._events import paid
 from tests._test_helpers import one_off_row_of
+from tests.test_routes._statement_upload import upload_statement
 
-from ._helpers import _payload, _upload
+from ._helpers import _payload
 
 
 @pytest.mark.parametrize("refusal", [
@@ -35,7 +36,7 @@ def test_a_bill_paid_meanwhile_is_not_offered_as_unpaid(
     refuses a whole pass today.  The page answering offers Power as money already paid.
     """
     account_id = seed_user["account"].id
-    _upload(auth_client, account_id, _payload())
+    upload_statement(auth_client, account_id, _payload())
     line = db.session.query(BankStatementLine).filter(BankStatementLine.amount < 0).one()
     power = one_off_row_of(
         seed_periods[0], name="Power", amount=str(-line.amount),

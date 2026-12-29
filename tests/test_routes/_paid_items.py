@@ -26,6 +26,7 @@ from app.services import transaction_service, transfer_service
 from tests import _events
 from tests._cards import add_card, add_savings
 from tests._events import events_of, payment_of
+from tests._statement_forms import form_fields
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -35,7 +36,6 @@ from tests._test_helpers import (
     make_expense_template,
     typed,
 )
-from tests.test_routes._statement_forms import form_fields
 
 #: The paycheck ``seed_periods_today`` puts today in.
 NOW = 4

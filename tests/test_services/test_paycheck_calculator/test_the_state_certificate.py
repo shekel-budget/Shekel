@@ -26,8 +26,9 @@ from app.models.ref import FilingStatus
 from app.services.paycheck_calculator import calculate_paycheck
 from tests._tax_configs import payroll_on, tax_configs_for
 from tests._test_helpers import payroll_basis
+from tests.test_services._paycheck_stand_ins import FakeProfile
 
-from ._helpers import FakeProfile, _period
+from ._helpers import _period
 
 
 def _head_of_household_law_2026():

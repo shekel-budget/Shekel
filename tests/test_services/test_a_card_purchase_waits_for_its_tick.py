@@ -38,21 +38,18 @@ from app.services.balance_at import (
     records_balance_at,
 )
 from app.services.card_terms import set_terms
+from tests._card_charges import (
+    groceries_envelope,
+    only_purchase_on,
+    plan_charge,
+    swiped_from_checking,
+)
+from tests._card_payments import due_date_payment, payday_payoff, payment_price
+from tests._card_terms import TERMS_FROM, a_visa, card_terms
 from tests._events import BankDay, HowKnown, bought, event
+from tests._reconcile_ticks import panel_of, tick_and_save
 from tests._test_helpers import an_entered_day, create_account_via_service
-from tests.test_services.test_card_bill_counts_from_its_date import _envelope, _swipe
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _payoff,
-    _scheduled,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import _card, _price, _spend
-from tests.test_services.test_card_reconcile_tick_keeps_its_date import (
-    _statement,
-    _the_swipe,
-    _tick,
-)
-from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
+from tests._typed_balances import true_up_card
 
 _JAN_5 = date(2026, 1, 5)
 _JAN_17 = date(2026, 1, 17)
@@ -76,13 +73,6 @@ def _checking_after(seed_user, *, read=_JAN_23):
     """What checking holds once the Jan 30 payoff has left it."""
     ctx = BalanceContext.build(seed_user["user"].id, as_of=read)
     return balance_at(seed_user["account"], ctx, _JAN_30)
-
-
-def _bought(seed_user, seed_periods, card, on, amount="55.00"):
-    """*amount* of the $500.00 checking envelope bought on *card* on *on*, not yet posted."""
-    row = _envelope(seed_user, seed_periods[1], "500.00")
-    _swipe(seed_user, row, card, amount, on)
-    return _the_swipe(card)
 
 
 def _posted(seed_user, purchase, on):
@@ -111,13 +101,13 @@ class TestItCountsOnTopOfATypedBalance:
         inside and not ticked, the cost the ruling took: 305 + 55 = $360.00, and
         checking at 1,000 - 445 - 360 = $195.00, $55.00 low.
         """
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
-        _bought(seed_user, seed_periods, card, bought_on)
-        _true_up(card, typed, _JAN_20)
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
+        swiped_from_checking(seed_user, seed_periods, card, bought_on)
+        true_up_card(card, typed, _JAN_20)
 
         assert _owed(seed_user, card, _JAN_20) == Decimal(owed)
-        assert _price(template, _JAN_30, _JAN_23) == Decimal(owed)
+        assert payment_price(template, _JAN_30, _JAN_23) == Decimal(owed)
         assert _checking_after(seed_user) == Decimal(left)
 
     def test_its_own_day_does_not_move(self, seed_user, seed_periods):
@@ -126,9 +116,9 @@ class TestItCountsOnTopOfATypedBalance:
         Counted from the day after the balance instead, it would be off Jan 18 to 20 and
         could land on a later statement.
         """
-        card = _card(seed_user)
-        _bought(seed_user, seed_periods, card, _JAN_18)
-        _true_up(card, "250.00", _JAN_20)
+        card = a_visa(seed_user)
+        swiped_from_checking(seed_user, seed_periods, card, _JAN_18)
+        true_up_card(card, "250.00", _JAN_20)
 
         assert _owed(seed_user, card, _JAN_17) == Decimal("0.00")
         assert _owed(seed_user, card, _JAN_18) == Decimal("55.00")
@@ -139,28 +129,28 @@ class TestItCountsOnTopOfATypedBalance:
         self, seed_user, seed_periods,
     ):
         """$250.00 typed Jan 20 and again Jan 22, still pending: $305.00 on each day since."""
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
-        _bought(seed_user, seed_periods, card, _JAN_20)
-        _true_up(card, "250.00", _JAN_20)
-        _true_up(card, "250.00", _JAN_22)
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
+        swiped_from_checking(seed_user, seed_periods, card, _JAN_20)
+        true_up_card(card, "250.00", _JAN_20)
+        true_up_card(card, "250.00", _JAN_22)
 
         assert [
             _owed(seed_user, card, day) for day in (_JAN_20, _JAN_21, _JAN_22, _JAN_23)
         ] == [Decimal("305.00")] * 4
-        assert _price(template, _JAN_30, _JAN_23) == Decimal("305.00")
+        assert payment_price(template, _JAN_30, _JAN_23) == Decimal("305.00")
 
     def test_a_refund_waits_too(self, seed_user, seed_periods):
         """$55.00 back on Jan 18, $250.00 typed Jan 20: 250 - 55 = $195.00 until ticked.
 
         Ticked on that balance it is inside it: $250.00.
         """
-        card = _card(seed_user)
-        refund = _bought(seed_user, seed_periods, card, _JAN_18, amount="-55.00")
-        _true_up(card, "250.00", _JAN_20)
+        card = a_visa(seed_user)
+        refund = swiped_from_checking(seed_user, seed_periods, card, _JAN_18, amount="-55.00")
+        true_up_card(card, "250.00", _JAN_20)
         assert _owed(seed_user, card, _JAN_20) == Decimal("195.00")
 
-        assert _tick(_statement(seed_user, card), purchases={refund.ref}) == 1
+        assert tick_and_save(panel_of(seed_user, card), purchases={refund.ref}) == 1
 
         assert _owed(seed_user, card, _JAN_20) == Decimal("250.00")
 
@@ -170,10 +160,10 @@ class TestItCountsOnTopOfATypedBalance:
         The $250.00 bill dated Jan 17 is what the balance holds, so Shekel has $250.00
         before it and the $55.00 pending is not reported as a difference.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[1], "250.00", _JAN_17)
-        _bought(seed_user, seed_periods, card, _JAN_18)
-        _true_up(card, "250.00", _JAN_20)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[1], "250.00", _JAN_17)
+        swiped_from_checking(seed_user, seed_periods, card, _JAN_18)
+        true_up_card(card, "250.00", _JAN_20)
         ctx = BalanceContext.build(seed_user["user"].id, as_of=_JAN_23)
 
         newest = cash_anchor_history(card, ctx).rows[0]
@@ -197,16 +187,16 @@ class TestATickPutsItInsideThatBalance:
         $250.00 typed and ticked says the $250.00 held it: checking 1,000 - 445 - 250 =
         $305.00.
         """
-        card = _card(seed_user)
-        template = _payoff(seed_user, card)
-        purchase = _bought(seed_user, seed_periods, card, _JAN_18)
-        _true_up(card, typed, _JAN_20)
+        card = a_visa(seed_user)
+        template = payday_payoff(seed_user, card)
+        purchase = swiped_from_checking(seed_user, seed_periods, card, _JAN_18)
+        true_up_card(card, typed, _JAN_20)
 
-        assert _tick(_statement(seed_user, card), purchases={purchase.ref}) == 1
+        assert tick_and_save(panel_of(seed_user, card), purchases={purchase.ref}) == 1
 
         assert _owed(seed_user, card, _JAN_19) == Decimal("55.00")
         assert _owed(seed_user, card, _JAN_20) == Decimal(typed)
-        assert _price(template, _JAN_30, _JAN_23) == Decimal(typed)
+        assert payment_price(template, _JAN_30, _JAN_23) == Decimal(typed)
         assert _checking_after(seed_user) == Decimal(left)
 
     def test_ticked_on_a_later_balance_the_days_between_keep_it(
@@ -218,16 +208,16 @@ class TestATickPutsItInsideThatBalance:
         purchase in the first balance after its day, so Jan 20 and 21 dropped to
         $250.00 when the Jan 22 list was ticked.
         """
-        card = _card(seed_user)
-        purchase = _bought(seed_user, seed_periods, card, _JAN_20)
-        _true_up(card, "250.00", _JAN_20)
-        _true_up(card, "305.00", _JAN_22)
+        card = a_visa(seed_user)
+        purchase = swiped_from_checking(seed_user, seed_periods, card, _JAN_20)
+        true_up_card(card, "250.00", _JAN_20)
+        true_up_card(card, "305.00", _JAN_22)
         days = (_JAN_20, _JAN_21, _JAN_22)
         assert [_owed(seed_user, card, day) for day in days] == [
             Decimal("305.00"), Decimal("305.00"), Decimal("360.00"),
         ]
 
-        assert _tick(_statement(seed_user, card), purchases={purchase.ref}) == 1
+        assert tick_and_save(panel_of(seed_user, card), purchases={purchase.ref}) == 1
 
         assert [_owed(seed_user, card, day) for day in days] == [Decimal("305.00")] * 3
 
@@ -235,11 +225,11 @@ class TestATickPutsItInsideThatBalance:
         self, seed_user, seed_periods,
     ):
         """Ticked on Jan 20's $305.00, then $300.00 typed Jan 22: $300.00, not $355.00."""
-        card = _card(seed_user)
-        purchase = _bought(seed_user, seed_periods, card, _JAN_20)
-        _true_up(card, "305.00", _JAN_20)
-        _tick(_statement(seed_user, card), purchases={purchase.ref})
-        _true_up(card, "300.00", _JAN_22)
+        card = a_visa(seed_user)
+        purchase = swiped_from_checking(seed_user, seed_periods, card, _JAN_20)
+        true_up_card(card, "305.00", _JAN_20)
+        tick_and_save(panel_of(seed_user, card), purchases={purchase.ref})
+        true_up_card(card, "300.00", _JAN_22)
 
         assert _owed(seed_user, card, _JAN_20) == Decimal("305.00")
         assert _owed(seed_user, card, _JAN_22) == Decimal("300.00")
@@ -253,18 +243,18 @@ class TestATickPutsItInsideThatBalance:
         is ticked on Jan 22's $305.00.  By the purchase's rule the tick would raise Jan
         20 and 21 to $305.00.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[1], "55.00", _JAN_18)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[1], "55.00", _JAN_18)
         bill = db.session.query(Transaction).filter_by(account_id=card.id).one()
-        _true_up(card, "250.00", _JAN_20)
-        _true_up(card, "305.00", _JAN_22)
+        true_up_card(card, "250.00", _JAN_20)
+        true_up_card(card, "305.00", _JAN_22)
         days = (_JAN_19, _JAN_20, _JAN_21, _JAN_22)
         read = [
             Decimal("55.00"), Decimal("250.00"), Decimal("250.00"), Decimal("305.00"),
         ]
         assert [_owed(seed_user, card, day) for day in days] == read
 
-        assert _tick(_statement(seed_user, card), rows={bill.id}) == 1
+        assert tick_and_save(panel_of(seed_user, card), rows={bill.id}) == 1
 
         assert [_owed(seed_user, card, day) for day in days] == read
 
@@ -274,10 +264,10 @@ class TestATickPutsItInsideThatBalance:
         $250.00 typed Jan 20, $305.00 typed Jan 22: a day's sum is that day's balance
         before the tick and after it, which is what the worked-out ledger books.
         """
-        card = _card(seed_user)
-        purchase = _bought(seed_user, seed_periods, card, _JAN_18)
-        _true_up(card, "250.00", _JAN_20)
-        _true_up(card, "305.00", _JAN_22)
+        card = a_visa(seed_user)
+        purchase = swiped_from_checking(seed_user, seed_periods, card, _JAN_18)
+        true_up_card(card, "250.00", _JAN_20)
+        true_up_card(card, "305.00", _JAN_22)
 
         def _adds_up():
             ctx = BalanceContext.build(seed_user["user"].id, as_of=_JAN_23)
@@ -296,7 +286,7 @@ class TestATickPutsItInsideThatBalance:
             ]
 
         assert _adds_up() == [True] * 5
-        _tick(_statement(seed_user, card), purchases={purchase.ref})
+        tick_and_save(panel_of(seed_user, card), purchases={purchase.ref})
         assert _adds_up() == [True] * 5
 
 
@@ -313,9 +303,9 @@ class TestAPostingDayGoesByTheDateRule:
     )
     def test_the_day_decides(self, seed_user, seed_periods, posted_on, owed):
         """$250.00 typed Jan 20.  Posted Jan 20, inside it; posted Jan 22, on top from then."""
-        card = _card(seed_user)
-        purchase = _bought(seed_user, seed_periods, card, _JAN_20)
-        _true_up(card, "250.00", _JAN_20)
+        card = a_visa(seed_user)
+        purchase = swiped_from_checking(seed_user, seed_periods, card, _JAN_20)
+        true_up_card(card, "250.00", _JAN_20)
 
         _posted(seed_user, purchase, posted_on)
 
@@ -335,11 +325,11 @@ class TestOffACardNothingMoves:
         dates a tick by the balance's own day and so never writes such a pair.
         """
         checking = seed_user["account"]
-        row = _envelope(seed_user, seed_periods[1], "500.00")
+        row = groceries_envelope(seed_user, seed_periods[1], "500.00")
         bought(row, Decimal("55.00"), _JAN_18, bank_day=_JAN_18)
-        _true_up(checking, "-945.00", _JAN_20)
-        _true_up(checking, "-945.00", _JAN_22)
-        purchase = db.session.get(TransactionEntry, _the_swipe(checking).ref)
+        true_up_card(checking, "-945.00", _JAN_20)
+        true_up_card(checking, "-945.00", _JAN_22)
+        purchase = db.session.get(TransactionEntry, only_purchase_on(checking).ref)
         purchase.reconciled_by_id = cash_ledger.governing_anchor(checking.id).anchor_id
         db.session.commit()
         ctx = BalanceContext.build(seed_user["user"].id, as_of=_JAN_23)
@@ -354,12 +344,12 @@ class TestBoughtByTheDayTheCardsBooksOpen:
     def _added(self, seed_user, owed, on):
         """A card added owing *owed* on *on*, its books opening that day.
 
-        Closing on the 5th and falling due on the 27th, as :func:`_card` does.
+        Closing on the 5th and falling due on the 27th, as :func:`a_visa` does.
         """
         card = create_account_via_service(
             seed_user, db.session, "Credit Card", "Visa", -Decimal(owed), on,
         )
-        set_terms(card.id, card.user_id, _TERMS_FROM, _terms(27, 22))
+        set_terms(card.id, card.user_id, TERMS_FROM, card_terms(27, 22))
         db.session.commit()
         return card
 
@@ -367,7 +357,7 @@ class TestBoughtByTheDayTheCardsBooksOpen:
     def test_it_counts_from_the_day_after(self, seed_user, seed_periods, bought_on):
         """Added Jan 20 owing $250.00: $250.00 that day, $305.00 from Jan 21."""
         card = self._added(seed_user, "250.00", _JAN_20)
-        _bought(seed_user, seed_periods, card, bought_on)
+        swiped_from_checking(seed_user, seed_periods, card, bought_on)
 
         assert _owed(seed_user, card, _JAN_20) == Decimal("250.00")
         assert _owed(seed_user, card, _JAN_21) == Decimal("305.00")
@@ -378,10 +368,10 @@ class TestBoughtByTheDayTheCardsBooksOpen:
         Dated the balance's own day, the tick would take it off Jan 21.
         """
         card = self._added(seed_user, "250.00", _JAN_20)
-        purchase = _bought(seed_user, seed_periods, card, _JAN_20)
-        _true_up(card, "305.00", _JAN_22)
+        purchase = swiped_from_checking(seed_user, seed_periods, card, _JAN_20)
+        true_up_card(card, "305.00", _JAN_22)
 
-        assert _tick(_statement(seed_user, card), purchases={purchase.ref}) == 1
+        assert tick_and_save(panel_of(seed_user, card), purchases={purchase.ref}) == 1
 
         assert event(purchase.ref).side.bank_day == BankDay(_JAN_21, HowKnown.BALANCE)
         assert _owed(seed_user, card, _JAN_20) == Decimal("250.00")
@@ -399,11 +389,11 @@ class TestBoughtByTheDayTheCardsBooksOpen:
         the close and the minimum the whole 2% of 2,000 = $40.00.
         """
         card = self._added(seed_user, "2000.00", _JAN_5)
-        refund = _bought(seed_user, seed_periods, card, _JAN_5, amount="-500.00")
-        template = _scheduled(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
-        assert _price(template, _JAN_27, _JAN_23) == Decimal("30.00")
+        refund = swiped_from_checking(seed_user, seed_periods, card, _JAN_5, amount="-500.00")
+        template = due_date_payment(seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT)
+        assert payment_price(template, _JAN_27, _JAN_23) == Decimal("30.00")
 
-        _true_up(card, "1500.00", _JAN_20)
-        assert _tick(_statement(seed_user, card), purchases={refund.ref}) == 1
+        true_up_card(card, "1500.00", _JAN_20)
+        assert tick_and_save(panel_of(seed_user, card), purchases={refund.ref}) == 1
 
-        assert _price(template, _JAN_27, _JAN_23) == Decimal("30.00")
+        assert payment_price(template, _JAN_27, _JAN_23) == Decimal("30.00")

@@ -20,8 +20,10 @@ from decimal import Decimal
 from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.services import dashboard_service
+from tests._card_charges import plan_charge
+from tests._card_payments import worked_out_payment
+from tests._card_terms import a_visa
 from tests._test_helpers import add_txn, dashboard_section, freeze_today
-from tests.test_services.test_card_payment_price import _card, _spend, _works_out
 
 
 def _pulse(seed_user, monkeypatch, day):
@@ -50,14 +52,14 @@ def test_bought_in_one_paycheck_and_paid_off_in_the_next(
     (ruling#5174; it was listed at $0.00 until task#5095).  It read
     $1,100.00 and $800.00 before the ruling.
     """
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
     add_txn(
         db.session, seed_user, seed_periods[0], "Rent", Decimal("300.00"),
         due_date=date(2026, 1, 6),
     )
     db.session.commit()
-    _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+    worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
     pulse = _pulse(seed_user, monkeypatch, date(2026, 1, 5))
 
@@ -74,9 +76,9 @@ def test_bought_in_one_paycheck_and_paid_off_in_the_next(
 
 def test_bought_and_paid_off_in_one_paycheck(seed_user, seed_periods, monkeypatch):
     """Bought Jan 14 with its row in the Jan 16 paycheck, read on Jan 16: $800, not $1,600."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 14))
-    _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[1], "800.00", date(2026, 1, 14))
+    worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
     pulse = _pulse(seed_user, monkeypatch, date(2026, 1, 16))
 

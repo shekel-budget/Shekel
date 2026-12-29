@@ -36,14 +36,11 @@ from app.services.cash_ledger._inputs import _load_inputs
 from app.services.pay_calendar import DerivedPeriod
 from app.services.cash_ledger._input_graph import DEFINITION, _load_options
 from tests._empty import EMPTY_LIST
+from tests._salary_profiles import job_paying, paycheck_of
 from tests._test_helpers import (
     NO_TAX_LAW,
     capture_sql_statements,
     create_savings_account,
-)
-from tests.test_services.test_income_service._helpers import (
-    _create_profile,
-    _make_salary_template,
 )
 
 from ._helpers import (
@@ -274,9 +271,9 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
     ):
         """A paycheck definition loaded with its salary link alone: no statement."""
         tax_law(NO_TAX_LAW)
-        paycheck = _make_salary_template(
+        paycheck = paycheck_of(
             seed_user,
-            _create_profile(seed_user["user"].id, seed_user["scenario"].id),
+            job_paying(seed_user["user"].id, seed_user["scenario"].id),
         )
         db.session.commit()
         saved = BalanceContext.build(seed_user["user"].id, _PRICED_ON).calendar(
@@ -381,9 +378,9 @@ def _every_arm(seed_user, seed_periods):
         seed_user, derive=False, extra=Decimal("150.00"),
         to_account=_mortgage(seed_user, name="Second Mortgage"),
     )
-    paycheck = _make_salary_template(
+    paycheck = paycheck_of(
         seed_user,
-        _create_profile(seed_user["user"].id, seed_user["scenario"].id),
+        job_paying(seed_user["user"].id, seed_user["scenario"].id),
     )
     db.session.commit()
     stated = {DefinitionDay(transaction, _PRICED_ON): "the transaction"}

@@ -20,20 +20,18 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from tests._card_charges import plan_charge
+from tests._card_payments import (
+    checking_and_card,
+    one_off_payment,
+    payday_payoff,
+    payment_due,
+    payment_price,
+    type_over_payment,
+)
+from tests._card_terms import a_visa
+from tests._typed_balances import true_up_card
 
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _payoff,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _one_off,
-    _price,
-    _row,
-    _spend,
-    _type_over,
-)
 
 _JAN_1 = date(2026, 1, 1)
 _JAN_3 = date(2026, 1, 3)
@@ -51,8 +49,8 @@ _FEB_2 = date(2026, 2, 2)
 @pytest.fixture(name="card")
 def _the_card(seed_user, seed_periods):
     """The module's card."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
     return card
 
 
@@ -72,18 +70,18 @@ class TestAPayoffTypedOver:
         500 = $200.00.  $500.00 typed because it was sent, and nobody said so: 500 - 300 =
         $200.00 and 1,000 - 300 - 200 = $500.00, $300.00 high until he says it is in there.
         """
-        payoff = _payoff(seed_user, card)
-        _type_over(_row(payoff, _JAN_16), "300.00")
-        _true_up(card, owed, _JAN_17)
+        payoff = payday_payoff(seed_user, card)
+        type_over_payment(payment_due(payoff, _JAN_16), "300.00")
+        true_up_card(card, owed, _JAN_17)
 
-        assert _balances(seed_user, card, _JAN_17, _JAN_17) == (
+        assert checking_and_card(seed_user, card, _JAN_17, _JAN_17) == (
             Decimal("1000.00"), -Decimal(owed),
         )
-        assert _balances(seed_user, card, _JAN_17, date(2026, 1, 18)) == (
+        assert checking_and_card(seed_user, card, _JAN_17, date(2026, 1, 18)) == (
             Decimal("700.00"), Decimal("300.00") - Decimal(owed),
         )
-        assert _price(payoff, _JAN_30, _JAN_17) == asked
-        assert _balances(seed_user, card, _JAN_17, _JAN_30)[0] == checking
+        assert payment_price(payoff, _JAN_30, _JAN_17) == asked
+        assert checking_and_card(seed_user, card, _JAN_17, _JAN_30)[0] == checking
 
 
 class TestItStaysStillToCome:
@@ -94,13 +92,13 @@ class TestItStaysStillToCome:
 
         The card: -$800.00, then 200 - 800 = -$600.00.  Checking: $1,000.00, then $800.00.
         """
-        _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_5)
-        _true_up(card, "800.00", _JAN_10)
+        one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_5)
+        true_up_card(card, "800.00", _JAN_10)
 
-        assert _balances(seed_user, card, _FEB_1, _FEB_1) == (
+        assert checking_and_card(seed_user, card, _FEB_1, _FEB_1) == (
             Decimal("1000.00"), Decimal("-800.00"),
         )
-        assert _balances(seed_user, card, _FEB_1, _FEB_2) == (
+        assert checking_and_card(seed_user, card, _FEB_1, _FEB_2) == (
             Decimal("800.00"), Decimal("-600.00"),
         )
 
@@ -109,11 +107,11 @@ class TestItStaysStillToCome:
 
         The opening held it until this task: checking paid it and the card never took it.
         """
-        _one_off(seed_user, card, seed_periods[0], "200.00", _JAN_1)
+        one_off_payment(seed_user, card, seed_periods[0], "200.00", _JAN_1)
 
-        assert _balances(seed_user, card, _JAN_11, _JAN_11) == (
+        assert checking_and_card(seed_user, card, _JAN_11, _JAN_11) == (
             Decimal("1000.00"), Decimal("-800.00"),
         )
-        assert _balances(seed_user, card, _JAN_11, _JAN_12) == (
+        assert checking_and_card(seed_user, card, _JAN_11, _JAN_12) == (
             Decimal("800.00"), Decimal("-600.00"),
         )

@@ -13,12 +13,9 @@ from app.exceptions import ValidationError
 from app.services import status_seam
 from app.services.row_valuation import settled_figure
 
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_transaction,
-    an_import,
-    shown_by_the_other_statement,
-)
+from tests._ledger_rows import a_transaction
+from tests._made_transfers import shown_by_the_other_statement
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import resolved_amount
 
 from ._helpers import _submit, _minted, _a_transfer, _payroll

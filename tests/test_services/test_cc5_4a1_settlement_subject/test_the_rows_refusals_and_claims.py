@@ -20,19 +20,16 @@ from app.services.transaction_service import settle_transaction
 from tests._empty import EMPTY_LIST
 from tests._events import matches
 from tests._explained import lines_explained_on
+from tests._made_transfers import shown_by_the_other_statement
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
     create_transfer,
     on_both_sides,
     undo_payment,
-)
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    an_import,
-    shown_by_the_other_statement,
 )
 
 from ._helpers import (

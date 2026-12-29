@@ -39,17 +39,13 @@ from app.services.cash_ledger import (
     definition_cash_by_row,
 )
 from app.services.recurrence import price_series_at
+from tests._salary_profiles import job_paying, one_time_raise, paycheck_of
 from tests._test_helpers import (
     NO_TAX_LAW,
     generate_row_of,
     make_expense_template,
     priced_alone,
     state_template_price,
-)
-from tests.test_services.test_income_service._helpers import (
-    _add_one_time_raise,
-    _create_profile,
-    _make_salary_template,
 )
 
 # The last day every walk here covers: past the horizon by three paydays.
@@ -172,11 +168,11 @@ class TestAPaycheckIsPricedOnItsOwnPaycheck:
         definition outright, its price being derived.
         """
         tax_law(NO_TAX_LAW)
-        profile = _create_profile(
+        profile = job_paying(
             seed_user["user"].id, seed_user["scenario"].id,
         )
-        _add_one_time_raise(profile, percentage="0.0300", effective_month=4)
-        template = _make_salary_template(seed_user, profile)
+        one_time_raise(profile, percentage="0.0300", effective_month=4)
+        template = paycheck_of(seed_user, profile)
         db.session.commit()
 
         assert _priced_projected_occurrences(template) == [
@@ -193,11 +189,11 @@ class TestAPaycheckIsPricedOnItsOwnPaycheck:
         estimate by the one its occurrence is placed on.
         """
         tax_law(NO_TAX_LAW)
-        profile = _create_profile(
+        profile = job_paying(
             seed_user["user"].id, seed_user["scenario"].id,
         )
-        _add_one_time_raise(profile, percentage="0.0300", effective_month=4)
-        template = _make_salary_template(seed_user, profile)
+        one_time_raise(profile, percentage="0.0300", effective_month=4)
+        template = paycheck_of(seed_user, profile)
         db.session.commit()
 
         estimate, row_amount = _estimate_and_row(template, seed_periods[1])
@@ -217,7 +213,7 @@ class TestAPaycheckIsPricedOnItsOwnPaycheck:
         $4,000.00 or at the bill's dormant $100.00.
         """
         tax_law(NO_TAX_LAW)
-        profile = _create_profile(
+        profile = job_paying(
             seed_user["user"].id, seed_user["scenario"].id,
         )
         template = make_expense_template(db.session, seed_user, amount="100.00")

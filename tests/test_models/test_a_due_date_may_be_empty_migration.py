@@ -29,6 +29,11 @@ from app.services.one_time_transfer import (
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import IncomeCreation, accept_match
 from tests._empty import EMPTY_LIST
+from tests._filed_lines import add_income
+from tests._made_transfers import a_transfer_line, make_transfer, transfers_of
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     constraint_name_from,
     create_account_of_type,
@@ -42,18 +47,6 @@ from tests._test_helpers import (
     one_off_row_of,
     require_a_due_date_again,
     run_migration_callable,
-)
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    add_income,
-    an_import,
-)
-from tests.test_services.test_statement_match.test_transfer._helpers import (
-    a_line,
-    make,
-    transfers_of,
 )
 
 M = load_migration_module("e5a91c7d3f28_a_due_date_may_be_empty.py")
@@ -464,8 +457,8 @@ class TestADaySomebodyGaveIsKept:
     def test_a_transfer_to_savings_a_bank_line_made(self, items):
         """The bank gave the day it posted."""
         payday = items.periods[0].start_date
-        make(
-            items.seed_user, a_line(items.seed_user, posted_on=payday), items.savings,
+        make_transfer(
+            items.seed_user, a_transfer_line(items.seed_user, posted_on=payday), items.savings,
         )
         db.session.commit()
         (transfer,) = transfers_of(items.seed_user)

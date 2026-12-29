@@ -19,22 +19,20 @@ import pytest
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
+from tests._definition_edits import edit_door, save_edit
+from tests._held_clock import held_at
+from tests._recurring_items import empty_savings, monthly_item, monthly_transfer, row_answering
 from tests._test_helpers import create_savings_account
 from tests.test_routes._coming_dates_list import asked_of, listed_by, listing_of
-from tests.test_routes.test_a_line_re_dated import _monthly, _pay, _savings
+from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_loans_start_keeps_each_place import _loan
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import (
-    _live_dates,
-    _saved,
-    _url,
-)
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
     _EVERY_PAYCHECK,
     _EVERY_WEEK,
     _set_up,
 )
-from tests.test_routes.test_card_repeating_row_moved import _move, _row_of, _standing
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_card_repeating_row_moved import _move
 
 _FEB_15 = date(2026, 2, 15)
 _FEB_25 = date(2026, 2, 25)
@@ -50,7 +48,7 @@ pytestmark = pytest.mark.usefixtures("seed_periods")
 @pytest.fixture(name="on_feb_16", autouse=True)
 def _on_feb_16():
     """Today is Feb 16, inside Feb 13's paycheck."""
-    with _held_at(date(2026, 2, 16)):
+    with held_at(date(2026, 2, 16)):
         yield
 
 
@@ -62,7 +60,7 @@ def _kind(request):
 
 def _asked(client, definition, **question):
     """What the route answers to *question*, sent as it is."""
-    return client.get(f"{_url(definition)}/coming-dates", query_string=question)
+    return client.get(f"{edit_door(definition)}/coming-dates", query_string=question)
 
 
 class TestTheLineAboveTheList:
@@ -70,7 +68,7 @@ class TestTheLineAboveTheList:
 
     def test_nothing_changed(self, auth_client, seed_user, kind):
         """One date a line, and no columns to compare."""
-        listed = listed_by(auth_client, _monthly(seed_user, kind, _FEB_25))
+        listed = listed_by(auth_client, monthly_item(seed_user, kind, _FEB_25))
 
         assert listed.title == "Due next:"
         assert "After you save" not in listed.text
@@ -78,7 +76,7 @@ class TestTheLineAboveTheList:
     def test_a_date_typed_ahead(self, auth_client, seed_user, kind):
         """It asks which one the date is for, and the dots answer."""
         listed = listed_by(
-            auth_client, _monthly(seed_user, kind, _FEB_25), starts_on="2026-03-20",
+            auth_client, monthly_item(seed_user, kind, _FEB_25), starts_on="2026-03-20",
         )
 
         assert listed.title == f"Which {kind} is due Mar 20, 2026?"
@@ -86,7 +84,7 @@ class TestTheLineAboveTheList:
 
     def test_income_is_not_called_a_bill(self, auth_client, seed_user):
         """A paycheck from a side job is "one"."""
-        income = _monthly(seed_user, "bill", _FEB_25)
+        income = monthly_item(seed_user, "bill", _FEB_25)
         income.transaction_type_id = ref_cache.txn_type_id(TxnTypeEnum.INCOME)
         db.session.commit()
 
@@ -97,7 +95,7 @@ class TestTheLineAboveTheList:
     def test_a_date_gone_by(self, auth_client, seed_user, kind):
         """Feb 10 on Feb 16: the day alone, so there is nothing to pick."""
         listed = listed_by(
-            auth_client, _monthly(seed_user, kind, _FEB_25), starts_on="2026-02-10",
+            auth_client, monthly_item(seed_user, kind, _FEB_25), starts_on="2026-02-10",
         )
 
         assert listed.title == (
@@ -113,7 +111,7 @@ class TestTheLineAboveTheList:
         February's instead, so both have a dot.
         """
         listed = listed_by(
-            auth_client, _monthly(seed_user, kind, _FEB_25), interval_n="2",
+            auth_client, monthly_item(seed_user, kind, _FEB_25), interval_n="2",
         )
 
         assert listed.title == f"Which {kind} does the new schedule start with?"
@@ -125,8 +123,8 @@ class TestTheLineAboveTheList:
 
     def test_a_past_date_with_nothing_after_it(self, auth_client, seed_user, kind):
         """Stopping on Feb 20 with Feb 10 typed: the save says it changed no date."""
-        paying = _monthly(seed_user, kind, _FEB_25)
-        _pay(auth_client, _row_of(paying, _FEB_25))
+        paying = monthly_item(seed_user, kind, _FEB_25)
+        _pay(auth_client, row_answering(paying, _FEB_25))
 
         listed = listed_by(
             auth_client, paying, starts_on="2026-02-10",
@@ -150,8 +148,8 @@ class TestTheDotsOffered:
         February's or March's picked for Apr 25 would leave two due that day, which the
         save refuses.
         """
-        paying = _monthly(seed_user, kind, _FEB_25)
-        _move(auth_client, _row_of(paying, _APR_25), seed_periods[7])
+        paying = monthly_item(seed_user, kind, _FEB_25)
+        _move(auth_client, row_answering(paying, _APR_25), seed_periods[7])
 
         listed = listed_by(auth_client, paying, starts_on="2026-04-25")
 
@@ -166,23 +164,23 @@ class TestTheDotsOffered:
         the line.  The save gives it to April's, so the list marks April's and the dot posts.
         The list is in the order they are due: Mar 28, April's Apr 26, March's Apr 28.
         """
-        paying = _monthly(seed_user, kind, _FEB_25)
-        _move(auth_client, _row_of(paying, _APR_25), seed_periods[7])
-        _saved(auth_client, paying, starts_on="2026-03-28", next_due_taken_by="1")
+        paying = monthly_item(seed_user, kind, _FEB_25)
+        _move(auth_client, row_answering(paying, _APR_25), seed_periods[7])
+        save_edit(auth_client, paying, starts_on="2026-03-28", next_due_taken_by="1")
         assert _live_dates(paying) == [date(2026, 3, 28), _APR_25, date(2026, 4, 28)]
 
         listed = listed_by(auth_client, paying, starts_on="2026-04-26")
         assert (listed.marked, listed.dots) == ([3], [1, 3, 2])
 
-        _saved(auth_client, paying, starts_on="2026-04-26", next_due_taken_by="3")
+        save_edit(auth_client, paying, starts_on="2026-04-26", next_due_taken_by="3")
         assert _live_dates(paying)[:3] == [
             date(2026, 3, 28), date(2026, 4, 26), date(2026, 4, 28),
         ]
 
     def test_a_pick_that_is_no_longer_possible(self, auth_client, seed_user, kind):
         """February's is paid in another tab after its dot was pressed: March's is marked."""
-        paying = _monthly(seed_user, kind, _FEB_25)
-        _pay(auth_client, _row_of(paying, _FEB_25))
+        paying = monthly_item(seed_user, kind, _FEB_25)
+        _pay(auth_client, row_answering(paying, _FEB_25))
 
         listed = listed_by(
             auth_client, paying, starts_on="2026-03-20", next_due_taken_by="1",
@@ -236,9 +234,9 @@ class TestATransferMovedOntoALoan:
 
         March's payment is due Mar 1 and April's Apr 1; there is no date to type and no dot.
         """
-        extra = _standing(seed_user, _savings(seed_user), _FEB_15, price="100.00")
+        extra = monthly_transfer(seed_user, empty_savings(seed_user), _FEB_15, price="100.00")
         loan = _loan(seed_user, date(2025, 12, 10))
-        _pay(auth_client, _row_of(extra, _FEB_15))
+        _pay(auth_client, row_answering(extra, _FEB_15))
         moved = {"to_account_id": str(loan.id)}
 
         listed = listed_by(auth_client, extra, **moved)
@@ -247,7 +245,7 @@ class TestATransferMovedOntoALoan:
         assert dates[:3] == [date(2026, 3, 1), date(2026, 4, 1), date(2026, 5, 1)]
         assert not listed.dots
 
-        _saved(auth_client, extra, **moved)
+        save_edit(auth_client, extra, **moved)
         assert _live_dates(extra) == [_FEB_15, *dates[:3]]
 
 
@@ -256,7 +254,7 @@ class TestAHalfFilledForm:
 
     def test_an_end_with_no_date_yet(self, auth_client, seed_user, kind):
         """"On a date" just chosen: one quiet line, as a create form shows."""
-        paying = _monthly(seed_user, kind, _FEB_25)
+        paying = monthly_item(seed_user, kind, _FEB_25)
 
         listed = listed_by(
             auth_client, paying, recurrence_end_mode="on_date", end_date="",
@@ -283,7 +281,7 @@ class TestAHalfFilledForm:
 
     def test_an_emptied_date_box(self, auth_client, seed_user, kind):
         """An empty box leaves the dates alone, so the list is the one it opened on."""
-        paying = _monthly(seed_user, kind, _FEB_25)
+        paying = monthly_item(seed_user, kind, _FEB_25)
 
         assert listed_by(auth_client, paying, starts_on="") == listed_by(auth_client, paying)
 
@@ -301,13 +299,13 @@ class TestWhichFormsAskForIt:
 
     def test_a_transfer_that_does_not_repeat_keeps_it_too(self, auth_client, seed_user):
         """It has no dates to list, and its route says so."""
-        once = _monthly(seed_user, "transfer", _FEB_25)
+        once = monthly_item(seed_user, "transfer", _FEB_25)
         question = asked_of(auth_client, once)
         db.session.delete(once.recurrence_rule)
         db.session.commit()
 
         assert "data-coming-dates-url" not in (
-            auth_client.get(f"{_url(once)}/edit").data.decode()
+            auth_client.get(f"{edit_door(once)}/edit").data.decode()
         )
         answer = _asked(auth_client, once, **question)
         assert listing_of(answer.data.decode()).text == _NOTHING_TO_PREVIEW
@@ -320,7 +318,7 @@ class TestWhoseItIs:
         self, auth_client, second_auth_client, seed_user, kind,
     ):
         """The same question is answered for its owner."""
-        paying = _monthly(seed_user, kind, _FEB_25)
+        paying = monthly_item(seed_user, kind, _FEB_25)
         question = asked_of(auth_client, paying)
 
         assert _asked(second_auth_client, paying, **question).status_code == 404
@@ -330,7 +328,7 @@ class TestWhoseItIs:
         self, auth_client, seed_user, seed_second_user, kind,
     ):
         """Named in each account box the form has."""
-        paying = _monthly(seed_user, kind, _FEB_25)
+        paying = monthly_item(seed_user, kind, _FEB_25)
         question = asked_of(auth_client, paying)
         theirs = create_savings_account(
             seed_second_user, db.session, "Theirs", Decimal("1.00"),

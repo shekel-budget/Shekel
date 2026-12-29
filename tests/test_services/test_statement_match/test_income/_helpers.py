@@ -10,14 +10,9 @@ from app.services.statement_match import (
     ReviewedBatch,
     apply_reviewed,
 )
-
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    add_income,
-    an_import,
-    answered,
-)
+from tests._filed_lines import add_income, answered
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 
 
 def _a_deposit(seed_user, amount="0.15", **kwargs):

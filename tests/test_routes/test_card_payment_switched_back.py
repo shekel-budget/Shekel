@@ -30,8 +30,12 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services.old_card_payment import is_an_old_payment
+from tests._card_charges import plan_charge
+from tests._card_payments import checking_and_card, due_date_payment, payday_payoff
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_TUPLE
 from tests._events import events_of
+from tests._held_clock import held_at
 from tests._test_helpers import restate_account_opening
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_routes.test_a_line_re_dated import _pay
@@ -42,7 +46,6 @@ from tests.test_routes.test_a_terms_change_moves_the_payments import (
 )
 from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_routes.test_card_repeating_row_moved import _save
-from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_routes.test_card_switched_to_paydays import (
     _is_there,
     _live,
@@ -54,12 +57,6 @@ from tests.test_routes.test_the_card_payment_door import (
     _read_chooser,
     _switch,
 )
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _payoff,
-    _scheduled,
-)
-from tests.test_services.test_card_payment_price import _card, _spend
 
 _ZERO = Decimal("0.00")
 _EIGHT_HUNDRED = Decimal("800.00")
@@ -90,28 +87,28 @@ def _today():
 @pytest.fixture(name="clock", autouse=True)
 def _clock(today):
     """Hold both clocks on *today*, ahead of the login."""
-    with _held_at(today):
+    with held_at(today):
         yield
 
 
 @pytest.fixture(name="card")
 def _the_card(seed_user, seed_periods):
     """The module's card, holding the $800.00."""
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
     return card
 
 
 @pytest.fixture(name="due")
 def _on_due_dates(card, seed_user):
     """The card and its payment, the statement balance on each due date."""
-    return card, _scheduled(seed_user, card)
+    return card, due_date_payment(seed_user, card)
 
 
 @pytest.fixture(name="paydays")
 def _on_paydays(card, seed_user):
     """The card and its payment, everything on the card each payday."""
-    return card, _payoff(seed_user, card)
+    return card, payday_payoff(seed_user, card)
 
 
 def _switched(client, card, choice):
@@ -166,7 +163,7 @@ class TestOneTheFirstSwitchLeftCancelled:
         )
         assert _figure(kept, seed_user) == _EIGHT_HUNDRED
         paid_by = _FEB_26 if moved else _JAN_29
-        assert _balances(seed_user, card, _JAN_22, paid_by) == (Decimal("200.00"), _ZERO)
+        assert checking_and_card(seed_user, card, _JAN_22, paid_by) == (Decimal("200.00"), _ZERO)
 
     def test_one_paid_and_undone_in_between_is_planned_again(
         self, due, auth_client, seed_user,
@@ -190,7 +187,7 @@ class TestOneTheFirstSwitchLeftCancelled:
 
         assert _status(row) is StatusEnum.PROJECTED
         assert _figure(row.id, seed_user) == _EIGHT_HUNDRED
-        assert _balances(seed_user, card, _JAN_22, _JAN_29) == (Decimal("200.00"), _ZERO)
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_29) == (Decimal("200.00"), _ZERO)
 
     def test_a_paydays_own_comes_back_the_same_way(self, paydays, auth_client, seed_user):
         """Jan 30's noted, to due dates and back: one payment that payday, its note on it."""
@@ -269,7 +266,7 @@ class TestAPaydaysPaymentLeftBehind:
         takes the $50.00.  Jan 30's, left unpaid beside them, paid it four weeks early.
         """
         card, payment = paydays
-        _spend(seed_user, card, seed_periods[1], "50.00", _JAN_28)
+        plan_charge(seed_user, card, seed_periods[1], "50.00", _JAN_28)
         row = _row_on(payment, _JAN_30)
         _noted(auth_client, row)
 
@@ -282,10 +279,10 @@ class TestAPaydaysPaymentLeftBehind:
         assert (_status(row), row.notes) == (StatusEnum.CANCELLED, "call them")
         assert events_of(row) == EMPTY_TUPLE
         assert _figure(_row_on(payment, _FEB_27).id, seed_user) == Decimal("50.00")
-        assert _balances(seed_user, card, _JAN_22, _FEB_26) == (
+        assert checking_and_card(seed_user, card, _JAN_22, _FEB_26) == (
             Decimal("200.00"), Decimal("-50.00"),
         )
-        assert _balances(seed_user, card, _JAN_22, _FEB_27) == (Decimal("150.00"), _ZERO)
+        assert checking_and_card(seed_user, card, _JAN_22, _FEB_27) == (Decimal("150.00"), _ZERO)
 
     def test_one_from_an_ended_paycheck_goes_too(self, paydays, auth_client):
         """Jan 2's and Jan 16's, never marked Paid, are removed, and both are named."""
@@ -333,7 +330,7 @@ class TestAPaydaysPaymentLeftBehind:
         assert _status(row) is StatusEnum.CANCELLED
         assert events_of(row) == EMPTY_TUPLE
         assert _figure(_row_on(payment, _JAN_27).id, seed_user) == _EIGHT_HUNDRED
-        assert _balances(seed_user, card, _JAN_22, _JAN_29) == (Decimal("200.00"), _ZERO)
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_29) == (Decimal("200.00"), _ZERO)
 
     def test_a_cancelled_one_is_refused_when_set_back(self, paydays, auth_client):
         """Its page says why and offers no way back; a save made by hand meets the same."""

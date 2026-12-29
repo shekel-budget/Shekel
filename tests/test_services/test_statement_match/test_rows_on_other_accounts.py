@@ -24,22 +24,17 @@ from app.services.transaction_service import settle_transaction
 from tests._empty import EMPTY_DICT, EMPTY_LIST, EMPTY_TUPLE
 from tests._events import payment_of
 from tests._cards import add_card, add_savings
+from tests._ledger_rows import a_purchase, a_transaction, an_unpriced_bill
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
+    a_later_period,
     capture_sql_statements,
     create_account_of_type,
     create_settled_transfer,
     create_transfer,
     undo_payment,
-)
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_later_period,
-    a_purchase,
-    a_scope,
-    a_submission,
-    a_transaction,
-    an_import,
-    an_unpriced_bill,
 )
 
 #: A day inside the bootstrap paycheck, and one inside the paycheck after it.

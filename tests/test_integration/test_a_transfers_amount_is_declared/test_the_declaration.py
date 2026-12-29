@@ -18,7 +18,7 @@ from tests._test_helpers import (
     capture_sql_statements,
     transfer_amount,
 )
-from tests.test_integration.test_transfer_settle_freeze._helpers import _derived_loan_transfer
+from tests.test_integration._live_loan_transfer import first_loan_payment
 
 from ._helpers import _CONTRACT, _plain_transfer
 
@@ -105,7 +105,7 @@ class TestTheAmountModelsOwnEagerLoad:
         installment's dates are read off the transfer BEFORE the session is
         expired, so reading them loads nothing the capture would miss.
         """
-        xfer = _derived_loan_transfer(seed_user, seed_periods)
+        xfer = first_loan_payment(seed_user, seed_periods)
         checking, loan_id = xfer.from_account_id, xfer.to_account_id
         due_date = xfer.due_date
         scenario_id = seed_user["scenario"].id

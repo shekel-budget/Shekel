@@ -25,10 +25,7 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import CardPaymentModeEnum, StatusEnum
-from app.extensions import db
-from app.services import transfer_service
+from app.enums import CardPaymentModeEnum
 from app.services.balance_at import (
     BalanceContext,
     _cash_fold,
@@ -47,26 +44,17 @@ from app.services.balance_at._card_cycle_doors import card_interest
 from app.services.balance_at._card_interest import interest_at
 from app.services.card_interest import AprNotStated
 from app.services.card_statement import statement_sequence
-from tests.test_services.test_card_interest_for_a_cycle import (
-    _at_29,
-    _bought,
-    _opened_owing,
-    _paid,
-    _spent,
+from tests._card_charges import (
+    envelope_on_card as _bought_on_the_visa,
+    post_charge,
+    visa_at_29_owing_800,
 )
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _price,
-    _row,
-    _works_out,
-)
-from tests.test_services.test_card_rewards import (
-    _bought as _bought_on_the_visa,
-    _day,
-    _period,
-    _visa,
-)
+from tests._card_payments import cancel_payment_due, payment_price, worked_out_payment
+from tests._card_terms import a_visa, at_29_percent, visa_earning_cash_back, visa_opened_owing
+from tests._test_helpers import paycheck_holding
+from tests._typed_balances import true_up_card
+from tests.test_services.test_card_interest_for_a_cycle import _paid
+from tests.test_services.test_card_rewards import _day
 
 _ZERO = Decimal("0.00")
 _JAN_3 = date(2026, 1, 3)
@@ -100,15 +88,6 @@ def _owes(card, day, as_of=_APR_6):
     return -cash_balance_at(card, _pass(card, as_of), day)
 
 
-def _cancelled(template, due):
-    """Cancel *template*'s row dated *due*, committed."""
-    row = _row(template, due)
-    transfer_service.update_transfer(
-        row.id, row.user_id, status_id=ref_cache.status_id(StatusEnum.CANCELLED),
-    )
-    db.session.commit()
-
-
 class TestTheChargeAndThePaymentsAfterIt:
     """$500 of the $800.00 paid Jan 20, and the statement balance from Feb 27 on, read Feb 6.
 
@@ -121,15 +100,15 @@ class TestTheChargeAndThePaymentsAfterIt:
     @pytest.fixture(name="card")
     def _paid_in_part(self, seed_user, seed_periods):
         """The card, Jan 27's row cancelled."""
-        card = _bought(seed_user, seed_periods)
+        card = visa_at_29_owing_800(seed_user, seed_periods)
         _paid(seed_user, card, seed_periods[1], ("500.00", _JAN_20, _JAN_20))
         return card
 
     @pytest.fixture(name="template")
     def _template(self, seed_user, card):
         """The statement balance paid on each due date from Feb 27."""
-        template = _works_out(seed_user, card, _STATEMENT, on_due_dates=True)
-        _cancelled(template, _JAN_27)
+        template = worked_out_payment(seed_user, card, _STATEMENT, on_due_dates=True)
+        cancel_payment_due(template, _JAN_27)
         return template
 
     @pytest.mark.usefixtures("template")
@@ -144,7 +123,7 @@ class TestTheChargeAndThePaymentsAfterIt:
     def test_each_payment_asks_what_the_closes_before_it_charged(self, template):
         """$307.48, $5.20 and $0.00, on checking's side as on the card's."""
         assert [
-            _price(template, due, _FEB_6) for due in (_FEB_27, _MAR_27, _APR_27)
+            payment_price(template, due, _FEB_6) for due in (_FEB_27, _MAR_27, _APR_27)
         ] == [Decimal("307.48"), Decimal("5.20"), _ZERO]
 
     @pytest.mark.usefixtures("template")
@@ -170,7 +149,7 @@ class TestTheChargeAndThePaymentsAfterIt:
 
     def test_a_payment_left_out_charges_what_it_would_have(self, seed_user, seed_periods):
         """The $500 undone, all $800.00 was missed: Feb 5 owes 800 + 19.94 = $819.94."""
-        card = _bought(seed_user, seed_periods)
+        card = visa_at_29_owing_800(seed_user, seed_periods)
         _paid(seed_user, card, seed_periods[1], ("500.00", _JAN_20, _JAN_20))
         ctx = _pass(card, _FEB_6)
         (paid,) = books_lines_on(card, ctx, _JAN_20)
@@ -210,18 +189,18 @@ class TestABalanceTypedAfterTheClose:
         Pylint: ``too-many-arguments`` (7/5), ``too-many-positional-arguments`` (7/5)
         -- the two seeds beside one row of the Decision's table.
         """
-        card = _bought(seed_user, seed_periods)
+        card = visa_at_29_owing_800(seed_user, seed_periods)
         if bought is not None:
-            _spent(seed_user, card, seed_periods[0], bought, _JAN_10)
-        template = _works_out(seed_user, card, _STATEMENT, on_due_dates=True)
-        _true_up(card, typed, _FEB_10)
+            post_charge(seed_user, card, seed_periods[0], bought, _JAN_10)
+        template = worked_out_payment(seed_user, card, _STATEMENT, on_due_dates=True)
+        true_up_card(card, typed, _FEB_10)
 
         assert card_interest(card, _pass(card, _FEB_20), _FEB_5) == Decimal(charged)
         assert [_owes(card, day, _FEB_20) for day in (_FEB_10, _FEB_20)] == [
             Decimal(typed), Decimal(typed),
         ]
         assert (
-            _price(template, _JAN_27, _FEB_20), _price(template, _FEB_27, _FEB_20),
+            payment_price(template, _JAN_27, _FEB_20), payment_price(template, _FEB_27, _FEB_20),
         ) == tuple(Decimal(each) for each in asked)
 
     @pytest.mark.parametrize(("typed_on", "owed_before"), [
@@ -234,8 +213,8 @@ class TestABalanceTypedAfterTheClose:
 
         Feb 4 owes $800.00 and Feb 5 $819.94 either way.
         """
-        card = _bought(seed_user, seed_periods)
-        _true_up(card, "819.94", typed_on)
+        card = visa_at_29_owing_800(seed_user, seed_periods)
+        true_up_card(card, "819.94", typed_on)
         eve = date.fromordinal(typed_on.toordinal() - 1)
 
         assert _owes(card, eve) == owed_before
@@ -254,8 +233,8 @@ class TestABalanceTypedAfterTheClose:
         $19.94 is taken as sent then, and the $800.00 accrues from the first day
         (``test_card_payment_known_by_the_due_date.py``).
         """
-        card = _bought(seed_user, seed_periods)
-        _true_up(card, "800.00", _FEB_10)
+        card = visa_at_29_owing_800(seed_user, seed_periods)
+        true_up_card(card, "800.00", _FEB_10)
 
         assert card_interest(card, _pass(card, _FEB_20), _MAR_5) == Decimal("18.05")
 
@@ -265,8 +244,8 @@ class TestWhatIsNotWorkedOut:
 
     def test_no_apr_stated(self, seed_user, seed_periods):
         """$800.00 missed and no rate: $800.00 still, on every close."""
-        card = _card(seed_user)
-        _spent(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+        card = a_visa(seed_user)
+        post_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
 
         assert card_interest(card, _pass(card), _FEB_5) == AprNotStated(on=date(2026, 1, 6))
         assert [_owes(card, day) for day in (_FEB_5, _MAR_5, _APR_5)] == [
@@ -276,7 +255,7 @@ class TestWhatIsNotWorkedOut:
     @pytest.mark.usefixtures("seed_periods")
     def test_a_statement_from_before_the_books(self, seed_user):
         """Opened Jan 5 owing $800.00: Feb 5's is not known, Mar 5's $17.99 is owed from Mar 5."""
-        card = _opened_owing(seed_user, "800.00", _JAN_5)
+        card = visa_opened_owing(seed_user, "800.00", _JAN_5)
 
         assert card_interest(card, _pass(card), _FEB_5) == StatementNotKnown(
             closes=date(2025, 12, 5),
@@ -288,7 +267,7 @@ class TestWhatIsNotWorkedOut:
     @pytest.mark.usefixtures("seed_periods")
     def test_the_close_the_books_open_on_is_in_the_opening(self, seed_user):
         """Opened Jan 5, a closing day: the $800.00 holds what it charged, so it is not asked."""
-        card = _opened_owing(seed_user, "800.00", _JAN_5)
+        card = visa_opened_owing(seed_user, "800.00", _JAN_5)
 
         assert _owes(card, _JAN_5) == Decimal("800.00")
         with pytest.raises(ValueError, match="after its books opened"):
@@ -301,7 +280,7 @@ class TestTheBooks:
     @pytest.fixture(name="card")
     def _missed(self, seed_user, seed_periods):
         """$800.00 bought Jan 3 and nothing paid: $19.94 on Feb 5, $18.44 on Mar 5."""
-        return _bought(seed_user, seed_periods)
+        return visa_at_29_owing_800(seed_user, seed_periods)
 
     def test_its_day_lists_it_by_name(self, card):
         """Feb 5: one line, $19.94 out of the card, no movement behind it and nothing waiting."""
@@ -320,7 +299,7 @@ class TestTheBooks:
 
     def test_the_books_agree_with_the_bank_that_charged_it(self, card):
         """$819.94 typed Feb 10: the books come to it, and the balance corrects nothing."""
-        _true_up(card, "819.94", _FEB_10)
+        true_up_card(card, "819.94", _FEB_10)
         ctx = _pass(card)
 
         difference = cash_outstanding_difference(card, ctx)
@@ -332,7 +311,7 @@ class TestTheBooks:
 
     def test_a_statement_says_nothing_was_lowered(self, card):
         """The same balance: neither January's statement nor February's names a drop."""
-        _true_up(card, "819.94", _FEB_10)
+        true_up_card(card, "819.94", _FEB_10)
         ctx = _pass(card)
 
         assert [
@@ -344,7 +323,7 @@ class TestTheBooks:
         """The paycheck holding Feb 5 owes $19.94 more, and none of it is a row or a gap."""
         before, column = (
             grid_balance_view(card, _pass(card)).columns[
-                _period(seed_periods, day).id
+                paycheck_holding(seed_periods, day).id
             ]
             for day in (_JAN_20, _FEB_5)
         )
@@ -363,9 +342,9 @@ class TestTheBooks:
         books holding them all.  $100 bought Feb 10, $900.00 typed Feb 20 and $950.00
         on Mar 5, a closing day.
         """
-        _spent(seed_user, card, seed_periods[2], "100.00", _FEB_10)
-        _true_up(card, "900.00", _FEB_20)
-        _true_up(card, "950.00", _MAR_5)
+        post_charge(seed_user, card, seed_periods[2], "100.00", _FEB_10)
+        true_up_card(card, "900.00", _FEB_20)
+        true_up_card(card, "950.00", _MAR_5)
         ctx = _pass(card)
 
         held = [
@@ -398,16 +377,16 @@ class TestOnePassIsEnough:
         Read before Feb 10, nothing typed says Jan 27's row had not gone, so it is
         cancelled there: January's statement is missed in every case, and charged.
         """
-        card = _bought(seed_user, seed_periods)
-        _spent(seed_user, card, seed_periods[2], "450.00", _FEB_4)
-        _spent(seed_user, card, seed_periods[4], "120.00", date(2026, 3, 3))
-        _spent(seed_user, card, seed_periods[5], "75.00", date(2026, 3, 20))
-        template = _works_out(seed_user, card, mode, on_due_dates=True)
+        card = visa_at_29_owing_800(seed_user, seed_periods)
+        post_charge(seed_user, card, seed_periods[2], "450.00", _FEB_4)
+        post_charge(seed_user, card, seed_periods[4], "120.00", date(2026, 3, 3))
+        post_charge(seed_user, card, seed_periods[5], "75.00", date(2026, 3, 20))
+        template = worked_out_payment(seed_user, card, mode, on_due_dates=True)
         if as_of < _FEB_10:
-            _cancelled(template, _JAN_27)
+            cancel_payment_due(template, _JAN_27)
         for typed, on in (("1200.00", _FEB_10), ("1310.00", _MAR_5)):
             if on <= as_of:
-                _true_up(card, typed, on)
+                true_up_card(card, typed, on)
         ctx = _pass(card, as_of)
         payments = _cash_fold.assembled_fold(card, ctx).card_payments
         pricing = payments.pricing
@@ -437,15 +416,15 @@ class TestAPaymentTheCardRedeemsOff:
     @staticmethod
     def _read(seed_user, seed_periods, *, paid):
         """The card, its payment's template and the pass, with *paid* in on Feb 20."""
-        card = _at_29(_visa(seed_user))
-        template = _works_out(seed_user, card, _STATEMENT, on_due_dates=True)
+        card = at_29_percent(visa_earning_cash_back(seed_user))
+        template = worked_out_payment(seed_user, card, _STATEMENT, on_due_dates=True)
         for due in (_JAN_27, _FEB_27):
-            _cancelled(template, due)
+            cancel_payment_due(template, due)
         for amount, on in (("1250.00", _day(2, 3)), ("100.00", _day(3, 3))):
             _bought_on_the_visa(seed_user, seed_periods, card, (amount, on, on))
         if paid is not None:
             _paid(
-                seed_user, card, _period(seed_periods, _FEB_20),
+                seed_user, card, paycheck_holding(seed_periods, _FEB_20),
                 (paid, _FEB_20, _FEB_20),
             )
         return card, template, _pass(card, date(2026, 3, 10))
@@ -462,7 +441,7 @@ class TestAPaymentTheCardRedeemsOff:
         card, template, ctx = self._read(seed_user, seed_periods, paid="1225.00")
 
         assert card_interest(card, ctx, _MAR_5) == _ZERO
-        assert _price(template, _MAR_27, ctx.as_of) == Decimal("100.00")
+        assert payment_price(template, _MAR_27, ctx.as_of) == Decimal("100.00")
         assert [
             (each.dated_on, each.less) for each in payments_lowered_on(card, ctx).values()
         ] == [(_MAR_27, Decimal("25.00"))]
@@ -477,7 +456,7 @@ class TestAPaymentTheCardRedeemsOff:
         card, template, ctx = self._read(seed_user, seed_periods, paid=None)
 
         assert card_interest(card, ctx, _MAR_5) == Decimal("27.78")
-        assert _price(template, _MAR_27, ctx.as_of) == Decimal("1352.78")
+        assert payment_price(template, _MAR_27, ctx.as_of) == Decimal("1352.78")
         assert [
             (each.dated_on, each.less) for each in payments_lowered_on(card, ctx).values()
         ] == [(_MAR_27, Decimal("25.00"))]

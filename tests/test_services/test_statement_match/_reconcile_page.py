@@ -1,19 +1,15 @@
-"""The helpers and constants every part of this package shares: the module-level helpers of
-``tests/test_services/test_statement_match/test_reconcile.py``, moved verbatim by
-``tools/split``.
-"""
+"""The Reconcile page as its producer builds it, one tab at a time, and the cards on it."""
 
 from app.services.statement_match import reconcile_page, REGISTER_LIMIT
-
-from tests.test_services.test_statement_match._builders import a_scope
+from tests._review_pass import a_scope
 
 
 #: What SECU files a card payment under, which ruling **R-GJ** reads: a
 #: merchant a source files as paying an account the owner holds.
-_CARD_PAYMENT = "Financial Services/Credit Card Payment"
+CARD_PAYMENT = "Financial Services/Credit Card Payment"
 
 
-def _page(seed_user, tab, agreement=None, limit=REGISTER_LIMIT):
+def a_tab(seed_user, tab, agreement=None, limit=REGISTER_LIMIT):
     """Return the Reconcile page for one tab of the seeded account.
 
     Args:
@@ -32,7 +28,7 @@ def _page(seed_user, tab, agreement=None, limit=REGISTER_LIMIT):
     return reconcile_page(a_scope(seed_user), agreement, tab, limit)
 
 
-def _cards(page):
+def cards_on(page):
     """Return every card on a page, across its sections.
 
     Args:
@@ -44,7 +40,7 @@ def _cards(page):
     return [card for section in page.sections for card in section.cards]
 
 
-def _counts(page):
+def tab_counts(page):
     """Return the tab bar as a plain dict.
 
     Args:

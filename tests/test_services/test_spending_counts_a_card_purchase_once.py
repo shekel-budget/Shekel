@@ -17,6 +17,7 @@ COALESCE(due_date, period start) attribution rule.
 from datetime import date
 from decimal import Decimal
 
+from app.enums import StatusEnum
 from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import (
@@ -24,8 +25,7 @@ from app.services.spending_report_service import (
     compute_spending_report,
 )
 from tests._cards import add_card
-from tests._test_helpers import create_savings_account, create_settled_transfer
-from tests.test_services.test_spending_report_service._helpers import _txn
+from tests._test_helpers import add_txn, create_savings_account, create_settled_transfer
 
 _JANUARY = SpendingWindow(window_type="month", month=1, year=2026)
 _JAN_3 = date(2026, 1, 3)
@@ -43,9 +43,9 @@ def _bought_and_paid_off(seed_user, seed_periods):
         The card.
     """
     card = add_card(seed_user)
-    _txn(
-        seed_user, seed_periods[0], "Groceries", "Groceries", "800.00",
-        account=card, due_date=_JAN_3, settled_on=_JAN_3,
+    add_txn(
+        db.session, seed_user, seed_periods[0], "Groceries", "800.00", account=card,
+        category_key="Groceries", status_enum=StatusEnum.DONE, due_date=_JAN_3, settled_on=_JAN_3,
     )
     create_settled_transfer(
         seed_user, seed_user["account"], card, seed_periods[1],

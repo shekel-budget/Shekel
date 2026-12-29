@@ -16,6 +16,7 @@ Every door runs through its ROUTE, and every refusal is graded by re-reading
 the rows after the request ended, so a write the route staged and a rollback
 did not undo cannot pass for a refusal.
 """
+from datetime import timedelta
 import html as html_lib
 from decimal import Decimal
 
@@ -33,19 +34,17 @@ from app.services.balance_at import BalanceContext
 from app.services.deleted_month_return import bring_back, months_to_bring_back
 from app.services.recurrence import RecurrenceResolutionError
 from tests._events import all_events, events_of, payment_of, side_on
+from tests._planned_rows import (
+    account_opened_early,
+    account_with_planned_rows,
+    paycheck_save_into,
+    planned_transfers_of,
+)
 from tests._test_helpers import months_deleted
 from tests.test_routes._undo_button import said, undo_button
-from tests.test_routes.test_archived_rows_bound_the_books import (
-    _forecast,
-    _monthly_save_into,
-    _restate_directly,
-    _transfers,
-)
-from tests.test_services.test_opening_restatement_planned_rows import (
-    _ONE_DAY,
-    _account_opened_early,
-    _account_with_projected_rows,
-)
+from tests.test_routes.test_archived_rows_bound_the_books import _forecast, _restate_directly
+
+_ONE_DAY = timedelta(days=1)
 
 
 class TestATransactionsRevert:
@@ -174,9 +173,9 @@ class TestATransfersRevert:
         balance:X-bi-6-4d-2).
         """
         with app.app_context():
-            savings = _account_opened_early(seed_user, name="Revert savings")
-            template_id = _monthly_save_into(seed_user, seed_periods, savings).id
-            first = min(_transfers(template_id), key=lambda row: row.due_date)
+            savings = account_opened_early(seed_user, name="Revert savings")
+            template_id = paycheck_save_into(seed_user, seed_periods, savings).id
+            first = min(planned_transfers_of(template_id), key=lambda row: row.due_date)
             first_id, first_due = first.id, first.due_date
             assert auth_client.post(
                 f"/transfers/instance/{first_id}/mark-done",
@@ -215,10 +214,10 @@ class TestATransfersRevert:
         the service: no page sends both.
         """
         with app.app_context():
-            savings = _account_opened_early(seed_user, name="Revert savings")
-            template_id = _monthly_save_into(seed_user, seed_periods, savings).id
+            savings = account_opened_early(seed_user, name="Revert savings")
+            template_id = paycheck_save_into(seed_user, seed_periods, savings).id
             first, second = sorted(
-                _transfers(template_id), key=lambda row: row.due_date,
+                planned_transfers_of(template_id), key=lambda row: row.due_date,
             )[:2]
             opens_on, second_id = first.due_date, second.id
             for row_id in (first.id, second_id):
@@ -271,9 +270,9 @@ class TestThePaidPageSaysSo:
     ):
         """The transfer's page the same, both its sides standing after the press."""
         with app.app_context():
-            savings = _account_opened_early(seed_user, name="Revert savings")
-            template_id = _monthly_save_into(seed_user, seed_periods, savings).id
-            first = min(_transfers(template_id), key=lambda row: row.due_date)
+            savings = account_opened_early(seed_user, name="Revert savings")
+            template_id = paycheck_save_into(seed_user, seed_periods, savings).id
+            first = min(planned_transfers_of(template_id), key=lambda row: row.due_date)
             first_id, first_due = first.id, first.due_date
             assert auth_client.post(
                 f"/transfers/instance/{first_id}/mark-done",
@@ -330,9 +329,9 @@ class TestTheCancelledCardSaysSo:
     ):
         """The transfer's card the same."""
         with app.app_context():
-            savings = _account_opened_early(seed_user, name="Revert savings")
-            template_id = _monthly_save_into(seed_user, seed_periods, savings).id
-            first = min(_transfers(template_id), key=lambda row: row.due_date)
+            savings = account_opened_early(seed_user, name="Revert savings")
+            template_id = paycheck_save_into(seed_user, seed_periods, savings).id
+            first = min(planned_transfers_of(template_id), key=lambda row: row.due_date)
             first_id, first_due = first.id, first.due_date
             door = f"/transfers/instance/{first_id}"
             assert auth_client.post(f"{door}/cancel").status_code == 200
@@ -414,7 +413,7 @@ class TestADeletedTransferIsNotAPlan:
             _savings, template_id, first_id, first_due = _paid_then_held(
                 auth_client, seed_user, seed_periods,
             )
-            others = {row.id for row in _transfers(template_id)} - {first_id}
+            others = {row.id for row in planned_transfers_of(template_id)} - {first_id}
             assert auth_client.delete(
                 f"/transfers/instance/{first_id}",
             ).status_code == 200
@@ -429,7 +428,7 @@ class TestADeletedTransferIsNotAPlan:
             assert resp.status_code == 200
             assert b"stays deleted" not in resp.data
             db.session.expire_all()
-            assert {row.id for row in _transfers(template_id)} == others
+            assert {row.id for row in planned_transfers_of(template_id)} == others
             template = db.session.get(TransferTemplate, template_id)
             assert months_deleted(template) == [(1, None)]
             ctx = BalanceContext.build(seed_user["user"].id)
@@ -442,9 +441,9 @@ class TestADeletedTransferIsNotAPlan:
     ):
         """No books hold it: brought back, it is live and empty."""
         with app.app_context():
-            savings = _account_opened_early(seed_user, name="Revert savings")
-            template_id = _monthly_save_into(seed_user, seed_periods, savings).id
-            first = min(_transfers(template_id), key=lambda row: row.due_date)
+            savings = account_opened_early(seed_user, name="Revert savings")
+            template_id = paycheck_save_into(seed_user, seed_periods, savings).id
+            first = min(planned_transfers_of(template_id), key=lambda row: row.due_date)
             first_id, first_due = first.id, first.due_date
             assert auth_client.post(
                 f"/transfers/instance/{first_id}/mark-done",
@@ -460,7 +459,9 @@ class TestADeletedTransferIsNotAPlan:
             db.session.commit()
 
             db.session.expire_all()
-            (back,) = (row for row in _transfers(template_id) if row.due_date == first_due)
+            (
+                back,
+            ) = (row for row in planned_transfers_of(template_id) if row.due_date == first_due)
             assert _transfer_and_sides(back.id) == [
                 (_projected(), None), (_projected(), None), (_projected(), None),
             ]
@@ -499,7 +500,7 @@ def _first_rent_row(seed_user, seed_periods):
     Returns:
         ``(account, first_id, first_due)``.
     """
-    account, rows = _account_with_projected_rows(seed_user, seed_periods)
+    account, rows = account_with_planned_rows(seed_user, seed_periods)
     db.session.commit()
     first = min(rows, key=lambda row: row.due_date)
     return account, first.id, first.due_date
@@ -515,9 +516,9 @@ def _paid_then_held(auth_client, seed_user, seed_periods):
     Returns:
         ``(savings, template_id, first_id, first_due)``.
     """
-    savings = _account_opened_early(seed_user, name="Revert savings")
-    template_id = _monthly_save_into(seed_user, seed_periods, savings).id
-    first = min(_transfers(template_id), key=lambda row: row.due_date)
+    savings = account_opened_early(seed_user, name="Revert savings")
+    template_id = paycheck_save_into(seed_user, seed_periods, savings).id
+    first = min(planned_transfers_of(template_id), key=lambda row: row.due_date)
     first_id, first_due = first.id, first.due_date
     assert auth_client.post(
         f"/transfers/instance/{first_id}/mark-done",

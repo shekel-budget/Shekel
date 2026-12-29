@@ -35,18 +35,12 @@ from app.utils.dates import display_today
 from tests._card_items import held_cash_back_item
 from tests._empty import EMPTY_TUPLE
 from tests._events import all_events, bought, events_of
+from tests._filed_lines import add_income, add_purchase
+from tests._ledger_rows import a_transaction
+from tests._review_pass import a_scope, an_answers
+from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._the_only import the_only
 from tests._test_helpers import create_account_of_type
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    a_scope,
-    a_transaction,
-    add_income,
-    add_purchase,
-    an_answers,
-    an_import,
-)
 
 #: Capital One's two names for cash back, off the real files.
 _CASH_BACK = ("CASH BACK", "CREDIT-CASH BACK REWARD")

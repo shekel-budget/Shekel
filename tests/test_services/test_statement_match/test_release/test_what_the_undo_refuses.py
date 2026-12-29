@@ -26,11 +26,8 @@ from app.services.statement_match._release import planned_removals
 
 from tests._empty import EMPTY_LIST
 from tests._events import event, planted, reopened
+from tests._ledger_rows import a_purchase, a_transaction
 from tests._paid_on import paid_on
-from tests.test_services.test_statement_match._builders import (
-    a_purchase,
-    a_transaction,
-)
 
 from ._helpers import _record, _a_new_envelope, _posted_total, _a_swipe
 

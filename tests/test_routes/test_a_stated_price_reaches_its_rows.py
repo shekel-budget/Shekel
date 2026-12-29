@@ -27,15 +27,19 @@ from app.services.one_time_transfer import (
     place_one_time_transfer,
 )
 from app.services.template_amount_service import series_image
+from tests._definition_edits import post_edit, save_edit
+from tests._held_clock import held_at
+from tests._recurring_items import (
+    empty_savings,
+    monthly_bill,
+    monthly_transfer,
+    price_read_at,
+    row_answering,
+)
 from tests._test_helpers import derived_span
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _savings, _type_over
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _followed, _row_of, _saved
-from tests.test_routes.test_card_repeating_row_moved import _bill, _reads, _standing
-from tests.test_routes.test_card_row_with_no_date import _held_at
-# Pylint: ``shekel-private-module-import`` -- the one builder of a placed one-off as the
-# grid's doors leave it.
-# pylint: disable=shekel-private-module-import
-from tests.test_routes.test_one_off_row_doors._helpers import _placed
+from tests.test_routes._row_cards import placed_one_off
+from tests.test_routes.test_an_answer_takes_the_whole_edit import _type_over
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _followed
 
 _FEB_5 = date(2026, 2, 5)
 _FEB_13 = date(2026, 2, 13)
@@ -56,7 +60,7 @@ _EACH_KIND = pytest.mark.parametrize("kind", ["bill", "transfer"])
 @pytest.fixture(name="on_feb_14", autouse=True)
 def _on_feb_14():
     """Today is Feb 14, inside Feb 13's paycheck."""
-    with _held_at(_FEB_14):
+    with held_at(_FEB_14):
         yield
 
 
@@ -72,21 +76,21 @@ def _made_on(template, day):
 def _monthly(seed_user, kind, starts_on, price, *, made_on=_FEB_13):
     """A monthly *kind* out of checking from *starts_on*, made on *made_on*."""
     if kind == "transfer":
-        template = _standing(seed_user, _savings(seed_user), starts_on, price=price)
+        template = monthly_transfer(seed_user, empty_savings(seed_user), starts_on, price=price)
     else:
-        template = _bill(seed_user, seed_user["account"], starts_on, price=price)
+        template = monthly_bill(seed_user, seed_user["account"], starts_on, price=price)
     return _made_on(template, made_on)
 
 
 def _once(seed_user, kind, period, price, *, made_on=_FEB_13):
     """A one-time *kind* due on *period*'s payday, made on *made_on*."""
     if kind == "bill":
-        return _made_on(_placed(seed_user, period, amount=price).template, made_on)
+        return _made_on(placed_one_off(seed_user, period, amount=price).template, made_on)
     transfer = place_one_time_transfer(
         OneTimeTransferToPlace(
             user_id=seed_user["user"].id,
             from_account_id=seed_user["account"].id,
-            to_account_id=_savings(seed_user).id,
+            to_account_id=empty_savings(seed_user).id,
             name="Kayla's Kindle", amount=Decimal(price), category_id=None,
         ),
         derived_span(period), scenario_id=seed_user["scenario"].id,
@@ -104,7 +108,7 @@ def _worth(template):
         rows = db.session.query(Transaction).filter_by(
             template_id=template.id, is_deleted=False,
         )
-    return {row.due_date: _reads(row, _FEB_14) for row in rows}
+    return {row.due_date: price_read_at(row, _FEB_14) for row in rows}
 
 
 def _first_three(template):
@@ -143,7 +147,7 @@ class TestAOneTimeItem:
         """
         template = _once(seed_user, kind, seed_periods[4], "162.25")
 
-        _saved(
+        save_edit(
             auth_client, template, amount="200.00", interval_n="1",
             recurrence_unit=str(ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)),
             starts_on=_FEB_27.isoformat(),
@@ -168,7 +172,7 @@ class TestAOneTimeItem:
             seed_user, kind, seed_periods[3], "162.25", made_on=_FEB_14,
         )
 
-        _saved(
+        save_edit(
             auth_client, template, amount="200.00", interval_n="1",
             recurrence_unit=str(ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)),
             starts_on=_FEB_13.isoformat(),
@@ -194,7 +198,7 @@ class TestAOneTimeItem:
         """
         template = _once(seed_user, "transfer", seed_periods[4], "162.25")
 
-        _saved(auth_client, template, amount="200.00", effective_from=effective_from)
+        save_edit(auth_client, template, amount="200.00", effective_from=effective_from)
 
         assert _worth(template) == {_FEB_27: Decimal("200.00")}
         _checking_pays_only(seed_user, "200.00")
@@ -210,10 +214,10 @@ class TestAYearlyItem:
     ):
         """$100.00 made on Feb 13, changed to $120.00 today: Apr 15's reads $120.00."""
         template = _monthly(seed_user, kind, _APR_15, "100.00")
-        _saved(auth_client, template, interval_n="12")
+        save_edit(auth_client, template, interval_n="12")
         assert _worth(template) == {_APR_15: Decimal("100.00")}
 
-        _saved(auth_client, template, amount="120.00")
+        save_edit(auth_client, template, amount="120.00")
 
         assert _worth(template) == {_APR_15: Decimal("120.00")}
 
@@ -229,7 +233,7 @@ class TestAFigureTypedWrong:
         """Made today at $1,000.00 for $100.00, with a row due Feb 5: every row reads $100.00."""
         template = _monthly(seed_user, kind, _FEB_5, "1000.00", made_on=_FEB_14)
 
-        _saved(auth_client, template, amount="100.00")
+        save_edit(auth_client, template, amount="100.00")
 
         worth = _worth(template)
         assert min(worth) == _FEB_5 and len(worth) > 1
@@ -242,7 +246,7 @@ class TestAFigureTypedWrong:
         """Made yesterday, the first price is history: Feb 5's row keeps $1,000.00."""
         template = _monthly(seed_user, kind, _FEB_5, "1000.00", made_on=_FEB_13)
 
-        _saved(auth_client, template, amount="100.00")
+        save_edit(auth_client, template, amount="100.00")
 
         worth = _worth(template)
         assert worth.pop(_FEB_5) == Decimal("1000.00")
@@ -261,7 +265,7 @@ class TestAFigureTypedWrong:
         """
         template = _monthly(seed_user, kind, _FEB_5, "100.00", made_on=_FEB_14)
 
-        _saved(auth_client, template, amount="120.00", effective_from="2026-02-04")
+        save_edit(auth_client, template, amount="120.00", effective_from="2026-02-04")
 
         worth = _worth(template)
         assert min(worth) == _FEB_5 and len(worth) > 1
@@ -277,7 +281,7 @@ class TestAScheduledRise:
     def _with_a_rise(auth_client, seed_user, kind):
         """The definition, its rise stated through the form."""
         template = _monthly(seed_user, kind, _MAR_3, "100.00")
-        _saved(
+        save_edit(
             auth_client, template,
             amount="130.00", effective_from=_APR_1.isoformat(),
         )
@@ -293,7 +297,7 @@ class TestAScheduledRise:
         """$110.00 from today holds until April, and April's row still reads $130.00."""
         template = self._with_a_rise(auth_client, seed_user, kind)
 
-        page = _saved(auth_client, template, amount="110.00")
+        page = save_edit(auth_client, template, amount="110.00")
 
         assert _first_three(template) == [
             Decimal("110.00"), Decimal("130.00"), Decimal("130.00"),
@@ -308,13 +312,13 @@ class TestAScheduledRise:
         """
         template = self._with_a_rise(auth_client, seed_user, kind)
 
-        page = _saved(
+        page = save_edit(
             auth_client, template, amount="100.00", effective_from=_APR_1.isoformat(),
         )
         assert series_image(template) == ((None, Decimal("100.00")),)
         assert "no longer lists" not in page
 
-        _saved(
+        save_edit(
             auth_client, template, amount="110.00", effective_from=_MAR_1.isoformat(),
         )
         assert _first_three(template) == [Decimal("110.00")] * 3
@@ -323,7 +327,7 @@ class TestAScheduledRise:
         """$130.00 stated from Mar 1 replaces the rise standing on Apr 1, and says so."""
         template = self._with_a_rise(auth_client, seed_user, kind)
 
-        page = _saved(
+        page = save_edit(
             auth_client, template, amount="130.00", effective_from=_MAR_1.isoformat(),
         )
         assert _entry_went(page, template, "$130.00", "Apr 1, 2026")
@@ -341,10 +345,10 @@ class TestAScheduledRise:
         """
         template = self._with_a_rise(auth_client, seed_user, kind)
 
-        _saved(
+        save_edit(
             auth_client, template, amount="100.00", effective_from=_APR_1.isoformat(),
         )
-        _saved(
+        save_edit(
             auth_client, template, amount="130.00", effective_from=_MAY_1.isoformat(),
         )
 
@@ -370,7 +374,7 @@ class TestATemporaryPrice:
         """The definition, both entries stated through the form."""
         template = _monthly(seed_user, kind, _MAR_3, "100.00")
         for amount, since in (("80.00", _MAR_1), ("100.00", _MAY_1)):
-            page = _saved(
+            page = save_edit(
                 auth_client, template, amount=amount, effective_from=since.isoformat(),
             )
             assert "no longer lists" not in page
@@ -389,14 +393,14 @@ class TestATemporaryPrice:
         """
         template = self._with_a_dip(auth_client, seed_user, kind)
 
-        page = _saved(
+        page = save_edit(
             auth_client, template, amount="100.00", effective_from=_MAR_1.isoformat(),
         )
         assert series_image(template) == ((None, Decimal("100.00")),)
         assert _entry_went(page, template, "$100.00", "May 1, 2026")
 
         for amount, since in (("80.00", _APR_1), ("100.00", _MAY_1)):
-            _saved(
+            save_edit(
                 auth_client, template, amount=amount, effective_from=since.isoformat(),
             )
         assert _first_three(template) == [
@@ -409,10 +413,10 @@ class TestATemporaryPrice:
         """It never happens: March's is taken back, and $110.00 typed today holds past May."""
         template = self._with_a_dip(auth_client, seed_user, kind)
 
-        _saved(
+        save_edit(
             auth_client, template, amount="100.00", effective_from=_MAR_1.isoformat(),
         )
-        _saved(auth_client, template, amount="110.00")
+        save_edit(auth_client, template, amount="110.00")
 
         assert _first_three(template) == [Decimal("110.00")] * 3
 
@@ -425,11 +429,11 @@ class TestATemporaryPrice:
         makes the save, and the page after it names the entry.
         """
         template = self._with_a_dip(auth_client, seed_user, kind)
-        row = _row_of(template, _MAR_3)
+        row = row_answering(template, _MAR_3)
         _type_over(auth_client, row, "130.00")
         typed = {"amount": "100.00", "effective_from": _MAR_1.isoformat()}
 
-        asked = _edit(auth_client, template, **typed).data.decode()
+        asked = post_edit(auth_client, template, **typed).data.decode()
         assert "conflict_apply" in asked and "no longer lists" not in asked
 
         _followed(auth_client, template, row, **typed)

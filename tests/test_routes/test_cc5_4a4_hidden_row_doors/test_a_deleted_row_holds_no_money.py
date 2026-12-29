@@ -27,8 +27,8 @@ from tests._events import (
     matches,
     payment_of,
 )
+from tests._filed_lines import a_purchase_in_a_minted_envelope
 from tests._test_helpers import make_every_period_rule, typed
-from tests.test_services.test_statement_match._builders import a_purchase_in_a_minted_envelope
 from tests._cards import add_card
 
 from ._helpers import (

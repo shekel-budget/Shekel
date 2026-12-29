@@ -19,19 +19,12 @@ from decimal import Decimal
 from app.extensions import db
 from app.services.statement_match import accept_match
 from app.services.transaction_service import settle_transaction
+from tests._ledger_rows import a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_entered_day, create_account_of_type
 from tests.test_routes._undo_button import said
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test stages a bank line, a scope and an accepted act as the
-# app does; the convention ``test_statement_reconcile`` keeps.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    a_transaction,
-    an_import,
-)
 
 
 def _savings(seed_user):

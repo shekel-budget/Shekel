@@ -57,6 +57,8 @@ from tests._events import (
     payment_of,
 )
 from tests._explained import lines_explained_on
+from tests._ledger_rows import a_transaction
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
@@ -64,15 +66,6 @@ from tests._test_helpers import (
     LogCapture,
     transfer_side_record,
     typed,
-)
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test stages a bank line and a bill as the app does; the
-# convention ``test_statement_reconcile`` keeps.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_transaction,
-    an_import,
 )
 
 

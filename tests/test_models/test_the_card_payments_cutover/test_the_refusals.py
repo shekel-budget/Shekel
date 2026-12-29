@@ -28,23 +28,17 @@ from app.extensions import db
 from app.models.scenario import Scenario
 from app.services import transfer_service
 from app.services.statement_match import accept_match, skip_line, SOURCE_WORDS
-
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
-# import, a scope and a match as the app records them (``tests._matched_payment``'s).
-# pylint: disable=shekel-private-module-import
 from tests._cards import add_card
 from tests._empty import EMPTY_LIST
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import an_import
 from tests._test_helpers import (
     create_account_of_type,
     create_account_via_service,
     create_transfer,
     run_migration_callable,
     with_the_archive_flag_back,
-)
-from tests.test_services.test_statement_match._builders import (
-    a_scope,
-    a_submission,
-    an_import,
 )
 
 from ._helpers import (

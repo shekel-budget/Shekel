@@ -31,6 +31,9 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.row_valuation import settled_figure
 from app.utils.balance_predicates import is_projected
+from tests._card_payments import checking_and_card
+from tests._card_terms import a_visa
+from tests._held_clock import held_at
 from tests._seed_owner_fixtures import log_in_seed_user
 from tests._test_helpers import (
     clear_the_schedule,
@@ -40,19 +43,14 @@ from tests._test_helpers import (
     make_expense_template,
     make_transfer_template,
 )
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_a_due_date_nobody_gave import _held, _savings
 from tests.test_routes.test_card_repeating_row_moved import _move, _rendered, _save
 from tests.test_routes.test_card_row_with_no_date import (
     _add_bill,
     _add_extra_payment,
-    _held_at,
     _THE_ADD_FORM,
 )
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _balances,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import _card
 
 _JAN_5 = date(2026, 1, 5)
 _JAN_16 = date(2026, 1, 16)
@@ -75,7 +73,7 @@ _IT_NEEDS_ITS_OWN = b"needs a date of its own"
 @pytest.fixture(name="on_jan_22", autouse=True)
 def _on_jan_22():
     """Today is Jan 22, inside Jan 16's paycheck, from before the client signs in."""
-    with _held_at(_JAN_22):
+    with held_at(_JAN_22):
         yield
 
 
@@ -243,7 +241,7 @@ class TestTheWordsBesideTheBox:
         self, client, seed_user, seed_periods,
     ):
         """Added Jan 22 to a paycheck that began Jan 16: the day the card counts it from."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         for row in (
             _add_bill(client, seed_user, card, seed_periods[1]),
             _add_extra_payment(client, seed_user, card, seed_periods[1]),
@@ -262,20 +260,20 @@ class TestABillOnTheCard:
         the day was given it would be due Jan 16, the $500 would hold it, and the card
         would never be paid for it.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _add_bill(client, seed_user, card, seed_periods[1])
         row.on_card_from = _JAN_5
         db.session.commit()
         _saved(client, row, due_date=_JAN_30.isoformat())
-        _true_up(card, "500.00", _JAN_20)
-        assert _balances(seed_user, card, _JAN_22, _JAN_22)[1] == Decimal("-500.00")
+        true_up_card(card, "500.00", _JAN_20)
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_22)[1] == Decimal("-500.00")
         assert _box(client, row) == ("2026-01-30", False)
 
         _saved(client, row, due_date="")
 
         assert _held(row) == (None, None, _JAN_22)
         for day in (_JAN_22, date(2026, 1, 29)):
-            assert _balances(seed_user, card, _JAN_22, day)[1] == Decimal("-600.00")
+            assert checking_and_card(seed_user, card, _JAN_22, day)[1] == Decimal("-600.00")
 
     @pytest.mark.parametrize("day", [_JAN_18, _JAN_22])
     def test_once_its_day_has_come_it_keeps_it(
@@ -287,7 +285,7 @@ class TestABillOnTheCard:
         leaves the box alone lands.
         """
         row = _add_bill(
-            client, seed_user, _card(seed_user), seed_periods[1],
+            client, seed_user, a_visa(seed_user), seed_periods[1],
             door=_THE_ADD_FORM, typed=day,
         )
         assert _box(client, row) == (day.isoformat(), True)
@@ -310,7 +308,7 @@ class TestABillOnTheCard:
         response = client.post(_THE_ADD_FORM, data={
             "name": "Refund",
             "estimated_amount": "100.00",
-            "account_id": _card(seed_user).id,
+            "account_id": a_visa(seed_user).id,
             "category_id": seed_user["categories"]["Salary"].id,
             "pay_period_id": seed_periods[1].id,
             "transaction_type_id": ref_cache.txn_type_id(TxnTypeEnum.INCOME),
@@ -333,7 +331,7 @@ class TestABillOnTheCard:
         The box holds it with no words beside it, and it may not be emptied: the card
         counts the bill from that day (**ruling#2976**).
         """
-        row = _add_bill(client, seed_user, _card(seed_user), seed_periods[1])
+        row = _add_bill(client, seed_user, a_visa(seed_user), seed_periods[1])
         assert _words(client, row) == "none given, shows as due Jan 22"
 
         _saved(client, row, pay_period_id=str(seed_periods[2].id))
@@ -345,7 +343,7 @@ class TestABillOnTheCard:
     def test_due_tomorrow_it_may_be_emptied(self, client, seed_user, seed_periods):
         """THE CONTROL for the case above: Jan 23 has not come, so it is still a plan."""
         row = _add_bill(
-            client, seed_user, _card(seed_user), seed_periods[1],
+            client, seed_user, a_visa(seed_user), seed_periods[1],
             door=_THE_ADD_FORM, typed=_JAN_23,
         )
         assert _box(client, row) == ("2026-01-23", False)
@@ -358,7 +356,7 @@ class TestABillOnTheCard:
         self, client, seed_user, seed_periods,
     ):
         """Its day has come, and nobody gave it: there is nothing to take back or fill in."""
-        row = _add_bill(client, seed_user, _card(seed_user), seed_periods[1])
+        row = _add_bill(client, seed_user, a_visa(seed_user), seed_periods[1])
         assert _held(row) == (None, None, _JAN_22)
         assert _box(client, row) == ("", False)
 
@@ -375,7 +373,7 @@ class TestABillOnTheCard:
         (``the_date_must_stay``), and two saves do the same.
         """
         row = _add_bill(
-            client, seed_user, _card(seed_user), seed_periods[1],
+            client, seed_user, a_visa(seed_user), seed_periods[1],
             door=_THE_ADD_FORM, typed=_JAN_18,
         )
 
@@ -392,7 +390,7 @@ class TestABillOnTheCard:
     ):
         """Its Jan 18 was an envelope's, so it was not bought by it: due Jan 22."""
         row = _add_bill(
-            client, seed_user, _card(seed_user), seed_periods[1],
+            client, seed_user, a_visa(seed_user), seed_periods[1],
             door=_THE_ADD_FORM, typed=_JAN_18, envelope=True,
         )
         assert _box(client, row) == ("2026-01-18", False)
@@ -413,17 +411,17 @@ class TestAnExtraPayment:
         lands tomorrow at the earliest (ruling#4823): $500.00 on Jan 22, and 500 - 200 =
         $300.00 on Jan 23.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         xfer = _add_extra_payment(client, seed_user, card, seed_periods[1])
         _saved(client, xfer, due_date=_JAN_18.isoformat())
-        _true_up(card, "500.00", _JAN_20)
+        true_up_card(card, "500.00", _JAN_20)
         assert _box(client, xfer) == ("2026-01-18", False)
 
         _saved(client, xfer, due_date="")
 
         assert _held(xfer) == (None, None, _JAN_22)
-        assert _balances(seed_user, card, _JAN_22, _JAN_22)[1] == Decimal("-500.00")
-        assert _balances(seed_user, card, _JAN_22, _JAN_23)[1] == Decimal("-300.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_22)[1] == Decimal("-500.00")
+        assert checking_and_card(seed_user, card, _JAN_22, _JAN_23)[1] == Decimal("-300.00")
 
 
 class TestItsItemsOtherRows:
@@ -449,7 +447,7 @@ class TestItsItemsOtherRows:
         request.getfixturevalue("client")
         seed_user = request.getfixturevalue("seed_user")
         seed_periods = request.getfixturevalue("seed_periods")
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         if kind == "bill":
             template = make_expense_template(
                 db.session, seed_user, amount="100.00", name="Streaming",
@@ -494,7 +492,7 @@ class TestItsItemsOtherRows:
         first.stated_due_date = first.occurs_on = None
         first.on_card_from = _JAN_22
         db.session.commit()
-        with _held_at(_JAN_23):
+        with held_at(_JAN_23):
             _refused(
                 log_in_seed_user(app.test_client()), second, _IT_NEEDS_ITS_OWN,
                 due_date="",

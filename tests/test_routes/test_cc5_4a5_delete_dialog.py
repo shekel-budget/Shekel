@@ -25,6 +25,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service
 from tests._events import Plan, events_of, purchases_of
+from tests._ledger_rows import a_transaction
 from tests._test_helpers import generate_row_of, make_expense_template, typed
 from tests.test_routes.test_cc5_4a3_captions import (
     _claimed,
@@ -41,11 +42,6 @@ from tests.test_routes.test_cc5_4a5_popover_presses import (
 from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
     _undone_in_another_tab,
 )
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test stages a bank line, a scope and an accepted act as the
-# app does; the convention ``test_statement_reconcile`` keeps.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import a_transaction
 
 
 class TestTheDeleteDialogPostsWhatItNamed:

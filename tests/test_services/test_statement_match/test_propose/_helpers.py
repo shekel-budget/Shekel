@@ -7,8 +7,7 @@ from decimal import Decimal
 
 from app.services.pay_calendar import DerivedPeriod
 from app.services.statement_match import BankLine, CandidateRow, propose, RowKind
-
-from .._builders import the_bank_day
+from tests._ledger_rows import the_bank_day
 
 
 def _offers(lines, rows):

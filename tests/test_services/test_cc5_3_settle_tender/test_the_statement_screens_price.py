@@ -19,15 +19,10 @@ from app.services.transaction_service import settle_transaction
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import payment_of
 from tests._cards import add_savings
+from tests._match_submission import a_submission
 from tests._paid_on import paid_on
-
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    accepted_acts,
-    an_import,
-)
+from tests._review_pass import a_scope, accepted_acts
+from tests._statement_rows import a_bank_line, an_import
 
 from ._helpers import _HOTEL, _hotel_bill, _correct_tender
 

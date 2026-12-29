@@ -19,16 +19,12 @@ from app.services.balance_at import BalanceContext
 from app.services.statement_match import RowKind
 from app.utils.dates import display_today
 from tests._events import bought
+from tests._review_pass import a_scope
 from tests._test_helpers import (
     cancelled_by_hand,
     create_envelope_txn,
     last_covered_day,
 )
-
-# Pylint: ``shekel-private-module-import`` -- the one way a test reads what a statement's
-# lines may be matched to (``tests/_matched_payment.py`` imports the builders so too).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import a_scope
 
 
 def _this_paycheck(periods):

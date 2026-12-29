@@ -12,8 +12,8 @@ import pytest
 from sqlalchemy import text
 
 from app.extensions import db
+from tests._recurring_items import every_row_of, monthly_item
 from tests._test_helpers import load_migration_module, run_migration_callable
-from tests.test_routes.test_a_line_re_dated import _monthly, _rows
 
 _MIGRATION = load_migration_module(
     "fbd22e3dc59d_a_definition_keeps_the_day_it_was_archived.py",
@@ -56,8 +56,8 @@ def test_down_and_up_again(seed_user, kind, items, rows):
     $100.00 on the 10th from Jan 10.  March's was deleted by hand on Mar 2, and the archive hid
     the rest on Apr 6.  Its definition changed again on Jun 1, which archives nothing.
     """
-    item = _monthly(seed_user, kind, date(2026, 1, 10))
-    ids = {row.occurs_on: row.id for row in _rows(item).values()}
+    item = monthly_item(seed_user, kind, date(2026, 1, 10))
+    ids = {row.occurs_on: row.id for row in every_row_of(item).values()}
     assert date(2026, 3, 10) in ids
     item = item.id
 
@@ -87,7 +87,7 @@ def test_down_and_up_again(seed_user, kind, items, rows):
 @pytest.mark.usefixtures("seed_periods")
 def test_an_item_with_no_hidden_row_takes_the_day_it_last_changed(seed_user):
     """Archived with every row paid or none left: the definition's own last change is the day."""
-    item = _monthly(seed_user, "bill", date(2026, 1, 10)).id
+    item = monthly_item(seed_user, "bill", date(2026, 1, 10)).id
     run_migration_callable(_MIGRATION.downgrade, db.session)
     _run(
         "UPDATE budget.transaction_templates SET is_active = FALSE WHERE id = :item", item=item,

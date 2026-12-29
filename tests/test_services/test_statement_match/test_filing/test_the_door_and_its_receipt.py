@@ -22,15 +22,8 @@ from app.services.statement_match import (
 
 from tests._empty import EMPTY_LIST
 from tests._events import matches
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    a_scope,
-    accepted_acts,
-    an_import,
-    as_shown,
-    the_merchant_id,
-)
+from tests._review_pass import a_scope, accepted_acts, as_shown
+from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
 
 from ._helpers import MERCHANT, _groceries, _swipe, _file, _balance_on, _purchases_in, _story
 

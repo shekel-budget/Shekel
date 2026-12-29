@@ -28,15 +28,10 @@ from app.services.statement_match._sides import MatchSides
 from app.services.ledger_lines import linked_key, owner_bucket_key
 from tests._events import BankDay, HowKnown, match_on, payment_of
 from tests._ledger_reads import budgeted_lines
-from tests.test_services.test_statement_match._builders import (
-    accepted_acts,
-    a_bank_line,
-    a_later_period,
-    a_scope,
-    a_transaction,
-    an_import,
-)
-from tests._test_helpers import resolved_amount
+from tests._ledger_rows import a_transaction
+from tests._review_pass import a_scope, accepted_acts
+from tests._statement_rows import a_bank_line, an_import
+from tests._test_helpers import a_later_period, resolved_amount
 
 from ._helpers import _submit, _minted, _uncategorized_net, _ALine, _ARow, _payroll
 

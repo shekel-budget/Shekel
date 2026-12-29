@@ -17,21 +17,18 @@ from app.services.balance_at._asset_contributions import ContributionInputs
 from app.services.projection_inputs import load_investment_params_for_accounts, load_payroll_feeds
 from app.services.scenario_resolver import get_baseline_scenario
 from app.services.balance_at import BalanceContext
+from tests._salary_profiles import job_paying, paycheck_of
 from tests._test_helpers import NO_TAX_LAW
 from tests._test_helpers import (
     all_periods,
     current_pay_period,
     derived_span,
+    generate_row_of,
     last_covered_day,
     make_appreciating_account,
     make_investment_account,
     make_salary_profile,
     pricing_over,
-)
-from tests.test_services.test_income_service._helpers import (
-    _create_profile,
-    _make_salary_template,
-    _make_txn,
 )
 
 from ._helpers import _make_hysa, _add_flat_deduction
@@ -354,10 +351,10 @@ class TestTheSeamOwnsTheIncomeBasis:
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             account = seed_user["account"]
-            profile = _create_profile(user_id, scenario.id)
-            template = _make_salary_template(seed_user, profile)
+            profile = job_paying(user_id, scenario.id)
+            template = paycheck_of(seed_user, profile)
             db.session.commit()
-            txn = _make_txn(seed_user, periods[5], template=template)
+            txn = generate_row_of(template, periods[5])
             db.session.commit()
 
             assert txn.estimated_amount is None
@@ -387,14 +384,14 @@ class TestTheSeamOwnsTheIncomeBasis:
             bctx = BalanceContext.build(user_id)
             periods = all_periods(user_id)
             hysa = _make_hysa(seed_user, periods[0], Decimal("5000.00"))
-            profile = _create_profile(user_id, scenario.id)
+            profile = job_paying(user_id, scenario.id)
             # The paycheck lands on the HYSA because its DEFINITION does: the
             # engine puts a row on its template's account.
-            template = _make_salary_template(
+            template = paycheck_of(
                 seed_user, profile, name="HYSA paycheck", account=hysa,
             )
             db.session.commit()
-            _make_txn(seed_user, periods[5], template=template)
+            generate_row_of(template, periods[5])
             db.session.commit()
 
             kind_correct = balance_at.balance_map(hysa, bctx)

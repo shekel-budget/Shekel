@@ -16,14 +16,8 @@ from datetime import datetime, timezone
 
 from app.extensions import db
 from app.services.statement_match._last_import import last_import
-
-from ._builders import (
-    a_bank_line,
-    a_sighting,
-    an_envelope,
-    an_import,
-    filed_by,
-)
+from tests._filed_lines import an_envelope, filed_by
+from tests._statement_rows import a_bank_line, a_sighting, an_import
 
 
 def _an_import_that_sighted(

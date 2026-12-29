@@ -46,16 +46,11 @@ from app.services.balance_at import (
 )
 from app.services.balance_at._cash_day_facts import day_facts
 from app.services.balance_at._cash_fold import assembled_fold
-from tests._test_helpers import make_expense_template
-from tests.test_services.test_card_payment_price import _one_off, _price, _works_out
-from tests.test_services.test_card_rewards import (
-    _bill,
-    _bought,
-    _day,
-    _period,
-    _redemption,
-    _visa,
-)
+from tests._card_charges import envelope_on_card
+from tests._card_payments import one_off_payment, payment_price, worked_out_payment
+from tests._card_terms import visa_earning_cash_back
+from tests._test_helpers import make_expense_template, paycheck_holding
+from tests.test_services.test_card_rewards import _bill, _day, _redemption
 
 _ZERO = Decimal("0.00")
 _CROSSES = "1100.00"
@@ -93,26 +88,26 @@ class TestEverythingOnTheCard:
         Checking gives up the $1,075.00 the card takes in, the card is clear, and
         Feb 27 pays nothing.
         """
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, _CARD)
         _bill(seed_user, seed_periods, card, _CROSSES, _day(2, 10))
 
         assert _held(card, _day(2, 10), _day(2, 11), _FEB_13) == [
             Decimal("-1100.00"), Decimal("-1075.00"), _ZERO,
         ]
-        assert _price(template, _FEB_13, _FEB_5) == Decimal("1075.00")
+        assert payment_price(template, _FEB_13, _FEB_5) == Decimal("1075.00")
         before, after = _held(seed_user["account"], _day(2, 12), _FEB_13)
         assert after - before == Decimal("-1075.00")
-        assert _price(template, _day(2, 27), _FEB_5) == _ZERO
+        assert payment_price(template, _day(2, 27), _FEB_5) == _ZERO
 
     def test_redeemed_by_hand_it_pays_the_whole_of_it(self, seed_user, seed_periods):
         """The same card with no threshold: nothing on Feb 11, and Feb 13 pays $1,100.00."""
-        card = _visa(seed_user, threshold_from_feb=False)
-        template = _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user, threshold_from_feb=False)
+        template = worked_out_payment(seed_user, card, _CARD)
         _bill(seed_user, seed_periods, card, _CROSSES, _day(2, 10))
 
         assert _held(card, _day(2, 11), _FEB_13) == [Decimal("-1100.00"), _ZERO]
-        assert _price(template, _FEB_13, _FEB_5) == Decimal("1100.00")
+        assert payment_price(template, _FEB_13, _FEB_5) == Decimal("1100.00")
 
     def test_one_inside_the_rows_own_paycheck_counts_too(self, seed_user, seed_periods):
         """$1,100 Feb 12: redeemed Feb 13, the row's own day, so it asks $1,075.00.
@@ -121,11 +116,11 @@ class TestEverythingOnTheCard:
         counts money dated anywhere in its paycheck: 1,100.00 - 25.00.  The card
         ends Feb 13 clear, -1,100.00 + 1,075.00 + 25.00.
         """
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, _CARD)
         _bill(seed_user, seed_periods, card, _CROSSES, _day(2, 12))
 
-        assert _price(template, _FEB_13, _FEB_5) == Decimal("1075.00")
+        assert payment_price(template, _FEB_13, _FEB_5) == Decimal("1075.00")
         assert _held(card, _day(2, 12), _FEB_13) == [Decimal("-1100.00"), _ZERO]
 
     def test_a_card_it_leaves_in_credit_pays_less_next_time(
@@ -136,17 +131,17 @@ class TestEverythingOnTheCard:
         The card ends Feb 11 $25.00 in credit, so Feb 13 pays nothing; $100 bought
         Feb 20 leaves 100.00 - 25.00 = $75.00 for Feb 27.
         """
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, _CARD)
         _bill(seed_user, seed_periods, card, _CROSSES, _day(2, 10))
-        _one_off(
-            seed_user, card, _period(seed_periods, _day(2, 10)), _CROSSES, _day(2, 10),
+        one_off_payment(
+            seed_user, card, paycheck_holding(seed_periods, _day(2, 10)), _CROSSES, _day(2, 10),
         )
         _bill(seed_user, seed_periods, card, "100.00", _day(2, 20))
 
         assert _held(card, _day(2, 10), _day(2, 11)) == [_ZERO, Decimal("25.00")]
-        assert _price(template, _FEB_13, _FEB_5) == _ZERO
-        assert _price(template, _day(2, 27), _FEB_5) == Decimal("75.00")
+        assert payment_price(template, _FEB_13, _FEB_5) == _ZERO
+        assert payment_price(template, _day(2, 27), _FEB_5) == Decimal("75.00")
 
 
 class TestTheStatement:
@@ -160,13 +155,13 @@ class TestTheStatement:
         Mar 5's statement holds $800.00, and Mar 27 asks 800.00 - 25.00 = $775.00.
         Apr 5's then holds 1,100.00 - 25.00 - 775.00 = $300.00, which Apr 27 asks.
         """
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, _STATEMENT, on_due_dates=True)
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, _STATEMENT, on_due_dates=True)
         _bill(seed_user, seed_periods, card, "800.00", _day(2, 10))
         _bill(seed_user, seed_periods, card, "300.00", _day(3, 10))
 
-        assert _price(template, _MAR_27, _FEB_5) == Decimal("775.00")
-        assert _price(template, _day(4, 27), _FEB_5) == Decimal("300.00")
+        assert payment_price(template, _MAR_27, _FEB_5) == Decimal("775.00")
+        assert payment_price(template, _day(4, 27), _FEB_5) == Decimal("300.00")
 
     def test_one_after_the_close_is_no_payment_of_the_minimum(
         self, seed_user, seed_periods,
@@ -176,12 +171,12 @@ class TestTheStatement:
         ruling#4258: a redemption lowers what is owed, but a minimum is met by a
         payment; read as one, Mar 27 would ask 25.00 - 25.00 = $0.00.
         """
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, _MINIMUM, on_due_dates=True)
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, _MINIMUM, on_due_dates=True)
         _bill(seed_user, seed_periods, card, "800.00", _day(2, 10))
         _bill(seed_user, seed_periods, card, "300.00", _day(3, 10))
 
-        assert _price(template, _MAR_27, _FEB_5) == Decimal("25.00")
+        assert payment_price(template, _MAR_27, _FEB_5) == Decimal("25.00")
 
     def test_one_before_the_close_lowers_the_statements_minimum(
         self, seed_user, seed_periods,
@@ -190,11 +185,11 @@ class TestTheStatement:
 
         Its minimum is 1,975.00 x 2% = $39.50, where 2,000.00 would ask $40.00.
         """
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, _MINIMUM, on_due_dates=True)
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, _MINIMUM, on_due_dates=True)
         _bill(seed_user, seed_periods, card, "2000.00", _day(2, 10))
 
-        assert _price(template, _MAR_27, _FEB_5) == Decimal("39.50")
+        assert payment_price(template, _MAR_27, _FEB_5) == Decimal("39.50")
 
     def test_a_statements_warning_counts_it_among_its_credits(
         self, seed_user, seed_periods,
@@ -205,7 +200,7 @@ class TestTheStatement:
         the card at the end of Mar 26 1,100.00 - 25.00 = $1,075.00; each is what
         planning it pays it with, no row of the card's own paying less.
         """
-        card = _visa(seed_user)
+        card = visa_earning_cash_back(seed_user)
         _bill(seed_user, seed_periods, card, "800.00", _day(2, 10))
         _bill(seed_user, seed_periods, card, "300.00", _day(3, 10))
         ctx = _pass(card)
@@ -236,19 +231,19 @@ class TestARecordedRedemption:
         $1,225.00.  Recorded as credited Feb 4, none is worked out, and every
         figure stands: counted twice, Feb 13 would pay $1,200.00.
         """
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, _CARD)
-        _bought(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, _CARD)
+        envelope_on_card(seed_user, seed_periods, card, ("1250.00", _day(2, 3), _day(2, 3)))
         feb_3, feb_10 = _day(2, 3), _day(2, 10)
         owed = [Decimal("-1250.00"), Decimal("-1225.00"), Decimal("-1225.00")]
 
         assert _held(card, feb_3, _day(2, 4), feb_10, as_of=feb_10) == owed
-        assert _price(template, _FEB_13, feb_10) == Decimal("1225.00")
+        assert payment_price(template, _FEB_13, feb_10) == Decimal("1225.00")
 
         _redemption(seed_user, card, "25.00", _day(2, 4), shown=True)
 
         assert _held(card, feb_3, _day(2, 4), feb_10, as_of=feb_10) == owed
-        assert _price(template, _FEB_13, feb_10) == Decimal("1225.00")
+        assert payment_price(template, _FEB_13, feb_10) == Decimal("1225.00")
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -258,8 +253,8 @@ class TestPastTheLastSavedPaycheck:
     @staticmethod
     def _spending_each_payday(seed_user):
         """The card paid off each payday, and $1,100 spent on it each payday past May 21."""
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, _CARD)
         make_expense_template(
             db.session, seed_user, amount=_CROSSES, name="Rent on the card",
             account=card,
@@ -327,8 +322,8 @@ class TestPastTheLastSavedPaycheck:
         card is clear at the end of May 22: held by both it would be $25.00 in
         credit, by neither $25.00 owed.
         """
-        card = _visa(seed_user)
-        template = _works_out(seed_user, card, _CARD)
+        card = visa_earning_cash_back(seed_user)
+        template = worked_out_payment(seed_user, card, _CARD)
         _bill(seed_user, seed_periods, card, _CROSSES, bought_on)
 
         (may_22,) = assembled_fold(card, _pass(card)).card_estimate.occurrences_of(
@@ -354,7 +349,7 @@ class TestTheDaysFacts:
         the last saved paycheck it is a line of the books, as a bill counted from
         its date is (task#6167).
         """
-        card = _visa(seed_user)
+        card = visa_earning_cash_back(seed_user)
         _bill(seed_user, seed_periods, card, _CROSSES, _day(2, 10))
         make_expense_template(
             db.session, seed_user, amount=_CROSSES, name="Rent on the card",
@@ -391,9 +386,9 @@ class TestTheCardsColumn:
         The card owed nothing before it, so its rows explain -1,100.00 of the
         -1,075.00 it moved by, and the $25.00 between is the redemption alone.
         """
-        card = _visa(seed_user)
+        card = visa_earning_cash_back(seed_user)
         _bill(seed_user, seed_periods, card, _CROSSES, _day(2, 10))
-        period = _period(seed_periods, _day(2, 10))
+        period = paycheck_holding(seed_periods, _day(2, 10))
         ctx = _pass(card)
 
         view = grid_balance_view(card, ctx)
@@ -416,8 +411,8 @@ class TestAMovementLeftOut:
         Without the purchase the card owes nothing and holds $3.00 of cash back,
         so Feb 13 redeems none: kept, it would leave $25.00 in credit.
         """
-        card = _visa(seed_user)
-        _bought(seed_user, seed_periods, card, (_CROSSES, _day(2, 10), _day(2, 10)))
+        card = visa_earning_cash_back(seed_user)
+        envelope_on_card(seed_user, seed_periods, card, (_CROSSES, _day(2, 10), _day(2, 10)))
         ctx = _pass(card, _day(2, 12))
         (share,) = assembled_fold(card, ctx).walk.moved
 

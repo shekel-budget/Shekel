@@ -23,20 +23,18 @@ from app import ref_cache
 from app.enums import RecurrenceUnitEnum, StatusEnum
 from app.services.row_valuation import settled_amounts_by_key
 from app.services.transfer_legs import item_of
+from tests._definition_edits import delete_by_its_popover, save_edit
+from tests._held_clock import signed_in_on
+from tests._recurring_items import price_read_at, recurring_item, row_answering
 from tests._test_helpers import rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes._paid_items import doors_of
-from tests.test_routes.test_a_change_of_rhythm import _made, _repeats, _still_to_pay
+from tests.test_routes.test_a_change_of_rhythm import _repeats, _still_to_pay
 from tests.test_routes.test_a_line_re_dated import _pay
-from tests.test_routes.test_an_answer_takes_the_whole_edit import (
-    _answered,
-    _delete,
-    _type_over,
-)
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates, _saved
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _move, _reads, _row_of, _save
+from tests.test_routes.test_an_answer_takes_the_whole_edit import _answered, _type_over
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates
+from tests.test_routes.test_card_repeating_row_moved import _move, _save
 from tests.test_routes.test_the_list_and_its_save_agree import _agree, _short
 from tests.test_routes.test_the_next_due_box import _refused_with
 
@@ -80,9 +78,9 @@ def _kind(request):
 @pytest.fixture(name="rent")
 def _rent(auth_client, seed_user, kind):
     """$1,200.00 on the 6th from March's, on Jan 30, April's paid ahead and March's not."""
-    paying = _made(seed_user, kind, MONTHLY, _MAR_6, "1200.00")
-    with _later(auth_client, _JAN_30):
-        _pay(auth_client, _row_of(paying, _APR_6))
+    paying = recurring_item(seed_user, kind, MONTHLY, _MAR_6, "1200.00")
+    with signed_in_on(auth_client, _JAN_30):
+        _pay(auth_client, row_answering(paying, _APR_6))
         yield paying
 
 
@@ -102,7 +100,7 @@ def _paid_amount(row):
 
 def _prices(definition, days, as_of):
     """What *definition*'s bill on each of *days* comes to, read on *as_of*."""
-    return [str(_reads(_row_of(definition, day), as_of)) for day in days]
+    return [str(price_read_at(row_answering(definition, day), as_of)) for day in days]
 
 
 class TestOnePaidAhead:
@@ -123,7 +121,7 @@ class TestOnePaidAhead:
         ]
         due = [_FEB_6, _FEB_20, _MAR_6, _MAR_20]
         assert _prices(rent, due, _JAN_30) == ["600.00"] * 4
-        assert _paid_amount(_row_of(rent, _APR_6)) == Decimal("1200.00")
+        assert _paid_amount(row_answering(rent, _APR_6)) == Decimal("1200.00")
 
     def test_one_due_that_day_goes(self, auth_client, rent):
         """The box left alone and March's dot pressed: the bill due Mar 6 is the new repeat's."""
@@ -175,7 +173,7 @@ class TestOnePaidAhead:
 
     def test_a_deleted_one_before_it_is_one_of_the_count(self, auth_client, rent):
         """March's deleted, not unpaid: "after 3" is Feb 6, Feb 20 and Mar 6, never owed again."""
-        _delete(auth_client, _row_of(rent, _MAR_6))
+        delete_by_its_popover(auth_client, row_answering(rent, _MAR_6))
         _agree(
             auth_client, rent, starts_on="2026-02-06",
             recurrence_end_mode="after_occurrences", max_occurrences="3",
@@ -186,10 +184,10 @@ class TestOnePaidAhead:
 
     def test_one_changed_by_hand_is_asked_about(self, auth_client, seed_user, kind):
         """March 10's typed as $1,250.00 and kept: due beside the new ones, as it is."""
-        paying = _made(seed_user, kind, MONTHLY, _MAR_10, "1200.00")
-        with _later(auth_client, _JAN_30):
-            _pay(auth_client, _row_of(paying, _APR_10))
-            march = _row_of(paying, _MAR_10)
+        paying = recurring_item(seed_user, kind, MONTHLY, _MAR_10, "1200.00")
+        with signed_in_on(auth_client, _JAN_30):
+            _pay(auth_client, row_answering(paying, _APR_10))
+            march = row_answering(paying, _MAR_10)
             _type_over(auth_client, march, "1250.00")
 
             _answered(
@@ -204,13 +202,13 @@ class TestOnePaidAhead:
 class TestOneMovedPastTheNext:
     """January's $1,200.00 put off to Mar 10, with nothing to pay in February."""
 
-    @pytest.fixture(name="put_off", params=[_pay, _delete], ids=["paid", "deleted"])
+    @pytest.fixture(name="put_off", params=[_pay, delete_by_its_popover], ids=["paid", "deleted"])
     def _put_off(self, request, auth_client, seed_user, kind):
         """The 25th from January's; on Jan 20 February's done with, "Mar 10" for January's."""
-        paying = _made(seed_user, kind, MONTHLY, date(2026, 1, 25), "1200.00")
-        with _later(auth_client, date(2026, 1, 20)):
-            request.param(auth_client, _row_of(paying, _FEB_25))
-            _saved(auth_client, paying, starts_on="2026-03-10", next_due_taken_by="1")
+        paying = recurring_item(seed_user, kind, MONTHLY, date(2026, 1, 25), "1200.00")
+        with signed_in_on(auth_client, date(2026, 1, 20)):
+            request.param(auth_client, row_answering(paying, _FEB_25))
+            save_edit(auth_client, paying, starts_on="2026-03-10", next_due_taken_by="1")
             assert _still_to_pay(paying)[:2] == [_MAR_10, date(2026, 5, 10)]
             yield paying
 
@@ -238,10 +236,10 @@ class TestOnePutOffPastOneMovedByHand:
     @pytest.fixture(name="put_off")
     def _put_off(self, auth_client, seed_user, kind, paychecks):
         """$1,200.00 on the 25th from January's, on Jan 20."""
-        paying = _made(seed_user, kind, MONTHLY, date(2026, 1, 25), "1200.00")
-        with _later(auth_client, date(2026, 1, 20)):
-            _move(auth_client, _row_of(paying, _FEB_25), paychecks[7])
-            _saved(auth_client, paying, starts_on="2026-03-10", next_due_taken_by="1")
+        paying = recurring_item(seed_user, kind, MONTHLY, date(2026, 1, 25), "1200.00")
+        with signed_in_on(auth_client, date(2026, 1, 20)):
+            _move(auth_client, row_answering(paying, _FEB_25), paychecks[7])
+            save_edit(auth_client, paying, starts_on="2026-03-10", next_due_taken_by="1")
             assert _still_to_pay(paying)[:2] == [_FEB_25, _MAR_10]
             yield paying
 
@@ -251,11 +249,11 @@ class TestOnePutOffPastOneMovedByHand:
 
         assert (1, "Mar 10", None) in _lines(listed, 6)
         assert _still_to_pay(put_off)[:4] == [_FEB_25, _MAR_3, _MAR_6, _MAR_20]
-        assert _row_of(put_off, _FEB_25).pay_period_id == paychecks[7].id
+        assert row_answering(put_off, _FEB_25).pay_period_id == paychecks[7].id
 
     def test_changed_by_hand_it_is_asked_about(self, auth_client, put_off):
         """January's typed as $1,250.00: the list shows it due, and "Keep" leaves it so."""
-        january = _row_of(put_off, _MAR_10)
+        january = row_answering(put_off, _MAR_10)
         _type_over(auth_client, january, "1250.00")
         typed = {"starts_on": "2026-03-03"} | _every_paycheck()
 
@@ -272,9 +270,9 @@ class TestARepeatBeforeTheLast:
     @pytest.fixture(name="changed")
     def _changed(self, auth_client, seed_user, kind):
         """On Feb 1, once it is every 2 months: Feb 20, Mar 6 and Mar 20 are still due."""
-        paying = _made(seed_user, kind, EVERY_PERIOD, _FEB_20, "100.00")
-        with _later(auth_client, _FEB_1):
-            _saved(
+        paying = recurring_item(seed_user, kind, EVERY_PERIOD, _FEB_20, "100.00")
+        with signed_in_on(auth_client, _FEB_1):
+            save_edit(
                 auth_client, paying, starts_on="2026-04-11",
                 **_repeats(RecurrenceUnitEnum.MONTH, 2),
             )
@@ -314,16 +312,16 @@ class TestADayAlreadyPaid:
     @pytest.fixture(name="weekly")
     def _weekly(self, auth_client, seed_user, kind):
         """From Feb 6, on Feb 1."""
-        paying = _made(
+        paying = recurring_item(
             seed_user, kind, replace(EVERY_PERIOD, unit=RecurrenceUnitEnum.WEEK), _FEB_6,
             "50.00",
         )
-        with _later(auth_client, _FEB_1):
+        with signed_in_on(auth_client, _FEB_1):
             yield paying
 
     def test_one_paid_is_that_dates(self, auth_client, weekly):
         """Feb 6's paid: Feb 3 is due as typed, then Feb 20, and the $50.00 paid stays so."""
-        _pay(auth_client, _row_of(weekly, _FEB_6))
+        _pay(auth_client, row_answering(weekly, _FEB_6))
         listed = _agree(
             auth_client, weekly, starts_on="2026-02-03", amount="80.00", **_every_paycheck(),
         )
@@ -332,26 +330,26 @@ class TestADayAlreadyPaid:
         assert _live_dates(weekly)[:4] == [_FEB_3, _FEB_6, _FEB_20, _MAR_6]
         assert _still_to_pay(weekly)[:3] == [_FEB_3, _FEB_20, _MAR_6]
         assert _prices(weekly, [_FEB_3], _FEB_1) == ["80.00"]
-        assert _paid_amount(_row_of(weekly, _FEB_6)) == Decimal("50.00")
+        assert _paid_amount(row_answering(weekly, _FEB_6)) == Decimal("50.00")
 
     def test_marked_unpaid_again_it_is_the_new_repeats(self, auth_client, weekly):
         """The same, then Feb 6's payment undone: due Feb 6 at $80.00, once."""
-        _pay(auth_client, _row_of(weekly, _FEB_6))
-        _saved(
+        _pay(auth_client, row_answering(weekly, _FEB_6))
+        save_edit(
             auth_client, weekly, starts_on="2026-02-03", amount="80.00", **_every_paycheck(),
         )
         response = _save(
-            auth_client, _row_of(weekly, _FEB_6),
+            auth_client, row_answering(weekly, _FEB_6),
             status_id=str(ref_cache.status_id(StatusEnum.PROJECTED)),
         )
 
         assert response.status_code == 200, response.data[:400]
         assert _still_to_pay(weekly)[:3] == [_FEB_3, _FEB_6, _FEB_20]
-        assert _reads(_row_of(weekly, _FEB_6), _FEB_1) == Decimal("80.00")
+        assert price_read_at(row_answering(weekly, _FEB_6), _FEB_1) == Decimal("80.00")
 
     def test_one_cancelled_is_that_dates(self, auth_client, weekly):
         """Feb 6's cancelled: none is owed that day."""
-        door = doors_of(_row_of(weekly, _FEB_6))[1]
+        door = doors_of(row_answering(weekly, _FEB_6))[1]
         assert auth_client.post(f"{door}/cancel").status_code == 200
 
         _agree(auth_client, weekly, starts_on="2026-02-03", **_every_paycheck())
@@ -360,7 +358,7 @@ class TestADayAlreadyPaid:
 
     def test_one_paid_on_no_new_date_stays_as_it_is(self, auth_client, weekly):
         """Feb 13's paid, no payday: it is a payment made, and Feb 6's is the new repeat's."""
-        _pay(auth_client, _row_of(weekly, _FEB_13))
+        _pay(auth_client, row_answering(weekly, _FEB_13))
 
         _agree(auth_client, weekly, starts_on="2026-02-03", **_every_paycheck())
 
@@ -369,7 +367,7 @@ class TestADayAlreadyPaid:
 
     def test_the_day_typed_is_one_still_to_be_paid(self, auth_client, weekly):
         """Feb 6 typed, with Feb 6's paid: refused in words."""
-        _pay(auth_client, _row_of(weekly, _FEB_6))
+        _pay(auth_client, row_answering(weekly, _FEB_6))
 
         _refused_with(
             auth_client, weekly, "There is already one of these on Feb 6, 2026",

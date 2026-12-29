@@ -25,9 +25,9 @@ from tests.oracles.recurrence_baseline import (
     ANNUAL,
 )
 from tests._definition_price import newest_price
+from tests.test_routes._repeats_on_page import unmodelled_unit_id
 
 from ._helpers import (
-    _unmodelled_unit_id,
     _assert_unreadable,
     _savings_account,
     _tag,
@@ -168,7 +168,7 @@ class TestAnUnreadableRuleCannotBeDestroyedBySavingIt:
         """No cadence is preselected, because none of them is this rule's."""
         assert seed_periods_today
         with app.app_context():
-            surplus_id = _unmodelled_unit_id()
+            surplus_id = unmodelled_unit_id()
             _assert_unreadable(surplus_id)
             template_id = _template_with_cadence(
                 seed_user, MONTHLY, unit_id=surplus_id,
@@ -192,7 +192,7 @@ class TestAnUnreadableRuleCannotBeDestroyedBySavingIt:
         assert seed_periods_today
         with app.app_context():
             savings = _savings_account(seed_user)
-            surplus_id = _unmodelled_unit_id()
+            surplus_id = unmodelled_unit_id()
             template_id = _transfer_template_with_cadence(
                 seed_user, savings, MONTHLY, unit_id=surplus_id,
             ).id
@@ -211,7 +211,7 @@ class TestAnUnreadableRuleCannotBeDestroyedBySavingIt:
         """
         assert seed_periods_today
         with app.app_context():
-            surplus_id = _unmodelled_unit_id()
+            surplus_id = unmodelled_unit_id()
             template_id = _template_with_cadence(
                 seed_user, MONTHLY, unit_id=surplus_id,
             ).id
@@ -234,7 +234,7 @@ class TestAnUnreadableRuleCannotBeDestroyedBySavingIt:
         """
         assert seed_periods_today
         with app.app_context():
-            surplus_id = _unmodelled_unit_id()
+            surplus_id = unmodelled_unit_id()
             template = _template_with_cadence(
                 seed_user, MONTHLY, unit_id=surplus_id,
             )
@@ -282,7 +282,7 @@ class TestAnUnreadableRuleCannotBeDestroyedBySavingIt:
         assert seed_periods_today
         with app.app_context():
             savings = _savings_account(seed_user)
-            surplus_id = _unmodelled_unit_id()
+            surplus_id = unmodelled_unit_id()
             template = _transfer_template_with_cadence(
                 seed_user, savings, MONTHLY, unit_id=surplus_id,
             )
@@ -319,7 +319,7 @@ class TestAnUnreadableRuleCannotBeDestroyedBySavingIt:
         """
         assert seed_periods_today
         with app.app_context():
-            surplus_id = _unmodelled_unit_id()
+            surplus_id = unmodelled_unit_id()
             _assert_unreadable(surplus_id)
             template = _template_with_cadence(
                 seed_user, MONTHLY, unit_id=surplus_id,

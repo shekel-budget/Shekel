@@ -51,7 +51,11 @@ from app.services.statement_match._placement import placements_for
 from app.services.statement_match._sentence import for_placement
 from app.utils.dates import display_today
 from tests._events import events_of
+from tests._filed_lines import a_one_off_envelope, add_purchase, an_envelope
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
 from tests._test_helpers import (
+    a_later_period,
     clear_the_schedule,
     is_an_envelope,
     leftover_answer_for,
@@ -59,18 +63,7 @@ from tests._test_helpers import (
     resolved_amount,
 )
 
-from ._builders import (
-    add_purchase,
-    a_bank_line,
-    a_later_period,
-    a_one_off_envelope,
-    a_rule,
-    a_scope,
-    an_envelope,
-    an_import,
-    the_merchant_id,
-    the_accounts,
-)
+from ._builders import the_accounts
 
 
 def _swipe(seed_user, statement, *, day, amount="-31.56", merchant="Amazon"):

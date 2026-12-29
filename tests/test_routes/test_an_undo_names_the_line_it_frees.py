@@ -25,6 +25,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from tests._events import event_of, events_of, matches, payment_of
+from tests._ledger_rows import a_transaction
 from tests.test_routes._undo_button import undo_button
 from tests.test_routes.test_cc5_4a3_captions import (
     _claimed,
@@ -35,10 +36,6 @@ from tests.test_routes.test_cc5_4a3_captions import (
     _transfer_popover,
 )
 from tests.test_routes.test_cc5_4a5_popover_presses import _committed, _redrawn
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a
-# plain bill as the statement-match suites do; ``test_cc5_4a3_captions``'s.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import a_transaction
 
 
 def _projected():

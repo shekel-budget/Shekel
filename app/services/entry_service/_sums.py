@@ -188,7 +188,7 @@ def build_entry_sums_dict(
                 "credit": spent_on_a_card(purchases, owner),
                 "total": here.spent,
                 "used": here.used,
-                "is_used": bool(purchases) or here.taken > 0,
+                "is_used": bool(purchases) or here.taken != 0,
                 "count": len(purchases),
                 "budget": here.planned,
                 "left": here.left,

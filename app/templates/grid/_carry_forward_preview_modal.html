@@ -116,12 +116,16 @@
                     <div class="small text-body-secondary mt-1">
                       {#- What one-time expenses took from the money set aside for
                           them, said first: nothing here closes at that figure
-                          (step#6129). -#}
+                          (step#6129).  Below zero, refunds came to more. -#}
                       {% if plan.came_out %}
                         One-time expenses
                         {% if plan.came_out > plan.budget %}
                         came to
                         <strong>{{ money(plan.came_out) }}</strong>.
+                        {% elif plan.came_out < 0 %}
+                        came to
+                        <strong>{{ money(plan.came_out) }}</strong>
+                        with refunds.
                         {% else %}
                         took
                         <strong>{{ money(plan.came_out) }}</strong>
@@ -133,7 +137,7 @@
                            (step#6530). #}
                         {% if plan.came_out and not plan.holds_purchases %}
                           {% if plan.leftover > 0 %}
-                          The other
+                          {{ 'All' if plan.came_out < 0 else 'The other' }}
                           <strong>{{ money(plan.leftover) }}</strong>
                           stays in checking. Nothing is carried.
                           {% else %}

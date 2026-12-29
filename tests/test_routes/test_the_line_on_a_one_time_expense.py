@@ -233,6 +233,27 @@ def test_what_being_on_top_of_it_would_do(auth_client, seed_user, unplanned, cas
     assert line.behind[OneTimeAnswerEnum.ON_TOP] == said
 
 
+@pytest.mark.parametrize("is_closed, says", [
+    (False, ("It added $34.40 to {day}'s $350.00, so later balances don't rise yet.",
+             "Later balances rose by all $34.40. {day}'s $350.00 stays for everything else.")),
+    (True, ("It added $34.40 to {day}'s $350.00.",
+            "{day}'s $350.00 was left for everything else.")),
+])
+def test_what_a_refund_does(auth_client, seed_user, unplanned, is_closed, says):
+    """Written down as an expense of its own, below $0.00: coming out of it, and on top."""
+    row = bought_once(seed_user, unplanned.pay_period, "Boots back", "-34.40")
+    paid(row)
+    if is_closed:
+        paid(unplanned)
+    db.session.commit()
+
+    line = _line(bills_popup(auth_client, row))
+
+    comes_out, on_top = (one.format(day=_day(unplanned)) for one in says)
+    assert line.in_view == f"Comes out of Unplanned {comes_out}"
+    assert line.offers[OneTimeAnswerEnum.ON_TOP] == f"On top of Unplanned {on_top}"
+
+
 class TestItsPopup:
     """The line on an expense's own popup, planned or paid."""
 

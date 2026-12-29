@@ -45,9 +45,9 @@ class PlannedAndSpent:
         spent: What was spent on it (:func:`app.services.money_moved.spent_on`), below zero
             where only a refund was recorded.  It is what closing the plan records.
         taken: What one-time expenses took out of it
-            (:func:`app.services.cash_ledger._set_aside._taken_from`), never below
-            zero; zero for any plan but the money set aside for them.  Each is a plan of its
-            own, which records its own spending.
+            (:func:`app.services.cash_ledger._set_aside._taken_from`), below zero where more
+            was refunded than bought; zero for any plan but the money set aside for them.
+            Each is a plan of its own, which records its own spending.
     """
 
     planned: Decimal

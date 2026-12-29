@@ -75,6 +75,26 @@ def test_one_left_out_of_the_average_is_on_top_too(seed_user, unplanned):
     assert said.came_out == EMPTY_TUPLE
 
 
+@pytest.mark.parametrize("answer", [OneTimeAnswerEnum.COMES_OUT, OneTimeAnswerEnum.ON_TOP])
+def test_a_refund_of_its_own_is_listed_last(seed_user, unplanned, answer):
+    """24.49 - 34.40 = -$9.91, which the list adds up to, whichever list it is."""
+    period = unplanned.pay_period
+    paid(bought_once(seed_user, period, "Walmart refund", "-34.40", answer=answer))
+    bought_once(seed_user, period, "Lamp", "24.49", planned="24.49", answer=answer)
+    db.session.commit()
+
+    said = _said_of(unplanned)
+
+    comes_out = answer is OneTimeAnswerEnum.COMES_OUT
+    assert _listed(said.came_out if comes_out else said.on_top) == [
+        ("Lamp", Decimal("24.49")), ("Walmart refund", Decimal("-34.40")),
+    ]
+    assert (said.money.taken, said.money.left) == (
+        (Decimal("-9.91"), Decimal("359.91")) if comes_out
+        else (Decimal("0"), Decimal("350.00"))
+    )
+
+
 def test_two_that_cost_the_same_are_in_order_of_their_names(seed_user, unplanned):
     """The list is the same list each time it is drawn."""
     for name in ("Walmart", "Amazon"):

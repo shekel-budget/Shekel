@@ -63,6 +63,12 @@ def _ordered(seed_user, unplanned, amount):
     return bought_once(seed_user, unplanned.pay_period, "Order", amount, planned=amount)
 
 
+def _refunded(seed_user, unplanned):
+    """$34.40 back for an order of an earlier paycheck, on a row of its own, committed."""
+    paid(bought_once(seed_user, unplanned.pay_period, "Refund", "-34.40"))
+    db.session.commit()
+
+
 class TestItsCell:
     """What is left of how much, once anything has come out of it."""
 
@@ -90,6 +96,15 @@ class TestItsCell:
         assert _pieces(page)[_cell_id(unplanned)].text() == words
         assert f'title="{title} -- Projected"' in page
 
+    def test_with_more_back_than_was_bought(self, auth_client, seed_user, unplanned):
+        """A refund alone: 350 + 34.40 = $384.40."""
+        _refunded(seed_user, unplanned)
+
+        page = grid_page(auth_client)
+
+        assert _pieces(page)[_cell_id(unplanned)].text() == "$384 left of $350, with refunds"
+        assert 'title="$384.40 left of $350.00, with refunds -- Projected"' in page
+
     def test_once_it_is_closed(self, auth_client, seed_user, unplanned):
         """$20.00 is what it recorded, and 20 + 80 = $100.00 of it was used."""
         spend_on_payday(unplanned, "20.00")
@@ -100,6 +115,19 @@ class TestItsCell:
         cell = _pieces(grid_page(auth_client))[_cell_id(unplanned)]
 
         assert cell.text() == "$20 ✓ $100 of $350 used"
+
+    def test_closed_after_more_came_back_than_was_bought(
+        self, auth_client, seed_user, unplanned,
+    ):
+        """$34.40 back and nothing bought: it recorded nothing, and none of it was used."""
+        _refunded(seed_user, unplanned)
+        paid(unplanned)
+        db.session.commit()
+
+        page = grid_page(auth_client)
+
+        assert _pieces(page)[_cell_id(unplanned)].text() == "$0 ✓ none of $350 used"
+        assert 'title="none of $350.00 used -- Paid"' in page
 
     def test_it_has_no_one_click_tick(self, auth_client, seed_user, unplanned):
         """Paid would read as $350.00 spent.  Groceries, beside it, has its tick."""

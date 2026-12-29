@@ -27,7 +27,9 @@ It counts against {{ _whole(there) }}, which is closed.
 Later balances fall by all of it. Nothing is left of {{ _whole(there) }}.
 {%- elif said.comes_to is none -%}
 Later balances fall only by what {{ _found(there) }} doesn't cover.
-{%- elif said.comes_to <= 0 -%}
+{%- elif said.came_back > 0 -%}
+It added {{ money(said.came_back) }} to {{ _whole(there) }}{{ ", so later balances don't rise yet" if there.is_open }}.
+{%- elif said.comes_to == 0 -%}
 It takes nothing from {{ _whole(there) }}.
 {%- elif said.past == 0 -%}
 It {{ 'took' if said.is_paid or not there.is_open else 'takes' }} {{ money(said.comes_to) }} of {{ _whole(there) }}.
@@ -50,7 +52,9 @@ There is no {{ said.name }} money in its paycheck for it to be on top of.
 {{ _whole(there) }} {{ 'is' if said.comes_to is none else 'was' }} left for everything else.
 {%- elif said.comes_to is none -%}
 Later balances fall by all of it. {{ _whole(there) }} stays for everything else.
-{%- elif said.comes_to <= 0 -%}
+{%- elif said.came_back > 0 -%}
+Later balances rose by all {{ money(said.came_back) }}. {{ _whole(there) }} stays for everything else.
+{%- elif said.comes_to == 0 -%}
 {{ _whole(there) }} stays for everything else.
 {%- else -%}
 Later balances {{ _fall(said) }} by all {{ money(said.comes_to) }}. {{ _whole(there) }} stays for everything else.

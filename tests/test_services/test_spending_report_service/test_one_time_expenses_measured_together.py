@@ -83,6 +83,27 @@ def test_they_are_one_surprise(seed_user, unplanned):
     assert sum(group.amount for group in report.breakdown) == Decimal("410.00")
 
 
+@pytest.mark.parametrize("back, spent, past", [
+    ("-80.00", "0.00", "-350.00"),
+    # 80 - 114.40 = -$34.40, which is 384.40 short of the $350.00.
+    ("-114.40", "-34.40", "-384.40"),
+])
+def test_a_refund_of_its_own_is_counted_in_it(seed_user, unplanned, back, spent, past):
+    """What Unplanned went on is all that was spent in the month, refunds taken off."""
+    period = unplanned.pay_period
+    paid(bought_once(seed_user, period, "Boots", "80.00"))
+    paid(bought_once(seed_user, period, "Boots back", back))
+    _closed(unplanned)
+
+    report = _asked(period)
+
+    assert _listed(report) == [
+        ("Unplanned", Decimal("350.00"), Decimal(spent), Decimal(past)),
+    ]
+    assert report.surprises.net == Decimal(past)
+    assert report.hero.spent_total == Decimal(spent)
+
+
 def test_what_was_bought_straight_from_it_counts_too(seed_user, unplanned):
     """$20.00 bought in it and a $100.00 order: 120 - 350 = $230.00 under."""
     spend_on_payday(unplanned, "20.00")

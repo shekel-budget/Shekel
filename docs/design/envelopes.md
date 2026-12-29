@@ -604,7 +604,7 @@ card's own interest, fees and cash back never do.
 **What is left has a third figure**, beside section 4's two:
 
 ```text
-came out = for each of them, what was paid and what is still held for it, never below $0.00
+came out = for each of them, what was paid and what is still held for it, refunds taken off
 left     = the larger of $0.00 and (planned - what was bought in it - came out)
 ```
 
@@ -612,6 +612,10 @@ left     = the larger of $0.00 and (planned - what was bought in it - came out)
   came out and $70.00 is left. The paycheck costs $350.00 in all, as it did before either was typed.
   A $100.00 order more brings what came out to $380.00: nothing is left, it is
   $30.00 over, and the forecast falls by that $30.00.
+- **A refund goes back into it in full**, written under the expense it pays back or as one of its
+  own, as a refund in any envelope makes room in it (ruling#283). With $34.40 back and nothing
+  bought, more is left than was set aside, and the forecast waits for that money until the paycheck
+  closes. "On top of it" on the refund lets it through at once.
 - **It is worked out on every read and never stored**, by the function that answers what is left of
   any plan (`cash_ledger.money_by_key`). An owner who sets nothing aside pays for no part of it.
 - **It is not spending of the envelope's own.** Each expense records its own, under its own

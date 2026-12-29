@@ -43,7 +43,8 @@ class OneTimeLine:
     Attributes:
         name: What it is called.
         day: The last day money moved for it, or the day it is due while none has.
-        amount: What it took from the money set aside, or, on top of it, what it comes to.
+        amount: What it took from the money set aside, or, on top of it, what it comes to;
+            below zero for a refund.
     """
 
     name: str
@@ -113,12 +114,12 @@ def _lines(
 ) -> tuple[OneTimeLine, ...]:
     """Return the expenses that come to something, largest first and by name within a figure.
 
-    One cancelled comes to nothing, and a refund alone to less.
+    One cancelled comes to nothing.  A refund comes to less, so it is last.
     """
     shown = days_shown([expense for expense, _amount in expenses])
     lines = [
         OneTimeLine(expense.name, shown[expense.id], amount)
-        for expense, amount in expenses if amount > ZERO
+        for expense, amount in expenses if amount != ZERO
     ]
     return tuple(sorted(lines, key=lambda line: (-line.amount, line.name)))
 

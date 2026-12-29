@@ -746,8 +746,8 @@ def taken_by(row: Transaction, basis: AmountBasis) -> list[Taken]:
         basis: The read pass's :class:`AmountBasis`.
 
     Returns:
-        One :class:`~._set_aside.Taken` for each that took something, first made first;
-        none for a row that sets nothing aside.
+        One :class:`~._set_aside.Taken` for each that took something or gave some back,
+        first made first; none for a row that sets nothing aside.
 
     Raises:
         AmountUnresolvable: When the rule that owns an expense cannot answer.

@@ -112,8 +112,8 @@ class TestWhatEachTakes:
         (("40.00",), ("40.00", "310.00")),
         # $80.00 bought and $30.00 of it back.
         (("80.00", "-30.00"), ("50.00", "300.00")),
-        # A refund alone is in checking already: it adds nothing here to spend again.
-        (("-34.40",), _ALL_OF_IT),
+        # A refund alone makes room in it, as one in any envelope does: 350 + 34.40.
+        (("-34.40",), ("-34.40", "384.40")),
     ])
     def test_once_it_is_closed(self, seed_user, unplanned, bought, takes_and_leaves):
         """What it cost, whatever it was planned at."""
@@ -256,6 +256,41 @@ class TestTheBalance:
 
         assert _checking_after(seed_user, unplanned.pay_period) == Decimal("600.00")
 
+    @pytest.mark.parametrize("is_apart", [True, False])
+    def test_a_refund_gives_back_the_same_however_it_is_written(
+        self, seed_user, unplanned, is_apart,
+    ):
+        """$80.00 of boots and $80.00 back, on two rows or on one: 1000 - 350 = $650.00.
+
+        $120.00 of paint is bought beside them, so 350 - 120 = $230.00 is left.
+        """
+        period = unplanned.pay_period
+        bought_once(seed_user, period, "Paint", "120.00", planned="120.00")
+        if is_apart:
+            paid(bought_once(seed_user, period, "Boots", "80.00"))
+            paid(bought_once(seed_user, period, "Boots back", "-80.00"))
+        else:
+            paid(bought_once(seed_user, period, "Boots", "80.00", "-80.00"))
+        db.session.commit()
+
+        assert _taken_and_left(unplanned) == (Decimal("120.00"), Decimal("230.00"))
+        assert _checking_after(seed_user, period) == Decimal("650.00")
+
+    @pytest.mark.parametrize("answer, checking", [
+        # 1000 + 34.40 in checking, and 350 + 34.40 held.
+        (OneTimeAnswerEnum.COMES_OUT, "650.00"),
+        # 1000 + 34.40 - 350.
+        (OneTimeAnswerEnum.ON_TOP, "684.40"),
+    ])
+    def test_a_refund_waits_in_it_unless_it_is_on_top(
+        self, seed_user, unplanned, answer, checking,
+    ):
+        """$34.40 back for something bought in an earlier paycheck."""
+        paid(bought_once(seed_user, unplanned.pay_period, "Refund", "-34.40", answer=answer))
+        db.session.commit()
+
+        assert _checking_after(seed_user, unplanned.pay_period) == Decimal(checking)
+
     def test_one_on_a_card_lowers_nothing_until_the_card_is_paid(
         self, seed_user, unplanned,
     ):
@@ -384,6 +419,23 @@ class TestTwoOfThemInOnePaycheck:
         """The first made takes what it has room for, and the last what is over."""
         for amount in bought:
             bought_once(seed_user, both[0].pay_period, f"Bought {amount}", planned=amount)
+
+        assert tuple(_taken_and_left(row) for row in both) == tuple(
+            tuple(map(Decimal, figures)) for figures in first_and_second
+        )
+
+    @pytest.mark.parametrize("bought, first_and_second", [
+        # $900.00 leaves the second 570 - 350 = $220.00 over; $100.00 back is taken off that.
+        ("900.00", (("330.00", "0"), ("470.00", "0"))),
+        # $30.00 takes from the first alone, and the $100.00 back is in the second.
+        ("30.00", (("30.00", "300.00"), ("-100.00", "450.00"))),
+    ])
+    def test_a_refund_goes_back_into_the_last(self, seed_user, both, bought, first_and_second):
+        """The only one that can be over, so none is held while the other's overspending stands."""
+        period = both[0].pay_period
+        bought_once(seed_user, period, "Tires", planned=bought)
+        paid(bought_once(seed_user, period, "Tires back", "-100.00"))
+        db.session.commit()
 
         assert tuple(_taken_and_left(row) for row in both) == tuple(
             tuple(map(Decimal, figures)) for figures in first_and_second

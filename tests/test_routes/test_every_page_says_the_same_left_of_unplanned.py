@@ -99,6 +99,9 @@ def test_the_carry_forward_window(auth_client, seed_user, seed_periods_today, le
     ("350.00", "One-time expenses took $350.00 of it. Nothing is left."),
     # $50.00 more than was set aside.
     ("400.00", "One-time expenses came to $400.00. Nothing is left."),
+    # A refund alone: 350 + 34.40 = $384.40.
+    ("-34.40", "One-time expenses came to -$34.40 with refunds. All $384.40 stays in checking. "
+               "Nothing is carried."),
 ])
 def test_the_window_where_nothing_was_bought_inside_it(
     auth_client, seed_user, seed_periods_today, orders, says,
@@ -106,7 +109,8 @@ def test_the_window_where_nothing_was_bought_inside_it(
     """It never says it closes at $0.00 "you spent": the orders are what was spent."""
     before = seed_periods_today[3]
     set_aside(seed_user, before, left_over=LeftoverAnswerEnum.BACK_TO_CHECKING)
-    bought_once(seed_user, before, "Order", orders, planned=orders)
+    paid(bought_once(seed_user, before, "Order", orders, planned="50.00"))
+    db.session.commit()
 
     window = _words(_page(auth_client, f"/pay-periods/{before.id}/carry-forward-preview"))
 

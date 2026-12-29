@@ -11,8 +11,11 @@ to the figure above it.
 
 **Each expense takes what it comes to in all**: what was paid and what is still set aside for
 it, so a ``$200.00`` repair takes ``$200.00`` unpaid and ``$185.00`` once that is what it
-cost.  One cancelled takes nothing.  Nor does a refund alone: it is in checking already, and
-adding it here too would plan to spend it.
+cost.  One cancelled takes nothing.  **A refund on a row of its own gives back all of it**, as
+one recorded under what it pays back does, so ``$34.40`` back and nothing bought leaves
+``$384.40`` of ``$350.00``: an envelope's amount is what its owner means to spend with
+refunds taken off, and a refund makes room in it without a cap (ruling#283,
+**bank_import:R-IK**), as the average this amount is typed from takes them off.
 
 **It takes from the paycheck it comes out of**
 (:func:`app.services.one_time_answer.paycheck_of`), which for one still unpaid when its
@@ -59,8 +62,8 @@ class Taken(NamedTuple):
 
     Attributes:
         expense: The expense.
-        amount: What it took, above zero: all it comes to, but where two rows in one
-            paycheck share it (:func:`_shared_out`).
+        amount: What it took, below zero for a refund: all it comes to, but where two rows
+            in one paycheck share it (:func:`_shared_out`).
     """
 
     expense: Transaction
@@ -107,8 +110,9 @@ def _taken_from(
             only where a paycheck holds two.
 
     Returns:
-        One :class:`Taken` for each that took something.  Together they can be more than
-        the row holds: ``$400.00`` of them against ``$350.00`` is ``$50.00`` over.
+        One :class:`Taken` for each that took something or gave some back.  Together they
+        can be more than the row holds, ``$400.00`` of them against ``$350.00`` being
+        ``$50.00`` over, and below zero where more came back than was bought.
     """
     if not parent.takes_one_time_expenses:
         return []
@@ -200,7 +204,8 @@ def _shared_out(
     owner archived the item with a purchase already in the row, which stays, and set up
     another.  Then each expense comes out of the first row that has room for it, what is
     left of it out of the next, and what no row has room for out of the last, so it is
-    taken off once.
+    taken off once.  A refund goes back into the last, the only one that can be over: put in
+    another, it would be held there while the last one's overspending stood.
 
     Args:
         standing: The rows set aside in the paycheck, first made first.
@@ -210,14 +215,14 @@ def _shared_out(
     """
     taken: dict[int, list[Taken]] = {row.id: [] for row in standing}
     for expense in expenses:
-        remaining = max(comes_to(expense), _NOTHING)
+        remaining = comes_to(expense)
         spent_from = _spent_from(expense.account, standing)
         for row in spent_from:
             part = remaining
             if row is not spent_from[-1]:
                 held = sum((share.amount for share in taken[row.id]), _NOTHING)
-                part = min(remaining, max(room_in(row) - held, _NOTHING))
-            if part > _NOTHING:
+                part = max(min(remaining, room_in(row) - held), _NOTHING)
+            if part != _NOTHING:
                 taken[row.id].append(Taken(expense, part))
                 remaining -= part
     return taken

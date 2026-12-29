@@ -113,6 +113,23 @@ def test_each_is_counted_after_the_other(seed_user, unplanned):
     assert _found(_said_of(second)) == (Decimal("150.00"), Decimal("150.00"))
 
 
+def test_what_a_refund_added_is_there(seed_user, unplanned):
+    """$34.40 back beside an $80.00 order: the order finds 350 + 34.40 = $384.40, all of it.
+
+    The refund finds 350 - 80 = $270.00 of $350.00, brings its $34.40 back and goes past none.
+    """
+    refund = bought_once(seed_user, unplanned.pay_period, "Refund", "-34.40")
+    paid(refund)
+    order = bought_once(seed_user, unplanned.pay_period, "Order", planned="80.00")
+
+    money = _said_of(order).money
+    assert (money.amount, money.room, money.is_whole) == (Decimal("384.40"),) * 2 + (True,)
+    assert _said_of(order).came_back == Decimal("0")
+    said = _said_of(refund)
+    assert (said.money.amount, said.money.room) == (Decimal("350.00"), Decimal("270.00"))
+    assert (said.came_back, said.past) == (Decimal("34.40"), Decimal("0"))
+
+
 def test_what_was_bought_straight_from_it_is_not_there(seed_user, unplanned):
     """$20.00 at the hardware store, put in the envelope itself: 350 - 20 = $330.00."""
     spend_on_payday(unplanned, "20.00")

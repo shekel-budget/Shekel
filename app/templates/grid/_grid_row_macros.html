@@ -330,22 +330,23 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 {%- endmacro %}
 
 {#- The words under that figure: how much of how much.  An open one that nothing has
-    used is the whole amount, and says nothing. -#}
+    used is the whole amount, and says nothing.  Where refunds came to more than was
+    bought it holds more than was set aside, and used none of it. -#}
 {% macro set_aside_words(es, recorded) -%}
 {% if es.over_budget -%}
 <small class="d-block fs-mini fw-semibold text-danger">{{ money(es.over, cents=false) }} over {{ money(es.budget, cents=false) }}</small>
 {%- elif recorded is not none -%}
-<small class="cell-caption d-block fs-mini">{{ money(es.used, cents=false) }} of {{ money(es.budget, cents=false) }} used</small>
+<small class="cell-caption d-block fs-mini">{{ 'none' if es.used < 0 else money(es.used, cents=false) }} of {{ money(es.budget, cents=false) }} used</small>
 {%- elif es.is_used -%}
-<small class="cell-caption d-block fs-mini">left of {{ money(es.budget, cents=false) }}</small>
+<small class="cell-caption d-block fs-mini">left of {{ money(es.budget, cents=false) }}{{ ', with refunds' if es.used < 0 }}</small>
 {%- endif %}
 {%- endmacro %}
 
 {#- The same, to the cent and in one line, for a title and a screen reader. -#}
 {% macro set_aside_detail(es, recorded) -%}
 {% if es.over_budget %}{{ money(es.over) }} over {{ money(es.budget) }}
-{%- elif recorded is not none %}{{ money(es.used) }} of {{ money(es.budget) }} used
-{%- else %}{{ money(es.left) }} left of {{ money(es.budget) }}{% endif %}
+{%- elif recorded is not none %}{{ 'none' if es.used < 0 else money(es.used) }} of {{ money(es.budget) }} used
+{%- else %}{{ money(es.left) }} left of {{ money(es.budget) }}{{ ', with refunds' if es.used < 0 }}{% endif %}
 {%- if es.count %} -- {{ money(es.total) }} bought straight from it{% endif %}
 {%- if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}
 {%- endmacro %}

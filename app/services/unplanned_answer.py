@@ -59,7 +59,8 @@ class MoneyThere:
 
     Attributes:
         payday: The first day of the paycheck, which it is named by.
-        amount: What was set aside, money carried into it included.
+        amount: What was set aside, money carried into it included, and what refunds added
+            to it past everything else that came out of it.
         room: What is left of it by everything else, never below zero.
         is_open: Whether it still holds what is left of it: it is not closed.
     """
@@ -113,6 +114,15 @@ class UnplannedAnswer:
     def past(self) -> Decimal:
         """How far the expense goes past what the others leave of the money there."""
         return max(self.comes_to - self.money.room, ZERO)
+
+    @property
+    def came_back(self) -> Decimal:
+        """What a refund on a row of its own brought back; zero for anything else.
+
+        And for one still open, which holds what came back as room to spend, until it is
+        closed.
+        """
+        return max(-self.comes_to, ZERO)
 
 
 def answer_on(row: Transaction, ctx: BalanceContext) -> UnplannedAnswer | None:
@@ -228,7 +238,7 @@ def _money_there(
         room += replace(money[row.id], taken=money[row.id].taken - took).left
     return MoneyThere(
         payday=paycheck.start_date,
-        amount=sum((money[row.id].planned for row in standing), ZERO),
+        amount=max(sum((money[row.id].planned for row in standing), ZERO), room),
         room=room,
         is_open=any(is_projected(row) for row in standing),
     )

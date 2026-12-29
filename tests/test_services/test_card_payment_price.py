@@ -28,18 +28,14 @@ from app.enums import (
 )
 from app.exceptions import AmountUnresolvable
 from app.extensions import db
-from app.models.amount_ownership import AmountOwnership
-from app.models.card_payment_settings import CardPaymentSettings
-from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import template_amount_service, transfer_recurrence, transfer_service
+from app.services import template_amount_service, transfer_service
 from app.services.balance_at import (
     BalanceContext,
     balance_at,
     cash_balance_at,
     grid_balance_view,
 )
-from app.services.card_terms import set_terms
 from app.services.cash_ledger import (
     AmountRule,
     amounts_by_key,
@@ -47,184 +43,23 @@ from app.services.cash_ledger import (
     derived_amount_basis,
     transfer_amount_rule,
 )
-from app.services.generation_schedule import GenerationSchedule
 from app.services.obligations_aggregator import template_monthly_or_none, todays_price
-from app.services.pay_calendar import calendar_for
-from app.services.recurrence import author_rule
 from app.services.transfer_legs import side_legs
+from tests._card_charges import plan_charge, post_charge
+from tests._card_payments import (
+    one_off_payment,
+    payment_due,
+    payment_price,
+    settle_payment,
+    type_over_payment,
+    worked_out_payment,
+)
+from tests._card_terms import a_visa, a_visa_with_no_terms
 from tests._events import event_of
-from tests._test_helpers import (
-    add_txn,
-    an_entered_day,
-    create_account_of_type,
-    make_every_period_rule,
-    on_both_sides,
-    priced_alone,
-)
-from tests.test_services.test_due_date_repeat_read_pass import (
-    _TERMS_FROM,
-    _due_date_spec,
-    _terms,
-)
+from tests._test_helpers import add_txn, priced_alone
 
 _JAN_1 = date(2026, 1, 1)
 _ZERO = Decimal("0.00")
-
-
-def _dormant_card(seed_user):
-    """A Credit Card owing nothing, its books open before every row here, flushed."""
-    card = create_account_of_type(
-        seed_user, db.session, "Credit Card", "Visa",
-        anchor_balance=_ZERO, observed_on=date(2026, 1, 2),
-    )
-    db.session.flush()
-    return card
-
-
-def _card(seed_user, *, due_day=27, days=22):
-    """:func:`_dormant_card`, due on *due_day* and closing *days* before it, flushed.
-
-    Due the 27th, 22 days: it closes on the 5th of every month.
-    """
-    card = _dormant_card(seed_user)
-    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(due_day, days))
-    db.session.flush()
-    return card
-
-
-def _works_out(seed_user, card, mode, *, on_due_dates=False, paid_from=None):
-    """A worked-out payment from checking into *card*, its rows generated.
-
-    Built as the doors build a definition: the template and its settings, no
-    price stated (ruling#2667), then its rule.  *paid_from* names another
-    account it leaves from, as a payoff made from a primary that is not
-    checking would (task#2933).
-
-    Returns:
-        The committed template.
-    """
-    template = TransferTemplate(
-        user_id=seed_user["user"].id,
-        newest_from_account_id=(
-            seed_user["account"] if paid_from is None else paid_from
-        ).id,
-        newest_to_account_id=card.id,
-        name="Pay the Visa",
-    )
-    db.session.add(template)
-    db.session.flush()
-    db.session.add(CardPaymentSettings(
-        template=template, user_id=template.user_id,
-        mode_id=ref_cache.card_payment_mode_id(mode),
-    ))
-    db.session.flush()
-    if on_due_dates:
-        author_rule(
-            _due_date_spec(seed_user),
-            calendar_for(template.user_id),
-            template,
-        )
-    else:
-        make_every_period_rule(template)
-    db.session.flush()
-    return _generated(seed_user, transfer_recurrence.generate_for_template, template)
-
-
-def _generated(seed_user, generate, template):
-    """*template*, its rows written by *generate* on a fresh read pass, committed.
-
-    *generate* is the engine of *template*'s kind: ``transfer_recurrence``'s for
-    a transfer, as :func:`_works_out` passes, and ``recurrence_engine``'s for a
-    bill, as the bill on the card of
-    :mod:`tests.test_services.test_the_recurring_page_counts_a_card_bill_once`
-    passes.  Each walks the owner's whole schedule into the baseline scenario.
-
-    Returns:
-        The committed template.
-    """
-    generate(
-        template,
-        GenerationSchedule.for_pass(BalanceContext.build(template.user_id)),
-        seed_user["scenario"].id,
-    )
-    db.session.commit()
-    return template
-
-
-def _row(template, due):
-    """The payment row of *template* dated *due*."""
-    return db.session.query(Transfer).filter_by(
-        transfer_template_id=template.id, due_date=due,
-    ).one()
-
-
-def _price(template, due, as_of=_JAN_1):
-    """What a fresh pass held at *as_of* prices the row dated *due* at."""
-    ctx = BalanceContext.build(template.user_id, as_of=as_of)
-    return priced_alone(amounts_by_key, _row(template, due), ctx.amounts())
-
-
-def _spend(seed_user, card, period, amount, on):
-    """A projected purchase of *amount* on *card*, dated *on*, committed."""
-    add_txn(
-        db.session, seed_user, period, "Groceries", Decimal(amount),
-        due_date=on, account=card,
-    )
-    db.session.commit()
-
-
-def _spent(seed_user, card, period, amount, on):
-    """A purchase of *amount* on *card*, recorded as moved on *on*, committed.
-
-    What a pass held after *on* reads as money gone, the bank having been seen to
-    take it, where :func:`_spend` is the row counted from its date (ruling#2926).
-    """
-    add_txn(
-        db.session, seed_user, period, "Groceries", Decimal(amount),
-        status_enum=StatusEnum.DONE, settled_amount=Decimal(amount),
-        due_date=on, account=card, settled_on=on,
-    )
-    db.session.commit()
-
-
-def _one_off(seed_user, card, period, amount, on):
-    """A projected one-off of the owner's own figure into *card*, committed."""
-    transfer = transfer_service.create_transfer(transfer_service.TransferSpec(
-        user_id=seed_user["user"].id,
-        from_account_id=seed_user["account"].id,
-        to_account_id=card.id,
-        pay_period_id=period.id,
-        scenario_id=seed_user["scenario"].id,
-        amount_ownership=AmountOwnership.own(Decimal(amount)),
-        status_id=ref_cache.status_id(StatusEnum.PROJECTED),
-        category_id=seed_user["categories"]["Rent"].id,
-        name="Extra to the Visa",
-        due_date=on,
-    ))
-    db.session.commit()
-    return transfer
-
-
-def _type_over(row, amount):
-    """Type the owner's *amount* over *row*, through the update door."""
-    transfer_service.update_transfer(
-        row.id, row.user_id,
-        amount_ownership=AmountOwnership.own(Decimal(amount)),
-        is_override=True,
-    )
-    db.session.commit()
-
-
-def _settle(row, on):
-    """Settle *row* as paid on *on*, through the settle door."""
-    transfer_service.settle_transfer(
-        row.id, row.user_id,
-        side_days=on_both_sides(
-            row.from_account_id, row.to_account_id,
-            an_entered_day(on),
-        ),
-    )
-    db.session.commit()
 
 
 class TestEverythingOnTheCard:
@@ -232,19 +67,19 @@ class TestEverythingOnTheCard:
 
     def test_five_hundred_owed_pays_five_hundred(self, seed_user, seed_periods):
         """$500 charged Jan 5: Jan 2 owes $0.00, Jan 16 $500, and Jan 30 is clear."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
-        template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
+        template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
-        assert _price(template, date(2026, 1, 2)) == _ZERO
-        assert _price(template, date(2026, 1, 16)) == Decimal("500.00")
-        assert _price(template, date(2026, 1, 30)) == _ZERO
+        assert payment_price(template, date(2026, 1, 2)) == _ZERO
+        assert payment_price(template, date(2026, 1, 16)) == Decimal("500.00")
+        assert payment_price(template, date(2026, 1, 30)) == _ZERO
 
     def test_the_prices_are_inside_the_cards_balance(self, seed_user, seed_periods):
         """The card owes $500 on Jan 15, and nothing once the payment lands Jan 16."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
-        _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
+        worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
         ctx = BalanceContext.build(seed_user["user"].id, as_of=_JAN_1)
 
         assert cash_balance_at(card, ctx, date(2026, 1, 15)) == Decimal("-500.00")
@@ -255,29 +90,29 @@ class TestEverythingOnTheCard:
         self, seed_user, seed_periods,
     ):
         """$300 typed over $500: that row is $300, and Jan 30 picks up the $200."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
-        template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-        row = _row(template, date(2026, 1, 16))
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
+        template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        row = payment_due(template, date(2026, 1, 16))
 
-        _type_over(row, "300.00")
+        type_over_payment(row, "300.00")
 
         assert transfer_amount_rule(row) is AmountRule.OWN
-        assert _price(template, date(2026, 1, 16)) == Decimal("300.00")
-        assert _price(template, date(2026, 1, 30)) == Decimal("200.00")
-        assert _price(template, date(2026, 2, 13)) == _ZERO
+        assert payment_price(template, date(2026, 1, 16)) == Decimal("300.00")
+        assert payment_price(template, date(2026, 1, 30)) == Decimal("200.00")
+        assert payment_price(template, date(2026, 2, 13)) == _ZERO
 
     def test_a_one_off_in_the_same_paycheck_shrinks_the_row(
         self, seed_user, seed_periods,
     ):
         """$100 placed Jan 16 beside $500 owed: the row is $400, and P1 pays $500."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
-        template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-        _one_off(seed_user, card, seed_periods[1], "100.00", date(2026, 1, 16))
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
+        template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        one_off_payment(seed_user, card, seed_periods[1], "100.00", date(2026, 1, 16))
 
-        assert _price(template, date(2026, 1, 16)) == Decimal("400.00")
-        assert _price(template, date(2026, 1, 30)) == _ZERO
+        assert payment_price(template, date(2026, 1, 16)) == Decimal("400.00")
+        assert payment_price(template, date(2026, 1, 30)) == _ZERO
 
         ctx = BalanceContext.build(seed_user["user"].id, as_of=_JAN_1)
         view = grid_balance_view(seed_user["account"], ctx)
@@ -285,68 +120,68 @@ class TestEverythingOnTheCard:
 
     def test_an_overdue_row_is_not_paid_twice(self, seed_user, seed_periods):
         """Read Feb 5 with Jan 16's $500 unpaid: Jan 30 owes $500 less that $500."""
-        card = _card(seed_user)
-        _spent(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
-        template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        card = a_visa(seed_user)
+        post_charge(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
+        template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
-        assert _price(template, date(2026, 1, 16), date(2026, 2, 5)) == (
+        assert payment_price(template, date(2026, 1, 16), date(2026, 2, 5)) == (
             Decimal("500.00")
         )
-        assert _price(template, date(2026, 1, 30), date(2026, 2, 5)) == _ZERO
+        assert payment_price(template, date(2026, 1, 30), date(2026, 2, 5)) == _ZERO
 
     def test_a_row_paid_late_is_not_paid_twice(self, seed_user, seed_periods):
         """Jan 16's $500 paid Feb 3: not inside Jan 29's $500, and still subtracted."""
-        card = _card(seed_user)
-        _spent(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
-        template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-        row = _row(template, date(2026, 1, 16))
-        _type_over(row, "500.00")
-        _settle(row, date(2026, 2, 3))
+        card = a_visa(seed_user)
+        post_charge(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
+        template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        row = payment_due(template, date(2026, 1, 16))
+        type_over_payment(row, "500.00")
+        settle_payment(row, date(2026, 2, 3))
 
-        assert _price(template, date(2026, 1, 30), date(2026, 2, 5)) == _ZERO
-        assert _price(template, date(2026, 2, 13), date(2026, 2, 5)) == _ZERO
+        assert payment_price(template, date(2026, 1, 30), date(2026, 2, 5)) == _ZERO
+        assert payment_price(template, date(2026, 2, 13), date(2026, 2, 5)) == _ZERO
 
     def test_a_purchase_on_payday_rolls_to_the_next_row(
         self, seed_user, seed_periods,
     ):
         """$50 charged on Jan 16 itself is not in that row, and is in Jan 30's."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
-        _spend(seed_user, card, seed_periods[1], "50.00", date(2026, 1, 16))
-        template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
+        plan_charge(seed_user, card, seed_periods[1], "50.00", date(2026, 1, 16))
+        template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
-        assert _price(template, date(2026, 1, 16)) == Decimal("500.00")
-        assert _price(template, date(2026, 1, 30)) == Decimal("50.00")
+        assert payment_price(template, date(2026, 1, 16)) == Decimal("500.00")
+        assert payment_price(template, date(2026, 1, 30)) == Decimal("50.00")
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_card_owing_nothing_prices_zero(self, seed_user):
         """No charge at all: every row is $0.00."""
-        template = _works_out(
-            seed_user, _card(seed_user), CardPaymentModeEnum.CARD_BALANCE,
+        template = worked_out_payment(
+            seed_user, a_visa(seed_user), CardPaymentModeEnum.CARD_BALANCE,
         )
 
-        assert _price(template, date(2026, 1, 16)) == _ZERO
-        assert str(_price(template, date(2026, 1, 16))) == "0.00"
+        assert payment_price(template, date(2026, 1, 16)) == _ZERO
+        assert str(payment_price(template, date(2026, 1, 16))) == "0.00"
 
     def test_a_card_in_credit_floors_at_zero(self, seed_user, seed_periods):
         """$25 held in credit on Jan 15 reads -$25.00 owed, and the floor holds."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         add_txn(
             db.session, seed_user, seed_periods[0], "Reward", Decimal("25.00"),
             is_income=True, due_date=date(2026, 1, 5), account=card,
         )
         db.session.commit()
-        template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
-        assert _price(template, date(2026, 1, 16)) == _ZERO
+        assert payment_price(template, date(2026, 1, 16)) == _ZERO
 
     def test_two_rows_on_one_day_pay_once(self, seed_user, seed_periods):
         """A row moved onto Jan 16 sees the earlier id as a credit: $500, then $0."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
-        template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-        first = _row(template, date(2026, 1, 16))
-        second = _row(template, date(2026, 1, 30))
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
+        template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        first = payment_due(template, date(2026, 1, 16))
+        second = payment_due(template, date(2026, 1, 30))
         second.pay_period_id = seed_periods[1].id
         second.stated_due_date = date(2026, 1, 16)
         db.session.commit()
@@ -369,29 +204,29 @@ class TestTheStatementBalance:
         The next row reads the Feb 5 statement: -800 + 100 + 700 + 100 = +100
         held, so nothing is owed.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        _one_off(seed_user, card, seed_periods[1], "100.00", date(2026, 1, 16))
-        _one_off(seed_user, card, seed_periods[2], "100.00", date(2026, 1, 30))
-        template = _works_out(
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        one_off_payment(seed_user, card, seed_periods[1], "100.00", date(2026, 1, 16))
+        one_off_payment(seed_user, card, seed_periods[2], "100.00", date(2026, 1, 30))
+        template = worked_out_payment(
             seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE,
             on_due_dates=True,
         )
 
-        assert _price(template, date(2026, 1, 27)) == Decimal("700.00")
-        assert _price(template, date(2026, 2, 27)) == _ZERO
+        assert payment_price(template, date(2026, 1, 27)) == Decimal("700.00")
+        assert payment_price(template, date(2026, 2, 27)) == _ZERO
 
     def test_a_payment_the_day_after_the_close_counts(self, seed_user, seed_periods):
         """$100 dated Jan 6 is outside the Jan 5 figure, so it is subtracted."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        _one_off(seed_user, card, seed_periods[0], "100.00", date(2026, 1, 6))
-        template = _works_out(
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        one_off_payment(seed_user, card, seed_periods[0], "100.00", date(2026, 1, 6))
+        template = worked_out_payment(
             seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE,
             on_due_dates=True,
         )
 
-        assert _price(template, date(2026, 1, 27)) == Decimal("700.00")
+        assert payment_price(template, date(2026, 1, 27)) == Decimal("700.00")
 
     @pytest.mark.parametrize(
         ("paid_on", "still_asked"),
@@ -408,15 +243,15 @@ class TestTheStatementBalance:
         day after, the statement is $800, its minimum max(16, 25) = $25.00, and
         the $100 has met it: $0.00.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        _one_off(seed_user, card, seed_periods[0], "100.00", paid_on)
-        template = _works_out(
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        one_off_payment(seed_user, card, seed_periods[0], "100.00", paid_on)
+        template = worked_out_payment(
             seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT,
             on_due_dates=True,
         )
 
-        assert _price(template, date(2026, 1, 27)) == Decimal(still_asked)
+        assert payment_price(template, date(2026, 1, 27)) == Decimal(still_asked)
 
     def test_a_payment_made_early_counts_from_the_day_it_moved(
         self, seed_user, seed_periods,
@@ -426,18 +261,18 @@ class TestTheStatementBalance:
         Dated by its row alone it would fall after the due date and the card
         would be paid that $100 twice.
         """
-        card = _card(seed_user)
-        _spent(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        early = _one_off(
+        card = a_visa(seed_user)
+        post_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        early = one_off_payment(
             seed_user, card, seed_periods[2], "100.00", date(2026, 1, 30),
         )
-        _settle(early, date(2026, 1, 20))
-        template = _works_out(
+        settle_payment(early, date(2026, 1, 20))
+        template = worked_out_payment(
             seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE,
             on_due_dates=True,
         )
 
-        assert _price(template, date(2026, 1, 27), date(2026, 1, 21)) == (
+        assert payment_price(template, date(2026, 1, 27), date(2026, 1, 21)) == (
             Decimal("700.00")
         )
 
@@ -451,16 +286,16 @@ class TestTheStatementBalance:
         $1,000, less the Jan 31 row's $800, which lands on the closing day,
         inside that statement: $200.
         """
-        card = _card(seed_user, due_day=31, days=28)
-        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        _spend(seed_user, card, seed_periods[1], "200.00", date(2026, 1, 20))
-        template = _works_out(
+        card = a_visa(seed_user, due_day=31, days=28)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        plan_charge(seed_user, card, seed_periods[1], "200.00", date(2026, 1, 20))
+        template = worked_out_payment(
             seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE,
             on_due_dates=True,
         )
 
-        assert _price(template, date(2026, 1, 31)) == Decimal("800.00")
-        assert _price(template, date(2026, 2, 28)) == Decimal("200.00")
+        assert payment_price(template, date(2026, 1, 31)) == Decimal("800.00")
+        assert payment_price(template, date(2026, 2, 28)) == Decimal("200.00")
 
     def test_a_payday_that_is_a_closing_day_pays_the_statement_before_it(
         self, seed_user, seed_periods,
@@ -471,25 +306,25 @@ class TestTheStatementBalance:
         the statement closing that day is still open, so its $800 waits for the
         next payday, Jan 30.
         """
-        card = _card(seed_user, due_day=10, days=25)
-        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        template = _works_out(
+        card = a_visa(seed_user, due_day=10, days=25)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        template = worked_out_payment(
             seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE,
         )
 
-        assert _price(template, date(2026, 1, 16)) == _ZERO
-        assert _price(template, date(2026, 1, 30)) == Decimal("800.00")
+        assert payment_price(template, date(2026, 1, 16)) == _ZERO
+        assert payment_price(template, date(2026, 1, 30)) == Decimal("800.00")
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_dormant_card_refuses(self, seed_user):
         """A statement's rule on a card with no terms refuses rather than guess."""
-        template = _works_out(
-            seed_user, _dormant_card(seed_user),
+        template = worked_out_payment(
+            seed_user, a_visa_with_no_terms(seed_user),
             CardPaymentModeEnum.STATEMENT_BALANCE,
         )
 
         with pytest.raises(AmountUnresolvable, match="no terms"):
-            _price(template, date(2026, 1, 16))
+            payment_price(template, date(2026, 1, 16))
 
 
 class TestTheMinimum:
@@ -497,41 +332,41 @@ class TestTheMinimum:
 
     def test_the_floor_binds_on_eight_hundred(self, seed_user, seed_periods):
         """2% of $800 is $16.00, so the floor's $25.00 is due."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        template = _works_out(
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        template = worked_out_payment(
             seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT,
             on_due_dates=True,
         )
 
-        assert _price(template, date(2026, 1, 27)) == Decimal("25.00")
+        assert payment_price(template, date(2026, 1, 27)) == Decimal("25.00")
 
     def test_the_percent_binds_on_two_thousand(self, seed_user, seed_periods):
         """2% of $2,000 is $40.00, above the floor."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "2000.00", date(2026, 1, 3))
-        template = _works_out(
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "2000.00", date(2026, 1, 3))
+        template = worked_out_payment(
             seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT,
             on_due_dates=True,
         )
 
-        assert _price(template, date(2026, 1, 27)) == Decimal("40.00")
+        assert payment_price(template, date(2026, 1, 27)) == Decimal("40.00")
 
     def test_a_credit_shrinks_it_and_the_floor_is_zero(
         self, seed_user, seed_periods,
     ):
         """$25.00 less $10 sent Jan 16 is $15.00; less a further $50 is $0.00."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        _one_off(seed_user, card, seed_periods[1], "10.00", date(2026, 1, 16))
-        template = _works_out(
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        one_off_payment(seed_user, card, seed_periods[1], "10.00", date(2026, 1, 16))
+        template = worked_out_payment(
             seed_user, card, CardPaymentModeEnum.MINIMUM_PAYMENT,
             on_due_dates=True,
         )
-        assert _price(template, date(2026, 1, 27)) == Decimal("15.00")
+        assert payment_price(template, date(2026, 1, 27)) == Decimal("15.00")
 
-        _one_off(seed_user, card, seed_periods[1], "50.00", date(2026, 1, 20))
-        assert _price(template, date(2026, 1, 27)) == _ZERO
+        one_off_payment(seed_user, card, seed_periods[1], "50.00", date(2026, 1, 20))
+        assert payment_price(template, date(2026, 1, 27)) == _ZERO
 
 
 class TestEveryReaderReadsOneAnswer:
@@ -539,14 +374,14 @@ class TestEveryReaderReadsOneAnswer:
 
     def test_both_legs_read_one_figure(self, seed_user, seed_periods):
         """Each leg's amount and contribution is the row's $700.00, to the cent."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "700.00", date(2026, 1, 3))
-        template = _works_out(
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "700.00", date(2026, 1, 3))
+        template = worked_out_payment(
             seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE,
             on_due_dates=True,
         )
         ctx = BalanceContext.build(template.user_id, as_of=_JAN_1)
-        legs = side_legs(_row(template, date(2026, 1, 27)))
+        legs = side_legs(payment_due(template, date(2026, 1, 27)))
 
         amounts = amounts_by_key(legs, ctx.amounts())
         contributions = contributions_by_key(legs, ctx.amounts())
@@ -560,9 +395,9 @@ class TestEveryReaderReadsOneAnswer:
         self, seed_user, seed_periods,
     ):
         """Due Jan 27 is P1's: checking pays $700 there and nothing in P0 or P2."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "700.00", date(2026, 1, 3))
-        _works_out(
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "700.00", date(2026, 1, 3))
+        worked_out_payment(
             seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE,
             on_due_dates=True,
         )
@@ -585,17 +420,17 @@ class TestARowOutsideThePlanStillAnswers:
         self, seed_user, seed_periods,
     ):
         """Cancelled Jan 16 answers $500; Jan 30 still owes $500, nothing paid it."""
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
-        template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-        row = _row(template, date(2026, 1, 16))
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
+        template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        row = payment_due(template, date(2026, 1, 16))
         transfer_service.update_transfer(
             row.id, row.user_id, status_id=ref_cache.status_id(StatusEnum.CANCELLED),
         )
         db.session.commit()
 
-        assert _price(template, date(2026, 1, 16)) == Decimal("500.00")
-        assert _price(template, date(2026, 1, 30)) == Decimal("500.00")
+        assert payment_price(template, date(2026, 1, 16)) == Decimal("500.00")
+        assert payment_price(template, date(2026, 1, 30)) == Decimal("500.00")
 
     def test_a_settled_rows_own_money_comes_out_of_its_price(
         self, seed_user, seed_periods,
@@ -605,15 +440,15 @@ class TestARowOutsideThePlanStillAnswers:
         Read without that, the row that cleared the card would price itself at
         $0.00.  Settled through the door while still worked out (task#2859).
         """
-        card = _card(seed_user)
-        _spent(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
-        template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-        row = _row(template, date(2026, 1, 16))
-        _settle(row, date(2026, 1, 10))
+        card = a_visa(seed_user)
+        post_charge(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
+        template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        row = payment_due(template, date(2026, 1, 16))
+        settle_payment(row, date(2026, 1, 10))
         assert transfer_amount_rule(row) is AmountRule.CARD_PAYMENT
         assert event_of(row).amount == Decimal("500.00")
 
-        assert _price(template, date(2026, 1, 16), date(2026, 1, 12)) == (
+        assert payment_price(template, date(2026, 1, 16), date(2026, 1, 12)) == (
             Decimal("500.00")
         )
 
@@ -624,10 +459,10 @@ class TestTheRefusals:
     @pytest.mark.usefixtures("seed_periods")
     def test_a_basis_with_no_read_pass_refuses(self, seed_user):
         """Nothing can work the price out without the card's fold."""
-        template = _works_out(
-            seed_user, _card(seed_user), CardPaymentModeEnum.CARD_BALANCE,
+        template = worked_out_payment(
+            seed_user, a_visa(seed_user), CardPaymentModeEnum.CARD_BALANCE,
         )
-        row = _row(template, date(2026, 1, 16))
+        row = payment_due(template, date(2026, 1, 16))
 
         with pytest.raises(AmountUnresolvable, match="no read pass"):
             priced_alone(
@@ -637,10 +472,10 @@ class TestTheRefusals:
     @pytest.mark.usefixtures("seed_periods")
     def test_a_basis_of_another_scenario_refuses(self, seed_user):
         """The fold is one scenario's, so another's basis cannot price the row."""
-        template = _works_out(
-            seed_user, _card(seed_user), CardPaymentModeEnum.CARD_BALANCE,
+        template = worked_out_payment(
+            seed_user, a_visa(seed_user), CardPaymentModeEnum.CARD_BALANCE,
         )
-        row = _row(template, date(2026, 1, 16))
+        row = payment_due(template, date(2026, 1, 16))
         ctx = BalanceContext.build(row.user_id, as_of=_JAN_1)
         foreign = replace(ctx.amounts(), scenario_id=row.scenario_id + 1)
 
@@ -654,8 +489,8 @@ class TestTheDefinitionStatesNoPrice:
     @pytest.mark.usefixtures("seed_periods")
     def test_it_does_not_own_its_amount(self, seed_user):
         """The one predicate says no, and the write door refuses a series."""
-        template = _works_out(
-            seed_user, _card(seed_user), CardPaymentModeEnum.CARD_BALANCE,
+        template = worked_out_payment(
+            seed_user, a_visa(seed_user), CardPaymentModeEnum.CARD_BALANCE,
         )
 
         assert template_amount_service.owns_its_amount(template) is False
@@ -670,7 +505,7 @@ class TestTheDefinitionStatesNoPrice:
         template = TransferTemplate(
             user_id=seed_user["user"].id,
             newest_from_account_id=seed_user["account"].id,
-            newest_to_account_id=_card(seed_user).id,
+            newest_to_account_id=a_visa(seed_user).id,
             name="Fixed to the Visa",
         )
 
@@ -678,9 +513,9 @@ class TestTheDefinitionStatesNoPrice:
 
     def test_todays_price_is_the_next_rows(self, seed_user, seed_periods):
         """Read Jan 20 in statement mode: Jan 27's $700, not $0.00 for a row today."""
-        card = _card(seed_user)
-        _spent(seed_user, card, seed_periods[0], "700.00", date(2026, 1, 3))
-        template = _works_out(
+        card = a_visa(seed_user)
+        post_charge(seed_user, card, seed_periods[0], "700.00", date(2026, 1, 3))
+        template = worked_out_payment(
             seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE,
             on_due_dates=True,
         )
@@ -691,8 +526,8 @@ class TestTheDefinitionStatesNoPrice:
     @pytest.mark.usefixtures("seed_periods")
     def test_todays_price_is_zero_with_no_row_left(self, seed_user):
         """Every row gone: $0.00."""
-        template = _works_out(
-            seed_user, _card(seed_user), CardPaymentModeEnum.CARD_BALANCE,
+        template = worked_out_payment(
+            seed_user, a_visa(seed_user), CardPaymentModeEnum.CARD_BALANCE,
         )
         for row in template.transfers:
             row.is_deleted = True
@@ -724,14 +559,14 @@ class TestTheNextRowIsTheOneItsNextDateNames:
         repeats, so it has no monthly one, where $800 x 26 / 12 = $1,733.33 would
         have stood for one purchase.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
         jan_5 = date(2026, 1, 5)
         ctx = BalanceContext.build(template.user_id, as_of=jan_5)
 
-        assert _price(template, date(2026, 1, 2), jan_5) == _ZERO
-        assert _price(template, date(2026, 1, 16), jan_5) == Decimal("800.00")
+        assert payment_price(template, date(2026, 1, 2), jan_5) == _ZERO
+        assert payment_price(template, date(2026, 1, 16), jan_5) == Decimal("800.00")
         assert todays_price([template], ctx)[template].amount == Decimal("800.00")
         assert template_monthly_or_none([template], ctx)[template] is None
 
@@ -740,13 +575,13 @@ class TestTheNextRowIsTheOneItsNextDateNames:
 
         Jan 30's row would read $0.00, the $800 being Jan 16's.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
         jan_16 = date(2026, 1, 16)
         ctx = BalanceContext.build(template.user_id, as_of=jan_16)
 
-        assert _price(template, date(2026, 1, 30), jan_16) == _ZERO
+        assert payment_price(template, date(2026, 1, 30), jan_16) == _ZERO
         assert todays_price([template], ctx)[template].amount == Decimal("800.00")
 
     def test_a_row_typed_over_is_next_at_its_own_figure(
@@ -756,14 +591,14 @@ class TestTheNextRowIsTheOneItsNextDateNames:
 
         800 - 300 = $500 waits for Jan 30, the worked-out row after it.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-        _type_over(_row(template, date(2026, 1, 16)), "300.00")
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        type_over_payment(payment_due(template, date(2026, 1, 16)), "300.00")
         jan_5 = date(2026, 1, 5)
         ctx = BalanceContext.build(template.user_id, as_of=jan_5)
 
-        assert _price(template, date(2026, 1, 30), jan_5) == Decimal("500.00")
+        assert payment_price(template, date(2026, 1, 30), jan_5) == Decimal("500.00")
         assert todays_price([template], ctx)[template].amount == Decimal("300.00")
 
     def test_after_an_unmarked_row_it_is_the_row_after(self, seed_user, seed_periods):
@@ -772,12 +607,12 @@ class TestTheNextRowIsTheOneItsNextDateNames:
         Jan 16's $800 is still to leave checking, from Jan 21, and the grid shows
         it there; Jan 30's row owes the card's end of Jan 29: 800 + 50 - 800 = $50.
         """
-        card = _card(seed_user)
-        _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-        _spend(seed_user, card, seed_periods[1], "50.00", date(2026, 1, 18))
-        template = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        card = a_visa(seed_user)
+        plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        plan_charge(seed_user, card, seed_periods[1], "50.00", date(2026, 1, 18))
+        template = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
         jan_20 = date(2026, 1, 20)
         ctx = BalanceContext.build(template.user_id, as_of=jan_20)
 
-        assert _price(template, date(2026, 1, 16), jan_20) == Decimal("800.00")
+        assert payment_price(template, date(2026, 1, 16), jan_20) == Decimal("800.00")
         assert todays_price([template], ctx)[template].amount == Decimal("50.00")

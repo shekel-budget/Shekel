@@ -24,16 +24,16 @@ from app.extensions import db
 from app.services import recurring_view, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import amounts_by_key
-from tests._test_helpers import freeze_today, priced_alone
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _price,
-    _row,
-    _settle,
-    _spend,
-    _type_over,
-    _works_out,
+from tests._card_charges import plan_charge
+from tests._card_payments import (
+    payment_due,
+    payment_price,
+    settle_payment,
+    type_over_payment,
+    worked_out_payment,
 )
+from tests._card_terms import a_visa
+from tests._test_helpers import freeze_today, priced_alone
 
 _JAN_5 = date(2026, 1, 5)
 _JAN_16 = date(2026, 1, 16)
@@ -50,9 +50,9 @@ def _paid_off_each_payday(seed_user, seed_periods, monkeypatch, today, **mode):
         The payment's committed definition.
     """
     freeze_today(monkeypatch, today)
-    card = _card(seed_user)
-    _spend(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
-    return _works_out(
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+    return worked_out_payment(
         seed_user, card,
         mode.get("mode", CardPaymentModeEnum.CARD_BALANCE),
         on_due_dates=mode.get("on_due_dates", False),
@@ -84,7 +84,7 @@ def test_a_cancelled_row_hands_both_to_the_row_after(
     read Jan 16 beside that $800.00 until task#3894.
     """
     payment = _paid_off_each_payday(seed_user, seed_periods, monkeypatch, _JAN_5)
-    row = _row(payment, _JAN_16)
+    row = payment_due(payment, _JAN_16)
     transfer_service.update_transfer(
         row.id, row.user_id, status_id=ref_cache.status_id(StatusEnum.CANCELLED),
     )
@@ -102,7 +102,7 @@ def test_a_row_paid_early_hands_both_to_the_row_after(
     """
     jan_6 = date(2026, 1, 6)
     payment = _paid_off_each_payday(seed_user, seed_periods, monkeypatch, jan_6)
-    _settle(_row(payment, _JAN_16), _JAN_5)
+    settle_payment(payment_due(payment, _JAN_16), _JAN_5)
 
     assert _shown(seed_user, payment, jan_6) == (_JAN_30, _ZERO, None)
 
@@ -123,14 +123,14 @@ def test_a_row_moved_into_a_past_paycheck_is_next_on_its_new_date(
         seed_user, seed_periods, monkeypatch, jan_20,
         mode=CardPaymentModeEnum.STATEMENT_BALANCE, on_due_dates=True,
     )
-    row = _row(payment, date(2026, 1, 27))
+    row = payment_due(payment, date(2026, 1, 27))
     transfer_service.update_transfer(
         row.id, row.user_id, pay_period_id=seed_periods[0].id,
     )
     db.session.commit()
 
     assert (row.due_date, row.occurs_on) == (jan_20, date(2026, 1, 27))
-    assert _price(payment, jan_20, jan_20) == _EIGHT_HUNDRED
+    assert payment_price(payment, jan_20, jan_20) == _EIGHT_HUNDRED
     assert _shown(seed_user, payment, jan_20) == (jan_20, _EIGHT_HUNDRED, None)
 
 
@@ -150,8 +150,9 @@ def test_two_rows_on_one_day_are_one_payment(seed_user, seed_periods, monkeypatc
         seed_user, seed_periods, monkeypatch, _JAN_5,
         mode=CardPaymentModeEnum.STATEMENT_BALANCE, on_due_dates=True,
     )
-    first, second = _row(payment, date(2026, 1, 27)), _row(payment, date(2026, 2, 27))
-    _type_over(first, "300.00")
+    first = payment_due(payment, date(2026, 1, 27))
+    second = payment_due(payment, date(2026, 2, 27))
+    type_over_payment(first, "300.00")
     for row in (first, second):
         transfer_service.update_transfer(
             row.id, row.user_id, pay_period_id=seed_periods[3].id,

@@ -40,17 +40,12 @@ from app.extensions import db
 from app.services import account_service, statement_match
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.statement_match import awaiting_review_count
+from tests._filed_lines import an_envelope
+from tests._ledger_rows import a_purchase, a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import open_books_before_the_first_assertion
-
-from ._builders import (
-    a_bank_line,
-    a_purchase,
-    a_scope,
-    a_submission,
-    a_transaction,
-    an_envelope,
-    an_import,
-)
 
 
 def _opens(seed_user):

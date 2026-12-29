@@ -22,9 +22,8 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transfer_service
 from tests._every_balance import every_balance
+from tests._statement_forms import form_fields
 from tests._test_helpers import field_is_disabled, undo_payment
-
-from tests.test_routes._statement_forms import form_fields
 
 from ._helpers import _create_savings_account
 

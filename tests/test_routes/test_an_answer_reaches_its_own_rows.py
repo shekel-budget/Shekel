@@ -25,6 +25,7 @@ from app.services.balance_at import BalanceContext, balance_at
 from app.services.one_off import place_row_of
 from tests import _events
 from tests._cards import add_savings
+from tests._held_clock import held_at
 from tests._test_helpers import (
     create_account_of_type,
     derived_span,
@@ -32,13 +33,12 @@ from tests._test_helpers import (
     make_expense_template,
     make_income_template,
 )
+from tests.test_routes._row_cards import placed_one_off, submit_row_card
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
     _dates,
     _edit,
     _set_up,
 )
-from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_routes.test_one_off_row_doors._helpers import _placed, _submit
 
 _OVER = LeftoverAnswerEnum.CARRIES_OVER
 _BACK = LeftoverAnswerEnum.BACK_TO_CHECKING
@@ -110,7 +110,7 @@ class TestASaveStartsOnItsOwnDay:
             rows = [generate_row_of(template, period) for period in seed_periods_today]
             db.session.commit()
             typed_over = rows[_NOW + 1]
-            assert _submit(
+            assert submit_row_card(
                 auth_client, typed_over, estimated_amount="700.00",
             ).status_code == 200
 
@@ -132,7 +132,7 @@ class TestASaveStartsOnItsOwnDay:
 def _the_card(request, app, seed_user):
     """Today is Jan 22, and the card owed $100.00 on Jan 20."""
     request.getfixturevalue("seed_periods")
-    with app.app_context(), _held_at(_JAN_22):
+    with app.app_context(), held_at(_JAN_22):
         card = create_account_of_type(
             seed_user, db.session, "Credit Card", "Visa",
             anchor_balance=Decimal("-100.00"), observed_on=_JAN_20,
@@ -247,7 +247,7 @@ class TestAnAnswerDatesTheRowsItTurns:
         ).one()
         assert row.due_date == _JAN_16
 
-        assert _submit(
+        assert submit_row_card(
             auth_client, row, pay_period_id=str(seed_periods[2].id),
         ).status_code == 200
 
@@ -261,7 +261,7 @@ class TestAOneTimeItemOnACard:
     @pytest.fixture(name="groceries")
     def _groceries(self, card, seed_user, seed_periods):
         """The envelope, in Jan 16's paycheck, its item's only row."""
-        row = _placed(
+        row = placed_one_off(
             seed_user, seed_periods[1], is_envelope=True, amount="80.00",
             due_date=_JAN_16,
         )
@@ -285,7 +285,7 @@ class TestAOneTimeItemOnACard:
         """$100.00 owed and $80.00 still to come: $180.00 by Jan 30, before and after."""
         assert self._owed(seed_user, card, _JAN_30) == Decimal("180.00")
 
-        assert _submit(
+        assert submit_row_card(
             auth_client, groceries, leftover_answer_id=_id(_UNPAID),
         ).status_code == 200
 
@@ -294,7 +294,7 @@ class TestAOneTimeItemOnACard:
 
     def test_a_day_typed_in_the_same_save_stands(self, groceries, auth_client):
         """He says it was bought on Jan 21, so nothing says another day."""
-        assert _submit(
+        assert submit_row_card(
             auth_client, groceries, leftover_answer_id=_id(_UNPAID),
             due_date=_JAN_21.isoformat(),
         ).status_code == 200
@@ -306,7 +306,7 @@ class TestAOneTimeItemOnACard:
         self, card, groceries, auth_client, seed_user, seed_periods,
     ):
         """Moved to Jan 30's in the same save: due Jan 30, $180.00 owed from then."""
-        assert _submit(
+        assert submit_row_card(
             auth_client, groceries, leftover_answer_id=_id(_UNPAID),
             pay_period_id=str(seed_periods[2].id),
         ).status_code == 200
@@ -324,7 +324,7 @@ class TestAOneTimeItemOnACard:
         )
         db.session.commit()
 
-        answer = _submit(auth_client, earlier, leftover_answer_id=_id(_UNPAID))
+        answer = submit_row_card(auth_client, earlier, leftover_answer_id=_id(_UNPAID))
 
         assert answer.status_code == 400
         assert (

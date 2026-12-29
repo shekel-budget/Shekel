@@ -10,8 +10,7 @@ from app.services.balance_at import BalanceContext
 from app.services.statement_match import Tab, reconcile_page, skip_line
 from tests._events import all_events
 from tests._ledger_reads import nets_by_key_and_day
-
-from tests.test_services.test_statement_match._builders import a_scope
+from tests._review_pass import a_scope
 
 
 def _real_agreement(seed_user):

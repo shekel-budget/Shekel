@@ -13,9 +13,9 @@ from app.models.transaction import Transaction
 from app.services import pay_calendar, statement_match, status_seam, transaction_service
 from tests._empty import EMPTY_LIST
 from tests._events import payment_of, purchases_of
-from tests._test_helpers import eras_of, last_covered_day, typed
-
-from tests.test_services.test_statement_match._builders import a_basis, a_payday_on, a_transaction
+from tests._ledger_rows import a_transaction
+from tests._review_pass import a_basis
+from tests._test_helpers import a_payday_on, eras_of, last_covered_day, typed
 
 from ._helpers import _closed_from_purchases, _offerable
 

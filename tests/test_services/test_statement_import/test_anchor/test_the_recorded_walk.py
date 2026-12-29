@@ -6,10 +6,8 @@ from datetime import date
 from decimal import Decimal
 
 from app.services.statement_import import BankAnchor, CoverageGap
-from tests.test_services.test_statement_import._placement_builder import (
-    _seed_import,
-    opening_of_a_file_on,
-)
+from tests._statement_rows import seed_import
+from tests.test_services.test_statement_import._placement_builder import opening_of_a_file_on
 
 from ._helpers import _FILE_CHAIN, _UNCORROBORATED
 
@@ -39,7 +37,7 @@ class TestTheRecordedHistoryWalk:
         since ``balance:X-bj-1`` an unplaced import simply owns no level row;
         this reaches it through the public reader that consumes it.)
         """
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="2459.60", effective_on=None,
             lines=[(date(2026, 3, 1), "100.00")],
         )
@@ -55,7 +53,7 @@ class TestTheRecordedHistoryWalk:
         balance before 03-04, the two sums cancel and the answer is the anchor
         itself.
         """
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00"),
@@ -76,7 +74,7 @@ class TestTheRecordedHistoryWalk:
         is 1100.00.  Before the first line at all: less +100.00 too, so
         1000.00.
         """
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00"),
@@ -98,7 +96,7 @@ class TestTheRecordedHistoryWalk:
         1,100.00 on 03-01 is the whole record, so a file opening on 03-02 is
         worked from it: its file, its day, its figure and its import.
         """
-        first = _seed_import(
+        first = seed_import(
             seed_user["account"], stated="1100.00",
             effective_on=date(2026, 3, 1), proved=True,
             lines=[(date(2026, 3, 1), "100.00")], file_name="first.csv",
@@ -123,12 +121,12 @@ class TestTheRecordedHistoryWalk:
         anchor gives 1100.00; from the weaker one it would give 1150.00.
         """
         account = seed_user["account"]
-        _seed_import(
+        seed_import(
             account, stated="1100.00", effective_on=date(2026, 3, 1),
             proved=True, lines=[(date(2026, 3, 1), "100.00")],
             file_name="proved.csv",
         )
-        _seed_import(
+        seed_import(
             account, stated="1150.00", effective_on=date(2026, 3, 2),
             lines=[(date(2026, 3, 2), "50.00")],
             file_name="assumed.csv",
@@ -150,7 +148,7 @@ class TestTheRecordedHistoryWalk:
         to ``>=`` left the whole suite green.  Found by adversarial review
         2026-08-23.
         """
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1100.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00"),
@@ -168,7 +166,7 @@ class TestTheRecordedHistoryWalk:
         Asked for the balance before 03-04, the days strictly between the
         anchor (03-03) and it are EMPTY, so nothing can be missing.
         """
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1100.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00"),
@@ -190,12 +188,12 @@ class TestTheRecordedHistoryWalk:
         lines in the database into one owner's balance.  Found by adversarial
         review 2026-08-23.
         """
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1100.00",
             effective_on=date(2026, 3, 1), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
         )
-        _seed_import(
+        seed_import(
             seed_second_user["account"], stated="9000.00",
             effective_on=date(2026, 3, 1), proved=True,
             lines=[(date(2026, 3, 1), "8000.00")],
@@ -222,12 +220,12 @@ class TestTheRecordedHistoryWalk:
         a GUESSED day; it gets a SOLVED one now.
         """
         account = seed_user["account"]
-        _seed_import(
+        seed_import(
             account, stated="1000.00", effective_on=date(2026, 1, 31),
             proved=True, lines=[(date(2026, 1, 31), "10.00")],
             file_name="january.csv",
         )
-        _seed_import(
+        seed_import(
             account, stated="500.00", effective_on=date(2026, 3, 20),
             file_name="march.csv",
             lines=[(date(2026, 3, 20), "-5.00")],
@@ -242,12 +240,12 @@ class TestTheRecordedHistoryWalk:
     def test_a_file_starting_inside_a_gap_still_opens_on_nothing(self, seed_user):
         """Two anchored runs either side of a gap reach nothing inside it."""
         account = seed_user["account"]
-        _seed_import(
+        seed_import(
             account, stated="1000.00", effective_on=date(2026, 1, 31),
             proved=True, lines=[(date(2026, 1, 31), "10.00")],
             file_name="january.csv",
         )
-        _seed_import(
+        seed_import(
             account, stated="500.00", effective_on=date(2026, 3, 20),
             file_name="march.csv",
             lines=[(date(2026, 3, 20), "-5.00")],
@@ -268,14 +266,14 @@ class TestTheRecordedHistoryWalk:
         and the comparison is an instrument, never a gate (**R-GF**).
         """
         account = seed_user["account"]
-        _seed_import(
+        seed_import(
             account, stated="1000.00", effective_on=date(2026, 3, 5),
             proved=True, file_name="ytd.csv",
             lines=[(date(2026, 3, 1), "100.00"),
                    (date(2026, 3, 3), "-40.00"),
                    (date(2026, 3, 5), "25.00")],
         )
-        _seed_import(
+        seed_import(
             account, stated="1075.00", effective_on=date(2026, 3, 3),
             file_name="guessed.csv", lines=[],
             period=(date(2026, 3, 1), date(2026, 3, 3)),

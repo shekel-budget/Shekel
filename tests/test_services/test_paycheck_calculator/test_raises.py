@@ -16,17 +16,14 @@ from app.enums import RaiseTypeEnum
 from app.services.salary_raises import RaiseTerms, terms_of
 from tests._tax_configs import payroll_on
 from tests._test_helpers import payroll_basis
-
-from ._helpers import (
-    _timing_id,
-    FakeRaise,
-    _period,
+from tests.test_services._paycheck_stand_ins import (
     FakeDeduction,
     FakeProfile,
-    _WALK_OPENS,
-    _walked_pay,
+    FakeRaise,
     wages_before,
 )
+
+from ._helpers import _timing_id, _period, _WALK_OPENS, _walked_pay
 
 
 # ── Existing Tests: Recurring Raise Compounding ──────────────────

@@ -17,24 +17,22 @@ import pytest
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import money_writer
-from tests._events import event, matched, matches
+from tests._card_charges import groceries_envelope
+from tests._events import bought as purchased, event, matched, matches
+from tests._plans import day_of
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_entered_day, an_observed_day, typed
-from tests.test_routes.test_cc5_4a3_captions import _day
-from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
-    _groceries,
-    _purchase,
-)
 
 
 @pytest.fixture(name="bought")
 def _bought(seed_user):
     """``(Kroger, matched to its -$42.10 line; Aldi, matched to none)``."""
-    envelope = _groceries(seed_user)
-    kroger = _purchase(seed_user, envelope, "42.10", "Kroger")
-    aldi = _purchase(seed_user, envelope, "18.00", "Aldi")
+    envelope = groceries_envelope(seed_user, seed_user["bootstrap_period"], "300.00")
+    day = day_of(seed_user, 1)
+    kroger = purchased(envelope, Decimal("42.10"), day, description="Kroger")
+    aldi = purchased(envelope, Decimal("18.00"), day, description="Aldi")
     line = a_bank_line(
-        seed_user, an_import(seed_user), amount="-42.10", posted_on=_day(seed_user),
+        seed_user, an_import(seed_user), amount="-42.10", posted_on=day_of(seed_user, 1),
     )
     db.session.commit()
     matched(line, kroger)
@@ -99,7 +97,7 @@ class TestTheDay:
     ):
         """Aldi's day, stated in the same call, is not written either."""
         kroger, aldi = bought
-        posted = _day(seed_user)
+        posted = day_of(seed_user, 1)
         stated = None if later is None else an_entered_day(posted + timedelta(days=later))
 
         with pytest.raises(ValidationError, match="the day the money moved comes from the bank"):
@@ -114,7 +112,7 @@ class TestTheDay:
         kroger, aldi = bought
 
         assert not money_writer.state_bank_day({
-            kroger.ref: an_observed_day(_day(seed_user)),
+            kroger.ref: an_observed_day(day_of(seed_user, 1)),
         })
 
         _nothing_was_written(kroger, aldi)

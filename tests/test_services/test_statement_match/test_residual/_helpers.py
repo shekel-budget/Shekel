@@ -13,15 +13,11 @@ from app.services import account_service, statement_match
 from app.services.ledger_lines import category_key
 from app.services.statement_match import RowKind
 from tests._ledger_reads import ledger_net
+from tests._ledger_rows import a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_transfer
-
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    a_transaction,
-    an_import,
-)
 
 
 def _submit(

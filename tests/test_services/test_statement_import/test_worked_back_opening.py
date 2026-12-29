@@ -35,8 +35,8 @@ from app.services.statement_import import (
     record_statement,
     window_opening,
 )
+from tests import _csv_builder as build
 
-from . import _csv_builder as build
 
 _FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
 _CORROBORATED = StatementBalanceEvidenceEnum.CORROBORATED

@@ -19,15 +19,14 @@ import sqlalchemy
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, TxnTypeEnum
 from app.extensions import db
+from tests._card_terms import a_visa
+from tests._recurring_items import fund_from, monthly_bill, monthly_transfer
 from tests._test_helpers import (
     load_migration_module,
     one_off_row_of,
     put_the_terms_back_on_the_rule,
     run_migration_callable,
 )
-from tests.test_routes.test_card_repeating_row_moved import _bill, _standing
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _funded_from
-from tests.test_services.test_card_payment_price import _card
 
 _MIGRATION = load_migration_module("b3d7f1a9c5e2_the_day_a_repeat_first_gave_its_row.py")
 
@@ -64,20 +63,20 @@ class TestTheDayARepeatFirstGaveItsRow:
         Each card row is put on Feb 20 as a card would date it, which the saved day must
         not follow.
         """
-        checking, card = seed_user["account"], _card(seed_user)
+        checking, card = seed_user["account"], a_visa(seed_user)
         rows = {}
         for name, account, make, on_or_after, first in (
-            ("covering", checking, _bill, False, _FEB_5),
-            ("next", checking, _bill, True, _FEB_13),
-            ("card covering", card, _bill, False, _FEB_5),
-            ("card next", card, _bill, True, _FEB_13),
-            ("into the card", card, _standing, False, _FEB_5),
+            ("covering", checking, monthly_bill, False, _FEB_5),
+            ("next", checking, monthly_bill, True, _FEB_13),
+            ("card covering", card, monthly_bill, False, _FEB_5),
+            ("card next", card, monthly_bill, True, _FEB_13),
+            ("into the card", card, monthly_transfer, False, _FEB_5),
         ):
             template = make(seed_user, account, _FEB_5)
             if on_or_after:
-                _funded_from(template, _ON_OR_AFTER)
+                fund_from(template, _ON_OR_AFTER)
             where = (
-                ("transfers", "transfer_template_id") if make is _standing
+                ("transfers", "transfer_template_id") if make is monthly_transfer
                 else ("transactions", "template_id")
             )
             rows[name] = (*where, template.id, first)

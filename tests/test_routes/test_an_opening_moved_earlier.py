@@ -24,8 +24,9 @@ from app.models.transaction import Transaction
 from app.routes.accounts import opening as opening_routes
 from app.services import cash_ledger
 from app.services.balance_at import BalanceContext, cash_balance_at
+from tests._definition_edits import save_edit
+from tests._held_clock import held_at
 from tests._test_helpers import create_account_of_type, months_deleted, restate_account_opening
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_card_books_open_inside_a_paycheck import (
     _card_opened,
     _restated_by_its_form,
@@ -38,7 +39,6 @@ from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
     _send,
     _set_up,
 )
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_10 = date(2026, 1, 10)
@@ -58,7 +58,7 @@ pytestmark = pytest.mark.usefixtures("on_jan_22", "seed_periods")
 @pytest.fixture(name="on_jan_22")
 def _on_jan_22():
     """Today is Jan 22."""
-    with _held_at(_JAN_22):
+    with held_at(_JAN_22):
         yield
 
 
@@ -132,7 +132,7 @@ def test_one_that_moves_to_another_account_later_is_added(
 ):
     """It is Checking's from Mar 1, and Jan 18's $100.00 is this account's still."""
     bill = _billed(auth_client, seed_user, checking)
-    _saved(
+    save_edit(
         auth_client, bill, account_id=str(seed_user["account"].id),
         effective_from="2026-03-01",
     )

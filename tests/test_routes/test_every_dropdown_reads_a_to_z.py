@@ -21,16 +21,12 @@ from app.utils.dates import display_today
 from tests._cards import add_card, add_savings
 from tests._dropdowns import read_dropdowns
 from tests._form_controls import rendered_form_controls
+from tests._ledger_rows import a_transaction
+from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import (
     create_account_of_type,
     make_investment_account,
     make_salary_profile,
-)
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    a_transaction,
-    an_import,
 )
 
 #: The owner's accounts as every list of them reads.  By byte, as the database compares, the three

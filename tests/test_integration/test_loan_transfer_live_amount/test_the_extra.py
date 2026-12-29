@@ -14,7 +14,9 @@ from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.recurring_transfer_query import loan_payment_config
 
-from ._helpers import _derived_cash, _state_price, _build_derived_loan_transfer, _loan_payment_legs
+from tests.test_integration._live_loan_transfer import loan_and_its_payment, state_price
+
+from ._helpers import _derived_cash, _loan_payment_legs
 
 
 def test_a_definitions_standing_extra_is_read_off_its_own_settings_row(app, seed_user):
@@ -30,7 +32,7 @@ def test_a_definitions_standing_extra_is_read_off_its_own_settings_row(app, seed
     """
     with app.app_context():
         loan, _escrow, _scenario_id, template, _rule, _periods = (
-            _build_derived_loan_transfer(seed_user, Decimal("3600.00"))
+            loan_and_its_payment(seed_user, Decimal("3600.00"))
         )
         db.session.commit()
 
@@ -69,7 +71,7 @@ def test_derived_override_includes_standing_extra(app, seed_user, seed_periods):
     """
     with app.app_context():
         loan, _escrow, scenario_id, template, _rule, _periods = (
-            _build_derived_loan_transfer(seed_user, Decimal("3600.00"))
+            loan_and_its_payment(seed_user, Decimal("3600.00"))
         )
         template.settings.extra_principal = Decimal("100.00")
         db.session.flush()
@@ -97,7 +99,7 @@ def test_manual_payment_with_extra_gets_base_plus_extra(app, seed_user, seed_per
     """
     with app.app_context():
         loan, _escrow, scenario_id, template, _rule, _periods = (
-            _build_derived_loan_transfer(seed_user, Decimal("3600.00"))
+            loan_and_its_payment(seed_user, Decimal("3600.00"))
         )
         # Flip to manual mode with a realistic typed base + a standing extra.
         template.settings.derive_from_loan = False
@@ -108,7 +110,7 @@ def test_manual_payment_with_extra_gets_base_plus_extra(app, seed_user, seed_per
         # once the parent started reading its definition -- $101.00 against
         # the $1,599.10 below, which is the figure this case has always
         # asserted and which is unchanged.
-        _state_price(template, Decimal("1499.10"))
+        state_price(template, Decimal("1499.10"))
         transfer_recurrence.generate_for_template(
             template, GenerationSchedule.for_period_ids(
                 BalanceContext.build(template.user_id), {p.id for p in seed_periods},
@@ -163,12 +165,12 @@ def test_manual_payment_without_extra_gets_no_override(app, seed_user, seed_peri
     """
     with app.app_context():
         loan, _escrow, scenario_id, template, _rule, _periods = (
-            _build_derived_loan_transfer(seed_user, Decimal("3600.00"))
+            loan_and_its_payment(seed_user, Decimal("3600.00"))
         )
         template.settings.derive_from_loan = False
         template.settings.extra_principal = Decimal("0.00")
         # The manual base is the definition's SERIES (see the sibling case).
-        _state_price(template, Decimal("1499.10"))
+        state_price(template, Decimal("1499.10"))
         transfer_recurrence.generate_for_template(
             template, GenerationSchedule.for_period_ids(
                 BalanceContext.build(template.user_id), {p.id for p in seed_periods},
@@ -240,7 +242,7 @@ def test_a_derive_payment_on_the_same_fixture_does_follow_the_escrow(app, seed_u
     """
     with app.app_context():
         loan, _escrow, scenario_id, template, _rule, _periods = (
-            _build_derived_loan_transfer(seed_user, Decimal("3600.00"))
+            loan_and_its_payment(seed_user, Decimal("3600.00"))
         )
         # No price is stated: a derive payment's base is the loan's, and the
         # write door refuses one (plan step X-bp).  The sibling cases state

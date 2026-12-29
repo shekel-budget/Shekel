@@ -20,17 +20,13 @@ from app.extensions import db
 from app.models.salary_profile import SalaryProfile
 from app.services import recurrence_engine
 from tests._empty import EMPTY_LIST
+from tests._held_clock import signed_in_on
+from tests._recurring_items import every_row_of, schedule_of
+from tests._salary_profiles import day_job_profile
 from tests._test_helpers import rebuild_calendar
 from tests.test_routes.test_a_date_typed_after_a_new_rhythm import _to_pay
-from tests.test_routes.test_a_line_re_dated import _rows
 from tests.test_routes.test_an_archived_item_brought_back import _press
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_what_came_due_while_archived import _schedule
 
-# Pylint: ``shekel-private-module-import`` -- the salary tests' own profile, made as its page
-# makes one, so a second copy of it is not kept here.
-# pylint: disable=shekel-private-module-import
-from tests.test_routes.test_salary._helpers import _create_profile
 # pylint: enable=shekel-private-module-import
 
 _MAR_13, _MAR_15 = date(2026, 3, 13), date(2026, 3, 15)
@@ -44,10 +40,10 @@ _NOT_OWED = "What came due while it was archived, from 2026-03-16 to 2026-05-19,
 def _salary(auth_client, seed_user):
     """The salary and its 26 paychecks.  Today is Mar 15."""
     rebuild_calendar(seed_user["user"].id, date(2026, 1, 2), 26, 14)
-    with _later(auth_client, _MAR_15):
-        profile = _create_profile(seed_user)
+    with signed_in_on(auth_client, _MAR_15):
+        profile = day_job_profile(seed_user)
         recurrence_engine.generate_for_template(
-            profile.template, _schedule(seed_user["user"].id), seed_user["scenario"].id,
+            profile.template, schedule_of(seed_user["user"].id), seed_user["scenario"].id,
         )
         db.session.commit()
         yield profile
@@ -69,7 +65,7 @@ def test_archived_on_the_recurring_page_too(auth_client, salary):
     _press_on_the_salary(auth_client, salary, "delete")
     assert _to_pay(salary.template, _MAR_15) == EMPTY_LIST
 
-    with _later(auth_client, _MAY_20):
+    with signed_in_on(auth_client, _MAY_20):
         page = _press_on_the_salary(auth_client, salary, "reactivate")
 
         assert db.session.get(SalaryProfile, salary.id).is_active is True
@@ -78,7 +74,7 @@ def test_archived_on_the_recurring_page_too(auth_client, salary):
             (day, amount) for day, amount in planned if day <= _MAR_13 or day >= _MAY_22
         ]
         assert len(_to_pay(salary.template, _MAY_20)) == 6 + 16
-        assert not any(row.is_deleted for row in _rows(salary.template).values())
+        assert not any(row.is_deleted for row in every_row_of(salary.template).values())
         assert "reactivated" in page and _NOT_OWED in page
 
 
@@ -88,7 +84,7 @@ def test_deactivated_alone(auth_client, salary):
     _press_on_the_salary(auth_client, salary, "delete")
     assert _to_pay(salary.template, _MAR_15) == planned
 
-    with _later(auth_client, _MAY_20):
+    with signed_in_on(auth_client, _MAY_20):
         page = _press_on_the_salary(auth_client, salary, "reactivate")
 
         assert _to_pay(salary.template, _MAY_20) == planned

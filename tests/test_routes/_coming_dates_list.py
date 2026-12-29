@@ -10,8 +10,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from html.parser import HTMLParser
 
-from tests.test_routes._statement_forms import form_fields
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _url
+from tests._definition_edits import edit_door
+from tests._statement_forms import form_fields
 
 #: The form's fields the script leaves out of its question.
 _NOT_ASKED = frozenset({
@@ -152,10 +152,10 @@ def _squeezed(words: str | None) -> str | None:
 
 def asked_of(client, definition, **typed) -> dict[str, str]:
     """Return the question the edit page asks for its list, *typed* over what it renders."""
-    page = client.get(f"{_url(definition)}/edit").data.decode()
-    assert f'data-coming-dates-url="{_url(definition)}/coming-dates"' in page
+    page = client.get(f"{edit_door(definition)}/edit").data.decode()
+    assert f'data-coming-dates-url="{edit_door(definition)}/coming-dates"' in page
     return {
-        name: value for name, value in form_fields(page, _url(definition))
+        name: value for name, value in form_fields(page, edit_door(definition))
         if name not in _NOT_ASKED
     } | {name: value for name, value in typed.items() if name not in _NOT_ASKED}
 
@@ -163,7 +163,7 @@ def asked_of(client, definition, **typed) -> dict[str, str]:
 def listed_by(client, definition, **typed) -> Listing:
     """Return the list the edit page shows with *typed* over what it renders."""
     response = client.get(
-        f"{_url(definition)}/coming-dates",
+        f"{edit_door(definition)}/coming-dates",
         query_string=asked_of(client, definition, **typed),
     )
     assert response.status_code == 200, response.data[:400]

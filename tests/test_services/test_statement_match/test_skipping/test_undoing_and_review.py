@@ -13,17 +13,11 @@ from app.services import account_service
 from app.services.statement_match import Tab, reconcile_page, review_set, skip_line, unskip_line
 from app.services.statement_match._undisposed import undisposed_lines
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
+from tests._filed_lines import an_envelope, an_unexplained_outflow
 from tests._ledger_reads import account_net
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import, seed_import
 from tests._test_helpers import open_books_before_the_first_assertion
-from tests.test_services.test_statement_import._placement_builder import _seed_import
-
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    an_envelope,
-    an_import,
-    an_unexplained_outflow,
-)
 
 from ._helpers import (
     _real_agreement,
@@ -302,7 +296,7 @@ class TestASkipMovesNoMoney:
         first leaves ``-65.00``, not ``-40.00``.
         """
         day = seed_user["bootstrap_period"].start_date
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="1000.00",
             effective_on=day, proved=True,
             lines=[(day, "-25.00"), (day, "-40.00")],
@@ -328,7 +322,7 @@ class TestASkipMovesNoMoney:
         :class:`~app.services.bank_agreement.BankAgreement` for both reads and
         asserted its own literal against itself -- an equality between two
         reads of one constant, which is the ``[] == []`` shape
-        ``_builders``' own header records this arc having already paid for.
+        :mod:`tests._ledger_rows` records this suite having already paid for.
         Two adversarial reviews found it independently on 2026-09-02.
 
         What it now grades: the whole chain from ``budget.bank_statement_lines``
@@ -355,7 +349,7 @@ class TestASkipMovesNoMoney:
         PAIR and neither is redundant.
         """
         day = seed_user["bootstrap_period"].start_date
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="960.00",
             effective_on=day, proved=True,
             lines=[(day, "-25.00")],

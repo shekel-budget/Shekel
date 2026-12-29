@@ -9,9 +9,10 @@ from app.models.merchant import Merchant
 from app.models.statement_import import BankStatementLine, StatementLineSighting
 from app.services.statement_import import StatementBalanceUnexplained
 
-from tests.test_services.test_statement_import import _csv_builder as build
+from tests import _csv_builder as build
+from tests._test_helpers import create_second_checking
 
-from ._helpers import _file, _record, _second_account
+from ._helpers import _file, _record
 
 
 class TestTheMerchantWordsBecomeRows:
@@ -98,7 +99,7 @@ class TestTheMerchantWordsBecomeRows:
         per account, so the same word on two accounts is two subjects -- the
         key that lets a Checking answer and a card answer differ.
         """
-        second = _second_account(seed_user)
+        second = create_second_checking(seed_user)
         entries = [(date(2026, 3, 2), "-25.00",
                     "POINT OF SALE DEBIT L340 FOOD LION (Food Lion)")]
 

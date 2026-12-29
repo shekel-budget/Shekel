@@ -9,7 +9,7 @@ from __future__ import annotations
 import pathlib
 import textwrap
 
-from ._stub_database import FAKE_DATABASE, write_fake_database
+from tests.test_deploy._stub_database import FAKE_DATABASE, write_fake_database
 
 
 #: What a readable ``pg_dump -Fc`` archive starts with.  The stub writes it and

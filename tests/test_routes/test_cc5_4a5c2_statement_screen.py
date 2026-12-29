@@ -30,24 +30,14 @@ from app.services.transaction_service import (
 )
 from tests._events import matches, payment_of
 from tests._cards import add_savings
+from tests._review_pass import a_scope
+from tests._statement_forms import reconcile_form_fields, reconcile_offerable
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
     generate_row_of,
     make_expense_template,
     undo_payment,
-)
-from tests.test_routes._statement_forms import (
-    reconcile_form_fields,
-    reconcile_offerable,
-)
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test stages a scope and a bank line as the app does; the
-# convention ``test_statement_reconcile`` keeps.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    an_import,
 )
 
 

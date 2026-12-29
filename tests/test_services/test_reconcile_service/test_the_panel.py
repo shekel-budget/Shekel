@@ -15,14 +15,13 @@ from app.services.row_valuation import settled_figure
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import bought
 from tests._paid_on import paid_on
+from tests._reconcile_ticks import OBSERVED_ON, panel_typed_for
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import count_amount_bases, create_account_of_type
 from tests._test_helpers import create_transfer
 
 from ._helpers import (
     _make_entry,
-    _OBSERVED_ON,
-    _reconciled,
     _transaction_arm_bill,
     _transaction_arm_offered,
     _transaction_arm_settle,
@@ -73,7 +72,7 @@ class TestTheCashFigureBesideTheBookedOne:
             _make_entry(txn, amount="60.00", description="Target", account=card)
             bought(
                 txn, Decimal("25.00"), date(2026, 1, 5), account=card,
-                bank_day=_OBSERVED_ON, description="Shell",
+                bank_day=OBSERVED_ON, description="Shell",
             )
             db.session.commit()
 
@@ -162,7 +161,7 @@ class TestTheCashFigureBesideTheBookedOne:
 
             offered_cash = self._offered(seed_user)[txn.id].cash_amount
             assert reconcile_service.record_reconciliation(
-                _reconciled(seed_user),
+                panel_typed_for(seed_user),
                 reconcile_service.Ticks(
                     entry_ids=set(),
                     transaction_ids={txn.id},
@@ -321,7 +320,7 @@ class TestTheSectionsAndTheOrder:
     @staticmethod
     def _resolved(seed_user):
         """What is outstanding against the balance the owner entered."""
-        return outstanding_set_of(_reconciled(seed_user))
+        return outstanding_set_of(panel_typed_for(seed_user))
 
     def test_each_arm_tags_its_kind_and_income_is_a_deposit(
         self, app, seed_user, seed_periods, seed_entry_template,
@@ -514,7 +513,7 @@ class TestThePanelHoldsONEAmountBasis:
 
             offers = {
                 group.settle.key: group.settle
-                for group in outstanding_set_of(_reconciled(seed_user)).groups
+                for group in outstanding_set_of(panel_typed_for(seed_user)).groups
                 if group.settle is not None
             }
 

@@ -32,9 +32,14 @@ from app.services.grid_view_service import drawn_status
 from app.services.match_press import NOTHING_SHOWN, Press, Shown
 from app.services.statement_match import accept_match
 from app.utils.dates import display_today
+from tests._card_payments import checking_and_card
+from tests._card_terms import a_visa
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_card, add_savings
 from tests._events import BankDay, HowKnown, events_of, payment_of
 from tests._explained import lines_explained_on
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -43,19 +48,8 @@ from tests._test_helpers import (
     make_expense_template,
     typed,
 )
-from tests.test_services.test_card_payment_follows_what_is_owed import _balances
-from tests.test_services.test_card_payment_price import _card
 from tests.test_services.test_credit_puts_the_row_on_the_card import _card_opened_on
 
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
-# line, a scope and an accepted act as the app does (``test_statement_reconcile``'s).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    an_import,
-)
 
 _ZERO = Decimal("0.00")
 _EIGHTY = Decimal("80.00")
@@ -149,11 +143,11 @@ class TestThePaymentMoves:
 
     def test_from_checking_to_a_card(self, seed_user, seed_periods):
         """$920.00 and $0.00 before; $1,000.00 and -$80.00 after: 1000 - 80, then 0 - 80."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         checking = seed_user["account"]
         row = _paid(_bill(seed_user, seed_periods[0]), checking)
         before = _payment(row.id).ref
-        assert _balances(seed_user, card, _JAN_10, _JAN_3) == (Decimal("920.00"), _ZERO)
+        assert checking_and_card(seed_user, card, _JAN_10, _JAN_3) == (Decimal("920.00"), _ZERO)
 
         _correct(row, card)
 
@@ -161,17 +155,17 @@ class TestThePaymentMoves:
         assert (payment.ref, payment.side.account_id, payment.amount, payment.happened_on) == (
             before, card.id, _EIGHTY, _JAN_3,
         ), "the same payment, moved"
-        assert _balances(seed_user, card, _JAN_10, _JAN_3) == (
+        assert checking_and_card(seed_user, card, _JAN_10, _JAN_3) == (
             Decimal("1000.00"), Decimal("-80.00"),
         )
         assert drawn_status(db.session.get(Transaction, row.id)) == DRAWN_CREDIT
 
     def test_from_a_card_to_checking(self, seed_user, seed_periods):
         """$1,000.00 and -$80.00 before; $920.00 and $0.00 after: the card owes nothing."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _paid(_bill(seed_user, seed_periods[0]), card)
         before = _payment(row.id).ref
-        assert _balances(seed_user, card, _JAN_10, _JAN_3) == (
+        assert checking_and_card(seed_user, card, _JAN_10, _JAN_3) == (
             Decimal("1000.00"), Decimal("-80.00"),
         )
 
@@ -181,12 +175,12 @@ class TestThePaymentMoves:
         assert (payment.ref, payment.side.account_id, payment.amount, payment.happened_on) == (
             before, seed_user["account"].id, _EIGHTY, _JAN_3,
         )
-        assert _balances(seed_user, card, _JAN_10, _JAN_3) == (Decimal("920.00"), _ZERO)
+        assert checking_and_card(seed_user, card, _JAN_10, _JAN_3) == (Decimal("920.00"), _ZERO)
         assert drawn_status(db.session.get(Transaction, row.id)) == DRAWN_PAID
 
     def test_from_one_card_to_another(self, seed_user, seed_periods):
         """The Visa owes $80.00, then the Amex does; Checking holds $1,000.00 throughout."""
-        visa = _card(seed_user)
+        visa = a_visa(seed_user)
         amex = add_card(seed_user, "Amex")
         row = _paid(_bill(seed_user, seed_periods[0]), visa)
 
@@ -196,8 +190,8 @@ class TestThePaymentMoves:
         assert (payment.side.account_id, payment.amount, payment.happened_on) == (
             amex.id, _EIGHTY, _JAN_3,
         )
-        assert _balances(seed_user, visa, _JAN_10, _JAN_3) == (Decimal("1000.00"), _ZERO)
-        assert _balances(seed_user, amex, _JAN_10, _JAN_3) == (
+        assert checking_and_card(seed_user, visa, _JAN_10, _JAN_3) == (Decimal("1000.00"), _ZERO)
+        assert checking_and_card(seed_user, amex, _JAN_10, _JAN_3) == (
             Decimal("1000.00"), Decimal("-80.00"),
         )
 
@@ -215,7 +209,7 @@ class TestThePaymentMoves:
         self, seed_user, seed_periods,
     ):
         """Two bills, one put on the Visa by Credit and one moved there: the same stored facts."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         pressed = _paid(_bill(seed_user, seed_periods[0]), card)
         moved = _paid(_bill(seed_user, seed_periods[0]), seed_user["account"])
 
@@ -225,7 +219,7 @@ class TestThePaymentMoves:
 
     def test_a_deposit_moves_from_a_card_to_savings(self, seed_user, seed_periods):
         """A $25.00 refund received into the Visa, corrected to Savings (ruling#3310)."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         savings = add_savings(seed_user, observed_on=_SAVINGS_OPENS)
         refund = add_txn(
             db.session, seed_user, seed_periods[0], "Refund", Decimal("25.00"),
@@ -242,7 +236,7 @@ class TestThePaymentMoves:
 
     def test_a_bill_that_lives_on_a_card_moves_to_checking(self, seed_user, seed_periods):
         """An $80.00 bill planned on the Visa and Paid there, corrected to Checking."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _bill(seed_user, seed_periods[0], account=card)
         transaction_service.settle_transaction(row)
         db.session.commit()
@@ -254,7 +248,7 @@ class TestThePaymentMoves:
 
     def test_the_account_it_is_on_is_the_echo(self, seed_user, seed_periods):
         """The Visa named on a payment already there: nothing changes, nothing is refused."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _paid(_bill(seed_user, seed_periods[0]), card)
 
         _correct(row, card)
@@ -289,7 +283,7 @@ class TestAMatchedPayment:
         its day (``statement_match/_release.py``; step#6237 settles whether both should).
         """
         accounts = {
-            "Checking": seed_user["account"], "Visa": _card(seed_user),
+            "Checking": seed_user["account"], "Visa": a_visa(seed_user),
             "Amex": add_card(seed_user, "Amex"),
         }
         row = _paid(_bill(seed_user, seed_periods[0]), accounts[was])
@@ -307,7 +301,7 @@ class TestAMatchedPayment:
         self, seed_user, seed_periods,
     ):
         """A press naming no line: refused (R-CC127), the payment and its match as they were."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _paid(_bill(seed_user, seed_periods[0]), seed_user["account"])
         line = _matched(seed_user, row, seed_user["account"])
         before = _payment(row.id)
@@ -339,7 +333,7 @@ class TestWhatIsRefused:
 
     def test_an_archived_card_is_refused(self, seed_user, seed_periods):
         """The box lists active cards, and the door says why this one is not listed."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         card.is_active = False
         row = _paid(_bill(seed_user, seed_periods[0]), seed_user["account"])
 
@@ -366,7 +360,7 @@ class TestWhatIsRefused:
 
     def test_beside_projected_it_is_refused(self, seed_user, seed_periods):
         """Checking beside Projected on a bill on the Visa: two contradictory things, refused."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _paid(_bill(seed_user, seed_periods[0]), card)
 
         with pytest.raises(ValidationError, match="Pharmacy is not settling"):
@@ -386,7 +380,7 @@ class TestWhatIsRefused:
         press answered OK and dropped the account until task#6501.
         """
         accounts = {
-            "Checking": seed_user["account"], "Visa": _card(seed_user),
+            "Checking": seed_user["account"], "Visa": a_visa(seed_user),
             "Savings": add_savings(seed_user, observed_on=_SAVINGS_OPENS),
         }
         row = _paid(_bill(seed_user, seed_periods[0]), accounts[was])
@@ -404,7 +398,7 @@ class TestWhatIsRefused:
 
     def test_paid_on_a_waiting_bill_may_not_name_a_card(self, seed_user, seed_periods):
         """The control for the list being by act: the same Visa, the bill not yet paid."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _bill(seed_user, seed_periods[0])
 
         with pytest.raises(ValidationError, match="Credit puts a bill on a card"):
@@ -427,7 +421,7 @@ class TestAPurchaseNamesACard:
         Decision made one group of buttons of the phone's form.  $80.00 is planned, so
         checking is out the $30.00 and the Visa owes $20.00 twice, $40.00.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         template = make_expense_template(
             db.session, seed_user, amount="80.00", name="Groceries", is_envelope=True,
         )

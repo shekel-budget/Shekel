@@ -30,6 +30,7 @@ from app.services.savings_dashboard_service._types import (
     ArchivedAccount,
     ArchivedDebt,
 )
+from tests._card_terms import TERMS_FROM, card_terms
 from tests._empty import EMPTY_DICT
 from tests._test_helpers import (
     create_account_of_type,
@@ -37,7 +38,6 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
     LoanSpec,
 )
-from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
 
 
 def _car_loan(seed_user, session):
@@ -318,8 +318,8 @@ class TestATileTracesWhatADebtOwes:
                 seed_user, db.session, "Credit Card", "Visa",
                 anchor_balance=Decimal("-1000.00"),
             )
-            set_terms(visa.id, visa.user_id, _TERMS_FROM, {
-                **_terms(27, 22), "credit_limit": Decimal("5000.00"),
+            set_terms(visa.id, visa.user_id, TERMS_FROM, {
+                **card_terms(27, 22), "credit_limit": Decimal("5000.00"),
             })
             db.session.commit()
 

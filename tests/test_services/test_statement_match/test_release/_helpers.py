@@ -9,15 +9,11 @@ from app.services import balance_at, statement_match
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import NewEnvelope, PurchaseCreation
 
+from tests._filed_lines import add_purchase
 from tests._ledger_reads import account_net
-
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    add_purchase,
-    an_import,
-)
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 
 
 def _record(seed_user, line, minted=None, **destination):

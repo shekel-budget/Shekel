@@ -25,18 +25,17 @@ from app.services.statement_match._rules import rules_for
 from app.utils.dates import display_today
 
 from tests._empty import EMPTY_DICT, EMPTY_TUPLE
-from tests.test_services.test_statement_match._builders import (
+from tests._ledger_rows import a_transaction
+from tests._review_pass import a_scope
+from tests._statement_rows import (
     a_bank_line,
     a_merchant,
     a_rule,
-    a_scope,
     a_statement,
-    a_transaction,
-    the_merchant_id,
     an_import,
-    no_bars,
-    the_accounts,
+    the_merchant_id,
 )
+from tests.test_services.test_statement_match._builders import no_bars, the_accounts
 
 
 class TestTheSectionTheScreenRenders:

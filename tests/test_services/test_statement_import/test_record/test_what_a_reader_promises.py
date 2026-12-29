@@ -41,10 +41,9 @@ from app.services.statement_import import (
 # how a case hands the real door a file no shipped reader could produce.
 from app.services.statement_import import _adapters
 
+from tests import _csv_builder as build, _ofx_builder as ofx
 from tests._empty import EMPTY_DICT
 from tests._test_helpers import create_account_of_type, create_custom_debt
-from tests.test_services.test_statement_import import _csv_builder as build
-from tests.test_services.test_statement_import import _ofx_builder as ofx
 
 from ._helpers import (
     _SOURCE,

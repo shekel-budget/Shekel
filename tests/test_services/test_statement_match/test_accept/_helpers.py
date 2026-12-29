@@ -7,8 +7,8 @@ from app.services import statement_match
 
 from app.services.ledger_lines import linked_key
 from tests._ledger_reads import budgeted_nets_by_day
-
-from tests.test_services.test_statement_match._builders import a_scope, a_submission
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
 
 
 def _posted_cash_by_day(txn, account):

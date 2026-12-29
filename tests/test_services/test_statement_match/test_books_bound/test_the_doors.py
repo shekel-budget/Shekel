@@ -23,17 +23,12 @@ from app.services.statement_match import (
 
 from tests._empty import EMPTY_TUPLE
 from tests._events import events_of, payment_of
-from tests.test_services.test_statement_match._builders import (
-    add_purchase,
-    add_income,
-    a_bank_line,
-    a_later_period,
-    a_scope,
-    a_submission,
-    a_transaction,
-    a_rule,
-    an_import,
-)
+from tests._filed_lines import add_income, add_purchase
+from tests._ledger_rows import a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_rule, an_import
+from tests._test_helpers import a_later_period
 
 from ._helpers import _the_calendars_first_day, _an_account_opening_inside_the_calendar
 

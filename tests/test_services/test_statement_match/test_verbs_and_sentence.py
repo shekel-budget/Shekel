@@ -52,8 +52,8 @@ from app.services.statement_match._verbs import (
     TRANSFER_SHUT_NO_OTHER_END,
     offers_for,
 )
+from tests._ledger_rows import the_bank_day
 
-from ._builders import the_bank_day
 
 #: The marks a span may not OPEN with, because the template joins spans with a
 #: single space and these must hug the word before them.  An opening bracket is

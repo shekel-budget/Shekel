@@ -47,15 +47,10 @@ from app.services.statement_import import (
     record_statement,
 )
 from app.services.statement_import import _plan
+from tests import _csv_builder as build
 from tests._empty import EMPTY_LIST
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_sighting,
-    an_import,
-)
+from tests._statement_rows import a_bank_line, a_line_id, a_sighting, an_import
 
-from . import _csv_builder as build
-from ._id_builder import an_id
 
 _SECU = StatementSourceEnum.SECU_CHECKING_CSV
 _OCT_8 = date(2026, 10, 8)
@@ -268,7 +263,7 @@ class TestStepOnePairsByTheKey:
         _lines_only_another_source_shows(seed_user)
         secu = ref_cache.statement_source_id(_SECU)
         recorded = _group(seed_user)
-        an_id(recorded[1], secu, "TRN-882")
+        a_line_id(recorded[1], secu, "TRN-882")
         incoming = [_line("TRN-882", description="OUR WORD")]
 
         pairing = _plan._pair_group(  # pylint: disable=protected-access
@@ -292,7 +287,7 @@ class TestStepOnePairsByTheKey:
         _lines_only_another_source_shows(seed_user)
         secu = ref_cache.statement_source_id(_SECU)
         recorded = _group(seed_user)
-        an_id(recorded[0], secu, "TRN-881")
+        a_line_id(recorded[0], secu, "TRN-881")
         incoming = [
             _line(None, description="NO ID"),
             _line("TRN-881", description="OUR WORD"),

@@ -12,7 +12,7 @@ same words (task#5495).
 
 Every case prices under :data:`~tests._test_helpers.NO_TAX_LAW`, so no tax is
 withheld and the deposit is the gross, 2,884.62 ($75,000.00 a year / 26, the
-profile :func:`._helpers._create_profile` builds), with or without the line;
+profile :func:`~tests._salary_profiles.day_job_profile` builds), with or without the line;
 the tax charged on the amount is the engine's, graded by
 ``tests/test_services/test_the_taxed_not_paid_kind.py``.  Each case focuses a
 saved period, so none depends on the day it runs.
@@ -23,11 +23,11 @@ from html import unescape
 
 from app.enums import PaycheckLineKindEnum
 from app.extensions import db
+from tests._salary_profiles import day_job_profile
 from tests._test_helpers import (
     NO_TAX_LAW, make_flat_paycheck_line, make_line_cadence_rule,
 )
 
-from ._helpers import _create_profile
 
 #: What the cockpit states beside a 2,884.62 gross for a 4.14 line.
 _BESIDE = "+ $4.14 taxed, not paid"
@@ -61,7 +61,7 @@ def _lines_card(html):
 
 def _a_profile_with_the_line(seed_user):
     """The seeded owner's profile with a flat 4.14 "Taxed, not paid to you" line every paycheck."""
-    profile = _create_profile(seed_user)
+    profile = day_job_profile(seed_user)
     make_flat_paycheck_line(
         profile, "Imputed Income", "4.14", PaycheckLineKindEnum.IMPUTED_INCOME,
     )
@@ -138,7 +138,7 @@ class TestTheCockpit:
         """No line of the kind: the chip is its gross alone, the footer as it was."""
         tax_law(NO_TAX_LAW)
         with app.app_context():
-            _create_profile(seed_user)
+            day_job_profile(seed_user)
             html = auth_client.get(f"/salary?period={seed_periods[5].id}").data.decode()
 
             assert _gross_chip(html) == "$2,884.62"
@@ -153,7 +153,7 @@ def _a_profile_with_the_line_twice_a_month(seed_user):
     third paycheck: of :func:`seed_periods`' paydays from 2026-01-02 every
     14 days, it skips 2026-01-30 (``seed_periods[2]``), January's third.
     """
-    profile = _create_profile(seed_user)
+    profile = day_job_profile(seed_user)
     line = make_flat_paycheck_line(
         profile, "Imputed Income", "4.14", PaycheckLineKindEnum.IMPUTED_INCOME,
     )

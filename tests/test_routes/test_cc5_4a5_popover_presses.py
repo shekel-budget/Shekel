@@ -37,6 +37,7 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.statement_match import release_match
 from tests._events import event_of, events_of, matches, payment_of
+from tests._review_pass import accepted_acts
 from tests.test_routes.test_cc5_4a3_captions import (
     _claimed,
     _form_fields,
@@ -45,11 +46,6 @@ from tests.test_routes.test_cc5_4a3_captions import (
     _popover,
     _transfer_popover,
 )
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test reads the acts the statement screen lists; the convention
-# ``test_statement_reconcile`` keeps.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import accepted_acts
 
 
 def _vals(html, method, path):

@@ -14,21 +14,19 @@ from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.services.statement_match import place_token
 from tests._events import all_events, share_for
-from tests.test_routes._statement_forms import form_fields, reconcile_form_fields
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_later_period,
-    a_one_off_envelope,
-    a_rule,
-    a_transaction,
-    an_envelope,
-    an_import,
-    an_unexplained_outflow,
-    as_shown,
-    the_merchant_id,
+from tests._filed_lines import a_one_off_envelope, an_envelope, an_unexplained_outflow
+from tests._ledger_rows import a_transaction
+from tests._review_pass import as_shown
+from tests._statement_forms import form_fields, reconcile_form_fields
+from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
+from tests._test_helpers import a_later_period
+from tests.test_routes._reconcile_page import (
+    a_swipe_a_rule_files,
+    choosing,
+    press_apply,
+    reconcile_page,
+    reconcile_url,
 )
-
-from ._helpers import _url, _page, _choosing, _post, _a_swipe_a_rule_files
 
 
 class TestARuleNamingAOneOffEnvelopePlacesItsRowFromThisPage:
@@ -59,7 +57,7 @@ class TestARuleNamingAOneOffEnvelopePlacesItsRowFromThisPage:
         a_rule(seed_user, "Amazon", template_id=definition_id)
         db.session.commit()
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         fields = reconcile_form_fields(page)
         token = place_token(definition_id)
         assert (f"destination-{line.id}", token) in fields, (
@@ -67,7 +65,7 @@ class TestARuleNamingAOneOffEnvelopePlacesItsRowFromThisPage:
         )
         assert "placed in this paycheck" in page
 
-        response = _post(
+        response = press_apply(
             auth_client, seed_user, fields + [("ok", str(line.id))], page,
         )
 
@@ -97,12 +95,12 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
     @staticmethod
     def _ok_a_swipe(auth_client, seed_user, line, envelope):
         """OK one card into *envelope* and return the answering body."""
-        page = _page(auth_client, seed_user)
-        chosen = _choosing(
+        page = reconcile_page(auth_client, seed_user)
+        chosen = choosing(
             reconcile_form_fields(page),
             f"destination-{line.id}", str(envelope.id),
         )
-        response = _post(
+        response = press_apply(
             auth_client, seed_user, chosen + [("ok", str(line.id))], page,
         )
         assert response.status_code == 200
@@ -110,7 +108,7 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
 
     def test_the_receipt_offers_the_rule_the_pass_actually_filed(self, auth_client, seed_user):
         """The offer names the merchant, the count and where it went."""
-        envelope, line = _a_swipe_a_rule_files(seed_user)
+        envelope, line = a_swipe_a_rule_files(seed_user)
 
         body = self._ok_a_swipe(auth_client, seed_user, line, envelope)
 
@@ -120,7 +118,7 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
 
     def test_pressing_it_records_the_rule(self, auth_client, seed_user):
         """The offer's own bytes go back to the shipped rule door."""
-        envelope, line = _a_swipe_a_rule_files(seed_user)
+        envelope, line = a_swipe_a_rule_files(seed_user)
         merchant_id = the_merchant_id(seed_user, "Lowe's")
         body = self._ok_a_swipe(auth_client, seed_user, line, envelope)
         db.session.query(MerchantRule).delete()
@@ -130,7 +128,7 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
             body,
             f"/accounts/{seed_user['account'].id}/statements/reconcile/merchants",
         )
-        chosen = _choosing(
+        chosen = choosing(
             offered, f"rule-{merchant_id}", f"t:{envelope.template_id}",
         )
         response = auth_client.post(
@@ -153,7 +151,7 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         group arriving on the answer would make Save record something nobody
         chose.
         """
-        envelope, line = _a_swipe_a_rule_files(seed_user)
+        envelope, line = a_swipe_a_rule_files(seed_user)
         merchant_id = the_merchant_id(seed_user, "Lowe's")
         body = self._ok_a_swipe(auth_client, seed_user, line, envelope)
         db.session.query(MerchantRule).delete()
@@ -185,20 +183,20 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         envelope is the same rule. On the developer's own data this is why the
         contradiction rate is zero across 10 repeated merchants.
         """
-        envelope, first = _a_swipe_a_rule_files(seed_user)
+        envelope, first = a_swipe_a_rule_files(seed_user)
         second = an_unexplained_outflow(
             seed_user, merchant="Lowe's", amount="-12.10",
         )
         db.session.commit()
         merchant_id = the_merchant_id(seed_user, "Lowe's")
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         fields = reconcile_form_fields(page)
         for line in (first, second):
-            fields = _choosing(
+            fields = choosing(
                 fields, f"destination-{line.id}", str(envelope.id),
             )
-        response = _post(auth_client, seed_user, fields + [
+        response = press_apply(auth_client, seed_user, fields + [
             ("ok", str(first.id)), ("ok", str(second.id)),
         ], page)
 
@@ -243,7 +241,7 @@ class TestTheROUTEHandsTheOfferWhatTheDoorAPPLIED:
 
     def test_a_line_the_door_refused_is_not_in_the_receipts_offer(self, auth_client, seed_user):
         """One merchant lands, one is refused; only the lander is offered."""
-        envelope, lands = _a_swipe_a_rule_files(seed_user)
+        envelope, lands = a_swipe_a_rule_files(seed_user)
         db.session.query(MerchantRule).delete()
         far = a_bank_line(
             seed_user, an_import(seed_user), amount="-40.00",
@@ -255,14 +253,14 @@ class TestTheROUTEHandsTheOfferWhatTheDoorAPPLIED:
             Category.is_active.is_(True),
         ).first()
 
-        # **Posted directly and not through ``_post``**, and deliberately: the
+        # **Posted directly and not through ``press_apply``**, and deliberately: the
         # far line's ADD tab is SHUT (its ``withheld`` names the missing pay
         # period), so no card renders a destination for it and no browser
         # could send this. A stale page is how it arises -- the calendar is
         # extended, the page is drawn, the schedule is rolled back -- and the
         # per-item SAVEPOINT is what this is about either way.
         response = auth_client.post(
-            _url(seed_user["account"].id),
+            reconcile_url(seed_user["account"].id),
             data=MultiDict([
                 ("csrf_token", "x"),
                 ("ok", str(lands.id)),
@@ -330,7 +328,7 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
         """The tab bar counts it as work, and the section heading says so."""
         self._a_never_answered_swipe(seed_user)
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         assert "Foundation Donation" in page
         assert "Nothing suggested" in page
@@ -345,8 +343,8 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
         """
         self._a_never_answered_swipe(seed_user)
 
-        transfers = _page(auth_client, seed_user, "transfers")
-        skipped = _page(auth_client, seed_user, "skipped")
+        transfers = reconcile_page(auth_client, seed_user, "transfers")
+        skipped = reconcile_page(auth_client, seed_user, "skipped")
 
         assert "Foundation Donation" not in transfers
         assert "Foundation Donation" not in skipped
@@ -364,7 +362,7 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
         """
         line = self._a_never_answered_swipe(seed_user)
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         assert "You have said Foundation Donation is never a purchase" in page
         assert f'name="destination-{line.id}"' not in page, (
@@ -385,7 +383,7 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
         a_transaction(seed_user, name="Groceries", is_envelope=True)
         db.session.commit()
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         assert f'name="ok" value="{line.id}"' in page, (
             "a line whose only shut door is ADD must still be matchable"

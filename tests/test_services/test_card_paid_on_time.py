@@ -27,15 +27,10 @@ from app.services.balance_at import (
     StatementShortfall,
     statement_closed_on,
 )
+from tests._card_charges import post_charge
+from tests._card_payments import one_off_payment, payment_price, settle_payment, worked_out_payment
+from tests._card_terms import a_visa
 from tests.test_services.test_card_payment_dates import _bought_and_refunded
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _one_off,
-    _price,
-    _settle,
-    _spent,
-    _works_out,
-)
 
 _ZERO = Decimal("0.00")
 _JAN_3 = date(2026, 1, 3)
@@ -61,15 +56,15 @@ _ALL_LEFT = {
 
 def _bought(seed_user, seed_periods):
     """The card, $800.00 bought on it Jan 3 and posted that day."""
-    card = _card(seed_user)
-    _spent(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    card = a_visa(seed_user)
+    post_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
     return card
 
 
 def _paid(seed_user, card, period, payment):
     """A *payment* into *card*: ``(amount, the day it is dated, the day it moved)``."""
     amount, dated, moved = payment
-    _settle(_one_off(seed_user, card, period, amount, dated), moved)
+    settle_payment(one_off_payment(seed_user, card, period, amount, dated), moved)
 
 
 def _jan_5(card, as_of=_JAN_31):
@@ -133,7 +128,7 @@ class TestAPaymentPlannedByTheDueDate:
     def test_unmarked_it_goes_by_its_own_day(self, seed_user, seed_periods):
         """Dated Jan 27 and never marked: no day it moved is known, so it reads as planned."""
         card = _bought(seed_user, seed_periods)
-        _one_off(seed_user, card, seed_periods[1], "800.00", _JAN_27)
+        one_off_payment(seed_user, card, seed_periods[1], "800.00", _JAN_27)
 
         assert _jan_5(card).left_by_due_date == _NOTHING_LEFT
 
@@ -237,7 +232,7 @@ class TestARefund:
         ruling#5785 counts a refund dated by the due date.  $800 - $700 = $100.00
         was left without it, and $0.00 with it.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         _bought_and_refunded(
             seed_user, card, seed_periods[0],
             bought=("800.00", _JAN_3), refund=("100.00", made_on, posted_on),
@@ -264,8 +259,8 @@ class TestNoPriceMoves:
         moved: $800 - $800 = $0.00.  The Feb 5 statement holds it: $0.00.
         """
         card = _bought(seed_user, seed_periods)
-        template = _works_out(seed_user, card, _STATEMENT, on_due_dates=True)
+        template = worked_out_payment(seed_user, card, _STATEMENT, on_due_dates=True)
         _paid(seed_user, card, seed_periods[1], ("800.00", _JAN_27, _JAN_30))
 
-        assert _price(template, _JAN_27, _JAN_31) == _ZERO
-        assert _price(template, date(2026, 2, 27), _JAN_31) == _ZERO
+        assert payment_price(template, _JAN_27, _JAN_31) == _ZERO
+        assert payment_price(template, date(2026, 2, 27), _JAN_31) == _ZERO

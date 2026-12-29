@@ -9,15 +9,15 @@ from decimal import Decimal
 import pytest
 
 from tests._tax_configs import hand_built_law
-
-from ._helpers import (
-    _period,
+from tests.test_services._paycheck_stand_ins import (
     FakeBracket,
     FakeFederalRules,
-    FakeStateTaxRules,
     FakeFicaRules,
     FakeProfile,
+    FakeStateTaxRules,
 )
+
+from ._helpers import _period
 
 
 # ── Pytest Fixtures ──────────────────────────────────────────────

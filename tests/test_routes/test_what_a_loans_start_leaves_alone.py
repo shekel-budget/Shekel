@@ -28,14 +28,20 @@ from app.services import loan_recurrence_sync, transfer_recurrence
 from app.services.loan_loaders import load_loan_params
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import EndsOnDate, reauthor_rule, recurrence_spec
+from tests._definition_edits import save_edit
+from tests._held_clock import held_at
+from tests._recurring_items import (
+    empty_savings,
+    every_row_of,
+    monthly_transfer,
+    row_answering,
+    schedule_of,
+)
+from tests._statement_forms import form_fields
 from tests._test_helpers import make_loan_payment_template
-from tests.test_routes._statement_forms import form_fields
-from tests.test_routes.test_a_line_re_dated import _pay, _rows
+from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_loans_start_keeps_each_place import _loan, _press
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _savings
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates, _saved
-from tests.test_routes.test_card_repeating_row_moved import _row_of, _schedule, _standing
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates
 from tests.test_routes.test_definition_edit_strands_no_row import _account_opened_on
 
 _FEB_15 = date(2026, 2, 15)
@@ -54,14 +60,14 @@ _MAR_18_2023 = date(2023, 3, 18)
 @pytest.fixture(name="on_mar_20")
 def _on_mar_20():
     """Today is Mar 20, inside Mar 13's paycheck, before anyone signs in."""
-    with _held_at(_MAR_20):
+    with held_at(_MAR_20):
         yield
 
 
 @pytest.fixture(name="on_apr_2")
 def _on_apr_2():
     """Today is Apr 2, inside Mar 27's paycheck, before anyone signs in."""
-    with _held_at(_APR_2):
+    with held_at(_APR_2):
         yield
 
 
@@ -69,7 +75,7 @@ def _own_payment(seed_user, loan):
     """The loan's own payment as its page sets it up, its rows generated."""
     own = make_loan_payment_template(db.session, seed_user, loan)
     transfer_recurrence.generate_for_template(
-        own, _schedule(own.user_id), seed_user["scenario"].id,
+        own, schedule_of(own.user_id), seed_user["scenario"].id,
     )
     db.session.commit()
     return own
@@ -103,13 +109,13 @@ class TestALoanOlderThanTheSchedule:
         own = _own_payment(seed_user, _loan(seed_user, _FEB_14_2023, 18))
         assert _stored(own) == (_MAR_18_2023, 1)
         assert _live_dates(own) == [date(2026, month, 18) for month in range(1, 6)]
-        every = set(_rows(own))
+        every = set(every_row_of(own))
 
-        page = _saved(auth_client, own, name="House payment")
+        page = save_edit(auth_client, own, name="House payment")
 
         assert "House payment" in page
         assert _stored(own) == (_MAR_18_2023, 1)
-        assert set(_rows(own)) == every
+        assert set(every_row_of(own)) == every
 
     def test_a_payment_day_moved_keeps_each_month_paid(self, auth_client, seed_user):
         """January to March paid on the 18th, then the day moved to the 25th.
@@ -122,14 +128,14 @@ class TestALoanOlderThanTheSchedule:
         own = _own_payment(seed_user, loan)
         paid = [date(2026, month, 18) for month in (1, 2, 3)]
         for day in paid:
-            _pay(auth_client, _row_of(own, day))
-        april = _row_of(own, date(2026, 4, 18)).id
+            _pay(auth_client, row_answering(own, day))
+        april = row_answering(own, date(2026, 4, 18)).id
 
         _set_payment_day(auth_client, loan, 25)
 
         assert _stored(own) == (date(2026, 3, 25), 37)
         assert _live_dates(own) == [*paid, date(2026, 4, 25)]
-        assert _row_of(own, date(2026, 4, 25)).id == april
+        assert row_answering(own, date(2026, 4, 25)).id == april
 
     def test_the_locked_box_shows_the_loans_first_payment(self, auth_client, seed_user):
         """The line's current dates start in 2026; "the loan's first payment" is 2023's."""
@@ -165,13 +171,13 @@ class TestAnAccountOpenedAfterTheFirstInstallment:
     def test_a_save_that_changes_no_date_writes_no_start(self, auth_client, seed_user):
         """Renamed: the start stays Jan 18 at place 1, though no payment answers it."""
         _loan_paid, own = self._paid_from_a_later_account(seed_user)
-        every = set(_rows(own))
+        every = set(every_row_of(own))
 
-        page = _saved(auth_client, own, name="House payment")
+        page = save_edit(auth_client, own, name="House payment")
 
         assert "House payment" in page
         assert _stored(own) == (date(2026, 1, 18), 1)
-        assert set(_rows(own)) == every
+        assert set(every_row_of(own)) == every
 
     def test_the_month_no_payment_answered_is_counted_against_nothing(
         self, auth_client, seed_user,
@@ -184,7 +190,7 @@ class TestAnAccountOpenedAfterTheFirstInstallment:
         loan, own = self._paid_from_a_later_account(seed_user)
         paid = [date(2026, 2, 18), date(2026, 3, 18)]
         for day in paid:
-            _pay(auth_client, _row_of(own, day))
+            _pay(auth_client, row_answering(own, day))
 
         _set_payment_day(auth_client, loan, 25)
 
@@ -205,17 +211,17 @@ def test_an_installment_due_the_day_the_account_opened_is_not_its_to_pay(
     loan = _loan(seed_user, _DEC_10, 20)
     own = make_loan_payment_template(db.session, seed_user, loan)
     db.session.commit()
-    extra = _standing(
+    extra = monthly_transfer(
         {**seed_user, "account": opened}, loan, date(2026, 3, 28), price="100.00",
     )
-    first, second = (_row_of(extra, date(2026, month, 28)).id for month in (3, 4))
+    first, second = (row_answering(extra, date(2026, month, 28)).id for month in (3, 4))
 
     _press(auth_client, own, "archive")
 
     assert _stored(extra) == (date(2026, 4, 20), 1)
     assert _live_dates(extra) == [date(2026, 4, 20), date(2026, 5, 20)]
-    assert _row_of(extra, date(2026, 4, 20)).id == first
-    assert _row_of(extra, date(2026, 5, 20)).id == second
+    assert row_answering(extra, date(2026, 4, 20)).id == first
+    assert row_answering(extra, date(2026, 5, 20)).id == second
 
 
 @pytest.mark.usefixtures("on_mar_20", "seed_periods")
@@ -232,23 +238,23 @@ class TestWhatPaysNoInstallment:
         on the 28th; April's moves to Apr 15 and May 15 is the one after.  Counted against
         the loan, Feb 28 would be March's and Mar 28's would move to Apr 15.
         """
-        extra = _standing(
-            seed_user, _savings(seed_user), date(2026, 1, 28), price="100.00",
+        extra = monthly_transfer(
+            seed_user, empty_savings(seed_user), date(2026, 1, 28), price="100.00",
         )
         loan = _loan(seed_user, date(2026, 2, 10), 15)
-        _pay(auth_client, _row_of(extra, date(2026, 1, 28)))
-        march = _row_of(extra, date(2026, 3, 28)).id
-        april = _row_of(extra, date(2026, 4, 28)).id
+        _pay(auth_client, row_answering(extra, date(2026, 1, 28)))
+        march = row_answering(extra, date(2026, 3, 28)).id
+        april = row_answering(extra, date(2026, 4, 28)).id
 
-        _saved(auth_client, extra, to_account_id=str(loan.id))
+        save_edit(auth_client, extra, to_account_id=str(loan.id))
 
         assert _stored(extra) == (date(2026, 4, 15), 4)
         assert _live_dates(extra) == [
             date(2026, 1, 28), date(2026, 2, 28), date(2026, 3, 28),
             date(2026, 4, 15), date(2026, 5, 15),
         ]
-        assert _row_of(extra, date(2026, 3, 28)).id == march
-        assert _row_of(extra, date(2026, 4, 15)).id == april
+        assert row_answering(extra, date(2026, 3, 28)).id == march
+        assert row_answering(extra, date(2026, 4, 15)).id == april
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -266,7 +272,7 @@ class TestTheTransfersOwnWords:
         loan = _loan(seed_user, _DEC_10, 1)
         own = make_loan_payment_template(db.session, seed_user, loan)
         db.session.commit()
-        extra = _standing(seed_user, loan, _FEB_15, price="100.00")
+        extra = monthly_transfer(seed_user, loan, _FEB_15, price="100.00")
         rule = extra.recurrence_rule
         reauthor_rule(
             rule,
@@ -274,7 +280,7 @@ class TestTheTransfersOwnWords:
             calendar_for(extra.user_id),
         )
         db.session.commit()
-        for row in _rows(extra).values():
+        for row in every_row_of(extra).values():
             if row.occurs_on > date(2026, 3, 31):
                 db.session.delete(row)
         db.session.commit()
@@ -298,9 +304,9 @@ class TestTheTransfersOwnWords:
         own = _own_payment(seed_user, _loan(seed_user, _DEC_10, 1))
         paid = [date(2026, 2, 1), date(2026, 3, 1)]
         for day in paid:
-            _pay(auth_client, _row_of(own, day))
+            _pay(auth_client, row_answering(own, day))
 
-        _saved(
+        save_edit(
             auth_client, own,
             recurrence_unit=str(ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD)),
         )
@@ -318,9 +324,9 @@ class TestTheTransfersOwnWords:
         loan = _loan(seed_user, _DEC_10, 31)
         own = make_loan_payment_template(db.session, seed_user, loan)
         db.session.commit()
-        extra = _standing(seed_user, loan, _FEB_15, price="100.00")
-        _pay(auth_client, _row_of(extra, _FEB_15))
-        _pay(auth_client, _row_of(extra, _MAR_15))
+        extra = monthly_transfer(seed_user, loan, _FEB_15, price="100.00")
+        _pay(auth_client, row_answering(extra, _FEB_15))
+        _pay(auth_client, row_answering(extra, _MAR_15))
 
         _press(auth_client, own, "archive")
 

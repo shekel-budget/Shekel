@@ -24,8 +24,12 @@ from app.services.balance_at import BalanceContext
 from app.services.card_terms import set_terms
 from app.services.statement_match import accept_match
 from tests._card_items import below_the_card_items
+from tests._card_terms import card_terms
 from tests._cards import add_card, add_savings
 from tests._events import bought, paid
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
@@ -36,16 +40,6 @@ from tests._test_helpers import (
     typed,
 )
 from tests.test_figures._expecting import MODULES, amounts, expect
-from tests.test_services.test_due_date_repeat_read_pass import _terms
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are the one way a
-# test stages a bank line, a scope and an accepted act as the app does.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    an_import,
-)
 
 #: The groceries row ends 5.00 higher, found by the plan's own name in the records.
 _MOVES = """
@@ -206,7 +200,7 @@ def test_a_card_says_its_interest(seed_user, world, tmp_path):
     """
     card, dormant = add_card(seed_user), add_card(seed_user, "No terms yet")
     db.session.flush()
-    set_terms(card.id, card.user_id, None, _terms(due_day=27, days=22))
+    set_terms(card.id, card.user_id, None, card_terms(due_day=27, days=22))
     db.session.commit()
     kept = {
         "balance/1/x": "610.00",

@@ -24,11 +24,11 @@ from app.services import transaction_service
 from app.services.amount_ownership import owns_its_amount
 from tests._empty import EMPTY_LIST
 from tests._events import events_of
+from tests._statement_forms import ReconcileFormReader
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
 )
-from tests.test_routes._statement_forms import ReconcileFormReader
 from tests.test_routes._undo_button import said
 from tests.test_routes.test_cc5_4a3_captions import (
     _form_fields,

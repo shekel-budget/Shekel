@@ -12,14 +12,11 @@ from app.models.user import UserSettings
 from app.routes.retirement import _RAIL_REGION
 from app.utils.dates import display_today
 from tests._repo_root import REPO_ROOT
+from tests._salary_profiles import main_job_profile
 from tests._test_helpers import make_recurring_raise
+from tests.test_routes._retirement_page import seed_forever_raise
 
-from ._helpers import (
-    _create_salary_profile,
-    _TestTheRailProbesARaisesEndYearMembers,
-    rail_controls,
-    seed_forever_raise,
-)
+from ._helpers import _TestTheRailProbesARaisesEndYearMembers, rail_controls
 
 
 class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
@@ -124,7 +121,7 @@ class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
         place; the JSON body this case read until S3-f-4 was what caught it.
         """
         seed_forever_raise(seed_user)
-        foreign_profile = _create_salary_profile(seed_second_user, db.session)
+        foreign_profile = main_job_profile(seed_second_user)
         foreign_effective = display_today().year + 7
         foreign = make_recurring_raise(
             foreign_profile.id, db.session, effective_date=date(foreign_effective, 1, 1),

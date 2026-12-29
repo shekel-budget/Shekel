@@ -17,12 +17,10 @@ from sqlalchemy.exc import DBAPIError
 
 from app.extensions import db
 from app.services.statement_import import bank_levels
+from tests._statement_rows import seed_import
 from tests._test_helpers import (
     load_migration_module,
     run_migration_callable as _run,
-)
-from tests.test_services.test_statement_import._placement_builder import (
-    _seed_import,
 )
 
 _MIGRATION = load_migration_module(
@@ -87,12 +85,12 @@ def _the_world(account):
     `$1,085.00` proved on 03-03; `$1,080.00` on 03-05, `$5.00` later, whose own
     file proves nothing, so it is corroborated by the first.
     """
-    _seed_import(
+    seed_import(
         account, stated="1085.00", effective_on=date(2026, 3, 3),
         proved=True, file_name="proved.csv",
         lines=[(date(2026, 3, 1), "100.00"), (date(2026, 3, 3), "-15.00")],
     )
-    _seed_import(
+    seed_import(
         account, stated="1080.00", effective_on=date(2026, 3, 5),
         file_name="agrees.csv",
         lines=[(date(2026, 3, 4), "-2.00"), (date(2026, 3, 5), "-3.00")],

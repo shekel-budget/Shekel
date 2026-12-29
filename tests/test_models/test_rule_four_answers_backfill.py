@@ -35,7 +35,6 @@ schema on teardown.
 """
 from __future__ import annotations
 
-
 import pytest
 from sqlalchemy import text
 
@@ -43,10 +42,8 @@ from app.extensions import db
 from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
 from app.services.statement_match import RuleAnswer
+from tests._ledger_rows import a_transaction
 from tests._test_helpers import load_migration_module
-from tests.test_services.test_statement_match._builders import (
-    a_transaction,
-)
 
 
 _REVISION = load_migration_module("e6b2c07d3f19_a_rule_has_four_answers.py")

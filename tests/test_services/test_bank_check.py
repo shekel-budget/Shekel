@@ -25,6 +25,7 @@ from app.services import cash_anchor_service
 from app.services.balance_at import BalanceContext
 from app.services.bank_check import bank_check, compared, is_old
 from tests._events import bought, paid
+from tests._statement_rows import seed_import
 from tests._test_helpers import (
     account_never_asserted,
     append_balance_assertion,
@@ -34,7 +35,6 @@ from tests._test_helpers import (
     make_expense_template,
     settle_instant_on,
 )
-from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 _ZERO = Decimal("0.00")
 _MAR_1 = date(2026, 3, 1)
@@ -196,7 +196,7 @@ class TestAFileAnswersIt:
         _typed(checking, "975.00", _MAR_6)
         assert _check(seed_user).apart
 
-        _seed_import(checking, lines=self._lines(_MAR_1, _MAR_18))
+        seed_import(checking, lines=self._lines(_MAR_1, _MAR_18))
 
         check = _check(seed_user)
         assert check.read_through == _MAR_18
@@ -210,7 +210,7 @@ class TestAFileAnswersIt:
         checking = seed_user["account"]
         _typed(checking, "975.00", _MAR_6)
 
-        _seed_import(checking, lines=self._lines(_MAR_1, _MAR_5))
+        seed_import(checking, lines=self._lines(_MAR_1, _MAR_5))
 
         check = _check(seed_user)
         assert check.read_through is None
@@ -221,8 +221,8 @@ class TestAFileAnswersIt:
         """One file answers Mar 6, and a second goes on to Mar 18: read through Mar 18."""
         checking = seed_user["account"]
         _typed(checking, "975.00", _MAR_6)
-        _seed_import(checking, lines=self._lines(_MAR_1, _MAR_6), file_name="first.csv")
-        _seed_import(
+        seed_import(checking, lines=self._lines(_MAR_1, _MAR_6), file_name="first.csv")
+        seed_import(
             checking, lines=self._lines(date(2026, 3, 7), _MAR_18), file_name="second.csv",
         )
 
@@ -232,7 +232,7 @@ class TestAFileAnswersIt:
     def test_a_balance_typed_after_it_asks_again(self, seed_user):
         """The file is in, and $980.00 is typed for Mar 6 after it: $20.00 less."""
         checking = seed_user["account"]
-        _seed_import(checking, lines=self._lines(_MAR_1, _MAR_18))
+        seed_import(checking, lines=self._lines(_MAR_1, _MAR_18))
         db.session.commit()
 
         cash_anchor_service.apply_anchor_true_up(
@@ -280,7 +280,7 @@ class TestAnOldCheck:
         """It answered a balance for Mar 1 and stops at Mar 5: 15 days ago, so a warning."""
         checking = seed_user["account"]
         _typed(checking, "1000.00", _MAR_1)
-        _seed_import(checking, lines=[(_MAR_1, "-5.00"), (_MAR_5, "-9.00")])
+        seed_import(checking, lines=[(_MAR_1, "-5.00"), (_MAR_5, "-9.00")])
 
         check = _check(seed_user)
 

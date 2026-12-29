@@ -19,27 +19,21 @@ from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.utils.log_events import EVT_STATEMENT_BATCH_APPLIED
-from tests._card_items import held_cash_back_item
+from tests._card_items import held_cash_back_item, redeemed_by_hand
 from tests._events import all_events, share_for
+from tests._ledger_rows import a_transaction
+from tests._statement_forms import consent_options, reconcile_form_fields
+from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
 from tests._test_helpers import create_account_of_type
-from tests.test_routes._statement_forms import _consent_options, reconcile_form_fields
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    a_transaction,
-    an_import,
-    redeemed_by_hand,
-    the_merchant_id,
+from tests.test_routes._reconcile_page import (
+    line_token,
+    choosing,
+    match_url,
+    opened_url,
+    reconcile_url,
+    row_tokens,
 )
 
-from ._helpers import (
-    _choosing,
-    _line_token,
-    _match_url,
-    _open_url,
-    _row_tokens,
-    _url,
-)
 
 _PAYMENT = "CAPITAL ONE MOBILE PYMT"
 
@@ -111,7 +105,7 @@ class TestWhatEachKindOfLineIsOffered:
         """
         line = _money_in(seed_user, card, _PAYMENT, "800.00")
 
-        page = _rendered(auth_client, _url(card.id))
+        page = _rendered(auth_client, reconcile_url(card.id))
 
         assert "pick the account it came from" in _said(page)
         assert "add it first" not in _said(page)
@@ -133,12 +127,12 @@ class TestWhatEachKindOfLineIsOffered:
         (ruling#5568, the owner's word that it changed).
         """
         line = _money_in(seed_user, card, "CASH BACK", "15.00")
-        page = _rendered(auth_client, _url(card.id))
+        page = _rendered(auth_client, reconcile_url(card.id))
         assert _REDEMPTION_WORDS in _said(page)
         assert _INCOME_WORDS not in page
 
         answered = auth_client.post(
-            _url(card.id),
+            reconcile_url(card.id),
             data=MultiDict(
                 reconcile_form_fields(page) + [("ok", str(line.id))],
             ),
@@ -159,10 +153,10 @@ class TestWhatEachKindOfLineIsOffered:
         redemption is a line of its own.
         """
         line = _money_in(seed_user, card, "CASH BACK", "15.00")
-        page = _rendered(auth_client, _url(card.id))
+        page = _rendered(auth_client, reconcile_url(card.id))
 
         answered = auth_client.post(
-            _url(card.id),
+            reconcile_url(card.id),
             data=MultiDict(
                 reconcile_form_fields(page) + [("ok", str(line.id))],
             ),
@@ -183,13 +177,13 @@ class TestWhatEachKindOfLineIsOffered:
         landed and nothing was recorded, over money it had moved.
         """
         line = _money_in(seed_user, card, "CASH BACK", "15.00")
-        page = _rendered(auth_client, _url(card.id))
+        page = _rendered(auth_client, reconcile_url(card.id))
 
         with caplog.at_level(
             logging.INFO, logger="app.routes.accounts.statement_reconcile",
         ):
             auth_client.post(
-                _url(card.id),
+                reconcile_url(card.id),
                 data=MultiDict(
                     reconcile_form_fields(page) + [("ok", str(line.id))],
                 ),
@@ -226,10 +220,10 @@ class TestWhatEachKindOfLineIsOffered:
             seed_user, account, name, "15.00",
             source=StatementSourceEnum.SECU_CHECKING_CSV,
         )
-        page = _rendered(auth_client, _url(account.id))
+        page = _rendered(auth_client, reconcile_url(account.id))
 
         answered = auth_client.post(
-            _url(account.id),
+            reconcile_url(account.id),
             data=MultiDict(
                 reconcile_form_fields(page) + [("ok", str(line.id))],
             ),
@@ -257,7 +251,7 @@ class TestWhatEachKindOfLineIsOffered:
         )
         db.session.commit()
 
-        page = _rendered(auth_client, _url(card.id))
+        page = _rendered(auth_client, reconcile_url(card.id))
         said = _said(page)
         assert (
             f'{_REDEMPTION_WORDS} dated <span class="font-mono">'
@@ -265,7 +259,7 @@ class TestWhatEachKindOfLineIsOffered:
         ) in said
 
         answered = auth_client.post(
-            _url(card.id),
+            reconcile_url(card.id),
             data=MultiDict(
                 reconcile_form_fields(page) + [("ok", str(line.id))],
             ),
@@ -288,14 +282,14 @@ class TestWhatEachKindOfLineIsOffered:
             seed_user, name="Groceries", amount="200.00", is_envelope=True,
         )
         line = _money_in(seed_user, card, "CASH BACK", "-15.00")
-        page = _rendered(auth_client, _url(card.id))
+        page = _rendered(auth_client, reconcile_url(card.id))
         said = _said(page)
         assert f'{_TAKEN_BACK_WORDS} dated <span class="font-mono">' in said
         assert _REDEMPTION_WORDS not in said
         assert "-- choose where this goes --" not in page
 
         answered = auth_client.post(
-            _url(card.id),
+            reconcile_url(card.id),
             data=MultiDict(
                 reconcile_form_fields(page) + [("ok", str(line.id))],
             ),
@@ -327,20 +321,20 @@ class TestWhatEachKindOfLineIsOffered:
             source=StatementSourceEnum.SECU_CHECKING_CSV,
         )
         no_category = "with <strong>no category</strong> until you give it one."
-        assert no_category in _said(_rendered(auth_client, _url(account.id)))
+        assert no_category in _said(_rendered(auth_client, reconcile_url(account.id)))
 
         category = seed_user["categories"]["Salary"]
         a_rule(
             seed_user, name, account=account, income_category_id=category.id,
         )
         db.session.commit()
-        page = _rendered(auth_client, _url(account.id))
+        page = _rendered(auth_client, reconcile_url(account.id))
         said = _said(page)
         assert no_category not in said
         assert f"under <strong>{category.display_name}</strong>." in said
 
         answered = auth_client.post(
-            _url(account.id),
+            reconcile_url(account.id),
             data=MultiDict(
                 reconcile_form_fields(page) + [("ok", str(line.id))],
             ),
@@ -356,15 +350,15 @@ class TestWhatEachKindOfLineIsOffered:
             seed_user, name="Groceries", amount="200.00", is_envelope=True,
         )
         line = _money_in(seed_user, card, "Corner Market", "35.00")
-        page = _rendered(auth_client, _url(card.id))
+        page = _rendered(auth_client, reconcile_url(card.id))
         assert "Add records this as a refund back into a budget line" in _said(
             page,
         )
         assert _INCOME_WORDS not in page
 
         answered = auth_client.post(
-            _url(card.id),
-            data=MultiDict(_choosing(
+            reconcile_url(card.id),
+            data=MultiDict(choosing(
                 reconcile_form_fields(page) + [("ok", str(line.id))],
                 f"destination-{line.id}", str(envelope.id),
             )),
@@ -426,12 +420,12 @@ class TestACashBackLinesOtherPanes:
     @staticmethod
     def _pane(auth_client, card, line, **more):
         """Return *line*'s MATCH pane as htmx fetches it, white space closed up."""
-        page = _rendered(auth_client, _url(card.id))
+        page = _rendered(auth_client, reconcile_url(card.id))
         answered = auth_client.post(
-            _match_url(card.id, line.id),
+            match_url(card.id, line.id),
             data=MultiDict([
                 ("csrf_token", "x"),
-                (f"line-{line.id}", _line_token(page, line.id)),
+                (f"line-{line.id}", line_token(page, line.id)),
                 *((f"q-{line.id}", said) for said in more.get("query", ())),
                 *((f"rows-{line.id}", row) for row in more.get("rows", ())),
             ]),
@@ -455,7 +449,7 @@ class TestACashBackLinesOtherPanes:
         db.session.commit()
 
         pane = self._pane(auth_client, card, line)
-        assert len(_row_tokens(pane, line.id)) == 1
+        assert len(row_tokens(pane, line.id)) == 1
         assert "Redeemed by hand" in pane
         assert "Rewards" not in pane
         assert (
@@ -472,12 +466,12 @@ class TestACashBackLinesOtherPanes:
         line = _money_in(seed_user, card, "CASH BACK", "15.00")
         for amount in ("5.00", "6.00"):
             redeemed_by_hand(seed_user, card, amount, on=line.posted_on)
-        rows = _row_tokens(self._pane(auth_client, card, line), line.id)
+        rows = row_tokens(self._pane(auth_client, card, line), line.id)
         assert len(rows) == 2
 
         pane = self._pane(auth_client, card, line, rows=rows)
 
-        assert len(_consent_options(pane, line.id)) == 3
+        assert len(consent_options(pane, line.id)) == 3
         assert pane.count("disabled>") == 1
         assert (
             "the difference cannot become a row outside this card's Cash back "
@@ -493,7 +487,7 @@ class TestACashBackLinesOtherPanes:
         )
         line = _money_in(seed_user, card, "CASH BACK", "15.00")
 
-        page = _rendered(auth_client, _url(card.id))
+        page = _rendered(auth_client, reconcile_url(card.id))
         said = _said(page)
 
         assert (
@@ -534,7 +528,7 @@ class TestACashBackLinesOtherPanes:
         line = _money_in(seed_user, card, "CASH BACK", "15.00")
         redeemed_by_hand(seed_user, card, "15.00", on=line.posted_on)
 
-        page = _rendered(auth_client, _open_url(card.id, line.id))
+        page = _rendered(auth_client, opened_url(card.id, line.id))
 
         assert "Redeemed by hand" in page
         assert (
@@ -549,7 +543,7 @@ class TestACashBackLinesOtherPanes:
         line = _money_in(seed_user, card, "CASH BACK", "15.00")
 
         answered = auth_client.post(
-            _match_url(card.id, line.id),
+            match_url(card.id, line.id),
             data=MultiDict([
                 ("csrf_token", "x"), (f"rows-{line.id}", "not a row"),
             ]),

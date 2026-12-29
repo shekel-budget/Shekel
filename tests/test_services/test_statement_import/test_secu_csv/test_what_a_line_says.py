@@ -7,7 +7,7 @@ import pytest
 
 from app.services.statement_import import StatementParseError, parse_statement
 
-from tests.test_services.test_statement_import import _csv_builder as build
+from tests import _csv_builder as build
 
 from ._helpers import _SOURCE, _ENTRIES, _payload
 

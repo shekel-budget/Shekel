@@ -38,7 +38,7 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from tests._cards import payoffs_around_a_charge
 from tests._events import event_of
-from tests.test_routes._statement_forms import form_fields
+from tests._statement_forms import form_fields
 
 _ZERO = Decimal("0.00")
 _OWED = Decimal("75.00")

@@ -23,10 +23,14 @@ from decimal import Decimal
 from app.services.paycheck_calculator import calculate_paycheck, project_salary
 from tests._tax_configs import hand_built_law, payroll_on
 from tests._test_helpers import payroll_basis
-
-from ._helpers import (
-    FakeDeduction, FakeFicaRules, FakeProfile, _period, _timing_id, wages_before,
+from tests.test_services._paycheck_stand_ins import (
+    FakeDeduction,
+    FakeFicaRules,
+    FakeProfile,
+    wages_before,
 )
+
+from ._helpers import _period, _timing_id
 
 
 def _owner(*lines, pay_from=date(2026, 1, 16)):

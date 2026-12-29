@@ -14,16 +14,11 @@ from app.services import entry_service, statement_match, status_seam, transactio
 from app.services.row_valuation import settled_figure
 
 from tests._events import WhoSaid, event, payment_of, shown
+from tests._ledger_rows import a_purchase, a_transaction
 from tests._paid_on import paid_on
+from tests._review_pass import accepted_acts
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_entered_day, an_observed_day, observed, typed
-
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_purchase,
-    a_transaction,
-    accepted_acts,
-    an_import,
-)
 
 from ._helpers import _posted_cash_by_day, _submit
 

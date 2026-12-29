@@ -17,8 +17,9 @@ from tests._test_helpers import (
 )
 from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import MONTHLY_FIRST
+from tests.test_routes._row_cards import one_time_transfer, submit_transfer_card, transfer_card
 
-from ._helpers import _savings, _one_time, _survivors, _recurring, _card, _submit, _future
+from ._helpers import _savings, _survivors, _recurring, _future
 
 
 class TestAPeriodMoveAndTheDate:
@@ -35,9 +36,9 @@ class TestAPeriodMoveAndTheDate:
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
-            xfer = _one_time(auth_client, seed_user, savings, future[0])
+            xfer = one_time_transfer(auth_client, seed_user, savings, future[0])
             assert xfer.due_date == future[0].start_date
-            resp = _submit(auth_client, xfer, pay_period_id=str(future[1].id))
+            resp = submit_transfer_card(auth_client, xfer, pay_period_id=str(future[1].id))
             assert resp.status_code == 200, resp.data
             db.session.refresh(xfer)
             assert xfer.pay_period_id == future[1].id
@@ -58,14 +59,14 @@ class TestAPeriodMoveAndTheDate:
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
-            xfer = _one_time(auth_client, seed_user, savings, future[0])
+            xfer = one_time_transfer(auth_client, seed_user, savings, future[0])
             stated = future[0].start_date + timedelta(days=days_in)
             for typed in (future[0].start_date + timedelta(days=3), stated):
-                resp = _submit(auth_client, xfer, due_date=typed.isoformat())
+                resp = submit_transfer_card(auth_client, xfer, due_date=typed.isoformat())
                 assert resp.status_code == 200, resp.data
                 db.session.refresh(xfer)
             assert (xfer.due_date, xfer.occurs_on) == (stated, stated)
-            resp = _submit(auth_client, xfer, pay_period_id=str(future[1].id))
+            resp = submit_transfer_card(auth_client, xfer, pay_period_id=str(future[1].id))
             assert resp.status_code == 200, resp.data
             db.session.refresh(xfer)
             assert xfer.pay_period_id == future[1].id
@@ -78,9 +79,9 @@ class TestAPeriodMoveAndTheDate:
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
-            xfer = _one_time(auth_client, seed_user, savings, future[0])
+            xfer = one_time_transfer(auth_client, seed_user, savings, future[0])
             typed = future[1].start_date + timedelta(days=4)
-            resp = _submit(
+            resp = submit_transfer_card(
                 auth_client, xfer,
                 pay_period_id=str(future[1].id), due_date=typed.isoformat(),
             )
@@ -98,7 +99,7 @@ class TestAPeriodMoveAndTheDate:
             future = _future(seed_periods_today)
             xfer = _recurring(seed_user, savings, future[0])
             before = (xfer.due_date, xfer.occurs_on)
-            resp = _submit(auth_client, xfer, pay_period_id=str(future[1].id))
+            resp = submit_transfer_card(auth_client, xfer, pay_period_id=str(future[1].id))
             assert resp.status_code == 200, resp.data
             db.session.refresh(xfer)
             assert (xfer.due_date, xfer.occurs_on) == before
@@ -110,7 +111,7 @@ class TestAPeriodMoveAndTheDate:
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
-            xfer = _one_time(auth_client, seed_user, savings, future[0])
+            xfer = one_time_transfer(auth_client, seed_user, savings, future[0])
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id, pay_period_id=future[2].id,
             )
@@ -133,10 +134,10 @@ class TestTheDueDateGate:
         """
         with app.app_context():
             savings = _savings(seed_user)
-            xfer = _one_time(
+            xfer = one_time_transfer(
                 auth_client, seed_user, savings, _future(seed_periods_today)[0],
             )
-            html = _card(auth_client, xfer)
+            html = transfer_card(auth_client, xfer)
             match = re.search(r'<input type="date" name="due_date"[^>]*>', html)
             assert match is not None
             assert "required" not in match.group(0)
@@ -149,7 +150,7 @@ class TestTheDueDateGate:
         with app.app_context():
             savings = _savings(seed_user)
             xfer = _recurring(seed_user, savings, _future(seed_periods_today)[0])
-            html = _card(auth_client, xfer)
+            html = transfer_card(auth_client, xfer)
             assert 'name="due_date"' not in html
             assert "Set by this recurring transfer" in html
 
@@ -165,9 +166,9 @@ class TestTheDueDateGate:
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
-            xfer = _one_time(auth_client, seed_user, savings, future[0])
+            xfer = one_time_transfer(auth_client, seed_user, savings, future[0])
             moved = future[0].start_date + timedelta(days=3)
-            resp = _submit(auth_client, xfer, due_date=moved.isoformat())
+            resp = submit_transfer_card(auth_client, xfer, due_date=moved.isoformat())
             assert resp.status_code == 200, resp.data
             db.session.refresh(xfer)
             assert (xfer.due_date, xfer.occurs_on) == (moved, moved)
@@ -184,15 +185,15 @@ class TestTheDueDateGate:
         with app.app_context():
             savings = _savings(seed_user)
             future = _future(seed_periods_today)
-            xfer = _one_time(auth_client, seed_user, savings, future[0])
+            xfer = one_time_transfer(auth_client, seed_user, savings, future[0])
             given = future[0].start_date + timedelta(days=3)
-            assert _submit(
+            assert submit_transfer_card(
                 auth_client, xfer, due_date=given.isoformat(),
             ).status_code == 200
             db.session.refresh(xfer)
             assert (xfer.stated_due_date, xfer.occurs_on) == (given, given)
 
-            resp = _submit(auth_client, xfer, due_date="")
+            resp = submit_transfer_card(auth_client, xfer, due_date="")
 
             assert resp.status_code == 200, resp.data
             db.session.refresh(xfer)
@@ -257,7 +258,7 @@ class TestTheOccurrenceFollowsOnlyAMovedDate:
         """A save that posts the same due date back keeps both of its days, and saves the note."""
         with app.app_context():
             xfer = self._first_of_month_survivor(seed_user, _savings(seed_user), seed_periods)
-            resp = _submit(auth_client, xfer, notes="a note")
+            resp = submit_transfer_card(auth_client, xfer, notes="a note")
             assert resp.status_code == 200, resp.data
             db.session.refresh(xfer)
             assert xfer.notes == "a note"
@@ -269,7 +270,7 @@ class TestTheOccurrenceFollowsOnlyAMovedDate:
         """THE CONTROL: the writer still fires when the date moves."""
         with app.app_context():
             xfer = self._first_of_month_survivor(seed_user, _savings(seed_user), seed_periods)
-            resp = _submit(auth_client, xfer, due_date="2026-02-16")
+            resp = submit_transfer_card(auth_client, xfer, due_date="2026-02-16")
             assert resp.status_code == 200, resp.data
             db.session.refresh(xfer)
             assert (xfer.occurs_on, xfer.due_date) == (date(2026, 2, 16), date(2026, 2, 16))
@@ -293,7 +294,7 @@ class TestADayASiblingHolds:
             first, second = _survivors(seed_user, savings, future[:2])
             day = second.occurs_on
             assert day == second.due_date == future[1].start_date
-            resp = _submit(auth_client, first, due_date=day.isoformat())
+            resp = submit_transfer_card(auth_client, first, due_date=day.isoformat())
             assert resp.status_code == 200, resp.data
             for xfer in (first, second):
                 db.session.refresh(xfer)
@@ -316,7 +317,7 @@ class TestADayASiblingHolds:
             day = future[1].start_date
             assert second.occurs_on == day
             assert first.due_date == future[0].start_date
-            resp = _submit(auth_client, first, pay_period_id=str(future[1].id))
+            resp = submit_transfer_card(auth_client, first, pay_period_id=str(future[1].id))
             assert resp.status_code == 200, resp.data
             for xfer in (first, second):
                 db.session.refresh(xfer)
@@ -333,7 +334,7 @@ class TestADayASiblingHolds:
             future = _future(seed_periods_today)
             first, _ = _survivors(seed_user, savings, future[:2])
             day = first.occurs_on
-            resp = _submit(auth_client, first)
+            resp = submit_transfer_card(auth_client, first)
             assert resp.status_code == 200, resp.data
             db.session.refresh(first)
             assert (first.occurs_on, first.due_date) == (day, day)

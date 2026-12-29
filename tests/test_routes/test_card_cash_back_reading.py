@@ -30,8 +30,8 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, apply_opening_restatement
 from tests._empty import EMPTY_LIST
+from tests._statement_forms import form_fields
 from tests._test_helpers import create_account_of_type
-from tests.test_routes._statement_forms import form_fields
 from tests.test_routes.test_card_cash_back_redeem import (
     _cash_back,
     _visa,

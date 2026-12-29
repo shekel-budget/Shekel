@@ -27,8 +27,8 @@ from app.extensions import db
 from app.services import transfer_service
 from app.services.cash_ledger import account_opening_fact
 from app.services.transfer_service import BalanceAnswer
+from tests._held_clock import held_at
 from tests._test_helpers import create_account_via_service, create_transfer
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _JAN_16, _JAN_19 = date(2026, 1, 16), date(2026, 1, 19)
 
@@ -36,7 +36,7 @@ _JAN_16, _JAN_19 = date(2026, 1, 16), date(2026, 1, 19)
 @pytest.fixture(name="today", autouse=True)
 def _on_jan_19():
     """Today is Jan 19, from before the client signs in."""
-    with _held_at(_JAN_19):
+    with held_at(_JAN_19):
         yield
 
 

@@ -8,12 +8,9 @@ from app.services.pay_calendar import calendar_for
 from app.services.statement_match import awaiting_review_count, unskip_line
 from app.services.statement_match._undisposed import skipped_among
 
+from tests._filed_lines import an_unexplained_outflow
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import capture_sql_statements
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    an_import,
-    an_unexplained_outflow,
-)
 
 from ._helpers import _owner, _skip
 

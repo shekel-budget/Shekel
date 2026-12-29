@@ -30,13 +30,14 @@ from app.models.transaction import Transaction
 from app.services import status_seam, transaction_service
 from app.services.grid_view_service import DrawnStatus, drawn_status
 from app.services.ledger_lines import linked_key
+from tests._card_payments import checking_and_card
+from tests._card_terms import a_visa
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID
 from tests._events import WhoSaid, event, event_of, events_of, payment_of, share_for
 from tests._ledger_reads import ledger_net
+from tests._reconcile_ticks import panel_of, tick_and_save
 from tests._test_helpers import an_entered_day, typed
-from tests.test_services.test_card_payment_follows_what_is_owed import _balances, _true_up
-from tests.test_services.test_card_payment_price import _card
-from tests.test_services.test_card_reconcile_tick_keeps_its_date import _statement, _tick
+from tests._typed_balances import true_up_card
 from tests.test_services.test_credit_puts_the_row_on_the_card import _groceries, _press
 
 _ZERO = Decimal("0.00")
@@ -78,7 +79,7 @@ class TestUndoPaymentTakesTheRowOffTheCard:
 
         The same movement waited on checking, un-dated, until step#6229.
         """
-        _card(seed_user)
+        a_visa(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
         payment_ref = payment_of(row).ref
 
@@ -94,13 +95,13 @@ class TestUndoPaymentTakesTheRowOffTheCard:
 
     def test_the_card_no_longer_owes_it(self, seed_user, seed_periods):
         """Read Jan 10: the card -$800.00 on Jan 3 before Undo payment, 0 - 0 = $0.00 after."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
-        assert _balances(seed_user, card, _JAN_10, _JAN_3)[1] == Decimal("-800.00")
+        assert checking_and_card(seed_user, card, _JAN_10, _JAN_3)[1] == Decimal("-800.00")
 
         _undo(row)
 
-        assert _balances(seed_user, card, _JAN_10, _JAN_3)[1] == _ZERO
+        assert checking_and_card(seed_user, card, _JAN_10, _JAN_3)[1] == _ZERO
 
     def test_a_later_paid_leaves_checking(self, seed_user, seed_periods):
         """Undo payment, then Paid on Jan 10: checking 1,000 - 800 = $200.00, the card $0.00.
@@ -110,18 +111,18 @@ class TestUndoPaymentTakesTheRowOffTheCard:
         payment stayed on the card (trace S12): checking
         $1,000.00, the card -$800.00, and the row drawn Credit again.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _undo(_press(_groceries(seed_user, seed_periods[0])))
 
         row = _paid_on(row, _JAN_10)
 
         assert event_of(row).side.account_id == seed_user["account"].id
         assert drawn_status(row) == DRAWN_PAID
-        assert _balances(seed_user, card, _JAN_10, _JAN_10) == (Decimal("200.00"), _ZERO)
+        assert checking_and_card(seed_user, card, _JAN_10, _JAN_10) == (Decimal("200.00"), _ZERO)
 
     def test_a_later_credit_puts_it_back_on_the_card(self, seed_user, seed_periods):
         """Undo payment, then Credit: $800.00 on the card from Jan 3 again, -$800.00."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
 
         row = _press(_undo(row))
@@ -131,7 +132,7 @@ class TestUndoPaymentTakesTheRowOffTheCard:
             card.id, _EIGHT_HUNDRED, _JAN_3,
         )
         assert drawn_status(row) == DRAWN_CREDIT
-        assert _balances(seed_user, card, _JAN_10, _JAN_3) == (
+        assert checking_and_card(seed_user, card, _JAN_10, _JAN_3) == (
             Decimal("1000.00"), Decimal("-800.00"),
         )
 
@@ -143,7 +144,7 @@ class TestUndoPaymentTakesTheRowOffTheCard:
         1,000 - 800 = $200.00 on Jan 10.  A revert kept it until then (ruling
         R-BAL61): $812.00 left checking, 1,000 - 812 = $188.00.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
         transaction_service.apply_requested_status(
             row, row.status_id,
@@ -158,16 +159,16 @@ class TestUndoPaymentTakesTheRowOffTheCard:
             seed_user["account"].id, _EIGHT_HUNDRED,
         )
         assert share_for(payment, row).said_by is WhoSaid.PLAN
-        assert _balances(seed_user, card, _JAN_10, _JAN_10) == (Decimal("200.00"), _ZERO)
+        assert checking_and_card(seed_user, card, _JAN_10, _JAN_10) == (Decimal("200.00"), _ZERO)
 
     def test_a_payment_the_cards_statement_cleared_is_taken_away(
         self, seed_user, seed_periods,
     ):
         """Undo payment on a payment the card's statement showed: it goes, its link with it."""
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _press(_groceries(seed_user, seed_periods[0]))
-        _true_up(card, "800.00", _JAN_10)
-        assert _tick(_statement(seed_user, card), purchases={payment_of(row).ref}) == 1
+        true_up_card(card, "800.00", _JAN_10)
+        assert tick_and_save(panel_of(seed_user, card), purchases={payment_of(row).ref}) == 1
         assert payment_of(row).side.in_balance_id is not None
 
         row = _undo(row)
@@ -184,7 +185,7 @@ class TestUndoPaymentTakesTheRowOffTheCard:
         checking $0.00 until Paid on Jan 10 posts -800.00 there, the card still
         $0.00.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         scenario_id = seed_user["scenario"].id
         ledgers = (linked_key(seed_user["account"]), linked_key(card))
         before = [ledger_net(db.session, ledger, scenario_id) for ledger in ledgers]
@@ -207,7 +208,7 @@ class TestUndoPaymentTakesTheRowOffTheCard:
         """Undo payment on a row already off the card (a stale tab): refused in words, still a
         plan.
         """
-        _card(seed_user)
+        a_visa(seed_user)
         row = _undo(_press(_groceries(seed_user, seed_periods[0])))
 
         with pytest.raises(ValidationError, match=(
@@ -234,7 +235,7 @@ class TestABillThatLivesOnTheCard:
         a later Paid on such a row should leave checking instead is task#2931's,
         which stops offering Paid on it.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0], account=card)
         row = _paid_on(row, _JAN_3)
         assert drawn_status(row) == DRAWN_CREDIT
@@ -245,7 +246,7 @@ class TestABillThatLivesOnTheCard:
         assert row.status_id == _status(StatusEnum.PROJECTED)
         assert not events_of(row)
         assert status_seam.tender_account_id_of(row) == card.id
-        assert _balances(seed_user, card, _JAN_10, _JAN_3)[1] == Decimal("-800.00")
+        assert checking_and_card(seed_user, card, _JAN_10, _JAN_3)[1] == Decimal("-800.00")
 
 
 class TestARowNotOnACard:
@@ -264,15 +265,15 @@ class TestARowNotOnACard:
         without it, the row planned on checking again and landing the next day
         (ruling R-G).  The card, never touched, stays $0.00.
         """
-        card = _card(seed_user)
+        card = a_visa(seed_user)
         row = _paid_on(_groceries(seed_user, seed_periods[0]), _JAN_10)
-        assert _balances(seed_user, card, _JAN_10, _JAN_10) == (Decimal("200.00"), _ZERO)
+        assert checking_and_card(seed_user, card, _JAN_10, _JAN_10) == (Decimal("200.00"), _ZERO)
 
         row = _undo(row)
 
         assert row.status_id == _status(StatusEnum.PROJECTED)
         assert not events_of(row)
-        assert _balances(seed_user, card, _JAN_10, _JAN_10) == (Decimal("1000.00"), _ZERO)
+        assert checking_and_card(seed_user, card, _JAN_10, _JAN_10) == (Decimal("1000.00"), _ZERO)
 
     def test_a_cancelled_row_is_refused_and_stays_cancelled(self, seed_user, seed_periods):
         """Cancelled in another tab: a button that says "Undo payment" brings no plan back."""

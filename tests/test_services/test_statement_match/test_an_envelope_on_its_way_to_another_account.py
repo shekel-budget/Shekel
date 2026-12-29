@@ -14,15 +14,10 @@ from app.services.definition_accounts import accounts_of, moved, write_accounts
 from app.services.statement_match import PurchaseCreation
 from app.services.statement_match._offerable import offerable_templates
 from app.utils.dates import display_today
-from tests._test_helpers import create_account_of_type, restate_account_opening
+from tests._filed_lines import a_one_off_envelope, add_purchase
+from tests._statement_rows import a_bank_line, an_import
+from tests._test_helpers import a_later_period, create_account_of_type, restate_account_opening
 
-from ._builders import (
-    a_bank_line,
-    a_later_period,
-    a_one_off_envelope,
-    add_purchase,
-    an_import,
-)
 
 _ONE_DAY = timedelta(days=1)
 

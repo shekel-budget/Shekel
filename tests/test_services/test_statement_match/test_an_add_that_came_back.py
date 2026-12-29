@@ -28,19 +28,12 @@ from app.services.statement_match import (
 from app.services.statement_match._card_sections import (
     to_explain_sections,
 )
+from tests._filed_lines import a_one_off_envelope, an_envelope, answered
+from tests._ledger_rows import a_purchase
+from tests._review_pass import a_scope, as_shown
+from tests._statement_rows import a_bank_line, a_rule, an_import
+from tests._test_helpers import a_later_period
 
-from ._builders import (
-    a_bank_line,
-    a_later_period,
-    a_one_off_envelope,
-    a_purchase,
-    a_rule,
-    a_scope,
-    an_envelope,
-    an_import,
-    answered,
-    as_shown,
-)
 
 MERCHANT = "Food Lion"
 

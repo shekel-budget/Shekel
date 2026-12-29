@@ -24,8 +24,8 @@ from app.services.transaction_service import (
 from app.utils.hidden_row import HiddenRow
 from tests._empty import EMPTY_LIST
 from tests._events import events_of, payment_of, planted, purchases_of
+from tests._ledger_rows import a_transaction
 from tests._test_helpers import amount_basis_for
-from tests.test_services.test_statement_match._builders import a_transaction
 
 from ._helpers import _occurrence, _the_hotel
 

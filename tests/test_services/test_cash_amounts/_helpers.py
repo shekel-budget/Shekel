@@ -169,7 +169,9 @@ def _unsaved_row(
     unsaved profile names (``template_amount_service
     .is_salary_linked_template`` reads the profile through the
     relationship), in the PROJECTED status the salary half's own gate asks
-    for, keyed ``(txn_id, pay_period_id)`` the way the salary derivation is.
+    for, keyed ``(txn_id, pay_period_id)`` the way the salary derivation is, and
+    due on a day given it, since its *pay_period_id* names no stored paycheck to
+    take one from and every row a definition prices has a day.
     Every other row OWNS what it holds, is an expense, and carries no status.
 
     The scenario is ``0`` on both sides, matching ``planted_basis``'s default:
@@ -203,6 +205,7 @@ def _unsaved_row(
         id=txn_id,
         scenario_id=0,
         pay_period_id=pay_period_id,
+        stated_due_date=_PURCHASED_ON,
         template_id=txn_id,
         template=template,
         status_id=ref_cache.status_id(StatusEnum.PROJECTED),

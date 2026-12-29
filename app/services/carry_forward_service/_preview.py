@@ -673,7 +673,7 @@ def _target_bases(
         state where the two rules could part, and both refuse there:
         ``stated_prices`` refuses a definition that does not own its amount
         (``AmountUnresolvable``), and rule 2 refuses an EXPENSE row
-        (``salary_row_pricing.salary_net_for``), which an envelope's row is
+        (``salary_row_pricing.salary_net_on``), which an envelope's row is
         because every door refuses an envelope to an income definition.
         Asked of the amount model's definition door
         (``cash_ledger.stated_prices``, ruling#4162), which loads what it

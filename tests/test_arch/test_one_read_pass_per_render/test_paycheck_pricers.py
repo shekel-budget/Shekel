@@ -44,12 +44,12 @@ _PROJECTION_DOOR = ("app.services.income_service", "ProfilePaychecks")
 
 
 #: The amount model's salary-row door, as ``(module path, attribute)``: the
-#: ONE producer of a salary row's figure (``salary_net_for``, plan step
-#: X-au-d).  Counted by the both-paths case in
+#: ONE producer of a paycheck's figure (``salary_net_on``, plan step
+#: X-au-d; its row saved or not since step#5219).  Counted by the both-paths case in
 #: :class:`TestOnePaycheckProjectionPerProfilePerRender` to prove the render
 #: it measures actually priced a row through the amount model, without which
 #: "one pricer" is true of a render that never took the second path.
-_SALARY_ROW_DOOR = ("app.services.salary_row_pricing", "salary_net_for")
+_SALARY_ROW_DOOR = ("app.services.salary_row_pricing", "salary_net_on")
 
 
 class TestOnePaycheckProjectionPerProfilePerRender:
@@ -188,7 +188,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         """Give the owner's profile a definition and ONE generated paycheck row.
 
         What makes ``/grid`` price a salary row through the AMOUNT MODEL
-        (``ctx.amounts()`` -> ``SalaryPricing.net_for``), which is the second
+        (``ctx.amounts()`` -> ``SalaryPricing.net_on``), which is the second
         of the two paths ledger row **P63** was about.  The row is the
         engine's own (:func:`~tests._test_helpers.generate_row_of`) and derived,
         so the amount model dispatches it to the salary rule rather than to a
@@ -242,7 +242,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
         amount-model assertion is not decoration either: an owner whose
         profile has no generated row reads 1 on the broken tree, because the
         amount model never prices a paycheck and never builds anything -- so
-        the case pins that ``salary_net_for`` ran, which is the path this
+        the case pins that ``salary_net_on`` ran, which is the path this
         count depends on.  (A first draft asserted the row's id appeared in
         the page body; ``/savings`` renders no transaction id, and a small
         integer is a substring of half a page, so that graded nothing -- an
@@ -261,7 +261,7 @@ class TestOnePaycheckProjectionPerProfilePerRender:
             resp = auth_client.get("/savings")
 
         assert resp.status_code == 200
-        assert rows["salary_net_for"] >= 1, (
+        assert rows["salary_net_on"] >= 1, (
             "the amount model priced no salary row on this render, so the "
             "count below cannot see the second path this case exists for"
         )

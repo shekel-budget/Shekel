@@ -77,7 +77,6 @@ from app.services import amount_ownership, template_amount_service
 from app.services.money_moved import RECORDED_KEY
 from app.utils.balance_predicates import is_projected, settled_status_ids
 
-from ._amount_rule import AmountRule, transfer_amount_rule
 
 #: ``selectinload``'s depth for a relationship followed until a level holds
 #: no row (``recursion_depth=-1``).
@@ -214,31 +213,6 @@ def _names_its_pricing_relation(row) -> bool:
     return not amount_ownership.owns_its_amount(row)
 
 
-def _priced_by_rule_4(xfer) -> bool:
-    """Return whether rule 4 prices *xfer*, the one rule that reads its pay period.
-
-    The rules' own dispatch (:func:`~._amount_rule.transfer_amount_rule`): a
-    loan payment, in either mode, since ``_rule_answers._loan_payment_cash``
-    dates the installment off ``xfer.pay_period.start_date`` before it picks
-    the derive or the manual arm.  Rules 1 and 3 read no period, so a
-    transfer they price is missing nothing for want of one
-    (ruling#4594).
-
-    The dispatch reads the transfer's own column, then its definition and the
-    definition's settings row: the ``template`` node declared before the
-    period in :data:`PRICING`, which :func:`_nodes_missing` has found
-    loaded before it asks.  A transfer that owns its figure is answered from
-    the column alone, as the ``template`` node is skipped for it.
-
-    Args:
-        xfer: A :class:`~app.models.transfer.Transfer`.
-
-    Returns:
-        ``True`` when the transfer is a loan payment priced by rule 4.
-    """
-    return transfer_amount_rule(xfer) is AmountRule.LOAN_PAYMENT
-
-
 def _has_settled(row) -> bool:
     """Return whether *row* is in the settled band, where its record is its worth.
 
@@ -371,10 +345,9 @@ _CARRIED_FROM = PricingInput(
 #: What the amount RULES read: what a row's or a transfer's OWN amount is,
 #: before any money carried into it (``cash_ledger.own_amounts_by_key``).
 #: Each relationship only under a declaration, since rule 1 reads the row's
-#: columns alone; a transfer's pay period only under rule 4, which dates a
-#: loan payment's installment off it, and after the ``template`` node, since
-#: asking whether rule 4 prices a transfer reads its definition and settings
-#: row.
+#: columns alone.  No paycheck is one: rule 2 finds a row's on the owner's
+#: calendar by its id, and rule 4 dates an installment by the due date
+#: (step#5219).
 OWN_PRICING: Mapping[type, tuple[PricingInput, ...]] = {
     Transaction: (
         PricingInput(
@@ -387,7 +360,6 @@ OWN_PRICING: Mapping[type, tuple[PricingInput, ...]] = {
             Transfer, "template", DEFINITION[TransferTemplate],
             read_when=_names_its_pricing_relation,
         ),
-        PricingInput(Transfer, "pay_period", read_when=_priced_by_rule_4),
     ),
 }
 
@@ -500,7 +472,7 @@ class _Missing(NamedTuple):
     Attributes:
         obj: A persistent row, transfer or definition, or an object one of
             them holds (a definition, a salary profile, a settings row, a
-            price version, an entry, a pay period).
+            price version, an entry).
         inputs: The nodes of its graph it misses, in declared order: each
             relationship the rules read off it that is not loaded and that
             the session's identity map cannot answer.  Empty where it misses
@@ -535,10 +507,9 @@ def _inputs_missing(
     * **only what the rules read** -- a node's ``read_when`` asks the rules'
       own question of the object (ruling#4594): a row that owns its
       figure is missing nothing but its own expired columns (task#4125's
-      census: rule 1 reads only the columns), a transfer's pay period counts
-      only for a loan payment (rule 4), and a definition's price series only
-      for one that states its price (neither a salary-linked definition nor
-      a derive-mode loan payment reads one);
+      census: rule 1 reads only the columns), and a definition's price series
+      only counts for one that states its price (neither a salary-linked
+      definition nor a derive-mode loan payment reads one);
     * **the identity map counts** -- an unloaded many-to-one whose target the
       session already holds is answered from it, with no statement, which is
       what reading the relationship would have done
@@ -563,8 +534,8 @@ def _inputs_missing(
 
     **The check itself never fetches, and that fixes when a condition is
     asked.**  A ``read_when`` reads the object's own columns and the nodes
-    declared before it (the definition before a transfer's period, the
-    salary link or the settings row before the series), so
+    declared before it (the salary link or the settings row before the
+    series), so
     :func:`_nodes_missing` asks it only while the object's columns are
     loaded and every node before it is loaded with everything beneath it
     reading free, by this walk or by the walk that judged it first.  Where
@@ -575,8 +546,7 @@ def _inputs_missing(
     relationship loaded that the object's rule may not read, and the object
     re-selected for it: a re-priced row's definition, when the row's expired
     columns hide that it owns its figure or an earlier node of its graph
-    (its entries) is missing too; a rule 3 transfer's pay period, when its
-    definition misses its series.  It never costs a statement for a set
+    (its entries) is missing too.  It never costs a statement for a set
     missing nothing.
 
     Args:

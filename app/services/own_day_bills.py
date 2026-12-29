@@ -44,7 +44,6 @@ from app.models.transfer_template import TransferTemplate
 from app.services._line_dates import put_by_hand
 from app.services._template_rows import row_selector_for
 from app.services.balance_at import BalanceContext
-from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence import RuleReading, where_its_repeat_began
 from app.utils.balance_predicates import is_projected_clause
 
@@ -122,24 +121,11 @@ def _without(reading: RuleReading, places: set[int]) -> RuleReading:
     ))
 
 
-@dataclass(frozen=True)
-class OwnDayBill:
-    """An unpaid bill due today or later on a day its schedule does not give it.
-
-    Attributes:
-        due: The day it is due.
-        paycheck: The paycheck it is in.
-    """
-
-    due: date
-    paycheck: DerivedPeriod
-
-
 def due_on_their_own_day(
     readings: Mapping[TransactionTemplate | TransferTemplate, RuleReading],
     ctx: BalanceContext,
-) -> dict[TransactionTemplate | TransferTemplate, OwnDayBill]:
-    """Return the first unpaid bill of each definition that is due on its own day alone.
+) -> dict[TransactionTemplate | TransferTemplate, date]:
+    """Return the day of each definition's first unpaid bill due on its own day alone.
 
     One query for each kind of definition, however many are asked about.
 
@@ -150,7 +136,8 @@ def due_on_their_own_day(
         ctx: The read pass: its scenario's rows are read, from its ``as_of`` on.
 
     Returns:
-        The earliest such bill, for each definition that has one.  None for a definition not
+        The day the earliest such bill is due, for each definition that has one: today or
+        later, and one its schedule does not give it.  None for a definition not
         saved yet, which has no rows, and for an owner with no baseline scenario or no
         paychecks.
     """
@@ -184,10 +171,7 @@ def due_on_their_own_day(
             template = of_kind[template_id]
             if template in found or _was_moved_off(row, asked[template].gone_by, ctx):
                 continue
-            found[template] = OwnDayBill(
-                due=row.due_date,
-                paycheck=ctx.calendar().period_by_id(row.pay_period_id),
-            )
+            found[template] = row.due_date
     return found
 
 
@@ -254,4 +238,4 @@ def _was_moved_off(
     return row.place_in_line in gone_by and put_by_hand(row, ctx.calendar())
 
 
-__all__ = ["OwnDayBill", "due_on_their_own_day", "without_the_ones_done"]
+__all__ = ["due_on_their_own_day", "without_the_ones_done"]

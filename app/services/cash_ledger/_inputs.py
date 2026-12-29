@@ -327,11 +327,11 @@ def load_definition_inputs(
     (ruling#4826).  Past the last saved paycheck a pass loads every recurring
     definition its owner has, once (``balance_at._owner_definitions``,
     ruling#4626), and each account's tier prices the ones on it through
-    ``definition_cash_by_row`` and ``transaction_definition_cash_by_row``.
-    Each of those doors loads what its own set misses, so asked one account
-    at a time they would re-select each account's definitions in turn, two
+    ``definition_cash_by_row``.
+    That door loads what its own set misses, so asked one account
+    at a time it would re-select each account's definitions in turn, two
     statements more for each account whose definitions were not loaded yet.
-    Asked once with the whole set as soon as it is loaded, the doors find
+    Asked once with the whole set as soon as it is loaded, the door finds
     nothing missing, and a page runs the same statements however many
     accounts it reads: one re-select per kind of definition and one per input
     beneath.

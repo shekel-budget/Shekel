@@ -201,28 +201,36 @@ def _make_txn(
     return txn
 
 
+def _net_of(txn, pricing):
+    """What *pricing* answers for the row *txn*: rule 2's two steps, its paycheck then its net."""
+    return salary_row_pricing.salary_net_on(
+        txn.template_id, pricing.saved_paycheck(txn.pay_period_id), pricing,
+        is_income=txn.is_income,
+    )
+
+
 def _net_map(user_id, scenario_id, rows):
     """What the salary derivation answers for each of *rows*, where it answers.
 
     Plan step X-au-c2b split the producer into an owner-scoped DERIVATION
     (:func:`salary_row_pricing.salary_pricing`) and a per-row lookup
-    (:func:`salary_row_pricing.salary_net_for`), so the map these tests grade is
+    (:func:`salary_row_pricing.salary_net_on`), so the map these tests grade is
     something a caller builds rather than something the producer returns.
 
     **It was ``_live_net_map`` and asked the READ-TIME REPAIR until plan step
     X-au-d**, which deleted that repair: a salary row is DECLARED derived and
     stores no figure, so there is nothing for a repair to supersede and
-    ``salary_net_for`` is the one producer.  The difference is not cosmetic --
+    ``salary_net_on`` is the one producer.  The difference is not cosmetic --
     the repair filtered to Projected non-overridden rows and the PRICING rule
     filters on neither (finding **N-262**), which is what
-    ``test_the_salary_net.TestSalaryNetFor`` now grades.
+    ``test_the_salary_net.TestSalaryNetOn`` now grades.
     """
     pricing = salary_row_pricing.salary_pricing(
         scenario_id, income_service.derived_paycheck_pricing(user_id),
     )
     answers = {}
     for txn in rows:
-        net = salary_row_pricing.salary_net_for(txn, pricing)
+        net = _net_of(txn, pricing)
         if net is not None:
             answers[txn.id] = net
     return answers

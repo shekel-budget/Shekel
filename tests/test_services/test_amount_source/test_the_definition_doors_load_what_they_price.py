@@ -1,8 +1,7 @@
 """The definition doors load what they price (step#4093, ruling#4162).
 
 Pricing a recurring definition with no row -- what its row on a day would
-cost (``definition_cash_by_row`` for a transfer definition,
-``transaction_definition_cash_by_row`` for a transaction definition) or what
+cost (``definition_cash_by_row``) or what
 it states on a day (``stated_prices``) -- reads the definition's salary link
 or settings row and its price series, all ``lazy="select"``.  Each door re-selects the
 definitions the declared graph (:data:`~app.services.cash_ledger
@@ -29,11 +28,9 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import (
     DefinitionDay,
     DefinitionRow,
-    TransactionDefinitionRow,
     definition_cash_by_row,
     derive_cash,
     stated_prices,
-    transaction_definition_cash_by_row,
 )
 from app.services.cash_ledger._inputs import _load_inputs
 from app.services.pay_calendar import DerivedPeriod
@@ -115,28 +112,28 @@ def _cash_asks(templates, to_account_id):
     the reason :func:`_stated_asks` gives for its subject.
     """
     return {
-        DefinitionRow(
-            template=template, due_date=_PRICED_ON,
-            period_start=_PRICED_ON, to_account_id=to_account_id,
-            series_number=None,
-        ): "a cash ask"
+        DefinitionRow.on_a_day(template, _PRICED_ON, to_account_id): "a cash ask"
         for template in templates
     }
 
 
+def _bill_on(template, day, period, *, is_income=False):
+    """What prices *template*'s row, a bill or an income due on *day* in *period*."""
+    return DefinitionRow(
+        template=template, priced_on=day, due_date=day, to_account_id=None,
+        series_number=template_amount_service.FIRST_SERIES, is_income=is_income,
+        period=period,
+    )
+
+
 def _transaction_asks(templates):
-    """Ask the transaction door for each of *templates*' row on :data:`_PRICED_ON`.
+    """Ask :func:`definition_cash_by_row` for each of *templates*' bill on :data:`_PRICED_ON`.
 
-    The door is :func:`transaction_definition_cash_by_row`.
-
-    The paycheck is :data:`_UNREAD_PERIOD`, for the reason
-    :func:`_stated_asks` gives for its subject.
+    The paycheck is :data:`_UNREAD_PERIOD`, and each is an expense, stated rather than read,
+    for the reason :func:`_stated_asks` gives for its subject.
     """
     return {
-        TransactionDefinitionRow(
-            template=template, due_date=_PRICED_ON, period=_UNREAD_PERIOD,
-            series_number=template_amount_service.FIRST_SERIES,
-        ): "a transaction ask"
+        _bill_on(template, _PRICED_ON, _UNREAD_PERIOD): "a transaction ask"
         for template in templates
     }
 
@@ -191,7 +188,7 @@ _DOORS = {
     ),
     "transaction": (
         TransactionTemplate,
-        lambda templates, _destination: transaction_definition_cash_by_row(
+        lambda templates, _destination: definition_cash_by_row(
             _transaction_asks(templates), _no_basis,
         ),
     ),
@@ -292,14 +289,11 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
         # $104,000.00 a year over 26 paychecks, untaxed.
         assert basis.salary.net_on(paycheck.id, saved) == Decimal("4000.00")
         asks = {
-            TransactionDefinitionRow(
-                template=paycheck, due_date=saved.start_date, period=saved,
-                series_number=template_amount_service.FIRST_SERIES,
-            ): "the paycheck",
+            _bill_on(paycheck, saved.start_date, saved, is_income=True): "the paycheck",
         }
 
         priced, statements = capture_sql_statements(
-            lambda: transaction_definition_cash_by_row(asks, lambda: basis),
+            lambda: definition_cash_by_row(asks, lambda: basis),
         )
 
         assert statements == EMPTY_LIST, _tables(statements)
@@ -318,7 +312,6 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
         payment = _loan_payment(seed_user, derive=True)
         db.session.commit()
         due_date = payment.due_date
-        period_start = payment.pay_period.start_date
         to_account_id = payment.to_account_id
         basis = _basis_for(seed_user)
         [template] = _loaded(
@@ -328,14 +321,10 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
         )
         # P&I $1,199.10 + escrow $300.00.
         assert derive_cash(
-            basis, due_date, period_start, to_account_id, Decimal("0.00"),
+            basis, due_date, to_account_id, Decimal("0.00"),
         ) == Decimal("1499.10")
         asks = {
-            DefinitionRow(
-                template=template, due_date=due_date,
-                period_start=period_start, to_account_id=to_account_id,
-                series_number=None,
-            ): "a loan payment",
+            DefinitionRow.on_a_day(template, due_date, to_account_id): "a loan payment",
         }
 
         priced, statements = capture_sql_statements(
@@ -348,14 +337,13 @@ class TestADefinitionStatingNoPriceReadsNoSeries:
 
 
 class _Arms(NamedTuple):
-    """One definition per arm the three doors reach, and the asks reaching each.
+    """One definition per arm the two doors reach, and the asks reaching each.
 
     Attributes:
         definitions: Every definition below, for the loader.
         stated: The asks of :func:`stated_prices`.
         cash: The asks of :func:`definition_cash_by_row`.
-        transactions: The asks of :func:`transaction_definition_cash_by_row`.
-        installment: The derive arm's installment, ``derive_cash``'s four
+        installment: The derive arm's installment, ``derive_cash``'s three
             arguments, so a case can resolve the loan before it measures.
         paycheck: The paycheck definition's id and the saved period its row
             would live in, ``SalaryPricing.net_on``'s two arguments, so a case
@@ -365,22 +353,20 @@ class _Arms(NamedTuple):
     definitions: list
     stated: dict
     cash: dict
-    transactions: dict
     installment: tuple
     paycheck: tuple
 
 
 def _every_arm(seed_user, seed_periods):
-    """One definition per arm the three doors reach, committed, with its asks.
+    """One definition per arm the two doors reach, committed, with its asks.
 
     Through :func:`stated_prices`: a transaction definition's series (rule
     3).  Through :func:`definition_cash_by_row`: a transfer definition's
     series (rule 3), a manual loan payment's series plus its standing extra
     and a derive-mode loan payment the loan prices (rule 4's two arms), each
-    into a mortgage of its own.  Through
-    :func:`transaction_definition_cash_by_row`: the same transaction
-    definition's series (rule 3) and a paycheck its salary profile prices on
-    the saved period of 2026-01-16 (rule 2).
+    into a mortgage of its own; the same transaction definition's series
+    (rule 3); and a paycheck its salary profile prices on the saved period of
+    2026-01-16 (rule 2).
 
     Returns:
         The :class:`_Arms`.
@@ -402,41 +388,24 @@ def _every_arm(seed_user, seed_periods):
     db.session.commit()
     stated = {DefinitionDay(transaction, _PRICED_ON): "the transaction"}
     cash = {
-        DefinitionRow(
-            template=transfer, due_date=_PRICED_ON,
-            period_start=_PRICED_ON, to_account_id=savings.id,
-            series_number=None,
-        ): "the transfer",
+        DefinitionRow.on_a_day(transfer, _PRICED_ON, savings.id): "the transfer",
     }
     for payment in (derived, manual):
-        cash[DefinitionRow(
-            template=payment.template, due_date=payment.due_date,
-            period_start=payment.pay_period.start_date,
-            to_account_id=payment.to_account_id,
-            series_number=None,
+        cash[DefinitionRow.on_a_day(
+            payment.template, payment.due_date, payment.to_account_id,
         )] = "a loan payment"
     saved = BalanceContext.build(seed_user["user"].id, _PRICED_ON).calendar(
     ).period_by_id(seed_periods[1].id)
-    transactions = {
-        TransactionDefinitionRow(
-            template=transaction, due_date=_PRICED_ON, period=_UNREAD_PERIOD,
-            series_number=template_amount_service.FIRST_SERIES,
-        ): "the transaction",
-        TransactionDefinitionRow(
-            template=paycheck, due_date=saved.start_date, period=saved,
-            series_number=template_amount_service.FIRST_SERIES,
-        ): "the paycheck",
-    }
+    cash[_bill_on(transaction, _PRICED_ON, _UNREAD_PERIOD)] = "the transaction"
+    cash[_bill_on(paycheck, saved.start_date, saved, is_income=True)] = "the paycheck"
     return _Arms(
         definitions=[
             transaction, transfer, derived.template, manual.template, paycheck,
         ],
         stated=stated,
         cash=cash,
-        transactions=transactions,
         installment=(
-            derived.due_date, derived.pay_period.start_date,
-            derived.to_account_id, Decimal("0.00"),
+            derived.due_date, derived.to_account_id, Decimal("0.00"),
         ),
         paycheck=(paycheck.id, saved),
     )
@@ -455,15 +424,12 @@ class TestAfterTheLoadNoDefinitionArmFetches:
     """
 
     def test_pricing_after_the_load_fetches_nothing(self, seed_user, seed_periods, tax_law):
-        """Every arm of the three doors prices with no relationship load or refresh."""
+        """Every arm of the two doors prices with no relationship load or refresh."""
         tax_law(NO_TAX_LAW)
         arms = _every_arm(seed_user, seed_periods)
         expected_stated = stated_prices(arms.stated)
         expected_cash = definition_cash_by_row(
             arms.cash, lambda: _basis_for(seed_user),
-        )
-        expected_transactions = transaction_definition_cash_by_row(
-            arms.transactions, lambda: _basis_for(seed_user),
         )
         db.session.expire_all()
         basis = _basis_for(seed_user)
@@ -474,14 +440,10 @@ class TestAfterTheLoadNoDefinitionArmFetches:
         with _lazy_loads() as fetched:
             priced_stated = stated_prices(arms.stated)
             priced_cash = definition_cash_by_row(arms.cash, lambda: basis)
-            priced_transactions = transaction_definition_cash_by_row(
-                arms.transactions, lambda: basis,
-            )
 
         assert fetched == EMPTY_LIST
         assert priced_stated == expected_stated
         assert priced_cash == expected_cash
-        assert priced_transactions == expected_transactions
         # The arms' own figures, so the equality above is not two wrong
         # answers agreeing: rule 3 at the first stated price for the
         # transaction and the transfer; the manual payment's stated
@@ -490,10 +452,8 @@ class TestAfterTheLoadNoDefinitionArmFetches:
         # over 26 paychecks, untaxed: $4,000.00.
         assert list(expected_stated.values()) == [_OLD_PRICE]
         assert sorted(expected_cash.values()) == sorted([
-            _OLD_PRICE, Decimal("1450.00"), Decimal("1499.10"),
-        ])
-        assert sorted(expected_transactions.values()) == sorted([
-            _OLD_PRICE, Decimal("4000.00"),
+            _OLD_PRICE, _OLD_PRICE, Decimal("1450.00"), Decimal("1499.10"),
+            Decimal("4000.00"),
         ])
 
     def test_a_set_holding_no_loan_payment_never_asks_for_a_basis(self, seed_user):
@@ -502,8 +462,8 @@ class TestAfterTheLoadNoDefinitionArmFetches:
         Ruling R-R30 allows the refusal building a basis makes (an owner with
         no baseline scenario) only for a definition paying into a loan; the
         door takes its basis as a source for that reason, and this is the
-        control that it does not ask it for a rule 3 definition.  The
-        transaction door's twin of this control is its rows in
+        control that it does not ask it for a rule 3 definition.  A
+        bill's twin of this control is its rows in
         :class:`TestOneDefinitionCostsWhatTwentyDo`, which price twenty
         rule 3 definitions over the same refusing source.
         """

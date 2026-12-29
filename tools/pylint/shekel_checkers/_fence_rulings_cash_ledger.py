@@ -172,6 +172,12 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # one-occurrence form ``definition_cash`` was ruled here until that step
     # made it private.
     "definition_cash_by_row",
+    # The three ways the value it prices is made (step#5219): from a saved row, from an unpaid
+    # item with none, and from a definition asked about on a day.  Each gathers what is stated
+    # already and prices nothing.
+    "of_record",
+    "of_item",
+    "on_a_day",
     "is_loan_payment_definition",
     # Its twin for the card's rule (plan step credit_card:CC-6): whether a
     # settings row hangs off one definition.  A predicate over a row's link,
@@ -186,16 +192,14 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # pricer.  It answers a rule, never a figure: nothing priced, folded,
     # dated, summed or anchored.
     "transfer_definition_rule",
-    # Their TRANSACTION twins (plan step pay_calendar:C9, task#3940; a
-    # set since step#4093, ruling#4162): what each occurrence of a
-    # transaction template no row answers yet would resolve to, rule 2 or
-    # rule 3 by the arms a written row takes, keyed by the occurrence, and
-    # the salary refinement the row classifier and that estimate both ask.
-    # ROW amounts and a bool, non-producers on the ground of the two above.
-    # Its one-occurrence form ``transaction_definition_cash`` was ruled here
-    # until step#4093 made it private.
-    "transaction_definition_cash_by_row",
+    # The salary refinement of a bill's or an income's definition (plan step
+    # pay_calendar:C9, task#3940), and the reading that puts it together with the
+    # transfer's above for either kind (step#5219): which rule prices one
+    # definition's rows.  A bool and a rule, never a figure.  The door that priced a
+    # transaction template's occurrences, ``transaction_definition_cash_by_row``, was
+    # ruled here until that step made it ``definition_cash_by_row``.
     "is_paycheck_definition",
+    "definition_rule",
     # Rule 3's series arm as a SET door, for a reader pricing DEFINITIONS on
     # a day rather than rows (plan step X-bp, ruling#2693: the Recurring
     # and savings pages price a definition as of the read pass's day; a set

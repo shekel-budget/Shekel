@@ -804,7 +804,7 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
         reads -- the balance seam's saved window, or a 40-year chart's axis
         -- one at a time, since plan step salary:S3-e-2 (ruling
         **R-SAL15**).  :meth:`~app.services.salary_row_pricing.SalaryPricing
-        .net_for` prices the ONE period a row names, through this pricer
+        .net_on` prices the ONE paycheck a row is in, through this pricer
         (it read its own until plan step salary:C12, ledger row **P63**).
 
         Keyed by ``user_id`` for the reason :meth:`calendar` is, and built

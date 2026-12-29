@@ -28,17 +28,13 @@ definition walk (:mod:`._definition_walk`), whose
 claim and date steps are the ones generation takes and whose placement shares
 generation's placement rule, searching the projected paychecks generation's
 saved search cannot reach (that module's step 1 says what differs).  WHAT each
-is worth: the amount model's own arms,
-:func:`~app.services.cash_ledger.transaction_definition_cash_by_row` for a
-transaction template and
-:func:`~app.services.cash_ledger.definition_cash_by_row` for a transfer
-template, each a set door asked once for every definition a reader walks
-(step#4093, ruling#4162).  What pricing them reads is loaded
-before, once a pass for every definition the owner has
-(:mod:`._owner_definitions`, ruling#4826), so a door finds nothing to
-load.  WHEN it lands: the
-day its row would land, the
-paycheck's :meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`
+is worth: the amount model's own rules, through
+:func:`~app.services.cash_ledger.definition_cash_by_row`, a set door asked
+once for every definition a reader walks (step#4093, ruling#4162).  What
+pricing them reads is loaded before, once a pass for every definition the
+owner has (:mod:`._owner_definitions`, ruling#4826), so the door finds nothing
+to load.  WHEN it lands: the day its row would land, the paycheck's
+:meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day`
 of its due date clamped up to ``as_of + 1`` (ruling R-G), by the one
 function :func:`~._cash_fold._cash_plan` lands the row by
 (:func:`app.utils.plan_landing.landing_day`).
@@ -77,7 +73,7 @@ a transfer's two accounts each read the one priced walk, so
 their legs cannot disagree, and a later reader asking past the farthest day
 priced so far prices that definition again to the new day.  Pricing stays per
 account and on demand: each account's tier prices the definitions it reads
-in one ask of the amount model's set doors, so one that states no price
+in one ask of the amount model's set door, so one that states no price
 refuses only a read of an account it is on.  The modelled
 fold's contribution tier reads the same walk for the transfers into an
 investment account (:meth:`EstimatedCashTier.transfers_in_by_payday`,
@@ -101,9 +97,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services.cash_ledger import (
     AmountRule,
     DefinitionRow,
-    TransactionDefinitionRow,
     definition_cash_by_row,
-    transaction_definition_cash_by_row,
     transfer_definition_rule,
 )
 from app.services.definition_accounts import accounts_of
@@ -234,9 +228,6 @@ class PricedWalk:
 #: A recurring definition the tier walks and prices.
 _Definition = TransactionTemplate | TransferTemplate
 
-#: An occurrence as the row its definition's kind of door prices.
-_DoorRow = TransactionDefinitionRow | DefinitionRow
-
 
 def priced_occurrences(
     templates: Sequence[_Definition],
@@ -255,9 +246,9 @@ def priced_occurrences(
     through *through* are priced, however far that walk runs.
 
     **The definitions one ask prices are priced together**
-    (:func:`_priced_walks`, ruling#4162): one ask of each set door.
+    (:func:`_priced_walks`, ruling#4162): one ask of the set door.
     What pricing them reads is the owner's load's (ruling#4826), so the
-    doors find nothing to load; a set missing an input would load it in one
+    door finds nothing to load; a set missing an input would load it in one
     statement per input, never once per definition.
 
     Args:
@@ -339,49 +330,18 @@ def _due_on(item: UnpaidItem, due: date) -> UnpaidItem:
     return replace(item, days=item.days._replace(due_date=due, priced_on=due))
 
 
-def _door_row(template: _Definition, unwritten: UnpaidItem) -> _DoorRow:
-    """Return the row *unwritten* would become, as its kind's set door takes it.
-
-    Args:
-        template: The definition.
-        unwritten: Its occurrence, placed and dated.
-
-    Returns:
-        A :class:`~app.services.cash_ledger.TransactionDefinitionRow` for a
-        transaction template, a :class:`~app.services.cash_ledger
-        .DefinitionRow` for a transfer template.
-    """
-    if isinstance(template, TransactionTemplate):
-        return TransactionDefinitionRow(
-            template=template,
-            due_date=unwritten.days.due_date,
-            period=unwritten.period,
-            series_number=unwritten.series_number,
-        )
-    return DefinitionRow(
-        template=template,
-        due_date=unwritten.days.due_date,
-        period_start=unwritten.period.start_date,
-        to_account_id=unwritten.accounts.to_account_id,
-        series_number=unwritten.series_number,
-    )
-
-
 def _priced_walks(
     walks: Iterable[tuple[_Definition, list[UnpaidItem]]],
     ctx: BalanceContext,
 ) -> list[tuple[_Definition, tuple[PricedOccurrence, ...]]]:
     """Price every occurrence of *walks*, each as the row it would become.
 
-    The arm a written row of the same kind is priced through: a transaction
-    template's through rule 2 or rule 3
-    (:func:`~app.services.cash_ledger.transaction_definition_cash_by_row`), a
-    transfer template's through rule 3 or rule 4
+    By the rule a saved row of its definition is priced by
     (:func:`~app.services.cash_ledger.definition_cash_by_row`), which refuses a
     card's worked-out payment by name: the card's balance prices it
     (ruling#4547), and :meth:`EstimatedCashTier._occurrences` reads it there
-    instead, so no occurrence of one is priced here.  Each door is asked once,
-    for every occurrence of its kind, and loads what it prices first.  Two
+    instead, so no occurrence of one is priced here.  The door is asked once,
+    for every occurrence, and loads what it prices first.  Two
     occurrences whose rows would carry the same values are priced once, since
     each rule is a function of those values alone.
 
@@ -399,7 +359,7 @@ def _priced_walks(
     dated = [
         (
             template,
-            [(unwritten, _door_row(template, unwritten)) for unwritten in unwrittens],
+            [(unwritten, DefinitionRow.of_item(unwritten)) for unwritten in unwrittens],
         )
         for template, unwrittens in walks
     ]
@@ -411,22 +371,7 @@ def _priced_walks(
         for template, pairs in dated
         for unwritten, row in pairs
     }
-    cash: dict[_DoorRow, Decimal] = {
-        **transaction_definition_cash_by_row(
-            {
-                row: subject for row, subject in subjects.items()
-                if isinstance(row, TransactionDefinitionRow)
-            },
-            ctx.amounts,
-        ),
-        **definition_cash_by_row(
-            {
-                row: subject for row, subject in subjects.items()
-                if isinstance(row, DefinitionRow)
-            },
-            ctx.amounts,
-        ),
-    }
+    cash = definition_cash_by_row(subjects, ctx.amounts)
     return [
         (
             template,

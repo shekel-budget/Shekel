@@ -107,7 +107,7 @@ class TestTheAmountModelsOwnEagerLoad:
         """
         xfer = _derived_loan_transfer(seed_user, seed_periods)
         checking, loan_id = xfer.from_account_id, xfer.to_account_id
-        due_date, period_start = xfer.due_date, xfer.pay_period.start_date
+        due_date = xfer.due_date
         scenario_id = seed_user["scenario"].id
         db.session.commit()
         db.session.expire_all()
@@ -118,7 +118,7 @@ class TestTheAmountModelsOwnEagerLoad:
         # paid once outside the capture -- through the loan derivation itself,
         # so no leg's relationships are loaded by the warm-up.
         assert derive_cash(
-            basis, due_date, period_start, loan_id, Decimal("0.00"),
+            basis, due_date, loan_id, Decimal("0.00"),
         ) == _CONTRACT
         return legs, basis
 

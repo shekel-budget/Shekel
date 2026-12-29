@@ -134,7 +134,7 @@ class TestTheDispatchIsTotal:
         assert set(AmountSourceEnum) - set(_TRANSFER_RELATION_RULES) == set()
 
     def test_each_pricer_of_a_transfer_definition_answers_the_rules_it_can_take(self):
-        """The estimate's pricer and the Recurring page's answer the same three rules.
+        """The estimate's pricer and the Recurring page's answer the same three rules of it.
 
         ruling#4548: one reading says which rule prices a transfer
         definition (:func:`transfer_definition_rule`), and each pricer of a
@@ -147,11 +147,15 @@ class TestTheDispatchIsTotal:
         arrives with a decision at both, where plan step credit_card:CC-6
         taught the card's rule to the row and the Recurring page but not the
         estimate.
+
+        **The estimate's pricer takes rule 2 as well** (step#5219, a Decision on it):
+        it prices a bill, a paycheck and a transfer through one table, and a
+        paycheck was priced by a second one until then.
         """
         definition_rules = {
             AmountRule.TEMPLATE, AmountRule.LOAN_PAYMENT, AmountRule.CARD_PAYMENT,
         }
-        assert set(_DEFINITION_RULE_ANSWERS) == definition_rules
+        assert set(_DEFINITION_RULE_ANSWERS) == definition_rules | {AmountRule.SALARY}
         assert set(_TODAYS_PRICE_BY_RULE) == definition_rules
         assert set(_TRANSFER_RULE_ANSWERS) - definition_rules == {AmountRule.OWN}
 

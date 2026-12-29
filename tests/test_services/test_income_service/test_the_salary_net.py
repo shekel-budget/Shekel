@@ -1,4 +1,4 @@
-"""What a salary row nets: salary_net_for, and the balance surfaces that reach its answer."""
+"""What a salary row nets: salary_net_on, and the balance surfaces that reach its answer."""
 
 from decimal import Decimal
 
@@ -22,8 +22,8 @@ from tests._test_helpers import (
 from ._helpers import _create_profile, _make_salary_template, _make_txn, _net_map, _derived
 
 
-class TestSalaryNetFor:
-    """Unit tests for ``salary_row_pricing.salary_net_for`` -- amount rule 2's body.
+class TestSalaryNetOn:
+    """Unit tests for ``salary_row_pricing.salary_net_on`` -- amount rule 2's body.
 
     Locks the two properties the amount model relies on: the producer
     (a) answers what the salary PROFILE pays for the row's own period, and
@@ -114,8 +114,9 @@ class TestSalaryNetFor:
             pricing = salary_row_pricing.salary_pricing(
                 scenario_id, income_service.derived_paycheck_pricing(user_id),
             )
-            assert pricing.net_for(
-                profile.template_id, foreign_period_id,
+            assert pricing.saved_paycheck(foreign_period_id) is None
+            assert salary_row_pricing.salary_net_on(
+                profile.template_id, None, pricing, is_income=True,
             ) is None
 
     @pytest.mark.usefixtures("seed_periods")

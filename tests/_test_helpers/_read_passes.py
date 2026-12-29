@@ -6,6 +6,7 @@ test reads off the pay calendar.
 import importlib
 import sys
 from contextlib import contextmanager
+from typing import NamedTuple
 from unittest.mock import patch
 
 from app.extensions import db
@@ -325,6 +326,16 @@ def counting_read_passes():
         BalanceContext.build = real
 
 
+class _PlantedPaycheck(NamedTuple):
+    """The one thing :class:`PlantedPricing` knows of a paycheck.
+
+    Attributes:
+        period_id: Its row's id.
+    """
+
+    period_id: int
+
+
 class PlantedPricing:
     """A stand-in for one of the amount model's live DERIVATIONS.
 
@@ -336,8 +347,9 @@ class PlantedPricing:
     reduction return") need to plant an answer without seeding a salary profile
     or a loan, and this is what they plant it with.
 
-    It satisfies the seam: :meth:`net_for` is what
-    ``salary_row_pricing.salary_net_for`` asks.
+    It satisfies the seam: :meth:`saved_paycheck` is what the paycheck rule finds a
+    row's paycheck by, and :meth:`net_on` what ``salary_row_pricing.salary_net_on``
+    asks of it.
 
     **It answered a LOAN half too until plan step X-au-g-2c-2**, and planting
     was keyed by TRANSACTION id because that half (``LoanPricing.live_cash``)
@@ -365,18 +377,26 @@ class PlantedPricing:
         """
         self._overrides = dict(overrides or {})
 
-    def net_for(self, template_id, pay_period_id):
-        """Return the planted net for one template and period, or ``None``.
+    def saved_paycheck(self, pay_period_id):
+        """Return a paycheck known by its id alone, which is all :meth:`net_on` reads.
+
+        Args:
+            pay_period_id: The row's pay period.
+        """
+        return _PlantedPaycheck(pay_period_id)
+
+    def net_on(self, template_id, period):
+        """Return the planted net for one template and paycheck, or ``None``.
 
         Args:
             template_id: The row's definition.
-            pay_period_id: The row's pay period.
+            period: The row's paycheck, from :meth:`saved_paycheck`.
 
         Returns:
             The planted ``Decimal``, or ``None`` when nothing was planted for
             that pair.
         """
-        return self._overrides.get((template_id, pay_period_id))
+        return self._overrides.get((template_id, period.period_id))
 
     def contract_of(self, loan_account_id):
         """REFUSE: a planted basis cannot price a loan.

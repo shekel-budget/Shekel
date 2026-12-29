@@ -120,7 +120,7 @@ def _last_installment_price(seed_user, loan):
     """The loan's last installment's derive-mode price, on a fresh read pass."""
     return derive_cash(
         BalanceContext.build(seed_user["user"].id).amounts(),
-        _LAST_INSTALLMENT, _LAST_INSTALLMENT, loan.id, Decimal("0.00"),
+        _LAST_INSTALLMENT, loan.id, Decimal("0.00"),
     )
 
 
@@ -278,7 +278,7 @@ class TestALoansPriceDoesNotReadItsOwnPayments:
                 basis = LoanCalendars().contract_of(loan.id).calendar
                 cash = derive_cash(
                     BalanceContext.build(seed_user["user"].id).amounts(),
-                    date(2026, 3, 1), date(2026, 2, 20), loan.id, Decimal("0.00"),
+                    date(2026, 3, 1), loan.id, Decimal("0.00"),
                 )
 
             assert basis is not None
@@ -326,7 +326,7 @@ class TestOnePassReadsOneLoanCalendar:
 
             with _statements_issued() as seen:
                 cash = derive_cash(
-                    ctx.amounts(), date(2026, 3, 1), date(2026, 2, 20), loan.id, Decimal("0.00"),
+                    ctx.amounts(), date(2026, 3, 1), loan.id, Decimal("0.00"),
                 )
 
             assert cash is not None
@@ -357,7 +357,7 @@ class TestOnePassReadsOneLoanCalendar:
 
             with _statements_issued() as seen:
                 cash = derive_cash(
-                    ctx.amounts(), _LAST_INSTALLMENT, _LAST_INSTALLMENT, loan.id,
+                    ctx.amounts(), _LAST_INSTALLMENT, loan.id,
                     Decimal("0.00"),
                 )
 
@@ -377,7 +377,7 @@ class TestOnePassReadsOneLoanCalendar:
 
             with _statements_issued() as seen:
                 derive_cash(
-                    ctx.amounts(), _LAST_INSTALLMENT, _LAST_INSTALLMENT, loan.id,
+                    ctx.amounts(), _LAST_INSTALLMENT, loan.id,
                     Decimal("0.00"),
                 )
 
@@ -396,7 +396,7 @@ class TestOnePassReadsOneLoanCalendar:
 
             with _statements_issued() as seen:
                 derive_cash(
-                    ctx.amounts(), date(2026, 3, 1), date(2026, 2, 20), loan.id, Decimal("0.00"),
+                    ctx.amounts(), date(2026, 3, 1), loan.id, Decimal("0.00"),
                 )
 
             assert any("budget.loan_params" in sql for sql in seen), seen

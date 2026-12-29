@@ -45,20 +45,16 @@ has exactly one source; a cash row's follows one of five rules, and four of
 them are derived: only the first, the row's own figure, is stored.
 
 **The DEFINITION row answers for a row that does not exist yet** (plan step
-R16-b-2, ruling **R-R67**).  Rules 3 and 4 are functions of five columns a
-generated transfer carries -- its definition, its due date, its paycheck's
-payday, its destination and its price series -- and :mod:`._definition_cash` states both arms
-over those VALUES; :mod:`._amount_source` delegates a written row to them,
-and the balance seam's ESTIMATED loan tier prices an occurrence no row answers
-yet through the same two, so a row and its estimate cannot part.  Which arm
+R16-b-2, ruling **R-R67**).  Rules 2, 3 and 4 are functions of the values a
+generated row carries -- its definition, the days it is due and priced on, its
+paycheck, its destination and its price series -- and :mod:`._definition_cash` gathers
+those (:class:`DefinitionRow`) and states the three over them.  :mod:`._rule_answers`
+hands a saved row to them, and the balance seam's ESTIMATED tiers an occurrence no row
+answers yet, so a row and its estimate cannot part (step#5219).  Which one
 prices a definition is the one reading the row's classifier asks too
-(:func:`._amount_rule.transfer_definition_rule`, ruling#4548); the card's
-rule is not a function of those columns (ruling#4547), so that leaf
+(:func:`._amount_rule.definition_rule`, ruling#4548); the card's
+rule is not a function of those values (ruling#4547), so that leaf
 refuses a card's worked-out payment by name.
-A transaction template's occurrence is priced there too (plan step
-``pay_calendar:C9``, task#3940): rule 2 on the saved or projected
-paycheck its row would live in, rule 3 on its due date, by the arms a written
-transaction takes.
 
 **The LOAN PRICING pair is in this package, and plan step X-au-g-2a is what
 put it there.**  Amount rule 4 -- a loan payment's transfer is worth what the
@@ -241,10 +237,8 @@ from ._amount_rule import (
 from ._definition_cash import (
     DefinitionDay,
     DefinitionRow,
-    TransactionDefinitionRow,
     definition_cash_by_row,
     stated_prices,
-    transaction_definition_cash_by_row,
 )
 # Pricing ONE row is private to the amount model (step#4093,
 # ruling#4123): a caller prices a set, one row being a set of one,
@@ -317,7 +311,6 @@ __all__ = [
     "AmountRule",
     "DefinitionDay",
     "DefinitionRow",
-    "TransactionDefinitionRow",
     "AnchorPoint",
     "BooksStart",
     "BooksStartKind",
@@ -383,7 +376,6 @@ __all__ = [
     "settled_amounts_by_key",
     "stated_prices",
     "statement_coverage",
-    "transaction_definition_cash_by_row",
     "walk_cash_ledger",
     "whole_amounts_by_key",
 ]

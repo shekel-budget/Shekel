@@ -228,7 +228,7 @@ class TestTheDeriveArmBillsIt:
         """A derive-mode payment's cash for the installment due *due*."""
         return derive_cash(
             BalanceContext.build(seed_user["user"].id).amounts(),
-            due, due, loan.id, extra,
+            due, loan.id, extra,
         )
 
     @pytest.mark.usefixtures("seed_periods")

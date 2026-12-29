@@ -21,25 +21,10 @@ from app.services.recurrence import recurrence_spec
 from app.utils.dates import display_today
 from tests._definition_edits import as_flashed, post_edit, save_edit
 from tests._definition_price import newest_price
-from tests._test_helpers import (
-    create_account_of_type,
-    generate_row_of,
-    make_expense_template,
-)
+from tests._test_helpers import create_account_of_type
+from tests._unplanned import set_aside
 
 _SAYS = "'Unplanned' is the money you set aside for one-time expenses, so "
-
-
-def _set_aside(seed_user, period, *, name="Unplanned"):
-    """$350.00 in every paycheck for one-time expenses, its row in *period* there, committed."""
-    item = make_expense_template(
-        db.session, seed_user, amount="350.00", name=name,
-        category_key="Groceries", is_envelope=True,
-    )
-    item.takes_one_time_expenses = True
-    generate_row_of(item, period)
-    db.session.commit()
-    return item
 
 
 def _answer(member):
@@ -94,7 +79,7 @@ class TestItsEditForm:
     ])
     def test_is_refused(self, auth_client, seed_user, seed_periods_today, typed, says):
         """Nothing is saved, the new name typed beside it included, and the form says why."""
-        item = _set_aside(seed_user, seed_periods_today[5])
+        item, _rows = set_aside(seed_user, seed_periods_today[5])
         before = _held(item.id)
 
         page = post_edit(auth_client, item, name="Surprises", **typed())
@@ -109,7 +94,7 @@ class TestItsEditForm:
         self, auth_client, seed_user, seed_periods_today,
     ):
         """The setting changed from paycheck 7 on, which no save before then would show."""
-        item = _set_aside(seed_user, seed_periods_today[5])
+        item, _rows = set_aside(seed_user, seed_periods_today[5])
         before = _held(item.id)
 
         page = post_edit(
@@ -126,7 +111,7 @@ class TestItsEditForm:
         self, auth_client, seed_user, seed_periods_today, kind,
     ):
         """It protects checking's balance, and no other's."""
-        item = _set_aside(seed_user, seed_periods_today[5])
+        item, _rows = set_aside(seed_user, seed_periods_today[5])
         other = create_account_of_type(
             seed_user, db.session, kind, "Other",
             observed_on=seed_periods_today[0].start_date,
@@ -143,7 +128,7 @@ class TestItsEditForm:
         self, auth_client, seed_user, seed_periods_today,
     ):
         """$300.00 from today, called Surprises, going back to checking: saved as any is."""
-        item = _set_aside(seed_user, seed_periods_today[5])
+        item, _rows = set_aside(seed_user, seed_periods_today[5])
 
         save_edit(
             auth_client, item, name="Surprises", amount="300.00",
@@ -159,7 +144,7 @@ class TestItsEditForm:
         self, auth_client, seed_user, seed_periods_today,
     ):
         """Groceries, which takes no one-time expense, repeats every other paycheck."""
-        item = _set_aside(seed_user, seed_periods_today[5], name="Groceries")
+        item, _rows = set_aside(seed_user, seed_periods_today[5], name="Groceries")
         item.takes_one_time_expenses = False
         db.session.commit()
 
@@ -172,7 +157,7 @@ def test_a_bill_is_refused_on_the_recurring_page_too(
     auth_client, seed_user, seed_periods_today,
 ):
     """Unpaid until paid, pressed under its name, leaves it carrying over and says why."""
-    item = _set_aside(seed_user, seed_periods_today[5])
+    item, _rows = set_aside(seed_user, seed_periods_today[5])
     before = _held(item.id)
 
     pressed = auth_client.post(
@@ -193,9 +178,10 @@ class TestUnarchive:
 
     def _archived_with_another(self, auth_client, seed_user, periods):
         """Unplanned archived by its button, then Surprises set up in its place."""
-        first = _set_aside(seed_user, periods[5])
+        first, _rows = set_aside(seed_user, periods[5])
         auth_client.post(f"/templates/{first.id}/archive")
-        return first, _set_aside(seed_user, periods[6], name="Surprises")
+        second, _rows = set_aside(seed_user, periods[6], name="Surprises")
+        return first, second
 
     def test_it_stays_archived_while_another_is_live(
         self, auth_client, seed_user, seed_periods_today,

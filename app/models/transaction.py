@@ -818,6 +818,15 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
         """
         return ref_cache.leftover_answer_is_pooled(self.leftover_answer_id)
 
+    @DerivedFlag
+    def takes_one_time_expenses(self):
+        """True for a row of the money its owner sets aside for one-time expenses (step#6129).
+
+        Its definition's to say (``TransactionTemplate.takes_one_time_expenses``), as
+        :attr:`tracks_purchases` is.
+        """
+        return self.template.takes_one_time_expenses
+
     @property
     def leftover_answer_id(self) -> int:
         """What this row's item says happens to money left over in THIS paycheck.

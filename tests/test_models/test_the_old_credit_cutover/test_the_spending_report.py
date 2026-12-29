@@ -26,7 +26,7 @@ from app.services import transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
 from tests._cards import add_card
-from tests._test_helpers import an_entered_day
+from tests._legacy_credit import pay_old_payback
 
 from ._helpers import envelope, old_credit, old_flagged_purchase, scalar, upgrade
 
@@ -50,10 +50,7 @@ def _report(seed_user):
 
 def _paid_on_jan_20(row_id):
     """Mark the payback *row_id* Paid on Jan 20 at its plan, committed."""
-    transaction_service.settle_transaction(
-        db.session.get(Transaction, row_id),
-        settle_day=an_entered_day(date(2026, 1, 20)),
-    )
+    pay_old_payback(db.session.get(Transaction, row_id), date(2026, 1, 20))
     db.session.commit()
 
 

@@ -380,9 +380,9 @@ def _cash_plan(
 
     **What is unpaid is the read pass's one answer** (:func:`~._unpaid.unpaid`,
     step#5219): the account's side of each item, which says its due date and the
-    paycheck it is in, on the pass's derived calendar.  A transfer is one item with
-    a side on each account, so both land where it is filed.  Until then this loaded
-    the account's own rows and its transfers by a query of its own.
+    paycheck it was planned for, on the pass's derived calendar.  A transfer is one
+    item with a side on each account, so both land where it is filed.  Until then this
+    loaded the account's own rows and its transfers by a query of its own.
 
     **This is the EXPOSED order for balance finding N-358, and saying which
     order a caller has is the whole of its exposure.**  The calendar is derived
@@ -785,7 +785,11 @@ def tick_day_on_a_card(
 
 
 def _paycheck_of(item: PlanItem | UnpaidSide, calendar: PayCalendar) -> DerivedPeriod:
-    """Return the paycheck *item* is in: what an unpaid one says, or where a row is filed."""
+    """Return the paycheck *item* was planned for, which is where a row is filed.
+
+    Never the one an unpaid item is in (``now_in``): an item that waits past its
+    paycheck keeps the day its own paycheck gives it (step#6533).
+    """
     if isinstance(item, UnpaidSide):
         return item.item.paychecks.planned_for
     return calendar.require_period(FiledRow.for_row(parent_of(item)))
@@ -794,7 +798,7 @@ def _paycheck_of(item: PlanItem | UnpaidSide, calendar: PayCalendar) -> DerivedP
 def _planned_day(item: _DatedItem, calendar: PayCalendar) -> date:
     """Return the day *item* is dated, before ruling R-G's clamp.
 
-    The attribution day of the paycheck it is in; a movement in
+    The attribution day of the paycheck it was planned for; a movement in
     flight has no due date and no attribution clamp, so it is dated the day it
     happened (ruling **R-BAL77**).  **One statement**, for the clamp above and,
     on a card, for an item with no date of its own (:func:`dated_on_a_card`):

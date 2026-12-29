@@ -33,7 +33,8 @@ adding a read) at task#2090's commit, and for the planned sides and the
 per-side query at task#2144's: the case then collects the sides the fixture
 puts in its path.  The last three classes hold the ruling's other halves: an
 act that reads no record fetches none (task#2138), one transfer's act fetches
-its pair's records once (finding#2147), and a batch act fetches its
+its pair's records once (finding#2147) and once more for the cell it draws after
+the save (a Decision on step#6533), and a batch act fetches its
 transfers' records in one pre-load for all of them while its reader fetches
 none (finding L1).  :func:`_side_record_fetches` counts those.
 """
@@ -750,8 +751,12 @@ class TestAMoveThatReadsNoRecordFetchesNone:
             db.session.rollback()
 
 
-class TestAPaymentActFetchesItsTransfersRecordsOnce:
-    """ruling#2136's "one query for all of them" for one transfer's act (finding#2147)."""
+class TestAPaymentActFetchesBothSidesRecordsTogether:
+    """One transfer's act: one fetch for the press and one for what is drawn after it.
+
+    ruling#2136 chose one query for the whole act (finding#2147).  A Decision on step#6533
+    departs from it for the cell drawn after the save, and each fetch still names both sides.
+    """
 
     def test_mark_paid_fetches_the_pairs_records_once_and_its_redraw_once(
         self, app, auth_client, seed_user, seed_periods_today,

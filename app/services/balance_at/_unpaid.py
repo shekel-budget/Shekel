@@ -129,7 +129,6 @@ def unpaid(ctx: BalanceContext) -> Unpaid:
     return held
 
 
-
 def with_no_row(ctx: BalanceContext) -> tuple[UnpaidItem, ...]:
     """Return what the owner's schedules name in the saved paychecks that no row answers.
 

@@ -16,6 +16,9 @@ import pytest
 
 from app.extensions import db
 from app.services.statement_match import Verb
+from tests._made_transfers import MOVED, a_savings, a_transfer_line, transfers_of
+from tests._plans import day_of
+from tests._statement_forms import reconcile_form_fields, reconcile_offerable
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
@@ -23,19 +26,8 @@ from tests._test_helpers import (
     LoanSpec,
     transfer_amount,
 )
-from tests.test_routes._statement_forms import (
-    reconcile_form_fields,
-    reconcile_offerable,
-)
-from tests.test_services.test_statement_match.test_transfer._helpers import (
-    MOVED,
-    a_day,
-    a_line,
-    a_savings,
-    transfers_of,
-)
+from tests.test_routes._reconcile_page import choosing, press_apply, reconcile_page
 
-from ._helpers import _choosing, _page, _post
 
 #: The loan case's dates (``test_transfer/test_into_a_loan.py``'s worked
 #: figures): January paid, $400.00 leaving Checking on February 19.
@@ -61,7 +53,7 @@ def _is_open(card):
 
 def _apply(auth_client, seed_user, fields, page):
     """Press Apply with *fields* from *page* and return the page that answers."""
-    response = _post(auth_client, seed_user, fields, page)
+    response = press_apply(auth_client, seed_user, fields, page)
     assert response.status_code == 200
     return response.get_data(as_text=True)
 
@@ -72,11 +64,11 @@ def _first_press(auth_client, seed_user, line, other):
     Returns:
         The page that answers.
     """
-    page = _page(auth_client, seed_user)
-    fields = _choosing(
+    page = reconcile_page(auth_client, seed_user)
+    fields = choosing(
         reconcile_form_fields(page), f"verb-{line.id}", Verb.TRANSFER.value,
     )
-    fields = _choosing(fields, f"other_account-{line.id}", str(other.id))
+    fields = choosing(fields, f"other_account-{line.id}", str(other.id))
     return _apply(auth_client, seed_user, fields + [("ok", str(line.id))], page)
 
 
@@ -94,9 +86,9 @@ class TestARowTheLineCouldBe:
         create_transfer(
             seed_user, seed_user["account"], savings,
             seed_user["bootstrap_period"], amount=Decimal("450.00"),
-            due_date=a_day(seed_user),
+            due_date=day_of(seed_user, 5),
         )
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         db.session.commit()
         return line
 
@@ -183,7 +175,7 @@ class TestALoansMonth:
             seed_user, seed_user["account"], loan, seed_periods[1],
             amount=Decimal("401.50"), settled_on=JANUARY, due_date=JANUARY,
         )
-        line = a_line(seed_user, amount="-400.00", posted_on=BANK_DAY)
+        line = a_transfer_line(seed_user, amount="-400.00", posted_on=BANK_DAY)
         db.session.commit()
 
         answered = _first_press(auth_client, seed_user, line, loan)

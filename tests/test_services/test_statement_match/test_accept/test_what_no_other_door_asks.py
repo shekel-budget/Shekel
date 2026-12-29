@@ -16,15 +16,11 @@ from app.extensions import db
 from app.services.statement_match import accept_match
 from app.utils.dates import display_today
 from tests._events import event, event_of, match_on, matches, paid
+from tests._ledger_rows import a_purchase, a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_account_of_type, create_settled_transfer
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_purchase,
-    a_scope,
-    a_submission,
-    a_transaction,
-    an_import,
-)
 
 from ._helpers import _submit
 

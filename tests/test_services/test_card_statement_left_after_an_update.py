@@ -28,20 +28,17 @@ from app.services.balance_at import (
     statements_to_fall_due,
 )
 from app.services.balance_at._card_cycle_doors import card_interest
-from tests.test_services.test_card_interest_for_a_cycle import _at_29, _opened_owing
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _on_the_card,
-    _payoff,
-    _scheduled,
-    _true_up,
+from tests._card_charges import post_charge
+from tests._card_payments import (
+    due_date_payment,
+    one_off_payment,
+    payday_payoff,
+    payment_price,
+    settle_payment,
 )
-from tests.test_services.test_card_payment_price import (
-    _card,
-    _one_off,
-    _price,
-    _settle,
-    _spent,
-)
+from tests._card_terms import a_visa, at_29_percent, visa_opened_owing
+from tests._typed_balances import true_up_card
+from tests.test_services.test_card_payment_follows_what_is_owed import _on_the_card
 
 _ZERO = Decimal("0.00")
 _JAN_3 = date(2026, 1, 3)
@@ -67,10 +64,10 @@ _CARD = CardPaymentModeEnum.CARD_BALANCE
 
 def _bought(seed_user, seed_periods, since="100.00"):
     """The card at 29%, $800.00 bought Jan 3 and *since* on Jan 12, both posted."""
-    card = _at_29(_card(seed_user))
-    _spent(seed_user, card, seed_periods[0], "800.00", _JAN_3)
+    card = at_29_percent(a_visa(seed_user))
+    post_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
     if since is not None:
-        _spent(seed_user, card, seed_periods[0], since, _JAN_12)
+        post_charge(seed_user, card, seed_periods[0], since, _JAN_12)
     return card
 
 
@@ -98,7 +95,7 @@ class TestAPurchaseSinceTheClose:
         card is still the $100.00 it owes.  The page still names the drop.
         """
         card = _bought(seed_user, seed_periods)
-        _true_up(card, "100.00", _JAN_20)
+        true_up_card(card, "100.00", _JAN_20)
 
         statement = _jan_5(card, as_of)
 
@@ -115,7 +112,7 @@ class TestAPurchaseSinceTheClose:
     def test_it_is_charged_no_interest(self, seed_user, seed_periods, as_of):
         """The same card, the cycle closing Feb 5: paid in full, so $0.00."""
         card = _bought(seed_user, seed_periods)
-        _true_up(card, "100.00", _JAN_20)
+        true_up_card(card, "100.00", _JAN_20)
 
         assert card_interest(card, _pass(card, as_of), _FEB_5) == _ZERO
 
@@ -126,11 +123,11 @@ class TestAPurchaseSinceTheClose:
         holds the $600.00 owed less Jan 27's $500.00.
         """
         card = _bought(seed_user, seed_periods)
-        template = _scheduled(seed_user, card)
-        _true_up(card, "600.00", _JAN_20)
+        template = due_date_payment(seed_user, card)
+        true_up_card(card, "600.00", _JAN_20)
 
-        assert _price(template, _JAN_27, _JAN_21) == Decimal("500.00")
-        assert _price(template, _FEB_27, _JAN_21) == Decimal("100.00")
+        assert payment_price(template, _JAN_27, _JAN_21) == Decimal("500.00")
+        assert payment_price(template, _FEB_27, _JAN_21) == Decimal("100.00")
 
     @pytest.mark.parametrize(("typed", "asked"), [
         ("400.00", "25.00"),
@@ -145,10 +142,10 @@ class TestAPurchaseSinceTheClose:
         minimum, though the card owes $110.00.
         """
         card = _bought(seed_user, seed_periods)
-        template = _scheduled(seed_user, card, _MINIMUM)
-        _true_up(card, typed, _JAN_20)
+        template = due_date_payment(seed_user, card, _MINIMUM)
+        true_up_card(card, typed, _JAN_20)
 
-        assert _price(template, _JAN_27, _JAN_21) == Decimal(asked)
+        assert payment_price(template, _JAN_27, _JAN_21) == Decimal(asked)
 
     def test_a_payoff_row_still_pays_everything_owed(self, seed_user, seed_periods):
         """$600.00 typed Jan 20: Jan 16's overdue row pays the $600.00, purchase and all.
@@ -156,11 +153,11 @@ class TestAPurchaseSinceTheClose:
         ruling#2888: that row covers what the card owes now.
         """
         card = _bought(seed_user, seed_periods)
-        template = _payoff(seed_user, card)
-        _true_up(card, "600.00", _JAN_20)
+        template = payday_payoff(seed_user, card)
+        true_up_card(card, "600.00", _JAN_20)
 
-        assert _price(template, _JAN_16, _JAN_21) == Decimal("600.00")
-        assert _price(template, _JAN_30, _JAN_21) == _ZERO
+        assert payment_price(template, _JAN_16, _JAN_21) == Decimal("600.00")
+        assert payment_price(template, _JAN_30, _JAN_21) == _ZERO
 
     def test_nor_is_one_nobody_has_seen_post(self, seed_user, seed_periods):
         """$100 put on the card Jan 12 and not ticked, $800 paid there, $0.00 typed: $0.00 left.
@@ -171,16 +168,16 @@ class TestAPurchaseSinceTheClose:
         """
         card = _bought(seed_user, seed_periods, since=None)
         _on_the_card(seed_user, card, seed_periods[0], "100.00", _JAN_12)
-        template = _scheduled(seed_user, card)
-        _true_up(card, "0.00", _JAN_20)
+        template = due_date_payment(seed_user, card)
+        true_up_card(card, "0.00", _JAN_20)
 
-        assert _price(template, _JAN_27, _JAN_21) == _ZERO
-        assert _price(template, _FEB_27, _JAN_21) == Decimal("100.00")
+        assert payment_price(template, _JAN_27, _JAN_21) == _ZERO
+        assert payment_price(template, _FEB_27, _JAN_21) == Decimal("100.00")
 
     def test_what_is_offered_toward_it_is_what_is_left(self, seed_user, seed_periods):
         """$600.00 typed Jan 20, nothing planned: $25.00, $500.00 or the $600.00 owed."""
         card = _bought(seed_user, seed_periods)
-        _true_up(card, "600.00", _JAN_20)
+        true_up_card(card, "600.00", _JAN_20)
         ctx = _pass(card, _JAN_21)
         statement = statements_to_fall_due(card, ctx)[0]
 
@@ -200,9 +197,9 @@ class TestTheBooksOpenAfterTheClose:
         The Jan 5 statement held the $500.00, and the update moved the card by
         400 - 600 = -$200.00.
         """
-        card = _opened_owing(seed_user, "500.00", _JAN_10)
-        _spent(seed_user, card, seed_periods[0], "100.00", _JAN_12)
-        _true_up(card, "400.00", _JAN_20)
+        card = visa_opened_owing(seed_user, "500.00", _JAN_10)
+        post_charge(seed_user, card, seed_periods[0], "100.00", _JAN_12)
+        true_up_card(card, "400.00", _JAN_20)
 
         statement = _jan_5(card, _JAN_21)
 
@@ -220,11 +217,11 @@ class TestAnUpdateThatRaisesTheCard:
     def test_nothing_paid_it_leaves_the_statement_as_it_was(self, seed_user, seed_periods):
         """$1,100.00 typed Jan 20, $200 more than recorded: Jan 27 asks $800.00, Feb 27 $300.00."""
         card = _bought(seed_user, seed_periods)
-        template = _scheduled(seed_user, card)
-        _true_up(card, "1100.00", _JAN_20)
+        template = due_date_payment(seed_user, card)
+        true_up_card(card, "1100.00", _JAN_20)
 
-        assert _price(template, _JAN_27, _JAN_21) == Decimal("800.00")
-        assert _price(template, _FEB_27, _JAN_21) == Decimal("300.00")
+        assert payment_price(template, _JAN_27, _JAN_21) == Decimal("800.00")
+        assert payment_price(template, _FEB_27, _JAN_21) == Decimal("300.00")
 
     def test_it_takes_back_no_payment_made_since(self, seed_user, seed_periods):
         """$300 paid Jan 29, $800.00 typed Jan 30: Jan 27's row asks 800 - 300 = $500.00.
@@ -240,12 +237,14 @@ class TestAnUpdateThatRaisesTheCard:
         1.259139.  Together 17.711608.
         """
         card = _bought(seed_user, seed_periods, since=None)
-        template = _scheduled(seed_user, card)
-        _settle(_one_off(seed_user, card, seed_periods[1], "300.00", _JAN_29), _JAN_29)
-        _true_up(card, "800.00", _JAN_30)
+        template = due_date_payment(seed_user, card)
+        settle_payment(
+            one_off_payment(seed_user, card, seed_periods[1], "300.00", _JAN_29), _JAN_29,
+        )
+        true_up_card(card, "800.00", _JAN_30)
 
-        assert _price(template, _JAN_27, _JAN_31) == Decimal("500.00")
-        assert _price(template, _FEB_27, _JAN_31) == Decimal("317.71")
+        assert payment_price(template, _JAN_27, _JAN_31) == Decimal("500.00")
+        assert payment_price(template, _FEB_27, _JAN_31) == Decimal("317.71")
 
     def test_a_statement_paid_late_has_nothing_left(self, seed_user, seed_periods):
         """$800 paid Jan 29, $150.00 typed Jan 30: missed on Jan 27, and $0.00 left now.
@@ -255,8 +254,10 @@ class TestAnUpdateThatRaisesTheCard:
         and $50 nobody recorded.
         """
         card = _bought(seed_user, seed_periods)
-        _settle(_one_off(seed_user, card, seed_periods[1], "800.00", _JAN_29), _JAN_29)
-        _true_up(card, "150.00", _JAN_30)
+        settle_payment(
+            one_off_payment(seed_user, card, seed_periods[1], "800.00", _JAN_29), _JAN_29,
+        )
+        true_up_card(card, "150.00", _JAN_30)
 
         statement = _jan_5(card, _JAN_31)
 
@@ -280,11 +281,11 @@ class TestUpdatesAddedUp:
         recorded, since nothing tells it from a typo put half right.
         """
         card = _bought(seed_user, seed_periods, since=None)
-        template = _scheduled(seed_user, card)
-        _true_up(card, "300.00", _JAN_10)
-        _true_up(card, then, _JAN_20)
+        template = due_date_payment(seed_user, card)
+        true_up_card(card, "300.00", _JAN_10)
+        true_up_card(card, then, _JAN_20)
 
-        assert _price(template, _JAN_27, _JAN_21) == Decimal(left)
+        assert payment_price(template, _JAN_27, _JAN_21) == Decimal(left)
 
     def test_the_payment_recorded_the_purchase_is_the_next_statements(
         self, seed_user, seed_periods,
@@ -295,13 +296,13 @@ class TestUpdatesAddedUp:
         is a net rise of $100.00.
         """
         card = _bought(seed_user, seed_periods, since=None)
-        template = _scheduled(seed_user, card)
-        _settle(_one_off(seed_user, card, seed_periods[0], "500.00", _JAN_9), _JAN_9)
-        _true_up(card, "300.00", _JAN_10)
-        _true_up(card, "400.00", _JAN_20)
+        template = due_date_payment(seed_user, card)
+        settle_payment(one_off_payment(seed_user, card, seed_periods[0], "500.00", _JAN_9), _JAN_9)
+        true_up_card(card, "300.00", _JAN_10)
+        true_up_card(card, "400.00", _JAN_20)
 
-        assert _price(template, _JAN_27, _JAN_21) == Decimal("300.00")
-        assert _price(template, _FEB_27, _JAN_21) == Decimal("100.00")
+        assert payment_price(template, _JAN_27, _JAN_21) == Decimal("300.00")
+        assert payment_price(template, _FEB_27, _JAN_21) == Decimal("100.00")
 
 
 class TestTheInterestReadsTheSameFigure:
@@ -315,7 +316,7 @@ class TestTheInterestReadsTheSameFigure:
         1.432981; then 25 of 401.432981 x 0.020053551 = 8.050157.  Together 9.483138.
         """
         card = _bought(seed_user, seed_periods)
-        _true_up(card, "400.00", _JAN_20)
+        true_up_card(card, "400.00", _JAN_20)
 
         statement = _jan_5(card, _FEB_6)
 

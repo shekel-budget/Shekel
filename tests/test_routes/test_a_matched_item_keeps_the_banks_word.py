@@ -44,10 +44,10 @@ from tests._events import (
     unmatched,
 )
 from tests._ledger_rows import a_transaction
+from tests._statement_forms import form_fields, with_the_banks_boxes_open
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_account_of_type, create_settled_transfer
 from tests.test_routes._paid_items import doors_of, page_of, save_page
-from tests.test_routes._statement_forms import form_fields, with_the_banks_boxes_open
 from tests.test_routes.test_cc5_4a3_captions import (
     _day,
     _hotel,

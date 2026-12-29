@@ -17,12 +17,10 @@ from sqlalchemy import text
 
 from app.extensions import db
 from app.models.coverage_withdrawal import CoverageWithdrawal
+from tests._statement_rows import seed_import
 from tests._test_helpers import (
     load_migration_module,
     run_migration_callable as _run,
-)
-from tests.test_services.test_statement_import._placement_builder import (
-    _seed_import,
 )
 
 _MIGRATION = load_migration_module(
@@ -80,7 +78,7 @@ class TestTheRoundTrip:
 
     def test_down_drops_the_rows_and_up_builds_the_same_table_empty(self, seed_user):
         """The withdrawal goes with the table; nothing else moves either way."""
-        statement = _seed_import(
+        statement = seed_import(
             seed_user["account"], stated="100.00",
             effective_on=date(2026, 3, 10),
             lines=[(date(2026, 3, 5), "-10.00"), (date(2026, 3, 10), "-5.00")],

@@ -78,6 +78,7 @@ from app.services import (
     transfer_recurrence,
     transfer_service,
 )
+from tests._held_clock import held_at
 from tests._test_helpers import (
     all_periods,
     cadence_payload,
@@ -97,13 +98,12 @@ from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
 from tests.test_routes._notices import LEFT_IN_PLACE
 from tests.test_routes._repeats_on_page import form_as_posted
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 
 @pytest.fixture(name="on_jan_30", autouse=True)
 def _on_jan_30():
     """Today is Jan 30: the 3rd to 10th seeded paychecks are open and the first two are over."""
-    with _held_at(date(2026, 1, 30)):
+    with held_at(date(2026, 1, 30)):
         yield
 
 

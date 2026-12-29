@@ -22,10 +22,11 @@ from app.services import cash_ledger, recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.obligations_aggregator import todays_price
+from tests._salary_profiles import day_job_profile
 from tests._stub_period import stub_period_on
 from tests._test_helpers import add_test_pay_stub, all_periods, NO_TAX_LAW, state_and_fica_law
 
-from ._helpers import _create_profile, _create_second_user_salary_profile, _capture_render
+from ._helpers import _create_second_user_salary_profile, _capture_render
 
 
 # ── Negative Paths ────────────────────────────────────────────────
@@ -328,7 +329,7 @@ class TestNetBiweeklyMismatchFixes:
         """
         with app.app_context():
             user = seed_user["user"]
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             tax_law(state_and_fica_law(tax_year=2026))
             db.session.commit()
 
@@ -444,7 +445,7 @@ class TestStubPricingOnTheScreens:
     ):
         """No stub: the caption and the card say the formulas; the strip links the stubs."""
         with app.app_context():
-            _create_profile(seed_user)
+            day_job_profile(seed_user)
 
             html = self._text(auth_client.get("/salary"))
 
@@ -472,7 +473,7 @@ class TestStubPricingOnTheScreens:
         one rendered page.
         """
         with app.app_context():
-            _create_profile(seed_user)
+            day_job_profile(seed_user)
 
             html = auth_client.get("/salary").data.decode()
             card = html[html.index('id="anatomy-composition"'):]
@@ -490,7 +491,7 @@ class TestStubPricingOnTheScreens:
         it answers 200 and carries the anchor the button names.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             link = f"/salary/{profile.id}/edit#stubs-section"
 
             html = auth_client.get("/salary").data.decode()
@@ -505,7 +506,7 @@ class TestStubPricingOnTheScreens:
     ):
         """Today's paycheck is priced from the stub, and both places say which."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             stub_day = seed_periods[4].start_date
             self._seed_stub(profile, stub_day)
             named = stub_day.strftime("%b %-d, %Y")
@@ -530,7 +531,7 @@ class TestStubPricingOnTheScreens:
         switched-off stub sitting before it.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             self._seed_stub(profile, seed_periods[4].start_date)
             profile.pay_stubs[0].use_for_pricing = False
             db.session.commit()
@@ -548,7 +549,7 @@ class TestStubPricingOnTheScreens:
     ):
         """Stepping the card: before the stub the formulas, on and after it the stub."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             stub_day = seed_periods[4].start_date
             self._seed_stub(profile, stub_day)
             named = stub_day.strftime("%b %-d, %Y")
@@ -570,7 +571,7 @@ class TestStubPricingOnTheScreens:
     def test_the_profile_page_has_no_calibration_card(self, app, auth_client, seed_user):
         """The calibration card is gone; the empty stubs card says stubs price taxes."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             html = self._text(auth_client.get(f"/salary/{profile.id}/edit"))
 

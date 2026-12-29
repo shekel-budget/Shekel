@@ -29,8 +29,11 @@ from app.services.balance_at import BalanceContext
 from app.services.deleted_month_return import bring_back
 from app.services.obligations_aggregator import template_monthly_or_none
 from app.services.row_valuation import settled_figure
+from tests._definition_edits import delete_by_its_popover, save_edit
 from tests._empty import EMPTY_LIST
 from tests._events import all_events, bought
+from tests._held_clock import signed_in_on
+from tests._recurring_items import dates_by_place, every_row_of, recurring_item, row_answering
 from tests._test_helpers import (
     month_brought_back,
     months_offered,
@@ -38,20 +41,16 @@ from tests._test_helpers import (
     resolved_amount,
 )
 from tests.oracles.recurrence_baseline import MONTHLY, WEEKLY
-from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
-from tests.test_routes.test_visa_and_amex.test_a_date_carried_over_a_break import _by_place
+from tests.test_routes.test_a_change_of_rhythm import _repeats
 from tests.test_routes.test_a_date_typed_after_a_new_rhythm import _each, _on, _to_pay
-from tests.test_routes.test_a_line_re_dated import _pay, _rows
+from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_an_account_change_has_a_start import (
     _add_paychecks,
     _remove_the_later_paychecks,
 )
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete, _type_over
+from tests.test_routes.test_an_answer_takes_the_whole_edit import _type_over
 from tests.test_routes.test_an_archived_item_brought_back import _press
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_an_orphan_is_judged_by_its_own_day import _open_books_directly
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _row_of
 from tests.test_routes.test_what_came_due_while_archived import _groceries
 
 _JAN_10 = date(2026, 1, 10)
@@ -75,11 +74,11 @@ def _kind(request):
 def _gym(auth_client, seed_user, kind):
     """The gym, January's and February's paid and May's deleted.  Today is Mar 15."""
     rebuild_calendar(seed_user["user"].id, date(2026, 1, 2), 26, 14)
-    gym = _made(seed_user, kind, MONTHLY, _JAN_10, "50.00")
-    with _later(auth_client, _MAR_15):
+    gym = recurring_item(seed_user, kind, MONTHLY, _JAN_10, "50.00")
+    with signed_in_on(auth_client, _MAR_15):
         for month in (1, 2):
-            _pay(auth_client, _row_of(gym, date(2026, month, 10)))
-        _delete(auth_client, _row_of(gym, _MAY_10))
+            _pay(auth_client, row_answering(gym, date(2026, month, 10)))
+        delete_by_its_popover(auth_client, row_answering(gym, _MAY_10))
         yield gym
 
 
@@ -101,28 +100,28 @@ class TestItStaysDeleted:
     def test_as_deleted(self, gym):
         """May's row is gone, $450.00 is owed, and May 10 is offered; brought back, $500.00."""
         assert _to_pay(gym, _MAR_15) == _WITHOUT_MAY
-        assert 5 not in _by_place(gym)
+        assert 5 not in dates_by_place(gym)
         assert list(months_offered(gym)) == [_MAY_10]
 
         month_brought_back(gym, _MAY_10)
 
         assert _to_pay(gym, _MAR_15) == sorted([*_WITHOUT_MAY, (_MAY_10, _FIFTY)])
-        assert _by_place(gym)[5] == _MAY_10
+        assert dates_by_place(gym)[5] == _MAY_10
         assert not months_offered(gym)
 
     def test_the_day_changed(self, auth_client, gym):
         """Moved to the 12th from April's: no May 12, and back it is May 12's, the 5th still."""
-        _saved(auth_client, gym, starts_on="2026-04-12", next_due_taken_by="4")
+        save_edit(auth_client, gym, starts_on="2026-04-12", next_due_taken_by="4")
         assert _days(gym, _MAR_15) == [_MAR_10, *_on(12, 4, 6, 7, 8, 9, 10, 11, 12)]
 
         month_brought_back(gym, date(2026, 5, 12))
 
         assert _days(gym, _MAR_15) == [_MAR_10, *_on(12, 4, 5, 6, 7, 8, 9, 10, 11, 12)]
-        assert _by_place(gym)[5] == date(2026, 5, 12)
+        assert dates_by_place(gym)[5] == date(2026, 5, 12)
 
     def test_the_price_changed(self, auth_client, gym):
         """Made $60.00: no May 10, and back it is $60.00, not the $50.00 it was deleted at."""
-        _saved(auth_client, gym, amount="60.00")
+        save_edit(auth_client, gym, amount="60.00")
         assert _days(gym, _MAR_15) == [day for day, _amount in _WITHOUT_MAY]
 
         month_brought_back(gym, _MAY_10)
@@ -145,10 +144,10 @@ class TestItStaysDeleted:
 
         May's came due while the gym was archived, so it is not owed and not offered.
         """
-        _delete(auth_client, _row_of(gym, date(2026, 9, 10)))
+        delete_by_its_popover(auth_client, row_answering(gym, date(2026, 9, 10)))
         _press(auth_client, gym, "archive")
 
-        with _later(auth_client, date(2026, 7, 20)):
+        with signed_in_on(auth_client, date(2026, 7, 20)):
             _press(auth_client, gym, "unarchive")
 
             assert _days(gym, date(2026, 7, 20)) == _on(10, 3, 8, 10, 11, 12)
@@ -166,7 +165,7 @@ class TestItStaysDeleted:
 
     def test_brought_back_while_its_paycheck_is_removed(self, auth_client, gym):
         """December's: no paycheck holds it yet, so it is owed once one does."""
-        _delete(auth_client, _row_of(gym, _DEC_10))
+        delete_by_its_popover(auth_client, row_answering(gym, _DEC_10))
         _remove_the_later_paychecks(auth_client, date(2026, 11, 6))
 
         month_brought_back(gym, _DEC_10)
@@ -180,7 +179,7 @@ class TestItStaysDeleted:
 
         It is the deleted one the page offers again then, and not before.
         """
-        _saved(
+        save_edit(
             auth_client, gym, starts_on="2026-04-11", next_due_taken_by="4",
             **_repeats(RecurrenceUnitEnum.WEEK, 2),
         )
@@ -190,7 +189,7 @@ class TestItStaysDeleted:
         ]
         assert not months_offered(gym)
 
-        _saved(
+        save_edit(
             auth_client, gym, starts_on="2026-04-10", next_due_taken_by="4",
             **_repeats(RecurrenceUnitEnum.MONTH),
         )
@@ -201,7 +200,7 @@ class TestItStaysDeleted:
     @pytest.mark.parametrize("day", ["2026-05-10", "2026-05-11"])
     def test_a_day_after_it_and_a_later_archive(self, auth_client, gym, day):
         """Archived and back on its own day and on the next: it is deleted, whatever is owed."""
-        with _later(auth_client, date.fromisoformat(day)):
+        with signed_in_on(auth_client, date.fromisoformat(day)):
             _press(auth_client, gym, "archive")
             _press(auth_client, gym, "unarchive")
 
@@ -217,14 +216,14 @@ class TestAnEndAfterSoManyTimes:
         Its paychecks run to Jun 17, 2027, so a bill after December would be planned in one.
         """
         rebuild_calendar(seed_user["user"].id, date(2026, 1, 2), 38, 14)
-        gym = _made(seed_user, kind, MONTHLY, _JAN_10, "50.00")
-        with _later(auth_client, _MAR_15):
-            _saved(
+        gym = recurring_item(seed_user, kind, MONTHLY, _JAN_10, "50.00")
+        with signed_in_on(auth_client, _MAR_15):
+            save_edit(
                 auth_client, gym, recurrence_end_mode="after_occurrences",
                 max_occurrences="12",
             )
-            _delete(auth_client, _row_of(gym, _DEC_10))
-            _saved(auth_client, gym, amount="60.00")
+            delete_by_its_popover(auth_client, row_answering(gym, _DEC_10))
+            save_edit(auth_client, gym, amount="60.00")
             assert _days(gym, _MAR_15)[-1] == date(2026, 11, 10)
             # So it is a bill of each month until November's, and of none after it.
             assert _monthly(gym, date(2026, 11, 5)) == Decimal("60.00")
@@ -241,13 +240,13 @@ class TestAScheduleTakenOffAndGivenBack:
     @pytest.mark.parametrize("kind", ["transfer"])
     def test_the_month_is_known_by_its_date(self, auth_client, gym):
         """Repeating no more and then monthly again from Apr 10: May's is still deleted."""
-        _saved(auth_client, gym, recurrence_unit="")
+        save_edit(auth_client, gym, recurrence_unit="")
         assert gym.recurrence_rule is None
         assert [
             (one.place_in_line, one.occurs_on) for one in gym.deleted_occurrences
         ] == [(None, _MAY_10)]
 
-        _saved(
+        save_edit(
             auth_client, gym, starts_on="2026-04-10", **_repeats(RecurrenceUnitEnum.MONTH),
         )
 
@@ -261,11 +260,11 @@ class TestAScheduleTakenOffAndGivenBack:
         by.
         """
         _press(auth_client, gym, "archive")
-        with _later(auth_client, date(2026, 7, 20)):
+        with signed_in_on(auth_client, date(2026, 7, 20)):
             _press(auth_client, gym, "unarchive")
             assert len(gym.deleted_occurrences) == 1
 
-            _saved(auth_client, gym, recurrence_unit="")
+            save_edit(auth_client, gym, recurrence_unit="")
 
         assert gym.recurrence_rule is None
         assert gym.deleted_occurrences == EMPTY_LIST
@@ -277,7 +276,7 @@ class TestWhatComesBack:
     def test_one_that_was_paid(self, auth_client, gym):
         """February's paid $50.00 deleted: its payment goes, and back it is owed, unpaid."""
         assert len(all_events()) == 2
-        _delete(auth_client, _row_of(gym, date(2026, 2, 10)))
+        delete_by_its_popover(auth_client, row_answering(gym, date(2026, 2, 10)))
         (january,) = all_events()
 
         month_brought_back(gym, date(2026, 2, 10))
@@ -287,9 +286,9 @@ class TestWhatComesBack:
 
     def test_one_whose_paycheck_has_ended(self, auth_client, gym):
         """March's deleted, and brought back on Apr 20: $50.00 due Mar 10 is overdue."""
-        _delete(auth_client, _row_of(gym, _MAR_10))
+        delete_by_its_popover(auth_client, row_answering(gym, _MAR_10))
 
-        with _later(auth_client, date(2026, 4, 20)):
+        with signed_in_on(auth_client, date(2026, 4, 20)):
             month_brought_back(gym, _MAR_10)
 
             assert _to_pay(gym, date(2026, 4, 20))[0] == (_MAR_10, _FIFTY)
@@ -301,10 +300,10 @@ class TestWhatComesBack:
         given an earlier start gets none.
         """
         rebuild_calendar(seed_user["user"].id, date(2026, 1, 2), 26, 14)
-        weekly = _made(seed_user, kind, WEEKLY, date(2026, 1, 5), "50.00")
-        with _later(auth_client, _MAR_15):
-            _delete(auth_client, _row_of(weekly, date(2026, 1, 5)))
-            db.session.delete(_row_of(weekly, date(2026, 1, 12)))
+        weekly = recurring_item(seed_user, kind, WEEKLY, date(2026, 1, 5), "50.00")
+        with signed_in_on(auth_client, _MAR_15):
+            delete_by_its_popover(auth_client, row_answering(weekly, date(2026, 1, 5)))
+            db.session.delete(row_answering(weekly, date(2026, 1, 12)))
             db.session.commit()
 
             month_brought_back(weekly, date(2026, 1, 5))
@@ -317,11 +316,11 @@ class TestWhatCannotComeBack:
 
     def _refused(self, definition, record_id):
         """The sentence a press on *record_id* is refused with."""
-        before = _by_place(definition)
+        before = dates_by_place(definition)
         with pytest.raises(ValidationError) as refused:
             bring_back(definition, record_id, BalanceContext.build(definition.user_id))
         db.session.rollback()
-        assert _by_place(definition) == before
+        assert dates_by_place(definition) == before
         assert record_id in {one.id for one in definition.deleted_occurrences}
         return str(refused.value)
 
@@ -335,14 +334,14 @@ class TestWhatCannotComeBack:
     def test_one_its_schedule_has_no_more(self, auth_client, gym):
         """Ended Apr 30: May 10 is past the end."""
         record_id = months_offered(gym)[_MAY_10]
-        _saved(auth_client, gym, recurrence_end_mode="on_date", end_date="2026-04-30")
+        save_edit(auth_client, gym, recurrence_end_mode="on_date", end_date="2026-04-30")
 
         assert not months_offered(gym)
         assert "no longer due on that date" in self._refused(gym, record_id)
 
     def test_one_inside_an_opening_balance(self, auth_client, seed_user, gym):
         """February's paid $50.00 deleted, and checking opened again on Feb 28 without it."""
-        _delete(auth_client, _row_of(gym, date(2026, 2, 10)))
+        delete_by_its_popover(auth_client, row_answering(gym, date(2026, 2, 10)))
         record_id = months_offered(gym)[date(2026, 2, 10)]
         _open_books_directly(seed_user["account"], date(2026, 2, 28))
         db.session.commit()
@@ -356,8 +355,8 @@ class TestWhatCannotComeBack:
     def test_one_already_back_and_another_items(self, auth_client, seed_user, gym):
         """A second press, and a record of another item's: neither is this item's deletion."""
         record_id = months_offered(gym)[_MAY_10]
-        other = _made(seed_user, "bill", MONTHLY, _JAN_10, "20.00")
-        _delete(auth_client, _row_of(other, _MAY_10))
+        other = recurring_item(seed_user, "bill", MONTHLY, _JAN_10, "20.00")
+        delete_by_its_popover(auth_client, row_answering(other, _MAY_10))
         month_brought_back(gym, _MAY_10)
 
         for one in (record_id, months_offered(other)[_MAY_10]):
@@ -375,21 +374,21 @@ class TestOneTheArchiveLeavesDeleted:
         offered then.
         """
         rebuild_calendar(seed_user["user"].id, date(2026, 1, 2), 26, 14)
-        gym = _made(seed_user, kind, MONTHLY, _MAR_10, "50.00")
-        with _later(auth_client, _MAR_15):
+        gym = recurring_item(seed_user, kind, MONTHLY, _MAR_10, "50.00")
+        with signed_in_on(auth_client, _MAR_15):
             _press(auth_client, gym, "archive")
         _open_books_directly(seed_user["account"], date(2026, 3, 31))
         db.session.commit()
 
-        with _later(auth_client, date(2026, 4, 1)):
+        with signed_in_on(auth_client, date(2026, 4, 1)):
             page = _press(auth_client, gym, "unarchive")
             assert "Mar 10" in page or "2026-03-10" in page
-            assert not [row for row in _rows(gym).values() if row.is_deleted]
+            assert not [row for row in every_row_of(gym).values() if row.is_deleted]
             assert _MAR_10 not in months_offered(gym)
 
             _open_books_directly(seed_user["account"], date(2026, 2, 28))
             db.session.commit()
-            _saved(auth_client, gym, amount="60.00")
+            save_edit(auth_client, gym, amount="60.00")
 
             assert _MAR_10 not in _days(gym, date(2026, 4, 1))
             assert list(months_offered(gym)) == [_MAR_10]
@@ -402,9 +401,9 @@ class TestMoneyRolledIntoIt:
         """Mar 27's $540.00 deleted and back is $500.00; Mar 13's stays paid at $460.00."""
         rebuild_calendar(seed_user["user"].id, date(2026, 1, 2), 26, 14)
         groceries = _groceries(seed_user, date(2026, 3, 13))
-        with _later(auth_client, date(2026, 3, 28)):
+        with signed_in_on(auth_client, date(2026, 3, 28)):
             spent, into = (
-                _row_of(groceries, date(2026, 3, day)) for day in (13, 27)
+                row_answering(groceries, date(2026, 3, day)) for day in (13, 27)
             )
             bought(spent, Decimal("460.00"), date(2026, 3, 14), description="Kroger")
             db.session.commit()
@@ -415,12 +414,14 @@ class TestMoneyRolledIntoIt:
             db.session.commit()
             assert resolved_amount(into) == Decimal("540.00")
 
-            _delete(auth_client, into)
-            assert _row_of(groceries, date(2026, 3, 13)).rolled_into_id is None
+            delete_by_its_popover(auth_client, into)
+            assert row_answering(groceries, date(2026, 3, 13)).rolled_into_id is None
             month_brought_back(groceries, date(2026, 3, 27))
 
-            assert resolved_amount(_row_of(groceries, date(2026, 3, 27))) == Decimal("500.00")
-            assert settled_figure(_row_of(groceries, date(2026, 3, 13))) == Decimal("460.00")
+            assert resolved_amount(row_answering(groceries, date(2026, 3, 27))) == Decimal(
+                "500.00",
+            )
+            assert settled_figure(row_answering(groceries, date(2026, 3, 13))) == Decimal("460.00")
 
     @pytest.mark.parametrize("typed", ["nothing", "20.00", "500.00"])
     def test_carried_beside_it_and_typed_over(self, auth_client, seed_user, typed):
@@ -433,14 +434,14 @@ class TestMoneyRolledIntoIt:
         """
         rebuild_calendar(seed_user["user"].id, date(2026, 1, 2), 26, 14)
         groceries = _groceries(seed_user, date(2026, 3, 13))
-        with _later(auth_client, date(2026, 3, 28)):
+        with signed_in_on(auth_client, date(2026, 3, 28)):
             spent, into = (
-                _row_of(groceries, date(2026, 3, day)) for day in (13, 27)
+                row_answering(groceries, date(2026, 3, day)) for day in (13, 27)
             )
             paycheck = into.pay_period_id
             bought(spent, Decimal("460.00"), date(2026, 3, 14), description="Kroger")
             db.session.commit()
-            _delete(auth_client, into)
+            delete_by_its_popover(auth_client, into)
             carry_forward_service.carry_forward_unpaid(
                 spent.pay_period_id, paycheck, seed_user["scenario"].id,
                 balance_ctx=BalanceContext.build(seed_user["user"].id),
@@ -464,7 +465,7 @@ class TestMoneyRolledIntoIt:
 def _planned_in(definition, paycheck):
     """The rows of *definition* in one paycheck."""
     db.session.expire_all()
-    return [row for row in _rows(definition).values() if row.pay_period_id == paycheck]
+    return [row for row in every_row_of(definition).values() if row.pay_period_id == paycheck]
 
 
 def _amounts_in(definition, paycheck):

@@ -20,16 +20,9 @@ from tests._test_helpers import (
     amount_basis_for,
     an_entered_day,
 )
-from tests.test_integration.test_loan_transfer_live_amount._helpers import _side_leg
+from tests.test_integration._live_loan_transfer import first_loan_payment, side_leg
 
-from ._helpers import (
-    _LIVE_PITI,
-    _STALE,
-    _derived_loan_transfer,
-    _plain_transfer,
-    _side_settlement,
-    _sides,
-)
+from ._helpers import _LIVE_PITI, _STALE, _plain_transfer, _side_settlement, _sides
 
 
 class TestTheNamedVerbItself:
@@ -148,7 +141,7 @@ class TestTheNamedVerbItself:
                     MovementFigureSourceEnum.RESOLVED
                 )
                 assert settled_contribution(
-                    parent_of(_side_leg(xfer.id, account_id)),
+                    parent_of(side_leg(xfer.id, account_id)),
                 ) == Decimal("250.00")
             moved = event_of(xfer)
             assert moved.amount == Decimal("250.00")
@@ -184,7 +177,7 @@ class TestTheNamedVerbItself:
         states: nothing is derived over the operator's head.
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             xfer.template.settings.derive_from_loan = False
             xfer.template.settings.extra_principal = Decimal("0.00")
             db.session.commit()
@@ -210,7 +203,7 @@ class TestTheNamedVerbItself:
         step X-au-c3 until step#6229 it booked the $1,512.44 again.
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             user_id = seed_user["user"].id
             corrected = Decimal("1512.44")
 
@@ -242,7 +235,7 @@ class TestTheNamedVerbItself:
         row (ruling R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
         """
         with app.app_context():
-            xfer = _derived_loan_transfer(seed_user, seed_periods)
+            xfer = first_loan_payment(seed_user, seed_periods)
             transfer_service.settle_transfer(
                 xfer.id, seed_user["user"].id,
                 submitted=typed(Decimal("1512.44")),
@@ -314,7 +307,7 @@ class TestATransfersOfferIsWhatItsReSettleBOOKS:
             assert not events_of(xfer)
 
             # THE CLAIM: what the panel would offer is what a tick will book.
-            leg = _side_leg(xfer_id, checking)
+            leg = side_leg(xfer_id, checking)
             offered = transaction_service.settle_amounts_by_key(
                 [leg], amount_basis_for(leg),
             )[leg.cell_key]
@@ -347,7 +340,7 @@ class TestATransfersOfferIsWhatItsReSettleBOOKS:
         with app.app_context():
             xfer = _plain_transfer(seed_user, seed_periods, amount="250.00")
             db.session.commit()
-            leg = _side_leg(xfer.id, xfer.from_account_id)
+            leg = side_leg(xfer.id, xfer.from_account_id)
             xfer.is_deleted = True
             db.session.flush()
 

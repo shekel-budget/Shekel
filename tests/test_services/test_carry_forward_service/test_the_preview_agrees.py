@@ -13,22 +13,17 @@ from app.models.transaction import Transaction
 from app.services import carry_forward_service, template_amount_service
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
+from tests._carried_envelopes import assert_rolled_into, envelope_item, purchase_on_jan_5
 from tests._test_helpers import (
     definition_firing_twice_in_a_paycheck,
     generate_row_of,
     moved_by_the_owner,
     state_template_price,
     leftover_answer_for,
+    resolved_amount,
 )
 
-from ._helpers import (
-    _create_transfer_in_period,
-    _create_template,
-    _create_envelope_template,
-    _add_entry,
-    _assert_rolled_into,
-    _plan_of,
-)
+from ._helpers import _create_transfer_in_period, _create_template
 
 
 class TestPreviewCarryForwardDiscreteAndTransfer:
@@ -94,12 +89,12 @@ class TestPreviewCarryForwardOrdering:
         ordering as the mutating service's loops.
         """
         with app.app_context():
-            envelope_t = _create_envelope_template(
+            envelope_t = envelope_item(
                 seed_user, category_key="Groceries",
             )
             envelope_source = generate_row_of(envelope_t, seed_periods[0])
             generate_row_of(envelope_t, seed_periods[1])
-            _add_entry(envelope_source, "10.00")
+            purchase_on_jan_5(envelope_source, "10.00")
 
             discrete_t = _create_template(
                 seed_user, name="Rent", amount="1200.00",
@@ -152,10 +147,10 @@ class TestPreviewCarryForwardParityWithMutating:
         equals what the target row resolves to after the mutating call.
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user)
+            template = envelope_item(seed_user)
             source = generate_row_of(template, seed_periods[0])
             target = generate_row_of(template, seed_periods[1])
-            _add_entry(source, "65.00")
+            purchase_on_jan_5(source, "65.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -175,7 +170,7 @@ class TestPreviewCarryForwardParityWithMutating:
             db.session.refresh(target)
             # 100 + (100 - 65) = 135, both ways.
             assert predicted_after == Decimal("135.00")
-            assert _plan_of(target) == predicted_after, (
+            assert resolved_amount(target) == predicted_after, (
                 "Preview's predicted target amount must match what the "
                 "target is worth once carry_forward_unpaid has linked it."
             )
@@ -190,7 +185,7 @@ class TestPreviewCarryForwardParityWithMutating:
         preview and the mutating call must agree the batch refuses.
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user)
+            template = envelope_item(seed_user)
             source = generate_row_of(template, seed_periods[0])
             # An override beside the canonical -> AMBIGUOUS.
             generate_row_of(template, seed_periods[1])
@@ -198,7 +193,7 @@ class TestPreviewCarryForwardParityWithMutating:
                 generate_row_of(template, seed_periods[2]),
                 into=seed_periods[1],
             )
-            _add_entry(source, "40.00")
+            purchase_on_jan_5(source, "40.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -230,9 +225,9 @@ class TestPreviewCarryForwardParityWithMutating:
         paycheck is :class:`TestTheGeneratedTargetIsPricedAsItsRow`.
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user)
+            template = envelope_item(seed_user)
             source = generate_row_of(template, seed_periods[0])
-            _add_entry(source, "20.00")
+            purchase_on_jan_5(source, "20.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -259,7 +254,7 @@ class TestPreviewCarryForwardParityWithMutating:
             )
             # 100 + (100 - 20) = 180, both ways.
             assert predicted_after == Decimal("180.00")
-            _assert_rolled_into(target, "180.00", source)
+            assert_rolled_into(target, "180.00", source)
 
 
 class TestTheGeneratedTargetIsPricedAsItsRow:
@@ -283,7 +278,7 @@ class TestTheGeneratedTargetIsPricedAsItsRow:
         no row in either paycheck, whatever day the suite runs.
         """
         with app.app_context():
-            template = _create_envelope_template(seed_user)
+            template = envelope_item(seed_user)
             rise_on = max(
                 display_today() + timedelta(days=1),
                 seed_periods[2].start_date,
@@ -292,7 +287,7 @@ class TestTheGeneratedTargetIsPricedAsItsRow:
                 template, Decimal("150.00"), effective_on=rise_on,
             )
             source = generate_row_of(template, seed_periods[0])
-            _add_entry(source, "20.00")
+            purchase_on_jan_5(source, "20.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -324,7 +319,7 @@ class TestTheGeneratedTargetIsPricedAsItsRow:
                     is_deleted=False,
                 ).one()
             )
-            _assert_rolled_into(target, "180.00", source)
+            assert_rolled_into(target, "180.00", source)
 
     def test_a_price_change_between_the_targets_two_occurrences(self, app, seed_user):
         """Two rows generated in the target: the preview names the FIRST one's price.
@@ -364,7 +359,7 @@ class TestTheGeneratedTargetIsPricedAsItsRow:
                 Decimal("150.00")
             ), "fixture: the newest stated price is 150"
             source = generate_row_of(template, first_paycheck)
-            _add_entry(source, "30.00")
+            purchase_on_jan_5(source, "30.00")
             db.session.commit()
 
             preview = carry_forward_service.preview_carry_forward(
@@ -397,6 +392,6 @@ class TestTheGeneratedTargetIsPricedAsItsRow:
                 .all()
             )
             assert first.occurs_on == date(2026, 5, 1)
-            _assert_rolled_into(first, "170.00", source)
+            assert_rolled_into(first, "170.00", source)
             # The later row is its definition's, priced on its own day.
-            _assert_rolled_into(second, "150.00")
+            assert_rolled_into(second, "150.00")

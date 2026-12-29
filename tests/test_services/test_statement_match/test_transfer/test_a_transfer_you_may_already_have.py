@@ -32,6 +32,18 @@ from app.services.statement_match import (
 )
 from tests._empty import EMPTY_LIST
 from tests._events import BankDay, HowKnown, WhoSaid, event_of, matches, share_for
+from tests._ledger_rows import a_transaction
+from tests._made_transfers import (
+    MOVED,
+    a_card,
+    a_savings,
+    a_transfer_line,
+    make_transfer,
+    transfers_of,
+)
+from tests._match_submission import a_submission
+from tests._plans import day_of
+from tests._review_pass import a_scope
 from tests._test_helpers import (
     an_entered_day,
     create_transfer,
@@ -39,18 +51,7 @@ from tests._test_helpers import (
     transfer_amount,
 )
 
-from .._builders import a_scope, a_submission, a_transaction
-from ._helpers import (
-    MOVED,
-    a_card,
-    a_day,
-    a_line,
-    a_savings,
-    balance_of,
-    bank_day_on,
-    make,
-    transfers_of,
-)
+from ._helpers import balance_of, bank_day_on
 
 #: What the owner planned for the payment the bank shows at $500.00.
 PLANNED = Decimal("450.00")
@@ -60,7 +61,7 @@ def _planned(seed_user, source, destination, amount=PLANNED, offset=5):
     """Return a Projected transfer *source* to *destination*, due *offset* days in."""
     transfer = create_transfer(
         seed_user, source, destination, seed_user["bootstrap_period"],
-        amount=amount, due_date=a_day(seed_user, offset),
+        amount=amount, due_date=day_of(seed_user, offset),
     )
     db.session.commit()
     return transfer
@@ -73,7 +74,7 @@ def _settle(seed_user, transfer, offset=5):
         side_days=(
             transfer_service.SideDay(
                 transfer.from_account_id,
-                an_entered_day(a_day(seed_user, offset)),
+                an_entered_day(day_of(seed_user, offset)),
             ),
         ),
     )
@@ -122,7 +123,7 @@ class TestYesIsAMatchAtTheBanksAmount:
         """
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
         accepted = _match(seed_user, line, transfer, residual="-50.00")
 
@@ -140,7 +141,7 @@ class TestYesIsAMatchAtTheBanksAmount:
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
         _settle(seed_user, transfer, offset=4)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
         accepted = _match(seed_user, line, transfer, residual="-50.00")
 
@@ -156,11 +157,11 @@ class TestYesIsAMatchAtTheBanksAmount:
         """The two banks disagree about one transfer, and nothing here says which is wrong."""
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
-        cards_line = a_line(
+        cards_line = a_transfer_line(
             seed_user, account=card, amount=str(PLANNED), ordinal=1,
         )
         _match(seed_user, cards_line, transfer, account=card)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         scope = a_scope(seed_user)
         submission = a_submission(
             scope, lines=[line], transfers=[transfer], residual="-50.00",
@@ -193,13 +194,13 @@ class TestYesIsAMatchAtTheBanksAmount:
         """
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
-        cards_line = a_line(
+        cards_line = a_transfer_line(
             seed_user, account=card, amount=str(PLANNED), ordinal=1,
         )
         _match(seed_user, cards_line, transfer, account=card)
         db.session.commit()
         undo_payment(transfer)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         assert _held_side(seed_user, transfer).other_side_matched is False
 
         accepted = _match(seed_user, line, transfer, residual="-50.00")
@@ -216,10 +217,10 @@ class TestYesIsAMatchAtTheBanksAmount:
         """
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
-        a_line(seed_user)
+        a_transfer_line(seed_user)
         db.session.commit()
         before = _held_side(seed_user, transfer)
-        cards_line = a_line(
+        cards_line = a_transfer_line(
             seed_user, account=card, amount=str(PLANNED), ordinal=1,
         )
         _match(seed_user, cards_line, transfer, account=card)
@@ -243,10 +244,10 @@ class TestTransferAsksFirst:
         """Nothing is made, nothing is matched, and the sentence names the transfer."""
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
         with pytest.raises(ValidationError) as caught:
-            make(seed_user, line, card)
+            make_transfer(seed_user, line, card)
         db.session.rollback()
 
         assert str(caught.value) == (
@@ -263,10 +264,10 @@ class TestTransferAsksFirst:
         """$450.00 planned and $500.00 made: $950.00 leaves Checking, as the owner said."""
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         shown = as_reviewed(_held_side(seed_user, transfer))
 
-        made = make(seed_user, line, card, separate_from=frozenset({shown}))
+        made = make_transfer(seed_user, line, card, separate_from=frozenset({shown}))
         db.session.commit()
 
         planned, second = transfers_of(seed_user)
@@ -279,7 +280,7 @@ class TestTransferAsksFirst:
         """Renamed since the page was drawn, the transfer is not the one the owner answered for."""
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         shown = as_reviewed(_held_side(seed_user, transfer))
         transfer_service.update_transfer(
             transfer.id, seed_user["user"].id, name="Card payment",
@@ -287,7 +288,7 @@ class TestTransferAsksFirst:
         db.session.commit()
 
         with pytest.raises(ValidationError) as caught:
-            make(seed_user, line, card, separate_from=frozenset({shown}))
+            make_transfer(seed_user, line, card, separate_from=frozenset({shown}))
         db.session.rollback()
 
         assert "your records now hold $450.00 leaving" in str(caught.value)
@@ -298,10 +299,10 @@ class TestTransferAsksFirst:
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
         _settle(seed_user, transfer, offset=6)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
         with pytest.raises(ValidationError, match=r"already hold \$450\.00 leaving"):
-            make(seed_user, line, card)
+            make_transfer(seed_user, line, card)
         db.session.rollback()
 
         assert transfers_of(seed_user) == [transfer]
@@ -314,18 +315,18 @@ class TestTransferAsksFirst:
             seed_user, seed_user["account"], card, amount=Decimal("40.00"),
             offset=7,
         )
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         # Committed, so the refused press's rollback keeps the statement.
         db.session.commit()
         one = as_reviewed(_held_side(seed_user, first))
 
         with pytest.raises(ValidationError) as caught:
-            make(seed_user, line, card, separate_from=frozenset({one}))
+            make_transfer(seed_user, line, card, separate_from=frozenset({one}))
         db.session.rollback()
 
         assert "your records now hold $490.00 leaving" in str(caught.value)
         both = frozenset({one, as_reviewed(_held_side(seed_user, second))})
-        make(seed_user, line, card, separate_from=both)
+        make_transfer(seed_user, line, card, separate_from=both)
         db.session.commit()
         assert len(transfers_of(seed_user)) == 3
 
@@ -337,10 +338,10 @@ class TestItIsAddsQuestion:
         """$480.00 written as "Capital One payment" on Checking could be this $500.00."""
         card = a_card(seed_user)
         a_transaction(seed_user, name="Capital One payment", amount="480.00")
-        line = a_line(seed_user, merchant="Capital One")
+        line = a_transfer_line(seed_user, merchant="Capital One")
 
         with pytest.raises(ValidationError) as caught:
-            make(seed_user, line, card)
+            make_transfer(seed_user, line, card)
         db.session.rollback()
 
         assert (
@@ -353,10 +354,10 @@ class TestItIsAddsQuestion:
         """At the bank's own $500.00 the transfer is this line's suggestion: MATCH it."""
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card, amount=MOVED)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
         with pytest.raises(ValidationError) as caught:
-            make(seed_user, line, card)
+            make_transfer(seed_user, line, card)
         db.session.rollback()
 
         assert str(caught.value) == (
@@ -372,7 +373,7 @@ class TestItIsAddsQuestion:
         """Two $500.00 payments, one planned: the other line's TRANSFER makes the second."""
         card = a_card(seed_user)
         _planned(seed_user, seed_user["account"], card, amount=MOVED)
-        lines = [a_line(seed_user, ordinal=n) for n in (0, 1)]
+        lines = [a_transfer_line(seed_user, ordinal=n) for n in (0, 1)]
         db.session.commit()
         (proposal,) = statement_match.review_set(a_scope(seed_user)).proposals
         (suggested,) = proposal.lines
@@ -380,7 +381,7 @@ class TestItIsAddsQuestion:
             line for line in lines if line.id != suggested.line_id
         ]
 
-        made = make(seed_user, other, card)
+        made = make_transfer(seed_user, other, card)
 
         assert made.amount == -MOVED
         assert len(transfers_of(seed_user)) == 2
@@ -394,9 +395,9 @@ class TestWhichTransfersAreNotAskedAbout:
         card = a_card(seed_user)
         savings = a_savings(seed_user)
         _planned(seed_user, seed_user["account"], card)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
-        made = make(seed_user, line, savings)
+        made = make_transfer(seed_user, line, savings)
 
         assert made.amount == -MOVED
 
@@ -404,9 +405,9 @@ class TestWhichTransfersAreNotAskedAbout:
         """Money arriving from savings is not the money leaving for it."""
         savings = a_savings(seed_user)
         _planned(seed_user, savings, seed_user["account"], amount=MOVED)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
-        made = make(seed_user, line, savings)
+        made = make_transfer(seed_user, line, savings)
 
         assert made.amount == -MOVED
 
@@ -428,9 +429,9 @@ class TestWhichTransfersAreNotAskedAbout:
             ),
         )
         db.session.commit()
-        line = a_line(seed_user, posted_on=settled_on + timedelta(days=15))
+        line = a_transfer_line(seed_user, posted_on=settled_on + timedelta(days=15))
 
-        made = make(seed_user, line, savings)
+        made = make_transfer(seed_user, line, savings)
 
         assert made.amount == -MOVED
 
@@ -438,10 +439,10 @@ class TestWhichTransfersAreNotAskedAbout:
         """Its Checking side is matched, so no second line of Checking's can be it."""
         savings = a_savings(seed_user)
         transfer = _planned(seed_user, seed_user["account"], savings, amount=MOVED)
-        _match(seed_user, a_line(seed_user, ordinal=1), transfer)
-        line = a_line(seed_user)
+        _match(seed_user, a_transfer_line(seed_user, ordinal=1), transfer)
+        line = a_transfer_line(seed_user)
 
-        made = make(seed_user, line, savings)
+        made = make_transfer(seed_user, line, savings)
 
         assert made.amount == -MOVED
 
@@ -457,8 +458,8 @@ class TestThePassAsksAfterItsMatches:
         """
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)
-        first = a_line(seed_user, ordinal=1)
-        second = a_line(seed_user)
+        first = a_transfer_line(seed_user, ordinal=1)
+        second = a_transfer_line(seed_user)
         scope = a_scope(seed_user)
 
         outcome = apply_reviewed(

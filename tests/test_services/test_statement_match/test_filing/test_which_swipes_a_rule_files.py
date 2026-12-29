@@ -14,14 +14,9 @@ from app.services import transaction_service
 
 from tests._empty import EMPTY_LIST
 from tests._events import BankDay, HowKnown, matches
-from tests.test_services.test_statement_match._builders import (
-    a_later_period,
-    a_purchase,
-    a_rule,
-    a_transaction,
-    an_import,
-)
-from tests._test_helpers import last_covered_day, resolved_amount, is_an_envelope
+from tests._ledger_rows import a_purchase, a_transaction
+from tests._statement_rows import a_rule, an_import
+from tests._test_helpers import last_covered_day, resolved_amount, is_an_envelope, a_later_period
 
 from ._helpers import MERCHANT, _groceries, _swipe, _file, _balance_on, _purchases_in, _story
 

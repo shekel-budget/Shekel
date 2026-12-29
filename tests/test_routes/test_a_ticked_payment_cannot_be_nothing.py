@@ -36,6 +36,7 @@ from tests._events import (
     shown,
     unmatched,
 )
+from tests._statement_forms import with_the_banks_boxes_open
 from tests._test_helpers import (
     add_txn,
     append_balance_assertion,
@@ -43,7 +44,6 @@ from tests._test_helpers import (
     paycheck_holding,
     settle_instant_on,
 )
-from tests.test_routes._statement_forms import with_the_banks_boxes_open
 from tests.test_routes._undo_button import undo_button
 from tests.test_routes.test_a_revert_below_the_books import _first_rent_row
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (

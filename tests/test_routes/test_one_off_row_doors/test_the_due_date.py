@@ -13,8 +13,9 @@ from tests._test_helpers import (
     resolved_amount,
     state_template_price,
 )
+from tests.test_routes._row_cards import placed_one_off, row_card, submit_row_card
 
-from ._helpers import _one_off, _placed, _card, _submit, _recurring
+from ._helpers import _one_off, _recurring
 
 
 class TestDueDate:
@@ -90,10 +91,10 @@ class TestDueDate:
         state_dates`` is the one writer now.
         """
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0])
+            row = placed_one_off(seed_user, seed_periods_today[0])
             assert row.occurs_on is None
             moved_to = row.due_date + timedelta(days=5)
-            resp = _submit(auth_client, row, due_date=moved_to.isoformat())
+            resp = submit_row_card(auth_client, row, due_date=moved_to.isoformat())
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
             assert row.due_date == moved_to
@@ -107,10 +108,10 @@ class TestDueDate:
         The box held that payday and was ``required`` until step#6885 (ruling#6884).
         """
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0])
+            row = placed_one_off(seed_user, seed_periods_today[0])
             assert row.stated_due_date is None
             assert row.due_date == seed_periods_today[0].start_date
-            html = _card(auth_client, row)
+            html = row_card(auth_client, row)
             box = re.search(r'<input type="date" name="due_date"[^>]*>', html)
             assert box is not None and "required" not in box.group(0)
             assert 'value=""' in box.group(0)

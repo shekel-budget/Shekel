@@ -44,6 +44,7 @@ from app.models.transaction_entry import TransactionEntry
 from app.models.transaction import Transaction
 from app.services import transaction_service
 from tests._events import bought, planted
+from tests._filed_lines import a_one_off_envelope
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_cash_transaction,
@@ -51,13 +52,6 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     refused_by_database_rule,
-)
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test stages a one-off envelope as the grid's create door
-# writes it (the convention ``test_cc5_4a4_row_keeps_its_movements`` keeps).
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_one_off_envelope,
 )
 
 #: The arrival arm's refusal, as the database words it.

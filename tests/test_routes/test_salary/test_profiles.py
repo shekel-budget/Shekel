@@ -30,12 +30,13 @@ from app.services.obligations_aggregator import todays_price
 from app.utils.dates import display_today
 from tests._form_controls import rendered_form_controls
 from tests._salary_forms import create_through_the_form
+from tests._salary_profiles import day_job_profile
 from tests._stub_period import stub_period_on
 from tests._test_helpers import (
     LoanSpec, create_account_of_type, create_loan_account, era_of, rhythm_of, NO_TAX_LAW,
 )
 
-from ._helpers import _create_profile, _create_other_user_profile, _respace_paydays
+from ._helpers import _create_other_user_profile, _respace_paydays
 
 
 # ── Profile CRUD ───────────────────────────────────────────────────
@@ -48,7 +49,7 @@ class TestProfileList:
     def test_cockpit_renders(self, app, auth_client, seed_user):
         """GET /salary renders the salary cockpit for the primary profile."""
         with app.app_context():
-            _create_profile(seed_user)
+            day_job_profile(seed_user)
 
             response = auth_client.get("/salary")
 
@@ -708,7 +709,7 @@ class TestProfileUpdate:
     def test_edit_profile_form(self, app, auth_client, seed_user):
         """GET /salary/<id>/edit renders the edit form."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             response = auth_client.get(f"/salary/{profile.id}/edit")
 
@@ -719,7 +720,7 @@ class TestProfileUpdate:
     def test_update_profile(self, app, auth_client, seed_user):
         """POST /salary/<id> updates the profile and redirects."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             filing_status = db.session.query(FilingStatus).filter_by(name="single").one()
 
             response = auth_client.post(f"/salary/{profile.id}", data={
@@ -740,7 +741,7 @@ class TestProfileUpdate:
     def test_delete_profile(self, app, auth_client, seed_user):
         """POST /salary/<id>/delete deactivates the profile and its template."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             template_id = profile.template_id
 
             response = auth_client.post(
@@ -802,7 +803,7 @@ class TestReactivate:
     def test_reactivate_full_cycle(self, app, auth_client, seed_user):
         """Deactivate then reactivate restores the profile, template, and txns."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             template_id = profile.template_id
 
             # Deactivate first.
@@ -838,7 +839,7 @@ class TestReactivate:
     def test_reactivate_already_active(self, app, auth_client, seed_user):
         """Reactivating an already-active profile is a no-op info flash."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             resp = auth_client.post(
                 f"/salary/{profile.id}/reactivate", follow_redirects=True,
@@ -866,7 +867,7 @@ class TestReactivate:
     def test_reactivate_version_conflict(self, app, auth_client, seed_user, monkeypatch):
         """A StaleDataError during reactivation flashes, redirects, rolls back."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             profile.is_active = False
             if profile.template:
                 profile.template.archive(display_today())

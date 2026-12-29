@@ -11,9 +11,9 @@ from app.services.statement_import import release_anchors_from
 from app.services.statement_import._anchor import LineChange, resting_on
 from app.services.statement_import._balance import standing_bank_levels
 from tests._empty import EMPTY_LIST
+from tests._statement_rows import seed_import
 from tests.test_services.test_statement_import._placement_builder import (
     _placement,
-    _seed_import,
     _standing_placements,
 )
 
@@ -38,13 +38,13 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
 
     def test_it_releases_an_anchor_worked_out_over_the_changed_day(self, seed_user):
         """A line recorded inside an anchor's window was not in its solve."""
-        row = _seed_import(
+        row = seed_import(
             seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
-        cause = _seed_import(
+        cause = seed_import(
             seed_user["account"],
             lines=[(date(2026, 3, 2), "-15.00")], file_name="later.csv",
         )
@@ -65,13 +65,13 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
 
     def test_it_leaves_an_anchor_that_predates_the_change(self, seed_user):
         """A line after an anchor's day says nothing about days before it."""
-        row = _seed_import(
+        row = seed_import(
             seed_user["account"], stated="1100.00",
             effective_on=date(2026, 3, 1), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
-        cause = _seed_import(
+        cause = seed_import(
             seed_user["account"],
             lines=[(date(2026, 3, 2), "-15.00")], file_name="later.csv",
         )
@@ -86,7 +86,7 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
 
     def test_the_recording_import_is_excluded_from_its_own_release(self, seed_user):
         """It solved against its own COMPLETE line list, so nothing undercuts it."""
-        row = _seed_import(
+        row = seed_import(
             seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
@@ -103,14 +103,14 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
 
     def test_it_is_scoped_to_its_own_account(self, seed_user, seed_second_user):
         """Another owner's anchors are not this owner's to release."""
-        other = _seed_import(
+        other = seed_import(
             seed_second_user["account"], stated="9000.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "8000.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
             file_name="other.csv",
         )
-        cause = _seed_import(
+        cause = seed_import(
             seed_user["account"],
             lines=[(date(2026, 3, 1), "-15.00")], file_name="mine.csv",
         )
@@ -129,17 +129,17 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         ``resting_on`` reads STANDING levels, so the second door finds none,
         and ``uq_anchor_releases_anchor`` would refuse a second row anyway.
         """
-        row = _seed_import(
+        row = seed_import(
             seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
-        first = _seed_import(
+        first = seed_import(
             seed_user["account"],
             lines=[(date(2026, 3, 2), "-15.00")], file_name="first.csv",
         )
-        second = _seed_import(
+        second = seed_import(
             seed_user["account"],
             lines=[(date(2026, 3, 2), "-20.00")], file_name="second.csv",
         )
@@ -163,13 +163,13 @@ class TestTheDoorsThatChangeLinesReleaseTheAnchorsTheyUndercut:
         Committed, because the refusal's DELETE arm is a deferred constraint
         trigger and the audit row is the record that survives.
         """
-        row = _seed_import(
+        row = seed_import(
             seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
-        cause = _seed_import(
+        cause = seed_import(
             seed_user["account"],
             lines=[(date(2026, 3, 2), "-15.00")], file_name="later.csv",
         )
@@ -214,7 +214,7 @@ class TestWhichPlacementsRestOnAChangedDay:
         not in its solve.  Written ``<`` instead of ``<=`` in
         ``Placement.rests_on`` this reads empty on the first assertion.
         """
-        row = _seed_import(
+        row = seed_import(
             seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
@@ -236,13 +236,13 @@ class TestWhichPlacementsRestOnAChangedDay:
         ``balance:X-bj-1`` and names no import, so it can neither anchor the
         bank walk nor be released by a line change.
         """
-        placed = _seed_import(
+        placed = seed_import(
             seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="2459.60",
             lines=[(date(2026, 3, 5), "10.00")],
             period=(date(2026, 3, 5), date(2026, 3, 5)),
@@ -262,13 +262,13 @@ class TestWhichPlacementsRestOnAChangedDay:
 
     def test_the_exclusion_leaves_the_named_import_and_no_other(self, seed_user):
         """Two placements rest on the day; naming one leaves exactly the other."""
-        first = _seed_import(
+        first = seed_import(
             seed_user["account"], stated="1085.00",
             effective_on=date(2026, 3, 3), proved=True,
             lines=[(date(2026, 3, 1), "100.00")],
             period=(date(2026, 3, 1), date(2026, 3, 3)),
         )
-        second = _seed_import(
+        second = seed_import(
             seed_user["account"], stated="1095.00",
             effective_on=date(2026, 3, 5), proved=True,
             lines=[(date(2026, 3, 5), "10.00")],

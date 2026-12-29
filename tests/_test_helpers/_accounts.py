@@ -7,6 +7,7 @@ from sqlalchemy.orm import object_session
 
 from app import ref_cache
 from app.enums import AcctCategoryEnum, CompoundingFrequencyEnum
+from app.extensions import db
 from app.models.interest_params import InterestParams
 from app.models.ref import AccountType
 from app.services import account_service
@@ -358,3 +359,19 @@ def create_custom_debt(seed_user, db_session, name="Corner Store Tab"):
         name=name, anchor_balance=Decimal("0.00"),
         observed_on=_real_date(2024, 1, 5),
     ))
+
+
+def create_second_checking(seed_user):
+    """Create a second cash account for the same owner."""
+    checking_type = (
+        db.session.query(AccountType).filter_by(name="Checking").one()
+    )
+    return account_service.create_account(
+        account_service.AccountSpec(
+            user_id=seed_user["user"].id,
+            account_type_id=checking_type.id,
+            name="Second Checking",
+            anchor_balance=Decimal("0.00"),
+            observed_on=_real_date(2024, 1, 5),
+        )
+    )

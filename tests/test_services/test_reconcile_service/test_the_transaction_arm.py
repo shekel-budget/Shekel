@@ -15,15 +15,13 @@ from app.services.reconcile_service import SettleNoun
 from app.utils.dates import display_today
 from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import payment_of
+from tests._reconcile_ticks import OBSERVED_ON, balance_typed_for, panel_typed_for
 from tests._test_helpers import capture_sql_statements, outstanding_set_of
 from tests._test_helpers import generate_row_of, last_covered_day, make_expense_template
 
 from ._helpers import (
     _make_entry,
     _numbered_purchase,
-    _OBSERVED_ON,
-    _statement,
-    _reconciled,
     _BEFORE_THE_STATEMENT,
     _AFTER_THE_STATEMENT,
     _outstanding_debit,
@@ -65,10 +63,10 @@ class TestTheSetIsGroupedByItsParent:
         return generate_row_of(template, seed_periods[0])
 
     @staticmethod
-    def _resolve(seed_user, observed_on=_OBSERVED_ON):
+    def _resolve(seed_user, observed_on=OBSERVED_ON):
         """What is outstanding against a balance entered for *observed_on*."""
         return outstanding_set_of(
-            _reconciled(seed_user, observed_on=observed_on),
+            panel_typed_for(seed_user, observed_on=observed_on),
         )
 
     def test_each_envelope_is_one_block_carrying_its_own_purchases(
@@ -243,7 +241,7 @@ class TestTheSetIsGroupedByItsParent:
         **The day moved to before the period at plan step X-f2-c2, and the
         reason is the widening rather than a fixture convenience.**  The seed
         envelope is Projected in a period starting 2026-01-02, so against
-        ``_OBSERVED_ON`` (the 10th) its own close is now OVERDUE and the panel
+        ``OBSERVED_ON`` (the 10th) its own close is now OVERDUE and the panel
         offers it -- correctly, under ruling R-EW.  "Nothing outstanding" is
         therefore no longer a property of an account with no purchases; it
         needs a day nothing has landed on yet, which is what the 1st is.
@@ -316,7 +314,7 @@ class TestTheTransactionArm:
     one side only would let a forged id settle a row the panel never showed.
 
     The seed fixture's envelope lives in period 0 (2026-01-02 .. 2026-01-15)
-    and is Projected at `$500.00`, so ``_OBSERVED_ON`` (the 10th) is after its
+    and is Projected at `$500.00`, so ``OBSERVED_ON`` (the 10th) is after its
     attribution day and it is offered; 2026-01-01 is before it and it is not.
     """
 
@@ -344,7 +342,7 @@ class TestTheTransactionArm:
 
             db.session.expire_all()
             reloaded = db.session.get(Transaction, txn.id)
-            assert payment_of(reloaded).side.bank_day.day == _OBSERVED_ON
+            assert payment_of(reloaded).side.bank_day.day == OBSERVED_ON
             assert reloaded.status_id == ref_cache.status_id(StatusEnum.DONE)
 
     def test_a_tick_records_which_statement_showed_the_row(
@@ -361,7 +359,7 @@ class TestTheTransactionArm:
         with app.app_context():
             txn = seed_entry_template["transaction"]
             db.session.commit()
-            statement = _statement(seed_user["account"].id)
+            statement = balance_typed_for(seed_user["account"].id)
 
             assert self._settle(seed_user, [txn.id]) == 1
             db.session.commit()
@@ -462,10 +460,10 @@ class TestTheTransactionArm:
             other_id = seed_second_user["user"].id
 
             assert outstanding_set_of(
-                _reconciled(seed_user, owner_id=other_id),
+                panel_typed_for(seed_user, owner_id=other_id),
             ).groups == EMPTY_TUPLE
             assert reconcile_service.record_reconciliation(
-                _reconciled(seed_user, owner_id=other_id),
+                panel_typed_for(seed_user, owner_id=other_id),
                 reconcile_service.Ticks(
                     entry_ids=set(),
                     transaction_ids={txn.id},
@@ -498,7 +496,7 @@ class TestTheTransactionArm:
             db.session.commit()
 
             assert outstanding_set_of(
-                _reconciled(seed_user, account_id=other.id, observed_on=display_today()),
+                panel_typed_for(seed_user, account_id=other.id, observed_on=display_today()),
             ).groups == EMPTY_TUPLE
             assert reconcile_service.record_reconciliation(
                 # The other ACCOUNT, this owner's calendar and THIS
@@ -507,7 +505,7 @@ class TestTheTransactionArm:
                 # taken from the helper.
                 reconcile_service.Statement(
                     calendar_for(seed_user["user"].id), other.id,
-                    _statement(seed_user["account"].id),
+                    balance_typed_for(seed_user["account"].id),
                     seed_user["scenario"].id,
                 ),
                 reconcile_service.Ticks(
@@ -587,7 +585,7 @@ class TestTheTransactionArm:
         with app.app_context():
             txn = seed_entry_template["transaction"]
             _make_entry(txn, amount="40.00", purchased_on=_BEFORE_THE_STATEMENT)
-            _make_entry(txn, amount="60.00", purchased_on=_OBSERVED_ON)
+            _make_entry(txn, amount="60.00", purchased_on=OBSERVED_ON)
             db.session.commit()
 
             assert self._offered(seed_user)[txn.id].amount == Decimal("100.00")
@@ -619,7 +617,7 @@ class TestTheTransactionArm:
         a card, whose list takes unticked payments too.
         """
         with app.app_context():
-            statement = _reconciled(seed_user)
+            statement = panel_typed_for(seed_user)
 
             landed, asked = capture_sql_statements(
                 lambda: reconcile_service.record_reconciliation(

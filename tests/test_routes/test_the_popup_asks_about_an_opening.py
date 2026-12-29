@@ -33,13 +33,13 @@ from app.services.transfer_service import BalanceAnswer, SideDay
 from app.utils.balance_predicates import is_projected
 from tests._events import shown
 from tests._form_controls import BrowserHoldsThePress, press
+from tests._held_clock import held_at
 from tests._settle_days import as_paid_before_it_asked
 from tests._test_helpers import (
     an_entered_day,
     create_account_via_service,
     create_transfer,
 )
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _JAN_16, _JAN_17, _JAN_19 = date(2026, 1, 16), date(2026, 1, 17), date(2026, 1, 19)
 
@@ -50,7 +50,7 @@ _OUT_OF = "Was it already out of the $1,000.00 you opened Savings with on Jan 16
 @pytest.fixture(name="today", autouse=True)
 def _on_jan_19():
     """Today is Jan 19, from before the client signs in."""
-    with _held_at(_JAN_19):
+    with held_at(_JAN_19):
         yield
 
 
@@ -471,7 +471,7 @@ class TestWhatShowsAfterwards:
 def test_an_opening_of_another_year_says_which(popup):
     """The year stands beside the day once it is not this one."""
     popup.plan(popup.checking, popup.savings)
-    with _held_at(_JAN_19 + timedelta(days=365)):
+    with held_at(_JAN_19 + timedelta(days=365)):
         question, = transfer_service.opening_questions(
             popup.row, BalanceContext.build(popup.row.user_id).calendar(),
         )

@@ -11,11 +11,8 @@ from decimal import Decimal
 
 from app.services import status_seam
 from tests._events import bought, paid, reopened, shown
+from tests._plans import a_plan, day_of, savings_of
 from tests._test_helpers import an_entered_day, an_observed_day
-
-# Pylint: ``shekel-private-module-import`` -- the plans the event package's own tests are made on.
-# pylint: disable=shekel-private-module-import
-from tests.test_events._plans import a_plan, day_of, savings_of
 
 
 class TestTheDayOnRecord:

@@ -9,8 +9,8 @@ from app.extensions import db
 from app.services import bank_agreement
 from app.services.balance_at import BalanceContext
 from tests._dated_books import a_balance_typed_on, a_row_settled_on, an_account_opened_on
+from tests._statement_rows import seed_import
 from tests._test_helpers import create_account_of_type
-from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 from ._helpers import _ZERO, _difference, _resolved
 
@@ -56,7 +56,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
         """
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 3, 1))
-            _seed_import(
+            seed_import(
                 account, stated="1000.00",
                 effective_on=date(2026, 3, 4), proved=True,
                 period=(date(2026, 3, 2), date(2026, 3, 4)),
@@ -98,7 +98,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
         """
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 3, 1))
-            _seed_import(
+            seed_import(
                 account, stated="1000.00",
                 effective_on=date(2026, 3, 4), proved=True,
                 period=(date(2026, 3, 2), date(2026, 3, 4)),
@@ -154,14 +154,14 @@ class TestWhetherAStatementReconcilesTheSPAN:
         """
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 2, 28))
-            _seed_import(
+            seed_import(
                 account, stated="1000.00",
                 effective_on=date(2026, 3, 2), proved=True,
                 lines=[(date(2026, 3, 1), "-50.00"),
                        (date(2026, 3, 2), "-20.00")],
                 file_name="first.csv",
             )
-            _seed_import(
+            seed_import(
                 account,
                 lines=[(date(2026, 3, 5), "-25.00"),
                        (date(2026, 3, 6), "-10.00")],
@@ -221,7 +221,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
                 seed_user, db.session, "Checking", "Late Checking",
                 anchor_balance=Decimal("500.00"),
             )
-            _seed_import(
+            seed_import(
                 late, stated="500.00",
                 effective_on=date(2026, 3, 19), proved=True,
                 period=(date(2026, 1, 2), date(2026, 3, 19)),
@@ -275,7 +275,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
         """
         with app.app_context():
             a_balance_typed_on(seed_user, "925.00", date(2026, 3, 3))
-            _seed_import(
+            seed_import(
                 seed_user["account"],
                 lines=[(date(2024, 1, 5), "-5.00"),
                        (date(2026, 3, 2), "-50.00"),
@@ -322,7 +322,7 @@ class TestWhetherAStatementReconcilesTheSPAN:
         """
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 3, 1))
-            _seed_import(
+            seed_import(
                 account, stated="1000.00",
                 effective_on=date(2026, 3, 4), proved=True,
                 lines=[(date(2026, 3, 2), "-50.00"),
@@ -498,7 +498,7 @@ class TestTheStatesADVERSARIALReviewAskedFor:
             a_balance_typed_on(
                 seed_user, "1000.00", date(2026, 3, 3),
             )
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated="1000.00",
                 effective_on=date(2026, 3, 3), proved=True,
                 lines=[(date(2026, 3, 2), "-50.00"),

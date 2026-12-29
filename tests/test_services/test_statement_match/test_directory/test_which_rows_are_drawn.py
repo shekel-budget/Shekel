@@ -7,7 +7,7 @@ from app.models.account import Account
 from app.services.statement_match import DIRECTORY_LIMIT, DirectoryAsk, MerchantWanted
 
 from tests._empty import EMPTY_TUPLE
-from tests.test_services.test_statement_match._builders import a_merchant, a_rule, the_merchant_id
+from tests._statement_rows import a_merchant, a_rule, the_merchant_id
 
 from ._helpers import _directory, _named
 

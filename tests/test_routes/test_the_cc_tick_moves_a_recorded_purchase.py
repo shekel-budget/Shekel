@@ -40,6 +40,7 @@ from tests._cards import add_card
 from tests._empty import EMPTY_LIST
 from tests._events import bought, event, match_on, matched, shown, unmatched
 from tests._explained import lines_explained_on
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_entered_day, create_account_of_type, derived_span, typed
 from tests._two_sizes import says_on_a_computer
 from tests.test_routes._undo_button import said
@@ -53,11 +54,6 @@ from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
     _matched_kroger,
     _purchase,
 )
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test stages a bank line, a scope and an accepted act as the
-# app does; the convention ``test_statement_reconcile`` keeps.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import a_bank_line, an_import
 
 
 def _ticked(fields):

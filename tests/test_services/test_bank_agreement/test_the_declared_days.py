@@ -21,8 +21,8 @@ from app.services.balance_at import BalanceContext
 from app.services.statement_match._hero import hero as statement_hero
 from tests._dated_books import a_balance_typed_on, a_row_settled_on, an_account_opened_on
 from tests._empty import EMPTY_LIST
+from tests._statement_rows import seed_import
 from tests._test_helpers import capture_sql_statements
-from tests.test_services.test_statement_import._placement_builder import _seed_import
 
 from ._helpers import _ZERO, _day, _agreement
 
@@ -43,7 +43,7 @@ def _a_file_quiet_at_both_ends(seed_user, seed_periods):
     ``500.00 - 50.00 - 25.00``, which is what the books produce too.
     """
     account = an_account_opened_on(seed_user, date(2026, 3, 1))
-    _seed_import(
+    seed_import(
         account, stated="425.00", effective_on=_LAST,
         proved=True, lines=_LINES, period=(_FIRST, _LAST),
     )
@@ -148,7 +148,7 @@ class TestAQuietDeclaredDayIsCompared:
         """
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 3, 1))
-            _seed_import(
+            seed_import(
                 account, stated="500.00", effective_on=_LAST,
                 period=(_FIRST, _LAST),
             )
@@ -174,11 +174,11 @@ class TestAQuietDeclaredDayIsCompared:
         """
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 3, 1))
-            _seed_import(
+            seed_import(
                 account, lines=[(date(2026, 3, 3), "-5.00")],
                 period=(_FIRST, date(2026, 3, 5)), file_name="a.ofx",
             )
-            _seed_import(
+            seed_import(
                 account, lines=[(date(2026, 3, 11), "-6.00")],
                 period=(date(2026, 3, 9), _LAST), file_name="b.ofx",
             )
@@ -202,7 +202,7 @@ class TestWhereTheDrawnDaysStop:
         with app.app_context():
             today = BalanceContext.build(seed_user["user"].id).as_of
             account = an_account_opened_on(seed_user, date(2026, 3, 1))
-            _seed_import(
+            seed_import(
                 account, lines=[(date(2026, 3, 5), "-5.00")],
                 period=(_FIRST, today + timedelta(days=5)),
             )
@@ -223,7 +223,7 @@ class TestWhereTheDrawnDaysStop:
         begin 2024-03-01.
         """
         with app.app_context():
-            _seed_import(
+            seed_import(
                 seed_user["account"],
                 lines=[(date(2026, 3, 1), "-5.00")],
                 period=(date(2024, 1, 10), date(2026, 3, 20)),
@@ -278,7 +278,7 @@ class TestTheLevelIsReadOnTheDeclaredEnd:
         """
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 3, 9))
-            _seed_import(
+            seed_import(
                 account, stated="400.00", effective_on=_LAST,
                 proved=True, lines=_LINES, period=(_FIRST, _LAST),
             )
@@ -301,7 +301,7 @@ class TestTheLevelIsReadOnTheDeclaredEnd:
         """
         with app.app_context():
             account = an_account_opened_on(seed_user, date(2026, 3, 1))
-            _seed_import(
+            seed_import(
                 account, stated="400.00", effective_on=_LAST,
                 proved=True, lines=_LINES, period=(_FIRST, _LAST),
             )

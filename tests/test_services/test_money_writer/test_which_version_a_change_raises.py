@@ -17,6 +17,7 @@ from app.models.transfer import Transfer
 from app.services import money_writer
 from app.services.transfer_legs import transfer_sides
 from tests._events import bought, event, event_of, paid, transferred
+from tests._ledger_rows import an_assertion
 from tests._test_helpers import (
     an_entered_day,
     an_observed_day,
@@ -24,10 +25,6 @@ from tests._test_helpers import (
     create_transfer,
     one_off_row_of,
 )
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a typed balance
-# (``tests/_matched_payment.py`` imports it so too).
-# pylint: disable-next=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import an_assertion
 
 
 @pytest.fixture(name="day")

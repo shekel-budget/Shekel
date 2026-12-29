@@ -16,21 +16,13 @@ from app.extensions import db
 from app.services import statement_match
 from tests._empty import EMPTY_LIST
 from tests._events import matches
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    an_import,
-)
-from tests.test_services.test_statement_match.test_transfer._helpers import (
-    MOVED,
-    a_day,
-    a_savings,
-    make,
-    transfers_of,
-)
+from tests._made_transfers import MOVED, a_savings, make_transfer, transfers_of
+from tests._match_submission import a_submission
+from tests._plans import day_of
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
+from tests.test_routes._reconcile_page import reconcile_url
 
-from ._helpers import _url
 
 #: What the press's own act says of the transfer it made: today's words.
 _MADE_NOTE = (
@@ -61,7 +53,7 @@ _HANDED_CONFIRM = (
 
 def _explained(auth_client, account):
     """Return *account*'s Explained tab, its whitespace collapsed to single spaces."""
-    response = auth_client.get(_url(account.id, "explained"))
+    response = auth_client.get(reconcile_url(account.id, "explained"))
     assert response.status_code == 200, (
         f"the page did not render: {response.status_code}"
     )
@@ -77,9 +69,9 @@ def _pressed(seed_user):
     savings = a_savings(seed_user)
     line = a_bank_line(
         seed_user, an_import(seed_user), amount=str(-MOVED),
-        posted_on=a_day(seed_user), description="ONLINE TRANSFER",
+        posted_on=day_of(seed_user, 5), description="ONLINE TRANSFER",
     )
-    made = make(seed_user, line, savings)
+    made = make_transfer(seed_user, line, savings)
     db.session.commit()
     return savings, made
 
@@ -94,7 +86,7 @@ def _handed_to_savings(seed_user):
     (transfer,) = transfers_of(seed_user)
     theirs = a_bank_line(
         seed_user, an_import(seed_user, savings), amount=str(MOVED),
-        posted_on=a_day(seed_user, 7), description="ONLINE TRANSFER",
+        posted_on=day_of(seed_user, 7), description="ONLINE TRANSFER",
     )
     scope = a_scope(seed_user, savings)
     statement_match.accept_match(

@@ -20,20 +20,19 @@ from app.routes import retirement as retirement_mod
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
 from tests._csrf_tokens import without_csrf_tokens
+from tests._salary_profiles import main_job_profile
 from tests._test_helpers import freeze_today, make_recurring_raise
 from tests._seed_owner_fixtures import log_in_seed_user
 from tests.test_routes._notices import LEFT_IN_PLACE
-
-from ._helpers import (
-    _create_salary_profile,
-    _TestTheRailProbesARaisesEndYearMembers,
-    rail_controls,
+from tests.test_routes._retirement_page import (
     raise_row,
     save_end_year,
     seed_forever_raise,
     seed_saveable_raise,
     stored_end_year,
 )
+
+from ._helpers import _TestTheRailProbesARaisesEndYearMembers, rail_controls
 
 
 class TestTheRailProbesARaisesEndYear(_TestTheRailProbesARaisesEndYearMembers):
@@ -374,7 +373,7 @@ class TestTheRailSavesARaisesEndYear:
         the one severity the ambiguity supports.
         """
         seed_saveable_raise(seed_user, seed_periods_today)
-        foreign_profile = _create_salary_profile(seed_second_user, db.session)
+        foreign_profile = main_job_profile(seed_second_user)
         foreign = make_recurring_raise(
             foreign_profile.id, db.session, effective_date=date(display_today().year + 2, 1, 1),
         )
@@ -566,13 +565,13 @@ class TestTheRailSavesARaisesEndYear:
         re-statement, so the call is counted, as
         :meth:`test_two_rows_posted_together_both_write` counts it.
         """
-        # The first profile, with no raise, is what _seed_underfunded builds.
+        # The first profile, with no raise, is what seed_underfunded builds.
         _, effective, first_id = seed_saveable_raise(seed_user, seed_periods_today)
         first_raise = db.session.query(SalaryRaise).filter_by(
             salary_profile_id=first_id,
         ).one()
         db.session.delete(first_raise)
-        second = _create_salary_profile(seed_user, db.session, name="Second Job")
+        second = main_job_profile(seed_user, name="Second Job")
         second_id = second.id
         row = make_recurring_raise(second_id, db.session, effective_date=date(effective, 1, 1))
         db.session.commit()

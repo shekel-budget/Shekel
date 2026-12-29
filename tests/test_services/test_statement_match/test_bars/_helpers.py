@@ -4,7 +4,7 @@
 
 from decimal import Decimal
 
-from tests.test_services.test_statement_match._builders import a_bank_line
+from tests._statement_rows import a_bank_line
 
 
 #: SECU's own category string for a payment to a credit card, verbatim.  22 of

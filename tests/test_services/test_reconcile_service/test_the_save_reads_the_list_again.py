@@ -21,12 +21,10 @@ from app.services import entry_service, reconcile_service
 from app.services.money_moved import purchases_of
 from tests._empty import EMPTY_LIST
 from tests._events import BankDay, HowKnown, bought, event, transferred
+from tests._reconcile_ticks import OBSERVED_ON, panel_typed_for
 from tests._test_helpers import create_account_of_type, create_transfer, one_off_row_of
 
-from ._helpers import (
-    _AFTER_THE_STATEMENT, _BEFORE_THE_STATEMENT, _OBSERVED_ON, _offered_purchase_ids,
-    _reconciled,
-)
+from ._helpers import _AFTER_THE_STATEMENT, _BEFORE_THE_STATEMENT, _offered_purchase_ids
 
 _LATER = date(2026, 1, 13)
 
@@ -66,7 +64,7 @@ def test_a_second_tick_of_the_same_purchase_records_nothing(
         _BEFORE_THE_STATEMENT, account=spent_on,
     )
     db.session.commit()
-    first = _reconciled(seed_user, account_id=spent_on.id)
+    first = panel_typed_for(seed_user, account_id=spent_on.id)
     assert _offered_purchase_ids(first) == [purchase.ref]
 
     assert reconcile_service.record_settled_days(first, {purchase.ref}) == 1
@@ -74,11 +72,11 @@ def test_a_second_tick_of_the_same_purchase_records_nothing(
     on_a_card = first.card_books_open_on is not None
     recorded = event(purchase.ref).side
     assert (recorded.bank_day, recorded.in_balance_id) == (
-        BankDay(_BEFORE_THE_STATEMENT if on_a_card else _OBSERVED_ON, HowKnown.BALANCE),
+        BankDay(_BEFORE_THE_STATEMENT if on_a_card else OBSERVED_ON, HowKnown.BALANCE),
         first.anchor.anchor_id,
     )
 
-    second = _reconciled(seed_user, account_id=spent_on.id, observed_on=_LATER)
+    second = panel_typed_for(seed_user, account_id=spent_on.id, observed_on=_LATER)
     assert _offered_purchase_ids(second) == EMPTY_LIST
     assert reconcile_service.record_settled_days(second, {purchase.ref}) == 0
     db.session.commit()
@@ -95,7 +93,7 @@ def test_the_rest_of_the_same_save_reads_what_was_just_recorded(
     groceries = _groceries(seed_user, seed_periods[0])
     bought(groceries, Decimal("40.00"), _BEFORE_THE_STATEMENT, account=spent_on)
     db.session.commit()
-    statement = _reconciled(seed_user, account_id=spent_on.id)
+    statement = panel_typed_for(seed_user, account_id=spent_on.id)
     [waiting] = purchases_of(groceries)
     assert waiting.side.balance_id is None
 
@@ -120,7 +118,7 @@ def test_a_purchase_moved_past_the_statement_is_left_alone(
         for amount in ("40.00", "25.00")
     )
     db.session.commit()
-    statement = _reconciled(seed_user, account_id=spent_on.id)
+    statement = panel_typed_for(seed_user, account_id=spent_on.id)
     listed = set(_offered_purchase_ids(statement))
     assert listed == {moved.ref, stayed.ref}
 
@@ -155,7 +153,7 @@ def test_only_the_real_budgets_purchase_is_listed_and_recorded(
         Decimal("40.00"), _BEFORE_THE_STATEMENT, account=spent_on,
     )
     db.session.commit()
-    statement = _reconciled(seed_user, account_id=spent_on.id)
+    statement = panel_typed_for(seed_user, account_id=spent_on.id)
 
     assert _offered_purchase_ids(statement) == ([purchase.ref] if offered else [])
     assert reconcile_service.record_settled_days(statement, {purchase.ref}) == int(offered)
@@ -187,7 +185,7 @@ def test_only_the_real_budgets_payment_reads_as_already_marked_paid(
     )
     db.session.commit()
 
-    shown = reconcile_service.marked_payments(_reconciled(seed_user, account_id=card.id))
+    shown = reconcile_service.marked_payments(panel_typed_for(seed_user, account_id=card.id))
 
     assert [payment.amount for payment in shown.held] == held
     assert shown.left_out == Decimal("0.00")

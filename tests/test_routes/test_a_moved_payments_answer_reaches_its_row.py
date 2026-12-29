@@ -25,6 +25,7 @@ import pytest
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
+from tests._card_payments import DUE_ON_THE_27TH, due_date_payment
 from tests._test_helpers import freeze_today
 from tests.test_routes.test_a_terms_change_moves_the_payments import (
     _figure,
@@ -38,8 +39,6 @@ from tests.test_routes.test_the_card_payment_door import (
     _switch,
     _with_its_payoff,
 )
-from tests.test_services.test_card_payment_follows_what_is_owed import _scheduled
-from tests.test_services.test_due_date_repeat_read_pass import _DUE_ON_27
 
 _JAN_16 = date(2026, 1, 16)
 _JAN_27 = date(2026, 1, 27)
@@ -86,7 +85,7 @@ class TestAnAnswerReachesOnlyTheRowsAskedAbout:
 
             _answer_move(auth_client, page, stands, moves)
 
-            assert _live_dates(template) == _DUE_ON_27
+            assert _live_dates(template) == DUE_ON_THE_27TH
             assert db.session.get(Transfer, stands).is_override is True
             assert _figure(stands, seed_user) == Decimal("300.00")
 
@@ -125,7 +124,7 @@ class TestOneTheSwitchLeavesInTheOldRepeat:
         """
         with app.app_context():
             card = _card(seed_user)
-            template = _scheduled(seed_user, card)
+            template = due_date_payment(seed_user, card)
             left_over = _typed_over(seed_user, template, _JAN_27)
             transfer_service.update_transfer(
                 left_over, seed_user["user"].id,

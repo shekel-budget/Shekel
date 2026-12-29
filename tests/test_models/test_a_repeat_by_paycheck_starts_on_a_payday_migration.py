@@ -13,6 +13,7 @@ from app.enums import PaycheckLineKindEnum
 from app.extensions import db
 from app.models.recurrence_rule import RecurrenceRule
 from app.services.recurrence import DueOn
+from tests._recurring_items import every_row_of, recurring_item
 from tests._test_helpers import (
     give_the_rules_their_sets_again,
     load_migration_module,
@@ -24,8 +25,6 @@ from tests._test_helpers import (
     run_migration_callable,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
-from tests.test_routes.test_a_change_of_rhythm import _made
-from tests.test_routes.test_a_line_re_dated import _rows
 
 _MIGRATION = load_migration_module(
     "7e2f9b04c5a8_a_repeat_by_paycheck_starts_on_a_payday.py",
@@ -72,7 +71,9 @@ def _start_of(rule_id):
 def _dates(definition):
     """``[(place, the day it answers, the day it is due)]`` of its first three rows."""
     return sorted(
-        (row.place_in_line, row.occurs_on, row.due_date) for row in _rows(definition).values()
+        (row.place_in_line, row.occurs_on, row.due_date) for row in every_row_of(
+            definition,
+        ).values()
     )[:3]
 
 
@@ -89,7 +90,7 @@ class TestTheUpgrade:
     ])
     def test_the_start(self, seed_user, kind, stored, after):
         """A day between two recorded paydays is the earlier; no other moves, nor any row."""
-        bill = _made(seed_user, kind, EVERY_PERIOD, _JAN_30, "100.00")
+        bill = recurring_item(seed_user, kind, EVERY_PERIOD, _JAN_30, "100.00")
         rows = _dates(bill)
         rule_id = _starts_on(bill.recurrence_rule, stored)
 
@@ -114,7 +115,7 @@ class TestTheUpgrade:
 
     def test_another_unit(self, seed_user, kind):
         """A monthly bill due the 4th starts Feb 4."""
-        bill = _made(seed_user, kind, MONTHLY, _FEB_4, "100.00")
+        bill = recurring_item(seed_user, kind, MONTHLY, _FEB_4, "100.00")
         rule_id = bill.recurrence_rule.id
 
         _run(_MIGRATION.upgrade)
@@ -124,7 +125,7 @@ class TestTheUpgrade:
     def test_only_its_owners_paydays_are_read(self, seed_user, seed_second_user, kind):
         """Another owner is paid every week from Jan 2, Feb 6 among them: not this one."""
         rebuild_calendar(seed_second_user["user"].id, date(2026, 1, 2), 10, 7)
-        bill = _made(seed_user, kind, EVERY_PERIOD, _JAN_30, "100.00")
+        bill = recurring_item(seed_user, kind, EVERY_PERIOD, _JAN_30, "100.00")
         rule_id = _starts_on(bill.recurrence_rule, date(2026, 2, 9))
 
         _run(_MIGRATION.upgrade)
@@ -142,7 +143,7 @@ class TestTheDowngrade:
     ])
     def test_a_typed_day(self, seed_user, kind, typed, payday, others):
         """The bill keeps the day it is due, answers the payday, and no other is touched."""
-        bill = _made(seed_user, kind, EVERY_PERIOD, DueOn(typed), "100.00")
+        bill = recurring_item(seed_user, kind, EVERY_PERIOD, DueOn(typed), "100.00")
         rule_id = bill.recurrence_rule.id
         assert _dates(bill) == [(1, typed, typed), *others]
 

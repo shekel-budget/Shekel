@@ -9,14 +9,9 @@ from app.services.row_valuation import settled_figure
 from app.services.statement_match import IncomeCreation, NewEnvelope, SkipRequest
 from app.services.statement_match._outcome import FiledMerchant
 
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    a_transaction,
-    an_import,
-    an_envelope,
-    the_merchant_id,
-)
+from tests._filed_lines import an_envelope
+from tests._ledger_rows import a_transaction
+from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
 
 from ._helpers import _batch, _match, _creation
 

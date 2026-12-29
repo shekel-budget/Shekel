@@ -12,17 +12,12 @@ from app.services.statement_match import (
     ReviewedDifference,
 )
 from app.services.statement_match._preview import NOTHING_TICKED
-
-from tests.test_services.test_statement_match._builders import (
-    a_rule,
-    a_scope,
-    a_submission,
-    a_transaction,
-    an_envelope,
-    an_unexplained_outflow,
-)
-
-from ._helpers import _CARD_PAYMENT, _page, _cards
+from tests._filed_lines import an_envelope, an_unexplained_outflow
+from tests._ledger_rows import a_transaction
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_rule
+from tests.test_services.test_statement_match._reconcile_page import CARD_PAYMENT, a_tab, cards_on
 
 
 class TestAnANSWEREDInflowIsPreFilledByItsRule:
@@ -51,7 +46,7 @@ class TestAnANSWEREDInflowIsPreFilledByItsRule:
         self._deposit(seed_user)
         db.session.commit()
 
-        cards = _cards(_page(seed_user, Tab.TO_EXPLAIN))
+        cards = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN))
 
         assert len(cards) == 1
         card = cards[0]
@@ -79,7 +74,7 @@ class TestAnANSWEREDInflowIsPreFilledByItsRule:
         self._deposit(seed_user, merchant="Amazon")
         db.session.commit()
 
-        cards = _cards(_page(seed_user, Tab.TO_EXPLAIN))
+        cards = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN))
 
         assert len(cards) == 1
         card = cards[0]
@@ -101,7 +96,7 @@ class TestAnANSWEREDInflowIsPreFilledByItsRule:
         self._deposit(seed_user)
         db.session.commit()
 
-        cards = _cards(_page(seed_user, Tab.TO_EXPLAIN))
+        cards = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN))
 
         assert cards[0].sentence[0].text == "Choose"
         assert not any("refund" in note for note in cards[0].panel.notes)
@@ -129,7 +124,7 @@ class TestTheOpenedPaneIsPricedFromTheAsk:
         an_envelope(seed_user)
         line = an_unexplained_outflow(
             seed_user, merchant="Capital One Credit Card", amount="-793.23",
-            source_category=_CARD_PAYMENT,
+            source_category=CARD_PAYMENT,
         )
         payback = a_transaction(
             seed_user, name="Payback", amount="93.23",

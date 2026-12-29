@@ -22,10 +22,9 @@ from app.utils.money import ZERO
 from app.services.pay_calendar import PayCadence, PayCalendarError
 from tests._tax_configs import hand_built_law, own_year_rules, payroll_on
 from tests._test_helpers import payroll_basis
+from tests.test_services._paycheck_stand_ins import FakeDeduction, FakeProfile
 
-from ._helpers import (
-    TWO_PLACES, _period, _timing_id, twenty_four_rule, FakeDeduction, FakeProfile,
-)
+from ._helpers import TWO_PLACES, _period, _timing_id, twenty_four_rule
 
 
 # ── New Tests ────────────────────────────────────────────────────

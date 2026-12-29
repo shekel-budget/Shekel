@@ -36,25 +36,16 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.models.statement_import import BankStatementLine
-from app.models.transaction import Transaction
 from app.services import bank_agreement
 from app.services.balance_at import BalanceContext
-from app.services.card_terms import set_terms
 from app.services.outstanding_difference import outstanding_difference
 from app.services.statement_match import Tab, reconcile_page
+from tests._books_and_bank import bank_line_on, charge_the_bank_has_not_shown
 from tests._empty import EMPTY_LIST
 from tests._events import matched
-from tests._test_helpers import create_account_via_service
-from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought
-from tests.test_services.test_a_credit_row_waits_for_its_tick import _put_on_the_card
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import _spend
-from tests.test_services.test_due_date_repeat_read_pass import _TERMS_FROM, _terms
-from tests.test_services.test_statement_import._placement_builder import _seed_import
-from tests.test_services.test_statement_match._builders import a_scope
+from tests._review_pass import a_scope
+from tests._statement_rows import seed_import
 
-_JAN_14 = date(2026, 1, 14)
 _JAN_15 = date(2026, 1, 15)
 _JAN_17 = date(2026, 1, 17)
 _JAN_18 = date(2026, 1, 18)
@@ -70,40 +61,6 @@ _WAITING = Decimal("-55.00")
 _HOW = pytest.mark.parametrize("how", ["cc_tick", "credit"])
 
 
-def _a_card(seed_user):
-    """A card whose books open Jan 14 owing nothing, closing on the 5th, due on the 27th."""
-    card = create_account_via_service(
-        seed_user, db.session, "Credit Card", "Visa", _ZERO, _JAN_14,
-    )
-    set_terms(card.id, card.user_id, _TERMS_FROM, _terms(27, 22))
-    db.session.commit()
-    return card
-
-
-def _example(how, seed_user, seed_periods):
-    """The ruling's example, its file imported.
-
-    Returns:
-        ``(card, the $55.00's movement, the bill)``: the movement is the purchase ticked
-        CC, or the payment Credit put on the card; the bill is the $250.00 row.
-    """
-    card = _a_card(seed_user)
-    _spend(seed_user, card, seed_periods[1], "250.00", _JAN_17)
-    if how == "cc_tick":
-        movement = _bought(seed_user, seed_periods, card, _JAN_18)
-    else:
-        movement = _put_on_the_card(seed_user, seed_periods, _JAN_18)
-    _true_up(card, "250.00", _JAN_20)
-    _seed_import(
-        card, stated="-250.00", effective_on=_JAN_21, proved=True,
-        lines=[(_JAN_17, "-250.00")], period=(_JAN_15, _JAN_21),
-        file_name="jan.ofx",
-    )
-    db.session.commit()
-    bill = db.session.query(Transaction).filter_by(account_id=card.id).one()
-    return card, movement, bill
-
-
 def _agreement(seed_user, card, as_of=_JAN_22):
     """*card*'s Books vs bank, read *as_of*."""
     return bank_agreement.bank_agreement(
@@ -116,15 +73,6 @@ def _on(agreement, day):
     return next(each for each in agreement.days if each.day == day)
 
 
-def _line_on(card, day):
-    """*card*'s one bank line posted *day*."""
-    return (
-        db.session.query(BankStatementLine)
-        .filter_by(account_id=card.id, posted_on=day)
-        .one()
-    )
-
-
 class TestTheDayItWasBought:
     """Jan 18 sets what posted against the bank's lines and names the rest."""
 
@@ -135,7 +83,7 @@ class TestTheDayItWasBought:
         Jan 17 sets the bill's -$250.00 against its line's -$250.00.  Across the drawn days
         -$55.00 waits, all of it on Jan 18.
         """
-        card, _movement, _bill = _example(how, seed_user, seed_periods)
+        card, _movement, _bill = charge_the_bank_has_not_shown(how, seed_user, seed_periods)
 
         agreement = _agreement(seed_user, card)
 
@@ -160,7 +108,7 @@ class TestTheDayItWasBought:
         The rows waiting sum to the day's waiting, -$55.00, and the rest to its recorded:
         $0.00 on Jan 18, the bill's -$250.00 on Jan 17, which no movement records yet.
         """
-        card, movement, _bill = _example(how, seed_user, seed_periods)
+        card, movement, _bill = charge_the_bank_has_not_shown(how, seed_user, seed_periods)
         ctx = BalanceContext.build(seed_user["user"].id, as_of=_JAN_22)
 
         jan_18 = bank_agreement.day_detail(card, ctx, _JAN_18)
@@ -189,7 +137,7 @@ class TestTheLevel:
         So the standing gap is $0.00, and the constant offset $0.00 where the bare gap,
         $0.00 then -$55.00, is constant across nothing.
         """
-        card, _movement, _bill = _example(how, seed_user, seed_periods)
+        card, _movement, _bill = charge_the_bank_has_not_shown(how, seed_user, seed_periods)
 
         agreement = _agreement(seed_user, card)
 
@@ -213,8 +161,8 @@ class TestTheReconcileHero:
 
         The bill's line is matched to the bill, so nothing is left to explain.
         """
-        card, _movement, bill = _example(how, seed_user, seed_periods)
-        matched(_line_on(card, _JAN_17), bill)
+        card, _movement, bill = charge_the_bank_has_not_shown(how, seed_user, seed_periods)
+        matched(bank_line_on(card, _JAN_17), bill)
         db.session.commit()
         agreement = bank_agreement.bank_agreement(
             card, BalanceContext.build(seed_user["user"].id),
@@ -241,7 +189,7 @@ class TestTheOutstandingDifference:
         The figure is $0.00: the books, 250 owed, beside the $250.00 typed, the $55.00
         left out of both (ruling#5060).
         """
-        card, _movement, _bill = _example(how, seed_user, seed_periods)
+        card, _movement, _bill = charge_the_bank_has_not_shown(how, seed_user, seed_periods)
 
         found = outstanding_difference(
             card, BalanceContext.build(seed_user["user"].id, as_of=_JAN_22),
@@ -264,13 +212,13 @@ class TestOnceItPosts:
         Read Jan 24 with the card's next file, Jan 22 - Jan 28, holding the line.  Jan 21's
         books are back at -$250.00, the bank's, with nothing waiting.
         """
-        card, movement, _bill = _example(how, seed_user, seed_periods)
-        _seed_import(
+        card, movement, _bill = charge_the_bank_has_not_shown(how, seed_user, seed_periods)
+        seed_import(
             card, lines=[(_JAN_23, "-55.00")], period=(_JAN_22, _JAN_28),
             file_name="jan2.ofx",
         )
         db.session.commit()
-        matched(_line_on(card, _JAN_23), movement)
+        matched(bank_line_on(card, _JAN_23), movement)
         db.session.commit()
 
         agreement = _agreement(seed_user, card, as_of=_JAN_24)

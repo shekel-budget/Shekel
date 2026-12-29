@@ -17,6 +17,11 @@ import pytest
 from app.extensions import db
 from app.services import recurrence_engine, transfer_recurrence
 from app.utils.money import money_text
+from tests._card_payments import payday_payoff
+from tests._card_terms import a_visa
+from tests._definition_edits import delete_by_its_popover
+from tests._held_clock import held_at, signed_in_on
+from tests._recurring_items import row_answering, schedule_of
 from tests._test_helpers import (
     make_income_template,
     make_loan_payment_template,
@@ -24,8 +29,8 @@ from tests._test_helpers import (
     month_brought_back,
     resolved_amount,
 )
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_a_loans_start_keeps_each_place import _loan
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
     _EVERY_PAYCHECK,
     _JAN_16,
@@ -33,21 +38,16 @@ from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
     _JAN_28,
     _JAN_30,
     _edit,
-    _later,
     _set_up,
 )
-from tests.test_routes.test_card_repeating_row_moved import _row_of, _schedule
-from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_routes.test_the_deleted_months_list import _list_on, _listed
-from tests.test_services.test_card_payment_follows_what_is_owed import _payoff, _true_up
-from tests.test_services.test_card_payment_price import _card
 
 
 @pytest.fixture(name="on_jan_22", autouse=True)
 def _on_jan_22(request):
     """Today is Jan 22, inside Jan 16's paycheck."""
     request.getfixturevalue("seed_periods")
-    with _held_at(_JAN_22):
+    with held_at(_JAN_22):
         yield
 
 
@@ -57,11 +57,11 @@ def test_a_loans_payment(auth_client, seed_user):
         db.session, seed_user, _loan(seed_user, date(2025, 12, 10)),
     )
     transfer_recurrence.generate_for_template(
-        payment, _schedule(payment.user_id), seed_user["scenario"].id,
+        payment, schedule_of(payment.user_id), seed_user["scenario"].id,
     )
     db.session.commit()
     march = date(2026, 3, 1)
-    _delete(auth_client, _row_of(payment, march))
+    delete_by_its_popover(auth_client, row_answering(payment, march))
 
     assert _listed(auth_client, payment).shown == [("Mar 1, 2026", "$1,073.64")]
 
@@ -71,43 +71,43 @@ def test_a_paycheck(auth_client, seed_user):
     paycheck = make_income_template(db.session, seed_user, "1.00")
     make_salary_profile(seed_user, db.session).template_id = paycheck.id
     recurrence_engine.generate_for_template(
-        paycheck, _schedule(paycheck.user_id), seed_user["scenario"].id,
+        paycheck, schedule_of(paycheck.user_id), seed_user["scenario"].id,
     )
     db.session.commit()
-    takes_home = resolved_amount(_row_of(paycheck, _JAN_30))
+    takes_home = resolved_amount(row_answering(paycheck, _JAN_30))
     assert takes_home > 1
-    _delete(auth_client, _row_of(paycheck, _JAN_30))
+    delete_by_its_popover(auth_client, row_answering(paycheck, _JAN_30))
 
     assert _listed(auth_client, paycheck).shown == [
         ("Jan 30, 2026", money_text(takes_home)),
     ]
 
     month_brought_back(paycheck, _JAN_30)
-    assert resolved_amount(_row_of(paycheck, _JAN_30)) == takes_home
+    assert resolved_amount(row_answering(paycheck, _JAN_30)) == takes_home
 
 
 def test_a_cards_own_payment(auth_client, seed_user):
     """Its card works it out once it is planned: the line says so, and it comes back."""
-    card = _card(seed_user)
-    payoff = _payoff(seed_user, card)
+    card = a_visa(seed_user)
+    payoff = payday_payoff(seed_user, card)
     db.session.commit()
-    _true_up(card, "300.00", date(2026, 1, 20))
-    _delete(auth_client, _row_of(payoff, _JAN_30))
+    true_up_card(card, "300.00", date(2026, 1, 20))
+    delete_by_its_popover(auth_client, row_answering(payoff, _JAN_30))
 
     (line,) = _listed(auth_client, payoff).lines
     assert (line.day, line.amount) == ("Jan 30, 2026", "Your card works it out")
 
     assert auth_client.post(line.door).status_code == 200
-    assert _row_of(payoff, _JAN_30)
+    assert row_answering(payoff, _JAN_30)
 
 
 def test_a_bill_that_was_on_a_card(auth_client, seed_user):
     """Listed on the day it was due there: Jan 16's, on a card from Jan 22, was due Jan 22."""
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     db.session.commit()
     bill = _set_up(auth_client, seed_user, card, _EVERY_PAYCHECK)
-    assert _row_of(bill, _JAN_16).due_date == _JAN_22
-    _delete(auth_client, _row_of(bill, _JAN_16))
+    assert row_answering(bill, _JAN_16).due_date == _JAN_22
+    delete_by_its_popover(auth_client, row_answering(bill, _JAN_16))
 
     assert _listed(auth_client, bill).shown == [("Jan 22, 2026", "$100.00")]
 
@@ -118,13 +118,13 @@ def test_a_bill_on_a_card_since(auth_client, seed_user):
     $100.00 due Jan 16 on checking, deleted, and its item moved to a card whose balance is typed
     for Jan 20: back on Jan 28 it is due that day, or the card would take it for paid.
     """
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     db.session.commit()
-    _true_up(card, "0.00", date(2026, 1, 20))
+    true_up_card(card, "0.00", date(2026, 1, 20))
     bill = _set_up(auth_client, seed_user, seed_user["account"], _EVERY_PAYCHECK)
-    _delete(auth_client, _row_of(bill, _JAN_16))
+    delete_by_its_popover(auth_client, row_answering(bill, _JAN_16))
     _edit(auth_client, bill, account_id=str(card.id))
-    with _later(auth_client, _JAN_28):
+    with signed_in_on(auth_client, _JAN_28):
         (line,) = _listed(auth_client, bill).lines
         assert (line.day, line.amount) == ("Jan 16, 2026", "$100.00")
 
@@ -134,4 +134,4 @@ def test_a_bill_on_a_card_since(auth_client, seed_user):
         "Jan 16, 2026 is back, due Jan 28, 2026.", [],
     )
     db.session.expire_all()
-    assert _row_of(bill, _JAN_16).due_date == _JAN_28
+    assert row_answering(bill, _JAN_16).due_date == _JAN_28

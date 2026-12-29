@@ -19,36 +19,21 @@ from app.enums import RecurrenceUnitEnum, StatusEnum
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.services.balance_at import BalanceContext, balance_at
+from tests._definition_edits import delete_by_its_popover, edit_door, save_edit
 from tests._empty import EMPTY_LIST
+from tests._held_clock import held_at, signed_in_on
+from tests._recurring_items import empty_savings, recurring_item, row_answering
 from tests._test_helpers import create_transfer, months_deleted
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes.test_a_bill_left_off_its_schedule import _note
-from tests.test_routes.test_a_change_of_rhythm import _made, _repeats, _starts
+from tests.test_routes.test_a_change_of_rhythm import _repeats, _starts
 from tests.test_routes.test_a_date_typed_after_a_new_rhythm import _EVERY_WEEK, _to_pay
 from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_loans_start_keeps_each_place import _loan
 from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import _rebuild
-from tests.test_routes.test_an_answer_takes_the_whole_edit import (
-    _answered,
-    _delete,
-    _follow,
-    _savings,
-)
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import (
-    _live_dates,
-    _put_and_followed,
-    _saved,
-)
-from tests.test_routes.test_an_end_before_the_current_dates import (
-    _NEVER,
-    _ended,
-    _ends,
-    _repriced,
-    _url,
-)
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_an_answer_takes_the_whole_edit import _answered, _follow
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates, _put_and_followed
+from tests.test_routes.test_an_end_before_the_current_dates import _NEVER, _ended, _ends, _repriced
 from tests.test_routes.test_what_a_loans_start_leaves_alone import (
     _own_payment,
     _set_payment_day,
@@ -80,9 +65,9 @@ def _twice_a_month(client, start, first, second):
 
 def _put_on_paychecks(client, seed_user, kind):
     """The gym: $50.00 a week from Feb 7, made $200.00 every paycheck from Mar 13 on Feb 3."""
-    gym = _made(seed_user, kind, _EVERY_WEEK, _FEB_7, "50.00")
-    with _later(client, _FEB_3):
-        _saved(
+    gym = recurring_item(seed_user, kind, _EVERY_WEEK, _FEB_7, "50.00")
+    with signed_in_on(client, _FEB_3):
+        save_edit(
             client, gym, amount="200.00", starts_on="2026-03-13",
             next_due_taken_by="5", **_repeats(RecurrenceUnitEnum.PERIOD),
         )
@@ -93,14 +78,14 @@ def _put_on_paychecks(client, seed_user, kind):
 def _pressed(client, definition, *acts):
     """Press *definition*'s Archive or Unarchive button, each of *acts* in turn."""
     for act in acts:
-        assert client.post(f"{_url(definition)}/{act}").status_code == 302
+        assert client.post(f"{edit_door(definition)}/{act}").status_code == 302
 
 
 def _ended_on(client, definition, end, *, archived):
     """Type *end*, while *definition* is archived or not, and leave it active."""
     if archived:
         _pressed(client, definition, "archive")
-    _saved(client, definition, **_ends(end))
+    save_edit(client, definition, **_ends(end))
     if archived:
         _pressed(client, definition, "unarchive")
 
@@ -116,11 +101,11 @@ class TestPaydaysThatMoveTheEnd:
     @pytest.fixture(name="gym", params=["bill", "transfer"])
     def _gym(self, request, auth_client, seed_user):
         """The gym, ended, once the paydays have moved."""
-        with _later(auth_client, date(2026, 1, 20)):
+        with signed_in_on(auth_client, date(2026, 1, 20)):
             _twice_a_month(auth_client, date(2026, 2, 1), 1, 15)
-        gym = _made(seed_user, request.param, _EVERY_WEEK, _FEB_7, "50.00")
-        with _later(auth_client, _FEB_3):
-            _saved(
+        gym = recurring_item(seed_user, request.param, _EVERY_WEEK, _FEB_7, "50.00")
+        with signed_in_on(auth_client, _FEB_3):
+            save_edit(
                 auth_client, gym, amount="200.00", starts_on="2026-03-01",
                 next_due_taken_by="5", **_repeats(RecurrenceUnitEnum.PERIOD),
             )
@@ -134,48 +119,48 @@ class TestPaydaysThatMoveTheEnd:
         assert gym.recurrence_rule.end_date == date(2026, 2, 26)
         assert _to_pay(gym, _FEB_3) == _WEEKS
 
-        with _later(auth_client, _FEB_3):
+        with signed_in_on(auth_client, _FEB_3):
             assert _ended(auth_client, gym, _FEB_3, name="Climbing") == _WEEKS
 
     def test_an_end_typed_afterwards_still_stops_them(self, auth_client, gym):
         """"Ends Feb 20": Feb 21's and 28's go, and the list leaves them out first."""
-        with _later(auth_client, _FEB_3):
+        with signed_in_on(auth_client, _FEB_3):
             assert _ended(
                 auth_client, gym, _FEB_3, **_ends(date(2026, 2, 20)),
             ) == _WEEKS[:2]
 
     def test_archived_and_brought_back(self, auth_client, gym):
         """All four again: the unarchive types no end, and the stored one is before Feb 28."""
-        with _later(auth_client, _FEB_3):
+        with signed_in_on(auth_client, _FEB_3):
             _pressed(auth_client, gym, "archive", "unarchive")
 
             assert _to_pay(gym, _FEB_3) == _WEEKS
 
     def test_renamed_while_it_is_archived(self, auth_client, gym):
         """All four again: a rename states no end either."""
-        with _later(auth_client, _FEB_3):
+        with signed_in_on(auth_client, _FEB_3):
             _pressed(auth_client, gym, "archive")
-            _saved(auth_client, gym, name="Climbing")
+            save_edit(auth_client, gym, name="Climbing")
             _pressed(auth_client, gym, "unarchive")
 
             assert _to_pay(gym, _FEB_3) == _WEEKS
 
     def test_one_with_a_note_is_not_said_to_be_left_over(self, auth_client, gym):
         """Feb 28's typed as $45.00 with a note: a rename leaves it due and says nothing of it."""
-        with _later(auth_client, _FEB_3):
-            last = _row_of(gym, _FEB_28)
+        with signed_in_on(auth_client, _FEB_3):
+            last = row_answering(gym, _FEB_28)
             _repriced(last, Decimal("45.00"))
             _note(last, "ask for the student price")
 
-            page = _saved(auth_client, gym, name="Climbing")
+            page = save_edit(auth_client, gym, name="Climbing")
 
             assert "left in place" not in page
             assert _to_pay(gym, _FEB_3) == [*_WEEKS[:3], (_FEB_28, Decimal("45.00"))]
 
     def test_the_end_taken_away(self, auth_client, gym):
         """"Never": the $200.00s go on from Feb 27, beside the four."""
-        with _later(auth_client, _FEB_3):
-            _saved(auth_client, gym, **_NEVER)
+        with signed_in_on(auth_client, _FEB_3):
+            save_edit(auth_client, gym, **_NEVER)
 
             assert _to_pay(gym, _FEB_3)[:6] == [
                 *_WEEKS[:3], (_FEB_27, Decimal("200.00")), _WEEKS[3],
@@ -192,8 +177,8 @@ def test_one_marked_unpaid_after_the_end(auth_client, seed_user, kind):
     moved (a Decision on step#5218).  Step#7076 keeps both.
     """
     gym = _put_on_paychecks(auth_client, seed_user, kind)
-    with _later(auth_client, _FEB_3):
-        last = _row_of(gym, _FEB_28)
+    with signed_in_on(auth_client, _FEB_3):
+        last = row_answering(gym, _FEB_28)
         _pay(auth_client, last)
         assert _ended(auth_client, gym, _FEB_3, **_ends(date(2026, 2, 20))) == _WEEKS[:2]
 
@@ -218,8 +203,8 @@ class TestAnEndTypedWhileItIsArchived:
     def _gym(self, request, auth_client, seed_user):
         """The gym, archived."""
         gym = _put_on_paychecks(auth_client, seed_user, request.param)
-        with _later(auth_client, _FEB_3):
-            _repriced(_row_of(gym, _FEB_21), Decimal("45.00"))
+        with signed_in_on(auth_client, _FEB_3):
+            _repriced(row_answering(gym, _FEB_21), Decimal("45.00"))
             _pressed(auth_client, gym, "archive")
         return gym
 
@@ -230,18 +215,18 @@ class TestAnEndTypedWhileItIsArchived:
         Feb 21's $45.00 is one its owner typed over, so it stays, and nothing asks about it.
         The end is taken away before the unarchive or after it, and what is due is the same.
         """
-        with _later(auth_client, _FEB_3):
+        with signed_in_on(auth_client, _FEB_3):
             typed = _ends(date(2026, 2, 18))
             listed = listed_by(auth_client, gym, **typed)
             assert "You changed" not in listed.text
             assert [one.due_after for one in listed.dates] == [_FEB_7, _FEB_14, _FEB_21]
             left = [*_WEEKS[:2], (_FEB_21, Decimal("45.00"))]
 
-            _saved(auth_client, gym, **typed)
+            save_edit(auth_client, gym, **typed)
             if taken_away == "after":
                 _pressed(auth_client, gym, "unarchive")
                 assert _to_pay(gym, _FEB_3) == left
-            _saved(auth_client, gym, **_NEVER)
+            save_edit(auth_client, gym, **_NEVER)
             if taken_away == "before":
                 _pressed(auth_client, gym, "unarchive")
 
@@ -251,8 +236,8 @@ class TestAnEndTypedWhileItIsArchived:
 
     def test_a_save_that_leaves_the_end_alone(self, auth_client, gym):
         """A rename drops none of them."""
-        with _later(auth_client, _FEB_3):
-            _saved(auth_client, gym, name="Climbing")
+        with signed_in_on(auth_client, _FEB_3):
+            save_edit(auth_client, gym, name="Climbing")
             _pressed(auth_client, gym, "unarchive")
 
             assert [day for day, _amount in _to_pay(gym, _FEB_3)[:4]] == [
@@ -269,8 +254,8 @@ class TestOneAnEndLeaves:
     def test_a_note(self, auth_client, seed_user, kind, archived):
         """"Ends Feb 20", a note on Feb 28's: it stays and Feb 21's goes."""
         gym = _put_on_paychecks(auth_client, seed_user, kind)
-        with _later(auth_client, _FEB_3):
-            _note(_row_of(gym, _FEB_28), "ask for the student price")
+        with signed_in_on(auth_client, _FEB_3):
+            _note(row_answering(gym, _FEB_28), "ask for the student price")
 
             _ended_on(auth_client, gym, date(2026, 2, 20), archived=archived)
 
@@ -279,10 +264,10 @@ class TestOneAnEndLeaves:
     def test_one_its_owner_deleted(self, auth_client, seed_user, kind):
         """Feb 28's deleted by hand and then "ends Feb 20": its month stays deleted."""
         gym = _put_on_paychecks(auth_client, seed_user, kind)
-        with _later(auth_client, _FEB_3):
-            last = _row_of(gym, _FEB_28)
+        with signed_in_on(auth_client, _FEB_3):
+            last = row_answering(gym, _FEB_28)
             place = last.place_in_line
-            _delete(auth_client, last)
+            delete_by_its_popover(auth_client, last)
 
             assert _ended(auth_client, gym, _FEB_3, **_ends(date(2026, 2, 20))) == _WEEKS[:2]
 
@@ -296,8 +281,8 @@ class TestOneAnEndLeaves:
     ):
         """Feb 28's typed as $45.00: "ends Feb 20" asks, and "ends Feb 19" does not again."""
         gym = _put_on_paychecks(auth_client, seed_user, kind)
-        with _later(auth_client, _FEB_3):
-            last = _row_of(gym, _FEB_28)
+        with signed_in_on(auth_client, _FEB_3):
+            last = row_answering(gym, _FEB_28)
             _repriced(last, Decimal("45.00"))
 
             _answered(
@@ -319,12 +304,12 @@ def test_one_left_over_from_a_paycheck_that_has_ended(
     open, and the paycheck that funded it ended Feb 12.  Feb 6's never left that paycheck and
     stays too.  Feb 13's is the open paycheck's own, and goes.
     """
-    bill = _made(seed_user, "bill", _EVERY_WEEK, date(2026, 1, 23), "50.00")
-    with _later(auth_client, _FEB_14):
-        _pay(auth_client, _row_of(bill, date(2026, 1, 23)))
+    bill = recurring_item(seed_user, "bill", _EVERY_WEEK, date(2026, 1, 23), "50.00")
+    with signed_in_on(auth_client, _FEB_14):
+        _pay(auth_client, row_answering(bill, date(2026, 1, 23)))
         row = _put_and_followed(auth_client, bill, seed_periods[3], amount="60.00")
         assert (row.is_override, row.pay_period_id) == (False, seed_periods[3].id)
-        _saved(
+        save_edit(
             auth_client, bill, starts_on="2026-03-13", next_due_taken_by="5",
             **_repeats(RecurrenceUnitEnum.PERIOD),
         )
@@ -343,15 +328,15 @@ def test_one_kept_on_its_old_account_and_handed_back(auth_client, seed_user):
     Followed, it goes.  It held its place on Checking only while the schedule kept it.
     """
     gym = _put_on_paychecks(auth_client, seed_user, "bill")
-    savings = _savings(seed_user)
-    with _later(auth_client, _FEB_3):
-        last = _row_of(gym, _FEB_28)
+    savings = empty_savings(seed_user)
+    with signed_in_on(auth_client, _FEB_3):
+        last = row_answering(gym, _FEB_28)
         _repriced(last, Decimal("45.00"))
         _answered(
             auth_client, gym, {f"conflict_account_{last.id}": "keep"},
             account_id=str(savings.id),
         )
-        assert _row_of(gym, _FEB_28).account_id == seed_user["account"].id
+        assert row_answering(gym, _FEB_28).account_id == seed_user["account"].id
 
         _answered(auth_client, gym, _follow(last), **_ends(date(2026, 2, 20)))
 
@@ -368,7 +353,7 @@ class TestALoansPayoff:
     @pytest.fixture(name="on_mar_20", autouse=True)
     def _on_mar_20(self):
         """Today is Mar 20, before anyone signs in."""
-        with _held_at(_MAR_20):
+        with held_at(_MAR_20):
             yield
 
     def test_one_planned_and_then_undone(self, auth_client, seed_user):
@@ -380,7 +365,7 @@ class TestALoansPayoff:
         loan = _loan(seed_user, date(2025, 12, 10), 25)
         own = _own_payment(seed_user, loan)
         for day in (date(2026, 1, 25), date(2026, 2, 25)):
-            _pay(auth_client, _row_of(own, day))
+            _pay(auth_client, row_answering(own, day))
         _set_payment_day(auth_client, loan, 10)
         before = _to_pay(own, _MAR_20)
         assert [day for day, _amount in before] == [_MAR_25, _APR_10, _MAY_10]
@@ -397,5 +382,5 @@ class TestALoansPayoff:
         ) == Decimal("0.00")
 
         assert auth_client.delete(f"/transfers/instance/{payoff.id}").status_code == 200
-        _saved(auth_client, own, name="Mortgage")
+        save_edit(auth_client, own, name="Mortgage")
         assert _to_pay(own, _MAR_20) == before

@@ -21,16 +21,12 @@ from app.services.statement_match import (
 )
 from app.services.statement_match._vocabulary import FiledMerchants
 from tests._card_items import run_below_the_card_items
+from tests._filed_lines import add_income
+from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import (
     load_migration_module,
     with_the_bill_rows_day_back,
     with_the_envelope_flag_back,
-)
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_rule,
-    add_income,
-    an_import,
 )
 
 _MIGRATION = load_migration_module(

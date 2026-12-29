@@ -13,7 +13,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import LeftoverAnswerEnum, StatusEnum
+from app.enums import LeftoverAnswerEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import carry_forward_service, entry_service, transaction_service
@@ -21,19 +21,24 @@ from app.services.balance_at import BalanceContext
 from app.services.leftover_setting_service import AnswerSave, save_answer
 from app.services.one_off import place_row_of
 from app.services.paycheck_leftover_service import choose_for_the_paycheck
-from app.services.row_valuation import settled_figure
 from app.utils.log_events import EVT_CARRY_FORWARD
 from tests import _events
+from tests._carried_envelopes import (
+    assert_closed_carrying_nothing,
+    assert_rolled_into,
+    carry_arguments,
+    press_carry_forward,
+)
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._test_helpers import (
     bare_expense_template,
     generate_row_of,
     make_expense_template,
     repriced_by_the_owner,
+    resolved_amount,
     state_template_price,
 )
 
-from ._helpers import _assert_rolled_into, _plan_of
 
 _BACK = LeftoverAnswerEnum.BACK_TO_CHECKING
 _OVER = LeftoverAnswerEnum.CARRIES_OVER
@@ -64,34 +69,10 @@ def _choose(row, answer):
     db.session.commit()
 
 
-def _asked(seed_user, source, target):
-    """Return the arguments both of Carry Forward's entry points take."""
-    return (
-        (source.id, target.id, seed_user["scenario"].id),
-        {"balance_ctx": BalanceContext.build(seed_user["user"].id)},
-    )
-
-
-def _carry(seed_user, source, target):
-    """Press Carry Forward from *source* to *target*, committed; the count it answers."""
-    args, kwargs = _asked(seed_user, source, target)
-    count = carry_forward_service.carry_forward_unpaid(*args, **kwargs)
-    db.session.commit()
-    db.session.expire_all()
-    return count
-
-
 def _window(seed_user, source, target):
     """Return the preview the window draws."""
-    args, kwargs = _asked(seed_user, source, target)
+    args, kwargs = carry_arguments(seed_user, source, target)
     return carry_forward_service.preview_carry_forward(*args, **kwargs)
-
-
-def _assert_closed_carrying_nothing(row, spent):
-    """Assert *row* is Paid at *spent* and names no row its money went into."""
-    assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-    assert settled_figure(row) == Decimal(spent)
-    assert row.rolled_into_id is None
 
 
 class TestAnEnvelopeThatGoesBack:
@@ -109,15 +90,15 @@ class TestAnEnvelopeThatGoesBack:
             _spend(source, spent)
 
             window = _window(seed_user, *seed_periods_today[:2])
-            assert _carry(seed_user, *seed_periods_today[:2]) == 1
+            assert press_carry_forward(seed_user, *seed_periods_today[:2]) == 1
 
             (plan,) = window.plans
             assert plan.kind == carry_forward_service.PLAN_KIND_RETURNING
             assert (plan.budget, plan.entries_sum, plan.leftover) == (
                 Decimal("80.00"), Decimal(spent), Decimal(left),
             )
-            _assert_closed_carrying_nothing(source, spent)
-            assert _plan_of(target) == Decimal("80.00")
+            assert_closed_carrying_nothing(source, spent)
+            assert resolved_amount(target) == Decimal("80.00")
             assert target.carried_from == EMPTY_LIST
 
     def test_an_untouched_one_closes_too(self, app, seed_user, seed_periods_today):
@@ -129,12 +110,12 @@ class TestAnEnvelopeThatGoesBack:
             source, target = _gas(seed_user, seed_periods_today[:2])
 
             window = _window(seed_user, *seed_periods_today[:2])
-            _carry(seed_user, *seed_periods_today[:2])
+            press_carry_forward(seed_user, *seed_periods_today[:2])
 
             assert window.plans[0].leftover == Decimal("80.00")
-            _assert_closed_carrying_nothing(source, "0.00")
+            assert_closed_carrying_nothing(source, "0.00")
             assert _events.events_of(source) == EMPTY_TUPLE
-            assert _plan_of(target) == Decimal("80.00")
+            assert resolved_amount(target) == Decimal("80.00")
 
     def test_money_that_came_into_it_goes_back_with_the_rest(
         self, app, seed_user, seed_periods_today,
@@ -148,17 +129,17 @@ class TestAnEnvelopeThatGoesBack:
                 seed_user, seed_periods_today[:3], normally=_OVER,
             )
             _spend(first, "52.10")
-            _carry(seed_user, *seed_periods_today[:2])
+            press_carry_forward(seed_user, *seed_periods_today[:2])
             _choose(second, _BACK)
             _spend(second, "20.00")
 
             window = _window(seed_user, *seed_periods_today[1:3])
-            _carry(seed_user, *seed_periods_today[1:3])
+            press_carry_forward(seed_user, *seed_periods_today[1:3])
 
             assert window.plans[0].budget == Decimal("107.90")
             assert window.plans[0].leftover == Decimal("87.90")
-            _assert_closed_carrying_nothing(second, "20.00")
-            assert _plan_of(third) == Decimal("80.00")
+            assert_closed_carrying_nothing(second, "20.00")
+            assert resolved_amount(third) == Decimal("80.00")
 
     def test_a_purchase_removed_later_brings_nothing_forward(
         self, app, seed_user, seed_periods_today,
@@ -170,14 +151,14 @@ class TestAnEnvelopeThatGoesBack:
         with app.app_context():
             source, target = _gas(seed_user, seed_periods_today[:2])
             purchase = _spend(source, "52.10")
-            _carry(seed_user, *seed_periods_today[:2])
+            press_carry_forward(seed_user, *seed_periods_today[:2])
 
             entry_service.delete_entry(purchase.ref, seed_user["user"].id)
             db.session.commit()
             db.session.expire_all()
 
-            _assert_closed_carrying_nothing(source, "0.00")
-            assert _plan_of(target) == Decimal("80.00")
+            assert_closed_carrying_nothing(source, "0.00")
+            assert resolved_amount(target) == Decimal("80.00")
 
 
 class TestItAsksForNoPlaceToLand:
@@ -192,10 +173,10 @@ class TestItAsksForNoPlaceToLand:
             _spend(source, "52.10")
 
             window = _window(seed_user, *seed_periods_today[:2])
-            _carry(seed_user, *seed_periods_today[:2])
+            press_carry_forward(seed_user, *seed_periods_today[:2])
 
             assert not window.any_blocked
-            _assert_closed_carrying_nothing(source, "52.10")
+            assert_closed_carrying_nothing(source, "52.10")
 
     def test_a_one_time_item_already_closed_there(self, app, seed_user, seed_periods_today):
         """Its one row in the next paycheck is Paid, which refuses a carry."""
@@ -213,10 +194,10 @@ class TestItAsksForNoPlaceToLand:
             _spend(source, "52.10")
 
             window = _window(seed_user, *seed_periods_today[:2])
-            _carry(seed_user, *seed_periods_today[:2])
+            press_carry_forward(seed_user, *seed_periods_today[:2])
 
             assert not window.any_blocked
-            _assert_closed_carrying_nothing(source, "52.10")
+            assert_closed_carrying_nothing(source, "52.10")
 
     def test_an_empty_row_of_one_closes_where_it_is(self, app, seed_user, seed_periods_today):
         """A $0.00 Gas set to go back is not the empty row that moves (ruling#4902)."""
@@ -226,10 +207,10 @@ class TestItAsksForNoPlaceToLand:
             db.session.commit()
 
             window = _window(seed_user, *seed_periods_today[:2])
-            _carry(seed_user, *seed_periods_today[:2])
+            press_carry_forward(seed_user, *seed_periods_today[:2])
 
             assert window.plans[0].kind == carry_forward_service.PLAN_KIND_RETURNING
-            _assert_closed_carrying_nothing(source, "0.00")
+            assert_closed_carrying_nothing(source, "0.00")
             assert source.pay_period_id == seed_periods_today[0].id
 
 
@@ -255,12 +236,12 @@ class TestOnePaychecksChoice:
             )
             _choose(first, _BACK)
             _spend(first, "52.10")
-            _carry(seed_user, *seed_periods_today[:2])
+            press_carry_forward(seed_user, *seed_periods_today[:2])
             _spend(second, "30.00")
-            _carry(seed_user, *seed_periods_today[1:3])
+            press_carry_forward(seed_user, *seed_periods_today[1:3])
 
-            _assert_closed_carrying_nothing(first, "52.10")
-            _assert_rolled_into(third, "130.00", second)
+            assert_closed_carrying_nothing(first, "52.10")
+            assert_rolled_into(third, "130.00", second)
 
     def test_one_that_normally_goes_back_carries_over_once(
         self, app, seed_user, seed_periods_today,
@@ -272,10 +253,10 @@ class TestOnePaychecksChoice:
             _spend(source, "52.10")
 
             window = _window(seed_user, *seed_periods_today[:2])
-            _carry(seed_user, *seed_periods_today[:2])
+            press_carry_forward(seed_user, *seed_periods_today[:2])
 
             assert window.plans[0].kind == carry_forward_service.PLAN_KIND_ENVELOPE
-            _assert_rolled_into(target, "107.90", source)
+            assert_rolled_into(target, "107.90", source)
 
     def test_the_paycheck_it_leaves_decides_and_not_the_next(
         self, app, seed_user, seed_periods_today,
@@ -288,9 +269,9 @@ class TestOnePaychecksChoice:
             _choose(target, _BACK)
             _spend(source, "52.10")
 
-            _carry(seed_user, *seed_periods_today[:2])
+            press_carry_forward(seed_user, *seed_periods_today[:2])
 
-            _assert_rolled_into(target, "107.90", source)
+            assert_rolled_into(target, "107.90", source)
 
     def test_a_change_of_the_setting_decides_from_its_paycheck_on(
         self, app, seed_user, seed_periods_today,
@@ -308,12 +289,12 @@ class TestOnePaychecksChoice:
             db.session.commit()
             _spend(first, "52.10")
 
-            _carry(seed_user, *seed_periods_today[:2])
-            _assert_rolled_into(second, "107.90", first)
-            _carry(seed_user, *seed_periods_today[1:3])
+            press_carry_forward(seed_user, *seed_periods_today[:2])
+            assert_rolled_into(second, "107.90", first)
+            press_carry_forward(seed_user, *seed_periods_today[1:3])
 
-            _assert_closed_carrying_nothing(second, "0.00")
-            assert _plan_of(third) == Decimal("80.00")
+            assert_closed_carrying_nothing(second, "0.00")
+            assert resolved_amount(third) == Decimal("80.00")
 
 
 class TestOneOfEachKind:
@@ -339,7 +320,7 @@ class TestOneOfEachKind:
 
             window = _window(seed_user, *seed_periods_today[:2])
             with caplog.at_level(logging.INFO):
-                count = _carry(seed_user, *seed_periods_today[:2])
+                count = press_carry_forward(seed_user, *seed_periods_today[:2])
 
             assert [(plan.item.name, plan.kind) for plan in window.plans] == [
                 ("Gas", carry_forward_service.PLAN_KIND_RETURNING),

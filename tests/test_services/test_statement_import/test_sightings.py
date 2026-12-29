@@ -49,16 +49,11 @@ from app.services.statement_import._plan import (
     _refuse_moved_ids,
     _refuse_repeated_ids,
 )
+from tests import _csv_builder as build
 from tests._empty import EMPTY_DICT, EMPTY_LIST
+from tests._statement_rows import a_bank_line, a_line_id, a_sighting, an_import
 from tests._test_helpers import capture_sql_statements
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_sighting,
-    an_import,
-)
 
-from . import _csv_builder as build
-from ._id_builder import an_id
 
 _SECU = StatementSourceEnum.SECU_CHECKING_CSV
 _DAY = date(2026, 3, 2)
@@ -126,7 +121,7 @@ class TestThePairingWithinASource:
             seed_user, statement, posted_on=_DAY, amount="-25.00",
             description="COFFEE", sequence_in_group=0,
         )
-        an_id(held, secu, "FIT-1")
+        a_line_id(held, secu, "FIT-1")
         incoming = [_incoming("REWORDED BY THE BANK", external_id="FIT-1")]
 
         pairing = _pair_group(
@@ -267,7 +262,7 @@ class TestASourceNamesOneLinePerId:
             seed_user, statement, posted_on=_DAY, amount="-25.00",
             description="COFFEE", sequence_in_group=0,
         )
-        an_id(line, secu, "FIT-1")
+        a_line_id(line, secu, "FIT-1")
         moved = [_incoming("COFFEE", external_id="FIT-1", day=date(2026, 3, 9))]
 
         held = _held_ids(seed_user["account"].id, secu, moved)
@@ -288,7 +283,7 @@ class TestASourceNamesOneLinePerId:
             seed_user, statement, posted_on=_DAY, amount="-25.00",
             description="COFFEE", sequence_in_group=0,
         )
-        an_id(line, secu, "FIT-1")
+        a_line_id(line, secu, "FIT-1")
         again = [_incoming("COFFEE", external_id="FIT-1")]
 
         _refuse_moved_ids(again, _held_ids(seed_user["account"].id, secu, again))
@@ -301,7 +296,7 @@ class TestASourceNamesOneLinePerId:
             seed_user, other, posted_on=_DAY, amount="-25.00",
             description="THEIRS", sequence_in_group=0,
         )
-        an_id(line, other.source_id, "FIT-1")
+        a_line_id(line, other.source_id, "FIT-1")
         ours = [_incoming("OURS", external_id="FIT-1", day=date(2026, 3, 9))]
 
         assert _held_ids(seed_user["account"].id, secu, ours) == EMPTY_DICT

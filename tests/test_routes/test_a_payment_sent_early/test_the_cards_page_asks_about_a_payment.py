@@ -32,24 +32,19 @@ from app.services.card_terms import load_card_term_versions
 from app.services.cash_anchor_service import answer_for_the_last_balance
 from app.services.transfer_service import PaymentAnswer, PaymentsUnanswered
 from app.utils.balance_predicates import is_projected
+from tests._card_charges import groceries_envelope, swipe_card
+from tests._card_payments import one_off_payment, payday_payoff
+from tests._card_terms import a_visa_with_no_terms
 from tests._cards import tick_the_purchases
 from tests._events import all_events, event, event_of, shown, side_on, transferred
 from tests._form_controls import press
-from tests.test_routes._statement_forms import form_fields
+from tests._statement_forms import form_fields
+from tests._typed_balances import true_up_card
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _says,
     _stored,
     _window,
 )
-from tests.test_services.test_card_bill_counts_from_its_date import (
-    _envelope,
-    _swipe,
-)
-from tests.test_services.test_card_payment_follows_what_is_owed import (
-    _payoff,
-    _true_up,
-)
-from tests.test_services.test_card_payment_price import _dormant_card, _one_off
 
 from .test_one_window_after_a_cards_balance import (
     _as_he_ticks,
@@ -192,7 +187,7 @@ class TestTheExample:
 
     def test_ticks_that_explain_the_balance_ask_nothing(self, client, card, payment, bought):
         """Nothing was sent: $850.00 typed is what the records come to once both are ticked."""
-        _true_up(card, "850.00", _JAN_28)
+        true_up_card(card, "850.00", _JAN_28)
         _tick_on_the_page(client, card, *bought)
 
         page = _page(client, card)
@@ -215,9 +210,9 @@ class TestWhatItIsAbout:
 
         Jan 28's records then come to the $250.00 he typed, and the $600.00 is Jan 27's.
         """
-        _true_up(card, "250.00", _JAN_27)
+        true_up_card(card, "250.00", _JAN_27)
         tick_the_purchases(card)
-        _true_up(card, "250.00", _JAN_28)
+        true_up_card(card, "250.00", _JAN_28)
         assert bought
 
         box = _box(_page(client, card))
@@ -234,7 +229,7 @@ class TestWhatItIsAbout:
     @pytest.mark.usefixtures("bought")
     def test_no_payment_planned_could_be_it(self, client, card):
         """The card has no payment planned: the line stays, with the whole $600.00."""
-        _true_up(card, "250.00", _JAN_28)
+        true_up_card(card, "250.00", _JAN_28)
         tick_the_purchases(card)
 
         page = _page(client, card)
@@ -261,7 +256,7 @@ class TestWhatItIsAbout:
     @pytest.mark.usefixtures("bought")
     def test_the_line_goes_at_the_next_close(self, seed_user, card):
         """Nothing to answer, so it stands as long as **ruling#5786** says: to the Feb 5 close."""
-        _true_up(card, "250.00", _JAN_28)
+        true_up_card(card, "250.00", _JAN_28)
         tick_the_purchases(card)
         said = {}
         for read_on in (_JAN_28, _FEB_10):
@@ -277,12 +272,12 @@ class TestWhatItIsAbout:
 
     def test_a_card_with_no_terms(self, client, seed_user, seed_periods):
         """Its payments are asked about when its balance is typed, so its page asks too."""
-        card = _dormant_card(seed_user)
-        _payoff(seed_user, card)
-        _true_up(card, "200.00", _JAN_17)
-        envelope = _envelope(seed_user, seed_periods[1], "650.00")
-        _swipe(seed_user, envelope, card, "650.00", _JAN_21)
-        _true_up(card, "250.00", _JAN_28)
+        card = a_visa_with_no_terms(seed_user)
+        payday_payoff(seed_user, card)
+        true_up_card(card, "200.00", _JAN_17)
+        envelope = groceries_envelope(seed_user, seed_periods[1], "650.00")
+        swipe_card(seed_user, envelope, card, "650.00", _JAN_21)
+        true_up_card(card, "250.00", _JAN_28)
         tick_the_purchases(card)
 
         page = _page(client, card)
@@ -295,7 +290,7 @@ class TestWhatItIsAbout:
         self, client, seed_user, seed_periods, card, payment, ends_at,
     ):
         """A $200.00 payment planned since: once it is answered Yes, $400.00 is left to ask."""
-        extra = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_26)
+        extra = one_off_payment(seed_user, card, seed_periods[1], "200.00", _JAN_26)
         box = _box(_page(client, card))
         assert "Is the $200.00 payment" in _says(box)
         assert f"payment_answer-{payment.id}" not in box
@@ -367,7 +362,7 @@ class TestAlreadyCounted:
         *bought* comes first, as in the example.
         """
         request.getfixturevalue("bought")
-        extra = _one_off(seed_user, card, seed_periods[1], "350.00", _JAN_27)
+        extra = one_off_payment(seed_user, card, seed_periods[1], "350.00", _JAN_27)
         transferred(extra, on=_JAN_27)
         db.session.commit()
 
@@ -382,7 +377,7 @@ class TestAlreadyCounted:
         assert f"$250.00 less than your records come to. {named}" in _says(window)
         assert "<a href" not in window, "leaving the window loses what he typed"
 
-        _true_up(card, "250.00", _JAN_28)
+        true_up_card(card, "250.00", _JAN_28)
         tick_the_purchases(card)
         box = _box(_page(client, card))
 
@@ -397,7 +392,7 @@ class TestAlreadyCounted:
     ):
         """Nothing marked Paid, or $100.00 on Jan 12, which Jan 17's $200.00 already had."""
         if one_before:
-            before = _one_off(seed_user, card, seed_periods[0], "100.00", _JAN_12)
+            before = one_off_payment(seed_user, card, seed_periods[0], "100.00", _JAN_12)
             transferred(before, on=_JAN_12)
             db.session.commit()
 
@@ -438,7 +433,7 @@ class TestASaveItRefuses:
     def test_another_balance_typed_since_for_the_same_day(self, client, card, payment):
         """$300.00 stands, not the page's $250.00: it is kept, and the box asks about it."""
         box = _box(_page(client, card))
-        _true_up(card, "300.00", _JAN_28)
+        true_up_card(card, "300.00", _JAN_28)
 
         again = _refused(client, card, box, **_says_yes(box, payment))
 
@@ -457,7 +452,7 @@ class TestASaveItRefuses:
     def test_nothing_is_left_to_ask(self, client, card, payment):
         """$850.00 typed since, what the records come to: it says so and asks nothing."""
         box = _box(_page(client, card))
-        _true_up(card, "850.00", _JAN_28)
+        true_up_card(card, "850.00", _JAN_28)
 
         again = _refused(client, card, box, **_says_yes(box, payment))
 
@@ -510,14 +505,14 @@ class TestASaveItRefuses:
         box = _box(_page(client, card))
         said = _says_yes(box, payment)
         assert _saved(client, box, **said).status_code == 204
-        _one_off(seed_user, card, seed_periods[1], "75.00", _JAN_28)
+        one_off_payment(seed_user, card, seed_periods[1], "75.00", _JAN_28)
 
         assert _saved(client, box, **said).status_code == 204
 
     @pytest.mark.usefixtures("ticked")
     def test_refused_halfway_it_keeps_nothing(self, seed_user, seed_periods, card, payment):
         """The first Yes is recorded and the second is sent after the balance: neither stands."""
-        extra = _one_off(seed_user, card, seed_periods[1], "200.00", _JAN_26)
+        extra = one_off_payment(seed_user, card, seed_periods[1], "200.00", _JAN_26)
         said = {
             extra.id: PaymentAnswer(f"{extra.version_id}-200.00", True, _JAN_26),
             payment.id: PaymentAnswer(
@@ -563,7 +558,7 @@ class TestWhoseItIs:
     @pytest.fixture(name="second_user_card")
     def _second_user_card(self, seed_second_user):
         """Another owner's card."""
-        card = _dormant_card(seed_second_user)
+        card = a_visa_with_no_terms(seed_second_user)
         db.session.commit()
         return card
 

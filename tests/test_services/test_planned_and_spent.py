@@ -10,11 +10,8 @@ import pytest
 from app.services.planned_and_spent import PlannedAndSpent, planned_and_spent
 from tests._cards import add_card
 from tests._events import bought, paid
+from tests._plans import a_plan, day_of, savings_of
 from tests._test_helpers import create_transfer
-
-# Pylint: ``shekel-private-module-import`` -- the plans the event package's own tests are made on.
-# pylint: disable=shekel-private-module-import
-from tests.test_events._plans import a_plan, day_of, savings_of
 
 
 @pytest.mark.parametrize("planned, spent, left, over, variance", [

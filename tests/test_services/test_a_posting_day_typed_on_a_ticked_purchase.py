@@ -24,12 +24,12 @@ from app.extensions import db
 from app.services import cash_ledger, entry_service
 from app.services.balance_at import BalanceContext, cash_balance_at
 from app.services.opening_service import BooksOpening, apply_opening_restatement
+from tests._card_charges import swiped_from_checking
+from tests._card_terms import a_visa
 from tests._events import BankDay, HowKnown, event, shown
+from tests._reconcile_ticks import panel_of, tick_and_save
 from tests._test_helpers import an_entered_day
-from tests.test_services.test_a_card_purchase_waits_for_its_tick import _bought
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import _card
-from tests.test_services.test_card_reconcile_tick_keeps_its_date import _statement, _tick
+from tests._typed_balances import true_up_card
 
 _DEC_30 = date(2025, 12, 30)
 _JAN_1, _JAN_4, _JAN_5, _JAN_8 = (date(2026, 1, day) for day in (1, 4, 5, 8))
@@ -41,11 +41,11 @@ _AROUND = (_JAN_17, _JAN_18, _JAN_19, _JAN_20)
 
 def _ticked(seed_user, seed_periods):
     """The example, ticked: the card, and its purchase."""
-    card = _card(seed_user)
-    purchase = _bought(seed_user, seed_periods, card, _JAN_17)
-    _true_up(card, "250.00", _JAN_18)
-    _true_up(card, "305.00", _JAN_20)
-    assert _tick(_statement(seed_user, card), purchases={purchase.ref}) == 1
+    card = a_visa(seed_user)
+    purchase = swiped_from_checking(seed_user, seed_periods, card, _JAN_17)
+    true_up_card(card, "250.00", _JAN_18)
+    true_up_card(card, "305.00", _JAN_20)
+    assert tick_and_save(panel_of(seed_user, card), purchases={purchase.ref}) == 1
     return card, purchase
 
 
@@ -163,11 +163,11 @@ class TestTheTicksOwnDay:
         $305.00 for Jan 8, ticked there.  The books reopened on Dec 30, the purchase is still
         in the $305.00 alone, so Jan 5 owes 250 + 55 = $305.00.
         """
-        card = _card(seed_user)
-        purchase = _bought(seed_user, seed_periods, card, _JAN_1)
-        _true_up(card, "250.00", _JAN_5)
-        _true_up(card, "305.00", _JAN_8)
-        assert _tick(_statement(seed_user, card), purchases={purchase.ref}) == 1
+        card = a_visa(seed_user)
+        purchase = swiped_from_checking(seed_user, seed_periods, card, _JAN_1)
+        true_up_card(card, "250.00", _JAN_5)
+        true_up_card(card, "305.00", _JAN_8)
+        assert tick_and_save(panel_of(seed_user, card), purchases={purchase.ref}) == 1
         assert _owed(card, (_JAN_4, _JAN_5, _JAN_8)) == ["55.00", "305.00", "305.00"]
 
         opening = cash_ledger.account_opening_fact(card.id)

@@ -18,15 +18,9 @@ from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import parent_of
 from app.services.ledger_lines import loan_key
 from tests._ledger_reads import ledger_net
+from tests.test_integration._live_loan_transfer import loan_and_its_payment, side_leg
 
-from ._helpers import (
-    _derived_cash,
-    _build_derived_loan_transfer,
-    _mark_done_from_leg,
-    _side_leg,
-    _loan_payment_legs,
-    _first_payment,
-)
+from ._helpers import _derived_cash, _mark_done_from_leg, _loan_payment_legs, _first_payment
 
 
 def test_derived_transfer_amount_tracks_escrow_without_regeneration(app, seed_user, seed_periods):
@@ -47,7 +41,7 @@ def test_derived_transfer_amount_tracks_escrow_without_regeneration(app, seed_us
     """
     with app.app_context():
         loan, escrow, scenario_id, template, _rule, _periods = (
-            _build_derived_loan_transfer(seed_user, Decimal("3600.00"))
+            loan_and_its_payment(seed_user, Decimal("3600.00"))
         )
         transfer_recurrence.generate_for_template(
             template, GenerationSchedule.for_period_ids(
@@ -113,7 +107,7 @@ def test_non_derived_transfer_has_no_live_override(app, seed_user, seed_periods)
     """
     with app.app_context():
         loan, _escrow, scenario_id, template, _rule, _periods = (
-            _build_derived_loan_transfer(seed_user, Decimal("3600.00"))
+            loan_and_its_payment(seed_user, Decimal("3600.00"))
         )
         template.settings.derive_from_loan = False
         db.session.flush()
@@ -151,7 +145,7 @@ def test_derived_transfer_due_date_matches_loan_due_date(app, seed_user, seed_pe
     """
     with app.app_context():
         _loan, _escrow, scenario_id, template, _rule, _periods = (
-            _build_derived_loan_transfer(seed_user, Decimal("3600.00"))
+            loan_and_its_payment(seed_user, Decimal("3600.00"))
         )
         created = transfer_recurrence.generate_for_template(
             template, GenerationSchedule.for_period_ids(
@@ -203,7 +197,7 @@ def test_derived_override_is_per_leg_date_aware(app, seed_user, seed_periods):
     """
     with app.app_context():
         loan, escrow, scenario_id, template, _rule, _periods = (
-            _build_derived_loan_transfer(seed_user, Decimal("3600.00"))
+            loan_and_its_payment(seed_user, Decimal("3600.00"))
         )
         transfer_recurrence.generate_for_template(
             template, GenerationSchedule.for_period_ids(
@@ -277,7 +271,7 @@ def test_live_cash_and_split_agree_on_a_mid_window_escrow_change(
     """
     with app.app_context():
         loan, escrow, scenario_id, template, _rule, _periods = (
-            _build_derived_loan_transfer(
+            loan_and_its_payment(
                 seed_user, Decimal("3600.00"),
                 origination_date=date(2026, 2, 1),
             )
@@ -312,7 +306,7 @@ def test_live_cash_and_split_agree_on_a_mid_window_escrow_change(
         assert resp.status_code == 200, resp.data
 
         db.session.expire_all()
-        settled = _side_leg(xfer_id, loan.id)
+        settled = side_leg(xfer_id, loan.id)
         assert settled_contribution(parent_of(settled)) == Decimal("1699.10")
 
         (split,) = loan_ledger.compute_loan_payment_splits(loan.id, scenario_id)
@@ -367,7 +361,7 @@ def test_an_off_day_payment_is_priced_on_its_intervals_installment(
     """
     with app.app_context():
         loan, escrow, scenario_id, template, _rule, _periods = (
-            _build_derived_loan_transfer(
+            loan_and_its_payment(
                 seed_user, Decimal("1200.00"),
                 origination_date=date(2026, 1, 22),
                 payment_day=22, fires_on_day=10,
@@ -396,7 +390,7 @@ def test_an_off_day_payment_is_priced_on_its_intervals_installment(
         assert resp.status_code == 200, resp.data
 
         db.session.expire_all()
-        settled = _side_leg(xfer_id, loan.id)
+        settled = side_leg(xfer_id, loan.id)
         assert settled_contribution(parent_of(settled)) == Decimal("1299.10")
 
         (split,) = loan_ledger.compute_loan_payment_splits(loan.id, scenario_id)
@@ -439,7 +433,7 @@ def test_an_early_extra_is_charged_nothing_in_the_posted_ledger(
     """
     with app.app_context():
         loan, _escrow, scenario_id, template, _rule, _periods = (
-            _build_derived_loan_transfer(
+            loan_and_its_payment(
                 seed_user, Decimal("1200.00"),
                 origination_date=date(2026, 1, 22),
                 payment_day=22, fires_on_day=10,
@@ -458,7 +452,7 @@ def test_an_early_extra_is_charged_nothing_in_the_posted_ledger(
         assert resp.status_code == 200, resp.data
 
         db.session.expire_all()
-        settled = _side_leg(xfer_id, loan.id)
+        settled = side_leg(xfer_id, loan.id)
         assert settled_contribution(parent_of(settled)) == Decimal("1299.10")
 
         (split,) = loan_ledger.compute_loan_payment_splits(loan.id, scenario_id)

@@ -1,4 +1,4 @@
-"""The plans and days the package's own tests make money move on.
+"""The plans and days a test of money that moved is made on.
 
 The days are the owner's bootstrap paycheck's first day and those after it, which are in
 the past, so nothing here depends on the day it runs.

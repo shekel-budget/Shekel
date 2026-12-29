@@ -20,9 +20,9 @@ from app.models.transaction import Transaction
 from app.services.leftover_setting_service import AnswerSave, save_answer
 from tests import _events
 from tests._empty import EMPTY_DICT, EMPTY_LIST
+from tests._statement_forms import form_fields
 from tests._test_helpers import generate_row_of, make_expense_template
-from tests.test_routes._statement_forms import form_fields
-from tests.test_routes.test_one_off_row_doors._helpers import _card, _placed, _submit
+from tests.test_routes._row_cards import placed_one_off, row_card, submit_row_card
 
 _BACK = LeftoverAnswerEnum.BACK_TO_CHECKING
 _OVER = LeftoverAnswerEnum.CARRIES_OVER
@@ -92,7 +92,7 @@ class TestWhatTheCardShows:
         with app.app_context():
             _template, rows = _gas(seed_user, seed_periods_today[_NOW:_NOW + 1])
 
-            html = _card(auth_client, rows[0])
+            html = row_card(auth_client, rows[0])
 
             assert "Money left this paycheck" in html
             assert _buttons(html) == (
@@ -107,9 +107,9 @@ class TestWhatTheCardShows:
         """The other button is pressed, and each says what pressing it would mean."""
         with app.app_context():
             _template, rows = _gas(seed_user, seed_periods_today[_NOW:_NOW + 1])
-            _submit(auth_client, rows[0], **{_PICKED: _id(_BACK)})
+            submit_row_card(auth_client, rows[0], **{_PICKED: _id(_BACK)})
 
-            html = _card(auth_client, rows[0])
+            html = row_card(auth_client, rows[0])
 
             assert _buttons(html) == (
                 [("Back to checking", True), ("Carries over", False)],
@@ -128,7 +128,7 @@ class TestWhatTheCardShows:
             template, rows = _gas(seed_user, seed_periods_today[_NOW:_NOW + 1])
             _set(template, _BACK, seed_periods_today[_NOW])
 
-            html = _card(auth_client, rows[0])
+            html = row_card(auth_client, rows[0])
 
             assert _buttons(html)[1] == "As usual, when you press Carry Forward."
             assert re.findall(r'data-says="([^"]*)"', html) == [
@@ -146,7 +146,7 @@ class TestWhatTheCardShows:
                 seed_user, seed_periods_today[_NOW:_NOW + 1], is_envelope=False,
             )
 
-            html = _card(auth_client, rows[0])
+            html = row_card(auth_client, rows[0])
 
             assert _PICKED not in html
             assert "Money left" not in html
@@ -156,9 +156,9 @@ class TestWhatTheCardShows:
     ):
         """It has the one paycheck, so its own answer is what the card edits."""
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[_NOW], is_envelope=True)
+            row = placed_one_off(seed_user, seed_periods_today[_NOW], is_envelope=True)
 
-            html = _card(auth_client, row)
+            html = row_card(auth_client, row)
 
             assert _PICKED not in html
             assert 'name="leftover_answer_id"' in html
@@ -173,7 +173,7 @@ class TestWhatTheCardShows:
             rows[1].status_id = ref_cache.status_id(StatusEnum.CANCELLED)
             db.session.commit()
 
-            assert [_PICKED in _card(auth_client, row) for row in rows] == [False, False]
+            assert [_PICKED in row_card(auth_client, row) for row in rows] == [False, False]
 
 
 class TestWhatASaveStores:
@@ -186,7 +186,7 @@ class TestWhatASaveStores:
         with app.app_context():
             template, rows = _gas(seed_user, seed_periods_today[_NOW:_NOW + 2])
 
-            resp = _submit(auth_client, rows[0], **{_PICKED: _id(_BACK)})
+            resp = submit_row_card(auth_client, rows[0], **{_PICKED: _id(_BACK)})
 
             assert resp.status_code == 200
             assert _choices() == {seed_periods_today[_NOW].id: _BACK}
@@ -204,9 +204,9 @@ class TestWhatASaveStores:
         """No choice is left, so the paycheck follows the item again."""
         with app.app_context():
             _template, rows = _gas(seed_user, seed_periods_today[_NOW:_NOW + 1])
-            _submit(auth_client, rows[0], **{_PICKED: _id(_BACK)})
+            submit_row_card(auth_client, rows[0], **{_PICKED: _id(_BACK)})
 
-            resp = _submit(auth_client, rows[0], **{_PICKED: _id(_OVER)})
+            resp = submit_row_card(auth_client, rows[0], **{_PICKED: _id(_OVER)})
 
             assert resp.status_code == 200
             assert _choices() == EMPTY_DICT
@@ -223,7 +223,7 @@ class TestWhatASaveStores:
             template, rows = _gas(seed_user, seed_periods_today[_NOW:_NOW + 1])
             row_id = rows[0].id
             drawn = dict(form_fields(
-                _card(auth_client, rows[0]), f"/transactions/{row_id}",
+                row_card(auth_client, rows[0]), f"/transactions/{row_id}",
                 attribute="hx-patch",
             ))
             _set(template, _BACK, seed_periods_today[_NOW])
@@ -247,7 +247,7 @@ class TestWhatASaveStores:
             _template, rows = _gas(seed_user, seed_periods_today[_NOW:_NOW + 1])
             following = seed_periods_today[_NOW + 1]
 
-            resp = _submit(auth_client, rows[0], **{
+            resp = submit_row_card(auth_client, rows[0], **{
                 _PICKED: _id(_BACK), "pay_period_id": str(following.id),
             })
 
@@ -262,7 +262,7 @@ class TestWhatASaveStores:
         with app.app_context():
             _template, rows = _gas(seed_user, seed_periods_today[_NOW:_NOW + 1])
 
-            resp = _submit(auth_client, rows[0], act="paid", **{_PICKED: _id(_BACK)})
+            resp = submit_row_card(auth_client, rows[0], act="paid", **{_PICKED: _id(_BACK)})
 
             assert resp.status_code == 200
             assert _choices() == {seed_periods_today[_NOW].id: _BACK}
@@ -276,10 +276,10 @@ class TestWhatASaveStores:
             _template, rows = _gas(seed_user, seed_periods_today[_NOW:_NOW + 1])
             row_id = rows[0].id
             old = form_fields(
-                _card(auth_client, rows[0]), f"/transactions/{row_id}",
+                row_card(auth_client, rows[0]), f"/transactions/{row_id}",
                 attribute="hx-patch",
             )
-            _submit(auth_client, rows[0], **{_PICKED: _id(_BACK)})
+            submit_row_card(auth_client, rows[0], **{_PICKED: _id(_BACK)})
 
             resp = auth_client.patch(
                 f"/transactions/{row_id}", data=MultiDict([*old, ("notes", "Old")]),
@@ -321,7 +321,7 @@ class TestWhatIsRefused:
             template, rows = _gas(seed_user, seed_periods_today[_NOW:_NOW + 1])
             row_id = rows[0].id
             drawn = dict(form_fields(
-                _card(auth_client, rows[0]), f"/transactions/{row_id}",
+                row_card(auth_client, rows[0]), f"/transactions/{row_id}",
                 attribute="hx-patch",
             ))
             _set(template, _UNPAID, seed_periods_today[_NOW])

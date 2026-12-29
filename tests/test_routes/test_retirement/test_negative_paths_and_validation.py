@@ -11,7 +11,9 @@ from app.models.pension_profile import PensionProfile
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
 from app.models.user import UserSettings
 
-from ._helpers import _create_salary_profile, _create_pension
+from tests._salary_profiles import main_job_profile
+
+from ._helpers import _create_pension
 
 
 class TestRetirementNegativePaths:
@@ -366,7 +368,7 @@ class TestRetirementValidationUX:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_pension_validation_error_preserves_all_fields(self, auth_client, seed_user):
         """All submitted field values are preserved in the re-rendered form on error."""
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         pension = _create_pension(seed_user, db.session, salary_profile=profile)
         resp = auth_client.post(f"/retirement/pension/{pension.id}", data={
             "name": "My Updated Name",
@@ -445,7 +447,7 @@ class TestRetirementValidationUX:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_pension_valid_submission_still_works(self, auth_client, seed_user):
         """Valid pension update still redirects and persists changes (regression)."""
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         pension = _create_pension(seed_user, db.session, salary_profile=profile)
         resp = auth_client.post(f"/retirement/pension/{pension.id}", data={
             "name": "Regression Test",
@@ -556,7 +558,7 @@ class TestRetirementValidationUX:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_pension_select_fields_preserve_selection(self, auth_client, seed_user):
         """Select dropdown preserves the selected salary profile on error re-render."""
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         pension = _create_pension(seed_user, db.session)
         resp = auth_client.post(f"/retirement/pension/{pension.id}", data={
             "name": "Select Test",

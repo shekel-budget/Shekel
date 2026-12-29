@@ -30,9 +30,9 @@ from app.services.statement_import import (
     import_history,
     record_statement,
 )
+from tests import _csv_builder as build
+from tests._statement_rows import seed_import
 
-from . import _csv_builder as build
-from ._placement_builder import _seed_import
 
 _FILE_CHAIN = StatementBalanceEvidenceEnum.FILE_CHAIN
 _CORROBORATED = StatementBalanceEvidenceEnum.CORROBORATED
@@ -120,12 +120,12 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
         """A card's file declares its own days, so the second can end later
         and still hold no new line: 965.00 on 03-10 and on 03-12 is one
         figure said twice."""
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="965.00",
             effective_on=date(2026, 3, 10), file_name="one.csv",
             lines=[(date(2026, 3, 5), "-10.00"), (date(2026, 3, 10), "-5.00")],
         )
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="965.00",
             effective_on=date(2026, 3, 12), file_name="quiet.csv",
             period=(date(2026, 3, 11), date(2026, 3, 12)),
@@ -137,12 +137,12 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
 
     def test_one_cent_apart_confirms_nothing(self, seed_user):
         """962.01 is a cent more than 965.00 less 3.00."""
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="965.00",
             effective_on=date(2026, 3, 10), file_name="one.csv",
             lines=[(date(2026, 3, 10), "-5.00")],
         )
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="962.01",
             effective_on=date(2026, 3, 12), file_name="two.csv",
             lines=[(date(2026, 3, 11), "-1.00"), (date(2026, 3, 12), "-2.00")],
@@ -155,12 +155,12 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
     def test_agreement_across_a_gap_confirms_nothing(self, seed_user):
         """965.00 on 03-10 less 7.00 on 03-20 is 958.00, and 03-11..03-19 were
         imported by nobody: whatever moved on them is in neither sum."""
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="965.00",
             effective_on=date(2026, 3, 10), file_name="one.csv",
             lines=[(date(2026, 3, 10), "-5.00")],
         )
-        _seed_import(
+        seed_import(
             seed_user["account"], stated="958.00",
             effective_on=date(2026, 3, 20), file_name="two.csv",
             lines=[(date(2026, 3, 20), "-7.00")],
@@ -194,7 +194,7 @@ class TestTwoStatementsThatAgreeConfirmEachOther:
             ("two.csv", "962.00", (date(2026, 3, 12), "-3.00")),
             ("odd.csv", "900.00", (date(2026, 3, 20), "-7.00")),
         ):
-            _seed_import(
+            seed_import(
                 seed_user["account"], stated=stated, effective_on=line[0],
                 file_name=name, lines=[line],
                 period=(date(2026, 3, 5), date(2026, 3, 20)),

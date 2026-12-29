@@ -28,12 +28,7 @@ from pathlib import Path
 import pytest
 
 from tests._repo_root import REPO_ROOT
-from tests.test_scripts._shell import (
-    docker_stub,
-    every_function_text,
-    run_bash,
-    section_text,
-)
+from tests._shell import docker_stub, every_function_text, run_bash, section_text
 
 _BACKUP_LIB = REPO_ROOT / "scripts" / "_backup_lib.sh"
 _VERIFY = REPO_ROOT / "scripts" / "verify_backup.sh"

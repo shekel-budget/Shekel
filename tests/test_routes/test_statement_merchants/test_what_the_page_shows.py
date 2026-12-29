@@ -11,8 +11,8 @@ from app.services import auth_service
 from app.routes.accounts.statement_merchants import SEARCH_MAX_LENGTH
 from app.services.statement_match import DIRECTORY_LIMIT
 from tests._empty import EMPTY_DICT
+from tests._statement_forms import rule_form_controls
 from tests._statement_rows import a_bank_line, a_merchant, a_rule, an_import, the_merchant_id
-from tests.test_routes._statement_forms import rule_form_controls
 
 from ._helpers import (
     _CARD_PAYMENT, _url, _page, _filters, _edit_links, _save_action, _search_url, _rows, _rule_of,

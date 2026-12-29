@@ -3,7 +3,8 @@
 A card's Cash back, Interest and Fees are one table told apart by a kind
 (:mod:`app.services.card_item`).  Most tests want the Cash back item alone, so
 the kind is said here once (:func:`held_cash_back_item`,
-:func:`cash_back_item_for`).  A test of a revision older than that table steps
+:func:`cash_back_item_for`), beside a redemption the owner made by hand
+(:func:`redeemed_by_hand`).  A test of a revision older than that table steps
 below it first (:func:`below_the_card_items`).
 """
 
@@ -11,15 +12,18 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from decimal import Decimal
 
-from app.enums import CardItemKindEnum
+from app.enums import CardItemKindEnum, MovementFigureSourceEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
+from app.services.card_cash_back import REDEEMED_BY_HAND, Redemption, place_redemption
 from app.services.card_item import card_item_for, held_item
 from app.services.entry_service import update_entry
 from app.services.one_off import place_row_of
+from app.services.stated_figure import StatedFigure
 from tests._events import bought, paid, purchases_of
+from tests._review_pass import a_scope
 from tests._test_helpers import (
     derived_span,
     load_migration_module,
@@ -162,6 +166,38 @@ def run_below_the_card_items(callable_: Callable[[], None], db_session) -> None:
         run_migration_callable(callable_, db_session)
 
 
+def redeemed_by_hand(seed_user, card, amount, *, on):
+    """Record a redemption the owner made on *card*, as the Redeem door writes it; committed.
+
+    The door's own refusals (a day the opening holds, a day to come) are not
+    asked: a case about something else states what it needs of the card.
+
+    Args:
+        seed_user: The seeded user bundle.
+        card: The card it is on.
+        amount: What the card paid out, as a string.
+        on: The day the owner made it.  One the bank has shown too is given its
+            line afterwards, by :func:`tests._events.shown`.
+
+    Returns:
+        The redemption, as the app's reader says it.
+    """
+    placed = place_redemption(
+        card, a_scope(seed_user, card).period_holding(on, "this redemption"),
+        Redemption(
+            on=on,
+            paid_out=StatedFigure(
+                amount=Decimal(amount), source=MovementFigureSourceEnum.TYPED,
+            ),
+            description=REDEEMED_BY_HAND,
+            posted=None,
+        ),
+        scenario_id=seed_user["scenario"].id,
+    )
+    db.session.commit()
+    return placed.entry
+
+
 __all__ = [
     "CASH_BACK_ITEM_NAME",
     "RULE_KIND_MIGRATION",
@@ -170,6 +206,7 @@ __all__ = [
     "charged_under",
     "down_past_the_card_items",
     "held_cash_back_item",
+    "redeemed_by_hand",
     "run_below_the_card_items",
     "up_past_the_card_items",
 ]

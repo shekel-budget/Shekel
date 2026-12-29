@@ -16,9 +16,8 @@ from app.services.statement_match import (
     TransferCreation,
     apply_reviewed,
 )
-
-from .._builders import a_scope
-from ._helpers import MOVED, a_card, a_line, a_savings, transfers_of
+from tests._made_transfers import MOVED, a_card, a_savings, a_transfer_line, transfers_of
+from tests._review_pass import a_scope
 
 
 def _creation(line, other):
@@ -40,7 +39,7 @@ class TestThePassReportsIt:
     def test_a_transfer_is_counted_as_one_and_as_nothing_else(self, seed_user):
         """It is not a purchase, a deposit, a residual or a row marked settled."""
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
         outcome = apply_reviewed(_batch(_creation(line, savings)), a_scope(seed_user))
 
@@ -56,7 +55,7 @@ class TestThePassReportsIt:
     def test_the_receipt_names_the_figure_the_day_and_the_transfer(self, seed_user):
         """In the BANK's direction: -500.00 left Checking."""
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
         outcome = apply_reviewed(_batch(_creation(line, savings)), a_scope(seed_user))
 
@@ -72,7 +71,7 @@ class TestThePassReportsIt:
     def test_on_the_cards_line_the_receipt_says_the_bank_paid_in(self, seed_user):
         """The other direction: +500.00 arrived on the card, from Checking."""
         card = a_card(seed_user)
-        line = a_line(seed_user, account=card, amount=str(MOVED))
+        line = a_transfer_line(seed_user, account=card, amount=str(MOVED))
 
         outcome = apply_reviewed(
             _batch(_creation(line, seed_user["account"])),
@@ -90,7 +89,7 @@ class TestThePassReportsIt:
     def test_the_pass_receipt_says_a_transfer_was_recorded(self, app, seed_user):
         """The page's receipt renders the count's own line, and no "Nothing moved"."""
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
         outcome = apply_reviewed(_batch(_creation(line, savings)), a_scope(seed_user))
 
         with app.test_request_context():
@@ -110,8 +109,8 @@ class TestThePassReportsIt:
         savings = a_savings(seed_user)
         archived = a_savings(seed_user, name="Old Jar")
         archived.is_active = False
-        refused_line = a_line(seed_user, ordinal=0)
-        landed_line = a_line(seed_user, ordinal=1)
+        refused_line = a_transfer_line(seed_user, ordinal=0)
+        landed_line = a_transfer_line(seed_user, ordinal=1)
 
         outcome = apply_reviewed(
             _batch(
@@ -136,8 +135,8 @@ class TestTheBatchCarriesIt:
     def test_its_lines_are_among_the_pass_lines_and_its_items_counted(self, seed_user):
         """``line_ids`` is what ``lock_lines`` locks first; ``item_count`` what the log counts."""
         savings = a_savings(seed_user)
-        first = a_line(seed_user, ordinal=0)
-        second = a_line(seed_user, ordinal=1)
+        first = a_transfer_line(seed_user, ordinal=0)
+        second = a_transfer_line(seed_user, ordinal=1)
 
         batch = _batch(_creation(first, savings), _creation(second, savings))
 
@@ -147,7 +146,7 @@ class TestTheBatchCarriesIt:
     def test_a_standing_rule_may_not_carry_one(self, seed_user):
         """No standing answer says a line is a transfer, so a rule pass carrying one is a bug."""
         savings = a_savings(seed_user)
-        line = a_line(seed_user)
+        line = a_transfer_line(seed_user)
 
         with pytest.raises(ValueError, match="cannot carry a transfer"):
             _batch(_creation(line, savings), consent=Consent.STANDING)

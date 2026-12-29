@@ -11,18 +11,12 @@ from app.services import balance_at, status_seam, transaction_service
 from app.services.statement_match import NewEnvelope
 
 from tests._events import events_of, payment_of
+from tests._filed_lines import add_purchase
 from tests._ledger_reads import linked_key_of, nets_by_key_and_day
+from tests._ledger_rows import a_purchase, a_transaction
 from tests._paid_on import paid_on
-from tests._test_helpers import an_entered_day
-
-from tests.test_services.test_statement_match._builders import (
-    add_purchase,
-    a_bank_line,
-    a_later_period,
-    a_purchase,
-    a_transaction,
-    an_import,
-)
+from tests._statement_rows import a_bank_line, an_import
+from tests._test_helpers import a_later_period, an_entered_day
 
 from ._helpers import _batch, _creation, _what_moved
 

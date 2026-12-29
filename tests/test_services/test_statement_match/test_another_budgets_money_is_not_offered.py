@@ -19,14 +19,11 @@ from app.extensions import db
 from app.models.scenario import Scenario
 from tests._empty import EMPTY_TUPLE
 from tests._events import bought, paid, transferred
+from tests._plans import day_of, savings_of
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_transfer, one_off_row_of
 
-# Pylint: ``shekel-private-module-import`` -- the plans the event package's own tests are
-# made on.
-# pylint: disable=shekel-private-module-import
-from tests.test_events._plans import day_of, savings_of
-
-from ._builders import a_bank_line, a_scope, an_import
 
 #: What Checking's own page offers of one budget, and what it reads on Savings.
 _ON_CHECKING = [

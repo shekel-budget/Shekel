@@ -11,15 +11,9 @@ from app.services.balance_at import BalanceContext
 from app.services.statement_match import release_match
 
 from tests._events import BankDay, HowKnown, event, in_balance, payment_of
+from tests._ledger_rows import a_purchase, a_transaction, an_assertion
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_settled_cash_transaction
-
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_purchase,
-    a_transaction,
-    an_assertion,
-    an_import,
-)
 
 from ._helpers import _posted_cash_by_day, _submit
 
@@ -47,7 +41,7 @@ def _balance_on(seed_user, day):
 class TestARedatedSettleLeavesNoMovementBehind:
     """Finding **N-324**: every day assertion here had nothing on the OLD day.
 
-    ``_builders.a_transaction`` wrote ``status_id`` and ``settled_on``
+    ``a_transaction`` wrote ``status_id`` and ``settled_on``
     straight through the ORM until step#6466, and those rows held
     no ledger postings while the stored ledger lived, so a defect that left
     the OLD day's posting behind on a re-dated settle, the classic

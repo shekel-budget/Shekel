@@ -32,8 +32,11 @@ from app.services.statement_match._resolve import resolve_lines, resolve_rows
 from app.services.statement_match._sentence import for_accepted
 from app.utils.log_events import EVT_STATEMENT_MATCH_WITHDRAWN
 from tests._events import Plan, made_by
+from tests._match_submission import a_submission
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 
-from ._builders import a_bank_line, a_savings_account, a_scope, a_submission, an_import
+from ._builders import a_savings_account
 
 #: The transfer's figure, and the bank's for each side's line.
 _AMOUNT = Decimal("250.00")

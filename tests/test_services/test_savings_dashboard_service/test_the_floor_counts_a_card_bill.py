@@ -30,17 +30,17 @@ from app.extensions import db
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
+from tests._card_charges import plan_charge
+from tests._card_payments import worked_out_payment
+from tests._card_terms import a_visa
+from tests._recurring_items import repeating_transfer
 from tests._test_helpers import (
     create_savings_account,
     freeze_today,
     make_expense_template,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
-from tests.test_services.test_card_payment_price import _card, _spend, _works_out
-from tests.test_services.test_the_recurring_page_counts_a_card_bill_once import (
-    _phone_on_the_card,
-    _plain_transfer,
-)
+from tests.test_services.test_the_recurring_page_counts_a_card_bill_once import _phone_on_the_card
 
 _JAN_5 = date(2026, 1, 5)
 _HUNDRED_A_PAYCHECK = Decimal("216.67")  # a month: 100 * 26 / 12
@@ -76,11 +76,11 @@ def test_a_bill_on_the_card_counts_and_its_payment_does_not(
     $0.00 row holding the payment.  The phone counted in neither.
     """
     freeze_today(monkeypatch, _JAN_5)
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     _water_from_checking(seed_user)
     _phone_on_the_card(seed_user, card)
-    _spend(seed_user, card, seed_periods[0], "2000.00", date(2026, 1, 3))
-    _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+    plan_charge(seed_user, card, seed_periods[0], "2000.00", date(2026, 1, 3))
+    worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
     assert _floor(seed_user) == _FIFTY_A_PAYCHECK + _HUNDRED_A_PAYCHECK
 
@@ -95,17 +95,17 @@ def test_a_card_paid_from_savings_counts_none_of_its_bills(seed_user, monkeypatc
     in: any transfer from checking into the card counted them all until task#3898.
     """
     freeze_today(monkeypatch, _JAN_5)
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     savings = create_savings_account(
         seed_user, db.session, "Savings", Decimal("500.00"),
     )
     _water_from_checking(seed_user)
     _phone_on_the_card(seed_user, card)
-    _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE, paid_from=savings)
+    worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE, paid_from=savings)
 
     assert _floor(seed_user) == _FIFTY_A_PAYCHECK
 
-    _plain_transfer(
+    repeating_transfer(
         seed_user, card, "100.00", MONTHLY, "Extra to the Visa", fires_on_day=15,
     )
 
@@ -121,10 +121,10 @@ def test_an_archived_cards_bills_are_not_counted(seed_user, monkeypatch):
     control, the same card active: 108.33 + 216.67 = $325.00.
     """
     freeze_today(monkeypatch, _JAN_5)
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     _water_from_checking(seed_user)
     _phone_on_the_card(seed_user, card)
-    payment = _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+    payment = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
     assert _floor(seed_user) == _FIFTY_A_PAYCHECK + _HUNDRED_A_PAYCHECK
 
@@ -143,10 +143,10 @@ def test_a_fixed_amount_sent_to_the_card_is_not_counted(seed_user, monkeypatch):
     paycheck to savings from checking, still counts: 216.67 + 108.33 = $325.00.
     """
     freeze_today(monkeypatch, _JAN_5)
-    card = _card(seed_user)
+    card = a_visa(seed_user)
     _phone_on_the_card(seed_user, card)
-    _works_out(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-    _plain_transfer(
+    worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+    repeating_transfer(
         seed_user, card, "500.00", MONTHLY, "Extra to the Visa", fires_on_day=15,
     )
 
@@ -155,6 +155,6 @@ def test_a_fixed_amount_sent_to_the_card_is_not_counted(seed_user, monkeypatch):
     savings = create_savings_account(
         seed_user, db.session, "Savings", Decimal("500.00"),
     )
-    _plain_transfer(seed_user, savings, "50.00", EVERY_PERIOD, "To savings")
+    repeating_transfer(seed_user, savings, "50.00", EVERY_PERIOD, "To savings")
 
     assert _floor(seed_user) == _HUNDRED_A_PAYCHECK + _FIFTY_A_PAYCHECK

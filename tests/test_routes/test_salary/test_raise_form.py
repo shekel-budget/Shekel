@@ -38,8 +38,8 @@ from app.models.salary_raise import SalaryRaise
 from app.services.salary_raises import RAISE_YEAR_MAX, RAISE_YEAR_MIN
 from app.utils.error_fragments import DESIGNED_FRAGMENT_HEADER
 from tests._form_controls import rendered_form_choices, rendered_form_controls
+from tests._salary_profiles import day_job_profile
 
-from ._helpers import _create_profile
 
 #: The one-method rule's sentence (ruling#3135), said for both and neither.
 ONE_METHOD = "Enter the raise as either a percentage or a flat amount a year, but not both."
@@ -153,7 +153,7 @@ def profile_fixture(request, seed_user):
     over, needed for its rows, never read.
     """
     request.getfixturevalue("seed_periods")
-    return _create_profile(seed_user)
+    return day_job_profile(seed_user)
 
 
 class TestTheRenderedFormPosts:

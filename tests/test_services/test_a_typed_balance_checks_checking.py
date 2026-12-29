@@ -20,7 +20,9 @@ from app.enums import AcctCategoryEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.ref import AccountType
-from app.services.balance_at import BalanceContext, cash_balance_at, cash_daily_facts_series
+from app.services.balance_at import (
+    BalanceContext, cash_balance_at, cash_daily_facts_series, grid_balance_view,
+)
 from app.services.ledger_lines import linked_key
 from app.utils.dates import display_today
 from tests._ledger_reads import unbudgeted_lines
@@ -31,7 +33,6 @@ from tests._test_helpers import (
     create_settled_cash_transaction,
     settle_instant_on,
 )
-from tests.test_services.test_cash_period_view._helpers import _view
 
 _JAN = {day: date(2026, 1, day) for day in range(1, 32)}
 
@@ -101,22 +102,28 @@ class TestWhichAccountsItChecks:
         assert _holds(seed_user, account) == ["0.00", "-100.00", "500.00", "460.00"]
 
 
+def _columns(seed_user, account):
+    """``{pay period: the grid's column of *account*}``, off a fresh pass on Jan 20."""
+    ctx = BalanceContext.build(seed_user["user"].id, as_of=_JAN[20])
+    return grid_balance_view(account, ctx).columns
+
+
 class TestTheRestOfWhatIsReadOffIt:
     """The seeded Checking, opened with $1,000.00, its paychecks and its days."""
 
     def test_no_paycheck_column_moves(self, seed_user, seed_periods):
         """Every figure of every column is what it was, and none names a gap with the bank."""
-        checking, scenario = seed_user["account"], seed_user["scenario"]
+        checking = seed_user["account"]
         create_settled_cash_transaction(
             seed_user, seed_periods[0], Decimal("100.00"), settled_on=_JAN[8],
         )
         db.session.commit()
-        before = _view(checking, scenario, seed_periods)
+        before = _columns(seed_user, checking)
         assert before[seed_periods[0].id].balance == Decimal("900.00")
 
         _types_500_for_jan_10(checking)
 
-        after = _view(checking, scenario, seed_periods)
+        after = _columns(seed_user, checking)
         assert after == before
         assert {figures.book_vs_bank for figures in after.values()} == {Decimal("0.00")}
 

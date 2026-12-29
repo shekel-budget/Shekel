@@ -10,9 +10,8 @@ from app.models.transaction import Transaction
 from app.services import status_seam
 from app.services.statement_match import NewEnvelope
 from tests._events import event, events_of
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import last_covered_day, resolved_amount, is_an_envelope
-
-from tests.test_services.test_statement_match._builders import a_bank_line, an_import
 
 from ._helpers import _closed_from_purchases, _record
 

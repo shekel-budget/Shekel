@@ -19,11 +19,8 @@ import pytest
 from tests._cards import add_card, add_savings
 from tests._events import bought, matched
 from tests._purchase_list import groceries_envelope, list_page, list_url
+from tests._statement_rows import a_bank_line, an_import
 
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are the one way a test
-# stages a bank line, as ``test_cc5_4a5b_purchase_and_credit_doors`` says.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import a_bank_line, an_import
 
 #: A store as long as the longest on record, 33 letters.
 _LONG_STORE = "Farmers market stand by the river"

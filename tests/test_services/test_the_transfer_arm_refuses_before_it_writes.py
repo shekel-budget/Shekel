@@ -60,6 +60,7 @@ from tests._events import (
     matched,
     matches,
 )
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
     an_observed_day,
@@ -71,14 +72,6 @@ from tests._test_helpers import (
     refused_by_database_rule,
     restate_account_opening,
     typed,
-)
-# Pylint: ``shekel-private-module-import`` -- the statement-match builders are
-# the one way a test stages a bank line, a scope and an accepted act as the
-# app does; the convention ``test_statement_reconcile`` keeps.
-# pylint: disable=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    an_import,
 )
 
 _AMOUNT = Decimal("500.00")

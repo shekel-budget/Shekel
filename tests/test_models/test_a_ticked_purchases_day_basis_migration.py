@@ -15,18 +15,17 @@ from sqlalchemy import text
 from app.extensions import db
 from app.services import entry_service, money_writer
 from app.services.cash_ledger import governing_anchor
+from tests._card_charges import groceries_envelope, pharmacy_put_on_the_card
+from tests._card_terms import a_visa
 from tests._events import bought, event_of
+from tests._reconcile_ticks import panel_of, tick_and_save
 from tests._test_helpers import (
     add_txn,
     an_entered_day,
     load_migration_module,
     run_migration_callable,
 )
-from tests.test_services.test_a_credit_row_waits_for_its_tick import _put_on_the_card
-from tests.test_services.test_card_bill_counts_from_its_date import _envelope
-from tests.test_services.test_card_payment_follows_what_is_owed import _true_up
-from tests.test_services.test_card_payment_price import _card
-from tests.test_services.test_card_reconcile_tick_keeps_its_date import _statement, _tick
+from tests._typed_balances import true_up_card
 
 _MIGRATION = load_migration_module(
     "e4a9c1f7b360_a_ticked_purchases_day_is_known_by_its_balance.py",
@@ -65,20 +64,20 @@ def _as_the_older_code_left_it(ref):
 
 def test_the_upgrade_takes_each_ticked_purchase_and_nothing_else(seed_user, seed_periods):
     """One purchase ticked on the card moves; a bill, a Credit row and a typed day stay."""
-    card = _card(seed_user)
-    envelope = _envelope(seed_user, seed_periods[1], "500.00")
+    card = a_visa(seed_user)
+    envelope = groceries_envelope(seed_user, seed_periods[1], "500.00")
     ticked = bought(envelope, Decimal("55.00"), _JAN_17, account=card)
     dated = bought(envelope, Decimal("40.00"), _JAN_16, account=card)
     _type(seed_user, dated, _JAN_16)
-    credit = _put_on_the_card(seed_user, seed_periods, _JAN_15)
+    credit = pharmacy_put_on_the_card(seed_user, seed_periods, _JAN_15)
     bill = add_txn(
         db.session, seed_user, seed_periods[1], "Parking", Decimal("10.00"),
         due_date=_JAN_14, account=card,
     )
     db.session.commit()
-    _true_up(card, "305.00", _JAN_20)
-    assert _tick(
-        _statement(seed_user, card), purchases={ticked.ref, credit.ref}, rows={bill.id},
+    true_up_card(card, "305.00", _JAN_20)
+    assert tick_and_save(
+        panel_of(seed_user, card), purchases={ticked.ref, credit.ref}, rows={bill.id},
     ) == 3
     paid = event_of(bill).ref
     _as_the_older_code_left_it(ticked.ref)
@@ -95,12 +94,12 @@ def test_the_downgrade_keeps_a_tick_and_ends_one_whose_day_was_typed(
     seed_user, seed_periods,
 ):
     """Down, each says ``entered``, and the one Posted Jan 18 names no balance.  Up, so still."""
-    card = _card(seed_user)
-    envelope = _envelope(seed_user, seed_periods[1], "500.00")
+    card = a_visa(seed_user)
+    envelope = groceries_envelope(seed_user, seed_periods[1], "500.00")
     ticked = bought(envelope, Decimal("55.00"), _JAN_17, account=card)
     dated = bought(envelope, Decimal("40.00"), _JAN_16, account=card)
-    _true_up(card, "305.00", _JAN_20)
-    assert _tick(_statement(seed_user, card), purchases={ticked.ref, dated.ref}) == 2
+    true_up_card(card, "305.00", _JAN_20)
+    assert tick_and_save(panel_of(seed_user, card), purchases={ticked.ref, dated.ref}) == 2
     _type(seed_user, dated, _JAN_18)
     # Said again, so the case holds whichever days end a tick.
     money_writer.in_balance({dated.ref}, governing_anchor(card.id).anchor_id)

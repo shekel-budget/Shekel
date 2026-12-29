@@ -9,7 +9,7 @@ and the hand-build workbench.
 hand-picked payload is written by the same person as the template, so the two
 agree about a mistake as readily as about the truth -- and this arc has paid
 for that twice, once shipping a destination arm that was DEAD in a browser.
-:func:`~tests.test_routes._statement_forms.reconcile_form_fields` scrapes what
+:func:`~tests._statement_forms.reconcile_form_fields` scrapes what
 a browser would submit, unticked checkboxes and all.
 
 **The ownership 404s are PAIRED with a case asserting the URL still routes.**

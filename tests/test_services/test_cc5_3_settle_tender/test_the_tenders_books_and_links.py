@@ -26,19 +26,12 @@ from app.services.cash_ledger import account_opening_fact
 from app.services.transaction_service import settle_transaction
 from tests._cards import add_savings
 from tests._events import BankDay, HowKnown, events_of, in_balance, reopened, shown
+from tests._ledger_rows import a_transaction, an_assertion
+from tests._match_submission import a_submission
+from tests._reconcile_ticks import balance_typed_for
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_entered_day, typed
-from tests.test_services.test_reconcile_service._helpers import _statement
-# Pylint: ``shekel-private-module-import`` -- the one way a test stages a bank
-# line and a bill as the statement-match suites do.
-# pylint: disable-next=shekel-private-module-import
-from tests.test_services.test_statement_match._builders import (
-    a_bank_line,
-    a_scope,
-    a_submission,
-    a_transaction,
-    an_assertion,
-    an_import,
-)
 
 from ._helpers import (
     _ONE_DAY,
@@ -367,7 +360,7 @@ class TestAPaymentElsewhereTakesNoLinkOfTheRowsAccount:
             observed_on = seed_periods[0].start_date + timedelta(days=3)
             statement = reconcile_service.Statement(
                 pay_calendar.calendar_for(seed_user["user"].id), savings.id,
-                _statement(savings.id, observed_on), seed_user["scenario"].id,
+                balance_typed_for(savings.id, observed_on), seed_user["scenario"].id,
             )
             settled = reconcile_service.record_reconciliation(
                 statement,

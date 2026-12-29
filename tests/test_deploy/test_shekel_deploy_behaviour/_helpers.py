@@ -18,9 +18,9 @@ from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
 # The address the script pulls from, from the one module that reads the repository it names.
 from tests.test_deploy._repository import image_address
+from tests.test_deploy._stub_database import ROOM, ROWS, make_clusters
 from tests.test_deploy.installed_tree import TREE_FILES, TREE_LINKS
 
-from ._stub_database import ROOM, ROWS, make_clusters
 from ._stub_programs import _FAKE_ANSWERS, _write_fake_docker, _write_fake_pacman
 
 

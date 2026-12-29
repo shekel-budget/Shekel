@@ -15,13 +15,13 @@ import subprocess
 
 import pytest
 from tests._empty import EMPTY_LIST
+from tests.test_deploy._stub_database import DATABASE, ROWS, STARTS, VOLUME
 
 from ._helpers import (
     Command, Machine, Schema, _COMPOSE_FAILS, _HEALTHY, _MIGRATION_BEARING, _NEW, _NO_MIGRATIONS,
     _OLD, _STEP_3_ROLLED_BACK, _UNHEALTHY, _as_read, _commit, _said, _stopped_while_it_stalls,
     _version,
 )
-from ._stub_database import DATABASE, ROWS, STARTS, VOLUME
 from .test_the_emergency_command import _alerts, _titles
 from .test_the_restore import _changed_nothing, _dump, _restore
 

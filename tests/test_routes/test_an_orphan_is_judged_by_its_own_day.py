@@ -20,6 +20,7 @@ placed into the paycheck starting ON OR AFTER its occurrence, the shape of
 production row 788, which the revert refusal holds.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -43,6 +44,8 @@ from app.services.pay_calendar import calendar_for
 from app.services.planned_rows_books import definition_edit_refusal
 from app.utils.books_boundary import BooksDay
 from app.utils.dates import display_today
+from tests._definition_edits import as_flashed
+from tests._planned_rows import account_opened_early, account_with_planned_rows, schedule_over
 from tests._test_helpers import (
     clear_the_schedule,
     make_cadence_rule,
@@ -51,21 +54,13 @@ from tests._test_helpers import (
 )
 from tests.oracles.recurrence_baseline import MONTHLY_FIRST
 from tests.test_routes.test_a_revert_below_the_books import _projected, _rendered
-from tests.test_routes.test_archived_rows_bound_the_books import (
-    _flashed,
-    _fresh,
-    _restate_directly,
-)
+from tests.test_routes.test_archived_rows_bound_the_books import _fresh, _restate_directly
 from tests.test_routes.test_definition_edit_strands_no_row import (
     _a_save_made_today,
     _account_opened_on,
 )
-from tests.test_services.test_opening_restatement_planned_rows import (
-    _ONE_DAY,
-    _account_opened_early,
-    _account_with_projected_rows,
-    _schedule,
-)
+
+_ONE_DAY = timedelta(days=1)
 
 
 class TestTheOpeningDoor:
@@ -76,7 +71,7 @@ class TestTheOpeningDoor:
     ):
         """The review's P5: the start moved later, the books restated onto the first old row."""
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
+            account, rows = account_with_planned_rows(seed_user, seed_periods)
             (first, _second), _template = _orphaned(rows)
 
             with pytest.raises(ValidationError) as refused:
@@ -93,7 +88,7 @@ class TestTheOpeningDoor:
     def test_the_day_before_the_first_orphan_is_accepted(self, app, seed_user, seed_periods):
         """The other side, so a strict comparison for the inclusive one fails a test."""
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
+            account, rows = account_with_planned_rows(seed_user, seed_periods)
             (first, _second), _template = _orphaned(rows)
 
             outcome = apply_opening_restatement(
@@ -112,7 +107,7 @@ class TestTheOpeningDoor:
         the restatement is refused with R-PC93's archived-row words.
         """
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
+            account, rows = account_with_planned_rows(seed_user, seed_periods)
             db.session.commit()
             first = min(rows, key=lambda row: row.occurs_on)
             first_due, template_id = first.due_date, first.template_id
@@ -152,7 +147,7 @@ class TestTheUnarchive:
         restore into it.  Every other hidden row comes back.
         """
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
+            account, rows = account_with_planned_rows(seed_user, seed_periods)
             db.session.commit()
             template_id = rows[0].template_id
             assert auth_client.post(
@@ -170,7 +165,7 @@ class TestTheUnarchive:
             )
 
             assert resp.status_code == 200
-            assert _flashed(
+            assert as_flashed(
                 f"2 items due {first_due.isoformat()} to "
                 f"{second_due.isoformat()} stay deleted: they fall inside "
                 f"{account.name}'s books, which open {second_due.isoformat()}."
@@ -274,7 +269,7 @@ class TestTheRevert:
     ):
         """Setting a cancelled orphan back to projected inside its books is refused (400)."""
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
+            account, rows = account_with_planned_rows(seed_user, seed_periods)
             db.session.commit()
             (first, _second), _template = _orphaned(rows)
             db.session.commit()
@@ -302,7 +297,7 @@ class TestTheRevert:
     ):
         """The other side of the orphan's own day."""
         with app.app_context():
-            account, rows = _account_with_projected_rows(seed_user, seed_periods)
+            account, rows = account_with_planned_rows(seed_user, seed_periods)
             db.session.commit()
             (first, _second), _template = _orphaned(rows)
             db.session.commit()
@@ -325,7 +320,7 @@ class TestTheRevert:
     ):
         """Review M2: the revert's envelope wording, which no test graded (R-PC89)."""
         with app.app_context():
-            account, rows = _account_with_projected_rows(
+            account, rows = account_with_planned_rows(
                 seed_user, seed_periods, is_envelope=True,
             )
             db.session.commit()
@@ -359,7 +354,7 @@ class TestTheRevert:
         set back to projected.
         """
         with app.app_context():
-            account = _account_opened_early(seed_user)
+            account = account_opened_early(seed_user)
             first_payday = seed_periods[0].start_date
             row = _first_row_of_a_monthly_first_bill(
                 seed_user, seed_periods, account, first_payday - _ONE_DAY,
@@ -437,7 +432,7 @@ def _orphaned(rows):
 
 def _first_row_cancelled(seed_user, seed_periods):
     """An every-paycheck rent's rows in date order, the first one cancelled."""
-    _account, rows = _account_with_projected_rows(seed_user, seed_periods)
+    _account, rows = account_with_planned_rows(seed_user, seed_periods)
     ordered = sorted(rows, key=lambda row: row.occurs_on)
     status_seam.apply_status_change(
         ordered[0], ref_cache.status_id(StatusEnum.CANCELLED),
@@ -486,7 +481,7 @@ def _rule_less_hidden_envelope(seed_user, seed_periods):
     Returns:
         ``(account, template, first)`` -- *first* its earliest row.
     """
-    account, rows = _account_with_projected_rows(
+    account, rows = account_with_planned_rows(
         seed_user, seed_periods, is_envelope=True,
     )
     template = rows[0].template
@@ -514,7 +509,7 @@ def _first_row_of_a_monthly_first_bill(seed_user, seed_periods, account, starts_
     make_cadence_rule(template, MONTHLY_FIRST, starts_on=starts_on)
     db.session.refresh(template)
     rows = recurrence_engine.generate_for_template(
-        template, _schedule(seed_user, seed_periods), seed_user["scenario"].id,
+        template, schedule_over(seed_user, seed_periods), seed_user["scenario"].id,
     )
     db.session.commit()
     assert rows, "the fixture must generate rows"
@@ -534,7 +529,7 @@ def _envelope_orphan_on_books_opening_on_its_payday(
     Returns:
         ``(account, ordered)``, the rows in date order.
     """
-    account, rows = _account_with_projected_rows(
+    account, rows = account_with_planned_rows(
         seed_user, seed_periods, is_envelope=True,
     )
     ordered = sorted(rows, key=lambda row: row.occurs_on)

@@ -45,6 +45,7 @@ from app.routes.accounts._statement_doors import (
     StatementDoorContext,
     run_one_id_door,
 )
+from app.routes.accounts._statement_receipt import ROWS_GONE_BACK
 from app.schemas.validation.statements import StatementMatchReleaseSchema
 from app.services.statement_match import release_match
 
@@ -105,9 +106,8 @@ def _release_report(released) -> "tuple[str, str]":
         if inherited.kept else ""
     )
     return (
-        "Match undone.  Those statement lines are unexplained again; the days "
-        f"they corrected are unchanged.{removed}{removed_inherited}{kept}"
-        f"{kept_transfers}{kept_inherited}",
+        f"Match undone.  Those statement lines are unexplained again.  {ROWS_GONE_BACK}"
+        f"{removed}{removed_inherited}{kept}{kept_transfers}{kept_inherited}",
         "info",
     )
 
@@ -115,11 +115,10 @@ def _release_report(released) -> "tuple[str, str]":
 def release_and_return(account, target_endpoint: str, **target_args):
     """Undo the submitted match and send the owner back to *target_endpoint*.
 
-    **It does NOT put the settle days back**, and both surfaces say so -- the
-    Reconcile tabs and the import receipt: the
-    bank is still the best evidence the app has about when that money moved, so
-    reverting a correction in order to tidy a relation would throw away the
-    fact and keep the bookkeeping.  What comes back is the QUESTION.
+    **What comes back is the question, and what the owner had entered**
+    (step#7252): a match writes nothing over an amount or a day already given, so
+    ending it shows them again, and both surfaces say so, the Reconcile tabs and
+    the import receipt.
 
     **It DOES remove the rows the act created** (plan step
     ``bank_import:X-f6f``, ruling **R-GG**), which is why the control carries a

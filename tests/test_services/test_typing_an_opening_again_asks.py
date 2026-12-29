@@ -21,11 +21,12 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
+from app.models.account import AccountAnchorHistory
 from app.models.unexplained_drop_answer import UnexplainedDropAnswer
 from app.routes.accounts.opening import books_opening_context
-from app.services import cash_ledger, money_writer, opening_service, transfer_service
+from app.services import cash_ledger, opening_service, transfer_service
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger import account_opening_fact, cash_anchor_facts
+from app.services.cash_ledger import account_opening_fact
 from app.services.opening_service import BooksOpening, OpeningRestatementOutcome
 from app.services.transfer_service import (
     OpeningUnanswered,
@@ -35,12 +36,11 @@ from app.services.transfer_service import (
 )
 from app.utils.balance_predicates import is_projected
 from tests._empty import EMPTY_TUPLE
-from tests._events import event, event_of, shown, side_on
+from tests._events import event, event_of, in_balance, shown, side_on
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._settle_days import as_paid_before_it_asked
 from tests._test_helpers import (
     an_entered_day,
-    an_observed_day,
     restate_opening_equity,
     typed,
 )
@@ -346,7 +346,8 @@ def test_its_own_banks_day_is_no_answer(again, before, said, reads):
     """
     savings = again.open()
     again.paid(savings, False)
-    again.save(3, side_days=(SideDay(savings.id, an_observed_day(again.day(2))),))
+    shown(again.transfer, Decimal("200.00"), again.day(2), account=savings)
+    db.session.commit()
     if before is None:
         as_paid_before_it_asked(again.transfer, savings)
         db.session.commit()
@@ -382,7 +383,8 @@ def test_a_yes_is_asked_again_though_the_bank_posted_it_later(again):
     """
     savings = again.open()
     again.paid(savings, True)
-    again.save(3, side_days=(SideDay(savings.id, an_observed_day(again.day(2))),))
+    shown(again.transfer, Decimal("200.00"), again.day(2), account=savings)
+    db.session.commit()
     assert again.reads(savings, 0, 2) == [_THOUSAND, _THOUSAND]
 
     [asked] = again.again(savings, "900.00", said=True)
@@ -453,11 +455,12 @@ class TestACard:
         assert still_asked(card, BalanceContext.build(card.user_id)) is None
 
 
-def test_a_purchase_ticked_in_a_balance_no_longer_read_is_in_the_new_one(again):
+def test_a_purchase_bought_by_then_refuses_the_opening_though_its_line_posts_later(again):
     """$55.00 bought on day -2, on a card opened on day -5, and ticked in day 0's balance.
 
-    Its line posts on day 1, so the card can be opened on day 0 instead: $755.00 owed that
-    day has the purchase in it, as the balance he ticked it in did.
+    Its line posts on day 1, and his own day stands under it: undoing the match gives it back,
+    so the card cannot be opened on day 0 (the Decision on step#7252).  Until step#7252 the
+    line's day was stored over his, and the $755.00 typed for day 0 was taken.
     """
     card = again.card()
     named = account_opening_fact(card.id).balance_id
@@ -469,17 +472,17 @@ def test_a_purchase_ticked_in_a_balance_no_longer_read_is_in_the_new_one(again):
     bought = a_purchase(
         again.seed_user, envelope, amount="55.00", purchased_on=again.day(-2), account=card,
     )
-    shown(bought, Decimal("-55.00"), again.day(1))
-    money_writer.in_balance([bought.ref], named)
+    in_balance(db.session.get(AccountAnchorHistory, named), bought)
+    shown(event(bought.ref), Decimal("-55.00"), again.day(1))
     db.session.commit()
 
-    again.again(card, "-755.00")
-
     opened_with = account_opening_fact(card.id).balance_id
-    assert opened_with != named
-    assert cash_anchor_facts(card.id)[0].anchor_id == opened_with
-    assert event(bought.ref).side.in_balance_id == opened_with
-    assert again.reads(card, 0, 1, 9) == [Decimal("-755.00")] * 3
+
+    with pytest.raises(ValidationError, match=f"money moving on {again.day(-2)}"):
+        again.again(card, "-755.00")
+
+    assert account_opening_fact(card.id).balance_id == opened_with
+    assert event(bought.ref).side.in_balance_id == named
 
 
 def test_a_day_worked_out_still_bounds_a_loan(again):

@@ -1,4 +1,9 @@
-"""How a matched row is MOVED onto the bank's day and its figure.
+"""What a match does to each row it names, before its line is joined.
+
+**A row recorded already is not written** (step#7252): while the line is matched the bank's
+day and amount are read off it (``app.models._line_word``), and what the row stores is what
+somebody put down, which an undo shows again.  A bill, a paycheck or a transfer still planned
+is paid by the match, on the bank's day and at its amount, since nothing else says either.
 
 Plan step ``bank_import:X-gj-3a``, split out of :mod:`._accept` when that
 module reached pylint's 1,000-line ceiling.
@@ -34,18 +39,13 @@ from decimal import Decimal
 from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import (
-    entry_service,
-    transaction_service,
-    transfer_service,
-)
+from app.services import transaction_service, transfer_service
 from app.services.settle_day import SettleDay
 from app.services.stated_figure import StatedFigure
 
 from ._offers import (
     CandidateRow,
     MatchDays,
-    RowKind,
     corrected_purchase_day,
 )
 from ._paying_day import PayingDay
@@ -154,43 +154,24 @@ def _apply_day(
     *,
     acts: TransferActs,
 ) -> str:
-    """Move one member row onto the bank's days AND figure through its own door.
+    """Pay one member row, or tell its transfer the bank's word, through its own door.
 
-    The dispatch, and every arm is an existing verb rather than a column write:
+    **A PURCHASE, and the payment of a bill or a paycheck, is left as it is** (step#7252): the
+    bank's word is read off the line from the join on, and the writer of money that moved
+    stores none of it over what is there.  What a door would have refused of the bank's day is
+    refused of the whole match first (:func:`~._accept.record_match`).
 
-    * a PURCHASE stamps its posting day through ``entry_service.update_entry``,
-      which refuses a future day and leaves its tick standing (step#6891) -- and
-      takes the bank's own transaction day in the SAME call where the app's
-      recorded purchase day is refuted (ruling **R-FW**, see
-      :func:`~._offers.corrected_purchase_day`), and the bank's own figure
-      where the difference is this row's;
-    * one side of a TRANSFER -- a still-planned LEG, or a paid leg's payment
-      (:attr:`~._subjects.CandidateRow.transfer_id`; leaf
-      ``balance:X-bi-6-4c-1``, where it was the transfer's shadow row) --
-      goes through ``transfer_service`` on the TRANSFER, stating the day for
-      THIS account's side only (plan step ``balance:X-bi-6-4c-3``), the
-      bank's figure for the transfer where it differs (ruling#5258; this
-      arm dropped it until step#5047, when no side could take one), and
-      moving a transfer the Transfer button made to the paying account's day
-      in the same call (:func:`_move_transfer_side`);
-    * every other member -- a Projected TRANSACTION, or a SETTLEMENT, which
-      is a row's covering movement matched on the ROW's terms (plan step
-      ``credit_card:CC-5-4a-1``, ruling **R-CC43**) -- goes through
-      ``transaction_service.apply_requested_status`` on the row
-      (:attr:`~._subjects.CandidateRow.transaction_id`), with the row's OWN
-      status when it is already settled (an edit that changes only the day
-      is an identity transition) and its type's settled status when it is
-      not -- **and naming NO tender** (plan step ``credit_card:CC-5-4a-5``,
-      leaf 5c-2a, ruling **R-CC137**, developer 2026-10-04: *"A bill's
-      payment then changes account only through 'Paid from'"*).  The seam's
-      default (``status_seam.tender_account_id_of``: the payment's account,
-      else the row's) IS this account for every member an accept can reach,
-      and ruling **R-CC15** holds by the offer set's construction rather than
-      by a named tender: a TRANSACTION is this account's row and holds no
-      payment yet, and a SETTLEMENT is a movement ON this account -- which is how a
-      checking bill's payment matched on the CARD's screen stays on the
-      card, and the movement follows the row's new day
-      (``money_writer.state_bank_day``).
+    The rest go through a verb that exists:
+
+    * one side of a TRANSFER, still planned or paid
+      (:attr:`~._subjects.CandidateRow.transfer_id`), through ``transfer_service`` on the
+      TRANSFER, stating the day for THIS account's side only (:func:`_move_transfer_side`).
+      A paid one is told the bank's day and amount because what he answers of its accounts'
+      balances goes by them, and the writer keeps what was there;
+    * a plan row still PROJECTED through ``transaction_service.apply_requested_status``, to
+      its type's settled status, **naming NO tender** (ruling **R-CC137**, developer
+      2026-10-04: *"A bill's payment then changes account only through 'Paid from'"*).  The
+      seam's default is this account for every row an accept can reach.
 
     Args:
         row: The member being moved.
@@ -201,29 +182,22 @@ def _apply_day(
             (:meth:`~._variance.DifferenceLanding.figure_for`), or ``None``
             where this match's difference is not this row's, or is nobody's,
             or already agrees with what the row holds.  **It rides the SAME
-            call as the day** for the reason the purchase's two dates already do:
-            each settle door validates the state it is asked to produce, so
-            submitting the figure separately would offer it an intermediate
-            row the door would rightly refuse.  **This is the ONE door that
-            states a figure as the BANK's** (``observed``, plan step
-            X-bi-3e-1, ruling **R-BAL61**): every other writer of a stated
-            figure is a person's.  A match with no figure for a row confirms
-            its DAY alone, and a day-only confirmation leaves who wrote the
-            figure exactly where it was.
+            call as the day**: each settle door validates the state it is asked
+            to produce.  **This is the ONE door that states a figure as the
+            BANK's** (``observed``, ruling **R-BAL61**): every other writer of a
+            stated figure is a person's.
         acts: What this match does to its transfers besides dating a side
             (:class:`TransferActs`), which every other row ignores.
 
     Returns:
         ``"settled"`` when the row entered the settled band, ``"corrected"``
         when it was already settled on a different day, ``"unchanged"`` when it
-        already carried the bank's own day.  **``"unchanged"`` is about the DAY
-        and not about whether anything was written** (plan step X-az): a row
-        already carrying the bank's day on a weaker basis has that basis raised
-        to ``observed``, which moves no day and so is not a correction.
+        already carried the bank's own day.  It is what the pages say of the row's
+        day before and after, and not whether anything was written.
 
     Raises:
-        ValidationError: From a settle door -- a future day, a posting day
-            before its purchase, an illegal transition.  Surfaced to the owner.
+        ValidationError: From a settle door, an illegal transition or an answer that is
+            missing.  Surfaced to the owner.
     """
     # **"unchanged" requires the row to be SETTLED as well as correctly
     # dated.**  Deciding on the day alone would let a Projected row carrying
@@ -240,27 +214,14 @@ def _apply_day(
         else "corrected" if row.is_settled
         else "settled"
     )
-    # **An "unchanged" row is still written when the bank CONFIRMS a day the app
-    # only had a BOUND for** (plan step **X-az**, finding **N-332**).  The
-    # reconcile panel records the day a BALANCE was asserted for -- the money
-    # moved on or BEFORE it -- and a bank line posted on exactly that day turns
-    # the bound into an observation.  Nothing else in the app can make that
-    # write: no settle door fires when the day does not move, so before this
-    # step such a row kept reporting itself a bound forever.  The DAY is
-    # unchanged, so the outcome the caller counts stays ``"unchanged"`` and
-    # neither the settled nor the corrected tally moves; what changes is the
-    # stored answer to "how is this day known".
-    #
-    # It writes through the row's own settle door rather than assigning the
-    # column, exactly as the other arms do, so the basis keeps the single writer
-    # bank's day has.  No bank line ends a tick (``money_writer.owner_denies``),
-    # so a confirmation strengthens what the tick says.  (No transfer has a move
-    # to lose here: :mod:`._paying_day` says why a side already observed on this
-    # day never carries one.)
+    if row.kind.names_an_entry and row.transfer_id is None:
+        return outcome
+    # A paid side the bank has shown on this very day has nothing left to answer.
     if (
         outcome == "unchanged"
         and row.bank_day.basis is SettledDayBasisEnum.OBSERVED
         and figure is None
+        and row.transfer_id not in acts.moves
     ):
         return outcome
 
@@ -271,31 +232,12 @@ def _apply_day(
             amount=figure, source=MovementFigureSourceEnum.OBSERVED,
         )
     )
-
-    if row.kind is RowKind.PURCHASE:
-        # ONE call, both days, because ``update_entry`` checks the RESULTING
-        # pair: submitting them separately would offer the door an intermediate
-        # state where the posting day precedes the purchase day, and it would
-        # rightly refuse the very correction that fixes it.
-        moves = {"settle_day": settle_day}
-        if purchase_day is not None:
-            moves["purchased_on"] = purchase_day
-        if stated is not None:
-            moves["figure"] = stated
-        entry_service.update_entry(row.row_id, scope.owner_id, **moves)
-        return outcome
-
     if row.transfer_id is not None:
         _move_transfer_side(row, scope, settle_day, acts, stated)
         return outcome
-
     txn = db.session.get(Transaction, row.transaction_id)
-    target_status_id = (
-        txn.status_id if row.is_settled
-        else transaction_service.settled_status_id(txn)
-    )
     transaction_service.apply_requested_status(
-        txn, target_status_id, settle_day=settle_day,
+        txn, transaction_service.settled_status_id(txn), settle_day=settle_day,
         stated=transaction_service.StatedRecord(figure=stated),
     )
     return outcome
@@ -305,15 +247,13 @@ def _apply_day(
 class Moved:
     """What applying a match's days and figures to its member rows did.
 
-    Three counts derived in one pass over the members, because each of them
-    has to be read BEFORE the writes that make it false and reading them apart
-    would be three passes over one question.
+    Three counts, derived in one pass over the members.
 
     Attributes:
         outcomes: One of ``"settled"`` / ``"corrected"`` / ``"unchanged"`` per
             member, in the order they were moved -- see :func:`_apply_day`.
-        redated_count: How many member purchases had their PURCHASE day
-            corrected (ruling **R-FW**).
+        redated_count: How many member purchases are shown as bought on the bank's day
+            in place of the owner's, which it refutes (ruling **R-FW**).
         repriced_count: How many members took the bank's own figure (ruling
             **R-GD(a)**).
     """
@@ -330,35 +270,10 @@ def move_members(
     days: MatchDays,
     acts: TransferActs,
 ) -> Moved:
-    """Move every member row onto the bank's days and figure, and count it.
+    """Pay each planned row the match names, tell each transfer the bank's word, and count.
 
-    **The purchases move first** (a SETTLEMENT is a row's record and moves
-    with the rows), for the reason
-    ``reconcile_service.record_reconciliation`` states for its own order: a
-    purchase's posting day changes what its parent envelope's cash leg is worth
-    (ruling **R-FM**), so settling a parent first and stamping its purchase
-    afterwards would book the parent at a figure the purchase then moves.
-    That pairing is unreachable in ONE match and across matches alike.  A row
-    holding a purchase is worth ``$0.00`` to the offer and is never offered
-    (ruling **R-BAL81**); a parent an earlier match settled on a payment takes
-    no purchase while it stays settled (ruling **R-BAL78**), and set back to
-    Projected it holds no payment and no match names it (step#6229).  So no
-    submission this door accepts can actually hit the interaction today, and
-    the accept door's guard against the pairing was deleted as unreachable
-    (plan step ``credit_card:CC-5-4a-5``, leaf 5c-2c-1, finding **CC-386**,
-    ruling **R-CC144**).  **The order is kept anyway and the reason is stated
-    rather than invented**: a first draft justified it by "the parent is in a
-    different match accepted in the same request", which cannot happen.  Not
-    because one POST accepts one match -- the statement review's batch
-    accepts several in one request (:func:`~._batch.apply_reviewed`), and
-    this paragraph said otherwise until leaf 5c-2c-2 -- but for the reason
-    above: no match of any request names a row holding a purchase as a row
-    (it is worth ``$0.00`` to the offer), so no two matches of one batch can
-    name a parent and its purchase between them.
-    What the order really buys is that the
-    rule does not rest on what the offer admits: if a later step widens what a
-    match may name, the sequence is already the safe one rather than something
-    that has to be rediscovered.
+    What each row is left with is :func:`_apply_day`'s: a purchase, and a payment recorded
+    already, is not written.
 
     Args:
         scope: The pass, for the owner every settle door is scoped by.
@@ -381,19 +296,10 @@ def move_members(
         ValidationError: From a settle door -- a future day, a posting day
             before its purchase, an illegal transition.
     """
-    ordered = sorted(
-        rows, key=lambda row: (row.kind is not RowKind.PURCHASE, row.row_id),
-    )
-    # Read BEFORE the writes: once `_apply_day` has moved a purchase onto the
-    # bank's day the predicate no longer holds, so counting afterwards would
-    # report zero every time.
+    ordered = sorted(rows, key=lambda row: row.row_id)
     redated_count = sum(
         1 for row in ordered if corrected_purchase_day(row, days) is not None
     )
-    # Read BEFORE the writes, exactly as ``redated_count`` is and for the same
-    # reason: once a settle door has taken the bank's figure the row agrees
-    # with it, so counting afterwards would report zero every time.
-    #
     # **Asked of every member and answered by ONE value** (plan step
     # ``bank_import:X-gj-3a``).  This read ``corrected_figure(row, bank_cash)``
     # while the bank's figure could only ever name a lone row, so passing the

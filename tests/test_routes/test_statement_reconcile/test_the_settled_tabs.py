@@ -3,14 +3,18 @@ the settled bound wired to the page.
 """
 
 import re
+from datetime import timedelta
+from decimal import Decimal
+from html import unescape
 
 import pytest
 
 from app.extensions import db
 from app.services import entry_service
 from app.services.statement_match import REGISTER_LIMIT
-from tests._events import all_events, event, matches
+from tests._events import all_events, event, event_of, matches, paid, shown
 from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_acts, filed_by
+from tests._ledger_rows import a_transaction
 from tests.test_routes._reconcile_page import (
     a_swipe_a_rule_files,
     release_url,
@@ -126,6 +130,64 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         assert response.status_code == 302
         assert not matches()
         assert event(purchase_id) is None
+
+    def test_an_undo_counts_the_rows_of_his_own_it_names(self, auth_client, seed_user):
+        """One line matched to Electric, which he had: "1 of your own row(s)".
+
+        It said 0 of every match from step#7250 on, which renamed what the page counted.
+        """
+        bill = a_transaction(seed_user, name="Electric", amount="180.00")
+        day = seed_user["bootstrap_period"].start_date
+        shown(bill, Decimal("-180.00"), day)
+        db.session.commit()
+
+        assert "the record that 1 statement line(s) are 1 of your own row(s)" in reconcile_page(
+            auth_client, seed_user, "explained",
+        )
+
+    def test_an_undo_says_a_row_goes_back_to_what_was_entered_and_it_does(
+        self, auth_client, seed_user,
+    ):
+        """Electric, paid $180.00, matched to a line of $182.00 two days later (step#7252).
+
+        Matched it reads the bank's.  The question says the amount and days go back, the
+        press puts them back, and the receipt says so.  *Until step#7252 all three said the
+        day stayed, and that no money moves.*
+        """
+        bill = a_transaction(seed_user, name="Electric", amount="180.00")
+        day = seed_user["bootstrap_period"].start_date
+        paid(bill, on=day)
+        entered = event_of(bill)
+        shown(
+            entered, Decimal("-182.00"), day + timedelta(days=2), difference=Decimal("-2.00"),
+        )
+        db.session.commit()
+        matched = event_of(bill)
+        assert (matched.amount, matched.side.bank_day.day) == (
+            Decimal("182.00"), day + timedelta(days=2),
+        )
+
+        page = unescape(reconcile_page(auth_client, seed_user, "explained"))
+        assert (
+            'data-confirm="Undo this match? It destroys the record that 1 statement line(s) '
+            "are 1 of your own row(s), and puts those lines back among the unexplained. A row "
+            "of your own goes back to the amount and days you had entered, which can change a "
+            "balance. One a match marked Paid stays Paid, on the bank's day. The match itself "
+            'is gone, and matching them again is by hand."'
+        ) in page
+        action, match_id = _undo_control(page)
+        landed = auth_client.post(
+            action, data={"csrf_token": "x", "match_id": match_id}, follow_redirects=True,
+        )
+        db.session.expire_all()
+
+        assert (
+            "Any row of your own is back at the amount and days you had entered, and one a "
+            "match marked Paid stays Paid, on the bank's day."
+        ) in unescape(landed.get_data(as_text=True))
+        undone = event_of(bill)
+        assert (undone.amount, undone.side) == (entered.amount, entered.side)
+        assert undone.amount == Decimal("180.00")
 
     def test_the_undo_comes_back_to_the_tab_it_was_pressed_on(self, auth_client, seed_user):
         """Ruling **R-HU**'s tab is part of the page the control was on.

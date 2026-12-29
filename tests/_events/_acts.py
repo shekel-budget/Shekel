@@ -160,7 +160,7 @@ def reopened(plan: Transaction | Transfer) -> None:
 
 def matched(
     line: BankStatementLine, *what: Event | Transaction | Transfer,
-    difference: Decimal | None = None, already_in: bool | None = None,
+    difference: Decimal | None = None, already_in: BalanceAnswer | bool | None = None,
 ) -> Match:
     """Say that a bank line is *what*, together.
 
@@ -173,7 +173,8 @@ def matched(
         difference: What the line says less what *what* comes to, signed as the line is,
             where the owner agreed to one: one thing alone takes the bank's amount.
         already_in: What the owner says of an open payment into a card: whether the last
-            balance typed for the card already had it.  ``None`` where the page asks nothing.
+            balance typed for the card already had it, or the whole answer where the page asks
+            of the paying account too.  ``None`` where the page asks nothing.
 
     Returns:
         The match.
@@ -190,7 +191,9 @@ def matched(
     )
     if already_in is not None:
         submitted = replace(submitted, answers={
-            row.id: BalanceAnswer(governing_anchor(row.to_account_id).anchor_id, already_in)
+            row.id: already_in if isinstance(already_in, BalanceAnswer) else BalanceAnswer(
+                governing_anchor(row.to_account_id).anchor_id, already_in,
+            )
             for row in transfers
         })
     accept_match(submitted, scope)
@@ -200,7 +203,7 @@ def matched(
 def shown(  # pylint: disable=too-many-arguments
     what: Event | Transaction | Transfer, amount: Decimal, on: date, *,
     account: Account | None = None, difference: Decimal | None = None,
-    already_in: bool | None = None,
+    already_in: BalanceAnswer | bool | None = None,
 ) -> Match:
     """The bank showed *what*: a line for it on a statement of its own, matched to it.
 

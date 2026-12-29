@@ -2,7 +2,7 @@
 {% from "_acct_macros.html" import acct_glyph, detail_endpoint %}
 {% from "_money_macros.html" import money %}
 {% from "_nav_macros.html" import back_link %}
-{% from "accounts/_statement_undo_macros.html" import undo_match %}
+{% from "accounts/_statement_undo_macros.html" import rows_go_back, undo_match %}
 {% block title %}{{ account.name }} -- Bank statements -- Shekel{% endblock title %}
 
 {# What the BANK said about this account -- plan step bank_import:X-f6a-1,
@@ -314,7 +314,7 @@
                   {% endif %}
                   <form method="post" class="d-inline"
                         action="{{ url_for('accounts.delete_statement_import', account_id=account.id, page=imports.number) }}"
-                        data-confirm="{% if row.removes.blocked %}This delete is REFUSED right now and will change nothing: {{ row.removes.blocked }}{% else %}Delete the import of &quot;{{ row.file_name }}&quot;? This removes {{ row.removes.lines }} bank line(s) the app has on record{% if row.matches_affected %}, and undoes {{ row.matches_affected }} accepted match(es) so their rows can be matched again{% endif %}{% if row.removes.rows %}. It also DESTROYS {{ row.removes.rows }} row(s) created from those lines, worth {{ money(row.removes.cash) }} of money the app currently records{% endif %}{% if row.removes.skips %}. It also forgets {{ row.removes.skips }} line(s) you had SKIPPED, so re-importing this span will ask about those again{% endif %}{% if row.removes.anchors %}. It also RELEASES the checked balance {{ row.removes.anchors }} other import(s) had placed on these lines, so the account holds no checked balance from them until a later import places one{% endif %}{% if row.removes.merchants %}. It also forgets {{ row.removes.merchants }} merchant(s) nothing else names and you have stated no rule for{% endif %}. Settle dates a match already corrected are NOT changed. To get the lines back you would import the file again.{% endif %}">
+                        data-confirm="{% if row.removes.blocked %}This delete is REFUSED right now and will change nothing: {{ row.removes.blocked }}{% else %}Delete the import of &quot;{{ row.file_name }}&quot;? This removes {{ row.removes.lines }} bank line(s) the app has on record{% if row.matches_affected %}, and undoes {{ row.matches_affected }} accepted match(es) so their rows can be matched again{% endif %}{% if row.removes.rows %}. It also DESTROYS {{ row.removes.rows }} row(s) created from those lines, worth {{ money(row.removes.cash) }} of money the app currently records{% endif %}{% if row.removes.skips %}. It also forgets {{ row.removes.skips }} line(s) you had SKIPPED, so re-importing this span will ask about those again{% endif %}{% if row.removes.anchors %}. It also RELEASES the checked balance {{ row.removes.anchors }} other import(s) had placed on these lines, so the account holds no checked balance from them until a later import places one{% endif %}{% if row.removes.merchants %}. It also forgets {{ row.removes.merchants }} merchant(s) nothing else names and you have stated no rule for{% endif %}.{% if row.matches_affected %} {{ rows_go_back() }}{% endif %} To get the lines back you would import the file again.{% endif %}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="import_id" value="{{ row.import_id }}">
                     <button type="submit" class="btn btn-sm btn-outline-danger"
@@ -350,9 +350,8 @@
         <p class="text-muted small mb-0 mt-2">
           Deleting an import removes what the <em>bank</em> said, and with it
           any row the review created <em>from</em> those lines; the
-          confirmation names them. Settle dates an accepted match corrected
-          stay as they are -- the bank is still the best evidence of when that
-          money moved. Re-importing the file puts the lines back.
+          confirmation names them. {{ rows_go_back() }}
+          Re-importing the file puts the lines back.
         </p>
         {% endif %}
       </div>

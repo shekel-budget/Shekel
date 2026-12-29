@@ -297,7 +297,10 @@ class TestTheRemoveDoor:
 
         body = _page(auth_client, account_id, inside).get_data(as_text=True)
         form = _form_for(body, line_id)
-        assert "It undoes the accepted match naming it;" in form
+        assert (
+            "It undoes the accepted match naming it. A row of your own goes back to the "
+            "amount and days you had entered, which can change a balance." in form
+        )
         assert (
             "It also DESTROYS 2 row(s) the review created from that match, "
             "worth -$25.00 of money the app currently records." in form
@@ -306,7 +309,10 @@ class TestTheRemoveDoor:
         response = _remove(auth_client, account_id, line_id, inside)
 
         message = _toasts(response)[0][1]
-        assert "The accepted match naming it was undone;" in message
+        assert (
+            "The accepted match naming it was undone.  Any row of your own is back at the "
+            "amount and days you had entered" in message
+        )
         assert (
             "2 row(s) the review created from that match were removed with "
             "it, worth -25.00." in message

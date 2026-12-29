@@ -289,9 +289,9 @@ class ReviewScope:
             an act that settles one payment leaves the others priced as they
             stood before it.  That figure cannot be booked: a transfer's settle
             prices from a pass of its own, and
-            :func:`~._accept._reject_drifted_under_the_act` compares what each
-            member booked with the bank's line, so such an act is refused
-            by name rather than recorded.
+            :func:`~._accept._reject_paid_otherwise` compares what each
+            plan was paid at with what was reviewed for it, so such an act is
+            refused by name rather than recorded.
         books_start: Where the account's books start
             (:class:`~app.services.cash_ledger.BooksStart`) -- the day, and
             the figure that day holds (plan step **balance:X-f3c-2b-2b**).

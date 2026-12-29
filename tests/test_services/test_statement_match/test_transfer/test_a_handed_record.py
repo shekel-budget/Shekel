@@ -264,8 +264,9 @@ class TestTheReceipt:
 
         assert category == "info"
         assert message == (
-            "Match undone.  Those statement lines are unexplained again; the "
-            "days they corrected are unchanged.  It also removed the 1 "
+            "Match undone.  Those statement lines are unexplained again.  Any row of "
+            "your own is back at the amount and days you had entered, and one a match "
+            "marked Paid stays Paid, on the bank's day.  It also removed the 1 "
             "transfer(s) made by a Transfer press, worth +500.00: that match "
             "was the last statement line still matched to each."
         )

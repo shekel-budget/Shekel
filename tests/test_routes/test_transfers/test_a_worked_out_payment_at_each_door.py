@@ -504,8 +504,8 @@ class TestTheStatementReview:
         $500.00.  The first match states the bank's -$510.00 for the bill, so the
         row now asks $510.00.  The pass still says $500.00, the same as the bank's
         second line, so the re-read passes; the settle's own pass books $510.00,
-        and what the act left no longer explains that line.  The act rolls back:
-        the row stays unpaid and the first match stands.
+        which is not what was reviewed.  The act rolls back: the row stays unpaid
+        and the first match stands.
         """
         card = a_visa(seed_user)
         plan_charge(seed_user, card, seed_periods[1], "500.00", date(2026, 1, 20))
@@ -547,7 +547,9 @@ class TestTheStatementReview:
         db.session.expire_all()
         assert [item.line_ids for item in outcome.applied] == [(lines[0].id,)], outcome
         assert [item.line_ids for item in outcome.refused] == [(lines[1].id,)]
-        assert "moved one of its own rows" in outcome.refused[0].reason
+        reason = outcome.refused[0].reason
+        assert "would not read as you reviewed it: +500.00 on this page" in reason
+        assert "+510.00 once matched, because something matched just before it" in reason
         later = payment_due(template, _JAN_30)
         assert not later.status.is_settled
         assert later.settled_figure is None

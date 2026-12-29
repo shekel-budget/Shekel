@@ -53,8 +53,8 @@ The public surface, and what each piece is for:
   (plan step ``bank_import:X-f6a-4``): a restated line, or a first import
   that named the wrong Shekel account, used to end that account's ability to
   import for good.
-  It removes what the BANK said, and a settle day an accepted match wrote is
-  the app's own record and stays -- but it MOVES MONEY where the review had
+  It removes what the BANK said, and what the owner had put down shows again; a
+  row only the match marked Paid stays Paid on that day -- but it MOVES MONEY where the review had
   CREATED a row from one of those lines (ruling **R-GG**): the row goes with
   the line, and the receipt says how many and how much.  *It said
   BALANCE-NEUTRAL until plan step ``bank_import:X-gr`` (finding **BI-487**).*

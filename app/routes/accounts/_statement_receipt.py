@@ -618,6 +618,15 @@ NO_CHECKED_BALANCE_LEFT = (
 )
 
 
+#: What the owner's own rows are left with once a match naming them ends, said once for the
+#: three receipts of an act that ends one: Undo, an import's delete and one line's Remove.
+#: The pages say it before the press (``_statement_undo_macros.html``, ``rows_go_back``).
+ROWS_GONE_BACK = (
+    "Any row of your own is back at the amount and days you had entered, and one a match "
+    "marked Paid stays Paid, on the bank's day."
+)
+
+
 def forgotten_merchants_sentence(count: int) -> str:
     """Return the receipt's clause for the merchants a removal forgot.
 

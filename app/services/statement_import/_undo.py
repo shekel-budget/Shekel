@@ -13,21 +13,17 @@ first import that named the wrong Shekel account -- ended that account's ability
 to import for good, while the refusal's own message promised a repair the app
 could not perform.  This is that repair.
 
-**It is balance-neutral EXCEPT for what the review CREATED from these lines**
-(plan step ``bank_import:X-f6f``, ruling **R-GG**, which amends **R-GB**).
-Deleting an import destroys what the BANK said.  The days an accepted match
-wrote are the APP's own record and they stay, which is exactly
-:func:`~app.services.statement_match.release_match`'s rule: the bank is still
-the best evidence the app has about when that money moved, so reverting a
-correction in order to tidy a relation would throw away the fact and keep the
-bookkeeping.  What comes back is the QUESTION -- those app rows are matchable
-again, and the lines are gone.
+**It takes what the BANK said, and nothing the owner entered** (step#7252).  Each
+accepted match of these lines ends as an undo ends it
+(:func:`~app.services.statement_match.release_match`): its rows are matchable again and
+read as they were entered, so where the bank's day or amount was another, a balance
+changes.
 
 **A row the review pass CREATED from one of these lines is not the app's own
 record**: it exists only because that line did, and destroying the line while
 keeping it leaves a movement in the books that nothing accounts for.  So it
-goes with the line, through the same release door, and this act therefore MOVES
-MONEY where R-GB said it could not.  The receipt says how many rows and how
+goes with the line, through the same release door (plan step ``bank_import:X-f6f``,
+ruling **R-GG**, which amends **R-GB**).  The receipt says how many rows and how
 much (:class:`ImportRemoval`), and the confirmation names them before the
 button is pressed -- a destructive act whose report is a single word leaves the
 owner unable to tell a no-op from a much larger removal than they meant.
@@ -39,9 +35,9 @@ and carry none, so deleting those imports removes 0 rows rather than the 103
 purchases and 47 budget lines the pass built.  **A backfill was considered and
 is measured UNSAFE**: the tightest signature available -- one line member, one
 entry member, an ``observed`` posting day equal to the line's, and the line's
-own figure -- matches **62 purchases the app already had** alongside the 103,
-because an accepted match writes exactly those facts onto a row it merely
-re-dates and may re-price.  A marker inferred from it would arm this door to
+own figure -- matched **62 purchases the app already had** alongside the 103,
+because an accepted match wrote exactly those facts onto a row it merely
+re-dated and could re-price (until step#7252).  A marker inferred from it would arm this door to
 delete the owner's own records, which is the guess ``created_version_id``
 exists to replace.  What those 165 rows have instead is the door
 ``entry_service`` gained in the same step: measured on that database, all 103

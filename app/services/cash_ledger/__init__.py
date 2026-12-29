@@ -39,7 +39,7 @@ row's amount come from* -- the figure the amount COLUMN holds or would hold,
 by a total dispatch over the five rules a row's amount can follow (the
 members of :class:`._amount_rule.AmountRule`), and what is left of it once what
 was used is taken off, since an envelope's leftover is part of the next one's
-amount (:func:`money_by_key`).
+amount (:func:`money_by_key`), and which one-time expenses used it (:func:`taken_by`).
 :mod:`._amounts` answers *what is this row worth to checking*, which composes
 that amount with an entered actual, an excluded status and an envelope's
 purchases.  The arrow runs one way: the second consumes the first.  The loan
@@ -250,6 +250,7 @@ from ._amount_source import (
     amounts_by_key,
     amounts_by_key_or_none,
     money_by_key,
+    taken_by,
 )
 from ._amounts import (
     ReconciledThrough,
@@ -376,6 +377,7 @@ __all__ = [
     "settled_amounts_by_key",
     "stated_prices",
     "statement_coverage",
+    "taken_by",
     "walk_cash_ledger",
     "whole_amounts_by_key",
 ]

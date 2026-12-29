@@ -55,12 +55,14 @@ class PlannedAndSpent:
     taken: Decimal
 
     @property
-    def variance(self) -> Decimal:
-        """How far what was used is past the plan, below zero under it.
+    def used(self) -> Decimal:
+        """What the plan has gone on: ``spent + taken``."""
+        return self.spent + self.taken
 
-        ``spent + taken - planned``.
-        """
-        return self.spent + self.taken - self.planned
+    @property
+    def variance(self) -> Decimal:
+        """How far what was used is past the plan, below zero under it: ``used - planned``."""
+        return self.used - self.planned
 
     @property
     def left(self) -> Decimal:

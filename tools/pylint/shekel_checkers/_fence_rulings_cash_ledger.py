@@ -205,6 +205,9 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # Non-producer on the same ground: nothing is folded across an account's
     # items, dated or anchored.
     "money_by_key",
+    # One of those figures taken apart (step#6129): what each one-time expense took
+    # from ONE row, for the list on that row's popup.  Non-producer on the same ground.
+    "taken_by",
     # The PER-ITEM forms of the two batches (ruling#4557): the same
     # body, one load for the set, and a refused item answers ``None`` alone
     # where its batch refuses the set.  Non-producers on their batches'

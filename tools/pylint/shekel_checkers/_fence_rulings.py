@@ -350,6 +350,7 @@ _FENCED_MODULE_RULINGS = {
     # or account, so it is never what an account holds.
     "app.services.planned_and_spent": (frozenset(), frozenset({
         "planned_amounts",
+        "used",
         "variance",
         "left",
         "over",

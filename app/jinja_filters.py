@@ -30,10 +30,12 @@ from flask import Flask
 from app.services.grid_view_service import (
     card_dom_id,
     cell_dom_id,
+    edit_form_id,
     draws_blank,
     drawn_status,
     due_caption,
     leg_dom_id,
+    opens_its_popup,
 )
 from app.services.statement_match import (
     BankLine,
@@ -281,6 +283,7 @@ def register_template_filters(app: Flask) -> None:
     app.add_template_test(is_transfer_leg, "transfer_leg")
     app.add_template_global(cell_key, "cell_key")
     app.add_template_global(cell_dom_id, "cell_dom_id")
+    app.add_template_global(edit_form_id, "edit_form_id")
     app.add_template_global(card_dom_id, "card_dom_id")
     app.add_template_global(leg_dom_id, "leg_dom_id")
     # What an item's status is drawn as (task#3054): Credit for a row
@@ -289,6 +292,8 @@ def register_template_filters(app: Flask) -> None:
     # Whether a cell draws no figure (task#3698): a card's payoff
     # row with nothing to pay.
     app.add_template_global(draws_blank, "draws_blank")
+    # Whether a phone's card opens its popup at a tap (step#6129).
+    app.add_template_global(opens_its_popup, "opens_its_popup")
     # The due date a cell says beside its figure, or none (step#6533).
     app.add_template_global(due_caption, "due_caption")
     app.add_template_filter(to_percent, "to_percent")

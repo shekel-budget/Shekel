@@ -119,16 +119,12 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
             ``BLOCK_*`` module constants.
         block_reason: Human-readable explanation of the block, naming
             the source row and target period; ``None`` otherwise.
-        entries_sum: An envelope that closes, whichever way its money goes.
-            ``sum(entries)`` of the source row
-            -- the actual amount the source will settle at.  ``None``
-            for every other plan.
+        closes: An envelope that closes, whichever way its money goes: what it was to
+            cost and what was used of it, which :attr:`entries_sum`, :attr:`came_out` and
+            :attr:`leftover` are read off.  ``None`` for every other plan.
         holds_purchases: The same plans.  Whether anything was bought under it,
             which an ``entries_sum`` of ``$0.00`` does not say: a purchase and
             its whole refund come to nothing too.
-        leftover: The same plans.  ``max(0, estimated - entries_sum)``
-            -- the amount that would roll forward, or, of a returning one,
-            that stays in checking.  ``None`` for every other plan.
         target_estimated_before: Envelope-only.  What the target row is
             worth BEFORE this envelope's carry: its resolved amount, or the
             generated row's own price, plus whatever an envelope of the same
@@ -157,7 +153,7 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
             (``transfer_service.PayoffMove.says``).  ``None`` for every other
             kind, and for a blocked one, whose ``block_reason`` says why.
 
-    Pylint: ``too-many-instance-attributes`` (15/7) -- this is a cohesive
+    Pylint: ``too-many-instance-attributes`` (14/7) -- this is a cohesive
     value record -- one source row's planned carry-forward action -- read
     flat by its sole consumer, the carry-forward preview modal, which
     iterates ``preview.plans`` and renders one list item per plan.  The
@@ -174,15 +170,32 @@ class CarryForwardPlan:  # pylint: disable=too-many-instance-attributes
     blocked: bool = False
     block_reason_code: Optional[str] = None
     block_reason: Optional[str] = None
-    entries_sum: Optional[Decimal] = None
+    closes: Optional[PlannedAndSpent] = None
     holds_purchases: bool = False
-    leftover: Optional[Decimal] = None
     target_estimated_before: Optional[Decimal] = None
     target_estimated_after: Optional[Decimal] = None
     target_will_be_generated: bool = False
     beside_a_bill: bool = False
     due_after: Optional[date] = None
     payoff_says: Optional[str] = None
+
+    @property
+    def entries_sum(self) -> Optional[Decimal]:
+        """What was bought under an envelope that closes, which it settles at."""
+        return None if self.closes is None else self.closes.spent
+
+    @property
+    def came_out(self) -> Optional[Decimal]:
+        """What one-time expenses took from an envelope that closes (step#6129).
+
+        ``$0.00`` for any but the money set aside for them.
+        """
+        return None if self.closes is None else self.closes.taken
+
+    @property
+    def leftover(self) -> Optional[Decimal]:
+        """What an envelope that closes has left: it rolls forward, or stays in checking."""
+        return None if self.closes is None else self.closes.left
 
     @property
     def keeps_its_date(self) -> bool:
@@ -479,9 +492,8 @@ def _build_envelope_plan(
         item=source_txn,
         kind=kind,
         budget=money.planned,
-        entries_sum=money.spent,
+        closes=money,
         holds_purchases=bool(purchases_of(source_txn)),
-        leftover=money.left,
     )
 
 
@@ -498,7 +510,7 @@ def _resolve_envelope_target_fields(
     ``block_reason``, ``target_estimated_before``,
     ``target_estimated_after``, ``target_will_be_generated``,
     ``beside_a_bill``.  The source
-    half (``item``, ``kind``, ``budget``, ``entries_sum``, ``leftover``) is
+    half (``item``, ``kind``, ``budget``, ``closes``) is
     :func:`_build_envelope_plan`'s.  One return per outcome, so a future
     edit cannot forget a field on one branch.
 

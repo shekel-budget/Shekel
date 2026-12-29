@@ -19,15 +19,10 @@
    out of it.  A box turned off posts nothing, which every door reads as "leave
    it alone".
 
-   Three of the context's names are this file's alone: ``undo``
-   (``routes._paid_panel.RowUndo``), ``left_in_credit``
-   (``transaction_service.payment_leaves_in_credit``) and ``carried_on``
-   (``cash_ledger.carried_on``). #}
-{#- The later paycheck a carried envelope's leftover comes out of (ruling#4901).
-    Only where the money still sits in the row it rolled into, the one case the
-    undo goes through: once that row is paid the undo is refused, and
-    `carried_on` names a later one. -#}
-{% set undone_carry = carried_on if carried_on and carried_on.target.id == txn.rolled_into_id else none %}
+   Two of the context's names are this file's alone: ``undo``
+   (``routes._paid_panel.RowUndo``) and ``left_in_credit``
+   (``transaction_service.payment_leaves_in_credit``).  ``undone_carry`` is that
+   card's own. #}
 {#- The payment's bank line, `none` for one no line is matched to. -#}
 {% set line = undo.matched.named[0] if undo.matched and undo.matched.named else none %}
 {% set line_note = line_note_id(line) if line else none %}

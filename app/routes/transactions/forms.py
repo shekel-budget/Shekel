@@ -46,6 +46,7 @@ from app.services.money_moved import purchases_of
 from app.services.pay_calendar import FiledRow
 from app.services.paycheck_leftover_service import paycheck_answer
 from app.services.scenario_resolver import get_baseline_scenario
+from app.services.unplanned_paycheck import unplanned_paycheck
 from app.utils.auth_helpers import require_owner
 from app.utils.balance_predicates import is_cancelled
 from app.utils.dates import display_today
@@ -225,6 +226,9 @@ def render_full_edit(txn, *, page_refusal):
         card_item=item_controls.card_item,
         # A cancelled envelope draws its purchase list only where it holds one.
         holds_purchases=bool(purchases_of(txn)),
+        # Where the money set aside for one-time expenses went (ruling#7572); ``None`` for
+        # every other row.
+        unplanned=unplanned_paycheck(txn, ctx),
         # What this envelope's paycheck does with money left over, for the card's
         # two buttons; ``None`` where it offers none (step#6530).
         paycheck_answer=paycheck_answer(txn),

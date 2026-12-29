@@ -27,6 +27,7 @@ from app.routes._typed_figure import typed_figure
 from app.enums import CardItemKindEnum
 from app.routes._render_helpers import (
     fragment_pass,
+    paycheck_shown,
     refresh_after,
     render_changed_cells,
     what_is_drawn,
@@ -45,6 +46,7 @@ from app.services.grid_view_service import card_dom_id
 from app.services.movement_account import owner_accounts, purchase_choices
 from app.services.match_press import OwnerOnly, Press, Shown
 from app.services.money_moved import Share, recorded_for
+from app.services.unplanned_paycheck import unplanned_paycheck
 from app.exceptions import NotFoundError, PageOutOfDate, ValidationError
 from app.utils.auth_helpers import (
     get_accessible_transaction,
@@ -401,7 +403,9 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     out of band: the parent's ("spent / budget") and those of the rows its
     budget was carried into (:func:`render_changed_cells`).  The primary
     swap replaces only the list inside the popover, so without them the grid
-    shows old figures until it reloads.
+    shows old figures until it reloads.  The popup of the money set aside for
+    one-time expenses says what is left of it above the list, so that goes too
+    (step#6129).
 
     On a card's Cash back row, for the owner, the list says where a redemption
     is left short (:func:`_cash_back_notice`).
@@ -446,6 +450,12 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
         response += render_changed_cells(
             txn, txn.rolled_into, read_pass, wrap_div=True, wrap_oob=True,
         )
+        unplanned = unplanned_paycheck(txn, read_pass)
+        if unplanned is not None:
+            response += render_template(
+                "grid/_unplanned_panel.html", txn=txn, unplanned=unplanned,
+                shown_in=paycheck_shown(txn, read_pass), oob=True,
+            )
     return response, 200, {"HX-Trigger": refresh_after(txn)} if is_owner else {}
 
 

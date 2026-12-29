@@ -68,23 +68,23 @@ class TestPaid:
     @staticmethod
     def _press_the_popups(client, row):
         """The popup's button, with what the popup holds."""
-        return press(bills_popup(client, row), "Paid").send(client)
+        return press(bills_popup(client, row), "Put $350.00 back").send(client)
 
     @pytest.mark.parametrize("pressed", ["_press_the_grids", "_press_the_popups"])
     def test_nothing_bought_inside_records_nothing(
         self, auth_client, seed_user, seed_periods_today, pressed,
     ):
         """It is Paid with no money recorded, and its $350.00 is checking's again."""
-        ahead = seed_periods_today[5]
-        _item, (row,) = set_aside(seed_user, ahead)
-        assert _checking_after(seed_user, ahead) == _HOLDING
+        running, after = seed_periods_today[4:6]
+        _item, (row,) = set_aside(seed_user, running)
+        assert _checking_after(seed_user, after) == _HOLDING
 
         answer = getattr(self, pressed)(auth_client, row)
 
         assert answer.status_code == 200, answer.data[:400]
         assert _is(row, StatusEnum.DONE)
         assert not events_of(row)
-        assert _checking_after(seed_user, ahead) == _OPENED
+        assert _checking_after(seed_user, after) == _OPENED
 
     def test_a_purchase_inside_is_all_it_records(
         self, auth_client, seed_user, seed_periods_today,

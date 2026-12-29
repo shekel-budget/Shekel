@@ -177,6 +177,7 @@ from collections.abc import Iterable
 from decimal import Decimal
 
 from app.exceptions import AmountUnresolvable
+from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.money_moved import purchases_of, spent_on
 from app.services.planned_and_spent import PlannedAndSpent
@@ -190,7 +191,7 @@ from ._carry import _carries_into
 from ._input_graph import PRICING, SETTLEMENT
 from ._inputs import _first_refusal_raised, _priced_each, _refusals_as_none
 from ._rule_answers import _RULE_ANSWERS, _TRANSFER_RULE_ANSWERS
-from ._set_aside import _taken_from
+from ._set_aside import Taken, _taken_from
 
 
 def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
@@ -448,8 +449,7 @@ def _money_of(parent: PlanParent, basis: AmountBasis) -> PlannedAndSpent:
     cannot leave one out.
 
     What came out of a plan is zero but for the money its owner sets aside for
-    one-time expenses (:func:`~._set_aside._taken_from`).  Those are priced by
-    :func:`_whole_amount`, and no such row is ever one of them, so the recursion ends.
+    one-time expenses, and is what each of them took, added up (:func:`_shares_of`).
 
     Args:
         parent: The plan row or transfer, what was recorded for it loaded or loadable.
@@ -466,11 +466,30 @@ def _money_of(parent: PlanParent, basis: AmountBasis) -> PlannedAndSpent:
     return PlannedAndSpent(
         planned=_resolve_amount(parent, basis),
         spent=spent_on(parent),
-        taken=_taken_from(
-            parent, basis.set_aside,
-            comes_to=lambda expense: _whole_amount(expense, basis),
-            room_in=lambda row: _resolve_amount(row, basis) - spent_on(row),
+        taken=sum(
+            (share.amount for share in _shares_of(parent, basis)), Decimal("0"),
         ),
+    )
+
+
+def _shares_of(parent: PlanParent, basis: AmountBasis) -> list[Taken]:
+    """Return what each one-time expense took from *parent*, first made first.
+
+    Each expense is priced by :func:`_whole_amount`, and no row set aside for them is
+    ever one of them, so the recursion ends.
+
+    Args:
+        parent: The plan row or transfer.
+        basis: The read pass's :class:`AmountBasis`, which keeps what it has read.
+
+    Returns:
+        :func:`~._set_aside._taken_from`'s answer: none for any plan but the money
+        set aside for them.
+    """
+    return _taken_from(
+        parent, basis.set_aside,
+        comes_to=lambda expense: _whole_amount(expense, basis),
+        room_in=lambda row: _resolve_amount(row, basis) - spent_on(row),
     )
 
 
@@ -712,6 +731,27 @@ def money_by_key(
     return _first_refusal_raised(
         _priced_each(items, basis, SETTLEMENT, _money_of),
     )
+
+
+def taken_by(row: Transaction, basis: AmountBasis) -> list[Taken]:
+    """Return what each one-time expense took from the money *row* sets aside for them.
+
+    What the row's popup lists (step#6129).  They add up to the
+    :attr:`~app.services.planned_and_spent.PlannedAndSpent.taken` that
+    :func:`money_by_key` answers for it on the same pass, being that figure's parts.
+
+    Args:
+        row: The plan row.
+        basis: The read pass's :class:`AmountBasis`.
+
+    Returns:
+        One :class:`~._set_aside.Taken` for each that took something, first made first;
+        none for a row that sets nothing aside.
+
+    Raises:
+        AmountUnresolvable: When the rule that owns an expense cannot answer.
+    """
+    return _shares_of(row, basis)
 
 
 def _resolve_transfer_amount(xfer, basis: AmountBasis) -> Decimal:

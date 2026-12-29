@@ -33,7 +33,7 @@ from app.services.money_moved import Share, movement_figure_for
 from app.services.movement_account import OwnerAccounts, purchase_card
 from app.services.plan_parts import PartKey, PlanPart
 from app.services.planned_and_spent import PlannedAndSpent
-from app.services.transfer_legs import cell_key
+from app.services.transfer_legs import cell_key, parent_of
 from app.utils.money import percent_complete
 
 
@@ -114,11 +114,13 @@ def build_entry_sums_dict(
     money: dict[int | tuple[int, int], PlannedAndSpent],
     owner: OwnerAccounts,
 ) -> dict[PartKey, dict]:
-    """Build a {part.key: sums_dict} mapping for the parts holding purchases.
+    """Build a {part.key: sums_dict} mapping for the parts that say how much is used.
 
     Used by grid routes and HTMX cell-render endpoints to pre-compute
-    entry aggregates for the cell template.  Only parts with
-    purchases are included in the result.
+    entry aggregates for the cell template.  A part is in it that holds
+    purchases, and the money set aside for one-time expenses is in it
+    whether or not anything has used it (step#6129): it is drawn in words of
+    its own, and what comes out of it is no purchase of its.
 
     **What was bought in the part's own paycheck** (step#6533,
     :class:`~app.services.plan_parts.PlanPart`), which is every purchase of the
@@ -163,12 +165,15 @@ def build_entry_sums_dict(
 
     Returns:
         dict mapping each part's key to {"credit": Decimal, "total": Decimal,
-        "count": int, "budget": Decimal, "left": Decimal, "over": Decimal,
-        "over_budget": bool, "pct": Decimal}, the
+        "used": Decimal, "is_used": bool, "count": int, "budget": Decimal,
+        "left": Decimal, "over": Decimal,
+        "over_budget": bool, "pct": Decimal, "set_aside": bool}, the
         ``credit`` the purchases on a card, which the cell's title and the
         phone card's label say are "on CC" (:func:`spent_on_a_card`,
-        task#3143).  Empty dict
-        if no part holds a purchase.  ``pct`` is the entries-to-estimate ratio clamped
+        task#3143).  ``total`` is its own purchases, ``used`` them and what
+        one-time expenses took from it, and ``is_used`` whether there is any of
+        either; ``set_aside`` says it is the money they come out of.  Empty dict
+        if no part is either.  ``pct`` is the used-to-estimate ratio clamped
         to [0, 100] via :func:`pct_complete`; it drives the mobile
         progress-bar's ``data-progress-pct`` attribute on the unified
         ``render_row_card`` macro per mobile-first v3 plan Commit 13.
@@ -176,17 +181,21 @@ def build_entry_sums_dict(
     result: dict[PartKey, dict] = {}
     for part in parts:
         purchases = part.purchases
-        if purchases:
+        set_aside = parent_of(part.item).takes_one_time_expenses
+        if purchases or set_aside:
             here = part.against(money[cell_key(part.item)])
             result[part.key] = {
                 "credit": spent_on_a_card(purchases, owner),
                 "total": here.spent,
+                "used": here.used,
+                "is_used": bool(purchases) or here.taken > 0,
                 "count": len(purchases),
                 "budget": here.planned,
                 "left": here.left,
                 "over": here.over,
                 "over_budget": here.over > 0,
-                "pct": pct_complete(here.spent, here.planned),
+                "pct": pct_complete(here.used, here.planned),
+                "set_aside": set_aside,
             }
     return result
 

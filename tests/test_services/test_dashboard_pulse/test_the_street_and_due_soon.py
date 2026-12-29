@@ -3,11 +3,15 @@ period's due-soon rows it is drawn from.
 """
 
 from datetime import date, timedelta
+from decimal import Decimal
 
 from app.extensions import db
 from app.services import dashboard_service
+from tests._cards import add_card
+from tests._carried_envelopes import spend_on_payday
 from tests._empty import EMPTY_DICT
 from tests._test_helpers import add_txn, dashboard_section, last_covered_day
+from tests._unplanned import bought_once, set_aside
 
 from ._helpers import _CURRENT_IDX, _undated_transfer_out
 
@@ -195,3 +199,51 @@ class TestPulseDueSoon:
                 dashboard_section(seed_user["user"].id),
             )
             assert [b["name"] for b in result["due_soon"]] == ["Early", "Late"]
+
+
+class TestTheMoneySetAsideForOneTimeExpenses:
+    """What is left of it, in payday's box, apart from the bills due that day (step#6129)."""
+
+    def test_it_stands_apart_at_what_is_left(self, seed_user, seed_periods):
+        """350 - 20 bought in it - 80 - 10 - 10 = $230.00, after the bills of the payday.
+
+        "Zoo" is due the same day and its name comes later: it is still with the others.  The
+        order is on a card.  Nothing listed is paid, so the four add up to the $330.00 still
+        held back: 10 + 80 + 10 + 230.
+        """
+        period = seed_periods[_CURRENT_IDX]
+        _item, (row,) = set_aside(seed_user, period)
+        spend_on_payday(row, "20.00")
+        bought_once(seed_user, period, "Order", planned="80.00", account=add_card(seed_user))
+        for name in ("Zoo", "Anniversary"):
+            add_txn(db.session, seed_user, period, name, "10.00", due_date=date(2026, 3, 13))
+        db.session.commit()
+
+        (box,) = [box for box in _boxes(seed_user) if box["due"]]
+
+        assert _held([box]) == {
+            date(2026, 3, 13): [["Anniversary", "Order", "Zoo"], ["Unplanned"]],
+        }
+        (unplanned,) = box["due"][1]
+        assert unplanned["amount"] == Decimal("230.00")
+        assert unplanned["entry_total"] is None
+        assert not unplanned["entry_over_budget"]
+        assert [bill["can_be_late"] for bills in box["due"] for bill in bills] == [
+            True, True, True, False,
+        ]
+
+    def test_with_nothing_left_it_is_not_listed(self, seed_user, seed_periods):
+        """$350.00 of tires, then $25.00 more than was set aside: neither has any to list."""
+        period = seed_periods[_CURRENT_IDX]
+        _item, (row,) = set_aside(seed_user, period)
+        bought_once(seed_user, period, "Tires", "350.00", planned="350.00")
+
+        def listed():
+            """What the list calls each thing due."""
+            section = dashboard_section(seed_user["user"].id)
+            return [bill["name"] for bill in
+                    dashboard_service.compute_pulse_section(section)["due_soon"]]
+
+        assert "Unplanned" not in listed()
+        spend_on_payday(row, "25.00")
+        assert "Unplanned" not in listed()

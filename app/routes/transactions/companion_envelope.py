@@ -86,8 +86,9 @@ def _plan_and_spent(txn: Transaction) -> tuple[Decimal, Decimal | None]:
         txn: The row, live.
 
     Returns:
-        What it plans, and what was bought under it: ``None`` where nothing was,
-        which is another question than purchases that come to $0.00.
+        What it plans, and what was used of it, bought under it or taken by one-time
+        expenses: ``None`` where nothing was bought under any other envelope, which is
+        another question than purchases that come to $0.00.
 
     Raises:
         AmountUnresolvable: From the resolver, for a row whose rule cannot answer.
@@ -98,7 +99,7 @@ def _plan_and_spent(txn: Transaction) -> tuple[Decimal, Decimal | None]:
     sums = build_entry_sums_dict(
         [part], money, owner_accounts(txn.user_id),
     ).get(part.key)
-    return money[txn.id].planned, None if sums is None else sums["total"]
+    return money[txn.id].planned, None if sums is None else sums["used"]
 
 
 @transactions_bp.route("/transactions/<int:txn_id>/close", methods=["POST"])

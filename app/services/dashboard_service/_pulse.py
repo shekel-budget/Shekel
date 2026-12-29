@@ -843,7 +843,9 @@ def _street(
     carried into it is.  (The calendar draws a card's bill dated outside its period on
     its due date itself, a day the street has no box for.)  Bills in one box can then
     have different due dates, so they are grouped by theirs: "overdue" is said once for
-    each, and the page says a date that is not the box's own.
+    each, and the page says a date that is not the box's own.  The money set aside for
+    one-time expenses is due on payday and never late, so it stands apart from the bills due
+    that day (step#6129).
 
     An item with no due date is in no box: only an ad-hoc transfer's leg has none
     (:attr:`~app.models._due_date.DueDatedMixin.due_date`), and the page lists it on the
@@ -858,7 +860,7 @@ def _street(
     Returns:
         One dict a day, first to last, with keys ``day`` (the date), ``is_today``, and
         ``due``: the bills in the box, one list for each due date among them, earliest
-        first; empty for a day with none.
+        first, what cannot be late in a list of its own; empty for a day with none.
     """
     boxes: dict[date, list[dict]] = defaultdict(list)
     for bill in due_soon:
@@ -871,7 +873,9 @@ def _street(
             "day": day,
             "is_today": day == as_of,
             "due": [
-                list(bills) for _, bills in groupby(boxes[day], key=itemgetter("due_date"))
+                list(bills) for _, bills in groupby(
+                    boxes[day], key=itemgetter("due_date", "can_be_late"),
+                )
             ],
         }
         for day in days
@@ -900,7 +904,8 @@ def _due_soon(
     rows stay out of scope, as they are for the live bills card), without
     those that have nothing to pay (ruling#5174, ruling#7018: a list of what
     is due holds no card payment and no empty envelope due at ``$0.00``;
-    :func:`~app.services.nothing_to_pay.has_nothing_to_pay`).  Rows
+    :func:`~app.services.nothing_to_pay.has_nothing_to_pay`), and without the money
+    set aside for one-time expenses once none of it is left (step#6129).  Rows
     are sorted by ``due_date`` ascending (undated rows last, by name) so
     the list reads chronologically.
 
@@ -935,15 +940,17 @@ def _due_soon(
         key = cell_key(txn)
         if has_nothing_to_pay(txn, contributions[key]):
             continue
-        due_soon.append(txn_to_bill_dict(
-            txn, as_of, contributions[key], money[key],
-        ))
+        bill = txn_to_bill_dict(txn, as_of, contributions[key], money[key])
+        if bill["can_be_late"] or bill["amount"] > _ZERO:
+            due_soon.append(bill)
 
-    # Dated rows first, sorted by due_date; undated rows last, by name.
+    # Dated rows first, sorted by due_date; undated rows last, by name.  Of one day's,
+    # what cannot be late comes last, so the street's lists are each one run.
     due_soon.sort(
         key=lambda b: (
             b["due_date"] is None,
             b["due_date"] if b["due_date"] is not None else current_period.start_date,
+            not b["can_be_late"],
             b["name"],
         )
     )

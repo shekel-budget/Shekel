@@ -31,9 +31,9 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import books_start
-from app.services.money_moved import recorded_for, spent_on
+from app.services.money_moved import spent_on
 from app.services.one_time_answer import terms_of
-from app.services.one_time_expenses import one_time_expenses_of
+from app.services.one_time_expenses import days_shown, one_time_expenses_of
 from app.services.pay_calendar import DerivedPeriod
 from app.utils.dates import add_months
 from app.utils.money import ZERO, round_money
@@ -105,8 +105,9 @@ def one_time_average(account: Account, ctx: BalanceContext) -> OneTimeAverage:
     rows = one_time_expenses_of(
         {paycheck.period_id for paycheck in paychecks}, account, ctx.scenario_id,
     )
+    last_on = days_shown(rows)
     spent = [
-        SpentOnce(row, spent_on(row), recorded_for(row)[-1].happened.day)
+        SpentOnce(row, spent_on(row), last_on[row.id])
         for row in rows if spent_on(row) != ZERO
     ]
     spent.sort(key=lambda expense: (-expense.spent, expense.row.id))

@@ -332,6 +332,7 @@ class TestMobilePlanTab:
                 # ``SimpleNamespace`` stand-ins and the assertions below are
                 # STRUCTURAL -- which sections render, how many rows -- so what
                 # the map contains is not the subject.
+                entry_sums={},
                 budgets={txn_exp.id: txn_exp.estimated_amount},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
@@ -401,6 +402,7 @@ class TestMobilePlanTab:
                 # ``SimpleNamespace`` stand-ins and the assertions below are
                 # STRUCTURAL -- which sections render, how many rows -- so what
                 # the map contains is not the subject.
+                entry_sums={},
                 budgets={txn_inc.id: txn_inc.estimated_amount},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
@@ -477,6 +479,7 @@ class TestMobilePlanTab:
                 # ``SimpleNamespace`` stand-ins and the assertions below are
                 # STRUCTURAL -- which sections render, how many rows -- so what
                 # the map contains is not the subject.
+                entry_sums={},
                 budgets={
                     txn_a.id: txn_a.estimated_amount,
                     txn_b.id: txn_b.estimated_amount,

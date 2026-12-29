@@ -203,6 +203,16 @@
      hx-trigger="balanceChanged from:body"
      hx-swap="none"
      hx-sync="this:replace"></div>
+{# What is left of the money set aside for one-time expenses moves with every one of
+   them, so its cells are drawn again too (step#6129, `unplanned_cells`), on a page
+   that has it. #}
+{% if entry_sums.values() | selectattr("set_aside") | first is defined %}
+<div id="unplanned-read" hidden
+     hx-get="{{ url_for('grid.unplanned_cells', period_id=periods[0].period_id, periods=periods|length, account_id=account.id if account else none) }}"
+     hx-trigger="balanceChanged from:body"
+     hx-swap="none"
+     hx-sync="this:replace"></div>
+{% endif %}
 <div class="table-responsive grid-wrapper grid-scroll-wrapper position-relative">
   {# `data-paychecks` is what its columns are: `#items-read` below takes no other table. #}
   <table class="table table-bordered table-sm grid-table grid-{{ col_size }}"

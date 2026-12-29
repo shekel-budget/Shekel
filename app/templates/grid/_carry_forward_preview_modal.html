@@ -114,10 +114,32 @@
 
                     {# Action label -- per-kind branch. #}
                     <div class="small text-body-secondary mt-1">
+                      {#- What one-time expenses took from the money set aside for
+                          them, said first: nothing here closes at that figure
+                          (step#6129). -#}
+                      {% if plan.came_out %}
+                        One-time expenses
+                        {% if plan.came_out > plan.budget %}
+                        came to
+                        <strong>{{ money(plan.came_out) }}</strong>.
+                        {% else %}
+                        took
+                        <strong>{{ money(plan.came_out) }}</strong>
+                        of it.
+                        {% endif %}
+                      {% endif %}
                       {% if plan.kind == "returning_envelope" %}
                         {# It closes here and asks nothing of the next paycheck
                            (step#6530). #}
-                        {% if plan.leftover > 0 and not plan.holds_purchases %}
+                        {% if plan.came_out and not plan.holds_purchases %}
+                          {% if plan.leftover > 0 %}
+                          The other
+                          <strong>{{ money(plan.leftover) }}</strong>
+                          stays in checking. Nothing is carried.
+                          {% else %}
+                          Nothing is left.
+                          {% endif %}
+                        {% elif plan.leftover > 0 and not plan.holds_purchases %}
                           Nothing was spent, so close it at
                           <strong>{{ money(plan.entries_sum) }}</strong>. The
                           <strong>{{ money(plan.leftover) }}</strong>
@@ -125,7 +147,7 @@
                         {% else %}
                           Close it at the
                           <strong>{{ money(plan.entries_sum) }}</strong>
-                          you spent.
+                          you spent{% if plan.came_out %} straight from it{% endif %}.
                           {% if plan.leftover > 0 %}
                           The other
                           <strong>{{ money(plan.leftover) }}</strong>

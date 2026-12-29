@@ -5,7 +5,7 @@ An owner's one-time expenses come out of the money he sets aside for them
 (ruling#7566, step#6129), and his real average beside its amount is counted from them
 (ruling#7565).  This module is the one read of which they are: every one in some paychecks
 (:func:`one_time_expenses_in`), and those spent from one account's money
-(:func:`one_time_expenses_of`).
+(:func:`one_time_expenses_of`); and of the rows that hold the money (:func:`rows_set_aside`).
 What each says of the money, and which paycheck's it is, is
 :mod:`app.services.one_time_answer`'s.
 
@@ -14,7 +14,8 @@ Boundary discipline (``CLAUDE.md`` Architecture): no Flask import, no write and 
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
+from datetime import date
 
 from sqlalchemy import or_
 from sqlalchemy.orm import selectinload
@@ -22,9 +23,34 @@ from sqlalchemy.orm import selectinload
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
+from app.models.transaction_template import TransactionTemplate
 from app.services.account_projection import is_revolving
-from app.services.money_moved import recorded_load
+from app.services.money_moved import recorded_for_each, recorded_load
 from app.services.one_time_answer import paycheck_of
+from app.utils.balance_predicates import is_balance_contributing
+
+
+def rows_set_aside(user_id: int, scenario_id: int) -> list[Transaction]:
+    """Return every row an owner sets aside for one-time expenses, first made first.
+
+    Closed ones too, and those of an item he has archived.  Not one cancelled or deleted: it
+    holds no money.
+
+    Args:
+        user_id: The owner.
+        scenario_id: The scenario.
+    """
+    rows = (
+        db.session.query(Transaction)
+        .join(TransactionTemplate, Transaction.template)
+        .filter(
+            Transaction.user_id == user_id,
+            Transaction.scenario_id == scenario_id,
+            TransactionTemplate.takes_one_time_expenses.is_(True),
+        )
+        .order_by(Transaction.id)
+    )
+    return [row for row in rows if is_balance_contributing(row)]
 
 
 def one_time_expenses_in(
@@ -83,6 +109,20 @@ def is_spent_from(row: Transaction, account_id: int) -> bool:
     return row.account_id == account_id or is_revolving(row.account)
 
 
+def days_shown(rows: Sequence[Transaction]) -> dict[int, date]:
+    """Return the day a list shows beside each of some one-time expenses, by the row's id.
+
+    The last day money moved for it, or the day it is due while none has.
+
+    Args:
+        rows: One-time expenses, what was recorded for each loaded.
+    """
+    return {
+        row.id: recorded[-1].happened.day if recorded else row.due_date
+        for row, recorded in zip(rows, recorded_for_each(rows), strict=True)
+    }
+
+
 def one_time_expenses_of(
     paycheck_ids: Collection[int], account: Account, scenario_id: int,
 ) -> list[Transaction]:
@@ -102,4 +142,10 @@ def one_time_expenses_of(
     ]
 
 
-__all__ = ["is_spent_from", "one_time_expenses_in", "one_time_expenses_of"]
+__all__ = [
+    "days_shown",
+    "is_spent_from",
+    "one_time_expenses_in",
+    "one_time_expenses_of",
+    "rows_set_aside",
+]

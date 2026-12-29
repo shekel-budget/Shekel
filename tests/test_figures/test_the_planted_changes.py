@@ -167,7 +167,7 @@ def _open_the_shop(seed_user, period, *, bank, matches=False):
     """Make the shop's account, its purchase and the bank's file.
 
     *bank* is what the file says it took that day, and what it held four days after.
-    *matches*: the file's line is matched to the purchase.
+    *matches*: the file's line is matched to the purchase, which takes the bank's amount.
     """
     bank_took, bank_holds = bank
     opened = period.start_date
@@ -190,7 +190,10 @@ def _open_the_shop(seed_user, period, *, bank, matches=False):
     )
     db.session.commit()
     if matches:
-        matched(BankStatementLine.query.filter_by(account_id=account.id).one(), purchase)
+        matched(
+            BankStatementLine.query.filter_by(account_id=account.id).one(), purchase,
+            difference=None if bank_took == "5.00" else Decimal("5.00") - Decimal(bank_took),
+        )
         db.session.commit()
     return _Shop(
         account=account.id, category=seed_user["categories"]["Groceries"].id, day=day,
@@ -265,6 +268,42 @@ def test_a_purchase_a_day_later_ends_an_offset_that_held(plant_and_read, read_ne
     assert planted.moves[f"bank/{shop.account}/{shop.day}/off_by"] == ("0.00", "5.00")
     assert planted.moves[f"bank/{shop.account}/in-all/constant_offset"] == ("0.00", "None")
     assert planted.after == planted.read
+
+
+@pytest.mark.usefixtures("world")
+def test_a_matched_amount_is_the_banks_after_the_renumbering(
+    plant_and_read, seed_user, periods,
+):
+    """He entered 5.00 and the line it is matched to says 7.00, so 7.00 is what is read.
+
+    The match names the purchase that takes what its line comes to, by a key to its own list
+    of members and not to the purchase: left at the old number, it names none, and 5.00 is read.
+    """
+    shop = _open_the_shop(seed_user, periods[2], bank=("7.00", "993.00"), matches=True)
+
+    planted = plant_and_read("planned_bill", "balance", "paycheck", "cell", "plan", "sheet")
+
+    held = f"balance/{shop.account}/{shop.day}"
+    assert (planted.before[held], planted.after[held]) == ("993.00", "993.00")
+    assert planted.after == planted.read
+
+
+@pytest.mark.usefixtures("world")
+def test_a_purchase_its_line_says_otherwise_of_is_passed_over(
+    plant_and_read, read_near, seed_user, periods,
+):
+    """Undoing its match would give back the 5.00 he entered for the line's 7.00.
+
+    That moves its account 2.00 beside the day, so it is not taken, and no other purchase has a
+    bank file to be held to.
+    """
+    shop = _open_the_shop(seed_user, periods[2], bank=("7.00", "993.00"), matches=True)
+    read_near(shop.day)
+
+    planted = plant_and_read("purchase_bank_day", *_BY_ITS_DAY)
+
+    assert f"balance/{shop.account}/{shop.day}" in planted.before
+    assert planted.must is None
 
 
 def test_a_planned_bill_a_dollar_more(plant_and_read, world):

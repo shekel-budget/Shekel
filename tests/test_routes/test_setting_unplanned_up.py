@@ -36,6 +36,13 @@ from tests._unplanned import set_aside
 _FORM = "/templates/unplanned/new"
 _DOOR = "/templates/unplanned"
 
+#: What each answer does for this money.
+_CLOSES = "Carry Forward closes it, and what is left stays in checking."
+_MOVES = (
+    "Carry Forward moves what is left into the current paycheck. Marking it Paid carries "
+    "nothing."
+)
+
 
 def _open(client):
     """The form, as a browser that asks for it is shown it."""
@@ -106,10 +113,15 @@ class TestTheForm:
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_it_offers_the_two_answers_such_money_has(self, auth_client):
-        """Never "Unpaid until paid": it is no bill.  It opens on Back to checking."""
+        """Never "Unpaid until paid": it is no bill.  It opens on Back to checking.
+
+        Neither says he records purchases under it, as an envelope's do: they come out of it.
+        """
         left_over = _dropdown(_open(auth_client), "leftover_answer_id")
 
-        assert left_over.words == ["Back to checking", "Carries over"]
+        assert [(line.text, line.attributes["data-says"]) for line in left_over.lines] == [
+            ("Back to checking", _CLOSES), ("Carries over", _MOVES),
+        ]
         assert left_over.opens_on == "Back to checking"
 
 
@@ -304,9 +316,10 @@ class TestWhereItShows:
 
         page = auth_client.get(f"/templates/{item.id}/edit").data.decode()
 
-        assert re.findall(r'leftover-choice__name">([^<]+)<', page) == [
-            "Back to checking", "Carries over",
-        ]
+        assert re.findall(
+            r'leftover-choice__name">([^<]+)<.*?leftover-choice__says">([^<]+)<',
+            page, re.DOTALL,
+        ) == [("Back to checking", _CLOSES), ("Carries over", _MOVES)]
 
 
 def _answers_offered(row):

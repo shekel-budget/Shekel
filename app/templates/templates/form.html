@@ -122,7 +122,7 @@
 
       {# --- Money left over (step#6530): an expense's alone, `pays_into` being
          income. --- #}
-      {{ leftover_choices(leftover, off=pays_into, bill=not (template and template.takes_one_time_expenses)) }}
+      {{ leftover_choices(leftover, off=pays_into, set_aside=(template and template.takes_one_time_expenses)) }}
 
       {# --- Visibility --- #}
       <div class="form-section">

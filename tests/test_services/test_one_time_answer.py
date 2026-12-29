@@ -1,7 +1,7 @@
 """What a one-time expense says of its paycheck's Unplanned money (step#6129).
 
-:mod:`app.services.one_time_answer` alone: what a row says when it is added, and after each
-move, on a day the case names.  The doors that write it are graded in
+:mod:`app.services.one_time_answer` alone: what a row says when it is added, once its tick is
+pressed, and after each move, on a day the case names.  The doors that write it are graded in
 ``tests/test_routes/test_a_one_time_expense_says_of_unplanned.py``.
 
 Every case reads the ``seed_periods`` paydays, two weeks apart from Friday 2026-01-02, on
@@ -21,6 +21,7 @@ from app.services.one_time_answer import (
     OneTimeTerms,
     terms_after_a_move,
     terms_when_added,
+    terms_when_counted,
 )
 from app.services.pay_calendar import calendar_for
 
@@ -58,6 +59,33 @@ class TestWhenItIsAdded:
     def test_income_is_not_asked(self, payday):
         """Money in comes out of nothing."""
         assert terms_when_added(is_income=True, payday=payday, today=_TODAY) == NOT_ASKED
+
+
+@pytest.mark.parametrize(("says", "counted", "added_on", "then"), [
+    pytest.param("out", False, date(2026, 2, 20), "left out", id="unticked"),
+    pytest.param("on top", False, date(2026, 2, 1), "left out", id="unticked, on top"),
+    pytest.param("out of 2", False, date(2026, 1, 20), "left out of 2",
+                 id="unticked, an ended paycheck's"),
+    pytest.param("left out", True, date(2026, 2, 13), "out",
+                 id="ticked, added once the paycheck had begun"),
+    pytest.param("left out", True, date(2026, 2, 12), "on top",
+                 id="ticked, added before it began"),
+    pytest.param("left out of 2", True, date(2026, 2, 13), "out of 2",
+                 id="ticked, an ended paycheck's"),
+    pytest.param("on top", True, date(2026, 2, 20), "on top",
+                 id="ticked already, by an answer he picked himself"),
+    pytest.param("left out", False, date(2026, 2, 20), "left out",
+                 id="unticked already"),
+])
+def test_what_a_tick_makes_it_say(seed_periods, says, counted, added_on, then):
+    """Left out it says so; counted again it says what it said when it was added.
+
+    Each is an expense of the paycheck that began Feb 13.
+    """
+    assert terms_when_counted(
+        _terms(says, seed_periods), counted,
+        payday=date(2026, 2, 13), added_on=added_on,
+    ) == _terms(then, seed_periods)
 
 
 class TestAfterAMove:

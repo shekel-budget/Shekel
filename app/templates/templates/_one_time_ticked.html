@@ -1,0 +1,5 @@
+{# What a tick in the average's list answers: the expense's line as it now is, and the
+   figure and its words, swapped in out of band. #}
+{% from "templates/_one_time_average_macros.html" import average_figure, expense_line with context %}
+{{ expense_line(expense) }}
+{{ average_figure(average, oob=true) }}

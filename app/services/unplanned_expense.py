@@ -18,6 +18,8 @@ from app.enums import AcctTypeEnum, RecurrenceUnitEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction_template import TransactionTemplate
+from app.models.user import UserSettings
+from app.services.account_resolver import resolve_grid_account
 from app.services.recurrence import recurrence_spec
 
 #: What each refusal opens with, said with the item's name.
@@ -64,36 +66,56 @@ def refusal_of(definition: TransactionTemplate) -> str | None:
     return None
 
 
-def another_is_live(definition: TransactionTemplate) -> str | None:
-    """Return why *definition* may not be active beside the owner's other one, or ``None``.
+def live_item(owner_id: int) -> TransactionTemplate | None:
+    """Return the item *owner_id* sets money aside on now, or ``None`` where there is none.
 
-    One at a time (ruling#7566): a one-time expense says only that it comes out of the money
-    set aside, so with two nothing would say which.  The database refuses a second
-    (``uq_transaction_templates_one_takes_one_time_expenses``); this says so first.
-
-    Args:
-        definition: The item being made or brought back from its archive.
-
-    Returns:
-        The sentence naming the other, or ``None`` where there is none.
+    There is one at most (``uq_transaction_templates_one_takes_one_time_expenses``), and an
+    archived one is not it.
     """
-    if not definition.takes_one_time_expenses:
-        return None
-    other = (
-        db.session.query(TransactionTemplate.name)
+    return (
+        db.session.query(TransactionTemplate)
         .filter(
-            TransactionTemplate.user_id == definition.user_id,
+            TransactionTemplate.user_id == owner_id,
             TransactionTemplate.takes_one_time_expenses.is_(True),
             TransactionTemplate.is_active,
-            TransactionTemplate.id != definition.id,
         )
-        .scalar()
+        .one_or_none()
     )
-    if other is None:
+
+
+def account_of(owner_id: int, settings: UserSettings | None) -> Account | None:
+    """Return the account *owner_id* sets money aside on, or would.
+
+    The live item's; with none, the account his Budget grid opens on, which the form that
+    makes one puts it on.  ``None`` for an owner with no account a grid can open on.
+
+    Args:
+        owner_id: The owner.
+        settings: His settings, which say what the grid opens on.
+    """
+    live = live_item(owner_id)
+    return resolve_grid_account(owner_id, settings) if live is None else live.newest_account
+
+
+def another_is_live(owner_id: int) -> str | None:
+    """Return why *owner_id* may not set money aside on one more item, or ``None``.
+
+    One at a time (ruling#7566): a one-time expense says only that it comes out of the money
+    set aside, so with two nothing would say which.  The database refuses a second; this
+    says so first, so a door asks it before it adds the item or brings it back.
+
+    Args:
+        owner_id: The owner.
+
+    Returns:
+        The sentence naming the one there is, or ``None`` where there is none.
+    """
+    live = live_item(owner_id)
+    if live is None:
         return None
     return (
-        f"You already set money aside for one-time expenses, as '{other}', and there can "
-        f"be only one at a time. Archive '{other}' first."
+        f"You already set money aside for one-time expenses, as '{live.name}', and there "
+        f"can be only one at a time. Archive '{live.name}' first."
     )
 
 
@@ -112,4 +134,4 @@ def _repeats_every_paycheck(definition: TransactionTemplate) -> bool:
     )
 
 
-__all__ = ["another_is_live", "refusal_of"]
+__all__ = ["account_of", "another_is_live", "live_item", "refusal_of"]

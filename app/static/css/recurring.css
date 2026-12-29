@@ -396,3 +396,86 @@
     min-width: 6.25rem;
   }
 }
+
+/* What one-time expenses really come to, beside the amount set aside for them
+   (step#6129): the figure, then what it is made of, each with a tick. */
+.one-time-average {
+  padding: 0.75rem 0.875rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--shekel-border-subtle);
+  border-radius: 0.5rem;
+}
+
+.one-time-average__hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.625rem;
+}
+
+.one-time-average__figure {
+  font-size: 1.5rem;
+}
+
+.one-time-average summary {
+  width: fit-content;
+  margin-top: 0.25rem;
+  list-style: none;
+  color: var(--shekel-accent);
+  font-size: 0.875rem;
+  text-decoration: underline;
+}
+
+.one-time-average summary::-webkit-details-marker {
+  display: none;
+}
+
+.one-time-average details[open] > summary > .one-time-average__see,
+.one-time-average details:not([open]) > summary > .one-time-average__hide,
+.one-time-average__rest[open] > summary {
+  display: none;
+}
+
+.one-time-average__list {
+  max-height: 22.5rem;
+  margin-top: 0.5rem;
+  padding-right: 0.375rem;
+  overflow: auto;
+}
+
+.one-time-average__line {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0.625rem;
+  align-items: baseline;
+  padding: 0.4375rem 0;
+  border-top: 1px solid var(--shekel-border-subtle);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.one-time-average__line .form-check-input {
+  margin-top: 0;
+}
+
+.one-time-average__line small {
+  display: block;
+  color: var(--shekel-text-muted);
+}
+
+.one-time-average__line--out .one-time-average__name,
+.one-time-average__line--out .one-time-average__spent {
+  color: var(--shekel-text-muted);
+  text-decoration: line-through;
+}
+
+@media (max-width: 767.98px) {
+  .one-time-average summary {
+    padding: 0.625rem 0;
+    margin-top: 0;
+  }
+
+  .one-time-average__line {
+    padding: 0.6875rem 0;
+  }
+}

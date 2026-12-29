@@ -1,0 +1,84 @@
+{# What an owner's one-time expenses really come to in a paycheck, beside the amount he
+   sets aside for them (ruling#7573, step#6129): the figure, and under it what it is made
+   of, each expense with a tick that says whether it counts.
+
+   On the form that sets the money aside and on the item's edit form.  `average` is
+   `one_time_average.OneTimeAverage`.
+
+   **A tick is saved as it is pressed**, by itself.  It sits inside a form it is no part of,
+   so it has no `name`, and `hx-params` keeps the form's own fields out of what it sends:
+   the opposite of what it shows. #}
+{% from "_money_macros.html" import money %}
+
+{% macro average_figure(average, oob=false) %}
+<div id="one-time-average-figure"{% if oob %} hx-swap-oob="true"{% endif %}>
+  {% if average.figure is none %}
+  <div class="form-text mt-0">
+    What your one-time expenses really come to shows here once a paycheck has finished.
+  </div>
+  {% else %}
+  <div class="one-time-average__hero">
+    <span class="one-time-average__figure font-mono">{{ money(average.figure) }}</span>
+    <span>a paycheck is your real average</span>
+  </div>
+  <div class="form-text">
+    Your one-time expenses over
+    {{ average.paychecks|length }} finished paycheck{{ '' if average.paychecks|length == 1 else 's' }},
+    {{ average.paychecks[0].start_date|day_with_year_if_not_this }} to
+    {{ average.paychecks[-1].end_date|day_with_year_if_not_this }}.
+    {% if average.left_out %}{{ average.left_out }} left out.{% endif %}
+    {% if average.expenses %}Untick anything you were paid back for.{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% macro expense_line(expense) %}
+{% set line_id = 'one-time-' ~ expense.row.id %}
+<label class="one-time-average__line{{ '' if expense.is_counted else ' one-time-average__line--out' }}"
+       id="{{ line_id }}">
+  <input type="checkbox" class="form-check-input" id="{{ line_id }}-counted" autocomplete="off"
+         {{- ' checked' if expense.is_counted else '' }}
+         hx-post="{{ url_for('templates.tick_average', transaction_id=expense.row.id) }}"
+         hx-vals='{"counted": "{{ 'false' if expense.is_counted else 'true' }}"}'
+         hx-params="counted"
+         hx-target="#{{ line_id }}"
+         hx-swap="outerHTML">
+  <span>
+    <span class="one-time-average__name">{{ expense.row.name }}</span>
+    <small>
+      {{- expense.last_on|day_with_year_if_not_this }} &middot;
+      {{ expense.row.category.display_name if expense.row.category else 'no category' -}}
+    </small>
+  </span>
+  <span class="one-time-average__spent font-mono">{{ money(expense.spent) }}</span>
+</label>
+{% endmacro %}
+
+{# The first ten stand in view, being the largest, and the rest behind one press. #}
+{% macro average_box(average, opened) %}
+<div class="one-time-average" role="group" aria-label="Your real average">
+  {{ average_figure(average) }}
+  {% if average.expenses %}
+  <details{{ ' open' if opened else '' }}>
+    <summary>
+      <span class="one-time-average__see">See what it's made of</span>
+      <span class="one-time-average__hide">Hide what it's made of</span>
+    </summary>
+    <div class="one-time-average__list">
+      {% for expense in average.expenses[:10] %}
+      {{ expense_line(expense) }}
+      {% endfor %}
+      {% if average.expenses|length > 10 %}
+      <details class="one-time-average__rest">
+        <summary>Show all {{ average.expenses|length }}</summary>
+        {% for expense in average.expenses[10:] %}
+        {{ expense_line(expense) }}
+        {% endfor %}
+      </details>
+      {% endif %}
+    </div>
+  </details>
+  {% endif %}
+</div>
+{% endmacro %}

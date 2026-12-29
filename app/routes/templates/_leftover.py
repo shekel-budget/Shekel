@@ -26,10 +26,27 @@ from app.utils.dates import day_with_year_if_not_this
 
 @dataclass(frozen=True)
 class PaycheckStart:
-    """One paycheck an answer can start with, as "Starting with" lists it."""
+    """One paycheck something can start with, as a form lists it."""
 
     period_id: int
     label: str
+
+
+def paycheck_starts(calendar: PayCalendar, today: date) -> tuple[PaycheckStart, ...]:
+    """Return the current paycheck and each later one saved, soonest first.
+
+    "Dec 17 (this paycheck)", "Dec 31 (next paycheck)", "Jan 14, 2027".
+    """
+    said = ("this paycheck", "next paycheck")
+    return tuple(
+        PaycheckStart(
+            period_id=paycheck.period_id,
+            label=day_with_year_if_not_this(paycheck.start_date) + (
+                f" ({said[position]})" if position < len(said) else ""
+            ),
+        )
+        for position, paycheck in enumerate(paychecks_from(calendar, today))
+    )
 
 
 @dataclass(frozen=True)
@@ -68,18 +85,9 @@ def edit_form_leftover(
     """
     payday = current_payday(calendar, today)
     setting = template.leftover_setting
-    said = ("this paycheck", "next paycheck")
     return LeftoverFormState(
         in_force=None if template.is_income else setting.answer_on(payday),
-        starts=tuple(
-            PaycheckStart(
-                period_id=paycheck.period_id,
-                label=day_with_year_if_not_this(paycheck.start_date) + (
-                    f" ({said[position]})" if position < len(said) else ""
-                ),
-            )
-            for position, paycheck in enumerate(paychecks_from(calendar, today))
-        ),
+        starts=paycheck_starts(calendar, today),
         changes_later=any(
             change.effective_date > payday for change in setting.changes
         ),
@@ -91,4 +99,5 @@ __all__ = [
     "LeftoverFormState",
     "PaycheckStart",
     "edit_form_leftover",
+    "paycheck_starts",
 ]

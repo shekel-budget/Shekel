@@ -85,6 +85,11 @@ class OneTimeAverage:
         )
         return round_money(counted / len(self.paychecks))
 
+    @property
+    def left_out(self) -> int:
+        """How many of the expenses their owner left out of it."""
+        return sum(not expense.is_counted for expense in self.expenses)
+
 
 def one_time_average(account: Account, ctx: BalanceContext) -> OneTimeAverage:
     """Return what the owner's one-time expenses really come to in a paycheck.

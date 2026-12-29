@@ -6,7 +6,7 @@ An owner may set money aside in every paycheck for spending nobody has planned
 one-time expenses come out of that money, and each row says whether it does and, where it
 moved on from an ended paycheck, which paycheck's (step#6129).  This module is what a row
 says when it is added (:func:`terms_when_added`) and once it has moved
-(:func:`terms_after_a_move`).
+(:func:`terms_after_a_move`), or been ticked or not in his average (:func:`terms_when_counted`).
 
 **Added to a paycheck that has not begun, an expense is on top of its Unplanned money**; to
 the running one or an earlier one, or by a bank line, it comes out.  The money stands for
@@ -25,7 +25,7 @@ query and no clock read, so each door says what day it is.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from app import ref_cache
@@ -72,6 +72,32 @@ def terms_when_added(*, is_income: bool, payday: date, today: date) -> OneTimeTe
     return OneTimeTerms(
         OneTimeAnswerEnum.ON_TOP if payday > today else OneTimeAnswerEnum.COMES_OUT
     )
+
+
+def terms_when_counted(
+    terms: OneTimeTerms, counted: bool, *, payday: date, added_on: date,
+) -> OneTimeTerms:
+    """Return what an expense saying *terms* says once its owner's average counts it, or not.
+
+    Left out, it is on top of the money set aside and out of the average.  Counted again, it
+    says what it said when it was added (:func:`terms_when_added`): the answer it gave up is
+    kept nowhere.  Neither changes which paycheck's it is.
+
+    Args:
+        terms: What the row says now.
+        counted: Whether the average is to count it.
+        payday: The first day of the paycheck whose it is (:func:`paycheck_of`).
+        added_on: The owner's day it was added.
+
+    Returns:
+        The terms, unchanged where the average already does as asked.
+    """
+    if counted == (terms.answer is not OneTimeAnswerEnum.LEFT_OUT):
+        return terms
+    if not counted:
+        return replace(terms, answer=OneTimeAnswerEnum.LEFT_OUT)
+    added = terms_when_added(is_income=False, payday=payday, today=added_on)
+    return replace(terms, answer=added.answer)
 
 
 def terms_of(row: Transaction) -> OneTimeTerms:
@@ -174,4 +200,5 @@ __all__ = [
     "terms_after_a_move",
     "terms_of",
     "terms_when_added",
+    "terms_when_counted",
 ]

@@ -183,9 +183,11 @@ from app.schemas.validation.savings import (
 )
 from app.schemas.validation.settings import UserSettingsSchema
 from app.schemas.validation.templates import (
+    AverageTickSchema,
     TemplateCreateSchema,
     TemplateLeftoverSchema,
     TemplateUpdateSchema,
+    UnplannedCreateSchema,
 )
 from app.schemas.validation.transactions import (
     InlineTransactionCreateSchema,
@@ -220,6 +222,7 @@ __all__ = [
     "AccountTypeUpdateSchema",
     "AccountUpdateSchema",
     "AnchorUpdateSchema",
+    "AverageTickSchema",
     "PaymentAnswerSchema",
     "OpeningRestatementSchema",
     "AppreciationParamsUpdateSchema",
@@ -306,6 +309,7 @@ __all__ = [
     "TransferTemplateUpdateSchema",
     "SAME_ACCOUNT_TRANSFER_MESSAGE",
     "TransferUpdateSchema",
+    "UnplannedCreateSchema",
     "UserSettingsSchema",
     # The NC-4 pair's rule (task#5325), asked by the create schema and by the
     # profile update route over the pair the save would leave.

@@ -59,7 +59,8 @@ class PaycheckAnswerField(LeftoverAnswerField):
 
     A bill that will not be paid is Cancelled, never a choice about money left over
     (step#6530's Decision), so "Unpaid until paid" is refused.  The card offers the
-    other two alone, so what is refused is a crafted request.
+    other two alone, so what is refused is a crafted request.  They are also all that the
+    money set aside for one-time expenses may say (step#6129), and its form's field is this.
     """
 
     def _deserialize(self, value, attr, data, **kwargs):

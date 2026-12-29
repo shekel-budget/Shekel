@@ -32,14 +32,14 @@ from app.services import (
     account_service,
     category_service,
     definition_delete,
-    recurrence_engine,
     template_amount_service,
     unplanned_expense,
 )
 from app.services.account_resolver import resolve_grid_account
 from app.services.balance_at import BalanceContext
-from app.services.generation_schedule import GenerationSchedule
+from app.services.one_time_average import one_time_average
 from app.utils.balance_predicates import is_projected_clause
+from app.routes.templates._create import add_item
 from app.routes.templates._edit import (
     TXN_TEMPLATE_KIND,
     SavedEdit,
@@ -63,8 +63,7 @@ from app.routes._coming_dates import coming_dates_fragment
 from app.routes import _deleted_months
 from app.routes._recurrence_preview import recurrence_preview_fragment
 from app.routes._recurrence_regenerate import regenerate_unedited
-from app.services.recurrence import RowsComeOn, cadences_without_a_card
-from app.routes._recurrence_form_helpers import author_recurrence_for_create
+from app.services.recurrence import cadences_without_a_card
 from app.routes._recurrence_form_render import (
     create_form_recurrence_state,
     edit_form_recurrence_state,
@@ -132,6 +131,7 @@ def new_template():
         amount_history_rows=[],
         form_amount=None,
         leftover=LeftoverFormState(),
+        average=None,
     )
 
 
@@ -168,54 +168,23 @@ def create_template():
     spec = data.pop(RECURRENCE_SUBMISSION_KEY).authored(current_user.id)
 
     # Create the template.  The form's Amount is ``amount`` since plan step
-    # X-bp, which is not a column: it is the price the series opens at below,
-    # the definition's only price.
+    # X-bp, which is not a column: it is the price the series opens at, the
+    # definition's only price.
     amount = data.pop("amount")
     template = TransactionTemplate(
         user_id=current_user.id,
         **as_the_item_holds_them(data),
     )
-    db.session.add(template)
-    db.session.flush()
-
-    # **The definition comes FIRST and the rule is authored onto it** (plan
-    # step R-F6).  A recurrence rule carries its owner's FK now, so it cannot
-    # be written before there is an owner -- which is the same fact that makes
-    # the orphan finding **F-6** measured inexpressible.  The order reversed
-    # here; nothing else about the create did.
-    rule = author_recurrence_for_create(
-        spec, template, redirect=RedirectTarget("templates.new_template"),
+    refused = add_item(
+        template, spec, amount,
+        # ONE read pass carries the baseline scenario and the owner's schedule
+        # (plan step R7d-c-1).
+        ctx=BalanceContext.build(current_user.id),
+        redirect=RedirectTarget("templates.new_template"),
     )
-    if isinstance(rule, Response):
-        return rule
+    if refused is not None:
+        return refused
 
-    # State the first price, which opens the definition's series (plan step
-    # X-au-a).  The series is the only thing that prices this definition's
-    # rows -- generation writes no figure since plan step X-au-e, and plan step
-    # X-bp dropped the ``default_amount`` copy (rulings **R-IY**, **R-BAL16**)
-    # -- so a template whose series never opened generates rows
-    # ``_stated_amount`` REFUSES.  It carries no date, so it prices the rows a
-    # template created today generates into historical pay periods too.
-    template_amount_service.open_series(template, amount)
-
-    # Auto-generate transactions from the rule into future periods.  ONE read
-    # pass carries the baseline scenario and the owner's schedule (plan step
-    # R7d-c-1), where this held a ``get_baseline_scenario`` beside a
-    # ``calendar_for`` -- the two facts a pass already pins.
-    if rule:
-        ctx = BalanceContext.build(current_user.id)
-        if ctx.scenario is not None:
-            recurrence_engine.generate_for_template(
-                template,
-                # The day typed, which a bill on a card is dated from
-                # (ruling#4837); the rule may hold the payday hosting it instead.
-                GenerationSchedule.for_pass(
-                    ctx, comes_on=RowsComeOn(spec.stated_day),
-                ),
-                ctx.scenario_id,
-            )
-
-    db.session.commit()
     flash(
         f"Recurring transaction '{template.name}' created. "
         "View it on the Budget grid.",
@@ -295,6 +264,12 @@ def edit_template(template_id):
         # today's paycheck and no box (ruling#2694).
         form_amount=edit_form_amount(template, pass_ctx, today),
         leftover=edit_form_leftover(template, pass_ctx.calendar(), today),
+        average=(
+            one_time_average(
+                unplanned_expense.account_of(current_user.id, current_user.settings),
+                pass_ctx,
+            ) if template.takes_one_time_expenses else None
+        ),
         deleted=_deleted_months.deleted_months(template, pass_ctx),
     )
 
@@ -487,7 +462,10 @@ def unarchive_template(template_id):
             "info",
         )
         return redirect(url_for("templates.list_templates"))
-    another = unplanned_expense.another_is_live(template)
+    another = (
+        unplanned_expense.another_is_live(template.user_id)
+        if template.takes_one_time_expenses else None
+    )
     if another is not None:
         flash(another, "warning")
         return redirect(url_for("templates.list_templates"))

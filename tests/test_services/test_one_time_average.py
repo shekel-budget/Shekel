@@ -31,27 +31,7 @@ from tests._test_helpers import (
     make_every_period_rule,
     one_off_row_of,
 )
-
-
-def _once(seed_user, period, name, *amounts, **said):
-    """A one-time expense in *period*, each of *amounts* recorded on its first day, committed.
-
-    *said* is what else it says: the ``account`` it is filed on, checking by default, and its
-    ``answer``, "comes out of Unplanned" by default.
-    """
-    row = one_off_row_of(
-        period, name=name, amount="50.00", is_envelope=True,
-        user_id=seed_user["user"].id,
-        account_id=said.get("account", seed_user["account"]).id,
-        scenario_id=seed_user["scenario"].id,
-        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-        category_id=seed_user["categories"]["Groceries"].id,
-    )
-    state_terms(row, OneTimeTerms(said.get("answer", OneTimeAnswerEnum.COMES_OUT)))
-    db.session.commit()
-    for amount in amounts:
-        spend_on_payday(row, amount)
-    return row
+from tests._unplanned import bought_once
 
 
 def _average(seed_user, *, account=None, as_of=None):
@@ -78,8 +58,8 @@ class TestTheFigure:
 
         (200.00 + 80.00) / 4 = 70.00.
         """
-        _once(seed_user, seed_periods_today[1], "Tire", "90.00", "-10.00")
-        _once(seed_user, seed_periods_today[0], "Dishwasher part", "200.00")
+        bought_once(seed_user, seed_periods_today[1], "Tire", "90.00", "-10.00")
+        bought_once(seed_user, seed_periods_today[0], "Dishwasher part", "200.00")
 
         average = _average(seed_user)
 
@@ -93,7 +73,7 @@ class TestTheFigure:
 
     def test_is_to_the_cent_with_half_a_cent_rounded_up(self, seed_user, seed_periods_today):
         """10.10 / 4 = 2.525, which is $2.53."""
-        _once(seed_user, seed_periods_today[2], "Fine", "10.10")
+        bought_once(seed_user, seed_periods_today[2], "Fine", "10.10")
 
         assert _average(seed_user).figure == Decimal("2.53")
 
@@ -107,7 +87,7 @@ class TestTheFigure:
 
     def test_there_is_none_before_a_paycheck_has_finished(self, seed_user, seed_periods_today):
         """On the first paycheck's last day there is no figure to show yet."""
-        _once(seed_user, seed_periods_today[0], "Tire", "90.00")
+        bought_once(seed_user, seed_periods_today[0], "Tire", "90.00")
 
         average = _average(
             seed_user, as_of=seed_periods_today[1].start_date - timedelta(days=1),
@@ -134,7 +114,7 @@ def test_a_longer_list_costs_no_more_reads(seed_user, seed_periods_today):
         return len(shown), len(statements)
 
     for at in range(8):
-        _once(seed_user, seed_periods_today[at % 4], f"Item {at}", "10.00")
+        bought_once(seed_user, seed_periods_today[at % 4], f"Item {at}", "10.00")
     listed, statements = reads()
     assert listed == 8
     db.session.query(Transaction).filter(
@@ -151,11 +131,11 @@ class TestWhatItHolds:
     @pytest.fixture(autouse=True)
     def _a_fine(self, seed_user, seed_periods_today):
         """$40.00 in paycheck 0: alone, 40.00 / 4 = 10.00."""
-        _once(seed_user, seed_periods_today[0], "Fine", "40.00")
+        bought_once(seed_user, seed_periods_today[0], "Fine", "40.00")
 
     def test_one_on_top_of_the_money_set_aside(self, seed_user, seed_periods_today):
         """It was spent as well: (40.00 + 100.00) / 4 = 35.00."""
-        _once(
+        bought_once(
             seed_user, seed_periods_today[3], "Trip", "100.00",
             answer=OneTimeAnswerEnum.ON_TOP,
         )
@@ -164,7 +144,7 @@ class TestWhatItHolds:
 
     def test_one_left_out_is_listed_and_not_counted(self, seed_user, seed_periods_today):
         """A $4,000.00 roof insurance paid back is first in the list, and the figure is 10.00."""
-        _once(
+        bought_once(
             seed_user, seed_periods_today[3], "Roof", "4000.00",
             answer=OneTimeAnswerEnum.LEFT_OUT,
         )
@@ -175,10 +155,11 @@ class TestWhatItHolds:
         assert [
             (expense.row.name, expense.is_counted) for expense in average.expenses
         ] == [("Roof", False), ("Fine", True)]
+        assert average.left_out == 1
 
     def test_one_filed_on_a_card(self, seed_user, seed_periods_today):
         """Checking pays the card for it later: (40.00 + 60.00) / 4 = 25.00."""
-        _once(
+        bought_once(
             seed_user, seed_periods_today[2], "Book", "60.00", account=add_card(seed_user),
         )
 
@@ -186,7 +167,7 @@ class TestWhatItHolds:
 
     def test_not_one_filed_on_savings(self, seed_user, seed_periods_today):
         """What Savings bought was never checking's to hold."""
-        _once(
+        bought_once(
             seed_user, seed_periods_today[2], "Mower", "60.00", account=add_savings(seed_user),
         )
 
@@ -194,13 +175,13 @@ class TestWhatItHolds:
 
     def test_not_one_in_a_paycheck_still_running(self, seed_user, seed_periods_today):
         """More may be bought before it ends."""
-        _once(seed_user, seed_periods_today[4], "Lamp", "60.00")
+        bought_once(seed_user, seed_periods_today[4], "Lamp", "60.00")
 
         assert _listed(_average(seed_user)) == [("Fine", Decimal("40.00"))]
 
     def test_not_one_nothing_was_recorded_on(self, seed_user, seed_periods_today):
         """An envelope of $50.00 nobody bought anything under came to nothing."""
-        _once(seed_user, seed_periods_today[2], "Paint")
+        bought_once(seed_user, seed_periods_today[2], "Paint")
 
         assert _listed(_average(seed_user)) == [("Fine", Decimal("40.00"))]
 
@@ -214,7 +195,7 @@ class TestWhatItHolds:
 
     def test_not_one_made_to_repeat_since(self, seed_user, seed_periods_today):
         """A gym visit given a schedule is in the plan from then on."""
-        gym = _once(seed_user, seed_periods_today[2], "Gym", "60.00")
+        gym = bought_once(seed_user, seed_periods_today[2], "Gym", "60.00")
         make_every_period_rule(gym.template)
         db.session.commit()
 
@@ -264,8 +245,8 @@ class TestWhatItHolds:
 
 def test_a_hidden_expense_is_not_among_them(seed_user, seed_periods_today):
     """Of two unpaid ones in a paycheck, the read answers the one still shown."""
-    shown = _once(seed_user, seed_periods_today[4], "Paint")
-    hidden = _once(seed_user, seed_periods_today[4], "Brush")
+    shown = bought_once(seed_user, seed_periods_today[4], "Paint")
+    hidden = bought_once(seed_user, seed_periods_today[4], "Brush")
     hidden.is_deleted = True
     db.session.commit()
 
@@ -279,8 +260,8 @@ class TestWhichPaychecks:
 
     def test_none_that_began_before_the_last_year(self, seed_user, seed_periods_today):
         """Read a year after paycheck 3 began, it and the six after it count: 70.00 / 7 = 10.00."""
-        _once(seed_user, seed_periods_today[2], "Last year's", "500.00")
-        _once(seed_user, seed_periods_today[3], "This year's", "70.00")
+        bought_once(seed_user, seed_periods_today[2], "Last year's", "500.00")
+        bought_once(seed_user, seed_periods_today[3], "This year's", "70.00")
 
         average = _average(
             seed_user, as_of=add_months(seed_periods_today[3].start_date, 12),
@@ -294,7 +275,7 @@ class TestWhichPaychecks:
     def test_none_the_books_do_not_hold_whole(self, seed_user, seed_periods_today):
         """Books opened on paycheck 2's first day hold only paycheck 3: 60.00 / 1 = 60.00."""
         opened = an_account_opened_on(seed_user, seed_periods_today[2].start_date)
-        _once(seed_user, seed_periods_today[3], "Tire", "60.00", account=opened)
+        bought_once(seed_user, seed_periods_today[3], "Tire", "60.00", account=opened)
 
         average = _average(seed_user, account=opened)
 

@@ -1,9 +1,11 @@
-"""Money set aside for one-time expenses, as a test holds it (step#6129)."""
+"""Money set aside for one-time expenses, and those expenses, as a test holds them (step#6129)."""
 
 from app import ref_cache
-from app.enums import LeftoverAnswerEnum
+from app.enums import LeftoverAnswerEnum, OneTimeAnswerEnum, TxnTypeEnum
 from app.extensions import db
-from tests._test_helpers import generate_row_of, make_expense_template
+from app.services.one_time_answer import OneTimeTerms, state_terms
+from tests._carried_envelopes import spend_on_payday
+from tests._test_helpers import generate_row_of, make_expense_template, one_off_row_of
 
 
 def set_aside(
@@ -29,3 +31,24 @@ def set_aside(
     rows = [generate_row_of(item, period) for period in periods]
     db.session.commit()
     return item, rows
+
+
+def bought_once(seed_user, period, name, *amounts, **said):
+    """A one-time expense in *period*, each of *amounts* recorded on its first day, committed.
+
+    *said* is what else it says: the ``account`` it is filed on, checking by default, and its
+    ``answer``, "comes out of Unplanned" by default.
+    """
+    row = one_off_row_of(
+        period, name=name, amount="50.00", is_envelope=True,
+        user_id=seed_user["user"].id,
+        account_id=said.get("account", seed_user["account"]).id,
+        scenario_id=seed_user["scenario"].id,
+        transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
+        category_id=seed_user["categories"]["Groceries"].id,
+    )
+    state_terms(row, OneTimeTerms(said.get("answer", OneTimeAnswerEnum.COMES_OUT)))
+    db.session.commit()
+    for amount in amounts:
+        spend_on_payday(row, amount)
+    return row

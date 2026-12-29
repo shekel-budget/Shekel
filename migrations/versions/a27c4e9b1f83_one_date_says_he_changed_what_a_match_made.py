@@ -37,6 +37,9 @@ whichever match that is, and the screens say that instead.
 **The downgrade gives each record its subject's present version**, which the older app reads as
 unchanged, or for a dated one a version no subject reaches, which it reads as changed.  It says
 of every record that its own match made the thing, as that app did before the flag.
+
+Review: Josh, 2026-12-29 -- APPROVED (ruling#7602): it drops three columns and their four checks,
+and one date takes their place.
 """
 
 import sqlalchemy as sa

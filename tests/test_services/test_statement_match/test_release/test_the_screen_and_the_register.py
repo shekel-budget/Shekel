@@ -9,10 +9,11 @@ import pytest
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
+from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.services import statement_match, status_seam, transaction_service
 from app.services.statement_match import Afterwards, accept_match
-from app.services.statement_match._acts import acts_of, shares_named
+from app.services.statement_match._acts import newest_acts, shares_named
 from app.services.statement_match._undo_plan import undo_plan
 
 from tests._events import event, match_on, payment_of
@@ -25,6 +26,7 @@ from tests._test_helpers import (
     create_savings_account,
     create_settled_transfer,
     leftover_answer_for,
+    rows_hydrated,
     typed,
 )
 from tests._undo_outcomes import a_match_that_may_not_be_undone, outcomes
@@ -196,7 +198,7 @@ class TestTheUndoOfAnImportIsWorkedOutInOneFold:
             )
 
         def planned():
-            acts = acts_of(seed_user["user"].id, seed_user["account"].id)
+            acts, _ = newest_acts(seed_user["user"].id, seed_user["account"].id, None)
             return undo_plan(acts, shares_named(acts))
 
         return _statements_issued(planned)
@@ -231,7 +233,7 @@ class TestTheUndoOfAnImportIsWorkedOutInOneFold:
 class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
     """The register folds every act too, and had no control saying so.
 
-    Plan step ``bank_import:X-gf-2``.  ``accepted_groups`` is the same fold as
+    Plan step ``bank_import:X-gf-2``.  It is the same fold as
     the undo's plan and went without the warm the other one had -- it
     looked cheap only because 218 of the developer's 221 acts pre-date the
     creations relation and short-circuit, so the per-act cost was paid by
@@ -361,10 +363,10 @@ class TestTheRegisterBoundsWhatItRenders:
     per act the owner ever accepts, 221 of them and 216,637 bytes on the
     developer's own account after a year -- so the register renders the newest
     :data:`~app.services.statement_match.REGISTER_LIMIT` of it and says how
-    many it withheld.  What is bounded is what is RENDERED, never what is read.
+    many it withheld.  What it withholds it does not read (step#7253, finding#1460).
 
     An act that no longer agreed with the bank was drawn whatever its age, and
-    first, until step#7250 left none that could disagree.
+    first, until step#7250 left none that could disagree, so every act was read.
     """
 
     @staticmethod
@@ -415,6 +417,19 @@ class TestTheRegisterBoundsWhatItRenders:
         )
 
         assert [act.match_id for act in register.shown] == [newest.match_id]
+        assert register.withheld_count == 2
+
+    def test_it_reads_none_of_the_acts_it_withholds(self, seed_user):
+        """Of three acts it loads the one it draws, and the other two are only counted."""
+        *_, (newest, _bill) = [self._an_act(seed_user, ordinal) for ordinal in range(3)]
+        owner_id, account_id = seed_user["user"].id, seed_user["account"].id
+        db.session.commit()
+        db.session.expunge_all()
+
+        with rows_hydrated(StatementMatch) as loaded:
+            register = statement_match.accepted_register(owner_id, account_id, 1)
+
+        assert [act.id for act in loaded] == [newest.match_id]
         assert register.withheld_count == 2
 
     def test_a_bill_renamed_since_it_was_matched_reads_by_its_name_now(self, seed_user):

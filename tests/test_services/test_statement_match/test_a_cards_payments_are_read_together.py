@@ -18,7 +18,7 @@ from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.services.money_moved import moved_on, payment_of, share_of, shares_of
 from app.services.statement_match import accepted_register
-from app.services.statement_match._acts import acts_of, shares_named
+from app.services.statement_match._acts import newest_acts, shares_named
 from app.services.statement_match._undo_plan import undo_plan
 from tests._card_payments import one_off_payment, settle_payment
 from tests._card_terms import a_visa
@@ -120,7 +120,7 @@ def test_what_an_imports_delete_undoes_asks_once_for_all_of_them(seed_user, card
         db.session.commit()
 
     def undone():
-        acts = acts_of(owner_id, card_id)
+        acts, _ = newest_acts(owner_id, card_id, None)
         return undo_plan(acts, shares_named(acts))
 
     made(17)

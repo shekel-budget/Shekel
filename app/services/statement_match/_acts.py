@@ -3,8 +3,9 @@
 An act is only readable with BOTH its relations and what each of them names, and
 two readers need exactly that: the register's accepted list
 (:mod:`._accepted_view`) and the undo (:mod:`._undo_plan`).  What both share is
-here: the loader (:func:`acts_of`, :data:`_WHOLE_ACT`), the invariant it narrows
-on (:data:`NAMES_A_BANK_LINE`), and what an act NAMES, first as the records
+here: the loader (:data:`_WHOLE_ACT`), which the undo asks for the acts it ends
+(:func:`acts_of`) and the register for the newest (:func:`newest_acts`), the invariant it
+narrows on (:data:`NAMES_A_BANK_LINE`), and what an act NAMES, first as the records
 themselves (:func:`shares_named`, step#6233) and then as the plan items and
 purchases they are (:func:`named_rows`).  Nothing here writes.
 
@@ -14,9 +15,9 @@ rows out for the two folds that hold them, no Flask import.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import Query, selectinload
 
 from app.extensions import db
 from app.models.statement_match import (
@@ -29,7 +30,7 @@ from app.services import transfer_legs
 from app.services.money_moved import Share, recorded_load, shares_in_hand
 
 #: How to load an act WHOLE -- its two relations and the row each of them
-#: names -- in one option list both readers of :func:`acts_of` share.
+#: names -- in one option list both of its readers share.
 #:
 #: **The subjects are loaded through the act rather than fetched back by id**
 #: (finding **bank_import:N-358**, plan step ``bank_import:X-gf-2``).  Two
@@ -80,8 +81,7 @@ _WHOLE_ACT = (
 #:
 #: **The invariant, stated once where SQL can apply it** (plan step
 #: ``bank_import:X-gj-1c``, finding **bank_import:N-389**).  It was asked in
-#: two languages: :func:`acts_of` handed every act to
-#: :func:`~._accepted_view.accepted_groups`, which skipped a lineless one in
+#: two languages: the register's fold skipped a lineless act in
 #: Python, while :func:`~._accepted_view.accepted_counts` counted the table
 #: and skipped nothing.  A caption is derived from the second and a tab from
 #: the first, so one such act made the Reconcile screen's Explained caption
@@ -180,86 +180,84 @@ def named_rows(
 
 
 def acts_of(
-    owner_id: int, account_id: int, match_ids: "set[int] | None" = None,
-    *, filed_at_import: "bool | None" = None,
-) -> "list[StatementMatch]":
-    """Return match acts WHOLE, newest first, in one read.
+    owner_id: int, account_id: int, match_ids: Collection[int],
+) -> list[StatementMatch]:
+    """Return these acts of one account WHOLE, newest first: what the undo ends.
 
-    **The ONE loader, because an act is only readable with both of its
-    relations** (plan step ``bank_import:X-f6f``): what it NAMES is what the
-    card says it was, and what it CREATED decides what an undo would take
-    back.  Two callers need exactly that -- the register's accepted list and
-    the undo -- and they spelled the same query with the same two eager loads
-    until pylint's ``duplicate-code`` said so.  A third
-    relation added later would otherwise be loaded by one reader and lazily
-    fetched per row by the other; it is stated once, in :data:`_WHOLE_ACT`.
+    Args:
+        owner_id: The user the route proved owns the account.
+        account_id: The account they must belong to.
+        match_ids: The acts.
 
-    **It filters on the OWNER as well as the account**, and the write door
-    :func:`~._release.release_matches` reads through it.  The account implies the owner
-    (``fk_statement_matches_owner``), so the second column can only ever be
-    redundant.  Named by adversarial security review 2026-08-24.
+    Returns:
+        Those of them that are this owner's on this account and name a bank line, loaded
+        whole (:data:`_WHOLE_ACT`).  Fewer than were asked for where one is not, which the
+        undo refuses.
+    """
+    return _the_accounts(owner_id, account_id).filter(StatementMatch.id.in_(match_ids)).all()
 
-    The ORDER is the panel's (newest first) and costs the other caller nothing,
-    where an unordered read would have to be sorted twice.
 
-    **It returns only acts that NAME A BANK LINE** (:data:`NAMES_A_BANK_LINE`,
-    plan step ``bank_import:X-gj-1c``).  That is a narrowing rather than a
-    filter over the result, and it is what makes an act with no day, no amount
-    and no wording unreachable by every reader instead of skipped by one of
-    them; :func:`~._accepted_view.accepted_counts` shares the clause, so a tab
-    caption and the cards under it are one set.  Such an act is still an ALARM
-    -- see that clause for where the ERROR is raised and why it is not silent.
+def newest_acts(
+    owner_id: int, account_id: int, limit: int | None,
+    *, filed_at_import: bool | None = None,
+) -> tuple[list[StatementMatch], int]:
+    """Return an account's newest acts WHOLE, and how many it has: what the register lists.
+
+    **Only what is returned is read** (step#7253): the bound is in the query, so a list of 50
+    costs the same whether the account holds 50 acts or 5,000.  The count is of the same rows
+    in the same statement, so the two cannot disagree: it is taken over them all before the
+    bound falls.
 
     Args:
         owner_id: The user the route proved owns the account.
         account_id: The account whose acts to read.
-        match_ids: The acts to consider, or ``None`` for all of this account's.
-            **The undo passes a set**, the acts it ends: every other of the
-            account's is work it never uses.
-
-        filed_at_import: Which half of the account's acts to load -- ``True``
-            for the acts an import performed with no press (**R-GT**),
-            ``False`` for the acts a person ticked, ``None`` for both.  **A second narrowing
-            beside** *match_ids* **rather than a filter over the result**, for
-            that parameter's own reason: an act the caller will never render
-            is work it never uses.
+        limit: How many to return, one at least, or ``None`` for all of them.
+        filed_at_import: Which half of the account's acts to read and count: ``True`` for those
+            an import performed with no press (ruling **R-GT**), ``False`` for those a person
+            ticked, ``None`` for both.
 
     Returns:
-        Its :class:`~app.models.statement_match.StatementMatch` rows that name
-        a bank line, newest first, loaded WHOLE (:data:`_WHOLE_ACT`) -- both
-        relations and the row each of them names, so a caller folding many
-        acts issues no further statement and reaches no subject by id.
+        ``(acts, total)``: the newest, loaded whole (:data:`_WHOLE_ACT`), and how many there
+        are of that half.
     """
-    if match_ids is not None and not match_ids:
-        return []
-    query = (
+    query = _the_accounts(owner_id, account_id).add_columns(db.func.count().over())
+    if filed_at_import is not None:
+        query = query.filter(StatementMatch.filed_at_import.is_(filed_at_import))
+    if limit is not None:
+        query = query.limit(limit)
+    rows = query.all()
+    # No rows means none to count: a bound is never zero.
+    return [act for act, _ in rows], rows[0][1] if rows else 0
+
+
+def _the_accounts(owner_id: int, account_id: int) -> Query:
+    """Return the read of an account's acts that both loaders narrow, newest first.
+
+    **It filters on the OWNER as well as the account**, and the write door
+    :func:`~._release.release_matches` reads through it.  The account implies the owner
+    (``fk_statement_matches_owner``), so the second column can only ever be redundant.  Named by
+    adversarial security review 2026-08-24.
+
+    **It returns only acts that NAME A BANK LINE** (:data:`NAMES_A_BANK_LINE`, plan step
+    ``bank_import:X-gj-1c``), which makes an act with no day, no amount and no wording
+    unreachable by every reader; :func:`~._accepted_view.accepted_counts` shares the clause, so
+    a tab's caption and the cards under it are one set.  Such an act is still an ALARM: see that
+    clause for where the ERROR is raised.
+
+    Args:
+        owner_id: The user the route proved owns the account.
+        account_id: The account.
+
+    Returns:
+        The query, each act loaded whole (:data:`_WHOLE_ACT`).
+    """
+    return (
         db.session.query(StatementMatch)
         .options(*_WHOLE_ACT)
         .filter(
             StatementMatch.account_id == account_id,
             StatementMatch.user_id == owner_id,
-            # **The invariant, applied where a caption can share it**
-            # (:data:`NAMES_A_BANK_LINE`, plan step ``bank_import:X-gj-1c``).
-            # An act naming no bank line has no day, no amount and no wording,
-            # so no reader of this function can render one; excluding it HERE
-            # is what lets :func:`~._accepted_view.accepted_counts` count the
-            # same set from one clause instead of a second spelling in Python.
             NAMES_A_BANK_LINE,
         )
+        .order_by(StatementMatch.created_at.desc(), StatementMatch.id.desc())
     )
-    if match_ids is not None:
-        query = query.filter(StatementMatch.id.in_(match_ids))
-    if filed_at_import is not None:
-        # **Narrowed in SQL, before anything is LOADED** (plan step
-        # ``bank_import:X-gj-1a``).  The Reconcile screen renders the two
-        # halves as two tabs (**R-GT**), and a caller filtering this
-        # function's RESULT would load and price every act on the account to
-        # render one half -- 221 of the developer's own to draw a tab holding
-        # none of them, which is exactly the cost ruling **R-GX** split the
-        # register off the review screen to stop paying.
-        query = query.filter(
-            StatementMatch.filed_at_import.is_(filed_at_import),
-        )
-    return query.order_by(
-        StatementMatch.created_at.desc(), StatementMatch.id.desc(),
-    ).all()

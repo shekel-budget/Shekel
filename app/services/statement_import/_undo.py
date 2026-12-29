@@ -46,7 +46,7 @@ are removable by hand and 0 are refused.
 
 **A match is RELEASED before its lines are removed, never orphaned.**  A match
 act with no bank line left asserts nothing about a bank:
-:func:`~app.services.statement_match._accepted_view.accepted_groups` cannot
+the register (:mod:`app.services.statement_match._accepted_view`) cannot
 render one, so no release button ever exists for it, while
 :func:`app.services.money_moved.explained` reads the member rows
 directly and goes on reporting its records as already matched -- which

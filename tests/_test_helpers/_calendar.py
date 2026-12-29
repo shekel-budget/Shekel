@@ -384,8 +384,8 @@ def rebuild_calendar_from_spans(user_id, spans):
 
 
 @contextmanager
-def pay_periods_hydrated():
-    """Count the ``PayPeriod`` ORM entities LOADED inside this block.
+def rows_hydrated(kind):
+    """Count the ORM entities of one *kind* LOADED inside this block.
 
     The measurement a statement count cannot make: an eager load rides inside
     another query as a JOIN and issues no statement of its own, and a
@@ -411,20 +411,16 @@ def pay_periods_hydrated():
     earlier wording of this paragraph claimed the probe counts such a call and
     it does not.
 
-    Shared here rather than per-suite because two SUITES now assert the same
-    structural property -- no ORM ``PayPeriod`` on this path.  Written for plan
-    step C2-f3d (``test_spending_report_service``), moved here whole by plan
-    step C2-f3e (``test_transaction_ownership_loads_no_paycheck``); both are
-    pay-calendar steps, and an earlier wording of this sentence said "two arcs".
+    Args:
+        kind: The model class.
 
     Yields:
-        The list of hydrated :class:`~app.models.pay_period.PayPeriod`
-        instances, appended to as the block runs.
+        The list of hydrated instances of it, appended to as the block runs.
     """
     loaded = []
 
     def _record(_session, instance):
-        if isinstance(instance, PayPeriod):
+        if isinstance(instance, kind):
             loaded.append(instance)
 
     event.listen(Session, "loaded_as_persistent", _record)
@@ -432,6 +428,18 @@ def pay_periods_hydrated():
         yield loaded
     finally:
         event.remove(Session, "loaded_as_persistent", _record)
+
+
+def pay_periods_hydrated():
+    """Count the ``PayPeriod`` ORM entities LOADED inside this block: :func:`rows_hydrated`.
+
+    Shared here rather than per-suite because two SUITES now assert the same
+    structural property -- no ORM ``PayPeriod`` on this path.  Written for plan
+    step C2-f3d (``test_spending_report_service``), moved here whole by plan
+    step C2-f3e (``test_transaction_ownership_loads_no_paycheck``); both are
+    pay-calendar steps, and an earlier wording of this sentence said "two arcs".
+    """
+    return rows_hydrated(PayPeriod)
 
 
 def a_later_period(seed_user):

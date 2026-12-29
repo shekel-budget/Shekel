@@ -293,6 +293,7 @@ from ._calendar import (
     rebuild_calendar_on,
     rebuild_calendar_from_spans,
     pay_periods_hydrated,
+    rows_hydrated,
     a_later_period,
     a_payday_on,
 )

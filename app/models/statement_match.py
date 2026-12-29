@@ -281,8 +281,8 @@ class StatementMatchMember(db.Model):
     **The BANK-LINE key has never cascaded, and it is where the reasoning
     started** (plan step ``bank_import:X-f6a-4``).  Losing app rows was
     VISIBLE; losing bank lines was not.  A match with no line left asserts nothing about
-    a bank, so :func:`~app.services.statement_match._accepted_view
-    .accepted_groups` could not render it and no release button could ever
+    a bank, so the register (:mod:`app.services.statement_match
+    ._accepted_view`) could not render it and no release button could ever
     exist for it -- while the reader of what a line explains reads the members
     directly and went on reporting its app rows as already matched, so those rows could
     never be offered or matched again.  MEASURED on a production clone

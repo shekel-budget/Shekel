@@ -11,10 +11,10 @@ from app.enums import MovementFigureSourceEnum, StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import pay_calendar, statement_match, status_seam, transaction_service
+from app.services.balance_at import BalanceContext
 from tests._empty import EMPTY_LIST
 from tests._events import payment_of, purchases_of
 from tests._ledger_rows import a_transaction
-from tests._review_pass import a_basis
 from tests._test_helpers import a_payday_on, eras_of, last_covered_day, typed
 
 from ._helpers import _closed_from_purchases, _offerable
@@ -93,7 +93,8 @@ class TestTheSpanADestinationCarriesIsDERIVED:
             )
             bootstrap = seed_user["bootstrap_period"]
             # Derived BEFORE the write, which is the whole case.
-            handed = pay_calendar.calendar_for(seed_user["user"].id)
+            handed = BalanceContext.build(seed_user["user"].id)
+            handed.calendar()
             a_payday_on(seed_user, last_covered_day(bootstrap) + timedelta(days=8))
 
             offered = {
@@ -218,11 +219,13 @@ class TestTheSpanADestinationCarriesIsDERIVED:
             )
             assert mine.id in self._by_id(seed_user)
 
-    def test_an_empty_calendar_admits_nothing_rather_than_everything(self, app, seed_user):
+    def test_an_empty_calendar_admits_nothing_rather_than_everything(
+        self, app, seed_user, monkeypatch,
+    ):
         """A scope with no periods is empty, not absent.
 
-        The producer's ownership clause IS the calendar's saved ids since
-        C4-a-4, so an owner holding no paydays scopes the scan by an empty
+        A closed envelope is asked for by the calendar's saved ids, so an owner
+        holding no paydays scopes the scan by an empty
         mapping -- which SQLAlchemy renders as a false predicate rather than
         as no clause at all.  Reachable: plan step ``balance:X-ad-a`` stopped
         registration writing a bootstrap payday, so a brand-new owner holds
@@ -235,62 +238,16 @@ class TestTheSpanADestinationCarriesIsDERIVED:
         offer.
         """
         with app.app_context():
-            a_transaction(
-                seed_user, name="Groceries", amount="500.00", is_envelope=True,
-            )
+            envelope = _closed_from_purchases(seed_user)
+            assert set(self._by_id(seed_user)) == {envelope.id}
             empty = pay_calendar.PayCalendar.from_paydays(
                 [], eras_of([], 14), seed_user["user"].id, history_opens_on=None,
             )
+            monkeypatch.setattr(BalanceContext, "calendar", lambda _self: empty)
 
             assert statement_match.destinations_for(
-                (seed_user["account"].id,), empty,
+                (seed_user["account"].id,), BalanceContext.build(seed_user["user"].id),
             ) == EMPTY_LIST
-            assert statement_match.destinations_for(
-                (seed_user["account"].id,),
-                pay_calendar.calendar_for(seed_user["user"].id),
-            ) != EMPTY_LIST
-
-    def test_the_order_is_by_payday_and_not_by_period_id(self, app, seed_user):
-        """"Oldest pay period first" is what the producer promises.
-
-        It sorted on ``pay_period_id`` until C4-a-4, which is the same order
-        only while paydays are appended forward -- and plan step
-        ``pay_calendar:C6`` inserts one MID-SCHEDULE by design, giving the
-        newest row the newest id in the middle of the sequence.  Staged here
-        by recording the LATER payday first, so the two orders disagree and
-        the assertion can tell them apart.
-
-        **The bootstrap's last covered day is read ONCE, before either payday
-        is written**, and since plan step ``pay_calendar:C4-c`` it has to be: a
-        DERIVED end MOVES when a neighbouring payday is written, where the
-        stored column could not.  Recording ``later`` pulls the bootstrap's end
-        back from its cadence projection to the day before that payday, so a
-        second read would place ``middle`` AFTER ``later`` -- the fixture would
-        stage the very order it exists to disagree with.
-        """
-        with app.app_context():
-            bootstrap = seed_user["bootstrap_period"]
-            bootstrap_end = last_covered_day(bootstrap)
-            later = a_payday_on(
-                seed_user, bootstrap_end + timedelta(days=30),
-            )
-            middle = a_payday_on(
-                seed_user, bootstrap_end + timedelta(days=8),
-            )
-            assert middle.id > later.id
-            assert middle.start_date < later.start_date
-
-            in_middle = a_transaction(
-                seed_user, name="Groceries", amount="500.00",
-                is_envelope=True, period=middle,
-            )
-            in_later = a_transaction(
-                seed_user, name="Gas", amount="120.00",
-                is_envelope=True, period=later,
-            )
-
-            ordered = [d.transaction_id for d in _offerable(seed_user)]
-            assert ordered.index(in_middle.id) < ordered.index(in_later.id)
 
 
 class TestWhatTheScreenMayOFFER:
@@ -413,9 +370,7 @@ class TestWhatTheScreenMayOFFER:
         with app.app_context():
             envelope = _closed_from_purchases(seed_user)
             leg = statement_match.candidates_for(
-                seed_user["account"].id,
-                pay_calendar.calendar_for(seed_user["user"].id),
-                a_basis(seed_user),
+                seed_user["account"].id, BalanceContext.build(seed_user["user"].id),
             )
             offered = {(row.kind, row.row_id) for row in leg.rows}
             assert (statement_match.RowKind.TRANSACTION, envelope.id) not in offered

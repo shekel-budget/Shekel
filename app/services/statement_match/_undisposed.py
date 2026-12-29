@@ -46,10 +46,7 @@ from typing import TYPE_CHECKING
 from app.extensions import db
 from app.models.statement_import import BankStatementLine
 from app.models.statement_line_skip import StatementLineSkip
-from app.services.cash_ledger import (
-    baseline_amount_basis,
-    required_books_start,
-)
+from app.services.cash_ledger import required_books_start
 from app.services.money_moved import lines_explaining_money_on
 
 from ._bars import CreationBars, is_a_holding_state
@@ -64,8 +61,8 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from collections.abc import Callable, Sequence
     from datetime import date
 
+    from app.services.balance_at import BalanceContext
     from app.services.cash_ledger import BooksStart
-    from app.services.pay_calendar import PayCalendar
 
     from ._gaps import BooksBound
     from ._rules import StandingRule
@@ -441,7 +438,7 @@ def inbox_partition(
     )
 
 
-def awaiting_review_count(account_id: int, calendar: "PayCalendar") -> int:
+def awaiting_review_count(account_id: int, ctx: "BalanceContext") -> int:
     """Return how many bank lines the review is still asking the owner about.
 
     The grid's bank statement control renders this figure, and since plan step
@@ -479,21 +476,18 @@ def awaiting_review_count(account_id: int, calendar: "PayCalendar") -> int:
 
     Args:
         account_id: The account.
-        calendar: The owner's pay calendar, the grid route's memoized one.
-            **It is the ownership scope** (:func:`~._candidates.candidates_for`
-            states why), so no owner id sits beside it: the holding test reads
-            what its owner has ANSWERED about a merchant, and the transfer
-            sides are its owner's.  **Taken as a parameter rather than derived
+        ctx: The grid route's read pass, which names the owner: the holding test
+            reads what they have ANSWERED about a merchant, and the transfer
+            sides are theirs, unpaid ones off the list the grid has already
+            read and at the prices its page would show (step#5219).  **Taken as a
+            parameter rather than derived
             here**: a producer below the route reads the pass's derivation
             instead of building a second one -- two reads of one fact in one
-            request is this project's DRY violation, and the read it replaced
-            was a second ``budget.pay_periods`` scan on the app's hottest
-            render path.  *It was the calendar's first day, and an owner id,
-            until task#5273 gave the badge the transfer sides to read.*
+            request is this project's DRY violation.
 
             **The BOOKS start is NOT a parameter beside it, and the asymmetry
             is that same reason applied honestly rather than copied.**  The
-            grid route holds a memoized calendar and holds no books start, so
+            grid route holds a read pass and holds no books start, so
             taking one would make every caller derive a fact only this function
             needs -- and the point of the parameter was to consume a derivation
             the caller already had, never to push work outward.  It is read
@@ -513,7 +507,7 @@ def awaiting_review_count(account_id: int, calendar: "PayCalendar") -> int:
             line is work" would put a badge on the grid for lines the review
             screen cannot show.
         BaselineMissingError: From
-            :func:`~app.services.cash_ledger.baseline_amount_basis`, when a
+            :meth:`~app.services.balance_at.BalanceContext.amounts`, when a
             line is held and the owner has no baseline scenario to price a
             planned transfer side under: the page's own refusal
             (:meth:`~._scope.ReviewScope.build`).  The grid raises it first,
@@ -527,18 +521,16 @@ def awaiting_review_count(account_id: int, calendar: "PayCalendar") -> int:
     # page.  The PREDICATE is still one body
     # (:func:`~._bars.is_a_holding_state`); only its inputs are read the cheap
     # way here and off the pass's own pair there.
-    owner_id = calendar.user_id
+    owner_id = ctx.user_id
     rules = rules_for(owner_id, account_id)
     return len(inbox_partition(
         account_id,
-        calendar.opening_bound(),
+        ctx.calendar().opening_bound(),
         required_books_start(account_id),
         HoldingTest(
             rules=rules, bars=CreationBars.build(owner_id, account_id, rules),
         ),
-        lambda: unexplained(transfer_sides(
-            account_id, calendar, baseline_amount_basis(owner_id),
-        )),
+        lambda: unexplained(transfer_sides(account_id, ctx)),
     ).inbox)
 
 

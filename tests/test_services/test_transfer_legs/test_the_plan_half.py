@@ -28,6 +28,7 @@ from app.services.transfer_legs import (
     TransferLeg,
     leg_of,
     planned_transfer_legs,
+    unpaid_leg,
 )
 from app.services.transfer_service import hide_transfer
 from tests._empty import EMPTY_DICT, EMPTY_TUPLE
@@ -116,6 +117,46 @@ class TestTransferLegs:
             )
 
             assert [leg.transfer.id for leg in legs] == [live.id]
+
+
+class TestOneTransferAskedAgain:
+    """``unpaid_leg``: how one named transfer stands on one account now."""
+
+    def test_an_unpaid_one_answers_the_side_it_has_on_each_account(
+        self, seed_user, seed_periods,
+    ):
+        """Money out for checking, money in for savings, and nothing on a third account."""
+        checking = seed_user["account"]
+        savings, other = _savings(seed_user), _savings(seed_user, "Other")
+        transfer = create_transfer(
+            seed_user, checking, savings, seed_periods[2], amount=_AMOUNT,
+        )
+        create_transfer(seed_user, checking, savings, seed_periods[3], amount=_AMOUNT)
+        db.session.commit()
+
+        assert unpaid_leg(transfer.id, checking.id) == leg_of(transfer, checking.id)
+        assert unpaid_leg(transfer.id, savings.id) == leg_of(transfer, savings.id)
+        assert unpaid_leg(transfer.id, checking.id).is_income is False
+        assert unpaid_leg(transfer.id, savings.id).is_income is True
+        assert unpaid_leg(transfer.id, other.id) is None
+
+    def test_a_paid_a_cancelled_and_a_deleted_one_answer_nothing(self, seed_user, seed_periods):
+        """Each was offered by a page before it changed, so an act naming it is out of date."""
+        checking = seed_user["account"]
+        savings = _savings(seed_user)
+        paid = create_settled_transfer(
+            seed_user, checking, savings, seed_periods[1], amount=_AMOUNT,
+        )
+        cancelled = _cancelled_transfer(seed_user, checking, savings, seed_periods[2])
+        deleted = create_transfer(
+            seed_user, checking, savings, seed_periods[3], amount=_AMOUNT,
+        )
+        hide_transfer(deleted.id, seed_user["user"].id)
+        db.session.commit()
+
+        assert [
+            unpaid_leg(transfer.id, checking.id) for transfer in (paid, cancelled, deleted)
+        ] == [None, None, None]
 
 
 class TestTheCashFoldReadsTheParent:

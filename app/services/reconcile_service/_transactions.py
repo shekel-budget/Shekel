@@ -52,7 +52,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.transaction import Transaction
 from app.services import cash_ledger, status_seam, transaction_service
-from app.services.cash_ledger import AmountBasis
+from app.services.balance_at import BalanceContext
 from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.reconcile_service import _rows
 from app.services.reconcile_service._offers import (
@@ -212,19 +212,15 @@ def _settle_one(
 
 
 def _load(
-    statement: _rows.Statement, transaction_ids: "set[int] | None",
+    statement: _rows.Statement, ctx: BalanceContext, transaction_ids: "set[int] | None",
 ) -> "dict[int, Transaction]":
     """Return the rows of this arm's scope, keyed by the id a tick posts.
 
-    The rows planned on this account (:func:`~._rows.outstanding_rows`).  A
-    transfer is one row and settles
+    The bills and income unpaid on this account (:func:`~._rows.outstanding_rows`).  A
+    transfer settles
     through ``transfer_service.settle_transfer`` (the transfer paragraph of
     ``CLAUDE.md``'s Architecture): it is the transfer arm's
-    (:mod:`._transfers`), which offers its LEG off ``budget.transfers`` since
-    leaf ``balance:X-bi-6-4c-2``.  Until then a ``transfer_id IS NULL``
-    clause here was that arm's complement over this table; it went with the
-    column at plan step ``balance:X-bi-6-5``, since no transaction row names
-    a transfer after ``balance:X-bi-6-4d-2``.
+    (:mod:`._transfers`), which offers its LEG.
 
     ``template`` is loaded here and not in the shared loader because only this
     arm reads ``tracks_purchases``, which lazy-loads a template per row
@@ -232,6 +228,7 @@ def _load(
 
     Args:
         statement: The statement being reconciled.
+        ctx: The read pass whose list of what is unpaid is asked.
         transaction_ids: The writer's narrowing to the ticked ids, or
             ``None`` for the reader's "everything in scope".
 
@@ -241,7 +238,7 @@ def _load(
     return {
         txn.id: txn
         for txn in _rows.outstanding_rows(
-            statement,
+            statement, ctx,
             load_options=(selectinload(Transaction.template),),
             transaction_ids=transaction_ids,
         )
@@ -262,7 +259,7 @@ ARM = _rows.Arm(
 
 
 def outstanding_transactions(
-    statement: _rows.Statement, basis: "AmountBasis",
+    statement: _rows.Statement, ctx: BalanceContext,
 ) -> "dict[int, OutstandingTransaction]":
     """Return this arm's offers, ``{transaction id: offer}``.
 
@@ -296,9 +293,9 @@ def outstanding_transactions(
             at pay-calendar plan step C4-a-2 (every offered row's span is
             derived from it), and three constructions of one value would be
             three chances to date one owner's rows against another's paydays.
-            The same reason *basis* below is threaded, one tier down.
-        basis: The PANEL's :class:`~app.services.cash_ledger.AmountBasis`,
-            built ONCE by :func:`~._assemble.outstanding_set` and threaded
+            The same reason *ctx* below is threaded, one tier down.
+        ctx: The PANEL's read pass, whose one
+            :class:`~app.services.cash_ledger.AmountBasis` prices every offer
             (plan step X-au-j, finding **N-295**).  Every offer built its own until
             then, so K offered PAYCHECKS ran the paycheck engine K times over
             the owner's whole pay-period set -- which is finding **N-228** one
@@ -319,8 +316,8 @@ def outstanding_transactions(
         owns whether that bound is right.
 
     """
-    rows = ARM.load(statement, None)
-    booked = transaction_service.settle_amounts_by_key(rows.values(), basis)
+    rows = ARM.load(statement, ctx, None)
+    booked = transaction_service.settle_amounts_by_key(rows.values(), ctx.amounts())
     return {
         txn_id: _offer(statement, txn, booked[txn_id])
         for txn_id, txn in rows.items()

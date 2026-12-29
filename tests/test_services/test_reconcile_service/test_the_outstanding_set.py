@@ -548,7 +548,7 @@ class TestARefundIsAnOutstandingPurchaseAndTheTallyNETS:
 
 
 class TestTheScopeIsTheCALENDARsNotTheTables:
-    """A row the calendar never saw is NOT OFFERED, rather than a 500.
+    """A row the STATEMENT's calendar never saw is NOT OFFERED, rather than a 500.
 
     Pay-calendar plan step **C4-a-2**, second design.  The panel dates every row
     it offers off the owner's calendar
@@ -572,7 +572,13 @@ class TestTheScopeIsTheCALENDARsNotTheTables:
 
     These cases hold the property directly, by handing the panel a calendar
     that legitimately lacks a period the ACCOUNT's rows are filed in.  That is
-    the same shape the concurrency produces and needs no concurrency to build.
+    the same shape the concurrency produces and needs no concurrency to build:
+    a save reads what is unpaid afresh, after its statement's calendar.
+
+    **A row added between the two reads of ONE pass is another state**, which the
+    pass's list of what is unpaid refuses by name, for this page and for a balance
+    alike (a Decision on step#5219): ``test_statement_match.test_candidates
+    .TestTheCalendarIsTheOwnershipSCOPE`` holds it.
     """
 
     @staticmethod

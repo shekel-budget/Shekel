@@ -25,25 +25,27 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import joinedload
 
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service
+from app.services.balance_at import unpaid
 from app.services.card_item import not_a_card_item
 from app.services.money_moved import recorded_load
-from app.utils.balance_predicates import balance_contributing_clause
+from app.utils.balance_predicates import balance_contributing_clause, settled_status_ids
 
 from ._creations import PurchaseDestination
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from collections.abc import Sequence
 
-    from app.services.pay_calendar import PayCalendar
+    from app.services.balance_at import BalanceContext
 
 
 def destinations_for(
-    account_ids: "Sequence[int]", calendar: "PayCalendar",
+    account_ids: "Sequence[int]", ctx: "BalanceContext",
 ) -> "list[PurchaseDestination]":
     """Return every budget line a bank line could become a purchase against.
 
@@ -77,12 +79,13 @@ def destinations_for(
       C4-a-4): the scan filters on
       :meth:`~app.services.pay_calendar.PayCalendar.saved_by_id`'s own keys and
       then indexes that same mapping, so a row it cannot place is
-      unconstructible rather than skipped.  It is the clause
-      :func:`~._candidates.planned_rows` already carries, for its stated reason --
-      inside a COMMAND the two reads are separate snapshots under READ
+      unconstructible rather than skipped.  Inside a COMMAND the two reads are
+      separate snapshots under READ
       COMMITTED, so a concurrent payday INSERT between them is expressible, and
       scoping by the calendar's own ids means the query simply does not ask
       about a period the calendar has not got;
+    * it is in the pass's budget, as everything the review offers is
+      (a Decision on step#5219);
     * it TRACKS PURCHASES -- ``entry_service.create_entry`` refuses a parent
       that does not, and a purchase needs a container that can hold more than
       one;
@@ -93,10 +96,10 @@ def destinations_for(
       envelope whose entries are the cash back the card redeemed: a line the
       statement calls cash back reaches it through the income door, by what
       the bank said and never by a pick, and no other line is one;
-    * it CONTRIBUTES to a balance and is not soft-deleted
-      (:func:`~app.utils.balance_predicates.balance_contributing_clause`) --
-      ``create_entry`` refuses a purchase under a Cancelled plan, which
-      expects no more spending;
+    * it is unpaid, which is the pass's one answer
+      (:func:`~app.services.balance_at.unpaid`, step#5219), or paid; never
+      deleted, and never Cancelled: ``create_entry`` refuses a purchase under a
+      Cancelled plan, which expects no more spending;
     * if it has SETTLED, it holds NO covering movement: its recorded figure
       IS its purchases (or nothing, ruling **R-BAL82**).  **This is the money
       clause**, asked of the purchase doors' own rule
@@ -108,8 +111,7 @@ def destinations_for(
       production clone through ``X-bi-3e``, when the row's own leg subtracted
       it from a gross that never held it: `-163.95` became `+203.67` while the
       anchor true-up moved `$0.00`.  What was recorded for each row travels
-      with the scan for it (``money_moved.recorded_load``), as
-      :func:`~._candidates.planned_rows` loads it: a predicate in
+      with the scan for it (``money_moved.recorded_load``): a predicate in
       the comprehension must not cost a query per row.
 
     **A SIXTH clause stood here until plan step balance:X-am** (ruling
@@ -154,17 +156,9 @@ def destinations_for(
 
     Args:
         account_ids: The accounts the statement's spending is budgeted on.
-        calendar: The owner's
-            :class:`~app.services.pay_calendar.PayCalendar`, built by the read
-            pass.  **It IS the ownership scope**, which is why no ``owner_id``
-            sits beside it -- the rule :func:`~._candidates.candidates_for` states for its
-            own signature, applied here at pay-calendar plan step C4-a-4: the
-            periods it carries are exactly that owner's, so a second parameter
-            naming the owner would be a second statement of whose rows may be
-            offered and the two could disagree.  It is also where each offered
-            row's SPAN comes from, DERIVED, where this producer read
-            ``txn.pay_period.end_date`` -- a stored copy of a derivable fact
-            that plan step ``pay_calendar:C4-c`` dropped.
+        ctx: The review's read pass, as :func:`~._candidates.candidates_for` takes it:
+            whose rows may be offered, in which budget, and the calendar each offered
+            row's SPAN is derived from.
 
     Returns:
         One :class:`~._creations.PurchaseDestination` per offerable row, in no
@@ -175,14 +169,18 @@ def destinations_for(
     # mapping is both halves of the answer -- the scan's ownership scope on the
     # line below, and the span every offered row is labelled by -- so the two
     # cannot describe different schedules and the lookup cannot miss.
-    spans = calendar.saved_by_id()
+    spans = ctx.calendar().saved_by_id()
+    still_unpaid = [
+        side.item.saved_row.id
+        for account_id in account_ids for side in unpaid(ctx).on(account_id)
+        if not side.item.is_transfer
+    ]
     rows = (
         db.session.query(Transaction)
         .options(
             # ``tracks_purchases`` below reads the definition's answer for
             # every template-generated row, so the template travels with the
-            # scan for the same reason ``planned_rows`` loads it:
-            # a predicate in the comprehension must not cost a query per row.
+            # scan: a predicate in the comprehension must not cost a query per row.
             # **``Transaction.pay_period`` is NOT loaded beside it** since
             # pay-calendar plan step C4-a-4: the relationship was here to read
             # the period's stored span, and the span now comes off ``spans``.
@@ -192,9 +190,13 @@ def destinations_for(
             recorded_load(),
         )
         .filter(
-            Transaction.account_id.in_(account_ids),
-            balance_contributing_clause(),
-            Transaction.pay_period_id.in_(spans.keys()),
+            or_(Transaction.id.in_(still_unpaid), and_(
+                Transaction.account_id.in_(account_ids),
+                Transaction.scenario_id == ctx.scenario_id,
+                Transaction.is_deleted.is_(False),
+                Transaction.status_id.in_(settled_status_ids()),
+                Transaction.pay_period_id.in_(spans.keys()),
+            )),
             not_a_card_item(Transaction.template_id),
         )
         .all()

@@ -19,9 +19,8 @@ leg's record is READ off its transfer's list for its side
 side's lazy read goes through the list's relationship, whose join is the same
 side link.  Plan step ``balance:X-bi-6-4d-2`` moved the join off the shadows
 HERE, once, for every reader built on it. The plan half's
-:func:`planned_transfer_legs` and the reconcile panel's
-:func:`offerable_transfer_legs` live here too, beside the join they asked until
-plan step ``balance:X-bi-6-5``'s third leaf: a still-Projected transfer's side
+:func:`planned_transfer_legs` and :func:`unpaid_leg`, one transfer asked again by its
+id, live here too: a still-Projected transfer's side
 holds no record (the status-band rule, :mod:`app.side_band_infrastructure`), so
 they read the transfer alone.
 
@@ -107,63 +106,22 @@ def planned_transfer_legs(
     )
 
 
-def offerable_transfer_legs(
-    account_id: int,
-    owner_id: int,
-    scenario_id: int,
-    period_ids: Iterable[int],
-    *,
-    transfer_ids: Iterable[int] | None = None,
-) -> list[TransferLeg]:
-    """Return the still-planned legs on *account_id* a statement could settle.
+def unpaid_leg(transfer_id: int, account_id: int) -> TransferLeg | None:
+    """Return *transfer_id*'s leg on *account_id* as it stands now, while it is unpaid.
 
-    The reconcile panel's loader (leaf ``X-bi-6-4c-2``), and statement
-    match's LEG arm's since leaf ``X-bi-6-4c-1``: the owner's live,
-    still-Projected transfers on this account, either side, filed in one of
-    *period_ids*, each as the :class:`TransferLeg` on this account -- the
-    same test :func:`planned_transfer_legs` applies (the two share
-    :func:`_still_planned_legs`).  It is a SECOND
-    loader rather than that one with an argument, because its contract is a
-    different one: an offer screen's WINDOW is its contract (the periods that
-    had started by the statement's day), where a fold over a windowed plan is
-    a fold over a different account; and it is scoped by OWNER too, because the
-    ids that narrow it are ones a form posted.
-
-    The PARENT decides (ruling **R-JM**, a transfer leg reads its parent): a
-    parent that is not Projected is not emitted, and a Projected parent's
-    side is.  Since plan
-    step ``balance:X-bi-6-4d-2`` the leg is priced and ticked off the parent
-    and the side's record alone (priced at its transfer's
-    ``transaction_service.settle_amounts_by_key`` answer since
-    **ruling#1983**, cleared through ``transfer_service.record_leg_clearing``),
-    so no shadow's status or soft-delete reaches the offer.
-    ``tests/test_services/test_reconcile_transfer_legs.py`` pins the
-    parent-side direction here.
+    For an act on ONE transfer a page offered from the list of what is unpaid
+    (:func:`app.services.balance_at.unpaid`): it asks the row again by its id, since
+    something else can have paid, deleted or moved it since.
 
     Args:
-        account_id: The account the statement is for -- either side.
-        owner_id: The owner whose transfers may be offered.
-        scenario_id: The budget they are in: a page offers what is in the
-            owner's real one (a Decision on step#6233).
-        period_ids: The pay-period ids an offer may be filed in; an empty set
-            admits nothing.
-        transfer_ids: The writer's narrowing -- the transfer ids a form
-            posted.  ``None`` (the reader) means every transfer in scope; an id
-            outside the scope simply does not come back.
+        transfer_id: The transfer, one the caller has already shown is its owner's.
+        account_id: The account it was offered on.
 
     Returns:
-        One :class:`TransferLeg` per matching transfer, unordered, its side's
-        records not pre-loaded.
+        The leg, its side's records not pre-loaded; ``None`` once the transfer is paid,
+        cancelled or deleted, or no longer has *account_id* at either end.
     """
-    filters = [
-        Transfer.user_id == owner_id,
-        Transfer.scenario_id == scenario_id,
-        Transfer.pay_period_id.in_(period_ids),
-    ]
-    if transfer_ids is not None:
-        filters.append(Transfer.id.in_(transfer_ids))
-    # A leg's name reads both endpoints, which ride the transfer's own row.
-    return _still_planned_legs(account_id, (), *filters)
+    return next(iter(_still_planned_legs(account_id, (), Transfer.id == transfer_id)), None)
 
 
 def _still_planned_legs(
@@ -173,7 +131,7 @@ def _still_planned_legs(
 
     The ONE statement of "this transfer's leg on this account is still
     planned" for :func:`planned_transfer_legs` and
-    :func:`offerable_transfer_legs`: the parent is live and Projected (the
+    :func:`unpaid_leg`: the parent is live and Projected (the
     shared :func:`~app.utils.balance_predicates.is_projected_clause`) and the
     account is one of its endpoints.  Each caller adds its own scope.
 

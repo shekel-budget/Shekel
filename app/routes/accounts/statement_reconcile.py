@@ -314,14 +314,9 @@ def _reconcile_context(account, scope, tab, answer: _Answer, opened) -> dict:
     show_all = asked_for_everything()
     page = reconcile_page(
         scope,
-        # **The route builds the balance pass**, which is the rule a read pass
-        # is held to: a route builds a ``BalanceContext``, or a writer for
-        # itself, and ``bank_agreement`` needs one.  It is not the pass the
-        # scope was built from, because a scope keeps what it read and not the
-        # pass, so this render opens two.
-        bank_agreement.bank_agreement(
-            account, balance_at.BalanceContext.build(scope.owner_id),
-        ),
+        # The pass the scope was built from, so the agreement and the cards are
+        # one reading of the records (step#5219).
+        bank_agreement.bank_agreement(account, scope.ctx),
         tab,
         # **The bound, or the whole record** (plan steps
         # ``bank_import:X-gj-1c`` and ``X-gj-4c-2``).  ONE bound for every

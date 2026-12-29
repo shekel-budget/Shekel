@@ -5,7 +5,7 @@ The fourth subject of :class:`~._subjects.RowKind` (rulings **R-BAL87**,
 not moved, offered as the transfer itself and keyed by the transfer's id on the
 screen's account.  Its own module because :mod:`._valuation` crossed the
 1,000-line bound when this subject joined it (ruling **balance:R-IR**), and the
-seam is the KIND: the loader both readers share (:func:`offered_legs`), the one
+seam is the KIND: the one
 constructor (:func:`leg_candidate`) and the re-price's arm (:func:`repriced_leg`).
 
 **Its own constructor and its own re-price, because the act differs**
@@ -25,7 +25,6 @@ data in, frozen dataclasses out, no Flask import, no clock read.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
@@ -38,36 +37,6 @@ from ._subjects import CandidateRow, RowKind
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.services.pay_calendar import PayCalendar
-
-
-def offered_legs(
-    account_id: int, calendar: "PayCalendar", basis: "cash_ledger.AmountBasis",
-    *, transfer_ids: Iterable[int] | None = None,
-) -> list[TransferLeg]:
-    """Return the still-planned legs on *account_id* a statement could settle.
-
-    The one loader for the offers (:func:`~._transfer_sides.planned_sides`) and the
-    re-price (:func:`repriced_leg`), so the two ask for the same transfers:
-    ``transfer_legs.offerable_transfer_legs`` over every saved paycheck of the
-    owner the calendar is, in the budget the pass is priced for.  What
-    :func:`~._settle_price.settle_prices` reads is the settle composition's to
-    load (step#4093, ruling#4121).
-
-    Args:
-        account_id: The cash account the statement is for.
-        calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`.
-        basis: The pass's :class:`~app.services.cash_ledger.AmountBasis`, whose
-            budget this is.
-        transfer_ids: The re-price's narrowing to the transfer a row names;
-            ``None`` (the offers) means every transfer in scope.
-
-    Returns:
-        One leg per offerable transfer, unordered.
-    """
-    return transfer_legs.offerable_transfer_legs(
-        account_id, calendar.user_id, basis.scenario_id,
-        calendar.saved_by_id().keys(), transfer_ids=transfer_ids,
-    )
 
 
 def leg_candidate(
@@ -140,20 +109,16 @@ def repriced_leg(
 ) -> "CandidateRow | None":
     """Return :func:`~._valuation.repriced`'s LEG arm: the still-planned leg as it stands now.
 
-    Re-read through the offer set's OWN loader narrowed to the one transfer
-    (:func:`offered_legs`), so a transfer that has settled, been
-    deleted, moved to another pay period outside the calendar or had this
+    Read again by its own id (``transfer_legs.unpaid_leg``) and never from the pass's
+    list, which an earlier act of the same press can have outdated: a transfer that
+    has settled, been deleted, moved to a pay period outside the calendar or had this
     account moved off either endpoint since the screen offered it answers
-    ``None`` and the act naming it is refused as stale -- the scope asked
-    again rather than a subset of it restated here.
+    ``None`` and the act naming it is refused as stale.
     """
-    legs = offered_legs(
-        account_id, calendar, basis, transfer_ids=(row.row_id,),
-    )
-    if not legs:
+    leg = transfer_legs.unpaid_leg(row.row_id, account_id)
+    if leg is None:
         return None
-    (leg,) = legs
-    amount = settle_prices(legs, basis)[cell_key(leg)]
+    amount = settle_prices([leg], basis)[cell_key(leg)]
     if amount is None:
         return None
     return leg_candidate(leg, calendar, amount)

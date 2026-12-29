@@ -130,11 +130,11 @@ family loader here (``transfer_family_movements``) until task#3133
 deleted the writer and task#3155 the loader.  For THOSE readers this
 module is the one place a transfer's movement is reached (through a shadow
 row until plan step ``balance:X-bi-6-4d-2``, by its side link since), and so
-it is since leaf ``X-bi-6-4c-2`` for the reconcile panel
-(:func:`offerable_transfer_legs`), and
+it is
 since leaf ``X-bi-6-4c-1`` (rulings **R-BAL158**, **R-BAL159**) for
-statement match, which offers a still-planned transfer as its LEG
-(:func:`offerable_transfer_legs`), a paid one's movement as its leg's record
+statement match, which offers an unpaid transfer as its LEG and asks one it
+is about to act on again (:func:`unpaid_leg`), offers a paid one's movement as
+its leg's record
 (:func:`transfer_movement_rows` / :func:`recorded_transfer_legs`) and values
 an accepted member through :func:`movement_parent` (loaded by
 :func:`movement_parent_loads`) -- and since leaf ``X-bi-6-4c-4`` (ruling
@@ -242,13 +242,13 @@ from app.services.transfer_legs._records import (
     held_transfer_entries,
     movement_parent,
     movement_parent_loads,
-    offerable_transfer_legs,
     parent_entries,
     planned_transfer_legs,
     preload_side_records,
     recorded_transfer_legs,
     transfer_movement_rows,
     transfer_sides,
+    unpaid_leg,
 )
 
 __all__ = [
@@ -269,7 +269,6 @@ __all__ = [
     "leg_of",
     "movement_parent",
     "movement_parent_loads",
-    "offerable_transfer_legs",
     "parent_entries",
     "parent_of",
     "planned_transfer_legs",
@@ -280,4 +279,5 @@ __all__ = [
     "transfer_movement_rows",
     "transfer_side_leg",
     "transfer_sides",
+    "unpaid_leg",
 ]

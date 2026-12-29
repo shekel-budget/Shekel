@@ -22,6 +22,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.services import statement_match, transfer_service
+from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import awaiting_review_count, CreationBars, RowKind
 from app.services.statement_match._undisposed import (
@@ -83,7 +84,7 @@ def _a_payment_line(seed_user, statement=None, *, sequence=0, days_in=3):
 def _badge(seed_user):
     """Return the grid's count for the seeded Checking, asked as the grid asks it."""
     return awaiting_review_count(
-        seed_user["account"].id, calendar_for(seed_user["user"].id),
+        seed_user["account"].id, BalanceContext.build(seed_user["user"].id),
     )
 
 

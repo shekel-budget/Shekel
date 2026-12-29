@@ -2,10 +2,12 @@
 
 The rows a press may name are read once, before anything is written, and read
 again after its matches when it also adds (a Decision on step#6233).  A match
-changes what is on offer in two ways: the bill it paid is no longer a plan, and an
-envelope the money had been carried into is worth something else.
+changes what is on offer in three ways: the bill it paid is no longer a plan, an
+envelope the money had been carried into is worth something else, and so is a card's
+payment worked out from what the card owes.
 """
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -16,9 +18,13 @@ from app.services.balance_at import BalanceContext
 from app.services.statement_match import (
     Consent,
     PurchaseCreation,
+    ReviewScope,
     ReviewedBatch,
     apply_reviewed,
 )
+from tests._card_charges import plan_charge
+from tests._card_payments import payday_payoff, payment_due
+from tests._card_terms import a_visa
 from tests._empty import EMPTY_TUPLE
 from tests._filed_lines import an_envelope
 from tests._ledger_rows import a_purchase, a_transaction
@@ -160,3 +166,33 @@ class TestAnEnvelopeIsWorthWhatWasCarriedIntoItNow:
         else:
             assert not reasons
             assert outcome.recorded_count == 1
+
+
+def test_a_cards_payment_is_worth_what_the_card_owes_now(seed_user, seed_periods):
+    """A payment of all the card owes is `$500.00`, then `$600.00` once it owes `$100.00` more.
+
+    The payment on Jan 16 pays what is owed at the end of Jan 15: the `$500.00` of Jan 5,
+    and then the `$100.00` of Jan 8 with it.  The pass read before the second charge keeps
+    its figure and the one after it has the new one, held at the same day (a Decision on
+    step#5219).
+    """
+    card = a_visa(seed_user)
+    plan_charge(seed_user, card, seed_periods[0], "500.00", date(2026, 1, 5))
+    payment = payment_due(payday_payoff(seed_user, card), date(2026, 1, 16)).id
+    held_on = date(2026, 1, 1)
+    before = ReviewScope.build(
+        BalanceContext.build(seed_user["user"].id, as_of=held_on), seed_user["account"].id,
+    )
+
+    def worth(scope):
+        """Return what *scope* offers the payment at, out of checking."""
+        (offered,) = [row for row in scope.candidates.rows if row.transfer_id == payment]
+        return offered.cash_amount
+
+    assert worth(before) == Decimal("-500.00")
+
+    plan_charge(seed_user, card, seed_periods[0], "100.00", date(2026, 1, 8))
+    after = before.after_the_matches()
+
+    assert (worth(before), worth(after)) == (Decimal("-500.00"), Decimal("-600.00"))
+    assert after.ctx.as_of == held_on

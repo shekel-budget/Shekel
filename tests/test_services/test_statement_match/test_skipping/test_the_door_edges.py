@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from app.extensions import db
 from app.models.statement_line_skip import StatementLineSkip
-from app.services.pay_calendar import calendar_for
+from app.services.balance_at import BalanceContext
 from app.services.statement_match import awaiting_review_count, unskip_line
 from app.services.statement_match._undisposed import skipped_among
 
@@ -147,10 +147,10 @@ class TestABoundedLineCannotBeSkipped:
         )
         db.session.flush()
         account_id = seed_user["account"].id
-        calendar = calendar_for(seed_user["user"].id)
-        assert awaiting_review_count(account_id, calendar) == 0
+        owner = seed_user["user"].id
+        assert awaiting_review_count(account_id, BalanceContext.build(owner)) == 0
 
         _skip(seed_user, line)
 
-        assert awaiting_review_count(account_id, calendar) == 0
+        assert awaiting_review_count(account_id, BalanceContext.build(owner)) == 0
         assert db.session.query(StatementLineSkip).count() == 1

@@ -520,7 +520,7 @@ def reconcile_context(
         ),
         "not_in_it": (
             () if statement is None
-            else reconcile_service.said_not_in_it(statement, ctx.amounts())
+            else reconcile_service.said_not_in_it(statement, ctx)
         ),
         "reconciled_through": (
             None if statement is None else statement.observed_on

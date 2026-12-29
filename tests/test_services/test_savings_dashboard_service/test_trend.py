@@ -7,14 +7,16 @@ R-BAL301).
 
 from datetime import date, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
 from app.extensions import db
-from app.services import savings_dashboard_service
+from app.services import balance_at, savings_dashboard_service
 from app.services.account_projection import AccountProjectionKind
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import DerivedPeriod
+from app.services.savings_dashboard_service._net_worth import build_trend_periods
 from app.utils.dates import display_today
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
@@ -60,8 +62,6 @@ class TestBuildTrendPeriods:
 
         ``account_id`` keys the loan gate's ``loan_starts`` lookup.
         """
-        # pylint: disable=import-outside-toplevel
-        from types import SimpleNamespace
         acct_type = SimpleNamespace(
             has_amortization=kind is AccountProjectionKind.AMORTIZING,
             has_interest=kind is AccountProjectionKind.INTEREST,
@@ -100,10 +100,6 @@ class TestBuildTrendPeriods:
         2, at 5, and at 1 and 3, which had been one computation since the
         anchor left the account (ruling R-EH).
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._net_worth import (
-            build_trend_periods,
-        )
         periods = [self._period(i) for i in range(10)]
 
         window, current_index, honest_start = build_trend_periods(
@@ -124,10 +120,6 @@ class TestBuildTrendPeriods:
         -- so this is also the test that would fail if the fold's history
         were allowed to run all the way back.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._net_worth import (
-            build_trend_periods,
-        )
         periods = [self._period(i) for i in range(13)]
         accounts = [self._account(AccountProjectionKind.PLAIN)]
 
@@ -141,10 +133,6 @@ class TestBuildTrendPeriods:
 
     def test_no_current_period_is_empty(self):
         """No current period yields an empty window and indices 0."""
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._net_worth import (
-            build_trend_periods,
-        )
         periods = [self._period(i) for i in range(10)]
         accounts = [self._account(AccountProjectionKind.PLAIN)]
 
@@ -157,10 +145,6 @@ class TestBuildTrendPeriods:
         both at every period, so the honest start is 0 and the window runs
         0..9.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._net_worth import (
-            build_trend_periods,
-        )
         periods = [self._period(i) for i in range(10)]
         accounts = [
             self._account(AccountProjectionKind.PLAIN),
@@ -186,10 +170,6 @@ class TestBuildTrendPeriods:
         dropped from the gate loop entirely instead of participating in it
         unconstrained, because a LOAN-FREE cash user would then land here too.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._net_worth import (
-            build_trend_periods,
-        )
         periods = [self._period(i) for i in range(10)]
         accounts = [
             self._account(AccountProjectionKind.INVESTMENT),
@@ -219,10 +199,6 @@ class TestBuildTrendPeriods:
         ``current_index`` would be 6 -- so this pins the loan gate, which is
         the ONLY arm left.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._net_worth import (
-            build_trend_periods,
-        )
         periods = [self._period(i) for i in range(10)]
         accounts = [
             self._account(AccountProjectionKind.PLAIN, account_id=1),
@@ -257,10 +233,6 @@ class TestBuildTrendPeriods:
         -- and the opposite assertion, through a real paid-off loan, is
         ``TestTheTrendWindowGatesEachLoanFromItsRecordedStart``.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.savings_dashboard_service._net_worth import (
-            build_trend_periods,
-        )
         periods = [self._period(i) for i in range(10)]
         accounts = [
             self._account(AccountProjectionKind.PLAIN, account_id=1),
@@ -351,9 +323,6 @@ class TestTheTrendWindowGatesEachLoanFromItsRecordedStart:
         recurrence:R16-f): restore that exception in ``_build_trend_window``
         and this test fails with the -$19,000.00 run.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services import balance_at
-
         freeze_today(monkeypatch, date(2026, 4, 20))
         with app.app_context():
             loan = create_loan_account(

@@ -15,13 +15,8 @@ import pytest
 
 from app.enums import SettledDayBasisEnum
 from app.services.settle_day import SettleDay
-from app.services.transfer_service._side_days import (
-    NO_DAYS,
-    PairDays,
-    SideDay,
-    given_days,
-    stated_by_side,
-)
+from app.services.transfer_service import SideDay
+from app.services.transfer_service._side_days import NO_DAYS, PairDays, given_days, stated_by_side
 
 OBSERVED = SettledDayBasisEnum.OBSERVED
 ENTERED = SettledDayBasisEnum.ENTERED

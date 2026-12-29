@@ -23,6 +23,7 @@ from app.extensions import db
 from app.models.user import MfaConfig, User
 from app.services import mfa_service
 from app.services.auth_service import hash_password
+from scripts import rotate_totp_key
 from scripts.rotate_totp_key import (
     execute_rotation,
     main,
@@ -448,7 +449,6 @@ class TestMain:
 
         # Patch run_rotation so main() runs the rotation against the
         # test database, not a freshly-built production app context.
-        from scripts import rotate_totp_key  # pylint: disable=import-outside-toplevel
         monkeypatch.setattr(
             rotate_totp_key, "run_rotation",
             lambda: execute_rotation(db.session),
@@ -480,7 +480,6 @@ class TestMain:
         monkeypatch.setenv("TOTP_ENCRYPTION_KEY", new_key.decode())
         monkeypatch.setenv("TOTP_ENCRYPTION_KEY_OLD", old_key.decode())
 
-        from scripts import rotate_totp_key  # pylint: disable=import-outside-toplevel
         monkeypatch.setattr(
             rotate_totp_key, "run_rotation",
             lambda: execute_rotation(db.session),

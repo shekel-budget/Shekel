@@ -22,6 +22,7 @@ from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
     LoanSpec,
+    make_investment_account,
     settle_instant_on,
 )
 
@@ -262,8 +263,6 @@ class TestAnchorDifference:
         drawn against it would caption a model-vs-market gap as untracked spend
         (finding **N-213**).
         """
-        from tests._test_helpers import make_investment_account  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             user_id = seed_user["user"].id
             periods = all_periods(user_id)

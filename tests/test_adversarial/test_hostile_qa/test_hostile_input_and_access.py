@@ -21,6 +21,7 @@ from app.models.category import Category
 from app.models.ref import AccountType, FilingStatus, TransactionType
 from app.models.salary_profile import SalaryProfile
 from app.models.transfer_template import TransferTemplate
+from app.schemas.validation import TransferCreateSchema
 from app.services import account_service
 
 from ._helpers import _make_transaction, _make_savings_account
@@ -85,7 +86,6 @@ class TestInputValidationBypass:
         correctly rejects zero.  The DB CHECK constraint also requires > 0.
         """
         with app.app_context():
-            from app.schemas.validation import TransferCreateSchema
             schema = TransferCreateSchema()
 
             savings = _make_savings_account(seed_user)

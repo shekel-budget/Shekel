@@ -40,11 +40,11 @@ from app.services.statement_match import (
     merchant_directory,
     review_set,
     state_rules,
+    AddAct,
+    LinePipeline,
 )
 from app.services.statement_match._card_sections import to_explain_sections
 from app.services.statement_match._directory import NOT_SAID
-from app.services.statement_match._panel import AddAct
-from app.services.statement_match._rules import LinePipeline
 from tests._card_items import CASH_BACK_ITEM_NAME, held_cash_back_item
 from tests._empty import EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, Kind, WhoSaid, event, events_of, match_on, share_for

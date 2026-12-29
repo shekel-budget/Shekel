@@ -3,9 +3,18 @@ statement's reconcile offers off a fresh one, call counters, a planted pricing b
 test reads off the pay calendar.
 """
 
+import importlib
+import sys
 from contextlib import contextmanager
+from unittest.mock import patch
 
 from app.extensions import db
+from app.models.pay_period import PayPeriod
+from app.services import reconcile_service
+from app.services.balance_at import BalanceContext
+from app.services.cash_ledger import AmountBasis, amounts_by_key, derived_amount_basis
+from app.services.pay_calendar import calendar_for, PayCalendar
+from app.utils.dates import display_today
 
 from ._prices_and_rules import priced_alone
 from ._users_and_eras import eras_of
@@ -52,19 +61,12 @@ def current_pay_period(user_id, as_of=None):
         when no SAVED period covers *as_of* -- which is a real answer and the
         one three routes still branch on.
     """
-    # Pylint: ``import-outside-toplevel`` -- same circular-dependency
-    # avoidance as the factories in ``_accounts.py`` and ``_loans.py``.
-    # pylint: disable=import-outside-toplevel
-    from app.models.pay_period import PayPeriod as _PayPeriod
-    from app.services.pay_calendar import calendar_for
-    from app.utils.dates import display_today
-
     period = calendar_for(user_id).period_containing(
         display_today() if as_of is None else as_of,
     )
     if period is None:
         return None
-    return db.session.get(_PayPeriod, period.period_id)
+    return db.session.get(PayPeriod, period.period_id)
 
 
 def read_pass_over_paydays(
@@ -128,13 +130,6 @@ def read_pass_over_paydays(
             payday, a cadence outside 1..365, a payday that is not a plain
             ``date``.
     """
-    from app.services.balance_at import (  # pylint: disable=import-outside-toplevel
-        BalanceContext,
-    )
-    from app.services.pay_calendar import (  # pylint: disable=import-outside-toplevel
-        PayCalendar,
-    )
-
     pairs = [
         (index + 1, payday) for index, payday in enumerate(sorted(paydays))
     ]
@@ -192,10 +187,6 @@ def read_pass(account, scenario, as_of):
         A real frozen :class:`~app.services.balance_at.BalanceContext` with
         empty memos.
     """
-    from app.services.balance_at import (  # pylint: disable=import-outside-toplevel
-        BalanceContext,
-    )
-
     return BalanceContext(
         user_id=account.user_id, scenario=scenario, as_of=as_of,
     )
@@ -213,12 +204,6 @@ def outstanding_set_of(statement):
     Returns:
         The :class:`~app.services.reconcile_service.OutstandingSet`.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app or ORM
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services import reconcile_service
-    from app.services.balance_at import BalanceContext
-
     return reconcile_service.outstanding_set(
         statement, BalanceContext.build(statement.owner_id),
     )
@@ -250,10 +235,6 @@ def counting_calls(*targets):
         A ``{name: int}`` dict whose values are the counts so far; read it
         after the block exits.
     """
-    # pylint: disable=import-outside-toplevel
-    import importlib
-    import sys
-
     counts = {name: 0 for _, name in targets}
     restore = []
     for module_path, name in targets:
@@ -290,12 +271,6 @@ def recording_folds():
         A list of ``(account id, levers, last day)``, one entry per fold, in
         the order they were resolved.
     """
-    # Pylint: ``import-outside-toplevel`` -- as the counters around this one:
-    # the helpers package is imported before the app is configured.
-    # pylint: disable=import-outside-toplevel
-    import importlib
-    from unittest.mock import patch
-
     door = importlib.import_module("app.services.balance_at._asset_fold")
     folds = []
     real = door.resolve
@@ -335,9 +310,6 @@ def counting_read_passes():
         A ``{"n": int}`` dict whose ``n`` is the count so far; read it after
         the block exits.
     """
-    # pylint: disable=import-outside-toplevel
-    from app.services.balance_at import BalanceContext
-
     counter = {"n": 0}
     real = vars(BalanceContext)["build"]
 
@@ -466,10 +438,6 @@ def planted_basis(*rows, overrides=None):
     Returns:
         The :class:`~app.services.cash_ledger.AmountBasis`.
     """
-    from app.services.cash_ledger import (  # pylint: disable=import-outside-toplevel
-        AmountBasis,
-    )
-
     planted = PlantedPricing(overrides)
     return AmountBasis(
         user_id=0,
@@ -511,11 +479,6 @@ def transfer_amount(xfer):
         AmountUnresolvable: From the amount model, for a transfer whose rule
             cannot price it -- a refusal is never a fallback.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from app.services.cash_ledger import amounts_by_key, derived_amount_basis
-
     return priced_alone(
         amounts_by_key, xfer,
         derived_amount_basis(xfer.user_id, xfer.scenario_id),
@@ -539,10 +502,6 @@ def basis_for(account, scenario):
     Returns:
         The unresolved :class:`~app.services.cash_ledger.AmountBasis`.
     """
-    from app.services.cash_ledger import (  # pylint: disable=import-outside-toplevel
-        derived_amount_basis,
-    )
-
     return derived_amount_basis(account.user_id, scenario.id)
 
 
@@ -574,10 +533,6 @@ def all_periods(user_id):
         The owner's :class:`~app.models.pay_period.PayPeriod` rows, earliest
         payday first.  Empty for an owner with no schedule.
     """
-    from app.models.pay_period import (  # pylint: disable=import-outside-toplevel
-        PayPeriod,
-    )
-
     return (
         db.session.query(PayPeriod)
         .filter_by(user_id=user_id)
@@ -614,10 +569,6 @@ def derived_span(period):
             means it was never flushed or belongs to another owner.  A silent
             ``None`` here would make every assertion downstream vacuous.
     """
-    from app.services.pay_calendar import (  # pylint: disable=import-outside-toplevel
-        calendar_for,
-    )
-
     resolved = calendar_for(period.user_id).period_by_id(period.id)
     assert resolved is not None, (
         f"pay period {period.id} is not in user {period.user_id}'s own "

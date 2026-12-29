@@ -3,12 +3,16 @@ once per basis from the line's recurrence rule, over the paydays before the reco
 who stated when their paychecks began.
 """
 
+import inspect
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
+from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
+from app.services.paycheck_calculator import _lines
 from app.services.paycheck_calculator._calendar_questions import _is_third_paycheck, _month_ordinal
 from app.services.paycheck_calculator._lines import _LineContext, _priced_lines
 from app.services.pay_calendar import DerivedPeriod
+from app.services.payroll_basis import _basis, _line_cadence
 from tests._test_helpers import payroll_basis
 
 from ._helpers import (
@@ -249,10 +253,6 @@ class TestTheBasisReadsEachLinesCadence:
 
     def test_the_rule_is_resolved_and_walked_once_per_basis(self, monkeypatch):
         """Twenty asks, one resolution, one walk: the memo is per basis, not per ask."""
-        # Each name is patched in the leaf that looks it up (task#3576).
-        # pylint: disable=import-outside-toplevel
-        from app.services.payroll_basis import _basis, _line_cadence
-
         line = FakeDeduction(
             name="Health", amount="100", recurrence_rule=twenty_four_rule(date(2026, 1, 2)),
         )
@@ -272,6 +272,7 @@ class TestTheBasisReadsEachLinesCadence:
             walks.append(args)
             return real_walk(*args, **kwargs)
 
+        # Each name is patched in the leaf that looks it up (task#3576).
         monkeypatch.setattr(_basis, "resolve", counted_resolve)
         monkeypatch.setattr(_line_cadence, "paydays_taken", counted_walk)
         answers = [
@@ -312,9 +313,6 @@ class TestTheBasisReadsEachLinesCadence:
         2026-09-13 on a clone: one walk instead of eleven took the 63-paycheck
         pricing from 800 ms to 9 ms beside the base tree's 5 ms).
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.payroll_basis import _line_cadence as module
-
         lines = [
             FakeDeduction(
                 name=f"line {n}", amount="10",
@@ -327,9 +325,9 @@ class TestTheBasisReadsEachLinesCadence:
             lines=lines,
         ), self._january())
         walks = []
-        real_walk = module.paydays_taken
+        real_walk = _line_cadence.paydays_taken
         monkeypatch.setattr(
-            module, "paydays_taken",
+            _line_cadence, "paydays_taken",
             lambda *a, **k: walks.append(a) or real_walk(*a, **k),
         )
         for line in lines:
@@ -347,9 +345,6 @@ class TestTheBasisReadsEachLinesCadence:
         it reads to 07-14, the first payday taken on or after it, and no
         further; asked 06-16, nothing.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.services.payroll_basis import _line_cadence as module
-
         line = FakeDeduction(
             name="Health", amount="100", recurrence_rule=twenty_four_rule(date(2026, 1, 2)),
         )
@@ -358,14 +353,14 @@ class TestTheBasisReadsEachLinesCadence:
             lines=[line],
         ), self._january())
         read = []
-        real_walk = module.paydays_taken
+        real_walk = _line_cadence.paydays_taken
 
         def recorded(*args):
             for payday in real_walk(*args):
                 read.append(payday)
                 yield payday
 
-        monkeypatch.setattr(module, "paydays_taken", recorded)
+        monkeypatch.setattr(_line_cadence, "paydays_taken", recorded)
         assert basis.line_applies_on(line, date(2026, 1, 2)) is True
         assert read == [date(2026, 1, 2)]
         assert basis.line_applies_on(line, date(2026, 2, 13)) is True
@@ -395,9 +390,6 @@ class TestTheBasisReadsEachLinesCadence:
         concern whenever the 1st falls the day after a payday.  The memo reads
         paydays since step#1084, so there is no reach to set short.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
-
         fifteenth = FakeRule(
             unit=RecurrenceUnitEnum.MONTH,
             placement=PeriodPlacementEnum.CONTAINING_DATE,
@@ -423,9 +415,6 @@ class TestTheBasisReadsEachLinesCadence:
         that reach, the 10th was outside it, and the line was not taken.  Asked
         on its own, the same payday answered ``True``.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
-
         line = FakeDeduction(name="Union dues", amount="25", recurrence_rule=FakeRule(
             unit=RecurrenceUnitEnum.MONTH,
             placement=PeriodPlacementEnum.CONTAINING_DATE,
@@ -446,11 +435,7 @@ class TestTheBasisReadsEachLinesCadence:
         per-prior-payday month derivation the ledger row measured cannot be
         reintroduced without this line noticing.
         """
-        # pylint: disable=import-outside-toplevel
-        import inspect
-        from app.services.paycheck_calculator import _lines as module
-
-        source = inspect.getsource(module)
+        source = inspect.getsource(_lines)
         assert "_month_ordinal" not in source
         assert "line_applies_on" in source
 
@@ -595,8 +580,6 @@ class TestALineOnThePaydaysBeforeTheRecord:
         first = date(2026, 1, 29)
         year = [first + timedelta(days=14 * number) for number in range(25)]
         assert year[-1] == date(2026, 12, 31)
-        # pylint: disable=import-outside-toplevel
-        from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 
         capped = FakeDeduction(
             name="Pension", amount="100", annual_cap="2000",

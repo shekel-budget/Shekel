@@ -13,6 +13,7 @@ from app.extensions import db
 from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
 from app.models.statement_import import BankStatementLine, StatementImport, StatementLineSighting
+from app.services import account_service
 from app.services.statement_match import RuleSubmission
 
 
@@ -416,15 +417,9 @@ def an_account_whose_books_hide_a_line(seed_user, seed_periods):
         ``(account, day)`` -- the account and the day both its books and the
         line fall on.
     """
-    # Pylint: ``import-outside-toplevel`` -- ``account_service`` reaches back
-    # into this package's subject at import time; the three modules that used
-    # to hold their own copy of this fixture deferred it for the same reason.
-    # pylint: disable=import-outside-toplevel
-    from app.services import account_service as _accounts
-
     day = seed_periods[0].start_date
-    account = _accounts.create_account(
-        _accounts.AccountSpec(
+    account = account_service.create_account(
+        account_service.AccountSpec(
             user_id=seed_user["user"].id,
             account_type_id=seed_user["account"].account_type_id,
             name="Books Hide A Line",

@@ -14,7 +14,8 @@ from app.models.scenario import Scenario
 from app.models.transaction import Transaction
 from app.models.ref import TransactionType
 from app import ref_cache
-from app.enums import TxnTypeEnum
+from app.enums import StatusEnum, TxnTypeEnum
+from app.routes import _mobile_card
 
 from tests._events import events_of
 from tests._test_helpers import (
@@ -133,8 +134,6 @@ class TestBornProjected:
     ):
         """POST /transactions carrying a settled status_id still creates Projected."""
         with app.app_context():
-            from app.enums import StatusEnum
-
             expense_type = db.session.query(TransactionType).filter_by(
                 name="Expense"
             ).one()
@@ -165,8 +164,6 @@ class TestBornProjected:
     ):
         """POST /transactions/inline carrying a settled status_id creates Projected."""
         with app.app_context():
-            from app.enums import StatusEnum
-
             expense_type = db.session.query(TransactionType).filter_by(
                 name="Expense"
             ).one()
@@ -445,9 +442,6 @@ class TestTheAddPurchaseFormReadsTheUsersClock:
         renderer for a row's card and a transfer side's since
         ruling#1983.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.routes import _mobile_card
-
         # The premise: the sentinel is not what any real clock answers, so a
         # render reading ``date.today()`` cannot produce it by coincidence.
         assert date.today() != self._SENTINEL

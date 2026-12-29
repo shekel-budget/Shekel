@@ -5,6 +5,9 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import pytest
+from alembic import op
+from alembic.operations import Operations
+from alembic.runtime.migration import MigrationContext
 
 from app.extensions import db, SHEKEL_NAMING_CONVENTION
 from app.models.paycheck_line import PaycheckLine
@@ -202,11 +205,6 @@ class TestHelperReturnValueContracts:
         helper; asserts True.  Mirrors the C-42
         test_create_index_returns_true_when_creating pattern.
         """
-        # pylint: disable=import-outside-toplevel
-        from alembic import op
-        from alembic.operations import Operations
-        from alembic.runtime.migration import MigrationContext
-
         spec = _M_C43.REF_FK_SPECS[0]  # ref.account_types.category_id
         (
             source_schema, source_table, source_column,

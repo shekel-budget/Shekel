@@ -28,6 +28,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+import sqlalchemy
 from sqlalchemy import text
 
 from app import ref_cache
@@ -377,6 +378,14 @@ class TestTheUpgradeReKeysEveryRowMemberOntoItsPayment:
         assert _members(act) == members
 
 
+def _refused():
+    """Run the upgrade, which must refuse, and return what it said."""
+    with pytest.raises(RuntimeError) as caught:
+        _run(_M.upgrade, db.session)
+    db.session.rollback()
+    return str(caught.value)
+
+
 class TestTheUpgradeREFUSESARowMemberItCannotReKey:
     """Ruling **R-CC45**: a member with no payment refuses; nothing is guessed.
 
@@ -389,14 +398,6 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
     statement -- and not this assertion's: the rollback would undo a write
     too.)
     """
-
-    @staticmethod
-    def _refused():
-        """Run the upgrade, which must refuse, and return what it said."""
-        with pytest.raises(RuntimeError) as caught:
-            _run(_M.upgrade, db.session)
-        db.session.rollback()
-        return str(caught.value)
 
     def test_a_row_with_no_payment_refuses(self, seed_user):
         """A Projected row named by an old act -- a Credit or Cancelled close
@@ -416,7 +417,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         _as_the_past_recorded_it(act, unpaid.id)
         (member_id, _row), = _row_members()
 
-        message = self._refused()
+        message = _refused()
 
         assert message.startswith("CC-5-4a-2 refuses to re-key")
         assert (
@@ -452,7 +453,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         assert _payment(hotel).account_id == savings.id
         (member_id, _row), = _row_members()
 
-        message = self._refused()
+        message = _refused()
 
         assert (
             f"1 row member(s) whose covering movement is on another account "
@@ -486,7 +487,7 @@ class TestTheUpgradeREFUSESARowMemberItCannotReKey:
         db.session.commit()
         (member_id, _row), = _row_members()
 
-        message = self._refused()
+        message = _refused()
 
         assert (
             f"1 row member(s) whose covering movement another member already "
@@ -572,7 +573,7 @@ class TestThePaymentIsFoundByItsMarkNotByItsParent:
         db.session.commit()
         (member_id, _row), = _row_members()
 
-        message = TestTheUpgradeREFUSESARowMemberItCannotReKey._refused()
+        message = _refused()
 
         assert (
             f"1 row member(s) whose row holds no covering movement "
@@ -665,7 +666,6 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
 
     def test_the_move_raised_on_the_row_member_and_passes_on_the_payment(self, seed_user):
         """THE CONTROL first (the defect, reproduced), then the same move re-keyed."""
-        import sqlalchemy  # pylint: disable=import-outside-toplevel
         _diverge_ids(seed_user)
         other = create_account_of_type(
             seed_user, db.session, "Checking", "Second Checking",
@@ -706,7 +706,6 @@ class TestADefinitionsAccountMoveNoLongerMeetsTheMemberKey:
         itself raises on the row-member key; re-keyed, the same door commits
         and touches no member.
         """
-        import sqlalchemy  # pylint: disable=import-outside-toplevel
         _diverge_ids(seed_user)
         checking = seed_user["account"]
         other = create_account_of_type(

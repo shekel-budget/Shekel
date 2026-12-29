@@ -7,7 +7,7 @@ verbatim by ``tools/split``; the payback's went with the payback (step#1034).
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 
 from app.extensions import db
@@ -64,8 +64,6 @@ def _create_concurrent_user(db_session):
     two-factor (``enable_mfa``), as every account past setup has it: the login
     gate holds one without it at setup (step#3452).
     """
-    from datetime import date as _date  # pylint: disable=import-outside-toplevel
-
     user = User(
         email="c19-concurrent@shekel.local",
         password_hash=hash_password("c19concurrent"),
@@ -78,7 +76,7 @@ def _create_concurrent_user(db_session):
 
     # The owner's opening pay period.
     # Through the writer that owns the table (plan step pay_calendar:C4-b-1).
-    _bootstrap = open_owner_calendar(user.id, _date(2024, 1, 5))[0]
+    _bootstrap = open_owner_calendar(user.id, date(2024, 1, 5))[0]
 
     checking_type = (
         db_session.query(AccountType).filter_by(name="Checking").one()

@@ -10,6 +10,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import CompoundingFrequencyEnum
+from app.services import interest_projection
 from app.services.interest_projection import accrued_interest
 from app.utils.money import round_money
 
@@ -476,8 +477,6 @@ class TestDayCountConventionDocstring:
         Re-pinned under MED-05 / PA-06: was a F-126 lock; superseded
         2026-05-19 (this commit).
         """
-        from app.services import interest_projection  # pylint: disable=import-outside-toplevel
-
         doc = interest_projection.__doc__ or ""
         # New audit-aligned wording.
         assert "actual/actual" in doc

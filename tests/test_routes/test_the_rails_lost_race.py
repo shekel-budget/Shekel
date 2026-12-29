@@ -15,10 +15,8 @@ raises, so it never reaches the service's handlers.  The case here loses a
 real race inside the real walk: it bumps the raise's version as the walk opens
 its schedule, after the rail has staged the end year and before anything
 flushes it.  It was written in its own file while ``test_retirement.py`` was
-past 1,000 lines (a package since task#3565); the seeding and reading helpers
-are that class's, imported from the helper class it inherits them from
-(``_TestTheRailSavesARaisesEndYearMembers``), so no test class is collected
-twice.
+past 1,000 lines (a package since task#3565), and shares that package's seeding
+and reading helpers.
 """
 
 import logging
@@ -29,7 +27,10 @@ import sqlalchemy
 from app.extensions import db
 from app.services.generation_schedule import GenerationSchedule
 from tests.test_routes.test_retirement._helpers import (
-    _TestTheRailSavesARaisesEndYearMembers as _SAVES,
+    raise_row,
+    save_end_year,
+    seed_saveable_raise,
+    stored_end_year,
 )
 
 
@@ -82,18 +83,15 @@ class TestTheRailsLostRace:
         and nothing is logged at ERROR for a designed conflict
         (task#3126).
         """
-        # Pylint: protected-access -- the helpers are the rail-save class's
-        # own, shared rather than spelled a second time.
-        # pylint: disable=protected-access
-        raise_id, effective, _ = _SAVES._seed_saveable_raise(
+        raise_id, effective, _ = seed_saveable_raise(
             seed_user, seed_periods_today,
         )
-        before = _SAVES._stored(raise_id)
+        before = stored_end_year(raise_id)
 
         with caplog.at_level(logging.INFO, logger="app"), _a_race_lost_in_the_walk(
             db.session, raise_id,
         ) as for_pass:
-            resp = _SAVES._save(auth_client, raise_id, "year", str(effective + 2))
+            resp = save_end_year(auth_client, raise_id, "year", str(effective + 2))
 
         # The one call is the walk's: the rail opens no schedule elsewhere,
         # and the race ends the walk at its first flush.
@@ -101,10 +99,10 @@ class TestTheRailsLostRace:
         assert resp.status_code == 409
         html = resp.data.decode()
         assert 'id="assumptions-panel"' in html
-        row = _SAVES._row(html, raise_id)
+        row = raise_row(html, raise_id)
         assert "This raise was changed by another action while you were editing." in row
         assert "Failed to save this end year." not in row
-        assert _SAVES._stored(raise_id) == before, "the write survived the rollback"
+        assert stored_end_year(raise_id) == before, "the write survived the rollback"
         assert [
             record.getMessage() for record in caplog.records
             if record.levelno == logging.INFO

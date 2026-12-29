@@ -11,6 +11,7 @@ from app.models.transaction import Transaction
 from app.models.ref import Status, TransactionType
 from app import ref_cache
 from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.models.scenario import Scenario
 from app.services import status_seam
 from app.services.pay_calendar import calendar_for
 from app.services.row_valuation import settled_contribution, settled_figure
@@ -521,8 +522,6 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
         no baseline scenario exists for the user.
         """
         with app.app_context():
-            from app.models.scenario import Scenario
-
             # Delete the baseline scenario.
             db.session.query(Scenario).filter_by(
                 user_id=seed_user["user"].id,

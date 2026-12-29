@@ -17,15 +17,18 @@ Audit reference: F-046 / F-047 / F-161 -- broad rollout following the
 from decimal import Decimal
 
 import pytest
+from flask_login import login_user
 
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.ref import TransactionType
+from app.models.ref import AccountType, TransactionType
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import account_service, status_seam
+from app.services import account_service, status_seam, transfer_service
 from app.models.amount_ownership import AmountOwnership
+from app.models.category import Category
+from app.routes.transfers.mutations import _execute_transfer_update
 from tests._events import events_of, paid
 from tests._test_helpers import (
     one_off_row_of,
@@ -230,10 +233,6 @@ class TestAnIllegalMoveFromATransfersLegIsA400:
         ``_create_transfer_with_shadows`` until plan step
         ``balance:X-bi-6-4d-2``.
         """
-        from app.models.category import Category
-        from app.models.ref import AccountType
-        from app.services import transfer_service
-
         savings_type = (
             db_session.query(AccountType).filter_by(name="Savings").one()
         )
@@ -311,7 +310,6 @@ class TestAnIllegalMoveFromATransfersLegIsA400:
             xfer = self._create_transfer(
                 db.session, seed_user, seed_periods_today,
             )
-            from app.services import transfer_service
 
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
@@ -347,7 +345,6 @@ class TestAnIllegalMoveFromATransfersLegIsA400:
             xfer = self._create_transfer(
                 db.session, seed_user, seed_periods_today,
             )
-            from app.services import transfer_service
 
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
@@ -396,11 +393,6 @@ class TestAnIllegalMoveFromATransfersLegIsA400:
         on its own discards a pending, unflushed change -- so a mutation of
         this control must remove both lines to prove anything.
         """
-        from flask_login import login_user  # pylint: disable=import-outside-toplevel
-        from app.routes.transfers.mutations import (  # pylint: disable=import-outside-toplevel
-            _execute_transfer_update,
-        )
-
         with app.test_request_context():
             login_user(seed_user["user"])
             xfer = self._create_transfer(

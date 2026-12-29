@@ -1,9 +1,11 @@
 """The two-factor secret: made, shown, checked at setup, and encrypted under one key or many."""
 
 import re
+import time
 
 import pyotp
 import pytest
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 from app.services import mfa_service
 
@@ -73,10 +75,8 @@ class TestVerifyTotpSetupCode:
         different time sources.  Using ``.at(time.time())`` collapses
         them onto a single source of truth for the test.
         """
-        import time as _time  # pylint: disable=import-outside-toplevel
-
         secret = mfa_service.generate_totp_secret()
-        now_unix = int(_time.time())
+        now_unix = int(time.time())
         code = pyotp.TOTP(secret).at(now_unix)
         result = mfa_service.verify_totp_setup_code(secret, code)
         assert isinstance(result, int)
@@ -142,8 +142,6 @@ class TestMultiFernetKeyHandling:
         unreadable the moment the operator promotes a new primary --
         the exact failure mode that finding F-030 was opened to fix.
         """
-        from cryptography.fernet import MultiFernet  # pylint: disable=import-outside-toplevel
-
         cipher = mfa_service.get_encryption_key()
         assert isinstance(cipher, MultiFernet)
 
@@ -184,8 +182,6 @@ class TestMultiFernetKeyHandling:
         retired-key handling could silently break login for every
         previously-enrolled user.
         """
-        from cryptography.fernet import Fernet  # pylint: disable=import-outside-toplevel
-
         old_key = Fernet.generate_key()
         new_key = Fernet.generate_key()
 
@@ -219,8 +215,6 @@ class TestMultiFernetKeyHandling:
         producing ciphertexts that the rotation script would have to
         re-wrap on every run.
         """
-        from cryptography.fernet import Fernet, InvalidToken  # pylint: disable=import-outside-toplevel
-
         primary_key = Fernet.generate_key()
         retired_key = Fernet.generate_key()
         monkeypatch.setenv("TOTP_ENCRYPTION_KEY", primary_key.decode())
@@ -251,8 +245,6 @@ class TestMultiFernetKeyHandling:
         split logic without dragging the test into the territory of
         proving all-positive-integers.
         """
-        from cryptography.fernet import Fernet  # pylint: disable=import-outside-toplevel
-
         primary = Fernet.generate_key()
         retired1 = Fernet.generate_key()
         retired2 = Fernet.generate_key()
@@ -274,7 +266,6 @@ class TestMultiFernetKeyHandling:
         # decryption on the resulting MultiFernet, not just present in
         # the count.  Encrypt under each retired key in turn and verify
         # the assembled MultiFernet can read them all.
-        from cryptography.fernet import MultiFernet  # pylint: disable=import-outside-toplevel
         multi = MultiFernet(fernets)
         for key in (retired1, retired2, retired3):
             ct = Fernet(key).encrypt(b"probe")
@@ -289,8 +280,6 @@ class TestMultiFernetKeyHandling:
         these as ignored rather than as invalid keys avoids a class of
         avoidable startup failures.
         """
-        from cryptography.fernet import Fernet  # pylint: disable=import-outside-toplevel
-
         primary = Fernet.generate_key()
         retired1 = Fernet.generate_key()
         retired2 = Fernet.generate_key()
@@ -319,8 +308,6 @@ class TestMultiFernetKeyHandling:
         primary-only list -- an extra empty Fernet would be a runtime
         error.
         """
-        from cryptography.fernet import Fernet  # pylint: disable=import-outside-toplevel
-
         primary = Fernet.generate_key()
         monkeypatch.setenv("TOTP_ENCRYPTION_KEY", primary.decode())
         monkeypatch.setenv("TOTP_ENCRYPTION_KEY_OLD", "")
@@ -341,8 +328,6 @@ class TestMultiFernetKeyHandling:
         ``binascii.Error`` (a ``ValueError`` subclass) for non-base64
         input, so a single ``ValueError`` catch covers both forms.
         """
-        from cryptography.fernet import Fernet  # pylint: disable=import-outside-toplevel
-
         primary = Fernet.generate_key()
         monkeypatch.setenv("TOTP_ENCRYPTION_KEY", primary.decode())
         monkeypatch.setenv("TOTP_ENCRYPTION_KEY_OLD", "not-a-valid-fernet-key")

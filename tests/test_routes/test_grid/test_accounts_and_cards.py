@@ -29,6 +29,38 @@ from tests._test_helpers import (
 from ._helpers import _row_figures
 
 
+def _card_example(seed_user, periods):
+    """Build ruling R-CC23's worked example on a FUTURE paycheck; return its parts."""
+    user_id = seed_user["user"].id
+    scenario_id = seed_user["scenario"].id
+    checking = seed_user["account"]
+    card = create_account_of_type(
+        seed_user, db.session, "Credit Card", "Rewards Card",
+        anchor_balance=Decimal("-500.00"),
+    )
+    paycheck = periods[6]
+    assert paycheck.start_date > BalanceContext.build(user_id).as_of + timedelta(days=1)
+    expense = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
+    phone = one_off_row_of(
+        paycheck, name="Phone on the card", amount=Decimal("45.00"),
+        user_id=user_id, account_id=card.id, scenario_id=scenario_id,
+        transaction_type_id=expense,
+    )
+    one_off_row_of(
+        paycheck, name="Grocery", amount=Decimal("500.00"),
+        user_id=user_id, account_id=checking.id, scenario_id=scenario_id,
+        transaction_type_id=expense,
+    )
+    create_transfer(
+        seed_user, checking, card, paycheck,
+        amount=Decimal("165.00"), name="Card payment",
+    )
+    db.session.commit()
+    # Ids, not rows: the request below closes the session, and a detached
+    # row cannot answer ``.id`` afterwards.
+    return checking.id, card.id, paycheck, phone.id
+
+
 class TestTheGridReadsCheckingAndItsCards:
     """Plan step credit_card:CC-4-1's rows, and task#2932's totals.
 
@@ -50,38 +82,6 @@ class TestTheGridReadsCheckingAndItsCards:
     """
 
     _ROW = "On other accounts"
-
-    @staticmethod
-    def _world(seed_user, periods):
-        """Build the worked example on a FUTURE paycheck; return its parts."""
-        user_id = seed_user["user"].id
-        scenario_id = seed_user["scenario"].id
-        checking = seed_user["account"]
-        card = create_account_of_type(
-            seed_user, db.session, "Credit Card", "Rewards Card",
-            anchor_balance=Decimal("-500.00"),
-        )
-        paycheck = periods[6]
-        assert paycheck.start_date > BalanceContext.build(user_id).as_of + timedelta(days=1)
-        expense = ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
-        phone = one_off_row_of(
-            paycheck, name="Phone on the card", amount=Decimal("45.00"),
-            user_id=user_id, account_id=card.id, scenario_id=scenario_id,
-            transaction_type_id=expense,
-        )
-        one_off_row_of(
-            paycheck, name="Grocery", amount=Decimal("500.00"),
-            user_id=user_id, account_id=checking.id, scenario_id=scenario_id,
-            transaction_type_id=expense,
-        )
-        create_transfer(
-            seed_user, checking, card, paycheck,
-            amount=Decimal("165.00"), name="Card payment",
-        )
-        db.session.commit()
-        # Ids, not rows: the request below closes the session, and a detached
-        # row cannot answer ``.id`` afterwards.
-        return checking.id, card.id, paycheck, phone.id
 
     @staticmethod
     def _tfoot(html):
@@ -112,7 +112,7 @@ class TestTheGridReadsCheckingAndItsCards:
         own labelled row.
         """
         with app.app_context():
-            checking, card, paycheck, phone = self._world(seed_user, seed_periods_today)
+            checking, card, paycheck, phone = _card_example(seed_user, seed_periods_today)
             del checking, card
             response = auth_client.get("/grid?periods=1&offset=2")
         html = response.get_data(as_text=True)
@@ -138,7 +138,7 @@ class TestTheGridReadsCheckingAndItsCards:
     ):
         """The table's read after a change draws the SAME rows (step#7148)."""
         with app.app_context():
-            self._world(seed_user, seed_periods_today)
+            _card_example(seed_user, seed_periods_today)
             page = grid_page(auth_client, "?periods=1&offset=2")
             read = table_read(auth_client, "?periods=1&offset=2")
 
@@ -152,7 +152,7 @@ class TestTheGridReadsCheckingAndItsCards:
     ):
         """``/grid/phone`` reads checking's own net for its one period."""
         with app.app_context():
-            checking, card, paycheck, phone = self._world(seed_user, seed_periods_today)
+            checking, card, paycheck, phone = _card_example(seed_user, seed_periods_today)
             del checking, card, phone
             period_id = paycheck.id
             response = auth_client.get(
@@ -178,7 +178,7 @@ class TestTheGridReadsCheckingAndItsCards:
         checking's grocery is drawn and counted nowhere here.
         """
         with app.app_context():
-            checking, card, paycheck, phone = self._world(seed_user, seed_periods_today)
+            checking, card, paycheck, phone = _card_example(seed_user, seed_periods_today)
             del checking, paycheck
             response = auth_client.get(f"/grid?periods=1&offset=2&account_id={card}")
         html = response.get_data(as_text=True)
@@ -199,7 +199,7 @@ class TestTheGridReadsCheckingAndItsCards:
     ):
         """``?account_id=<savings>``: no card row, no "On other accounts"."""
         with app.app_context():
-            checking, card, paycheck, phone = self._world(seed_user, seed_periods_today)
+            checking, card, paycheck, phone = _card_example(seed_user, seed_periods_today)
             del checking, card, paycheck
             savings = create_savings_account(
                 seed_user, db.session, "Savings", Decimal("5000.00"),
@@ -265,7 +265,7 @@ class TestTheCardsRowsSeenFromEachSide:
         that follows closes the session.
         """
         checking, card, paycheck, phone = (
-            TestTheGridReadsCheckingAndItsCards._world(seed_user, periods)
+            _card_example(seed_user, periods)
         )
         payment = (
             db.session.query(Transfer)

@@ -22,6 +22,9 @@ and sign its lines as the fold does?  While the store was written it asked
 whether the posted cache was faithful); this is the reference's own.
 """
 
+import ast
+import inspect
+import pathlib
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -43,6 +46,7 @@ from tests._test_helpers import (
     create_loan_with_trueup,
     create_savings_account,
     create_settled_transfer,
+    freeze_today,
     insert_tracking_start_event,
     last_covered_day,
     LoanSpec,
@@ -272,7 +276,6 @@ class TestTheFoldTakesNoCalendarAndThePackageHoldsNone:
         dates) or, if a future change wired it in, reintroduce the $150,000.00
         partial-calendar divergence with every other gate silent.
         """
-        import inspect
         params = inspect.signature(fold_loan_balances).parameters
         assert list(params) == ["loan_account_id", "scenario_id", "dates"]
 
@@ -313,11 +316,6 @@ class TestTheFoldTakesNoCalendarAndThePackageHoldsNone:
         MENTIONS ``db.session`` -- this file's siblings do -- cannot fail it,
         and so a spelling the substring scan missed cannot pass.
         """
-        # Pylint: import-outside-toplevel -- deferred import is the file-wide
-        # test convention.
-        import ast  # pylint: disable=import-outside-toplevel
-        import pathlib  # pylint: disable=import-outside-toplevel
-
         offenders = []
         for module in sorted(pathlib.Path(loan_ledger.__file__).parent.glob("*.py")):
             tree = ast.parse(module.read_text(encoding="utf-8"))
@@ -586,7 +584,6 @@ class TestFoldAgreesWithThePostedSum:
         derives from the same walk.  Agreement on every day grades how the read
         dates and signs those lines; it reads no store.
         """
-        from tests._test_helpers import freeze_today
         with app.app_context():
             loan = _make_loan(seed_user)
             for period in (seed_periods[1], seed_periods[3], seed_periods[5]):

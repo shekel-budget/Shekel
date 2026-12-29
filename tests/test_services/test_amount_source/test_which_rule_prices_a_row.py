@@ -4,10 +4,14 @@ statement of ownership (finding N-262), the scenario pin that replaced the membe
 price that reads no status, and an amount model that asks no clock.
 """
 
+import ast
+import pathlib
 from decimal import Decimal
 
 import pytest
 
+import app.services.balance_at._context as module
+import app.services.cash_ledger as package
 from app import ref_cache
 from app.enums import AmountSourceEnum, CardPaymentModeEnum, StatusEnum
 from app.exceptions import AmountUnresolvable
@@ -583,9 +587,6 @@ def _clock_calls_in(root):
     Returns:
         One human-readable location string per clock call found, in path order.
     """
-    # Pylint: import-outside-toplevel -- the file-wide test convention.
-    import ast  # pylint: disable=import-outside-toplevel
-
     found = []
     for path in [root] if root.is_file() else sorted(root.rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text())):
@@ -635,12 +636,6 @@ class TestTheAmountModelReadsNoClock:
     @staticmethod
     def _cash_ledger_dir():
         """Return the ``app/services/cash_ledger`` package directory."""
-        # Pylint: import-outside-toplevel -- the file-wide test convention.
-        import pathlib  # pylint: disable=import-outside-toplevel
-
-        # Pylint: import-outside-toplevel -- the file-wide test convention.
-        import app.services.cash_ledger as package  # pylint: disable=import-outside-toplevel
-
         return pathlib.Path(package.__file__).parent
 
     def test_the_walker_can_see_a_clock_call(self):
@@ -654,12 +649,6 @@ class TestTheAmountModelReadsNoClock:
         ``loan_payment_service``, which resolved the loan card's escrow at
         today, until plan step recurrence:R16-f deleted that module.*
         """
-        # Pylint: import-outside-toplevel -- the file-wide test convention.
-        import pathlib  # pylint: disable=import-outside-toplevel
-
-        # Pylint: import-outside-toplevel -- the file-wide test convention.
-        import app.services.balance_at._context as module  # pylint: disable=import-outside-toplevel
-
         found = _clock_calls_in(pathlib.Path(module.__file__))
         assert found, (
             "no clock call found in balance_at/_context.py, where a read "

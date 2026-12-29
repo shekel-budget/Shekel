@@ -14,6 +14,8 @@ from decimal import Decimal
 import pytest
 import sqlalchemy.exc
 
+from app import ref_cache
+from app.enums import RoleEnum
 from app.extensions import db
 from app.models.ref import TransactionType, UserRole
 from app.models.transaction_entry import TransactionEntry
@@ -317,9 +319,6 @@ class TestUserRoleDefault:
         The server_default='1' maps to the 'owner' row in ref.user_roles.
         The seed_user fixture creates a User without specifying role_id.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import RoleEnum  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             # Re-query from database to pick up server_default.
             user = db.session.get(User, seed_user["user"].id)
@@ -342,9 +341,6 @@ class TestUserRoleDefault:
         The seed_companion fixture creates a companion with role_id=2
         and linked_owner_id=seed_user.id.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import RoleEnum  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             companion = seed_companion["user"]
             assert companion.role_id == ref_cache.role_id(RoleEnum.COMPANION)
@@ -399,9 +395,6 @@ class TestUserRoleRefTable:
         The cache is initialized during app setup.  Both OWNER and
         COMPANION must resolve to valid integer PKs from ref.user_roles.
         """
-        from app import ref_cache  # pylint: disable=import-outside-toplevel
-        from app.enums import RoleEnum  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             owner_id = ref_cache.role_id(RoleEnum.OWNER)
             companion_id = ref_cache.role_id(RoleEnum.COMPANION)

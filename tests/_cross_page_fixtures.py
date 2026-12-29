@@ -10,9 +10,12 @@ import pytest
 
 from app.enums import BusinessDayShiftEnum
 from app.extensions import db
+from app.models.account import Account
+from app.models.loan_params import LoanParams
 from app.services import pay_rhythm
 from app.services.pay_calendar import calendar_for
 from app.utils.dates import display_today
+from tests._cards import add_card
 from tests._events import bought
 from tests._ledger_reads import posted_loan_balance_at
 from tests._test_helpers import (
@@ -26,6 +29,7 @@ from tests._test_helpers import (
     make_expense_template,
     make_investment_account,
     open_books_before_the_first_assertion,
+    override_anchor,
     rebuild_calendar_on,
     restate_opening_equity,
     StatedBalance,
@@ -119,13 +123,6 @@ def _neutralize_seed_checking(seed_user, anchor_period):
         anchor_period: The period to re-anchor the Checking account to (the
             current / anchor period of the per-kind fixture).
     """
-    # Pylint: ``import-outside-toplevel`` -- Account is intentionally not
-    # imported at this module's top (every fixture builds accounts via the
-    # canonical factory); load it lazily, as seed_cross_page_account does.
-    # pylint: disable=import-outside-toplevel
-    from app.models.account import Account
-    from tests._test_helpers import override_anchor
-
     account = db.session.get(Account, seed_user["account"].id)
     open_books_before_the_first_assertion(db.session, account)
     restate_opening_equity(db.session, account, Decimal("0.00"))
@@ -205,17 +202,11 @@ def seed_cross_page_account(seed_user):
         here, so the purchase reads as already inside the asserted balance
         (ruling R-DH (d)); ``False`` leaves it NULL and outstanding.
     """
-    # pylint: disable=import-outside-toplevel
-    from app.models.account import Account
-    from tests._test_helpers import override_anchor
-
     def _build(
         anchor_balance: Decimal,
         expense_amount: Decimal,
         entries: list[tuple[Decimal, bool, bool]],
     ) -> dict:
-        from tests._cards import add_card
-
         user = seed_user["user"]
         account = seed_user["account"]
         scenario = seed_user["scenario"]
@@ -325,12 +316,6 @@ def cross_page_loan_ctx(seed_user):
     ``P``, and ``pre_anchor_period`` (a period strictly before the anchor,
     where the balance map must equal C and not P).
     """
-    # Pylint: ``import-outside-toplevel`` -- LoanParams is loaded lazily,
-    # the Account-class convention this module follows (no model packages
-    # imported at module top).
-    # pylint: disable=import-outside-toplevel
-    from app.models.loan_params import LoanParams
-
     user = seed_user["user"]
     scenario = seed_user["scenario"]
     all_periods, anchor_period = _build_cross_page_calendar_periods(user)
@@ -684,13 +669,6 @@ def cross_page_secured_ctx(seed_user):
     so the consuming test asserts the two differ by exactly that gap rather
     than matching.  Returns PV, MC, both account handles and the period keys.
     """
-    # Pylint: ``import-outside-toplevel`` -- Account / LoanParams are loaded
-    # lazily, the Account-class convention this module follows (no model
-    # packages imported at module top).
-    # pylint: disable=import-outside-toplevel
-    from app.models.account import Account
-    from app.models.loan_params import LoanParams
-
     user = seed_user["user"]
     scenario = seed_user["scenario"]
     all_periods, anchor_period = _build_cross_page_calendar_periods(user)

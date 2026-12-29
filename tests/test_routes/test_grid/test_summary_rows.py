@@ -8,7 +8,9 @@ import pytest
 
 from app.extensions import db
 from app.models.investment_params import InvestmentParams
+from app.routes.grid import _accrual_row_label, _ACCRUAL_ROW_LABELS
 from app.services import balance_at
+from app.services.account_projection import AccountProjectionKind
 from app.services.balance_at import BalanceContext
 
 from tests._grid_reads import table_read
@@ -17,6 +19,7 @@ from tests._test_helpers import (
     create_loan_account,
     current_pay_period,
     LoanSpec,
+    make_appreciating_account,
     make_investment_account,
     make_salary_profile,
 )
@@ -732,20 +735,10 @@ class TestTheAccrualRowLabelIsPerKind:
         rather than label a new kind silently and wrongly.  That only holds if
         the map is total, so this is the test that keeps it total.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.routes.grid import _ACCRUAL_ROW_LABELS
-        from app.services.account_projection import AccountProjectionKind
-
         assert set(_ACCRUAL_ROW_LABELS) == set(AccountProjectionKind)
 
     def test_each_kind_resolves_its_own_word(self, app, seed_user, seed_periods_today):
         """A real account of each modelled kind gets that kind's word."""
-        # pylint: disable=import-outside-toplevel
-        from app.routes.grid import _accrual_row_label
-        from tests._test_helpers import (
-            make_appreciating_account,
-        )
-
         hysa = create_hysa_account(
             seed_user, db.session, seed_periods_today[0], Decimal("5000.00"),
         )
@@ -786,9 +779,6 @@ class TestTheAccrualRowLabelIsPerKind:
         user has no columns, so no row ever renders -- but the label is resolved
         in the route before that is known.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.routes.grid import _accrual_row_label
-
         assert _accrual_row_label(None) == "Growth"
 
     def test_the_hysa_grid_page_labels_the_row_interest(

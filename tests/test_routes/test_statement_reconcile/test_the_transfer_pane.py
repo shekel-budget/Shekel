@@ -16,10 +16,10 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from app.services.statement_match import Verb
 from app.services.statement_match._verbs import (
     TRANSFER_SHUT_BY_A_PROPOSAL,
     TRANSFER_SHUT_NO_OTHER_END,
-    Verb,
 )
 from app.utils.dates import display_today
 from app.utils.log_events import EVT_STATEMENT_BATCH_APPLIED

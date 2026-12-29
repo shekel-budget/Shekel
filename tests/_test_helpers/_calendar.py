@@ -5,7 +5,20 @@ counting the pay periods a block hydrates.
 from contextlib import contextmanager
 from datetime import date as _real_date
 
-from app.services import pay_era_write, pay_schedule_service
+from sqlalchemy import event
+from sqlalchemy.orm import Session
+
+from app.exceptions import ValidationError
+from app.extensions import db
+from app.models.account import Account
+from app.models.pay_period import PayPeriod
+from app.services import (
+    pay_era_write,
+    pay_period_admin,
+    pay_period_batch,
+    pay_period_write,
+    pay_schedule_service,
+)
 
 from ._users_and_eras import rhythm_of
 from ._anchors import _governing_opening_day
@@ -63,10 +76,6 @@ def open_owner_calendar(user_id, first_payday, num_periods=1, cadence_days=14):
         an ``IndexError``.  No caller re-requests an existing payday today, and
         the day one does it should read the answer rather than index it.
     """
-    from app.services import (  # pylint: disable=import-outside-toplevel
-        pay_period_write,
-    )
-
     return pay_period_write.record_paydays(
         user_id=user_id,
         first_payday=first_payday,
@@ -132,11 +141,6 @@ def record_paydays_across_a_hole(user_id, first_payday, num_periods, rhythm):
         AssertionError: The writer would have ACCEPTED this batch -- the
             case should call ``record_paydays``.
     """
-    from app.exceptions import ValidationError  # pylint: disable=import-outside-toplevel
-    from app.extensions import db  # pylint: disable=import-outside-toplevel
-    from app.models.pay_period import PayPeriod  # pylint: disable=import-outside-toplevel
-    from app.services import pay_period_batch  # pylint: disable=import-outside-toplevel
-
     held = {period.start_date for period in all_periods(user_id)}
     requested = pay_period_batch.requested_paydays(first_payday, num_periods, rhythm)
     new_paydays = [payday for payday in requested if payday not in held]
@@ -260,12 +264,6 @@ def rebuild_calendar_on(user_id, first_payday, num_periods, rhythm):
         PayPeriodResetBlocked: The owner has a settled transaction, which the
             reset door refuses; build the calendar before settling anything.
     """
-    from app.extensions import db  # pylint: disable=import-outside-toplevel
-    from app.models.account import Account  # pylint: disable=import-outside-toplevel
-    from app.services import (  # pylint: disable=import-outside-toplevel
-        pay_period_admin,
-    )
-
     # **The BOOKS bound the opening payday, and since plan step
     # ``pay_calendar:C4-b-1`` nothing else does.**  Two accidental protections
     # went when ``conftest._drop_seed_user_bootstrap`` did, and an adversarial
@@ -368,8 +366,6 @@ def rebuild_calendar_from_spans(user_id, spans):
         AssertionError: Two spans open within one planned paycheck of each
             other, a batch the writer accepts -- use :func:`rebuild_calendar`.
     """
-    from app.extensions import db  # pylint: disable=import-outside-toplevel
-
     last_start, last_end = spans[-1]
     cadence_days = (last_end - last_start).days + 1
     rebuild_calendar(user_id, spans[0][0], 1, cadence_days)
@@ -425,14 +421,6 @@ def pay_periods_hydrated():
         The list of hydrated :class:`~app.models.pay_period.PayPeriod`
         instances, appended to as the block runs.
     """
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app or ORM
-    # symbol at top level but ``pay_era_write`` and ``pay_schedule_service``
-    # (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from sqlalchemy import event
-    from sqlalchemy.orm import Session
-    from app.models.pay_period import PayPeriod
-
     loaded = []
 
     def _record(_session, instance):

@@ -13,11 +13,7 @@ from decimal import Decimal
 import pytest
 from marshmallow import ValidationError
 
-from app.schemas.validation import CardAprSchema
-from app.schemas.validation._helpers import (
-    EFFECTIVE_DATE_MAX,
-    EFFECTIVE_DATE_MIN,
-)
+from app.schemas.validation import CardAprSchema, EFFECTIVE_DATE_MAX, EFFECTIVE_DATE_MIN
 
 _schema = CardAprSchema()
 

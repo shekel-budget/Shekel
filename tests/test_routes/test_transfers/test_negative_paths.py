@@ -5,6 +5,7 @@ owner proof of every write door.
 import pytest
 
 from app.extensions import db
+from app.models.pay_period import PayPeriod
 from app.models.transfer_template import TransferTemplate
 from app.models.transfer import Transfer
 from app.models.ref import Status
@@ -251,7 +252,6 @@ class TestTransferDoorsResolveOwnershipStructurally:
     @staticmethod
     def _foreign_period(other):
         """Return one pay period belonging to *other*."""
-        from app.models.pay_period import PayPeriod
         return (
             db.session.query(PayPeriod)
             .filter_by(user_id=other["user"].id)

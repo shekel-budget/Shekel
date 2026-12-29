@@ -5,6 +5,7 @@ Split from ``tests/test_services/test_savings_dashboard_service.py`` by ``tools/
 R-BAL301).
 """
 
+from dataclasses import fields
 from decimal import ROUND_HALF_UP, Decimal
 
 import pytest
@@ -15,12 +16,19 @@ from app.extensions import db
 from app.models.ref import AccountType, FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.models.savings_goal import SavingsGoal
+from app.models.transfer_template import TransferTemplate
 from app.services import savings_dashboard_service
 from app.services import account_service
-from app.services.balance_at import BalanceContext
+from app.services.balance_at import _recurrence_memos, BalanceContext
+from app.services.savings_goal_service import GoalTrajectory
 
 from tests._empty import EMPTY_LIST
-from tests._test_helpers import start_test_pay_list, state_template_price
+from tests._test_helpers import (
+    make_cadence_rule,
+    make_transfer_template,
+    start_test_pay_list,
+    state_template_price,
+)
 from tests.oracles.recurrence_baseline import MONTHLY
 
 
@@ -272,8 +280,6 @@ class TestIncomeRelativeGoalDashboard:
                 BalanceContext.build(seed_user["user"].id),
             )
             gd = result["goal_data"][0]
-            # pylint: disable=import-outside-toplevel
-            from dataclasses import fields
             # ``start_owed`` since plan step credit_card:CC-5-5d (a debt goal's
             # start, read by ``savings/_debt_goal.html``), with the developer's
             # rule-5 confirmation (2026-09-23).
@@ -516,8 +522,6 @@ class TestGoalTrajectoryDashboard:
                 BalanceContext.build(seed_user["user"].id),
             )
             gd = result["goal_data"][0]
-            # pylint: disable=import-outside-toplevel
-            from app.services.savings_goal_service import GoalTrajectory
             assert isinstance(gd.trajectory, GoalTrajectory)
             assert isinstance(gd.monthly_contribution, Decimal)
 
@@ -568,8 +572,6 @@ class TestGoalTrajectoryDashboard:
         A $500/month recurring transfer into the savings account with
         $3,000 balance and $6,000 target should produce months_to_goal=6.
         """
-        from tests._test_helpers import make_cadence_rule
-
         with app.app_context():
             savings_type = (
                 db.session.query(AccountType)
@@ -586,7 +588,6 @@ class TestGoalTrajectoryDashboard:
             db.session.add(savings)
             db.session.flush()
 
-            from app.models.transfer_template import TransferTemplate
             template = TransferTemplate(
                 user_id=seed_user["user"].id,
                 newest_from_account_id=seed_user["account"].id,
@@ -650,15 +651,6 @@ class TestARenderWalksAGoalTransferOnce:
         count of one with either figure absent would be one consumer skipping
         the read rather than the memo serving it.
         """
-        # Pylint: ``import-outside-toplevel`` -- the walk-once control patches
-        # the name the PASS calls at call time (``_recurrence_memos``, the
-        # module of the context's mixin since ruling R-BAL146), a seam-private
-        # module this file otherwise has no business importing; kept local
-        # so the import states its one purpose beside its one use.
-        # pylint: disable=import-outside-toplevel
-        from app.services.balance_at import _recurrence_memos
-        from tests._test_helpers import make_transfer_template
-
         with app.app_context():
             savings_type = (
                 db.session.query(AccountType).filter_by(name="Savings").one()
@@ -686,6 +678,8 @@ class TestARenderWalksAGoalTransferOnce:
             make_transfer_template(db.session, seed_user, savings)
             db.session.commit()
 
+            # Patched where the PASS calls it: ``_recurrence_memos`` is the
+            # module of the context's mixin (ruling R-BAL146).
             calls = []
             real = _recurrence_memos.occurrence_walk
 

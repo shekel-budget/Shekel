@@ -44,7 +44,7 @@ from app.services.transfer_service import (
     create_transfer,
     settle_transfer,
 )
-from app.utils.balance_predicates import balance_excluded_status_ids
+from app.utils.balance_predicates import balance_excluded_status_ids, settled_status_ids
 from tests._test_helpers import (
     an_entered_day,
     create_loan_account,
@@ -192,10 +192,6 @@ def _settled_ids():
     seeds "one transfer per status" cannot disagree with the producer about
     which of them need a settle day.
     """
-    # Pylint: ``import-outside-toplevel`` -- deferred so the ref cache is warm
-    # inside the app context each case builds.
-    # pylint: disable=import-outside-toplevel
-    from app.utils.balance_predicates import settled_status_ids
     return settled_status_ids()
 
 

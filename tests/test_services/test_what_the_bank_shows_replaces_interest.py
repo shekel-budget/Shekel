@@ -28,9 +28,9 @@ from app.extensions import db
 from app.services.balance_at import (
     card_charges_in,
     cash_balance_without_movement,
+    InterestRecorded,
     statement_closed_on,
 )
-from app.services.balance_at._card_interest import InterestRecorded
 from app.services.card_interest import AprNotStated
 from app.services.card_statement import CycleWindow
 from app.services.entry_service import update_entry

@@ -27,6 +27,7 @@ from pathlib import Path
 
 from app.extensions import db
 from app.models.user import User
+from app.services.auth_service import hash_password
 from app.utils.dates import display_today
 from tests._child_env import child_env
 from tests._empty import EMPTY_LIST
@@ -166,9 +167,6 @@ class TestSeedUserSubprocessOutput:
         # Ensure the row exists so the script hits the "already exists"
         # branch this test cares about.
         if not db.session.query(User).filter_by(email=sentinel_email).first():
-            from app.services.auth_service import (  # pylint: disable=import-outside-toplevel
-                hash_password,
-            )
             db.session.add(User(
                 email=sentinel_email,
                 password_hash=hash_password("seedtestpassword12"),

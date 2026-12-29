@@ -10,7 +10,9 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
+from app.enums import LoanAnchorSourceEnum
 from app.extensions import db
+from app.models.loan_anchor_event import LoanAnchorEvent
 from app.models.loan_params import LoanParams
 from app.models.loan_features import RateHistory
 from app.models.ref import AccountType
@@ -76,11 +78,10 @@ class TestLoanSetup:
 
     def _stored_anchors(self, account):
         """Return ``[(date, balance, source id)]`` for every stored anchor row."""
-        from app.models.loan_anchor_event import LoanAnchorEvent as _LAE  # pylint: disable=import-outside-toplevel
         rows = (
-            db.session.query(_LAE)
-            .filter(_LAE.account_id == account.id)
-            .order_by(_LAE.id)
+            db.session.query(LoanAnchorEvent)
+            .filter(LoanAnchorEvent.account_id == account.id)
+            .order_by(LoanAnchorEvent.id)
             .all()
         )
         return [(e.anchor_date, e.anchor_balance, e.source_id) for e in rows]
@@ -113,7 +114,6 @@ class TestLoanSetup:
             },
         )
         assert resp.status_code == 302
-        from app.enums import LoanAnchorSourceEnum  # pylint: disable=import-outside-toplevel
         assert self._stored_anchors(account) == [(
             date(2026, 2, 15), Decimal("25000.00"),
             ref_cache.loan_anchor_source_id(LoanAnchorSourceEnum.TRACKING_START),
@@ -326,7 +326,6 @@ class TestLoanSetup:
             data=self._setup_form("2026-02-26"),
         )
         assert resp.status_code == 302
-        from app.enums import LoanAnchorSourceEnum  # pylint: disable=import-outside-toplevel
         assert self._stored_anchors(account) == [(
             date(2026, 2, 26), Decimal("25000.00"),
             ref_cache.loan_anchor_source_id(LoanAnchorSourceEnum.TRACKING_START),
@@ -462,7 +461,6 @@ class TestLoanSetup:
             data=self._setup_form("2026-02-28", origination_date="2026-02-27"),
         )
         assert resp.status_code == 302
-        from app.enums import LoanAnchorSourceEnum  # pylint: disable=import-outside-toplevel
         assert self._stored_anchors(account) == [(
             date(2026, 2, 28), Decimal("25000.00"),
             ref_cache.loan_anchor_source_id(LoanAnchorSourceEnum.TRACKING_START),

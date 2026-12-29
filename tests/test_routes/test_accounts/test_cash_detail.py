@@ -2,6 +2,7 @@
 and its coverage.
 """
 
+import json
 from decimal import Decimal
 
 import pytest
@@ -9,11 +10,12 @@ import pytest
 from app import ref_cache
 from app.enums import CompoundingFrequencyEnum
 from app.extensions import db
-from app.utils.dates import display_today
+from app.utils.dates import display_today, to_display_date
 from app.models.interest_params import InterestParams
 from app.models.pay_period import PayPeriod
 from app.models.ref import AccountType, TransactionType
 from app.services import account_service, cash_ledger
+from app.services.balance_at import _kernel as net_worth_kernel, BalanceContext
 from tests._empty import EMPTY_LIST
 from tests._test_helpers import (
     all_periods,
@@ -382,9 +384,6 @@ class TestCashDetailContext:
         $5,000.00 back-projected flat (ruling R-I), and ``current_index`` is
         the current period's position in that full list rather than 0.
         """
-        # Pylint: import-outside-toplevel -- deferred import is the file-wide
-        # test convention.
-        import json  # pylint: disable=import-outside-toplevel
         with app.app_context():
             acct, _periods = self._checking_with_income(seed_user, num_periods=27)
             context = _capture_cash_detail_context(app, auth_client, acct.id)
@@ -434,9 +433,6 @@ class TestCashDetailContext:
         balance.  An account it only checks names the day of its last check
         instead (ruling#7032, ``test_a_check_against_the_bank.py``).
         """
-        # Pylint: import-outside-toplevel -- deferred import is the file-wide
-        # test convention.
-        from app.utils.dates import to_display_date  # pylint: disable=import-outside-toplevel
         with app.app_context():
             acct = create_account_of_type(
                 seed_user, db.session, "HYSA", "Anchor Date Savings",
@@ -515,9 +511,6 @@ class TestCashDetailContext:
         the independently-summed window and is STRICTLY LESS than the sum
         over every period (the out-of-window tail proves the window bites).
         """
-        # Pylint: import-outside-toplevel -- deferred import is the file-wide
-        # test convention.
-        from app.services.balance_at import _kernel as net_worth_kernel  # pylint: disable=import-outside-toplevel
         with app.app_context():
             periods = record_paydays_across_a_hole(
                 user_id=seed_user["user"].id,
@@ -547,8 +540,6 @@ class TestCashDetailContext:
                 account_id=acct.id,
             ).one()
             current = current_pay_period(seed_user["user"].id)
-            # pylint: disable=import-outside-toplevel
-            from app.services.balance_at import BalanceContext
             ibp = net_worth_kernel.interest_by_period_for_account(
                 acct, BalanceContext.build(seed_user["user"].id),
             )
@@ -587,10 +578,6 @@ class TestCashDetailContext:
         every period, which is what proves the window bites rather than
         happening to cover everything.
         """
-        # Pylint: import-outside-toplevel -- deferred import is the file-wide
-        # test convention.
-        from app.services.balance_at import _kernel as net_worth_kernel  # pylint: disable=import-outside-toplevel
-        from app.services.balance_at import BalanceContext  # pylint: disable=import-outside-toplevel
         with app.app_context():
             periods = record_paydays_across_a_hole(
                 user_id=seed_user["user"].id,

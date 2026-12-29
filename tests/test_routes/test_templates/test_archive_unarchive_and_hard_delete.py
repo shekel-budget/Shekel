@@ -10,12 +10,14 @@ from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
 from app.models.account import Account
+from app.models.merchant import Merchant
+from app.models.merchant_rule import MerchantRule
 from app.models.ref import Status
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.utils.archive_helpers import HeldMovements
 from app.utils.db_errors import sqlstate_of
-from app.services import transaction_service
+from app.services import recurrence_engine, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
 from app.services.row_valuation import settled_figure
@@ -60,7 +62,6 @@ class TestTemplateArchive:
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
 
             # Generate projected transactions.
-            from app.services import recurrence_engine
             scenario = seed_user["scenario"]
             periods = all_periods(seed_user["user"].id)
             recurrence_engine.generate_for_template(template, GenerationSchedule.for_period_ids(
@@ -128,7 +129,6 @@ class TestTemplateUnarchive:
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
 
             # Generate and then delete.
-            from app.services import recurrence_engine
             scenario = seed_user["scenario"]
             periods = all_periods(seed_user["user"].id)
             recurrence_engine.generate_for_template(template, GenerationSchedule.for_period_ids(
@@ -185,7 +185,6 @@ class TestTemplateHardDelete:
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
 
             # Generate projected transactions.
-            from app.services import recurrence_engine
             scenario = seed_user["scenario"]
             periods = all_periods(seed_user["user"].id)
             recurrence_engine.generate_for_template(template, GenerationSchedule.for_period_ids(
@@ -243,13 +242,6 @@ class TestTemplateHardDelete:
         move: a rule files into envelopes on the accounts its statement's
         spending is budgeted on, and Second Checking is not one of Checking's.
         """
-        from app.models.merchant import (  # pylint: disable=import-outside-toplevel
-            Merchant,
-        )
-        from app.models.merchant_rule import (  # pylint: disable=import-outside-toplevel
-            MerchantRule,
-        )
-
         with app.app_context():
             template = _create_template(seed_user)
             template_id = template.id
@@ -339,13 +331,6 @@ class TestTemplateHardDelete:
         three adversarial reviews the same day; the category twin of this door
         was already closed and this one was not.
         """
-        from app.models.merchant import (  # pylint: disable=import-outside-toplevel
-            Merchant,
-        )
-        from app.models.merchant_rule import (  # pylint: disable=import-outside-toplevel
-            MerchantRule,
-        )
-
         with app.app_context():
             template = _create_template(seed_user)
             template_id = template.id
@@ -386,7 +371,6 @@ class TestTemplateHardDelete:
         with app.app_context():
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
 
-            from app.services import recurrence_engine
             scenario = seed_user["scenario"]
             periods_list = all_periods(seed_user["user"].id)
             recurrence_engine.generate_for_template(template, GenerationSchedule.for_period_ids(
@@ -436,7 +420,6 @@ class TestTemplateHardDelete:
         with app.app_context():
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
 
-            from app.services import recurrence_engine
             scenario = seed_user["scenario"]
             periods_list = all_periods(seed_user["user"].id)
             recurrence_engine.generate_for_template(template, GenerationSchedule.for_period_ids(
@@ -471,7 +454,6 @@ class TestTemplateHardDelete:
         with app.app_context():
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
 
-            from app.services import recurrence_engine
             scenario = seed_user["scenario"]
             periods_list = all_periods(seed_user["user"].id)
             recurrence_engine.generate_for_template(template, GenerationSchedule.for_period_ids(
@@ -709,7 +691,6 @@ class TestTemplateHardDelete:
         with app.app_context():
             template = _create_template(seed_user, cadence=EVERY_PERIOD)
 
-            from app.services import recurrence_engine
             scenario = seed_user["scenario"]
             periods_list = all_periods(seed_user["user"].id)
             recurrence_engine.generate_for_template(template, GenerationSchedule.for_period_ids(

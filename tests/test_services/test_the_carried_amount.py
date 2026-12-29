@@ -26,6 +26,8 @@ from decimal import Decimal
 from app.exceptions import RecurrenceConflict
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.routes._recurrence_conflict_chooser import build_conflict_choices
+from app.routes.templates._edit import TXN_TEMPLATE_KIND
 from app.services import balance_at, template_amount_service, transaction_service
 from app.services.cash_ledger import (
     amounts_by_key,
@@ -300,11 +302,6 @@ class TestTheChooserOffersTheOwnAmount:
         definition's; the carried money stays on top either way
         (ruling#3978), so offering the `$942.04` total would offer to drop it.
         """
-        # Pylint: ``import-outside-toplevel`` -- a route module's import pulls
-        # the blueprint stack, which only this case needs.
-        # pylint: disable=import-outside-toplevel
-        from app.routes._recurrence_conflict_chooser import build_conflict_choices
-        from app.routes.templates._edit import TXN_TEMPLATE_KIND
         template = _envelope(db.session, seed_user, "500.00")
         source = _settled(db.session, template, seed_periods[0], ("57.96", date(2026, 1, 5)))
         target = generate_row_of(template, seed_periods[1])

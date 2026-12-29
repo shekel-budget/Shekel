@@ -5,8 +5,9 @@ Numeric(12,2) boundaries.
 from decimal import Decimal
 
 import pytest
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError
 
+from app.exceptions import ValidationError
 from app.extensions import db
 from app.utils.db_errors import sqlstate_of
 from app.models.account import Account
@@ -14,6 +15,7 @@ from app.models.category import Category
 from app.models.ref import TransactionType
 from app.models.transaction import Transaction
 from app.models.transfer_template import TransferTemplate
+from app.schemas.validation import TransactionCreateSchema
 from app.services.balance_at import BalanceContext
 from app.services import (
     carry_forward_service,
@@ -205,7 +207,6 @@ class TestCreditWorkflowEdgeCases:
             )
             db.session.commit()
 
-            from app.exceptions import ValidationError
             with pytest.raises(ValidationError, match="Cannot mark income as credit"):
                 transaction_service.mark_as_credit(txn)
 
@@ -316,8 +317,6 @@ class TestNumericEdgeCases:
         opened (plan step balance:X-bi-7c).
         """
         with app.app_context():
-            from sqlalchemy.exc import DataError
-
             txn_type = db.session.query(TransactionType).filter_by(name="Expense").one()
 
             # Current behavior: DB raises DataError on flush/commit.
@@ -341,7 +340,6 @@ class TestNumericEdgeCases:
         The schema has validate.Range(min=0) which should reject negatives.
         """
         with app.app_context():
-            from app.schemas.validation import TransactionCreateSchema
             schema = TransactionCreateSchema()
 
             expense_type = db.session.query(TransactionType).filter_by(name="Expense").one()

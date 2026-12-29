@@ -31,8 +31,8 @@ from app.services.statement_match import (
     file_new_swipes,
     release_match,
     state_rules,
+    RuleView,
 )
-from app.services.statement_match._rules import RuleView
 from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import Plan, all_events, event, purchases_of
 from tests._test_helpers import create_account_of_type, restate_account_opening

@@ -2,14 +2,18 @@
 it.
 """
 
+import os
+import re
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
 from app.extensions import db
-from app.utils.dates import display_today
+from app.utils.dates import display_today, to_display_date
 from app.models.ref import AccountType, Status, TransactionType
-from app.services import account_service, cash_ledger
+from app.services import account_service, balance_at, cash_ledger
+from app.services.balance_at import BalanceContext
 from tests._test_helpers import (
     APP_PACKAGE_DIR,
     current_pay_period,
@@ -333,9 +337,6 @@ class TestCheckingDetail:
         The distinct-date (event vs period start) case is pinned in
         ``TestCashDetailContext.test_anchor_as_of_is_event_date_not_period_start``.
         """
-        # Pylint: import-outside-toplevel -- deferred import is the file-wide
-        # test convention.
-        from app.utils.dates import to_display_date  # pylint: disable=import-outside-toplevel
         with app.app_context():
             record_paydays_across_a_hole(
                 user_id=seed_user["user"].id,
@@ -396,11 +397,6 @@ class TestCheckingDetailCanonicalProducer:
         *The 614.29 was a balance typed for the period until step#1226, where a
         balance typed for checking stopped setting it (ruling#5020).*
         """
-        # Pylint: import-outside-toplevel -- module-scoped imports in this file
-        # are the route-test convention; the seam read is local to this case.
-        from app.services import balance_at  # pylint: disable=import-outside-toplevel
-        from app.services.balance_at import BalanceContext  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             current_period = current_pay_period(
                 seed_user["user"].id
@@ -468,9 +464,6 @@ class TestCheckingDetailCanonicalProducer:
         ``app/routes/accounts/detail.py``; the guard sweeps all of
         them so a regression in any sub-module trips this lock.
         """
-        import os  # pylint: disable=import-outside-toplevel
-        import re  # pylint: disable=import-outside-toplevel
-
         # Found from the app package's own location, never from this test's
         # place in the tree, and the read must hold the three modules the
         # docstring names: a "not" search over an empty read passes on nothing.
@@ -717,8 +710,6 @@ class TestCheckingDetailCanonicalProducer:
         ``app/routes/accounts/detail.py``; the static guard reads that file
         directly.
         """
-        from pathlib import Path  # pylint: disable=import-outside-toplevel
-
         accounts_source = Path(
             "app/routes/accounts/detail.py",
         ).read_text(encoding="utf-8")

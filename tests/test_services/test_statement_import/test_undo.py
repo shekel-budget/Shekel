@@ -46,8 +46,8 @@ from app.services.statement_import import (
     StatementLineConflict,
     delete_import,
     record_statement,
+    bank_levels,
 )
-from app.services.statement_import._balance import bank_levels
 
 from tests._events import matches, payment_of
 from tests._explained import lines_explained_on, payment_is_explained

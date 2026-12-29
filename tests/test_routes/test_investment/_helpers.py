@@ -8,13 +8,18 @@ from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import CalcMethodEnum, PaycheckLineKindEnum, EmployerContributionTypeEnum
+from app.enums import (
+    CalcMethodEnum,
+    PaycheckLineKindEnum,
+    EmployerContributionTypeEnum,
+    StatusEnum,
+)
 from app.models.investment_params import InvestmentParams
 from app.models.paycheck_line import PaycheckLine
 from app.models.ref import AccountType, FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.models.transfer_template import TransferTemplate
-from app.services import account_service
+from app.services import account_service, transfer_service
 from app.services.investment_projection import AccountPayrollFeed
 from app.services.paycheck_contributions import PaycheckContribution
 from app.services.investment_dashboard_service._context import _ProjectionContext
@@ -23,8 +28,10 @@ from app.utils.dates import display_today
 from tests._events import bought
 from tests._test_helpers import (
     generate_row_of,
+    make_every_period_rule,
     make_expense_template,
     start_test_pay_list,
+    state_template_price,
 )
 from tests._test_helpers import open_books_before_the_first_assertion, read_pass_over_paydays
 
@@ -234,11 +241,6 @@ def _create_transfer_template(db_session, user_id, from_id, to_id,
     Priced through the write door's own writer, as both create doors price a
     template: the page states what it puts in per paycheck.
     """
-    from tests._test_helpers import (
-        make_every_period_rule,
-        state_template_price,
-    )
-
     # Authored through the write door (plan step R7c-b): the two-axis columns
     # are NOT NULL, so a rule naming only a pattern cannot be stored.
     tpl = TransferTemplate(
@@ -332,9 +334,6 @@ def _make_projected_shadow_income(
     Planned for a paycheck and not settled, so the balance holds it from the
     day it is planned for.
     """
-    from app.enums import StatusEnum  # pylint: disable=import-outside-toplevel
-    from app.services import transfer_service  # pylint: disable=import-outside-toplevel
-
     projected_id = ref_cache.status_id(StatusEnum.PROJECTED)
     cat = seed_user["categories"]["Groceries"]
     xfer = transfer_service.create_transfer(

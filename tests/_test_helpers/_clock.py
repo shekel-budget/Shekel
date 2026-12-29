@@ -16,6 +16,10 @@ from datetime import (
 )
 
 import pytest
+from sqlalchemy import Column, Date, DateTime, event, inspect as sa_inspect
+from sqlalchemy.orm import Session
+from sqlalchemy.sql.elements import TextClause
+from sqlalchemy.sql.functions import now as sa_now
 
 
 def freeze_today(monkeypatch, target_date, modules=None, at_time=None):
@@ -405,12 +409,6 @@ def _db_clock_insert_attrs(model_class):
     cached = _DB_CLOCK_INSERT_ATTRS.get(model_class)
     if cached is not None:
         return cached
-    # Pylint: ``import-outside-toplevel`` -- this module imports no app or ORM
-    # symbols at top level (its collection-time-safety convention).
-    # pylint: disable=import-outside-toplevel
-    from sqlalchemy import Column, Date, DateTime, inspect as sa_inspect
-    from sqlalchemy.sql.elements import TextClause
-    from sqlalchemy.sql.functions import now as sa_now
 
     resolved = []
     for prop in sa_inspect(model_class).column_attrs:
@@ -573,10 +571,6 @@ def bind_db_clock_rewriter(engine):
     Args:
         engine: The :class:`~sqlalchemy.engine.Engine` the suite writes through.
     """
-    # Pylint: ``import-outside-toplevel`` -- see :func:`_db_clock_insert_attrs`.
-    # pylint: disable=import-outside-toplevel
-    from sqlalchemy import event
-
     if engine in _DB_CLOCK_BOUND_ENGINES:
         return
     event.listen(
@@ -646,11 +640,6 @@ def _freeze_db_clock(monkeypatch, frozen_instant):
             ``datetime.now()`` to -- noon UTC on the target date unless the
             caller named another with ``at_time``.
     """
-    # Pylint: ``import-outside-toplevel`` -- see :func:`_db_clock_insert_attrs`.
-    # pylint: disable=import-outside-toplevel
-    from sqlalchemy import event
-    from sqlalchemy.orm import Session
-
     if not event.contains(Session, "before_flush", _stamp_omitted_db_defaults):
         event.listen(Session, "before_flush", _stamp_omitted_db_defaults)
     monkeypatch.setattr(

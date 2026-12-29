@@ -4,6 +4,7 @@
 finds every fixture here by its own name, scope and autouse.
 """
 
+import bcrypt
 import pytest
 from flask import Flask
 
@@ -17,8 +18,8 @@ from tests._fixture_profile import (
 from tests._per_request_globals import PerRequestGlobalsClient
 from tests._seed_owner_fixtures import log_in_seed_user
 from tests._seeded_start_states import (
-    _SEEDED_STATE_BUILDERS,
-    _refresh_ref_cache_and_jinja_globals,
+    SEEDED_STATE_BUILDERS,
+    refresh_ref_cache_and_jinja_globals,
     built_worlds,
     declared_seeded_state,
 )
@@ -28,9 +29,9 @@ from tests._test_helpers import (
     step_down_through_the_transfer_column_drop,
 )
 from tests._worker_database import (
-    _WORKER_DB_NAME,
-    _clone_worker_database,
-    _drop_worker_database,
+    WORKER_DB_NAME,
+    clone_worker_database,
+    drop_worker_database,
 )
 
 
@@ -45,16 +46,15 @@ def fast_bcrypt():
     Rounds=4 reduces this to ~2ms, saving 10+ seconds across the
     full suite without affecting test correctness.
     """
-    import bcrypt as _bcrypt  # pylint: disable=import-outside-toplevel
-    _original_gensalt = _bcrypt.gensalt
+    _original_gensalt = bcrypt.gensalt
 
     def _fast_gensalt(rounds=4, prefix=b"2b"):
         """Generate a bcrypt salt with minimum work factor."""
         return _original_gensalt(rounds=rounds, prefix=prefix)
 
-    _bcrypt.gensalt = _fast_gensalt
+    bcrypt.gensalt = _fast_gensalt
     yield
-    _bcrypt.gensalt = _original_gensalt
+    bcrypt.gensalt = _original_gensalt
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -96,7 +96,7 @@ def setup_database(app):
 
     The per-session PostgreSQL database was cloned from
     ``shekel_test_template`` at conftest module-load time (see
-    :func:`_bootstrap_worker_database`).  Schemas, tables, audit
+    :func:`bootstrap_worker_database`).  Schemas, tables, audit
     infrastructure, indexes, and reference seed data are therefore
     already present in the database when this fixture runs; the only
     Python-side initialisation remaining is the in-process ref_cache
@@ -125,11 +125,11 @@ def setup_database(app):
     the order dependence.
     """
     with app.app_context():
-        _refresh_ref_cache_and_jinja_globals(app)
+        refresh_ref_cache_and_jinja_globals(app)
         bind_db_clock_rewriter(db.engine)
         db.session.remove()
         db.engine.dispose()
-    _drop_worker_database(_WORKER_DB_NAME)
+    drop_worker_database(WORKER_DB_NAME)
     yield
 
 
@@ -230,7 +230,7 @@ def own_database(app, request):
          here (``_seeded_snapshots``).
       2. ``setup_clone_template`` -- ``CREATE DATABASE
          {worker_db} TEMPLATE {source} STRATEGY WAL_LOG``.  See
-         ``_clone_worker_database`` for why the strategy is named
+         ``clone_worker_database`` for why the strategy is named
          explicitly and what ``FILE_COPY`` cost.
       3. ``setup_refresh_ref_cache`` -- re-seat the in-process
          ref_cache and Jinja globals against the cloned DB.  The
@@ -257,7 +257,7 @@ def own_database(app, request):
     Why the worker DB name is stable across the session: the URL
     the Flask-SQLAlchemy engine binds to at app-creation time is
     derived from ``TEST_DATABASE_URL`` set by
-    ``_bootstrap_worker_database``; that URL remains valid across
+    ``bootstrap_worker_database``; that URL remains valid across
     every test because each test's clone takes the same name,
     never a new URL.  ``engine.dispose()`` at each teardown forces
     the pool to reconnect on the next session access, and the
@@ -270,10 +270,10 @@ def own_database(app, request):
     comment near ``_FIXTURE_PROFILE_ENABLED`` at the top of
     ``tests/_fixture_profile.py``).
     """
-    if _WORKER_DB_NAME is None:
+    if WORKER_DB_NAME is None:
         raise RuntimeError(
             "own_database invoked from a process that skipped "
-            "_bootstrap_worker_database (xdist master?).  The "
+            "bootstrap_worker_database (xdist master?).  The "
             "master should not run tests; check pytest-xdist's "
             "scheduling configuration."
         )
@@ -296,7 +296,7 @@ def own_database(app, request):
         clone_source = None if world is None else world[0]
 
         with _profile_step(timings, "setup_clone_template"):
-            _clone_worker_database(_WORKER_DB_NAME, clone_source)
+            clone_worker_database(WORKER_DB_NAME, clone_source)
 
         # ``try``/``finally`` from the clone on, so the drop runs however
         # the rest of setup or the test ends: the database lives exactly as
@@ -319,7 +319,7 @@ def own_database(app, request):
                 # First access to db.session here triggers a fresh
                 # pool connection to the cloned DB at the (unchanged)
                 # URL the engine has been bound to since app-create.
-                _refresh_ref_cache_and_jinja_globals(app)
+                refresh_ref_cache_and_jinja_globals(app)
 
             with _profile_step(timings, "call"):
                 yield
@@ -336,7 +336,7 @@ def own_database(app, request):
                     db.session.remove()
                     db.engine.dispose()
                 finally:
-                    _drop_worker_database(_WORKER_DB_NAME)
+                    drop_worker_database(WORKER_DB_NAME)
             _profile_write_row(nodeid, timings)
 
 
@@ -395,7 +395,7 @@ def seeded_world(request):
         A per-test copy of the builder's dict -- ids and scalars.  A copy, as
         the dict is built once and shared, and a test that mutated it would be
         editing every later test's view of the world;
-        ``_plain_data_or_raise`` is what makes a SHALLOW copy sufficient.
+        ``plain_data_or_raise`` is what makes a SHALLOW copy sufficient.
 
     Raises:
         LookupError: The test asked for a world without declaring one.  Not a
@@ -409,7 +409,7 @@ def seeded_world(request):
             f"{request.node.nodeid} asked for `seeded_world` without "
             f"declaring one. Add @pytest.mark.seeded_start_state(\"<name>\") "
             f"to the test or its class; known worlds: "
-            f"{sorted(_SEEDED_STATE_BUILDERS)}"
+            f"{sorted(SEEDED_STATE_BUILDERS)}"
         )
     _snapshot, ids = world
     return dict(ids)

@@ -8,11 +8,15 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from app.models.category import Category
 from app.models.ref import TransactionType
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
+from app.services import entry_service, recurrence_engine
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.grid_view_service import build_row_keys
+from app.services.template_amount_service import is_salary_linked_template
 from tests._test_helpers import (
     typed,
     all_periods,
@@ -22,6 +26,7 @@ from tests._test_helpers import (
     repriced_by_the_owner,
     resolved_amount,
     leftover_answer_for,
+    make_salary_profile,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
@@ -335,10 +340,6 @@ class TestTemplateUpdate:
         ``TestTheChooserAsksWhetherThePriceHistoryChanged``).
         """
         with app.app_context():
-            from app.services.template_amount_service import (
-                is_salary_linked_template,
-            )
-            from tests._test_helpers import make_salary_profile
             template = _create_template(seed_user, txn_type="Income")
             assert is_salary_linked_template(template) is False
 
@@ -359,7 +360,6 @@ class TestTemplateUpdate:
         stale-named.  Until step#5217 the conflict chooser's "use" brought one
         back too, with these same two answers."""
         with app.app_context():
-            from app.services import recurrence_engine
             template = _create_template(
                 seed_user, name="Rent", cadence=EVERY_PERIOD,
                 amount="1200.00",
@@ -415,7 +415,6 @@ class TestTemplateUpdate:
         So the edit must COMMIT, and the notice must name what was skipped.
         """
         with app.app_context():
-            from app.services import entry_service, recurrence_engine
             template = _create_template(
                 seed_user, name="Groceries", cadence=EVERY_PERIOD,
                 amount="500.00",
@@ -513,7 +512,6 @@ class TestTemplateUpdate:
                 seed_user, name="Rent", cadence=EVERY_PERIOD,
             )
 
-            from app.services import recurrence_engine
             scenario = seed_user["scenario"]
             periods = all_periods(seed_user["user"].id)
             recurrence_engine.generate_for_template(
@@ -565,7 +563,6 @@ class TestTemplateUpdate:
                 seed_user, name="Rent", cadence=EVERY_PERIOD,
             )
 
-            from app.services import recurrence_engine
             scenario = seed_user["scenario"]
             periods = all_periods(seed_user["user"].id)
             recurrence_engine.generate_for_template(
@@ -604,7 +601,6 @@ class TestTemplateUpdate:
                 seed_user, name="Rent", cadence=EVERY_PERIOD,
             )
 
-            from app.services import recurrence_engine
             scenario = seed_user["scenario"]
             periods = all_periods(seed_user["user"].id)
             recurrence_engine.generate_for_template(
@@ -647,15 +643,11 @@ class TestGridRowKeyBuilder:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_row_key_collapses_template_instances_with_drifted_names(self, app, seed_user):
         """Stale txn.name values must not split a template into two rows."""
-        from app.services.grid_view_service import build_row_keys
-        from app.models.category import Category
-
         with app.app_context():
             template = _create_template(
                 seed_user, name="Rent", cadence=EVERY_PERIOD,
             )
 
-            from app.services import recurrence_engine
             scenario = seed_user["scenario"]
             periods = all_periods(seed_user["user"].id)
             recurrence_engine.generate_for_template(
@@ -708,9 +700,6 @@ class TestGridRowKeyBuilder:
         different-name pair alone is two rows under either key) and B
         stays its own.
         """
-        from app.services.grid_view_service import build_row_keys
-        from app.models.category import Category
-
         with app.app_context():
             rent_cat = seed_user["categories"]["Rent"]
             expense_type = db.session.query(TransactionType).filter_by(

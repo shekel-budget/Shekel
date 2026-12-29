@@ -77,6 +77,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
@@ -614,8 +615,6 @@ class TestAnAssertionCarriesNoProvenanceColumn:
         silently pointed at the wrong table (and therefore found no ``notes``
         for the wrong reason) fails here instead of passing.
         """
-        from sqlalchemy import text  # pylint: disable=import-outside-toplevel
-
         with app.app_context():
             columns = {
                 row[0] for row in db.session.execute(text(

@@ -12,11 +12,14 @@ import logging.config
 import re
 import time
 import uuid
+from datetime import datetime
+from logging.handlers import BaseRotatingHandler
 
 import pytest
 
+from app import create_app
 from app.extensions import db
-from app.utils.logging_config import RFC3339JsonFormatter
+from app.utils.logging_config import RequestIdFilter, RFC3339JsonFormatter
 from tests._test_helpers import LogCapture
 
 
@@ -64,8 +67,6 @@ class TestRequestDurationLogLevel:
         setup_logging() time.  To test the WARNING path, we create a fresh
         app with the threshold set to 0ms so every request qualifies.
         """
-        from app import create_app  # pylint: disable=import-outside-toplevel
-
         monkeypatch.setenv("SLOW_REQUEST_THRESHOLD_MS", "0")
         slow_app = create_app("testing")
         slow_client = slow_app.test_client()
@@ -228,8 +229,7 @@ class TestRFC3339JsonFormatter:
         # ISO-8601 with the trailing Z is not directly parseable by
         # ``datetime.fromisoformat`` on Python 3.10; replace Z with
         # +00:00 so we can reuse the stdlib parser.
-        from datetime import datetime as _dt
-        parsed = _dt.fromisoformat(record["timestamp"].replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(record["timestamp"].replace("Z", "+00:00"))
         epoch = parsed.timestamp()
         assert before - 5 <= epoch <= after + 5, (
             f"Timestamp {record['timestamp']!r} ({epoch}) is more than 5 "
@@ -345,7 +345,6 @@ class TestSetupLoggingDictConfig:
 
     def test_request_id_filter_attached(self):
         """The console handler carries the request_id filter."""
-        from app.utils.logging_config import RequestIdFilter
         root = logging.getLogger()
         sh = next(
             (h for h in root.handlers if isinstance(h, logging.StreamHandler)),
@@ -365,9 +364,6 @@ class TestSetupLoggingDictConfig:
         removal so a future debugging session cannot accidentally
         re-introduce a tamper-prone local sink.
         """
-        from logging.handlers import (  # pylint: disable=import-outside-toplevel
-            BaseRotatingHandler,
-        )
         root = logging.getLogger()
         for handler in root.handlers:
             assert not isinstance(handler, logging.FileHandler), (

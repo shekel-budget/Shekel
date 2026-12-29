@@ -6,12 +6,12 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
+from app.services.balance_at import assertion_corrections
 from app.services.cash_ledger import (
     ReconciledThrough,
     reconciled_through,
     walk_cash_ledger,
 )
-from app.services.balance_at._assertions import assertion_corrections
 from app.services.money_moved import moved_on
 from app.utils.dates import DISPLAY_TIMEZONE, to_display_date
 from tests._settle_days import display_instant

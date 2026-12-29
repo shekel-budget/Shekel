@@ -3,6 +3,8 @@ band's boxes, the peak chip, the next period's caption link, and the hero's capt
 (staleness, a negative balance's sign).
 """
 
+import html as html_mod
+import json
 import re
 from datetime import date, timedelta
 from decimal import Decimal
@@ -14,6 +16,8 @@ from app.enums import StatusEnum, TxnTypeEnum
 from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.models.amount_ownership import AmountOwnership
+from app.models.ref import AccountType
+from app.services import account_service, transfer_service
 from app.utils.dates import display_today
 from tests._events import bought
 from tests._test_helpers import (
@@ -143,10 +147,6 @@ class TestDashboardPulseRendering:
           * projected transfer-out $200.00   -> $200.00 (included)
         Total = 300.00 + 0.00 + 200.00 = $500.00.
         """
-        # pylint: disable=import-outside-toplevel
-        from app.models.ref import AccountType
-        from app.services import account_service, transfer_service
-
         with app.app_context():
             cur = current_pay_period(seed_user["user"].id)
 
@@ -209,10 +209,6 @@ class TestDashboardPulseRendering:
         point by construction.  The route serializes that to a float, so
         the chart's first value is ``1000.0``.
         """
-        # pylint: disable=import-outside-toplevel
-        import html as html_mod
-        import json
-
         with app.app_context():
             resp = auth_client.get("/dashboard")
             assert resp.status_code == 200

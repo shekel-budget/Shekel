@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from tools.ci import scratch, tests_lint
+from tools.ci.repo_root import REPO
 
 #: The rules of the throwaway trees: pylint's own, and the one that names an idle disable.
 RULES = "[MESSAGES CONTROL]\nenable=useless-suppression\n"
@@ -54,6 +55,35 @@ INSIDE_HIDDEN = INSIDE.replace(
 #: Two modules that import each other when both are there.
 IMPORTS_A = '"""It reads the first."""\nfrom tests import test_a\n\nassert test_a\n'
 IMPORTS_B = '"""It reads the second."""\nfrom tests import test_b\n\nassert test_b\n'
+
+
+#: Shekel's own rules beside pylint's, and a test package that keeps two modules private.
+PRIVATE = {
+    ".pylintrc": "[MAIN]\nload-plugins=shekel_checkers\ninit-hook='import sys; "
+                 f"sys.path.insert(0, \"{REPO / 'tools/pylint'}\")'\n{RULES}",
+    "tests/test_own/__init__.py": '"""A package."""\n',
+    "tests/test_own/_one.py": '"""Private."""\nGIVEN = 1\n',
+    "tests/test_own/_two.py": '"""Private."""\nGIVEN = 2\n',
+}
+
+
+def _reaches(top: str = "", first: str = "", second: str = "") -> str:
+    """A module of two tests that imports from a private module of :data:`PRIVATE` wherever it
+    is given one: at its top, in its first test and in its second."""
+    def taken(module: str, margin: str) -> str:
+        name, _, disable = module.partition("  ")
+        return module and (f"{margin}from tests.test_own.{name} import GIVEN"
+                           f"{disable and '  ' + disable}\n")
+
+    return ('"""A test."""\n' + taken(top, "")
+            + f'\n\ndef test_first():\n    """It holds."""\n{taken(first, "    ")}'
+              '    assert GIVEN\n'
+            + f'\n\ndef test_second():\n    """It holds."""\n{taken(second, "    ")}'
+              '    assert GIVEN\n')
+
+
+#: A disable of the rule those imports break, for :func:`_reaches`.
+SILENT = "  # pylint: disable=shekel-private-module-import"
 
 
 class Bench:
@@ -193,6 +223,33 @@ class TestAFaultAChangeAddsIsRefused:
         assert bench.judge() == 1
 
 
+    @pytest.mark.parametrize("before, after", [
+        pytest.param(_reaches(first="_one", second="_one"), _reaches(top="_two"),
+                     id="another module at the top"),
+        pytest.param(_reaches(top="_one"), _reaches(first="_one", second="_one"),
+                     id="one import made two"),
+        pytest.param(_reaches(first=f"_one{SILENT}", second=f"_one{SILENT}"),
+                     _reaches(top="_one"), id="its disable left behind"),
+    ])
+    def test_a_moved_import_pays_for_no_other_reach(self, tmp_path, capsys, before, after):
+        """Imports leave the tests for the top, or the top for the tests, and one of them reaches
+        what none did, or stands where its disable is not."""
+        bench = Bench(tmp_path, {**PRIVATE, "tests/test_a.py": before})
+        bench.change({"tests/test_a.py": after})
+        assert bench.judge() == 1
+        assert "shekel-private-module-import" in capsys.readouterr().out
+
+    def test_an_import_that_leaves_one_file_pays_for_none_in_another(self, tmp_path):
+        """The first file's test stops reaching in, and the second file's top starts."""
+        given = "GIVEN = 1\n"
+        bench = Bench(tmp_path, {
+            **PRIVATE, "tests/test_a.py": _reaches(first="_one", second="_one"),
+            "tests/test_b.py": _reaches() + given})
+        bench.change({"tests/test_a.py": _reaches() + given,
+                      "tests/test_b.py": _reaches(top="_one")})
+        assert bench.judge() == 1
+
+
 class TestAnOldFaultIsNot:
     """What a change does to a file holding old faults without adding one."""
 
@@ -230,6 +287,20 @@ class TestAnOldFaultIsNot:
         """The fault is the old one under a new name, in its own file: the status is 0."""
         bench = Bench(tmp_path, {"tests/test_a.py": before})
         bench.change({"tests/test_a.py": after})
+        assert bench.judge() == 0
+
+    @pytest.mark.parametrize("hidden", [
+        pytest.param("", id="shown"), pytest.param(SILENT, id="under a disable")])
+    @pytest.mark.parametrize("before, after", [
+        pytest.param({"first": "_one", "second": "_one"}, {"top": "_one"}, id="two become one"),
+        pytest.param({"first": "_one", "second": "_two"}, {"top": "_one"}, id="one of two moved"),
+    ])
+    def test_an_import_moved_to_the_top_is_the_old_one(self, tmp_path, hidden, before, after):
+        """It reaches what it did from inside a test: the status is 0."""
+        bench = Bench(tmp_path, {**PRIVATE, "tests/test_a.py": _reaches(
+            **{place: module + hidden for place, module in before.items()})})
+        bench.change({"tests/test_a.py": _reaches(
+            **{place: module + hidden for place, module in after.items()})})
         assert bench.judge() == 0
 
     def test_a_disable_whose_reason_leaves_its_line_is_the_old_one(self, tmp_path):

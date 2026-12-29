@@ -9,6 +9,9 @@ from contextlib import contextmanager
 from unittest.mock import patch
 
 import pytest
+from alembic import op
+from alembic.operations import Operations
+from alembic.runtime.migration import MigrationContext
 from sqlalchemy import exc as sa_exc, text
 
 from app.utils.db_errors import sqlstate_of
@@ -450,15 +453,6 @@ def run_migration_callable(callable_, db_session):
         db_session: The test ``db.session``, whose registry holds each
             scope's session.
     """
-    # Pylint: ``import-outside-toplevel`` -- alembic's operation plumbing is
-    # needed by this one helper, and importing it at module scope would put it
-    # in the import path of every test that touches this file.
-    # pylint: disable=import-outside-toplevel
-    from alembic import op
-    from alembic.operations import Operations
-    from alembic.runtime.migration import MigrationContext
-    # pylint: enable=import-outside-toplevel
-
     for scoped in tuple(db_session.registry.registry.values()):
         scoped.commit()
     connection = db_session.connection()

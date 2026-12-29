@@ -10,6 +10,7 @@ import re
 import pytest
 
 from app.extensions import db
+from app.models.account import Account
 from app.models.statement_import import BankStatementLine, StatementImport
 from app.models.user import User, UserSettings
 from app.services import auth_service
@@ -167,7 +168,6 @@ class TestItRefusesAnotherUsersAccount:
         db.session.flush()
         db.session.add(UserSettings(user_id=stranger.id))
         db.session.flush()
-        from app.models.account import Account
 
         account = Account(
             user_id=stranger.id,

@@ -43,14 +43,10 @@ from ._helpers import make_template_with_rule
 class TestTransferGeneration:
     """Tests for generate_for_template()."""
 
-    def _make_template_with_rule(self, seed_user, cadence, **rule_kwargs):
-        """Delegate to the module-level helper (see `make_template_with_rule`)."""
-        return make_template_with_rule(seed_user, cadence, **rule_kwargs)
-
     def test_every_period_generates_for_all(self, app, seed_user, seed_periods):
         """every_period creates a transfer in every pay period."""
         with app.app_context():
-            template = self._make_template_with_rule(
+            template = make_template_with_rule(
                 seed_user, EVERY_PERIOD
             )
             created = transfer_recurrence.generate_for_template(
@@ -83,7 +79,7 @@ class TestTransferGeneration:
         card's monthly_due_date) instead of the pay-period start.
         """
         with app.app_context():
-            template = self._make_template_with_rule(
+            template = make_template_with_rule(
                 seed_user, MONTHLY, day_of_month=15,
             )
             created = transfer_recurrence.generate_for_template(
@@ -140,7 +136,7 @@ class TestTransferGeneration:
         not by this engine, which is exactly why the engine must return empty.
         """
         with app.app_context():
-            template = self._make_template_with_rule(
+            template = make_template_with_rule(
                 seed_user, EVERY_PERIOD
             )
             # Cleared by the edit door's own act (``clear_the_schedule`` calls
@@ -161,7 +157,7 @@ class TestTransferGeneration:
     def test_skips_existing_entries(self, app, seed_user, seed_periods):
         """Does not create duplicates for periods that already have entries."""
         with app.app_context():
-            template = self._make_template_with_rule(
+            template = make_template_with_rule(
                 seed_user, EVERY_PERIOD
             )
 
@@ -183,7 +179,7 @@ class TestTransferGeneration:
     def test_skips_overridden_and_deleted(self, app, seed_user, seed_periods):
         """Overridden and soft-deleted entries are not duplicated on re-generation."""
         with app.app_context():
-            template = self._make_template_with_rule(
+            template = make_template_with_rule(
                 seed_user, EVERY_PERIOD
             )
 
@@ -248,7 +244,7 @@ class TestTransferGenerationSharesTheOccurrencePairs:
                 rhythm=rhythm_of(90),
             )
             db.session.flush()
-            template = TestTransferGeneration()._make_template_with_rule(
+            template = make_template_with_rule(
                 seed_user, MONTHLY, day_of_month=15,
             )
 
@@ -333,7 +329,7 @@ class TestTransferGenerationSharesTheOccurrencePairs:
             )
             gap_start = last_covered + timedelta(days=1)
             gap_end = later_start - timedelta(days=1)
-            template = TestTransferGeneration()._make_template_with_rule(
+            template = make_template_with_rule(
                 seed_user, MONTHLY, day_of_month=15,
             )
 

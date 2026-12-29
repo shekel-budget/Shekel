@@ -274,9 +274,9 @@ def _existing_envelope(
     directly**, so the set this door may write into is exactly the set the
     screen may offer -- the same one-scope-for-reader-and-writer property
     :func:`~._resolve.resolve_rows` rests on.  An envelope belonging to another
-    user, another account, a cancelled or archived row, or a settled row whose
-    figure is a stored number is not a destination and cannot be reached by
-    crafting a request.
+    user, one on an account this statement's lines may not reach, a cancelled or
+    archived row, or a settled row whose figure is a stored number is not a
+    destination and cannot be reached by crafting a request.
 
     **What the pass has moved is asked of the rows as they stand NOW, not of
     the scope** (plan step ``bank_import:X-f6a-3c-2``;
@@ -449,9 +449,9 @@ def _create_envelope(
         period: The paycheck holding the day the purchase was made, as the
             pass derived it.
         act: The act's reads, whose pass is the ONE statement of which account
-            this row belongs to: the BUDGET account a new envelope sits on
-            (:attr:`~._accounts.PassAccounts.new_envelope_id`), Checking for a
-            card's statement, and not the statement's own.
+            this row belongs to
+            (:attr:`~._accounts.PassAccounts.new_envelope_id`): the statement's
+            own, or for a card's statement the account that pays the card.
 
     Returns:
         The placed, flushed :class:`~app.models.transaction.Transaction`.
@@ -498,7 +498,7 @@ def _placeable_definition(
     resolved against the SAME set the screen offered from: the pass's
     :attr:`~._rules.RuleView.placeable`, which is
     :func:`~._offerable.offerable_template_rows` (the active envelope definitions
-    on the accounts this statement's spending is budgeted on, income excluded)
+    on the accounts whose envelopes this statement's lines may go in, income excluded)
     narrowed to those with no rule.  A definition outside that set is refused
     here whatever the submission says -- a foreign one, a recurring one, one
     that is not an envelope, is archived, or is income's -- and the account

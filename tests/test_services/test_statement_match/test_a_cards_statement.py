@@ -1,12 +1,19 @@
-"""A credit card's statement: the money is the card's and the envelopes are Checking's.
+"""A credit card's statement: the money is the card's and the envelopes are the owner's.
 
 task#5051 of ``bank_import:X-hf`` (card step#1242), closing
 finding#1511.  A pass had ONE account for two facts -- whose statement this is, and
-where its spending is budgeted -- so a card's lines were offered envelopes ON
+whose envelopes its lines go in -- so a card's lines were offered envelopes ON
 the card, where nobody plans a paycheck.  They are two now
 (:class:`~app.services.statement_match._accounts.PassAccounts`), and every case
 here has a card beside Checking, because with no card the two are one account
 and either reading passes.
+
+**Which envelopes, and where a new one goes, are two recorded Decisions of
+2026-12-29** (step#5116): any envelope on an active account, from the statement of
+any active account that holds cash and of any active card; and on the account the
+money leaves, which for a card is the one that pays it.  Until then both were read
+off the account Settings says the grid opens on, and a savings envelope was held
+back from the card.
 
 The figures are made up.
 """
@@ -23,6 +30,8 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
+from app.services.card_payoff import card_payment_on
+from app.services.definition_accounts import MoneyAccounts, accounts_of, moved, write_accounts
 from app.services.planned_and_spent import planned_and_spent
 from app.services.statement_match import (
     NewEnvelope,
@@ -34,13 +43,20 @@ from app.services.statement_match import (
     state_rules,
     RuleView,
 )
+from tests._cards import give_it_its_payment
 from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import Plan, all_events, event, purchases_of
 from tests._filed_lines import a_one_off_envelope, add_purchase
 from tests._ledger_rows import a_transaction
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_rule, a_statement, an_import
-from tests._test_helpers import a_later_period, create_account_of_type, restate_account_opening
+from tests._test_helpers import (
+    a_later_period,
+    create_account_of_type,
+    last_covered_day,
+    restate_account_opening,
+    set_default_grid_account,
+)
 from tests.test_services.test_statement_match._builders import the_accounts
 
 #: What the Groceries envelope plans, and what the card is opened owing.
@@ -50,10 +66,14 @@ _OWED = Decimal("-500.00")
 
 @pytest.fixture(name="card")
 def _card(seed_user):
-    """The owner's one credit card, owing $500.00."""
+    """The owner's one credit card, owing $500.00, paid from Checking after this paycheck."""
     card = create_account_of_type(
         seed_user, db.session, "Credit Card", "Everyday Card",
         anchor_balance=_OWED,
+    )
+    give_it_its_payment(
+        card, seed_user["account"],
+        since=last_covered_day(seed_user["bootstrap_period"]) + timedelta(days=1),
     )
     db.session.commit()
     return card
@@ -61,7 +81,7 @@ def _card(seed_user):
 
 @pytest.fixture(name="savings")
 def _savings(seed_user):
-    """An account of the owner's outside checking and its cards."""
+    """A savings account of the owner's, holding $1,000.00."""
     savings = create_account_of_type(
         seed_user, db.session, "Savings", "Rainy Day",
         anchor_balance=Decimal("1000.00"),
@@ -104,6 +124,19 @@ def _file(seed_user, account, line, **destination):
     return created
 
 
+def _stated(seed_user, account, envelope):
+    """Say *account*'s Corner Market goes in *envelope*, through the door; committed."""
+    recorded = state_rules(
+        (a_statement(
+            seed_user, "Corner Market", RuleAnswer.TEMPLATE,
+            account=account, template_id=envelope.template_id,
+        ),),
+        seed_user["user"].id, account.id,
+    )
+    db.session.commit()
+    return recorded
+
+
 def _balance(seed_user, account):
     """Return what the books say *account* holds two days after the charge."""
     day = _day(seed_user, 7)
@@ -131,40 +164,105 @@ def _left_in(envelope_id):
     ).left
 
 
-class TestWhichAccountsAStatementBudgetsOn:
+def _a_new_envelope(seed_user, name="Corner Market"):
+    """The destination naming a new envelope called *name*, in Groceries."""
+    return {"new_envelope": NewEnvelope(
+        name=name, category_id=seed_user["categories"]["Groceries"].id,
+    )}
+
+
+class TestWhoseEnvelopesAStatementsLinesMayGoIn:
     """The rule the offers, the answers and a new envelope all read."""
 
-    def test_checking_with_no_card_budgets_on_itself(self, seed_user):
+    def test_checking_with_no_card_uses_its_own(self, seed_user):
         """The shape every statement had before a card's could come in."""
         accounts = the_accounts(seed_user)
 
         assert accounts.statement_id == seed_user["account"].id
-        assert accounts.budget_ids == (seed_user["account"].id,)
+        assert accounts.envelope_account_ids == (seed_user["account"].id,)
+        assert accounts.new_envelope_id == seed_user["account"].id
 
-    def test_checking_and_its_card_budget_together_from_either_statement(self, seed_user, card):
-        """Checking FIRST from both: it is where a new envelope goes."""
-        checking_id = seed_user["account"].id
+    def test_checking_the_card_and_savings_use_each_others(self, seed_user, card, savings):
+        """All three from each statement, its own first; a new one where the money leaves."""
+        checking = seed_user["account"]
 
-        for account in (seed_user["account"], card):
+        for account, pays in ((checking, checking), (card, checking), (savings, savings)):
             accounts = the_accounts(seed_user, account)
-            assert accounts.statement_id == account.id
-            assert accounts.budget_ids == (checking_id, card.id)
-            assert accounts.new_envelope_id == checking_id
+            assert accounts.statement_id == accounts.envelope_account_ids[0] == account.id
+            assert sorted(accounts.envelope_account_ids) == sorted(
+                (checking.id, card.id, savings.id),
+            )
+            assert accounts.new_envelope_id == pays.id
 
     @pytest.mark.usefixtures("card")
-    def test_savings_budgets_on_itself_alone(self, seed_user, savings):
-        """Outside checking and its cards, beside an owner who has a card."""
-        accounts = the_accounts(seed_user, savings)
+    def test_a_401k_uses_its_own_alone(self, seed_user):
+        """A purchase by hand on one is refused under any row but its own (ruling#3227)."""
+        retirement = create_account_of_type(seed_user, db.session, "401(k)", "Work Plan")
+        db.session.commit()
 
-        assert accounts.budget_ids == (savings.id,)
-        assert accounts.new_envelope_id == savings.id
+        accounts = the_accounts(seed_user, retirement)
 
-    def test_an_archived_card_budgets_on_itself_alone(self, seed_user, card):
-        """Never on Checking: the purchase door refuses an archived card there."""
+        assert accounts.envelope_account_ids == (retirement.id,)
+        assert accounts.new_envelope_id == retirement.id
+
+    def test_an_archived_card_uses_its_own_alone(self, seed_user, card):
+        """Never Checking's: the purchase door refuses an archived card there."""
         card.is_active = False
         db.session.commit()
 
-        assert the_accounts(seed_user, card).budget_ids == (card.id,)
+        assert the_accounts(seed_user, card).envelope_account_ids == (card.id,)
+
+    def test_an_archived_accounts_envelopes_are_offered_to_no_other(
+        self, seed_user, card, savings,
+    ):
+        """Savings archived: its envelope is not on the card's page, nor an answer there."""
+        elsewhere = _groceries(seed_user, account=savings)
+        savings.is_active = False
+        db.session.commit()
+
+        assert savings.id not in the_accounts(seed_user, card).envelope_account_ids
+        assert a_scope(seed_user, card).destinations == EMPTY_TUPLE
+        assert _stated(seed_user, card, elsewhere).stated == EMPTY_TUPLE
+
+    @pytest.mark.parametrize(
+        "opens_on", ["Auto", "the card", "Savings", "a second checking"],
+    )
+    def test_the_account_the_grid_opens_on_decides_none_of_it(
+        self, seed_user, card, savings, opens_on,
+    ):
+        """The card's own table: Settings names each account in turn, and nothing moves.
+
+        The merchant's answer names Groceries on Checking and files the first $40.00 there,
+        and a new envelope for the second goes on Checking, which pays the card.  Named the
+        card, or Savings, the first was in no envelope and the second went on that account.
+        """
+        chosen = {
+            "Auto": None, "the card": card, "Savings": savings,
+            "a second checking": create_account_of_type(
+                seed_user, db.session, "Checking", "Second Checking",
+            ),
+        }[opens_on]
+        envelope = _groceries(seed_user)
+        a_rule(
+            seed_user, "Corner Market", account=card, template_id=envelope.template_id,
+        )
+        if chosen is not None:
+            set_default_grid_account(db.session, seed_user["user"].id, chosen.id)
+        first = _charge(seed_user, card)
+        second = _charge(seed_user, card, posted_on=_day(seed_user, 6))
+
+        placed = {
+            one.line.line_id: one.placement.destination.transaction_id
+            for one in review_set(a_scope(seed_user, card)).creatable
+        }
+        assert placed == {first.id: envelope.id, second.id: envelope.id}
+        _file(seed_user, card, first, transaction_id=envelope.id)
+        created = _file(seed_user, card, second, **_a_new_envelope(seed_user))
+
+        assert _left_in(envelope.id) == Decimal("160.00")
+        assert _balance(seed_user, card) == Decimal("-580.00")
+        made = db.session.get(Transaction, created.transaction_id)
+        assert made.account_id == seed_user["account"].id
 
 
 class TestAChargeIsFiledIntoAnEnvelopeOnChecking:
@@ -222,19 +320,28 @@ class TestAChargeIsFiledIntoAnEnvelopeOnChecking:
         assert bought.side.account_id == seed_user["account"].id
         assert _planned_on(bought) == card.id
 
-    def test_a_savings_envelope_is_not_offered_to_the_card(self, seed_user, card, savings):
-        """Refused at the door with nothing written, as it is absent on screen."""
-        elsewhere = _groceries(seed_user, account=savings)
+    def test_a_charge_goes_into_an_envelope_on_savings(self, seed_user, card, savings):
+        """The first Decision's own case: $200.00 on Savings, and a $40.00 charge in it.
+
+        The envelope 200 -> 160 and the card -500 -> -540.  Neither cash account moves: paying
+        the card is what takes the $40.00, from Checking.
+        """
+        vacation = _groceries(seed_user, account=savings)
         line = _charge(seed_user, card)
+        cash = [_balance(seed_user, one) for one in (seed_user["account"], savings)]
 
-        assert a_scope(seed_user, card).destinations == EMPTY_TUPLE
-        with pytest.raises(ValidationError, match="not one this purchase can"):
-            _file(seed_user, card, line, transaction_id=elsewhere.id)
-        assert not all_events()
+        (offered,) = a_scope(seed_user, card).destinations
+        assert offered.transaction_id == vacation.id
+        created = _file(seed_user, card, line, transaction_id=vacation.id)
+
+        assert _left_in(vacation.id) == Decimal("160.00")
+        assert _balance(seed_user, card) == Decimal("-540.00")
+        assert [_balance(seed_user, one) for one in (seed_user["account"], savings)] == cash
+        assert _planned_on(event(created.entry_id)) == savings.id
 
 
-class TestANewEnvelopeGoesOnChecking:
-    """An envelope made for a card's line sits where the paycheck is planned."""
+class TestANewEnvelopeGoesOnTheAccountThatPaysTheCard:
+    """An envelope made for a card's line sits where its money will leave."""
 
     def test_the_envelope_is_on_checking_and_its_purchase_on_the_card(self, seed_user, card):
         """...and the undo takes back BOTH.
@@ -272,6 +379,45 @@ class TestANewEnvelopeGoesOnChecking:
         assert db.session.get(Transaction, created.transaction_id) is None
         assert db.session.get(TransactionTemplate, template_id) is None
         assert _balance(seed_user, card) == _OWED
+
+    @pytest.mark.parametrize("from_day", [None, 10])
+    def test_paid_from_savings_it_goes_on_savings(self, seed_user, card, savings, from_day):
+        """The payment moved to Savings, for good or from five days after the charge.
+
+        The newest payer both times (the second Decision): the merchant's answer comes to
+        name the envelope for every later paycheck, which Checking no longer pays for.
+        """
+        payment = card_payment_on(card.id).template
+        write_accounts(payment, moved(
+            accounts_of(payment),
+            MoneyAccounts(
+                account_id=None, from_account_id=savings.id, to_account_id=card.id,
+            ),
+            None if from_day is None else _day(seed_user, from_day),
+        ))
+        line = _charge(seed_user, card)
+
+        created = _file(seed_user, card, line, **_a_new_envelope(seed_user))
+
+        assert db.session.get(
+            Transaction, created.transaction_id,
+        ).account_id == savings.id
+        assert _balance(seed_user, card) == Decimal("-540.00")
+
+    def test_a_card_with_no_payment_is_named_and_never_guessed_for(self, seed_user):
+        """No door makes one.  Its page and its other lines work; the new envelope does not."""
+        spare = create_account_of_type(seed_user, db.session, "Credit Card", "Spare Card")
+        envelope = _groceries(seed_user)
+        kept = _charge(seed_user, spare)
+        other = _charge(seed_user, spare, posted_on=_day(seed_user, 6))
+
+        _file(seed_user, spare, kept, transaction_id=envelope.id)
+        with pytest.raises(RuntimeError, match=r"'Spare Card'\) has no payment"):
+            _file(seed_user, spare, other, **_a_new_envelope(seed_user))
+
+        assert [one.account_id for one in db.session.query(Transaction)] == [
+            seed_user["account"].id,
+        ]
 
 
 class TestCheckingOpensItsBooksAfterTheCharge:
@@ -424,7 +570,7 @@ class TestAnArchivedCardsStatementAddsNothing:
         assert _balance(seed_user, card) == _OWED
 
 
-class TestACardsMerchantNamesAnEnvelopeOnChecking:
+class TestACardsMerchantNamesAnEnvelopeElsewhere:
     """A standing answer on the card, which the old key could not store."""
 
     def test_the_answer_is_stored_and_files_the_next_import(self, seed_user, card):
@@ -432,14 +578,7 @@ class TestACardsMerchantNamesAnEnvelopeOnChecking:
         envelope = _groceries(seed_user)
         db.session.commit()
 
-        recorded = state_rules(
-            (a_statement(
-                seed_user, "Corner Market", RuleAnswer.TEMPLATE,
-                account=card, template_id=envelope.template_id,
-            ),),
-            seed_user["user"].id, card.id,
-        )
-        db.session.commit()
+        recorded = _stated(seed_user, card, envelope)
         assert recorded.refused == EMPTY_TUPLE
 
         statement = an_import(seed_user, card)
@@ -452,23 +591,22 @@ class TestACardsMerchantNamesAnEnvelopeOnChecking:
         assert [share.plan for share in bought.shares] == [Plan(envelope.id)]
         assert bought.side.account_id == card.id
 
-    def test_a_savings_envelope_is_refused_as_an_answer(self, seed_user, card, savings):
-        """The owner's own, so the key takes it and only the door refuses it."""
-        elsewhere = _groceries(seed_user, account=savings)
+    def test_an_envelope_on_savings_is_an_answer_and_files_the_next_import(
+        self, seed_user, card, savings,
+    ):
+        """As one on Checking is: stated through the door, then applied with no press."""
+        vacation = _groceries(seed_user, account=savings)
         db.session.commit()
 
-        recorded = state_rules(
-            (a_statement(
-                seed_user, "Corner Market", RuleAnswer.TEMPLATE,
-                account=card, template_id=elsewhere.template_id,
-            ),),
-            seed_user["user"].id, card.id,
-        )
+        recorded = _stated(seed_user, card, vacation)
+        assert (len(recorded.stated), recorded.refused) == (1, EMPTY_TUPLE)
 
-        assert recorded.stated == EMPTY_TUPLE
-        assert len(recorded.refused) == 1
-        assert "no recurring envelope for Corner Market" in recorded.refused[0]
-        assert db.session.query(MerchantRule).count() == 0
+        statement = an_import(seed_user, card)
+        _charge(seed_user, card, statement=statement)
+        assert file_new_swipes(a_scope(seed_user, card), statement.id).filed_count == 1
+        db.session.commit()
+
+        assert _left_in(vacation.id) == Decimal("160.00")
 
     def test_a_new_envelope_answer_comes_to_name_a_definition_on_checking(self, seed_user, card):
         """...and its undo puts the answer back as it was stated.

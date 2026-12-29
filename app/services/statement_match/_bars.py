@@ -682,9 +682,9 @@ class MerchantAnswers:
         """Read both from ONE pass over this account's merchant rules.
 
         Args:
-            accounts: Whose statement this is and where its spending is
-                budgeted.  The merchants are the STATEMENT's account's; only
-                the envelopes an answer names are the budget accounts'.
+            accounts: Whose statement this is and whose envelopes its lines
+                may go in.  The merchants are the STATEMENT's account's; the
+                envelopes an answer names can be another account's.
             filed: See :meth:`CreationBars.build`.
 
         Returns:

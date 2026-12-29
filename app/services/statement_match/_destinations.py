@@ -65,13 +65,13 @@ def destinations_for(
 
     Scope, and what each clause is:
 
-    * on one of the accounts this statement's spending is BUDGETED on
-      (:attr:`~._accounts.PassAccounts.budget_ids`, task#5051), and
+    * on one of the accounts whose envelopes this statement's lines may go in
+      (:attr:`~._accounts.PassAccounts.envelope_account_ids`, task#5051), and
       its pay period is one the OWNER'S CALENDAR holds.  It read *on THIS
       account, a statement is one bank's record of one account* until then,
       which is true of the MOVEMENT and not of the envelope: a card's swipe
       moves money on the card and comes out of an envelope on Checking, and
-      ``create_entry`` admits it there (ruling **R-CC37**).  **That is what
+      ``create_entry`` admits it there (ruling#3227).  **That is what
       makes the span lookup below total** (pay-calendar plan step C4-a-4), and
       it is so by two ways in.  An unpaid row is one
       :func:`~app.services.balance_at.unpaid` placed on this pass's calendar,
@@ -151,7 +151,7 @@ def destinations_for(
     the money clause above refuses.
 
     Args:
-        account_ids: The accounts the statement's spending is budgeted on.
+        account_ids: The accounts whose envelopes the statement's lines may go in.
         ctx: The review's read pass, as :func:`~._candidates.candidates_for` takes it:
             whose rows may be offered, in which budget, and the calendar each offered
             row's SPAN is derived from.

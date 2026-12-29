@@ -1,6 +1,6 @@
 """Template route tests: archiving a definition and its projected rows, bringing it back, and
 deleting it for good, which a definition holding a settled row or named by a merchant rule is
-archived instead, and moving one a merchant rule names, which is refused.
+archived instead, and moving one a merchant rule names, whose answer goes on naming it.
 """
 
 from decimal import Decimal
@@ -20,13 +20,19 @@ from app.utils.db_errors import sqlstate_of
 from app.services import recurrence_engine, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
+from app.services.planned_and_spent import planned_and_spent
 from app.services.row_valuation import settled_figure
+from app.services.statement_match import file_new_swipes
 from app.utils.dates import display_today
-from tests._events import paid
+from tests._events import paid, purchases_of
+from tests._ledger_rows import a_transaction
+from tests._review_pass import a_scope
+from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import (
     all_periods,
     create_account_of_type,
     generate_row_of,
+    last_covered_day,
     make_income_template,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
@@ -229,65 +235,73 @@ class TestTemplateHardDelete:
             assert b"permanently deleted" in resp.data
             assert db.session.get(TransactionTemplate, template_id) is None
 
+    @pytest.mark.usefixtures("seed_periods_today")
     @_EITHER_STATEMENT
-    def test_moving_a_template_a_merchant_rule_names_is_refused(
+    def test_an_envelope_a_merchants_answer_names_moves_and_the_answer_follows(
         self, app, auth_client, seed_user, on_a_card,
     ):
-        """The move would switch a stated answer off with nothing said.
+        """The move is taken, and the next import files into the envelope where it now is.
 
-        Plan step ``bank_import:X-gd-2``, which found an unhandled 500 here:
-        the key held a rule's template to the rule's own account, so the
-        database refused the move with an error no handler renders.  **The
-        door is the only refusal since task#5051**, whose key
-        (``fk_merchant_rules_template_owner``) holds the owner and takes the
-        move: a rule files into envelopes on the accounts its statement's
-        spending is budgeted on, and Second Checking is not one of Checking's.
+        step#5116, a recorded Decision of 2026-12-29.  This door refused the
+        move from plan step ``bank_import:X-gd-2`` until then, because an
+        answer reached envelopes on Checking and its cards alone, so a move to
+        a second account switched the answer off with nothing said.  An answer
+        reaches an envelope on any active account now.
+
+        $180.00 of the $500.00 planned is spent, leaving $320.00.
         """
         with app.app_context():
-            template = priced_template(seed_user)
-            template_id = template.id
-            origin = template.newest_account_id
-            elsewhere = Account(
-                user_id=seed_user["user"].id,
-                name="Second Checking",
-                account_type_id=seed_user["account"].account_type_id,
+            (paycheck,) = [
+                period for period in all_periods(seed_user["user"].id)
+                if period.start_date <= display_today() <= last_covered_day(period)
+            ]
+            envelope = a_transaction(
+                seed_user, name="Groceries", amount="500.00", is_envelope=True,
+                period=paycheck,
             )
-            db.session.add(elsewhere)
-            db.session.flush()
-            statement_id = _statement_account_id(seed_user, on_a_card)
-            merchant = Merchant(account_id=statement_id, name="Food Lion")
-            db.session.add(merchant)
-            db.session.flush()
-            db.session.add(MerchantRule(
-                user_id=seed_user["user"].id,
-                account_id=statement_id,
-                merchant_id=merchant.id,
-                template_id=template_id,
-                never_a_purchase=False,
-            ))
+            elsewhere = create_account_of_type(
+                seed_user, db.session, "Checking", "Second Checking",
+                anchor_balance=Decimal("900.00"),
+            )
+            statement_account = db.session.get(
+                Account, _statement_account_id(seed_user, on_a_card),
+            )
+            a_rule(
+                seed_user, "Food Lion", template_id=envelope.template_id,
+                account=statement_account,
+            )
             db.session.commit()
 
             resp = auth_client.post(
-                f"/templates/{template_id}",
+                f"/templates/{envelope.template_id}",
                 data={"account_id": str(elsewhere.id)},
                 follow_redirects=True,
             )
 
             assert resp.status_code == 200
-            assert b"cannot be moved to another" in resp.data
+            assert b"cannot be moved" not in resp.data
             db.session.expire_all()
-            assert db.session.get(
-                TransactionTemplate, template_id,
-            ).newest_account_id == origin
+            assert envelope.template.newest_account_id == elsewhere.id
+            assert envelope.account_id == elsewhere.id
+
+            statement = an_import(seed_user, statement_account)
+            a_bank_line(
+                seed_user, statement, amount="-180.00", posted_on=display_today(),
+                merchant="Food Lion",
+            )
+            db.session.commit()
+            filing = file_new_swipes(a_scope(seed_user, statement_account), statement.id)
+            db.session.commit()
+
+            assert filing.filed_count == 1
+            (bought,) = purchases_of(envelope)
+            assert bought.side.account_id == statement_account.id
+            assert planned_and_spent(envelope, Decimal("500.00")).left == Decimal("320.00")
 
     def test_moving_a_template_no_rule_names_still_works(
         self, app, auth_client, seed_user,
     ):
-        """The firing control: the guard refuses a move, it does not forbid one.
-
-        Without it the case above would be satisfied by a door that refused
-        every account change, which is an ordinary edit the form offers.
-        """
+        """An ordinary edit the form offers: no answer names the template, and it moves."""
         with app.app_context():
             template = priced_template(seed_user)
             template_id = template.id

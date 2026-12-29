@@ -280,6 +280,37 @@ def purchase_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, 
     return (*paid_from_accounts(txn, owner), *credit_cards(txn, owner))
 
 
+def purchase_row_accounts(account: Account, owner: OwnerAccounts) -> tuple[Account, ...]:
+    """Return the accounts whose rows a NEW purchase on *account* may be filed under.
+
+    :func:`purchase_accounts` asked from the other side (step#5116): that one starts from
+    the row and lists the accounts its purchase may be on, and this starts from the account
+    the money moved on, which a bank statement knows before anybody picks a row.  An active
+    account that holds cash, or an active card, is on the list of every row the owner has;
+    any other is on the list of its own rows alone, each row listing its own account.
+
+    Rows on an archived account other than *account* are left out: the purchase form still
+    takes one the owner opens there, and nothing offers it from elsewhere.
+
+    Args:
+        account: The account the money moved on, the owner's.
+        owner: The same owner's :class:`OwnerAccounts`.
+
+    Returns:
+        *account* first, then the owner's other active accounts in account order where its
+        purchases may go under their rows; never empty.
+    """
+    if account.id not in {one.id for one in (*owner.cash, *owner.cards)}:
+        return (account,)
+    return (
+        account,
+        *[
+            one for one in owner.by_id.values()
+            if one.is_active and one.id != account.id
+        ],
+    )
+
+
 def _its_own_first(
     txn: Transaction, accounts: tuple[Account, ...],
 ) -> tuple[Account, ...]:

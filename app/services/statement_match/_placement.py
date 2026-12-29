@@ -422,8 +422,8 @@ def _template_placement(
         offered: The destinations open to THIS line -- already narrowed to its
             own pay period and to what no match has claimed.
         view: What the owner has said and what it can resolve against:
-            ``template_names`` for the sentence, ``placeable`` for whether a
-            row may be placed here.
+            ``label_for`` for the sentence, ``placeable`` for whether a row may
+            be placed here.
         period: The line's own paycheck, or ``None`` where it has none
             (a day before the books opened), which places nothing.
 
@@ -438,7 +438,7 @@ def _template_placement(
     placeable = view.placeable.get(rule.template_id)
     named = NamedDefinition(
         template_id=rule.template_id,
-        name=view.template_names.get(rule.template_id, "a recurring envelope"),
+        name=view.label_for(rule.template_id),
         category_id=None if placeable is None else placeable.category_id,
     )
     if len(matches) == 1:

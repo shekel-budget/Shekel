@@ -699,8 +699,8 @@ def merchant_directory(
     of one render found no pay-calendar read belonging to it.
 
     **Its reads are those of the values it is built from**, and no total is
-    stated here because one has been wrong twice: which accounts the spending
-    is budgeted on (:meth:`~._accounts.PassAccounts.of`), the answers and what
+    stated here because one has been wrong twice: whose envelopes the
+    lines may go in (:meth:`~._accounts.PassAccounts.of`), the answers and what
     they can name (:meth:`~._rules.RuleView.build`), the bars
     (:meth:`~._bars.CreationBars.build`), then :func:`merchant_activity` and
     :func:`~._rules.account_merchants`.

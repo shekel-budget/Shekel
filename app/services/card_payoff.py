@@ -259,6 +259,35 @@ def card_payment_on(card_id: int) -> CardPaymentSettings | None:
     )
 
 
+def payer_account_id(card: Account) -> int:
+    """Return the account that pays *card*: the one its payment comes out of.
+
+    Where an envelope made for a charge on the card goes (step#5116, a recorded
+    Decision): the account the money will leave.  The payment's NEWEST account, not the
+    one on the charge's day: the merchant's answer comes to name that envelope for every
+    later paycheck, and an account the card has left would be the wrong home for it.  Never
+    a card, since a transfer out of one is refused (``transfer_service._validation``).
+
+    Args:
+        card: The card, owner-checked by the caller.
+
+    Returns:
+        ``budget.accounts.id`` of the payer.
+
+    Raises:
+        RuntimeError: When no payment names the card, which no door makes: each gives a
+            card its payment as it makes one (:func:`make_payoff`).  Raised rather than
+            answered with another account, which would be a guess about whose money it is.
+    """
+    payment = card_payment_on(card.id)
+    if payment is None:
+        raise RuntimeError(
+            f"Card {card.id} ({card.name!r}) has no payment, so nothing says which "
+            "account pays it.  Every door that makes a card makes its payment."
+        )
+    return payment.template.newest_from_account_id
+
+
 def card_ids_with_a_payment(accounts: Iterable[Account]) -> frozenset[int]:
     """Return the ids of *accounts* that are cards with a payment of their own.
 

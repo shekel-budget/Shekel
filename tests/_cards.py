@@ -5,7 +5,8 @@ needs one.  Many files build their own (``_card`` in a dozen of them); this is
 the one the Credit press's tests share.  A card with its one payment, as the
 create door makes it (task#2933): through the door itself
 (:func:`add_card_by_its_door`), or by its acts on a calendar fixed in the past
-(:func:`add_card_with_its_payoff`).
+(:func:`add_card_with_its_payoff`); or its payment alone, for a card already
+built (:func:`give_it_its_payment`).
 And a generated row's definition moved off the card onto checking
 (:func:`move_definition_to_checking`).  A card owing $0.00 with
 one charge put on it this paycheck, and its payoff row in each paycheck from
@@ -142,6 +143,30 @@ def add_card_with_its_payoff(
         card, payoff, BalanceContext.build(user_id, as_of=added_on),
     )
     return card
+
+
+def give_it_its_payment(card: Account, payer: Account, *, since: date) -> TransferTemplate:
+    """Make *card*'s one payment, out of *payer*, repeating from the paycheck holding *since*.
+
+    The second half of :func:`add_card_with_its_payoff`, for a card a test has built some
+    other way and for a payer that is not the primary.  A *since* after the last saved
+    paycheck makes the payment and no row of it, so no balance moves.
+
+    Args:
+        card: The card, holding no payment yet.
+        payer: The account the payment comes out of, one that holds cash.
+        since: The day the payment covers from.
+
+    Returns:
+        The payment's definition, flushed.
+    """
+    return card_payoff.make_payoff(
+        card,
+        card_payoff.Payoff(
+            payer=payer, name=card_payoff.PAYOFF_NAME.format(card=card.name),
+        ),
+        BalanceContext.build(card.user_id, as_of=since),
+    )
 
 
 def payoffs_around_a_charge(

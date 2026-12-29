@@ -123,7 +123,7 @@ def offerable_template_rows(
     definition.
 
     Args:
-        account_ids: The accounts this statement's spending is budgeted on.
+        account_ids: The accounts whose envelopes this statement's lines may go in.
 
     Returns:
         The rows, in no order: a control sorts the names it draws.  An envelope
@@ -179,8 +179,8 @@ def offerable_templates(account_ids: "Sequence[int]") -> "dict[int, str]":
     are the transfer service's, and money coming IN is not a purchase.
 
     Args:
-        account_ids: The accounts this statement's spending is budgeted on
-            (:attr:`~._accounts.PassAccounts.budget_ids`), the ones
+        account_ids: The accounts whose envelopes this statement's lines may go
+            in (:attr:`~._accounts.PassAccounts.envelope_account_ids`), the ones
             :func:`~._destinations.destinations_for` offers rows of.
 
     Returns:
@@ -207,12 +207,12 @@ def named_templates(
     accepting them.  The caller already holds the owner, so the safety is
     local now and costs nothing.
 
-    **The OWNER's and not the budget accounts'** (task#5051; it was
-    the statement's account until then), because these are the names of answers
-    that can no longer be acted on, and one way to become that is for the
-    envelope to stop being on a budget account: a card's answer naming a
-    Checking envelope, once the card is archived.  Scoped to the budget
-    accounts that answer would be shown with no name at all.
+    **Any account of the OWNER's** (task#5051; the statement's account until
+    then), because these are the names of answers that can no longer be acted
+    on, and one way to become that is for the envelope to be on an account the
+    statement's lines may not reach: a card's answer naming a Checking envelope,
+    once the card is archived.  Scoped to those accounts that answer would be
+    shown with no name at all.
 
     Args:
         template_ids: The ids wanted.  Empty issues no query -- ``IN ()`` is a

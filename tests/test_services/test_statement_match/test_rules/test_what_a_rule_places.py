@@ -15,6 +15,7 @@ from app.services.statement_match import (
 )
 from app.services.statement_match._placement import placements_for
 from app.services.statement_match._offerable import active_category_names
+from app.utils.dates import display_today
 
 from tests._filed_lines import a_one_off_envelope
 from tests._ledger_rows import a_transaction
@@ -80,6 +81,24 @@ class TestWhatARuleResolvesTo:
         assert placement.kind is PlacementKind.UNRESOLVED
         assert "Groceries" in placement.unresolved_reason
         assert placement.select_value is None
+
+    def test_an_answer_naming_an_envelope_since_turned_off_still_names_it(self, seed_user):
+        """It reaches no line, and the sentence says which envelope: *Groceries*.
+
+        It said "a recurring envelope" until step#5116, reading the names that can still be
+        answered with, which this one is no longer among.
+        """
+        envelope = a_transaction(seed_user, name="Groceries", is_envelope=True)
+        a_rule(seed_user, "Amazon", template_id=envelope.template_id)
+        envelope.template.archive(display_today())
+        db.session.commit()
+        view = RuleView.build(the_accounts(seed_user))
+        (merchant_id,) = view.rules
+
+        placement = placements_for(merchant_id, view, [])
+
+        assert placement.kind is PlacementKind.UNRESOLVED
+        assert placement.unresolved_reason.startswith("You file Amazon in Groceries,")
 
     def test_a_template_answer_with_two_rows_here_refuses_to_guess(self, seed_user, seed_periods):
         """A template does NOT always make exactly one row in a period.

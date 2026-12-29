@@ -39,6 +39,7 @@ from app.services.movement_account import (
     owner_accounts,
     paid_from_accounts,
     purchase_accounts,
+    purchase_row_accounts,
 )
 from app.utils.dates import display_today
 from tests._events import Plan, event, events_of
@@ -364,6 +365,42 @@ class TestPaidFromAccountsIsTheDoorsOwnTuple:
             assert sorted(
                 one.side.account_id for one in events_of(row)
             ) == sorted(a.id for a in offered)
+
+
+    def test_the_two_sides_of_the_rule_agree(self, app, seed_user, seed_periods_today):
+        """Which rows an account's purchases may go under is this tuple read backwards.
+
+        Every account against a row on every account (step#5116): Checking, two cards,
+        Savings and a 401(k), which only its own rows take.  A bank statement asks from the
+        account and the forms from the row, so a pair the two answered apart would be an
+        envelope a page offers and the door refuses, or one it never shows.
+        """
+        with app.app_context():
+            accounts = [
+                seed_user["account"], _card(seed_user), _card(seed_user, "Second Card"),
+                _savings(seed_user),
+                create_account_of_type(seed_user, db.session, "401(k)", "Work Plan"),
+            ]
+            rows = [
+                _envelope(
+                    seed_user, seed_periods_today[4], name=f"On {account.name}",
+                    account=account,
+                )
+                for account in accounts
+            ]
+            owner = owner_accounts(seed_user["user"].id)
+
+            from_the_row = {
+                (paid_from.id, row.account_id)
+                for row in rows for paid_from in purchase_accounts(row, owner)
+            }
+            from_the_account = {
+                (account.id, holds.id)
+                for account in accounts for holds in purchase_row_accounts(account, owner)
+            }
+            assert from_the_account == from_the_row
+            # Four accounts that may pay for a row on any of the five, and the 401(k) its own.
+            assert len(from_the_row) == 4 * 5 + 1
 
 
 class TestThePickerRendersOnEverySurface:

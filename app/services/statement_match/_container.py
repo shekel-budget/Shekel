@@ -50,11 +50,13 @@ from app.services.cash_ledger import books_hold, required_books_start
 from app.services.definition_accounts import accounts_of
 from app.services.one_off import (
     OneOffToPlace,
+    RowToPlace,
     another_row_answers,
     holds_a_row_in,
     place_one_off,
     place_row_of,
 )
+from app.services.one_time_answer import COMES_OUT
 from app.services.pay_calendar import DerivedPeriod
 from app.services.scenario_resolver import require_baseline_scenario
 from app.services.settle_day import SettleDay
@@ -478,6 +480,8 @@ def _create_envelope(
             ),
         ),
         period,
+        # Money the bank has already moved, which nobody planned (step#6129).
+        RowToPlace(COMES_OUT),
         # **The BASELINE scenario, unconditionally.**  A what-if scenario is a
         # hypothesis about money that has not moved, and a bank statement is
         # the opposite of one: this row records something that already
@@ -587,7 +591,9 @@ def _placed_or_held(
     _reject_before_the_envelopes_books(
         accounts_of(definition).on(period.start_date).account_id, act,
     )
-    return place_row_of(definition, period, scenario_id=scenario_id), True
+    return place_row_of(
+        definition, period, RowToPlace(COMES_OUT), scenario_id=scenario_id,
+    ), True
 
 
 def _minted_or_new(

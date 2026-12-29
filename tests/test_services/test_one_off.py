@@ -53,7 +53,12 @@ from app.services.amount_ownership import state_own_amount
 from app.services.card_row_dates import RowDates
 from app.services.recurrence_engine import unruled_row_fields
 from app.services.template_amount_service import amount_as_of, amount_versions
-from tests._test_helpers import resolved_amount, leftover_answer_for, is_an_envelope
+from tests._test_helpers import (
+    is_an_envelope,
+    leftover_answer_for,
+    resolved_amount,
+    row_to_place,
+)
 from tests._definition_price import newest_price
 
 
@@ -97,7 +102,7 @@ class TestWhatTheProducerMints:
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
                 _spec(seed_user, is_envelope=True, companion_visible=True),
-                period, scenario_id=seed_user["scenario"].id,
+                period, row_to_place(), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -126,7 +131,8 @@ class TestWhatTheProducerMints:
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
-                _spec(seed_user), period, scenario_id=seed_user["scenario"].id,
+                _spec(seed_user), period,
+                row_to_place(), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -143,7 +149,8 @@ class TestWhatTheProducerMints:
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
-                _spec(seed_user), period, scenario_id=seed_user["scenario"].id,
+                _spec(seed_user), period,
+                row_to_place(), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -165,7 +172,8 @@ class TestWhatTheProducerMints:
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
-                _spec(seed_user), period, scenario_id=seed_user["scenario"].id,
+                _spec(seed_user), period,
+                row_to_place(), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -184,8 +192,8 @@ class TestWhatTheProducerMints:
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
-                _spec(seed_user), period, scenario_id=seed_user["scenario"].id,
-                due_date=period.start_date,
+                _spec(seed_user), period,
+                row_to_place(due_date=period.start_date), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -202,8 +210,8 @@ class TestWhatTheProducerMints:
             period = _period(seed_user, seed_periods_today, 4)
             added = period.start_date + timedelta(days=3)
             row = place_one_off(
-                _spec(seed_user), period, scenario_id=seed_user["scenario"].id,
-                on_card_from=added,
+                _spec(seed_user), period,
+                row_to_place(on_card_from=added), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -220,8 +228,8 @@ class TestWhatTheProducerMints:
             period = _period(seed_user, seed_periods_today, 4)
             stated = period.start_date + timedelta(days=6)
             row = place_one_off(
-                _spec(seed_user), period,
-                scenario_id=seed_user["scenario"].id, due_date=stated,
+                _spec(seed_user), period, row_to_place(due_date=stated),
+                scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -236,7 +244,8 @@ class TestWhatTheProducerMints:
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
-                _spec(seed_user), period, scenario_id=seed_user["scenario"].id,
+                _spec(seed_user), period,
+                row_to_place(), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -257,7 +266,7 @@ class TestWhatTheProducerMints:
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
                 _spec(seed_user, category_id=None, name="POS DEBIT 4417"),
-                period, scenario_id=seed_user["scenario"].id,
+                period, row_to_place(), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -273,7 +282,7 @@ class TestWhatTheProducerMints:
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
                 _spec(seed_user, amount=Decimal("0.00")),
-                period, scenario_id=seed_user["scenario"].id,
+                period, row_to_place(), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -288,7 +297,8 @@ class TestWhatTheProducerMints:
             before = db.session.query(TransactionTemplate).count()
             period = _period(seed_user, seed_periods_today, 4)
             place_one_off(
-                _spec(seed_user), period, scenario_id=seed_user["scenario"].id,
+                _spec(seed_user), period,
+                row_to_place(), scenario_id=seed_user["scenario"].id,
             )
             db.session.rollback()
 
@@ -310,10 +320,10 @@ class TestPlacingARowOfAnExistingDefinition:
             second = _period(seed_user, seed_periods_today, 6)
             row = place_one_off(
                 _spec(seed_user, is_envelope=True, amount=Decimal("0.00")),
-                first, scenario_id=seed_user["scenario"].id,
+                first, row_to_place(), scenario_id=seed_user["scenario"].id,
             )
             later = place_row_of(
-                row.template, second, scenario_id=seed_user["scenario"].id,
+                row.template, second, row_to_place(), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -344,7 +354,7 @@ class TestPlacingARowOfAnExistingDefinition:
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
                 _spec(seed_user, is_envelope=True),
-                period, scenario_id=seed_user["scenario"].id,
+                period, row_to_place(), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 
@@ -540,7 +550,8 @@ class TestTheOneWriterOfAPlacedRowsDate:
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
-                _spec(seed_user), period, scenario_id=seed_user["scenario"].id,
+                _spec(seed_user), period,
+                row_to_place(), scenario_id=seed_user["scenario"].id,
             )
             moved_to = period.start_date + timedelta(days=9)
             state_dates(row, PlacedDates(moved_to, None))
@@ -565,8 +576,8 @@ class TestTheOneWriterOfAPlacedRowsDate:
             period = _period(seed_user, seed_periods_today, 4)
             due = period.start_date + timedelta(days=2)
             row = place_one_off(
-                _spec(seed_user), period, scenario_id=seed_user["scenario"].id,
-                due_date=due,
+                _spec(seed_user), period,
+                row_to_place(due_date=due), scenario_id=seed_user["scenario"].id,
             )
             row.occurs_on = period.start_date
             db.session.commit()
@@ -588,7 +599,8 @@ class TestAnItemIsDueOnceADay:
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             scenario_id = seed_user["scenario"].id
-            row = place_one_off(_spec(seed_user), period, scenario_id=scenario_id)
+            row = place_one_off(_spec(seed_user), period,
+            row_to_place(), scenario_id=scenario_id)
             db.session.commit()
 
             assert day_answered(row) == period.start_date
@@ -609,7 +621,8 @@ class TestAnItemIsDueOnceADay:
             scenario_id = seed_user["scenario"].id
             given = period.start_date + timedelta(days=5)
             row = place_one_off(
-                _spec(seed_user), period, scenario_id=scenario_id, due_date=given,
+                _spec(seed_user), period,
+                row_to_place(due_date=given), scenario_id=scenario_id,
             )
             db.session.commit()
 
@@ -628,7 +641,8 @@ class TestAnItemIsDueOnceADay:
             scenario_id = seed_user["scenario"].id
             given = period.start_date + timedelta(days=5)
             row = place_one_off(
-                _spec(seed_user), period, scenario_id=scenario_id, due_date=given,
+                _spec(seed_user), period,
+                row_to_place(due_date=given), scenario_id=scenario_id,
             )
             row.occurs_on = None
             db.session.commit()
@@ -647,7 +661,8 @@ class TestRestatePrice:
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
-                _spec(seed_user), period, scenario_id=seed_user["scenario"].id,
+                _spec(seed_user), period,
+                row_to_place(), scenario_id=seed_user["scenario"].id,
             )
             restate_price(row, Decimal("170.00"))
             db.session.commit()
@@ -670,7 +685,8 @@ class TestRestatePrice:
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
-                _spec(seed_user), period, scenario_id=seed_user["scenario"].id,
+                _spec(seed_user), period,
+                row_to_place(), scenario_id=seed_user["scenario"].id,
             )
             state_own_amount(row, Decimal("170.00"))
             row.is_override = True
@@ -691,7 +707,8 @@ class TestRestatePrice:
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
-                _spec(seed_user), period, scenario_id=seed_user["scenario"].id,
+                _spec(seed_user), period,
+                row_to_place(), scenario_id=seed_user["scenario"].id,
             )
             later = row.due_date + timedelta(days=30)
             row.template.amount_versions.append(TemplateAmountVersion(
@@ -719,7 +736,8 @@ class TestTheSeriesRowIsTheDefinitions:
         with app.app_context():
             period = _period(seed_user, seed_periods_today, 4)
             row = place_one_off(
-                _spec(seed_user), period, scenario_id=seed_user["scenario"].id,
+                _spec(seed_user), period,
+                row_to_place(), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 

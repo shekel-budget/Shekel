@@ -61,9 +61,11 @@ from app.services.leftover_setting_service import (
     save_answer,
     what_only_an_envelope_holds,
 )
-from app.services.pay_calendar import DerivedPeriod
+from app.services.one_time_answer import state_terms, terms_after_a_move, terms_of
+from app.services.pay_calendar import DerivedPeriod, calendar_for
 from app.services.paycheck_leftover_service import choose_for_the_paycheck
 from app.services.repeating_row_move import repeating_date_after_move
+from app.utils.dates import display_today
 from app.utils.rendered_figure import as_rendered_field
 
 from app.routes._authored_figure import keep_only_a_typed_due_date
@@ -303,6 +305,23 @@ def the_date_must_stay(txn: Transaction) -> bool:
     return txn.stated_due_date is not None and emptied.stated is not None
 
 
+def _move_what_it_says_of_unplanned(txn: Transaction, target_period: DerivedPeriod) -> None:
+    """Write what one-time *txn* says of Unplanned money once it is in *target_period*.
+
+    The end of act 0 of :func:`_apply_field_updates` (step#6129), its paycheck not yet
+    written: :func:`~app.services.one_time_answer.terms_after_a_move`.
+
+    Args:
+        txn: The placed row being moved by hand.
+        target_period: The paycheck it moves to.
+    """
+    state_terms(txn, terms_after_a_move(
+        terms_of(txn), calendar_for(txn.user_id),
+        left_id=txn.pay_period_id, entered_id=target_period.period_id,
+        today=display_today(),
+    ))
+
+
 def _refuse_the_dates_left(
     txn: Transaction, data: dict, dates: PlacedDates, moves_to: DerivedPeriod | None,
 ):
@@ -513,7 +532,9 @@ def _apply_field_updates(
        takes an envelope holding purchases or carried money is read here, before
        it.  What the
        save chose for this paycheck alone is taken out too, on any row
-       (:func:`_take_the_choice`).
+       (:func:`_take_the_choice`).  **Last, once no refusal of act 0 stands**: what a
+       one-time expense that moves says of Unplanned money, from the paycheck it
+       leaves (:func:`_move_what_it_says_of_unplanned`, step#6129).
     1. the ``setattr`` loop over the ROW's fields.  ``status_id`` and
        ``settled_on`` are BOTH excluded and routed through the status verb
        instead: a bare ``setattr`` would assign the column but skip the
@@ -717,6 +738,8 @@ def _apply_field_updates(
     )
     if refused is not None:
         return refused
+    if placed and period_changed:
+        _move_what_it_says_of_unplanned(txn, target_period)
 
     # Act 1.
     _write_the_rows_fields(txn, data, placed=placed)

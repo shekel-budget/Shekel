@@ -34,6 +34,7 @@ from app.services import (
     definition_delete,
     recurrence_engine,
     template_amount_service,
+    unplanned_expense,
 )
 from app.services.account_resolver import resolve_grid_account
 from app.services.balance_at import BalanceContext
@@ -485,6 +486,10 @@ def unarchive_template(template_id):
             "nothing was restored.",
             "info",
         )
+        return redirect(url_for("templates.list_templates"))
+    another = unplanned_expense.another_is_live(template)
+    if another is not None:
+        flash(another, "warning")
         return redirect(url_for("templates.list_templates"))
 
     unarchived = unarchive_definition(

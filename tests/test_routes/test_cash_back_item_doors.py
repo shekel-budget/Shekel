@@ -51,6 +51,7 @@ from tests._test_helpers import (
     derived_span,
     leftover_answer_for,
     is_an_envelope,
+    row_to_place,
 )
 from tests.test_routes._undo_button import said, undo_button
 
@@ -79,7 +80,7 @@ def _one_off(seed_user, period, *, account=None, is_envelope=False):
             amount=Decimal("12.34"),
             category_id=seed_user["categories"]["Groceries"].id,
         ),
-        derived_span(period),
+        derived_span(period), row_to_place(),
         scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()
@@ -254,7 +255,8 @@ class TestTheFullEditCard:
             period = seed_periods_today[0]
             item = _item_of(_visa(seed_user))
             row = place_row_of(
-                item, derived_span(period), scenario_id=seed_user["scenario"].id,
+                item, derived_span(period),
+                row_to_place(), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
             assert row.is_placed is True

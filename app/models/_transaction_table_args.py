@@ -353,5 +353,25 @@ transaction_table_args = (
         "idx_transactions_rolled_into", "rolled_into_id",
         postgresql_where=db.text("rolled_into_id IS NOT NULL"),
     ),
+    # The ended paycheck a one-time expense still comes out of is one of its owner's
+    # (step#6129), keyed as ``fk_transactions_owner_period`` is.  **A paycheck deleted
+    # empties it**, where that key takes the row: the expense is in another paycheck, and
+    # with the one it came from gone it comes out of the one it is in.
+    db.ForeignKeyConstraint(
+        ["comes_out_of_period_id", "user_id"],
+        ["budget.pay_periods.id", "budget.pay_periods.user_id"],
+        name="fk_transactions_comes_out_of_period",
+        ondelete="SET NULL (comes_out_of_period_id)",
+    ),
+    db.CheckConstraint(
+        "comes_out_of_period_id IS NULL OR one_time_answer_id IS NOT NULL",
+        name="ck_transactions_comes_out_of_needs_an_answer",
+    ),
+    # Which expenses still come out of a paycheck is asked of it, and its delete runs the
+    # same read.  Partial, because nearly every row names none.
+    db.Index(
+        "idx_transactions_comes_out_of_period", "comes_out_of_period_id",
+        postgresql_where=db.text("comes_out_of_period_id IS NOT NULL"),
+    ),
     {"schema": "budget"},
 )

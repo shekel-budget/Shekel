@@ -55,6 +55,7 @@ from app.utils.dates import display_today
 from tests._test_helpers import (
     make_every_period_rule,
     rhythm_of,
+    row_to_place,
     state_template_price,
     leftover_answer_for,
 )
@@ -367,7 +368,8 @@ class Insert(Workload):
 
     def act(self):
         for paycheck in self.paychecks:
-            place_row_of(self.definition, paycheck, scenario_id=self.scenario_id)
+            place_row_of(self.definition, paycheck,
+            row_to_place(), scenario_id=self.scenario_id)
         db.session.flush()
 
 
@@ -410,7 +412,8 @@ class Update(Workload):
         ]
         for paycheck in _paychecks_of(owner):
             for definition in definitions:
-                place_row_of(definition, paycheck, scenario_id=self.scenario_id)
+                place_row_of(definition, paycheck,
+                row_to_place(), scenario_id=self.scenario_id)
         db.session.commit()
         self.note = None
 
@@ -452,7 +455,7 @@ class Delete(Workload):
         self.batch += 1
         definition = _rule_less_definition(self.owner, name=self._batch_name())
         for paycheck in self.paychecks:
-            place_row_of(definition, paycheck, scenario_id=self.scenario_id)
+            place_row_of(definition, paycheck, row_to_place(), scenario_id=self.scenario_id)
         db.session.commit()
 
     def act(self):

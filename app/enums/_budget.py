@@ -344,3 +344,31 @@ class LeftoverAnswerEnum(enum.Enum):
     BACK_TO_CHECKING = "Back to checking"
     CARRIES_OVER = "Carries over"
     UNPAID_UNTIL_PAID = "Unpaid until paid"
+
+
+class OneTimeAnswerEnum(enum.Enum):
+    """Whether a one-time expense comes out of the paycheck's Unplanned money (step#6129).
+
+    Values match ``ref.one_time_answers.name``.  Unplanned is the recurring expense an
+    owner sets aside for spending nobody has planned
+    (``budget.transaction_templates.takes_one_time_expenses``), and each one-time
+    expense says one of these of it::
+
+        COMES_OUT -- it takes from the paycheck's Unplanned money
+        ON_TOP    -- it is beside that money: known ahead, so what comes
+                     unannounced comes as well
+        LEFT_OUT  -- beside it too, and no part of the owner's average, for one
+                     that was paid back
+
+    **One answer of three and never two marks**, so an expense cannot take from the
+    money and be left out of the average that sets it.
+
+    Set once, by the door that adds the expense or by its owner, and never by the date:
+    worked out from the day it is read, a later balance would jump as a paycheck began.
+    The names are the code's own: a screen says each with the name of the owner's own
+    Unplanned expense.
+    """
+
+    COMES_OUT = "comes_out"
+    ON_TOP = "on_top"
+    LEFT_OUT = "left_out"

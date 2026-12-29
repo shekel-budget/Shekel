@@ -155,6 +155,7 @@ from ._rows import (
     generate_row_of,
     one_off_row_of,
     generate_transfer_of,
+    row_to_place,
     _the_one_row_the_engine_writes,
     unheld_status_id,
 )

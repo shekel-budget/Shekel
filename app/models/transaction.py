@@ -362,7 +362,7 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     # seven of them already Paid.  ``pay_period_id`` is the FUNDING and the
     # owner may move it; this column is the cadence, and besides that pass only a
     # new date on a one-off rewrites it (``one_off.state_dates``, and
-    # carry-forward's ``re_placed`` pass, which states the same rule in SQL).
+    # carry-forward's one-time pass, which states the same rule in SQL).
     #
     # **NULL means the row answers no occurrence**, and that is a real state
     # rather than a gap -- so this is nullable where plan step R5's
@@ -457,6 +457,29 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     # Written by ``status_seam`` alone, never on a row with a payment.  No bounds: it may
     # fall outside the row's paycheck and before its account opened, since no money moved.
     closed_on = db.Column(db.Date, nullable=True)
+    # WHETHER A ONE-TIME EXPENSE COMES OUT OF ITS PAYCHECK'S UNPLANNED MONEY
+    # (:class:`~app.enums.OneTimeAnswerEnum`; step#6129).  The row's and not its item's: a
+    # shop's item places a row in each paycheck, and one can be planned ahead where the
+    # next is not.  ``one_off.place_row_of`` takes it from the door that adds the row.
+    #
+    # NULL where the question is not asked: a repeating item's row, income, and a card's own
+    # item (its cash back, interest or fees).  A row keeps its answer once its item is made
+    # to repeat, and nothing reads it.
+    one_time_answer_id = db.Column(
+        db.Integer,
+        db.ForeignKey(
+            "ref.one_time_answers.id",
+            name="fk_transactions_one_time_answer",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+    )
+    # THE ENDED PAYCHECK A ONE-TIME EXPENSE STILL COMES OUT OF, where it was moved on from
+    # one (step#6129); NULL on every other row, which comes out of the paycheck it is in.
+    # Read off ``pay_period_id`` alone, a $200 repair still unpaid when its paycheck ended
+    # would take $200 from that paycheck's Unplanned money and then from the next one's.
+    # :mod:`app.services.one_time_answer` says what each move writes.
+    comes_out_of_period_id = db.Column(db.Integer, nullable=True)
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
     # WHERE THIS ROW'S UNSPENT BUDGET WENT (task#3985 under plan step

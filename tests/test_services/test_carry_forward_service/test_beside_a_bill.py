@@ -51,6 +51,7 @@ from tests._test_helpers import (
     make_cadence_rule,
     make_expense_template,
     resolved_amount,
+    row_to_place,
     state_template_price,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
@@ -72,7 +73,7 @@ def _trip(seed_user, placed, bill_from, *, account=None):
     calendar = BalanceContext.build(seed_user["user"].id).calendar()
     rows = [
         place_row_of(
-            template, calendar.period_by_id(period.id),
+            template, calendar.period_by_id(period.id), row_to_place(),
             scenario_id=seed_user["scenario"].id,
         )
         for period in placed

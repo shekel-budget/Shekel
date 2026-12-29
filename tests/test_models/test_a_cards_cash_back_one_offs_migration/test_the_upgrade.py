@@ -39,6 +39,7 @@ from tests._test_helpers import (
     make_cadence_rule,
     require_a_due_date_again,
     resolved_amount,
+    row_to_place,
     run_migration_callable,
     is_an_envelope,
     a_later_period,
@@ -602,7 +603,8 @@ class TestWhatTheUpgradeLeaves:
             sibling = place_row_of(
                 db.session.get(TransactionTemplate, row.template_id),
                 a_scope(seed_user, card).period_holding(day, "it"),
-                scenario_id=seed_user["scenario"].id, due_date=day,
+                row_to_place(due_date=day),
+                scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
             before = [_whole(row.id), _whole(sibling.id)]

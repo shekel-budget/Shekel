@@ -22,6 +22,7 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     leftover_answer_for,
+    row_to_place,
 )
 
 from ._helpers import (
@@ -46,7 +47,7 @@ def _placed_one_off(seed_user, period, *, name, amount, is_envelope):
             category_id=seed_user["categories"]["Groceries"].id,
             leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
         ),
-        derived_span(period),
+        derived_span(period), row_to_place(),
         scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()

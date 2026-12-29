@@ -13,6 +13,7 @@ from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.services.one_off import place_row_of
+from app.services.one_time_answer import NOT_ASKED
 from tests._cadences import ANNUAL, MONTHLY
 from tests._card_items import cash_back_item_for
 from tests._cards import add_card
@@ -23,6 +24,7 @@ from tests._test_helpers import (
     generate_row_of,
     make_cadence_rule,
     one_off_row_of,
+    row_to_place,
 )
 from tests.test_figures._expecting import MODULES, amounts, expect
 
@@ -76,6 +78,7 @@ def _items(seed_user, seed_periods_today):
         "Old": item("Old", first, companion_visible=False),
         "Cash back": place_row_of(
             cash_back_item_for(add_card(seed_user)), derived_span(now),
+            row_to_place(terms=NOT_ASKED),
             scenario_id=seed_user["scenario"].id),
     }
     db.session.flush()

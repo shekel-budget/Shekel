@@ -13,6 +13,7 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.exceptions import AmountUnresolvable
 from app.extensions import db
+from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import (
     CashFlowSet,
     Paychecks,
@@ -689,11 +690,13 @@ class TestTheSetsTransferHalf:
             db.session.commit()
             cash_flow = CashFlowSet.single(checking)
 
+            ctx = BalanceContext.build(seed_user["user"].id)
+
             def scope(period_ids, band):
                 """The scope of *period_ids* under *band*: checking's, every type."""
                 return PlanScope(
                     cash_flow=cash_flow,
-                    scenario_id=seed_user["scenario"].id,
+                    ctx=ctx,
                     window=Paychecks(period_ids),
                     band=band,
                     expenses_only=False,

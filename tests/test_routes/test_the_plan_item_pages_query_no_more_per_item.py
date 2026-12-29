@@ -217,10 +217,11 @@ def test_the_grids_items_load_what_the_page_reads_and_nothing_pricing_reads(
     chips) and its paycheck's first day (which answer for money left over its item
     reads there, a Decision on step#6530), which is read in the row's own SELECT so
     that no paycheck is (a Decision on step#6536).  It reads nothing off a transfer but
-    the transfer's columns and joined relationships.  What pricing reads
-    beneath them -- a definition's price series and salary link, a transfer's
-    definition and period -- is the amount model's door's to load.  The session
-    is expired before the load, so nothing loaded by building the items counts.
+    the transfer's columns and joined relationships; an unpaid one's definition comes
+    with it all the same, from the pass's one list of what is unpaid (a Decision on
+    step#5219).  What pricing reads beneath them -- a definition's price series and
+    salary link, a transfer's period -- is the amount model's door's to load.  The
+    session is expired before the load, so nothing loaded by building the items counts.
     """
     with app.app_context():
         savings = create_savings_account(
@@ -245,4 +246,5 @@ def test_the_grids_items_load_what_the_page_reads_and_nothing_pricing_reads(
             assert {"amount_versions", "salary_profiles"} <= (
                 inspect(row.template).unloaded
             )
-        assert {"template", "pay_period"} <= inspect(side.transfer).unloaded
+        assert "pay_period" in inspect(side.transfer).unloaded
+        assert "amount_versions" in inspect(side.transfer.template).unloaded

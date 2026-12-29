@@ -31,6 +31,7 @@ from sqlalchemy.orm import joinedload
 
 from app.models.transaction import Transaction
 from app.services.account_projection import pays_a_card
+from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import (
     AttributionSpan,
     CashFlowSet,
@@ -91,7 +92,7 @@ def validate_window(
 
 def query_expenses(
     cash_flow: CashFlowSet,
-    scenario_id: int,
+    ctx: BalanceContext,
     window: Paychecks | AttributionSpan,
     band: PlanBand,
 ) -> list[PlanItem]:
@@ -99,8 +100,8 @@ def query_expenses(
 
     **The Spending report's scope, stated once** (**step#2130**, **ruling#2218**): the
     set, the scenario, expenses only and not deleted, over the window and the band its
-    caller chooses, which :func:`~app.services.cash_flow_set.load_plan_items` turns into
-    the rows' query and the transfers' alike.
+    caller chooses, which :func:`~app.services.cash_flow_set.load_plan_items` applies to
+    the rows and the transfers alike.
 
     **The report asks two bands, because it asks two questions** (step#6232).
 
@@ -145,7 +146,7 @@ def query_expenses(
 
     Args:
         cash_flow: The owner's cash-flow set, whose members' items to load.
-        scenario_id: The budget scenario to scope to (the caller's baseline).
+        ctx: The report's read pass, whose scenario the items live in.
         window: The :class:`~app.services.cash_flow_set.Paychecks` (an empty one loads
             nothing and issues no statement) or the
             :class:`~app.services.cash_flow_set.AttributionSpan` to load.
@@ -157,7 +158,7 @@ def query_expenses(
     items = load_plan_items(
         PlanScope(
             cash_flow=cash_flow,
-            scenario_id=scenario_id,
+            ctx=ctx,
             window=window,
             band=band,
             expenses_only=True,

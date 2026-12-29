@@ -28,6 +28,7 @@ Architecture:
 import logging
 from typing import NamedTuple
 
+from sqlalchemy import and_, or_
 from sqlalchemy.orm import selectinload
 
 from app.extensions import db
@@ -36,11 +37,11 @@ from app.enums import RoleEnum
 from app.exceptions import NotFoundError
 from app.models.transaction import Transaction
 from app.models.user import User
+from app.services.balance_at import BalanceContext, unpaid
 from app.services.calendar_infrequency import is_infrequent
 from app.services.money_moved import recorded_load
-from app.services.pay_calendar import DerivedPeriod, calendar_for
-from app.services.scenario_resolver import require_baseline_scenario
-from app.utils.balance_predicates import is_cancelled, is_projected
+from app.services.pay_calendar import DerivedPeriod
+from app.utils.balance_predicates import is_cancelled, is_projected_clause
 from app.utils.dates import display_today
 from app.utils.period_projections import ONE_YEAR_MONTHS
 
@@ -52,8 +53,7 @@ class CompanionPageRead(NamedTuple):
 
     What :func:`get_visible_transactions` answers.  The companion page asks the
     linked owner's calendar THREE questions -- which paycheck is on screen,
-    what opened before it, what opens after it -- and
-    :func:`~app.services.pay_calendar.calendar_for` memoizes nothing, so a
+    what opened before it, what opens after it -- so a
     return of the period alone would have the route derive that whole calendar
     a second time to answer the other two.
 
@@ -131,8 +131,14 @@ def _validate_companion(user_id: int) -> User:
     return user
 
 
-def _visible_rows(owner_id: int, period_ids: list[int]) -> list[Transaction]:
+def _visible_rows(
+    ctx: BalanceContext, period_ids: list[int], *, paid_too: bool,
+) -> list[Transaction]:
     """Return the owner's rows a companion may see in *period_ids*, by name.
+
+    What is still unpaid is the owner's read pass's one answer
+    (:func:`~app.services.balance_at.unpaid`, step#5219), and what is paid is asked
+    of the saved rows.
 
     The ONE spelling of what a companion may see, asked of each row
     (:attr:`Transaction.visible_to_companion`), for one paycheck's page and for
@@ -140,14 +146,25 @@ def _visible_rows(owner_id: int, period_ids: list[int]) -> list[Transaction]:
     undo a cancel, on the grid, which draws it (ruling#6683).
 
     Args:
-        owner_id: The linked owner, already proven by :func:`_validate_companion`.
+        ctx: The linked owner's read pass, that owner already proven by
+            :func:`_validate_companion`.
         period_ids: The paychecks to read, each off the owner's own calendar.
+        paid_too: Whether to answer what is already paid, or only what is unpaid.
 
     Returns:
         The rows by name, and by id within a name: two rows of one definition in
         one paycheck (a carried leftover beside its canonical) were otherwise left
         to the query plan, which flipped one production page at X-bi-1b.
     """
+    asked_for = Transaction.id.in_([
+        item.saved_row.id for item in unpaid(ctx).items
+        if not item.is_transfer and item.period.period_id in period_ids
+    ])
+    if paid_too:
+        asked_for = or_(asked_for, and_(
+            Transaction.pay_period_id.in_(period_ids),
+            ~is_projected_clause(Transaction),
+        ))
     rows = (
         db.session.query(Transaction)
         # The purchases for what is left, and the template for the visibility rule
@@ -157,11 +174,11 @@ def _visible_rows(owner_id: int, period_ids: list[int]) -> list[Transaction]:
             selectinload(Transaction.template),
         )
         .filter(
-            Transaction.pay_period_id.in_(period_ids),
+            asked_for,
             # The owner's BASELINE scenario, and only it (plan step X-au-c2b): the
             # companion reads the owner's plan, and the plan is one scenario.  The
             # route prices these rows through that scenario's ONE basis.
-            Transaction.scenario_id == require_baseline_scenario(owner_id).id,
+            Transaction.scenario_id == ctx.scenario_id,
             Transaction.is_deleted.is_(False),
         )
         .order_by(Transaction.name, Transaction.id)
@@ -237,9 +254,8 @@ def get_visible_transactions(
             the inference.*  Loud rather than defaulted, for the reason
             :func:`~app.services.pay_calendar.calendar_for` gives.
     """
-    user = _validate_companion(companion_user_id)
-    owner_id = user.data_owner_id
-    calendar = calendar_for(owner_id)
+    ctx = BalanceContext.build(_validate_companion(companion_user_id).data_owner_id)
+    calendar = ctx.calendar()
 
     if period_id is None:
         # SAVED containment, not ``span_containing``: the filter below needs a
@@ -266,7 +282,7 @@ def get_visible_transactions(
         if period is None:
             raise NotFoundError("Period not found.")
 
-    transactions = _visible_rows(owner_id, [period.period_id])
+    transactions = _visible_rows(ctx, [period.period_id], paid_too=True)
 
     # The two navigation searches, resolved HERE off the calendar this
     # function already derived rather than handed out for the route to search.
@@ -287,7 +303,7 @@ def get_coming_up(companion_user_id: int) -> list[PaycheckAhead]:
 
     Every paycheck after today's that holds something they may see, for the next
     twelve months of the owner's own pay schedule or as far as paychecks are
-    saved.  A row already paid is not coming, so each is still Projected.
+    saved.  A row already paid is not coming, so each is still unpaid.
 
     **What comes round less than once a month, or once only, is first in its
     paycheck**, since that is what a list of what is coming is read for; the
@@ -308,8 +324,8 @@ def get_coming_up(companion_user_id: int) -> list[PaycheckAhead]:
         RecurrenceResolutionError: From
             :func:`~app.services.calendar_infrequency.is_infrequent`.
     """
-    owner_id = _validate_companion(companion_user_id).data_owner_id
-    calendar = calendar_for(owner_id)
+    ctx = BalanceContext.build(_validate_companion(companion_user_id).data_owner_id)
+    calendar = ctx.calendar()
     now = calendar.period_containing(display_today())
     if now is None:
         raise NotFoundError("No current pay period found for owner.")
@@ -317,9 +333,10 @@ def get_coming_up(companion_user_id: int) -> list[PaycheckAhead]:
         now.period_index + 1, calendar.cadence.paychecks_within(ONE_YEAR_MONTHS),
     )
     rows_of: dict[int, list[Transaction]] = {}
-    for row in _visible_rows(owner_id, [period.period_id for period in ahead]):
-        if is_projected(row):
-            rows_of.setdefault(row.pay_period_id, []).append(row)
+    for row in _visible_rows(
+        ctx, [period.period_id for period in ahead], paid_too=False,
+    ):
+        rows_of.setdefault(row.pay_period_id, []).append(row)
     return [
         PaycheckAhead(period, sorted(
             rows_of[period.period_id],

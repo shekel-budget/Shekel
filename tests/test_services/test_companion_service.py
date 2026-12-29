@@ -254,8 +254,9 @@ class TestVisibilityFiltering:
         Measured over the axis the defect lives on -- the service call with
         TWO generated rows against SIX, hidden and shown alike -- and on the
         MECHANISM rather than a total: the statements that read
-        ``budget.transaction_templates`` number exactly one either way (the
-        eager load's batch), so a capture that fired on nothing at all could
+        ``budget.transaction_templates`` number exactly two either way (one
+        batch with the owner's list of what is unpaid, step#5219, and one with
+        the page's own read), so a capture that fired on nothing at all could
         not pass by reading zero twice.
         """
         companion_id = seed_companion["user"].id
@@ -283,8 +284,8 @@ class TestVisibilityFiltering:
                 if "budget.transaction_templates" in text
             )
 
-        assert _template_reads_with(2) == 1
-        assert _template_reads_with(4) == 1  # four more: six rows now
+        assert _template_reads_with(2) == 2
+        assert _template_reads_with(4) == 2  # four more: six rows now
 
     def test_two_rows_of_one_name_are_ordered_by_id(
         self, seed_user, seed_periods_today, seed_companion,

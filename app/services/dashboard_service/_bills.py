@@ -20,6 +20,7 @@ from decimal import Decimal
 from sqlalchemy.orm import joinedload
 
 from app.models.transaction import Transaction
+from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import (
     CashFlowSet,
     Paychecks,
@@ -38,7 +39,7 @@ from app.utils.amount_relationships import transfer_period_load_option
 
 def _query_unpaid_expense_rows(
     cash_flow: CashFlowSet,
-    scenario_id: int,
+    balance_ctx: BalanceContext,
     period_ids: list[int],
 ) -> list[PlanItem]:
     """Load the unpaid (Projected) expense items for a set of periods.
@@ -84,11 +85,9 @@ def _query_unpaid_expense_rows(
 
     **The dashboard's scope, stated once** (**step#2130**): the
     set, the scenario, these paychecks, still projected, expenses only --
-    which :func:`~app.services.cash_flow_set.load_plan_items` turns into the
-    rows' query and the transfers' alike, the Projected filter through the
-    centralized ``is_projected_clause`` (D6-09 / MED-02) over both tables so
-    every SQL filter over Projected shares one definition with the Python
-    ``is_projected`` predicate.  An empty period list loads nothing and
+    which :func:`~app.services.cash_flow_set.load_plan_items` takes from the
+    pass's one answer to what is unpaid (step#5219), the bills and the
+    transfers alike.  An empty period list loads nothing and
     issues no statement.
 
     selectinload(entries) + joinedload(template) avoid N+1 lookups when a
@@ -102,7 +101,7 @@ def _query_unpaid_expense_rows(
 
     Args:
         cash_flow: The owner's cash-flow set, whose members' items to load.
-        scenario_id: The scenario the items belong to.
+        balance_ctx: The dashboard's read pass, which says what is still unpaid.
         period_ids: The pay period ids to load items for.  An empty list
             yields an empty result.
 
@@ -114,7 +113,7 @@ def _query_unpaid_expense_rows(
     return load_plan_items(
         PlanScope(
             cash_flow=cash_flow,
-            scenario_id=scenario_id,
+            ctx=balance_ctx,
             window=Paychecks(tuple(period_ids)),
             band=PlanBand.PROJECTED,
             expenses_only=True,

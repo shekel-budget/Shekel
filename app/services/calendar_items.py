@@ -114,7 +114,7 @@ def span_items(
     """
     periods = balance_ctx.calendar().overlapping(first_day, last_day)
     loaded = query_transactions_for_range(
-        cash_flow, balance_ctx.scenario_id, periods, first_day, last_day,
+        cash_flow, balance_ctx, periods, first_day, last_day,
     )
     figures = _figures(loaded, cash_flow, balance_ctx)
     transactions = _with_something_to_pay(loaded, figures)
@@ -262,7 +262,7 @@ def _counted_on(item: PlanItem) -> Account:
 
 def query_transactions_for_range(
     cash_flow: CashFlowSet,
-    scenario_id: int,
+    balance_ctx: BalanceContext,
     periods: PeriodWindow,
     first_day: date,
     last_day: date,
@@ -313,8 +313,8 @@ def query_transactions_for_range(
 
     **The calendar's scope, stated once** (**step#2130**): the set,
     the scenario, these paychecks, balance-contributing, every type -- which
-    :func:`~app.services.cash_flow_set.load_plan_items` turns into the rows'
-    query and the transfers' alike, the rows in id order then the sides.  The
+    :func:`~app.services.cash_flow_set.load_plan_items` applies to the rows
+    and the transfers alike, the rows in id order then the sides.  The
     row query carried no ``ORDER BY`` until that step, so two ROWS of one
     type and one magnitude on one day, which
     :func:`~app.services.calendar_day_flows.order_for_display` does not tell
@@ -351,9 +351,10 @@ def query_transactions_for_range(
     Args:
         cash_flow: The owner's cash-flow set, whose members' items to load;
             the CALLER owns its ownership check.
-        scenario_id: The budget scenario the items live in.
+        balance_ctx: That same owner's read pass, whose scenario the items live in
+            and which says what is still unpaid.
         periods: The pay periods the span touches, resolved once by the caller
-            off its own ``BalanceContext``, which is what scopes them.
+            off *balance_ctx*, which is what scopes them.
         first_day: Inclusive first day of the span.
         last_day: Inclusive last day of the span.
 
@@ -366,7 +367,7 @@ def query_transactions_for_range(
     return load_plan_items(
         PlanScope(
             cash_flow=cash_flow,
-            scenario_id=scenario_id,
+            ctx=balance_ctx,
             window=DrawnSpan(
                 tuple(p.period_id for p in periods), first_day, last_day,
             ),

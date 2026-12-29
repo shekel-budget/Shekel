@@ -150,6 +150,22 @@ class UnpaidItem:
         """Its place in its definition's line, or ``None``."""
         return self.key.place
 
+    @property
+    def saved_row(self) -> Record:
+        """Its saved row.
+
+        **The bridge for a reader that acts on what is saved**: a button needs an id and a
+        version, which an item with no row has none of.  Any other reader reads the item.
+
+        Raises:
+            ValueError: When nothing is saved for the item.
+        """
+        if self.record is None:
+            raise ValueError(
+                f"{self.key} has no saved row, so it has no id and no version to act on."
+            )
+        return self.record
+
     def sides(self) -> tuple[UnpaidSide, ...]:
         """Return each account's view of it: a bill's one, or a transfer's payer then payee."""
         if self.is_transfer:
@@ -181,19 +197,12 @@ class UnpaidSide:
 
     @property
     def plan(self) -> PlanItem:
-        """Its saved row, or its transfer's leg on this account.
-
-        **The bridge for a reader that acts on what is saved**: a button needs an id and a
-        version, which an item with no row has none of.  Any other reader reads the item.
+        """Its saved row (:attr:`UnpaidItem.saved_row`), or its transfer's leg on this account.
 
         Raises:
             ValueError: When nothing is saved for the item.
         """
-        record = self.item.record
-        if record is None:
-            raise ValueError(
-                f"{self.item.key} has no saved row, so it has no id and no version to act on."
-            )
+        record = self.item.saved_row
         if isinstance(record, Transfer):
             return transfer_side_leg(record, is_income=self.is_income)
         return record

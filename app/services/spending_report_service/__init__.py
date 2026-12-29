@@ -249,8 +249,7 @@ def compute_spending_report(
         return None
 
     ids = _ScopeIds(
-        cash_flow=cash_flow, scenario_id=ctx.scenario_id,
-        calendar=ctx.calendar(),
+        cash_flow=cash_flow, ctx=ctx,
     )
     resolved = _resolve_window(ids, window)
     txns = _window_expenses(ids, resolved, PlanBand.HOLDS_MONEY)

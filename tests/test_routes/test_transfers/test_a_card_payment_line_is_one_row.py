@@ -48,11 +48,11 @@ from tests._events import event_of
 from tests._statement_forms import reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes._not_in_the_balance import says_it_is_not_in
-from tests.test_routes.test_statement_reconcile._helpers import (
-    _CARD_PAYMENT,
-    _page,
-    _post,
-    _url,
+from tests.test_routes._reconcile_page import (
+    CARD_PAYMENT,
+    press_apply,
+    reconcile_page,
+    reconcile_url,
 )
 
 _FEB_2 = datetime(2026, 2, 2, 17, 0, tzinfo=timezone.utc)
@@ -120,7 +120,7 @@ def _statement(request, seed_user, template):
 
 def _the_page(auth_client, account):
     """Return *account*'s Reconcile page, as a browser first draws it."""
-    response = auth_client.get(_url(account.id))
+    response = auth_client.get(reconcile_url(account.id))
     assert response.status_code == 200, response.status_code
     return response.get_data(as_text=True)
 
@@ -144,7 +144,7 @@ def _apply_all(auth_client, seed_user, statement, page, lines):
     Returns:
         The response, its status graded with its body in the message.
     """
-    applied = _post(
+    applied = press_apply(
         auth_client, seed_user,
         reconcile_form_fields(page) + [("ok", str(line.id)) for line in lines],
         page, account=statement.account,
@@ -282,11 +282,11 @@ class TestALineTheBankFilesAsACardPayment:
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="-500.00", posted_on=_JAN_16,
             description="ACH VISA ONLINE PMT", merchant="Visa",
-            source_category=_CARD_PAYMENT,
+            source_category=CARD_PAYMENT,
         )
         db.session.commit()
 
-        parked = _page(auth_client, seed_user, "transfers")
+        parked = reconcile_page(auth_client, seed_user, "transfers")
         assert f'id="rec-card-{line.id}"' not in parked, "the line is on Transfers"
 
         page = _the_page(auth_client, seed_user["account"])

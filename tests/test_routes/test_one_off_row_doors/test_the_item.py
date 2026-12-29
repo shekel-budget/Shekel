@@ -20,8 +20,9 @@ from tests._test_helpers import (
     leftover_answer_for,
     is_an_envelope,
 )
+from tests.test_routes._row_cards import placed_one_off, row_card, submit_row_card
 
-from ._helpers import _placed, _card, _submit, _recurring
+from ._helpers import _recurring
 
 
 def _category_select(html):
@@ -41,8 +42,8 @@ class TestTheItemIsEditedOnTheDefinition:
     ):
         """The controls render for a placed row, not for a recurring one."""
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0])
-            html = _card(auth_client, row)
+            row = placed_one_off(seed_user, seed_periods_today[0])
+            html = row_card(auth_client, row)
             assert re.search(r'<input type="text" name="name"', html)
             assert re.search(r'<select name="category_id"', html)
             assert 'name="leftover_answer_id"' in html
@@ -51,7 +52,7 @@ class TestTheItemIsEditedOnTheDefinition:
             assert f"/templates/{row.template_id}/edit" in html
 
             recurring = _recurring(seed_user, seed_periods_today)
-            html = _card(auth_client, recurring)
+            html = row_card(auth_client, recurring)
             assert not re.search(r'<input type="text" name="name"', html)
             assert not re.search(r'<select name="category_id"', html)
             assert 'name="leftover_answer_id"' not in html
@@ -70,7 +71,7 @@ class TestTheItemIsEditedOnTheDefinition:
         the category the row has rather than a browser's first option.
         """
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0])
+            row = placed_one_off(seed_user, seed_periods_today[0])
             # Re-read in THIS session: the fixture's instances are detached,
             # so a flag set on one of them would never reach the database.
             archived = db.session.get(Category, next(
@@ -79,16 +80,16 @@ class TestTheItemIsEditedOnTheDefinition:
             ))
             archived.is_active = False
             db.session.commit()
-            select = _category_select(_card(auth_client, row))
+            select = _category_select(row_card(auth_client, row))
             assert f'<option value="{archived.id}"' not in select
             assert f'<option value="{row.category_id}"' in select
 
             row.template.category_id = archived.id
             row.category_id = archived.id
             db.session.commit()
-            select = _category_select(_card(auth_client, row))
+            select = _category_select(row_card(auth_client, row))
             assert f'<option value="{archived.id}" selected' in select
-            resp = _submit(auth_client, row, notes="untouched category")
+            resp = submit_row_card(auth_client, row, notes="untouched category")
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
             assert row.category_id == archived.id
@@ -117,17 +118,17 @@ class TestTheItemIsEditedOnTheDefinition:
                 scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
-            html = _card(auth_client, row)
+            html = row_card(auth_client, row)
             assert "(no category yet)" in html
 
-            resp = _submit(auth_client, row, notes="still uncategorised")
+            resp = submit_row_card(auth_client, row, notes="still uncategorised")
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
             assert row.template.category_id is None
             assert row.category_id is None
 
             groceries = seed_user["categories"]["Groceries"]
-            resp = _submit(auth_client, row, category_id=str(groceries.id))
+            resp = submit_row_card(auth_client, row, category_id=str(groceries.id))
             assert resp.status_code == 200, resp.data
             db.session.refresh(row)
             assert row.template.category_id == groceries.id
@@ -138,8 +139,8 @@ class TestTheItemIsEditedOnTheDefinition:
     ):
         """The definition is renamed, its row follows, the grid row moves (R-BAL34)."""
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0])
-            resp = _submit(auth_client, row, name="Kayla's Paperwhite")
+            row = placed_one_off(seed_user, seed_periods_today[0])
+            resp = submit_row_card(auth_client, row, name="Kayla's Paperwhite")
             assert resp.status_code == 200, resp.data
             assert resp.headers["HX-Trigger"] == "gridRefresh"
             db.session.refresh(row)
@@ -151,8 +152,8 @@ class TestTheItemIsEditedOnTheDefinition:
     ):
         """THE CONTROL: the card posts the name it rendered; nothing moves."""
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0])
-            resp = _submit(auth_client, row, notes="a note")
+            row = placed_one_off(seed_user, seed_periods_today[0])
+            resp = submit_row_card(auth_client, row, notes="a note")
             assert resp.status_code == 200, resp.data
             assert resp.headers["HX-Trigger"] == "balanceChanged"
             db.session.refresh(row)
@@ -164,12 +165,12 @@ class TestTheItemIsEditedOnTheDefinition:
     ):
         """The definition's category moves, and the propagation carries it to the row."""
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0])
+            row = placed_one_off(seed_user, seed_periods_today[0])
             other = next(
                 cat for key, cat in seed_user["categories"].items()
                 if key != "Groceries"
             )
-            resp = _submit(auth_client, row, category_id=str(other.id))
+            resp = submit_row_card(auth_client, row, category_id=str(other.id))
             assert resp.status_code == 200, resp.data
             assert resp.headers["HX-Trigger"] == "gridRefresh"
             db.session.refresh(row)
@@ -182,9 +183,9 @@ class TestTheItemIsEditedOnTheDefinition:
     ):
         """Both flags on, then off; the row's answer is the definition's."""
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0])
+            row = placed_one_off(seed_user, seed_periods_today[0])
             assert row.tracks_purchases is False
-            resp = _submit(
+            resp = submit_row_card(
                 auth_client, row, companion_visible="true",
                 leftover_answer_id=leftover_answer_for(is_envelope=True),
             )
@@ -195,7 +196,7 @@ class TestTheItemIsEditedOnTheDefinition:
             assert row.tracks_purchases is True
             assert row.visible_to_companion is True
 
-            resp = _submit(
+            resp = submit_row_card(
                 auth_client, row, companion_visible="false",
                 leftover_answer_id=leftover_answer_for(),
             )
@@ -249,9 +250,9 @@ class TestTheDefinitionsCounterGuardsTheCard:
     ):
         """Two cards, two prices: the first lands, the second meets a 409."""
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[0])
+            row = placed_one_off(seed_user, seed_periods_today[0])
             first = form_fields(
-                _card(auth_client, row), f"/transactions/{row.id}",
+                row_card(auth_client, row), f"/transactions/{row.id}",
                 attribute="hx-patch",
             )
             second = list(first)
@@ -277,6 +278,6 @@ class TestTheDefinitionsCounterGuardsTheCard:
         """THE CONTROL: the definition's pin renders for a placed row only."""
         with app.app_context():
             recurring = _recurring(seed_user, seed_periods_today)
-            html = _card(auth_client, recurring)
+            html = row_card(auth_client, recurring)
             assert 'name="template_version_id"' not in html
             assert 'name="version_id"' in html

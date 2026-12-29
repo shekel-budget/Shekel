@@ -28,13 +28,18 @@ from app.services.opening_service import BooksOpening
 from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
 from tests._events import matches
+from tests._held_clock import held_at
 from tests._statement_forms import card_markup, reconcile_form_fields, reconcile_offerable
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_account_via_service, create_transfer
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes._reconcile_page import (
+    ReconcilePage,
+    choosing,
+    press_apply,
+    reconcile_page,
+    words_of,
+)
 
-from ._helpers import _choosing, _page, _post
-from .test_a_match_asks_about_a_payment import _Reconcile, _says
 from .test_the_transfer_pane import _ask, _pressed
 
 _JAN_16, _JAN_17, _JAN_19 = date(2026, 1, 16), date(2026, 1, 17), date(2026, 1, 19)
@@ -49,7 +54,7 @@ _ANSWERS = pytest.mark.parametrize("had_it, reads", [(True, "1000.00"), (False, 
 @pytest.fixture(name="today", autouse=True)
 def _on_jan_19():
     """Today is Jan 19, from before the client signs in."""
-    with _held_at(_JAN_19):
+    with held_at(_JAN_19):
         yield
 
 
@@ -106,7 +111,7 @@ class _Bank:
 
     def matching(self, line, amount="-200.00", *, account=None):
         """*account*'s Reconcile page, checking's if no other, the transfer ticked for *line*."""
-        return _Reconcile(self.client, account or self.checking).picks(line, amount)
+        return ReconcilePage(self.client, account or self.checking).picks(line, amount)
 
     def asked_on(self, line, account=None):
         """The name the MATCH tab's answer about *account* posts under, savings' if no other."""
@@ -114,14 +119,14 @@ class _Bank:
         return f"opening_answer-{line.id}-{self.transfer.id}-{opened_with}"
 
     def says(self, line, had_it, account=None):
-        """Yes or No, as :meth:`_Reconcile.applies` takes it."""
+        """Yes or No, as :meth:`ReconcilePage.applies` takes it."""
         return {
             self.asked_on(line, account).replace("-", "__"): self.posted(had_it, account),
         }
 
     def pressing(self, line):
         """The page, what naming savings on *line*'s TRANSFER tab draws, and what both post."""
-        page = _page(self.client, self.seed_user)
+        page = reconcile_page(self.client, self.seed_user)
         pane = _ask(self.client, self.seed_user, line, self.savings.id).get_data(as_text=True)
         return page, pane, _pressed(page, line, self.savings.id, pane)
 
@@ -279,15 +284,15 @@ class TestTheTransferButton:
         page, pane, fields = bank.pressing(line)
         name = f"transfer_opening_answer-{line.id}"
 
-        response = _post(
-            bank.client, bank.seed_user, _choosing(fields, name, bank.posted(had_it)),
+        response = press_apply(
+            bank.client, bank.seed_user, choosing(fields, name, bank.posted(had_it)),
             page, pane=pane,
         )
 
-        assert _INTO in _says(pane)
+        assert _INTO in words_of(pane)
         assert _offered(pane, name) == {bank.posted(True), bank.posted(False)}
         assert name not in dict(fields)
-        assert "1 bank line(s) recorded as a transfer" in _says(response.get_data(as_text=True))
+        assert "1 bank line(s) recorded as a transfer" in words_of(response.get_data(as_text=True))
         assert bank.reads == Decimal(reads)
 
     def test_unanswered_its_card_comes_back_asking(self, bank):
@@ -295,11 +300,11 @@ class TestTheTransferButton:
         line = bank.line(_JAN_16)
         page, pane, fields = bank.pressing(line)
 
-        response = _post(bank.client, bank.seed_user, fields, page, pane=pane)
+        response = press_apply(bank.client, bank.seed_user, fields, page, pane=pane)
 
         came_back = response.get_data(as_text=True)
-        assert "0 applied, 1 refused" in _says(came_back)
-        assert _INTO in _says(card_markup(came_back, line.id))
+        assert "0 applied, 1 refused" in words_of(came_back)
+        assert _INTO in words_of(card_markup(came_back, line.id))
         assert db.session.query(Transfer).count() == 0
 
     def test_refused_for_something_else_it_keeps_what_he_chose(self, planned):
@@ -308,12 +313,12 @@ class TestTheTransferButton:
         page, pane, fields = planned.pressing(line)
         name = f"transfer_opening_answer-{line.id}"
 
-        came_back = _post(
-            planned.client, planned.seed_user, _choosing(fields, name, planned.posted(False)),
+        came_back = press_apply(
+            planned.client, planned.seed_user, choosing(fields, name, planned.posted(False)),
             page, pane=pane,
         ).get_data(as_text=True)
 
-        assert "0 applied, 1 refused" in _says(came_back)
+        assert "0 applied, 1 refused" in words_of(came_back)
         assert dict(reconcile_form_fields(came_back))[name] == planned.posted(False)
         assert is_projected(planned.transfer)
 
@@ -322,4 +327,4 @@ class TestTheTransferButton:
         line = bank.line(_JAN_17)
         _, pane, _ = bank.pressing(line)
 
-        assert "you opened Savings with" not in _says(pane)
+        assert "you opened Savings with" not in words_of(pane)

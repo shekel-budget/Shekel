@@ -11,8 +11,8 @@ from tests._card_charges import groceries_envelope, swipe_card
 from tests._card_payments import payday_payoff
 from tests._card_terms import a_visa
 from tests._events import all_events
+from tests._recurring_items import row_answering
 from tests._typed_balances import true_up_card
-from tests.test_routes.test_card_repeating_row_moved import _row_of
 
 _JAN_17 = date(2026, 1, 17)
 _JAN_20 = date(2026, 1, 20)
@@ -37,7 +37,7 @@ def _the_payoff(seed_user, seed_periods, card):
 def _buy(seed_user, seed_periods, card, payoff):
     """$200.00 owed for Jan 17, then buy *purchases*, all their envelope holds; their ids."""
     def buy(*purchases):
-        assert _row_of(payoff, _JAN_30) is not None, "the payoff he sends"
+        assert row_answering(payoff, _JAN_30) is not None, "the payoff he sends"
         true_up_card(card, "200.00", _JAN_17)
         envelope = groceries_envelope(
             seed_user, seed_periods[1], str(sum(Decimal(amount) for amount, _day in purchases)),

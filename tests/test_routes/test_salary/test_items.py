@@ -18,9 +18,10 @@ from app.models.recurrence_rule import RecurrenceRule
 from app.models.ref import CalcMethod, PaycheckLineKind
 from app.models.salary_profile import SalaryProfile
 from app.services.balance_at import BalanceContext
+from tests._salary_profiles import day_job_profile, paycheck_line_form
 from tests._test_helpers import make_flat_paycheck_line, make_line_cadence_rule
 
-from ._helpers import _create_profile, _create_other_user_profile, _cadence_payload, _line_form
+from ._helpers import _create_other_user_profile, _cadence_payload
 
 
 # ── Deductions ─────────────────────────────────────────────────────
@@ -33,7 +34,7 @@ class TestDeductions:
     def test_add_deduction(self, app, auth_client, seed_user):
         """POST /salary/<id>/lines adds a deduction."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one()
             flat_method = db.session.query(CalcMethod).filter_by(name="flat").one()
 
@@ -55,7 +56,7 @@ class TestDeductions:
     def test_delete_deduction(self, app, auth_client, seed_user):
         """POST /salary/lines/<id>/delete removes a deduction."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one()
             flat_method = db.session.query(CalcMethod).filter_by(name="flat").one()
 
@@ -89,7 +90,7 @@ class TestDeductions:
         the ORM relationship's ``delete-orphan`` says the same in the session.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one()
             flat_method = db.session.query(CalcMethod).filter_by(name="flat").one()
             deduction = PaycheckLine(
@@ -123,7 +124,7 @@ class TestDeductions:
     ):
         """The cascade is the DATABASE's, so a delete from any door disposes of the rule."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one()
             flat_method = db.session.query(CalcMethod).filter_by(name="flat").one()
             deduction = PaycheckLine(
@@ -150,7 +151,7 @@ class TestDeductions:
     def test_add_deduction_validation_error(self, app, auth_client, seed_user):
         """POST /salary/<id>/lines with missing fields shows a validation error."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             response = auth_client.post(
                 f"/salary/{profile.id}/lines",
@@ -191,7 +192,7 @@ class TestDeductions:
     ):
         """POST /salary/<id>/lines with HX-Request returns a partial."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             post_tax = db.session.query(PaycheckLineKind).filter_by(
                 name="post_tax_deduction",
             ).one()
@@ -223,7 +224,7 @@ class TestDeductions:
         it.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one()
             flat_method = db.session.query(CalcMethod).filter_by(name="flat").one()
 
@@ -282,7 +283,7 @@ class TestDeductions:
         amount.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one()
             flat_method = db.session.query(CalcMethod).filter_by(name="flat").one()
 
@@ -329,7 +330,7 @@ class TestDeductions:
         deduction pointed at a stranger's account.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one()
             flat_method = db.session.query(CalcMethod).filter_by(name="flat").one()
             victim_account_id = seed_second_user["account"].id
@@ -363,7 +364,7 @@ class TestDeductions:
         open for the legitimate payload the form actually posts.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one()
             flat_method = db.session.query(CalcMethod).filter_by(name="flat").one()
 
@@ -398,7 +399,7 @@ class TestDeductions:
         one route over -- which is how this class of defect survives a fix.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one()
             flat_method = db.session.query(CalcMethod).filter_by(name="flat").one()
             own_account_id = seed_user["account"].id
@@ -435,7 +436,7 @@ class TestDeductions:
     ):
         """Editing a percentage deduction correctly converts input to decimal."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one()
             pct_method = db.session.query(CalcMethod).filter_by(name="percentage").one()
 
@@ -516,7 +517,7 @@ class TestDeductions:
     ):
         """Percentage input (6) is converted to decimal (0.06) for storage."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one()
             pct_method = db.session.query(CalcMethod).filter_by(name="percentage").one()
 
@@ -549,7 +550,7 @@ class TestDeductions:
         persist ``Decimal("0")`` rather than skipping it on falsiness.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one()
             flat_method = db.session.query(CalcMethod).filter_by(name="flat").one()
 
@@ -602,7 +603,7 @@ class TestEarningLinesThroughTheDoor:
         opens on it, marked selected.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             html = auth_client.get(f"/salary/{profile.id}/edit").data.decode()
             select = re.search(
                 r'<select name="paycheck_line_kind_id".*?</select>', html, re.S,
@@ -641,7 +642,7 @@ class TestEarningLinesThroughTheDoor:
         show its chip accented.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             names = {
                 PaycheckLineKindEnum.TAXABLE_EARNING: "Phone",
                 PaycheckLineKindEnum.IMPUTED_INCOME: "Life",
@@ -687,13 +688,13 @@ class TestEarningLinesThroughTheDoor:
         re-statement: today's paycheck is priced live, as here.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             ctx = BalanceContext.build(seed_user["user"].id)
             current = ctx.calendar().period_containing(date(2026, 3, 20))
             before = ctx.paychecks().for_profile(profile).at(current)
             taxable_kind = ref_cache.paycheck_line_kind_id(PaycheckLineKindEnum.TAXABLE_EARNING)
 
-            payload = _line_form(
+            payload = paycheck_line_form(
                 "Phone Allowance", amount="45.00",
                 **_cadence_payload(
                     RecurrenceUnitEnum.MONTH, PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER,
@@ -741,11 +742,11 @@ class TestEarningLinesThroughTheDoor:
         The same payload with a deduction kind is the positive control.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             after_tax_kind = ref_cache.paycheck_line_kind_id(
                 PaycheckLineKindEnum.AFTER_TAX_EARNING,
             )
-            payload = _line_form("Stipend", amount="50.00")
+            payload = paycheck_line_form("Stipend", amount="50.00")
             payload["paycheck_line_kind_id"] = str(after_tax_kind)
             payload["target_account_id"] = str(seed_user["account"].id)
 
@@ -790,7 +791,7 @@ class TestEarningLinesThroughTheDoor:
         CLEARED is accepted and the row becomes an earning with no target.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             pre_tax = ref_cache.paycheck_line_kind_id(PaycheckLineKindEnum.PRE_TAX_DEDUCTION)
             flat_method = db.session.query(CalcMethod).filter_by(name="flat").one()
             line = PaycheckLine(
@@ -801,7 +802,7 @@ class TestEarningLinesThroughTheDoor:
             db.session.add(line)
             db.session.commit()
             line_id, version = line.id, line.version_id
-            payload = _line_form("Retirement Feed", amount="200.00")
+            payload = paycheck_line_form("Retirement Feed", amount="200.00")
             payload["version_id"] = str(version)
             payload["paycheck_line_kind_id"] = str(ref_cache.paycheck_line_kind_id(earning_kind))
 

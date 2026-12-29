@@ -51,7 +51,7 @@ from tests._statement_forms import reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import outstanding_set_of, priced_alone
 from tests.test_routes._not_in_the_balance import not_in_it
-from tests.test_routes.test_statement_reconcile._helpers import _open, _post, _row_tokens
+from tests.test_routes._reconcile_page import opened_page, press_apply, row_tokens
 
 _JAN_10 = datetime(2026, 1, 10, 17, 0, tzinfo=timezone.utc)
 _JAN_16 = date(2026, 1, 16)
@@ -445,16 +445,16 @@ class TestTheScreensThatReadThePass:
             posted_on=date(2026, 1, 20),
         )
         db.session.commit()
-        page = _open(auth_client, seed_user, line.id)
+        page = opened_page(auth_client, seed_user, line.id)
         fields = reconcile_form_fields(page)
-        tokens = _row_tokens(page, line.id)
+        tokens = row_tokens(page, line.id)
         assert len(tokens) == 1, tokens
         ticked = (
             [] if any(name == f"rows-{line.id}" for name, _ in fields)
             else [(f"rows-{line.id}", tokens[0])]
         )
 
-        applied = _post(
+        applied = press_apply(
             auth_client, seed_user, fields + ticked + [("ok", str(line.id))], page,
         )
 

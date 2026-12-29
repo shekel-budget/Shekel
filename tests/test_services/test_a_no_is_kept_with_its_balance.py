@@ -39,9 +39,9 @@ from tests._card_payments import one_off_payment, payday_payoff
 from tests._card_terms import a_visa
 from tests._cards import tick_the_purchases
 from tests._events import transferred
+from tests._held_clock import held_at
+from tests._recurring_items import row_answering
 from tests._typed_balances import true_up_card
-from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _JAN_5 = date(2026, 1, 5)
 _JAN_16 = date(2026, 1, 16)
@@ -56,7 +56,7 @@ _JAN_30 = date(2026, 1, 30)
 @pytest.fixture(name="on_jan_29", autouse=True)
 def _on_jan_29():
     """Today is Jan 29."""
-    with _held_at(_JAN_29):
+    with held_at(_JAN_29):
         yield
 
 
@@ -82,7 +82,7 @@ def _lower(seed_user, seed_periods, card, payoff):
     swipe_card(seed_user, envelope, card, "250.00", _JAN_27)
     true_up_card(card, "250.00", _JAN_28)
     tick_the_purchases(card)
-    return _row_of(payoff, _JAN_30)
+    return row_answering(payoff, _JAN_30)
 
 
 @pytest.fixture(name="lower_by_two")
@@ -99,7 +99,7 @@ def _lower_by_two(seed_user, seed_periods, card, payoff):
         )
     true_up_card(card, "0.00", _JAN_28)
     tick_the_purchases(card)
-    return _row_of(payoff, _JAN_16), _row_of(payoff, _JAN_30)
+    return row_answering(payoff, _JAN_16), row_answering(payoff, _JAN_30)
 
 
 def _open(card):
@@ -232,7 +232,7 @@ def test_a_no_about_an_extra_payment_keeps_nothing(seed_user, seed_periods, card
 
     The balance is no lower than the records, so nothing is said of what lowered it.
     """
-    assert _row_of(payoff, _JAN_30) is not None
+    assert row_answering(payoff, _JAN_30) is not None
     swipe_card(
         seed_user, groceries_envelope(seed_user, seed_periods[1], "100.00"), card, "100.00",
         _JAN_20,

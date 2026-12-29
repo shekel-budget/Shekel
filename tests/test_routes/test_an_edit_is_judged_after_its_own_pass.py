@@ -51,6 +51,8 @@ from app.models.transfer_template import TransferTemplate
 from app.services import transfer_recurrence
 from app.services.amount_ownership import state_own_amount
 from app.utils.balance_predicates import is_projected_clause
+from tests._definition_edits import as_flashed
+from tests._held_clock import held_at
 from tests._test_helpers import (
     cadence_payload,
     make_cadence_rule,
@@ -62,8 +64,6 @@ from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 from tests.test_routes.test_an_orphan_is_judged_by_its_own_day import (
     _open_books_directly,
 )
-from tests.test_routes.test_archived_rows_bound_the_books import _flashed
-from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_routes.test_definition_edit_strands_no_row import (
     _account_opened_on,
     _live_row_answering,
@@ -232,7 +232,7 @@ class TestTheEnvelopeUntickedAndMoved:
                 follow_redirects=True,
             )
 
-            assert _flashed(
+            assert as_flashed(
                 f'{_REFUSED}: "Groceries" is still projected and due '
                 f"2026-02-27, and Envelope books's books open 2026-02-27.  "
                 f"{_INSIDE_IT}"
@@ -245,7 +245,7 @@ class TestTheEnvelopeUntickedAndMoved:
 @pytest.fixture(name="on_mar_2")
 def _on_mar_2():
     """Today is Mar 2, inside the fifth paycheck and after books that open Mar 1."""
-    with _held_at(date(2026, 3, 2)):
+    with held_at(date(2026, 3, 2)):
         yield
 
 
@@ -297,7 +297,7 @@ class TestTheEnvelopeUntickedAndReFunded:
 @pytest.fixture(name="on_feb_28")
 def _on_feb_28():
     """Today is Feb 28, the day after the fifth paycheck and its books open."""
-    with _held_at(date(2026, 2, 28)):
+    with held_at(date(2026, 2, 28)):
         yield
 
 
@@ -410,7 +410,7 @@ class TestARowTheRewriteLeavesInItsPaycheck:
                 follow_redirects=True,
             )
 
-            assert _flashed(
+            assert as_flashed(
                 f'{_REFUSED}: "Groceries" is still projected in the paycheck '
                 f"ending 2026-03-12, and New books's books open 2026-03-12.  "
                 f"{_INSIDE_IT}"
@@ -505,7 +505,7 @@ class TestTheTransferDoor:
                 follow_redirects=True,
             )
 
-            assert _flashed(
+            assert as_flashed(
                 f'{_REFUSED}: "Sweep" is still projected and due 2026-01-02, '
                 f"and Old source's books open 2026-02-27.  {_INSIDE_IT}"
             ).replace(b'"', b"&#34;") in resp.data

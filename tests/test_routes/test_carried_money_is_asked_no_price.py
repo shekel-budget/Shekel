@@ -18,7 +18,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from tests._cards import add_savings
 from tests._statement_forms import form_fields
-from tests.test_routes.test_one_off_row_doors._helpers import _submit
+from tests.test_routes._row_cards import submit_row_card
 from tests.test_services.test_carry_forward_service._helpers import (
     _assert_rolled_into,
     _plan_of,
@@ -94,7 +94,7 @@ def test_a_line_he_deleted_is_not_asked_about_either(auth_client, gas):
 def test_a_bill_typed_over_is_asked_about_and_the_line_is_not(auth_client, gas):
     """The later bill reads $70.00 by hand: the page lists it alone."""
     template, envelope, _bill, later = gas
-    assert _submit(auth_client, later, estimated_amount="70.00").status_code == 200
+    assert submit_row_card(auth_client, later, estimated_amount="70.00").status_code == 200
 
     page = _save(auth_client, template, amount="95.00").data.decode()
 

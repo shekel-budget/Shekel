@@ -57,6 +57,7 @@ from app.services.recurring_definition import resolved_rule_of
 from app.utils.books_boundary import BooksDay
 from app.utils.by_day import ByDay
 from app.utils.dates import display_today
+from tests._definition_edits import as_flashed
 from tests._empty import EMPTY_DICT
 from tests.test_routes.test_a_revert_below_the_books import _projected
 from tests.test_routes.test_an_orphan_is_judged_by_its_own_day import (
@@ -65,7 +66,6 @@ from tests.test_routes.test_an_orphan_is_judged_by_its_own_day import (
     _rows_of,
 )
 from tests.test_routes.test_archived_rows_bound_the_books import (
-    _flashed,
     _fresh,
     _monthly_save_into,
     _restate_directly,
@@ -371,7 +371,7 @@ class TestTheUnarchive:
             )
 
             assert resp.status_code == 200
-            assert _flashed(
+            assert as_flashed(
                 f"2 items due {first.due_date.isoformat()} to "
                 f"{second.due_date.isoformat()} stay deleted: they fall inside "
                 f"Planned-rows account's books, which open "
@@ -417,7 +417,7 @@ class TestTheUnarchive:
             )
 
             assert resp.status_code == 200
-            assert _flashed(
+            assert as_flashed(
                 f"2 items due {first.due_date.isoformat()} to "
                 f"{second.due_date.isoformat()} stay deleted: they fall inside "
                 f"Later books's books, which open {second.due_date.isoformat()}."
@@ -444,7 +444,7 @@ class TestTheUnarchive:
             )
 
             assert resp.status_code == 200
-            assert _flashed(
+            assert as_flashed(
                 f"2 items due {first.due_date.isoformat()} to "
                 f"{second.due_date.isoformat()} stay deleted: their schedule "
                 "no longer produces them, since Later books's books open "

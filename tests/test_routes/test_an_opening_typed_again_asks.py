@@ -35,10 +35,10 @@ from app.services.cash_anchor_service import apply_anchor_true_up
 from app.services.cash_ledger import account_opening_fact, governing_anchor
 from app.services.transfer_legs import transfer_sides
 from app.services.transfer_service import BalanceAnswer
+from tests._held_clock import held_at
 from tests._settle_days import press_paid_on_transfer
 from tests._statement_forms import form_fields, reconcile_offerable
 from tests._test_helpers import create_account_via_service, create_transfer
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _JAN_15, _JAN_16, _JAN_17, _JAN_19 = (date(2026, 1, day) for day in (15, 16, 17, 19))
 
@@ -48,7 +48,7 @@ _REFUSED = "Nothing was saved. Say whether the new balance already counts each o
 @pytest.fixture(name="today", autouse=True)
 def _on_jan_19():
     """Today is Jan 19, from before the client signs in."""
-    with _held_at(_JAN_19):
+    with held_at(_JAN_19):
         yield
 
 

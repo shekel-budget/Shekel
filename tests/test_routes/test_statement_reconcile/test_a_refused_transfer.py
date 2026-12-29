@@ -25,8 +25,8 @@ from tests._test_helpers import (
     LoanSpec,
     transfer_amount,
 )
+from tests.test_routes._reconcile_page import choosing, press_apply, reconcile_page
 
-from ._helpers import _choosing, _page, _post
 
 #: The loan case's dates (``test_transfer/test_into_a_loan.py``'s worked
 #: figures): January paid, $400.00 leaving Checking on February 19.
@@ -52,7 +52,7 @@ def _is_open(card):
 
 def _apply(auth_client, seed_user, fields, page):
     """Press Apply with *fields* from *page* and return the page that answers."""
-    response = _post(auth_client, seed_user, fields, page)
+    response = press_apply(auth_client, seed_user, fields, page)
     assert response.status_code == 200
     return response.get_data(as_text=True)
 
@@ -63,11 +63,11 @@ def _first_press(auth_client, seed_user, line, other):
     Returns:
         The page that answers.
     """
-    page = _page(auth_client, seed_user)
-    fields = _choosing(
+    page = reconcile_page(auth_client, seed_user)
+    fields = choosing(
         reconcile_form_fields(page), f"verb-{line.id}", Verb.TRANSFER.value,
     )
-    fields = _choosing(fields, f"other_account-{line.id}", str(other.id))
+    fields = choosing(fields, f"other_account-{line.id}", str(other.id))
     return _apply(auth_client, seed_user, fields + [("ok", str(line.id))], page)
 
 

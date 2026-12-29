@@ -16,8 +16,7 @@ from tests._events import event
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._statement_forms import card_markup
 from tests._statement_rows import a_bank_line, an_import
-
-from ._helpers import _match_url, _open, _page
+from tests.test_routes._reconcile_page import match_url, opened_page, reconcile_page
 
 
 def _text(markup):
@@ -58,7 +57,7 @@ class TestTheCardSaysItBesideTheOneClickOK:
         a_purchase(seed_user, envelope, amount="25.00", purchased_on=typed)
         db.session.commit()
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         summary = card_markup(page, line.id).split("</summary>")[0]
         assert f"moving its purchase date from {typed} to {bank_day}" in (
@@ -78,7 +77,7 @@ class TestTheCardSaysItBesideTheOneClickOK:
         )
         db.session.commit()
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         assert 'data-sweep-class="redate"' in card_markup(page, line.id)
         assert 'data-rec-sweep="redate"' in page
@@ -125,12 +124,12 @@ class TestEachRowSaysIt:
         late, early, line = staged
         if surface == "fragment":
             pane = auth_client.post(
-                _match_url(seed_user["account"].id, line.id),
+                match_url(seed_user["account"].id, line.id),
                 data={"csrf_token": "x"},
             ).get_data(as_text=True)
         else:
             pane = card_markup(
-                _open(auth_client, seed_user, line.id), line.id,
+                opened_page(auth_client, seed_user, line.id), line.id,
             )
 
         typed = event(late.ref).happened_on

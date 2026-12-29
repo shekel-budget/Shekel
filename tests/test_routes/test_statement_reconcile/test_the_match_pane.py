@@ -20,14 +20,13 @@ from tests._ledger_rows import a_purchase, a_transaction, an_assertion
 from tests._statement_forms import card_markup, controls_inside_the_trigger, reconcile_form_fields
 from tests._statement_rows import a_bank_line, a_sighting, an_import
 from tests._test_helpers import a_later_period
-
-from ._helpers import (
-    _match_url,
-    _page,
-    _post,
+from tests.test_routes._reconcile_page import (
     _line_token,
-    _row_tokens,
-    _open,
+    match_url,
+    opened_page,
+    press_apply,
+    reconcile_page,
+    row_tokens,
 )
 
 
@@ -67,7 +66,7 @@ class TestTheMatchPanePricesWhatIsTicked:
         line = self._a_payroll_deposit_and_its_two_rows(seed_user)
 
         pane = auth_client.post(
-            _match_url(seed_user["account"].id, line.id),
+            match_url(seed_user["account"].id, line.id),
             data={"csrf_token": "x"},
         ).get_data(as_text=True)
 
@@ -78,7 +77,7 @@ class TestTheMatchPanePricesWhatIsTicked:
         """`$2,473.38` + `$100.00` against `$2,573.42` is `$0.04`."""
         line = self._a_payroll_deposit_and_its_two_rows(seed_user)
         first = auth_client.post(
-            _match_url(seed_user["account"].id, line.id),
+            match_url(seed_user["account"].id, line.id),
             data={"csrf_token": "x"},
         ).get_data(as_text=True)
         tokens = [
@@ -87,12 +86,12 @@ class TestTheMatchPanePricesWhatIsTicked:
         ]
         # The reader keeps only CHECKED boxes, so the tokens come off the
         # rendered values rather than from the pane's own state.
-        tokens = _row_tokens(first, line.id)
+        tokens = row_tokens(first, line.id)
 
         assert len(tokens) >= 2, "the pane offered fewer than two rows"
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         priced = auth_client.post(
-            _match_url(seed_user["account"].id, line.id),
+            match_url(seed_user["account"].id, line.id),
             data=MultiDict(
                 [("csrf_token", "x"), (f"line-{line.id}", _line_token(page, line.id))]
                 + [(f"rows-{line.id}", token) for token in tokens]
@@ -108,7 +107,7 @@ class TestTheMatchPanePricesWhatIsTicked:
         line = self._a_payroll_deposit_and_its_two_rows(seed_user)
 
         pane = auth_client.post(
-            _match_url(seed_user["account"].id, line.id),
+            match_url(seed_user["account"].id, line.id),
             data={"csrf_token": "x", f"q-{line.id}": "Data"},
         ).get_data(as_text=True)
 
@@ -157,7 +156,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         """
         line, _ = self._near_miss(seed_user)
 
-        fields = reconcile_form_fields(_page(auth_client, seed_user))
+        fields = reconcile_form_fields(reconcile_page(auth_client, seed_user))
 
         assert (f"consent-{line.id}", "0.03") in fields, (
             "the card stated no difference, so the door would refuse the "
@@ -172,13 +171,13 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         wrote are the same derivation rather than two that agree by reading.
         """
         line, txn = self._near_miss(seed_user)
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         fields = reconcile_form_fields(page)
 
         assert (f"verb-{line.id}", "match") in fields, (
             "the card did not open on MATCH, so this grades the wrong verb"
         )
-        response = _post(
+        response = press_apply(
             auth_client, seed_user, fields + [("ok", str(line.id))], page,
         )
 
@@ -200,7 +199,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         which token the door reads is never the browser's choice.
         """
         line, _ = self._near_miss(seed_user)
-        fields = reconcile_form_fields(_page(auth_client, seed_user))
+        fields = reconcile_form_fields(reconcile_page(auth_client, seed_user))
 
         tokens = [value for name, value in fields if name == f"line-{line.id}"]
         assert tokens == [f"{line.id}:{line.posted_on}"], (
@@ -216,7 +215,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         """
         line, _ = self._near_miss(seed_user)
 
-        page = _open(auth_client, seed_user, line.id)
+        page = opened_page(auth_client, seed_user, line.id)
 
         assert f'id="rec-match-{line.id}"' in page, "the pane did not open"
         assert _line_token(page, line.id) == f"{line.id}:{line.posted_on}"
@@ -234,7 +233,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         stale page would have corrected.
         """
         line, txn = self._near_miss(seed_user)
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         fields = reconcile_form_fields(page)
         assert (f"verb-{line.id}", "match") in fields
 
@@ -244,7 +243,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         )
         db.session.commit()
 
-        response = _post(
+        response = press_apply(
             auth_client, seed_user, fields + [("ok", str(line.id))], page,
         )
 
@@ -274,7 +273,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         line, _ = self._near_miss(seed_user)
 
         response = auth_client.post(
-            _match_url(seed_user["account"].id, line.id),
+            match_url(seed_user["account"].id, line.id),
             data={"csrf_token": "x"},
         )
 
@@ -302,7 +301,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         """
         line, _ = self._near_miss(seed_user)
         pane = auth_client.post(
-            _match_url(seed_user["account"].id, line.id),
+            match_url(seed_user["account"].id, line.id),
             data={"csrf_token": "x"},
         ).get_data(as_text=True)
 
@@ -350,10 +349,10 @@ class TestATickedRowStillOfferedIsRenderedWhateverListIsShowing:
         db.session.commit()
 
         first = auth_client.post(
-            _match_url(seed_user["account"].id, line.id),
+            match_url(seed_user["account"].id, line.id),
             data={"csrf_token": "x"},
         ).get_data(as_text=True)
-        tokens = _row_tokens(first, line.id)
+        tokens = row_tokens(first, line.id)
         assert len(tokens) == 2, (
             f"the pane offered {len(tokens)} rows, not the two staged"
         )
@@ -364,7 +363,7 @@ class TestATickedRowStillOfferedIsRenderedWhateverListIsShowing:
         # the search: the same query with NOTHING ticked must not offer the
         # held row, or its presence below would prove nothing.
         control = auth_client.post(
-            _match_url(seed_user["account"].id, line.id),
+            match_url(seed_user["account"].id, line.id),
             data=MultiDict([("csrf_token", "x"), (f"q-{line.id}", "Data")]),
         ).get_data(as_text=True)
 
@@ -374,7 +373,7 @@ class TestATickedRowStillOfferedIsRenderedWhateverListIsShowing:
         )
 
         narrowed = auth_client.post(
-            _match_url(seed_user["account"].id, line.id),
+            match_url(seed_user["account"].id, line.id),
             data=MultiDict([
                 ("csrf_token", "x"),
                 (f"rows-{line.id}", held),
@@ -512,7 +511,7 @@ class TestTheLiveFragmentShowsTheDatesAHumanVerifiesBy(
         if query is not None:
             data[f"q-{line.id}"] = query
         return auth_client.post(
-            _match_url(seed_user["account"].id, line.id), data=data,
+            match_url(seed_user["account"].id, line.id), data=data,
         ).get_data(as_text=True)
 
     def test_the_candidate_list_prints_the_same_labels_as_the_proposed_one(
@@ -557,7 +556,7 @@ class TestTheScriptlessPageShowsTheDatesAHumanVerifiesBy(
     """The ``?open=<line_id>`` render, which puts the pane in the document."""
 
     def _render(self, auth_client, seed_user, line, query=None):
-        return card_markup(_open(auth_client, seed_user, line.id), line.id)
+        return card_markup(opened_page(auth_client, seed_user, line.id), line.id)
 
 
 def _token_for(pane, line_id, label):

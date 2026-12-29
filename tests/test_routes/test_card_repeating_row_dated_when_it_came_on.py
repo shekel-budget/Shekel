@@ -18,10 +18,9 @@ the 27th.  Paydays are Jan 2, Jan 16, Jan 30, Feb 13 and Feb 27, and the payoff 
 on each.  Checking opens at $1,000.00, a bill is $100.00, and the card is trued up to $0.00
 on Jan 20.  Every save posts each control its form renders.  **A case's clock is its
 fixture's**, asked for ahead of ``auth_client``, because a login followed by a travel back
-answers 302; an edit on a later day is made under :func:`_later`, which signs in again.
+answers 302; an edit on a later day is made under :func:`signed_in_on`, which signs in again.
 """
 
-from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
 
@@ -41,7 +40,7 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.leftover_setting_service import AnswerSave, save_answer
 from tests._card_payments import checking_and_card, payday_payoff, payment_price
 from tests._card_terms import a_visa
-from tests._seed_owner_fixtures import log_in_seed_user
+from tests._held_clock import held_at, signed_in_on
 from tests._statement_forms import form_fields
 from tests._test_helpers import (
     create_account_of_type,
@@ -52,7 +51,6 @@ from tests._test_helpers import (
     restate_account_opening,
 )
 from tests._typed_balances import true_up_card
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _JAN_16 = date(2026, 1, 16)
 _JAN_18 = date(2026, 1, 18)
@@ -75,7 +73,7 @@ _EVERY_WEEK = RecurrenceUnitEnum.WEEK
 @pytest.fixture(name="on_jan_22")
 def _on_jan_22():
     """Today is Jan 22, inside Jan 16's paycheck and after the Jan 20 true-up."""
-    with _held_at(_JAN_22):
+    with held_at(_JAN_22):
         yield
 
 
@@ -94,14 +92,6 @@ def _the_card(request):
     db.session.commit()
     true_up_card(card, "0.00", _JAN_20)
     return card, payoff
-
-
-@contextmanager
-def _later(client, day):
-    """Hold both clocks at noon on *day*, *client* signed in again: its session has idled out."""
-    with _held_at(day):
-        log_in_seed_user(client)
-        yield
 
 
 def _post(client, page_url, door, **typed):
@@ -311,7 +301,7 @@ class TestALaterEditKeepsTheDay:
         """The row set up Jan 22 is due Jan 22 after an edit three days later."""
         card, _ = the_card
         bill = _set_up(auth_client, seed_user, card, _EVERY_PAYCHECK)
-        with _later(auth_client, _JAN_25):
+        with signed_in_on(auth_client, _JAN_25):
             _edit(auth_client, bill, **typed)
 
         assert _dates(bill)[:2] == [(_JAN_22, _JAN_22), (_JAN_30, _JAN_22)]
@@ -329,7 +319,7 @@ class TestALaterEditKeepsTheDay:
         bill = _set_up(
             auth_client, seed_user, card, _EVERY_MONTH, starts_on=_JAN_18.isoformat(),
         )
-        with _later(auth_client, _JAN_28):
+        with signed_in_on(auth_client, _JAN_28):
             _edit(
                 auth_client, bill, starts_on=_JAN_28.isoformat(), **_repeating(_EVERY_WEEK),
             )
@@ -350,7 +340,7 @@ class TestALaterEditKeepsTheDay:
         bill = _set_up(
             auth_client, seed_user, card, _EVERY_MONTH, starts_on=_FEB_3.isoformat(),
         )
-        with _later(auth_client, _JAN_25):
+        with signed_in_on(auth_client, _JAN_25):
             _edit(auth_client, bill, starts_on=_JAN_18.isoformat())
 
         assert _dates(bill)[:2] == [(_FEB_18, _FEB_3), (date(2026, 3, 18), _FEB_3)]
@@ -367,7 +357,7 @@ class TestALaterEditKeepsTheDay:
         card, _ = the_card
         bill = _set_up(auth_client, seed_user, card, _EVERY_MONTH)
         assert len(_dates(bill)) == 4
-        with _later(auth_client, _JAN_25):
+        with signed_in_on(auth_client, _JAN_25):
             _edit(auth_client, bill, starts_on="2026-01-10")
 
         assert _dates(bill) == [
@@ -387,7 +377,7 @@ class TestALaterEditKeepsTheDay:
         bill = _set_up(
             auth_client, seed_user, card, _EVERY_MONTH, starts_on=_FEB_3.isoformat(),
         )
-        with _later(auth_client, _JAN_25):
+        with signed_in_on(auth_client, _JAN_25):
             _edit(auth_client, bill, starts_on=_JAN_28.isoformat())
 
         assert _dates(bill)[:2] == [(_JAN_28, _JAN_28), (date(2026, 2, 28), _FEB_3)]
@@ -408,7 +398,7 @@ class TestALaterEditKeepsTheDay:
         assert "due_date" not in dict(_popover(auth_client, row))
         _price_by_hand(auth_client, row, "150.00")
 
-        with _later(auth_client, _JAN_25):
+        with signed_in_on(auth_client, _JAN_25):
             _apply(
                 auth_client, bill, {f"conflict_decision_{row.id}": "use"}, amount="120.00",
             )
@@ -437,7 +427,7 @@ class TestABillMovedOntoTheCard:
         assert _dates(bill)[:2] == [(_JAN_22, _JAN_22), (_JAN_30, _JAN_22)]
         assert payment_price(payoff, _JAN_30, _JAN_22) == Decimal("100.00")
         assert checking_and_card(seed_user, card, _JAN_22, _JAN_30)[0] == Decimal("900.00")
-        with _later(auth_client, _JAN_25):
+        with signed_in_on(auth_client, _JAN_25):
             _edit(auth_client, bill, name="Streaming HD")
         assert _dates(bill)[0] == (_JAN_22, _JAN_22)
 
@@ -457,7 +447,7 @@ class TestABillMovedOntoTheCard:
         bill = _set_up(auth_client, seed_user, card, _EVERY_PAYCHECK)
         true_up_card(amex, "0.00", _JAN_24)
 
-        with _later(auth_client, _JAN_25):
+        with signed_in_on(auth_client, _JAN_25):
             _edit(auth_client, bill, account_id=str(amex.id))
 
         assert _dates(bill)[:2] == [(_JAN_25, _JAN_25), (_JAN_30, _JAN_25)]
@@ -472,7 +462,7 @@ class TestABillMovedOntoTheCard:
         _edit(auth_client, bill, account_id=str(seed_user["account"].id))
         assert _dates(bill)[:2] == [(_JAN_16, None), (_JAN_30, None)]
 
-        with _later(auth_client, _JAN_25):
+        with signed_in_on(auth_client, _JAN_25):
             _edit(auth_client, bill, account_id=str(card.id))
         assert _dates(bill)[0] == (_JAN_25, _JAN_25)
 
@@ -485,7 +475,7 @@ class TestABillMovedOntoTheCard:
             auth_client, seed_user, card, _EVERY_PAYCHECK,
             leftover_answer_id=leftover_answer_for(is_envelope=True),
         )
-        with _later(auth_client, _JAN_25):
+        with signed_in_on(auth_client, _JAN_25):
             _edit(auth_client, bill, leftover_answer_id=leftover_answer_for())
 
         assert _dates(bill)[:2] == [(_JAN_25, _JAN_25), (_JAN_30, _JAN_25)]
@@ -573,7 +563,7 @@ class TestABillMovedOntoTheCard:
         _apply(auth_client, bill, {f"conflict_account_{row.id}": "use"}, **checking)
         assert (_first_row(bill).due_date, _first_row(bill).on_card_from) == (_JAN_22, None)
 
-        with _later(auth_client, _JAN_28):
+        with signed_in_on(auth_client, _JAN_28):
             second = create_account_of_type(
                 seed_user, db.session, "Credit Card", "Amex",
                 anchor_balance=Decimal("0.00"), observed_on=_JAN_25,
@@ -616,7 +606,7 @@ class TestAnItemThatIsBothInTurn:
             leftover_answer_id=leftover_answer_for(is_envelope=was_envelope),
         )
 
-        with _later(auth_client, _JAN_25):
+        with signed_in_on(auth_client, _JAN_25):
             _edit(
                 auth_client, item,
                 leftover_answer_id=leftover_answer_for(is_envelope=not was_envelope),
@@ -653,7 +643,7 @@ class TestAnItemThatIsBothInTurn:
         ).delete(synchronize_session=False)
         db.session.commit()
 
-        with _held_at(_JAN_25):
+        with held_at(_JAN_25):
             filled = recurrence_engine.generate_for_template(
                 item,
                 GenerationSchedule.for_period_ids(
@@ -687,7 +677,7 @@ class TestAnItemThatIsBothInTurn:
         ))
         db.session.commit()
 
-        with _later(auth_client, _JAN_25):
+        with signed_in_on(auth_client, _JAN_25):
             _edit(auth_client, item, starts_on=_JAN_30.isoformat())
 
         assert _dates(item)[0] == moved
@@ -720,7 +710,7 @@ class TestAStandingTransferIntoTheCard:
         )
         assert _dates(extra)[0] == (_JAN_18, _JAN_18)
 
-        with _later(auth_client, _JAN_25):
+        with signed_in_on(auth_client, _JAN_25):
             _edit(auth_client, extra, name="Extra to the Visa")
         assert _dates(extra)[:2] == [(_JAN_18, _JAN_18), (_JAN_30, _JAN_18)]
 
@@ -736,7 +726,7 @@ class TestAStandingTransferIntoTheCard:
         extra = _send(
             auth_client, seed_user, card, _EVERY_MONTH, starts_on=_FEB_3.isoformat(),
         )
-        with _later(auth_client, _JAN_25):
+        with signed_in_on(auth_client, _JAN_25):
             _edit(auth_client, extra, starts_on=_JAN_18.isoformat())
 
         assert _dates(extra)[:2] == [(_FEB_18, _FEB_3), (date(2026, 3, 18), _FEB_3)]
@@ -750,7 +740,7 @@ class TestAStandingTransferIntoTheCard:
         extra = _send(auth_client, seed_user, savings, _EVERY_PAYCHECK)
         assert _dates(extra)[0] == (_JAN_16, None)
 
-        with _later(auth_client, _JAN_25):
+        with signed_in_on(auth_client, _JAN_25):
             _edit(auth_client, extra, to_account_id=str(card.id))
             assert _dates(extra)[:2] == [(_JAN_25, _JAN_25), (_JAN_30, _JAN_25)]
             _edit(auth_client, extra, to_account_id=str(savings.id))
@@ -769,7 +759,7 @@ class TestAStandingTransferIntoTheCard:
 
         _edit(auth_client, once, to_account_id=str(card.id))
         assert _dates(once) == [(_JAN_22, _JAN_22)]
-        with _later(auth_client, _JAN_25):
+        with signed_in_on(auth_client, _JAN_25):
             _edit(auth_client, once, name="Once to the Visa")
         assert _dates(once) == [(_JAN_22, _JAN_22)]
 
@@ -805,7 +795,7 @@ class TestAPaycheckTheScheduleGains:
         ).delete(synchronize_session=False)
         db.session.commit()
 
-        with _held_at(_JAN_25):
+        with held_at(_JAN_25):
             filled = recurrence_engine.generate_for_template(
                 bill,
                 GenerationSchedule.for_period_ids(

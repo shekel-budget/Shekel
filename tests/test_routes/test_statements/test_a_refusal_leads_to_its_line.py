@@ -17,15 +17,9 @@ from app.models.line_source_id import LineSourceId
 from app.models.statement_import import BankStatementLine, StatementImport
 from tests import _ofx_builder as ofx
 from tests._test_helpers import create_account_of_type
+from tests.test_routes._statement_upload import upload_statement
 
-from ._helpers import (
-    _form_for,
-    _line_on,
-    _payload,
-    _remove,
-    _toasts,
-    _upload,
-)
+from ._helpers import _form_for, _line_on, _payload, _remove, _toasts
 
 _MARCH_2 = date(2026, 3, 2)
 
@@ -77,10 +71,10 @@ class TestARestatementLeadsToItsLine:
         new wording beside the payroll, which stays.
         """
         account_id = seed_user["account"].id
-        _upload(auth_client, account_id, _payload(_FIRST))
+        upload_statement(auth_client, account_id, _payload(_FIRST))
         recorded = _line_on(_MARCH_2)
 
-        response = _upload(
+        response = upload_statement(
             auth_client, account_id, _payload(_REWORDED),
             filename="reworded.csv",
         )
@@ -101,7 +95,7 @@ class TestARestatementLeadsToItsLine:
         assert db.session.query(StatementImport).count() == 1
 
         _remove(auth_client, account_id, recorded.id, "2026-03-02")
-        again = _upload(
+        again = upload_statement(
             auth_client, account_id, _payload(_REWORDED),
             filename="reworded.csv",
         )
@@ -125,11 +119,11 @@ class TestARestatementLeadsToItsLine:
         """
         account_id = seed_user["account"].id
         for name in ("first.csv", "second.csv", "third.csv"):
-            _upload(auth_client, account_id, _payload(_FIRST), filename=name)
+            upload_statement(auth_client, account_id, _payload(_FIRST), filename=name)
         recorded = _line_on(_MARCH_2)
         assert len(recorded.sightings) == 3
 
-        response = _upload(
+        response = upload_statement(
             auth_client, account_id, _payload(_REWORDED),
             filename="reworded.csv",
         )
@@ -148,7 +142,7 @@ class TestARestatementLeadsToItsLine:
         assert "The 3 import(s) that showed it stay, each one line fewer." in (
             _toasts(removed)[0][1]
         )
-        _upload(
+        upload_statement(
             auth_client, account_id, _payload(_REWORDED),
             filename="reworded.csv",
         )
@@ -173,11 +167,11 @@ class TestARestatementLeadsToItsLine:
             (_MARCH_2, "-4.75", "POINT OF SALE DEBIT L340 STARBUCKS"),
             (_MARCH_2, "-4.75", "POINT OF SALE DEBIT L340 DUNKIN"),
         ]
-        _upload(auth_client, account_id, _payload(twins))
+        upload_statement(auth_client, account_id, _payload(twins))
         restated = _payload([(_MARCH_2, "-4.75", "SOMETHING ELSE ENTIRELY")])
 
         first = _assert_refused_onto(
-            _upload(auth_client, account_id, restated, filename="r.csv"),
+            upload_statement(auth_client, account_id, restated, filename="r.csv"),
             account_id, "2026-03-02",
         )
         assert (
@@ -196,7 +190,7 @@ class TestARestatementLeadsToItsLine:
         ]
         _remove(auth_client, account_id, starbucks.id, "2026-03-02")
         second = _assert_refused_onto(
-            _upload(auth_client, account_id, restated, filename="r.csv"),
+            upload_statement(auth_client, account_id, restated, filename="r.csv"),
             account_id, "2026-03-02",
         )
         assert (
@@ -210,7 +204,7 @@ class TestARestatementLeadsToItsLine:
         _remove(
             auth_client, account_id, _line_on(_MARCH_2).id, "2026-03-02",
         )
-        recorded = _upload(auth_client, account_id, restated, filename="r.csv")
+        recorded = upload_statement(auth_client, account_id, restated, filename="r.csv")
 
         assert _toasts(recorded)[0][1].startswith("Recorded 1 new line(s) from ")
         db.session.expire_all()
@@ -237,7 +231,7 @@ class TestAMovedIdLeadsToTheLineHoldingIt:
         )
         db.session.commit()
         held_on, stated_on = date(2026, 3, 4), date(2026, 3, 9)
-        _upload(
+        upload_statement(
             auth_client, card.id,
             ofx.build([ofx.line(held_on, "-12.50", "GROCER 1234",
                                 line_id="TRN-881")]),
@@ -248,7 +242,7 @@ class TestAMovedIdLeadsToTheLineHoldingIt:
         ])
         recorded = _line_on(held_on)
 
-        response = _upload(
+        response = upload_statement(
             auth_client, card.id, moved,
             source="capital_one_card_ofx", filename="moved.ofx",
         )
@@ -265,7 +259,7 @@ class TestAMovedIdLeadsToTheLineHoldingIt:
         assert _form_for(response.get_data(as_text=True), recorded.id)
 
         _remove(auth_client, card.id, recorded.id, "2026-03-04")
-        _upload(
+        upload_statement(
             auth_client, card.id, moved,
             source="capital_one_card_ofx", filename="moved.ofx",
         )
@@ -283,9 +277,9 @@ class TestEveryOtherRefusalStaysOnTheStatementsPage:
     def test_a_wrong_account_file_comes_back_to_the_statements_page(self, auth_client, seed_user):
         """``StatementAccountMismatch`` is repaired on the statements page."""
         account_id = seed_user["account"].id
-        _upload(auth_client, account_id, _payload(_FIRST))
+        upload_statement(auth_client, account_id, _payload(_FIRST))
 
-        response = _upload(
+        response = upload_statement(
             auth_client, account_id,
             _payload(_FIRST, account_number="******9999"), filename="w.csv",
         )

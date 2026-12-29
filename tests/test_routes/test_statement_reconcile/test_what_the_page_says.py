@@ -20,8 +20,12 @@ from tests._statement_rows import (
     seed_import,
 )
 from tests._test_helpers import an_entered_day
-
-from ._helpers import _CARD_PAYMENT, _open, _page, _url
+from tests.test_routes._reconcile_page import (
+    CARD_PAYMENT,
+    opened_page,
+    reconcile_page,
+    reconcile_url,
+)
 
 
 def _provenance(page):
@@ -86,7 +90,7 @@ class TestTheHeroSaysWhatTheLastImportDid:
         filed_by(seed_user, by_rule, envelope, by_rule=True)
         db.session.commit()
 
-        said = _provenance(_page(auth_client, seed_user))
+        said = _provenance(reconcile_page(auth_client, seed_user))
 
         assert said == (
             "Last import Aug 24, 2026 - 2 lines recorded - "
@@ -108,7 +112,7 @@ class TestTheHeroSaysWhatTheLastImportDid:
         )
         db.session.commit()
 
-        said = _provenance(_page(auth_client, seed_user))
+        said = _provenance(reconcile_page(auth_client, seed_user))
 
         assert "Aug 30, 2026" in said, said
         assert "Aug 31, 2026" not in said, said
@@ -120,7 +124,7 @@ class TestTheHeroSaysWhatTheLastImportDid:
         imported into would state an act that never happened, which is the
         fabricated-figure shape this arc keeps deleting.
         """
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         # TWO predicates, because ``_provenance`` answers ``None`` both for a
         # page that renders no such line and for a reader that has stopped
@@ -154,7 +158,7 @@ class TestTheHeroSaysWhatTheLastImportDid:
         db.session.commit()
         account_id = seed_user["account"].id
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         statements = auth_client.get(
             f"/accounts/{account_id}/statements",
         ).get_data(as_text=True)
@@ -223,7 +227,7 @@ class TestTheCardCarriesTheBanksOwnWords:
         )
         db.session.commit()
 
-        raw = self._raw_line(_page(auth_client, seed_user))
+        raw = self._raw_line(reconcile_page(auth_client, seed_user))
 
         assert raw is not None, "no card rendered its raw facts at all"
         assert raw.endswith("Merchandise/Home Improvement"), (
@@ -249,7 +253,7 @@ class TestTheCardCarriesTheBanksOwnWords:
         an_unexplained_outflow(seed_user, merchant="Lowe's", amount="-35.72")
         db.session.commit()
 
-        raw = self._raw_line(_page(auth_client, seed_user))
+        raw = self._raw_line(reconcile_page(auth_client, seed_user))
 
         assert raw is not None
         assert raw.startswith("POINT OF SALE DEBIT")
@@ -278,11 +282,11 @@ class TestAHoldingChipLeadsToTheTabThatHoldsItsLines:
             posted_on=seed_user["bootstrap_period"].start_date,
             description="ACH DEBIT CAPITAL ONE MOBILE PMT",
             merchant="Capital One Credit Card",
-            source_category=_CARD_PAYMENT,
+            source_category=CARD_PAYMENT,
         )
         db.session.commit()
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         chip = re.search(
             r'<a class="rec-chip" href="([^"]+)">\s*'
             r'<span class="rec-chip-count font-mono">(\d+)</span>\s*'
@@ -332,7 +336,7 @@ class TestTheBooksBoundIsRENDERED:
             seed_user, seed_periods,
         )
 
-        body = auth_client.get(_url(account.id)).data.decode()
+        body = auth_client.get(reconcile_url(account.id)).data.decode()
 
         # **No apostrophes in any of these.**  Jinja escapes ``'`` to
         # ``&#39;``, so asserting the service's own sentence verbatim can
@@ -383,7 +387,7 @@ class TestTheADDSentenceSaysWhichWayTheMoneyWENT:
         db.session.commit()
         a_rule(seed_user, merchant, template_id=envelope.template_id)
         db.session.commit()
-        return _page(auth_client, seed_user)
+        return reconcile_page(auth_client, seed_user)
 
     def test_a_refund_card_says_it_lowers_what_a_budget_line_has_cost(
         self, app, auth_client, seed_user,
@@ -449,7 +453,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
             )
             db.session.commit()
 
-            page = " ".join(_page(auth_client, seed_user).split())
+            page = " ".join(reconcile_page(auth_client, seed_user).split())
 
             assert self._SAID in page
             assert "Salary $2,473.38" in page, (
@@ -478,7 +482,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
             )
             db.session.commit()
 
-            page = " ".join(_page(auth_client, seed_user).split())
+            page = " ".join(reconcile_page(auth_client, seed_user).split())
 
             assert "Your records already hold" not in page
 
@@ -507,7 +511,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
             )
             db.session.commit()
 
-            page = " ".join(_page(auth_client, seed_user).split())
+            page = " ".join(reconcile_page(auth_client, seed_user).split())
 
             assert (
                 "Your records already hold 1 row(s) totalling -$50.00 leaving "
@@ -549,7 +553,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
             )
             db.session.commit()
 
-            page = _open(auth_client, seed_user, line.id)
+            page = opened_page(auth_client, seed_user, line.id)
 
             assert (
                 "Your records already hold 1 row(s) totalling -$15.00 leaving "
@@ -590,7 +594,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
                 )
             db.session.commit()
 
-            page = " ".join(_page(auth_client, seed_user).split())
+            page = " ".join(reconcile_page(auth_client, seed_user).split())
 
             assert (
                 "Your records already hold 1 row(s) totalling -$50.00 leaving "
@@ -626,7 +630,7 @@ class TestTheBooksAlreadyHoldSentenceIsONESpelling:
             a_rule(seed_user, "Amazon", template_id=envelope.template_id)
             db.session.commit()
 
-            page = " ".join(_page(auth_client, seed_user).split())
+            page = " ".join(reconcile_page(auth_client, seed_user).split())
 
             assert "refund back into a budget line" in page, (
                 "the card is the purchase side's, not the income branch's"
@@ -684,7 +688,7 @@ class TestTheHeroSaysHowFarTheRecordsRun:
             a_row_settled_on(seed_user, seed_periods[4], "40.00", late,
                     account=account)
         db.session.commit()
-        response = auth_client.get(_url(account.id))
+        response = auth_client.get(reconcile_url(account.id))
         assert response.status_code == 200, (
             f"the page did not render: {response.status_code}"
         )

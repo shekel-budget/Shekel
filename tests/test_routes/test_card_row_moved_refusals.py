@@ -18,6 +18,7 @@ import pytest
 
 from app.extensions import db
 from tests._card_terms import a_visa
+from tests._held_clock import held_at
 from tests._test_helpers import (
     clear_the_schedule,
     create_account_of_type,
@@ -43,24 +44,20 @@ from tests.test_routes.test_card_row_moved import (
     _save_row,
     _save_transfer,
 )
-from tests.test_routes.test_card_row_with_no_date import (
-    _add_bill,
-    _held_at,
-    _THE_ADD_FORM,
-)
+from tests.test_routes.test_card_row_with_no_date import _add_bill, _THE_ADD_FORM
 
 
 @pytest.fixture(name="on_jan_22")
 def _on_jan_22():
     """Today is Jan 22, inside Jan 16's paycheck."""
-    with _held_at(_JAN_22):
+    with held_at(_JAN_22):
         yield
 
 
 @pytest.fixture(name="on_feb_1")
 def _on_feb_1():
     """Today is Feb 1, inside Jan 30's paycheck, which is what Carry Forward carries to."""
-    with _held_at(_FEB_1):
+    with held_at(_FEB_1):
         yield
 
 

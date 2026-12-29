@@ -50,9 +50,9 @@ from tests._card_payments import (
 from tests._cards import tick_the_purchases
 from tests._empty import EMPTY_TUPLE
 from tests._events import all_events, event_of, side_on, transferred
+from tests._held_clock import held_at
+from tests._recurring_items import row_answering
 from tests._typed_balances import true_up_card
-from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _JAN_19 = date(2026, 1, 19)
 _JAN_20 = date(2026, 1, 20)
@@ -71,7 +71,7 @@ _FEB_13 = date(2026, 2, 13)
 @pytest.fixture(name="on_jan_29", autouse=True)
 def _on_jan_29():
     """Today is Jan 29."""
-    with _held_at(_JAN_29):
+    with held_at(_JAN_29):
         yield
 
 
@@ -174,7 +174,7 @@ class TestTheExample:
         refused = _refusal(card, "250.00", ticked=_ticked(*bought))
 
         assert _asks(refused) == (
-            _row_of(payoff, _JAN_30).id, Decimal("850.00"), Decimal("600.00"),
+            row_answering(payoff, _JAN_30).id, Decimal("850.00"), Decimal("600.00"),
         )
         assert refused.asked.lower_by == Decimal("600.00")
 
@@ -186,7 +186,7 @@ class TestTheExample:
         report = _save(card, "250.00", ticked=ticked, answers=_yes(refused, "600.00"))
 
         assert (report.outcome, report.not_waiting) == (AnchorTrueUpOutcome.COMMITTED, 0)
-        paid = event_of(_row_of(payoff, _JAN_30))
+        paid = event_of(row_answering(payoff, _JAN_30))
         assert paid.amount == Decimal("600.00")
         assert {side.bank_day.day for side in paid.sides} == {_JAN_27}
         assert self._ticked_on(card, bought) == {_last_balance(card)}
@@ -199,7 +199,7 @@ class TestTheExample:
 
         _save(card, "250.00", ticked=ticked, answers=_no(refused))
 
-        row = _row_of(payoff, _JAN_30)
+        row = row_answering(payoff, _JAN_30)
         assert is_projected(row)
         assert row.after_balance_id == _last_balance(card)
         assert self._ticked_on(card, bought) == {_last_balance(card)}
@@ -209,7 +209,7 @@ class TestTheExample:
     def test_one_ticked(self, card, payoff, bought):
         """The $400.00 alone: 200 + 400 - 250 = $350.00, of the same $850.00."""
         assert _asks(_refusal(card, "250.00", ticked=_ticked(bought[0]))) == (
-            _row_of(payoff, _JAN_30).id, Decimal("850.00"), Decimal("350.00"),
+            row_answering(payoff, _JAN_30).id, Decimal("850.00"), Decimal("350.00"),
         )
 
     def test_a_balance_the_ticks_explain(self, card, bought, ends_at):
@@ -231,7 +231,7 @@ class TestTheExample:
 
         assert refused.asked.lower_by == Decimal("630.00")
         assert _asks(refused) == (
-            _row_of(payoff, _JAN_30).id, Decimal("600.00"), Decimal("600.00"),
+            row_answering(payoff, _JAN_30).id, Decimal("600.00"), Decimal("600.00"),
         )
         _save(card, "-30.00", ticked=ticked, answers=_yes(refused, "600.00"))
         assert checking_and_card(seed_user, card, _JAN_29, _FEB_13) == (
@@ -290,7 +290,7 @@ class TestTheRecordsItIsComparedWith:
         That charges $19.94 on Feb 5 (:mod:`tests.test_services.test_card_interest_is_owed`), and
         he is shown the $800.00 of before he typed.  For Feb 4 and before no interest is charged.
         """
-        with _held_at(_FEB_10):
+        with held_at(_FEB_10):
             card = _bought_at_29_percent(seed_user, seed_periods)
             worked_out_payment(
                 seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE, on_due_dates=True,
@@ -377,7 +377,7 @@ class TestAPaymentNobodyWasAskedAbout:
         refused = _refusal(card, "250.00", on)
 
         assert _asks(refused) == (
-            _row_of(payoff, _JAN_30).id, Decimal("850.00"), Decimal("600.00"),
+            row_answering(payoff, _JAN_30).id, Decimal("850.00"), Decimal("600.00"),
         )
         _save(card, "250.00", on, answers=_yes(refused, "600.00"))
         assert ends_at() == Decimal("150.00")
@@ -387,7 +387,7 @@ class TestAPaymentNobodyWasAskedAbout:
         _save(card, "250.00", answers=_no(_refusal(card, "250.00")))
 
         assert _asks(_refusal(card, "240.00", _JAN_29)) == (
-            _row_of(payoff, _JAN_30).id, Decimal("250.00"), Decimal("10.00"),
+            row_answering(payoff, _JAN_30).id, Decimal("250.00"), Decimal("10.00"),
         )
 
     @pytest.mark.parametrize("since", ["paid", "cancelled"])
@@ -398,8 +398,8 @@ class TestAPaymentNobodyWasAskedAbout:
         where it is not.  The records come to the same, so nothing is asked.
         """
         _save(card, "250.00", answers=_no(_refusal(card, "250.00")))
-        row = _row_of(payoff, _JAN_30)
-        with _held_at(_FEB_1):
+        row = row_answering(payoff, _JAN_30)
+        with held_at(_FEB_1):
             if since == "paid":
                 assert transferred(row, on=_JAN_30).amount == Decimal("250.00")
             else:
@@ -415,7 +415,7 @@ class TestAPaymentNobodyWasAskedAbout:
 
         assert report.outcome is AnchorTrueUpOutcome.COMMITTED
         assert _asks(_refusal(card, "250.00")) == (
-            _row_of(payoff, _JAN_30).id, Decimal("850.00"), Decimal("600.00"),
+            row_answering(payoff, _JAN_30).id, Decimal("850.00"), Decimal("600.00"),
         )
 
 
@@ -434,5 +434,5 @@ def test_a_no_about_an_extra_payment_answers_for_nothing(
     tick_the_purchases(card)
 
     assert _asks(_refusal(card, "250.00")) == (
-        _row_of(payoff, _JAN_30).id, Decimal("800.00"), Decimal("600.00"),
+        row_answering(payoff, _JAN_30).id, Decimal("800.00"), Decimal("600.00"),
     )

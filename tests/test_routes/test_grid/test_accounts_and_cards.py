@@ -25,8 +25,7 @@ from tests._test_helpers import (
     one_off_row_of,
     leftover_answer_for,
 )
-
-from ._helpers import _row_figures
+from tests.test_routes._grid_rows import row_figures
 
 
 def _card_example(seed_user, periods):
@@ -99,7 +98,7 @@ class TestTheGridReadsCheckingAndItsCards:
         """Return every money figure in the ``<tr>`` labelled *label*
         (:func:`._helpers._row_figures`).
         """
-        return _row_figures(html, label)
+        return row_figures(html, label)
 
     def test_the_page_shows_the_cards_row_and_the_balance_accounts_own_subtotals(
         self, app, auth_client, seed_user, seed_periods_today,

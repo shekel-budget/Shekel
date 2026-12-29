@@ -29,6 +29,8 @@ from app.services.leftover_setting_service import AnswerSave, save_answer
 from app.services.recurrence import DueOn
 from tests import _events
 from tests._card_terms import a_visa
+from tests._held_clock import held_at, signed_in_on
+from tests._recurring_items import row_answering
 from tests._test_helpers import add_txn, clear_the_schedule, rhythm_of, shift_form_value
 from tests.test_routes.test_a_line_re_dated import _re_date
 from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import (
@@ -38,13 +40,8 @@ from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import (
     _rebuild,
 )
 from tests.test_routes.test_card_payment_doors import _flashes
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
-    _edit,
-    _later,
-    _set_up,
-)
-from tests.test_routes.test_card_repeating_row_moved import _regenerate, _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _edit, _set_up
+from tests.test_routes.test_card_repeating_row_moved import _regenerate
 from tests.test_services.test_carry_forward_service.test_what_goes_back import (
     _assert_closed_carrying_nothing,
     _carry,
@@ -82,7 +79,7 @@ pytestmark = pytest.mark.usefixtures("seed_periods")
 @pytest.fixture(name="on_jan_20", autouse=True)
 def _on_jan_20():
     """Today is Jan 20, inside Jan 16's paycheck."""
-    with _held_at(_JAN_20):
+    with held_at(_JAN_20):
         yield
 
 
@@ -197,9 +194,9 @@ class TestItGoesWithItsPaycheck:
         gas = _item(client, seed_user)
         _changed(client, gas, _BACK, _JUN_19)
         _before_holidays(client)
-        spent_from, after = _row_of(gas, _JUN_18), _row_of(gas, _JUL_2)
+        spent_from, after = row_answering(gas, _JUN_18), row_answering(gas, _JUL_2)
 
-        with _held_at(_JUL_2):
+        with held_at(_JUL_2):
             _events.bought(spent_from, Decimal("60.00"), date(2026, 6, 20))
             db.session.commit()
             _carry(seed_user, _paycheck(_JUN_18), _paycheck(_JUL_2))
@@ -243,7 +240,7 @@ class TestItGoesWithItsPaycheck:
 
     def test_the_first_payday_corrected_takes_it_along(self, client, seed_user):
         """Reset from Jan 5, not Jan 2, before the first paycheck starts: Jan 30's is Feb 2's."""
-        with _later(client, date(2025, 12, 28)):
+        with signed_in_on(client, date(2025, 12, 28)):
             gas = _item(client, seed_user, starts_on=_JAN_2)
             save_answer(gas, AnswerSave(
                 answer_id=_id(_BACK), type_id=gas.transaction_type_id, payday=_JAN_30,
@@ -261,7 +258,7 @@ class TestItGoesWithItsPaycheck:
         Jan 30: Jan 16's paycheck is Jan 30's and Feb 13's is Feb 27's, so the first would
         start with Feb 27's too.  Left on Jan 30, Jan 16's paycheck would go back.
         """
-        with _later(client, date(2025, 12, 28)):
+        with signed_in_on(client, date(2025, 12, 28)):
             gas = _item(client, seed_user, starts_on=_JAN_2)
             for answer, payday in ((_BACK, _JAN_30), (_OVER, _FEB_13)):
                 save_answer(gas, AnswerSave(
@@ -293,13 +290,13 @@ class TestTheBillsThatReadIt:
         )
         _changed(client, item, _UNPAID, _JUN_19)
         assert _line(item)[1] == (2, _JUN_18, _JUN_5)
-        assert _row_of(item, _JUN_18).on_card_from is None
+        assert row_answering(item, _JUN_18).on_card_from is None
 
         _before_holidays(client)
 
         assert _stored(item) == (_OVER, [(_JUN_18, _UNPAID)])
         assert _line(item)[1] == (2, _JUN_18, _JUN_18)
-        row = _row_of(item, _JUN_18)
+        row = row_answering(item, _JUN_18)
         assert (row.due_date, row.on_card_from) == (_JUN_18, _JAN_20)
 
     def test_a_typed_day_stands_in_a_paycheck_paid_earlier(self, client, seed_user):
@@ -362,16 +359,16 @@ class TestTheBillsThatReadIt:
         item = _item(client, seed_user, account=_the_card(seed_user))
         _changed(client, item, _UNPAID, was)
         assert _stored(item) == (_OVER, [(was, _UNPAID)])
-        assert _row_of(item, was).on_card_from == _JAN_20
+        assert row_answering(item, was).on_card_from == _JAN_20
 
-        with _held_at(date(2026, 1, 25)):
+        with held_at(date(2026, 1, 25)):
             _written(seed_user, start, shift)
 
-        row = _row_of(item, now)
+        row = row_answering(item, now)
         assert (row.due_date, row.on_card_from) == (now, _JAN_20)
-        with _later(client, renamed_on):
+        with signed_in_on(client, renamed_on):
             _edit(client, item, name="Music")
-        assert _row_of(item, now).due_date == now
+        assert row_answering(item, now).due_date == now
 
 
 class TestMoneyCarriedIntoABillsPaycheck:
@@ -388,9 +385,9 @@ class TestMoneyCarriedIntoABillsPaycheck:
         item = _item(client, seed_user, unit=_EVERY_MONTH, starts_on=date(2026, 4, 28))
         rebuilt = {"num_periods": "4", "shift": shift_form_value(BusinessDayShiftEnum.PRIOR)}
 
-        with _later(client, date(2026, 5, 26)):
+        with signed_in_on(client, date(2026, 5, 26)):
             _events.bought(
-                _row_of(item, date(2026, 4, 28)), Decimal("52.10"), date(2026, 4, 30),
+                row_answering(item, date(2026, 4, 28)), Decimal("52.10"), date(2026, 4, 30),
             )
             db.session.commit()
             _carry(seed_user, _paycheck(date(2026, 4, 24)), _paycheck(date(2026, 5, 22)))
@@ -398,7 +395,7 @@ class TestMoneyCarriedIntoABillsPaycheck:
             _changed(client, item, _UNPAID, _JUN_19)
             add_txn(db.session, seed_user, _paycheck(_JUN_19), "Cash", "50.00")
             db.session.commit()
-            row = _row_of(item, _JUN_18)
+            row = row_answering(item, _JUN_18)
             assert (row.payday, _plan_of(row)) == (_JUN_5, Decimal("147.90"))
             was = item.version_id
 
@@ -412,7 +409,7 @@ class TestMoneyCarriedIntoABillsPaycheck:
             )
             assert _stored(item) == (_OVER, [(_JUN_19, _UNPAID)])
             assert item.version_id == was
-            assert _row_of(item, _JUN_18).payday == _JUN_5
+            assert row_answering(item, _JUN_18).payday == _JUN_5
             assert _paycheck(_JUN_19).start_date == _JUN_19
 
             _changed(client, item, _OVER, _JUN_19)
@@ -421,7 +418,7 @@ class TestMoneyCarriedIntoABillsPaycheck:
                 client, _JUN_5, confirm_discard="true", **rebuilt,
             ).status_code == 302
 
-            row = _row_of(item, _JUN_18)
+            row = row_answering(item, _JUN_18)
             assert (row.payday, _plan_of(row)) == (_JUN_18, Decimal("147.90"))
             assert _answers(item)[_JUN_18] is _OVER
 

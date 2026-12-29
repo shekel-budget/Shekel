@@ -27,11 +27,11 @@ from tests._card_charges import post_charge
 from tests._card_payments import one_off_payment, payday_payoff, payment_price, settle_payment
 from tests._card_terms import a_visa
 from tests._events import event_of, side_on
+from tests._recurring_items import row_answering
 from tests._review_pass import accepted_acts
 from tests._statement_rows import a_sighting, an_import
 from tests._test_helpers import freeze_today
 from tests._typed_balances import true_up_card
-from tests.test_routes.test_card_repeating_row_moved import _row_of
 from tests.test_services.test_cash_walk.test_a_payment_by_the_day_it_was_sent import (
     _JAN,
     _line,
@@ -123,10 +123,10 @@ class TestALineOfTheBalancesDayMovesNothing:
         is marked Paid on Jan 18.
         """
         template = payday_payoff(owner.seed, owner.card)
-        settle_payment(_row_of(template, _JAN[16]), _JAN[16])
+        settle_payment(row_answering(template, _JAN[16]), _JAN[16])
         post_charge(owner.seed, owner.card, owner.periods[1], "1000.00", _JAN[16])
         true_up_card(owner.card, "1000.00", _JAN[17])
-        payoff = _row_of(template, _JAN[30])
+        payoff = row_answering(template, _JAN[30])
         if typed:
             settle_payment(payoff, _JAN[18])
         else:

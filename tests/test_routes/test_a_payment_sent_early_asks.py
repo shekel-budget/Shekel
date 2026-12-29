@@ -46,9 +46,12 @@ from tests._card_payments import (
 from tests._card_terms import a_visa
 from tests._events import event_of
 from tests._form_controls import BrowserHoldsThePress, press
+from tests._held_clock import held_at
 from tests._reconcile_ticks import panel_of, tick_and_save
+from tests._recurring_items import price_read_at, row_answering
 from tests._statement_rows import a_bank_line, an_import
 from tests._typed_balances import say_checking_holds
+from tests.test_routes._reconcile_page import ReconcilePage, card_answer
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
     _no,
@@ -66,12 +69,6 @@ from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _words,
 )
 from tests.test_routes.test_an_unpaid_payment_asks_before_paid import _pressed
-from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_payment import (
-    _on_card,
-    _Reconcile,
-)
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_16 = date(2026, 1, 16)
@@ -101,7 +98,7 @@ def _today():
 @pytest.fixture(name="clock", autouse=True)
 def _clock(today):
     """The clock at *today*, from before the client signs in."""
-    with _held_at(today):
+    with held_at(today):
         yield
 
 
@@ -131,7 +128,7 @@ def _planned(seed_user, seed_periods, card, payoff):
     def plan(kind="an extra one"):
         if kind == "an extra one":
             return one_off_payment(seed_user, card, seed_periods[2], "300.00", _JAN_30)
-        row = _row_of(payoff, _JAN_30)
+        row = row_answering(payoff, _JAN_30)
         type_over_payment(row, "300.00")
         return row
     return plan
@@ -455,7 +452,7 @@ class TestTheWindow:
 
         Its question names no amount: how much was sent is what the box asks (ruling#7208).
         """
-        row = _row_of(payoff, _JAN_30)
+        row = row_answering(payoff, _JAN_30)
         window = _window(client, card, "0.00")
         asks = _says(_question(window, row))
 
@@ -483,7 +480,7 @@ class TestTheWindow:
         The decision on step#7183 that it is never more than that; it was the $800.00 the
         payment asked, which is said beside the box.
         """
-        row = _row_of(payoff, _JAN_30)
+        row = row_answering(payoff, _JAN_30)
         box = f"payment_amount-{row.id}"
         window = _window(client, card, "500.00")
         assert press(window, "Save balance", **_yes(row, of="300.00")).posted[box] == ["300.00"]
@@ -510,7 +507,7 @@ class TestTheWindow:
     @pytest.mark.parametrize(("typed", "drawn"), [("", "800.00"), ("0.00", "0.00")])
     def test_an_amount_that_cannot_be(self, client, card, payoff, typed, drawn):
         """Said beside the payment, the cursor in the box; blank, it is filled in again."""
-        row = _row_of(payoff, _JAN_30)
+        row = row_answering(payoff, _JAN_30)
         window = _window(client, card, "0.00")
 
         again = _refused(client, card, window, **_yes(row), **{f"payment_amount-{row.id}": typed})
@@ -529,7 +526,7 @@ class TestTheWindow:
         assert "payment_answer-" not in window and self._LESS not in _says(window)
         assert _answered(client, window).status_code == 200
 
-        _is_unpaid(_row_of(payoff, _JAN_30))
+        _is_unpaid(row_answering(payoff, _JAN_30))
         assert checking_and_card(seed_user, card, today, _FEB_13) == (
             Decimal("160.00"), Decimal("0.00"),
         )
@@ -548,7 +545,7 @@ class TestThePopupAsks:
         case.
         """
         balance = _typed(card, typed, _JAN_28)
-        row = _row_of(payoff, _JAN_30)
+        row = row_answering(payoff, _JAN_30)
         asks = _LOWER if already_in else _asks(typed)
         assert asks in _says(_popup(client, row).get_data(as_text=True))
         with pytest.raises(BrowserHoldsThePress):
@@ -591,7 +588,7 @@ class TestThePopupAsks:
         )
 
         balance = cash_anchor_facts(card.id)[-1].anchor_id
-        row = _row_of(payoff, _JAN_30)
+        row = row_answering(payoff, _JAN_30)
         with pytest.raises(BrowserHoldsThePress):
             _pressed(client, row, "Save", amount="800.00")
         assert _pressed(
@@ -624,8 +621,8 @@ class TestThePopupAsks:
     def test_a_payoff_at_what_it_asks_is_paid_with_one_click(self, client, card, payoff):
         """What Jan 30 asks was worked out from the $800.00, so it came after it."""
         _typed(card, "800.00", _JAN_28)
-        row = _row_of(payoff, _JAN_30)
-        assert _reads(row, _JAN_28) == Decimal("800.00")
+        row = row_answering(payoff, _JAN_30)
+        assert price_read_at(row, _JAN_28) == Decimal("800.00")
 
         assert client.post(
             f"/transfers/instance/{row.id}/mark-done", data={},
@@ -658,10 +655,10 @@ class TestTheBankShowsIt:
             seed_user, an_import(seed_user), amount="-300.00", posted_on=posted,
         )
         db.session.commit()
-        page = _Reconcile(client, seed_user["account"]).picks(line, "-300.00")
+        page = ReconcilePage(client, seed_user["account"]).picks(line, "-300.00")
         assert _asks(typed) in page.pane(line)
 
-        assert "1 applied" in page.applies(line, **_on_card(line, payment, balance, already_in))
+        assert "1 applied" in page.applies(line, **card_answer(line, payment, balance, already_in))
 
         _is_paid(payment)
         ends_right()
@@ -676,7 +673,7 @@ class TestTheBankShowsIt:
             seed_user, an_import(seed_user), amount="-300.00", posted_on=_JAN_27,
         )
         db.session.commit()
-        page = _Reconcile(client, seed_user["account"]).picks(line, "-300.00")
+        page = ReconcilePage(client, seed_user["account"]).picks(line, "-300.00")
         assert "Is this payment already in" not in page.pane(line)
 
         assert "1 applied" in page.applies(line)
@@ -701,10 +698,10 @@ class TestTheBankShowsIt:
             amount="300.00", posted_on=_JAN_29, transaction_on=_JAN_28,
         )
         db.session.commit()
-        page = _Reconcile(client, card).picks(line, "300.00")
+        page = ReconcilePage(client, card).picks(line, "300.00")
         assert _asks(typed) in page.pane(line)
 
-        assert "1 applied" in page.applies(line, **_on_card(line, payment, balance, already_in))
+        assert "1 applied" in page.applies(line, **card_answer(line, payment, balance, already_in))
 
         _is_paid(payment)
         ends_right()

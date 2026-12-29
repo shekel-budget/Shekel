@@ -55,6 +55,7 @@ from app.services.recurrence import recurrence_spec
 from tests._card_payments import worked_out_payment
 from tests._card_terms import TERMS_FROM, card_terms
 from tests._form_controls import enabled_form_controls
+from tests._recurring_items import schedule_of
 from tests._test_helpers import (
     create_account_of_type,
     create_savings_account,
@@ -63,7 +64,6 @@ from tests._test_helpers import (
 )
 from tests.test_routes._coming_dates_list import asked_of
 from tests.test_routes.test_card_payment_doors import _flashes
-from tests.test_routes.test_card_repeating_row_moved import _schedule
 
 #: Today, for every request and pass here: inside the Jan 2 paycheck.
 _TODAY = date(2026, 1, 8)
@@ -389,7 +389,7 @@ def _dots(client, transfer):
     an earlier payment is not in the plan yet.
     """
     transfer_recurrence.generate_for_template(
-        transfer, _schedule(transfer.user_id),
+        transfer, schedule_of(transfer.user_id),
         BalanceContext.build(transfer.user_id).scenario.id,
     )
     db.session.commit()

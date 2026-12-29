@@ -26,8 +26,8 @@ from tests._cards import tick_the_purchases
 from tests._events import event_of, events_of, side_on
 from tests._statement_forms import card_markup, consent_options, reconcile_offerable
 from tests._statement_rows import a_bank_line, an_import
+from tests.test_routes._reconcile_page import ReconcilePage
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import _says
-from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_payment import _Reconcile
 
 from .test_one_window_after_a_cards_balance import _last_balance
 from .test_the_cards_page_asks_about_a_payment import _box, _page
@@ -93,7 +93,7 @@ class TestTheBanksAmount:
         line = _line(
             seed_user, "600.00" if on_card else "-600.00", account=card if on_card else None,
         )
-        page = _Reconcile(client, card if on_card else seed_user["account"])
+        page = ReconcilePage(client, card if on_card else seed_user["account"])
         page.picks(line, "250.00" if on_card else "-250.00")
         assert _ASKS in page.pane(line)
         assert "You sent" not in page.pane(line)
@@ -114,7 +114,7 @@ class TestTheBanksAmount:
     def test_a_line_of_an_earlier_day_answers_it(self, client, seed_user, card, sent):
         """Checking's own Jan 27 is before the Jan 28 typed, so nothing is asked."""
         line = _line(seed_user, "-600.00", on=_JAN_27)
-        page = _Reconcile(client, seed_user["account"]).picks(line, "-250.00")
+        page = ReconcilePage(client, seed_user["account"]).picks(line, "-250.00")
         assert "Is this payment already in" not in page.pane(line)
 
         said = page.applies(
@@ -133,7 +133,7 @@ class TestAtTheAmountItAsks:
     def test_before_the_ticks_it_is_one_click(self, client, seed_user, payment):
         """Nothing is unexplained: it asks for the $250.00 and the $650.00 not ticked, $900.00."""
         line = _line(seed_user, "-900.00")
-        page = _Reconcile(client, seed_user["account"])
+        page = ReconcilePage(client, seed_user["account"])
 
         assert "data-rec-one-click" in card_markup(page.page, line.id)
         assert "Is this payment already in" not in page.picks(line, "-900.00").pane(line)
@@ -143,7 +143,7 @@ class TestAtTheAmountItAsks:
     def test_once_ticked_it_asks(self, client, seed_user, card, payment):
         """The bank's $250.00 is what it asks to the cent, so before this it asked nothing."""
         line = _line(seed_user, "-250.00")
-        page = _Reconcile(client, seed_user["account"])
+        page = ReconcilePage(client, seed_user["account"])
         assert "data-rec-one-click" not in card_markup(page.page, line.id)
         page.picks(line, "-250.00")
         assert _ASKS in page.pane(line)
@@ -175,7 +175,7 @@ def test_a_match_beside_it_that_changes_what_is_unexplained(
         seed_user, "600.00", account=card, sequence_in_group=1,
         description="CAPITAL ONE MOBILE PYMT",
     )
-    page = _Reconcile(client, card)
+    page = ReconcilePage(client, card)
     # The $50.00 is not posted yet, so it stands on top of the $250.00 the payment asks.
     page.picks(bought, "-50.00").picks(line, "300.00")
 

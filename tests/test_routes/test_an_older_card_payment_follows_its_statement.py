@@ -21,19 +21,19 @@ import pytest
 
 from app.extensions import db
 from app.models.transfer import Transfer
+from tests._definition_edits import delete_by_its_popover, save_edit
 from tests._empty import EMPTY_LIST
 from tests._events import transferred
+from tests._held_clock import signed_in_on
+from tests._recurring_items import every_row_of, row_answering
 from tests.test_routes.test_a_date_typed_after_a_new_rhythm import _to_pay
-from tests.test_routes.test_a_line_re_dated import _rows
 from tests.test_routes.test_a_terms_change_moves_the_payments import (
     _card_with_payment,
     _corrected,
 )
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete, _type_over
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
+from tests.test_routes.test_an_answer_takes_the_whole_edit import _type_over
 from tests.test_routes.test_an_end_before_the_current_dates import _NEVER, _ends
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _move, _row_of
+from tests.test_routes.test_card_repeating_row_moved import _move
 
 _JAN_27 = date(2026, 1, 27)
 _FEB_10 = date(2026, 2, 10)
@@ -56,11 +56,11 @@ def _an_older_payment_left(request, auth_client, seed_user):
     *seed_periods* is asked for so the paychecks exist.
     """
     request.getfixturevalue("seed_periods")
-    with _later(auth_client, _FEB_10):
+    with signed_in_on(auth_client, _FEB_10):
         card, payment = _card_with_payment(seed_user)
-        transferred(_row_of(payment, _JAN_27))
+        transferred(row_answering(payment, _JAN_27))
         db.session.commit()
-        _saved(auth_client, payment, starts_on=_APR_27.isoformat(), next_due_taken_by="3")
+        save_edit(auth_client, payment, starts_on=_APR_27.isoformat(), next_due_taken_by="3")
         assert _days(payment, _FEB_10) == [_FEB_27, _APR_27]
     return card, payment
 
@@ -73,7 +73,7 @@ def _days(payment, today):
 def _live(payment):
     """The dates of *payment*'s rows that are not deleted, paid ones among them."""
     db.session.expire_all()
-    return sorted(row.occurs_on for row in _rows(payment).values() if not row.is_deleted)
+    return sorted(row.occurs_on for row in every_row_of(payment).values() if not row.is_deleted)
 
 
 class TestItMovesWithItsStatement:
@@ -86,9 +86,9 @@ class TestItMovesWithItsStatement:
         27's stayed on Feb 27 and the notice said "The next payment is due Feb 27, 2026".
         """
         card, payment = paid_into
-        older = _row_of(payment, _FEB_27).id
+        older = row_answering(payment, _FEB_27).id
 
-        with _later(auth_client, _FEB_11):
+        with signed_in_on(auth_client, _FEB_11):
             said = _corrected(auth_client, card)
 
             assert said == ["Pay the Visa: The next payment is due Feb 20, 2026."]
@@ -104,7 +104,7 @@ class TestItMovesWithItsStatement:
         """The 20th, then the 27th again."""
         card, payment = paid_into
 
-        with _later(auth_client, _FEB_11):
+        with signed_in_on(auth_client, _FEB_11):
             _corrected(auth_client, card)
             _corrected(auth_client, card, **_DUE_27)
 
@@ -114,8 +114,8 @@ class TestItMovesWithItsStatement:
         """$300.00 typed over it is due Feb 20, and the page says so."""
         card, payment = paid_into
 
-        with _later(auth_client, _FEB_11):
-            _type_over(auth_client, _row_of(payment, _FEB_27), "300.00")
+        with signed_in_on(auth_client, _FEB_11):
+            _type_over(auth_client, row_answering(payment, _FEB_27), "300.00")
 
             assert _corrected(auth_client, card) == [
                 "Pay the Visa: Your $300.00 payment is now due Feb 20, 2026. "
@@ -127,23 +127,23 @@ class TestItMovesWithItsStatement:
         """Ended Feb 27, it has the older one alone to pay; with "Never" April's is back."""
         card, payment = paid_into
 
-        with _later(auth_client, _FEB_11):
-            _saved(auth_client, payment, **_ends(_FEB_27))
+        with signed_in_on(auth_client, _FEB_11):
+            save_edit(auth_client, payment, **_ends(_FEB_27))
             assert _live(payment) == [_JAN_27, _FEB_27]
 
             _corrected(auth_client, card)
             assert _live(payment) == [_JAN_27, _FEB_20]
 
-            _saved(auth_client, payment, **_NEVER)
+            save_edit(auth_client, payment, **_NEVER)
             assert _live(payment) == [_JAN_27, _FEB_20, _APR_20, _MAY_20]
 
     def test_saving_the_payment_afterwards_leaves_it_there(self, auth_client, paid_into):
         """The date is its own row's from then on: a rename moves nothing."""
         card, payment = paid_into
 
-        with _later(auth_client, _FEB_11):
+        with signed_in_on(auth_client, _FEB_11):
             _corrected(auth_client, card)
-            _saved(auth_client, payment, name="Pay the card")
+            save_edit(auth_client, payment, name="Pay the card")
 
             assert _live(payment) == [_JAN_27, _FEB_20, _APR_20, _MAY_20]
 
@@ -156,7 +156,7 @@ class TestItMovesWithItsStatement:
         """
         card, payment = paid_into
 
-        with _later(auth_client, _FEB_21):
+        with signed_in_on(auth_client, _FEB_21):
             _corrected(auth_client, card)
             assert _live(payment) == [_JAN_27, _FEB_27, _APR_20, _MAY_20]
 
@@ -173,7 +173,7 @@ class TestItStays:
         """Corrected on Feb 21, the day after its statement was due (ruling#5204)."""
         card, payment = paid_into
 
-        with _later(auth_client, _FEB_21):
+        with signed_in_on(auth_client, _FEB_21):
             assert _corrected(auth_client, card) == [
                 "Pay the Visa: The payment due Feb 27, 2026 stays because its new date, "
                 "Feb 20, 2026, has passed. The next payment is due Feb 27, 2026.",
@@ -183,9 +183,9 @@ class TestItStays:
     def test_its_owner_put_it_in_another_paycheck(self, auth_client, paid_into, seed_periods):
         """Mar 13's, where it stays and is still $200.00."""
         card, payment = paid_into
-        older = _row_of(payment, _FEB_27)
+        older = row_answering(payment, _FEB_27)
 
-        with _later(auth_client, _FEB_11):
+        with signed_in_on(auth_client, _FEB_11):
             _move(auth_client, older, seed_periods[5])
 
             said = " ".join(_corrected(auth_client, card))
@@ -199,8 +199,8 @@ class TestItStays:
         """It stays deleted, and nothing is owed on Feb 20."""
         card, payment = paid_into
 
-        with _later(auth_client, _FEB_11):
-            _delete(auth_client, _row_of(payment, _FEB_27))
+        with signed_in_on(auth_client, _FEB_11):
+            delete_by_its_popover(auth_client, row_answering(payment, _FEB_27))
 
             assert _corrected(auth_client, card) == [
                 "Pay the Visa: The Feb 27, 2026 payment you deleted stays deleted, so none "
@@ -212,8 +212,8 @@ class TestItStays:
         """New terms from Feb 11: Feb 27's statement closed Feb 5 and is due when it was."""
         card, payment = paid_into
 
-        with _later(auth_client, _FEB_11):
-            _delete(auth_client, _row_of(payment, _FEB_27))
+        with signed_in_on(auth_client, _FEB_11):
+            delete_by_its_popover(auth_client, row_answering(payment, _FEB_27))
 
             assert _corrected(auth_client, card, effective_date=_FEB_11.isoformat()) == [
                 "Pay the Visa: The next payment is due Apr 20, 2026.",
@@ -224,8 +224,8 @@ class TestItStays:
         """Paid early on Feb 11: it is said nothing of and is not owed again."""
         card, payment = paid_into
 
-        with _later(auth_client, _FEB_11):
-            transferred(_row_of(payment, _FEB_27))
+        with signed_in_on(auth_client, _FEB_11):
+            transferred(row_answering(payment, _FEB_27))
             db.session.commit()
 
             assert _corrected(auth_client, card) == [
@@ -237,11 +237,11 @@ class TestItStays:
     def test_a_payment_with_nothing_left_to_pay_is_not_named(self, auth_client, paid_into):
         """Ended Feb 27 and that one paid: on Mar 13 the correction says nothing of it."""
         card, payment = paid_into
-        with _later(auth_client, _FEB_11):
-            _saved(auth_client, payment, **_ends(_FEB_27))
-            transferred(_row_of(payment, _FEB_27))
+        with signed_in_on(auth_client, _FEB_11):
+            save_edit(auth_client, payment, **_ends(_FEB_27))
+            transferred(row_answering(payment, _FEB_27))
             db.session.commit()
 
-        with _later(auth_client, _MAR_13):
+        with signed_in_on(auth_client, _MAR_13):
             assert _corrected(auth_client, card) == EMPTY_LIST
             assert _live(payment) == [_JAN_27, _FEB_27]

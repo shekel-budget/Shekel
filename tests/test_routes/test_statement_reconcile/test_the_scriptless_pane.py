@@ -18,19 +18,18 @@ from tests._ledger_rows import a_transaction
 from tests._statement_forms import card_markup, consent_options, reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import open_owner_calendar
-
-from ._helpers import (
-    _CARD_PAYMENT,
-    _url,
-    _match_url,
-    _page,
-    _choosing,
-    _post,
+from tests.test_routes._reconcile_page import (
+    CARD_PAYMENT,
     _line_token,
-    _row_tokens,
-    _open,
     a_payroll_deposit,
+    choosing,
+    match_url,
+    opened_page,
+    press_apply,
     priced_pane,
+    reconcile_page,
+    reconcile_url,
+    row_tokens,
 )
 
 
@@ -66,7 +65,7 @@ def _a_card_payment_and_a_payback_another_period_holds(seed_user):
         posted_on=later.start_date,
         description="POINT OF SALE DEBIT L340 THING (Capital One)",
         merchant="Capital One Credit Card",
-        source_category=_CARD_PAYMENT,
+        source_category=CARD_PAYMENT,
     )
     a_bank_line(
         seed_user, statement, amount="-57.96",
@@ -110,7 +109,7 @@ class TestTheMatchPaneIsReachableWithNoScript:
             seed_user,
         )
 
-        page = _page(auth_client, seed_user, "transfers")
+        page = reconcile_page(auth_client, seed_user, "transfers")
 
         account_id = seed_user["account"].id
         assert (
@@ -128,7 +127,7 @@ class TestTheMatchPaneIsReachableWithNoScript:
             seed_user,
         )
 
-        page = _open(auth_client, seed_user, line.id, tab="transfers")
+        page = opened_page(auth_client, seed_user, line.id, tab="transfers")
 
         assert f'id="rec-match-{line.id}"' in page, (
             "the pane itself is not in the document"
@@ -161,7 +160,7 @@ class TestTheMatchPaneIsReachableWithNoScript:
         )
 
         fragment = auth_client.post(
-            _match_url(seed_user["account"].id, line.id),
+            match_url(seed_user["account"].id, line.id),
             data={"csrf_token": "x"},
         ).get_data(as_text=True)
 
@@ -171,7 +170,7 @@ class TestTheMatchPaneIsReachableWithNoScript:
             "pay period, so this case cannot grade the widening"
         )
 
-        page = _open(auth_client, seed_user, line.id, tab="transfers")
+        page = opened_page(auth_client, seed_user, line.id, tab="transfers")
 
         assert later_row in page, (
             "the scriptless render is bounded to the line's own pay period, "
@@ -188,7 +187,7 @@ class TestTheMatchPaneIsReachableWithNoScript:
         """
         line = self._a_proposed_card(seed_user)
 
-        page = _open(auth_client, seed_user, line.id)
+        page = opened_page(auth_client, seed_user, line.id)
 
         tokens = re.findall(rf'name="rows-{line.id}" value="([^"]+)"', page)
         assert tokens, "the opened card offered no rows at all"
@@ -231,7 +230,7 @@ class TestTheMatchPaneIsReachableWithNoScript:
         """
         line = self._a_proposed_card(seed_user)
 
-        page = _open(auth_client, seed_user, line.id)
+        page = opened_page(auth_client, seed_user, line.id)
 
         assert f'name="consent-{line.id}"' in page, (
             "the opened card submits no reviewed difference at all"
@@ -255,7 +254,7 @@ class TestTheMatchPaneIsReachableWithNoScript:
         a_transaction(seed_user, name="Electricity bill", amount="57.96")
         db.session.commit()
 
-        page = _open(auth_client, seed_user, 999_999)
+        page = opened_page(auth_client, seed_user, 999_999)
 
         assert "rec-match-waiting" in page, (
             "the page did not fall back to the ordinary placeholder"
@@ -285,7 +284,7 @@ class TestTheMatchPaneIsReachableWithNoScript:
         )
         db.session.commit()
 
-        page = _open(auth_client, seed_user, theirs.id)
+        page = opened_page(auth_client, seed_user, theirs.id)
 
         assert f'id="rec-match-{theirs.id}"' not in page, (
             "another owner's line opened a pane on this account's page"
@@ -299,7 +298,7 @@ class TestTheMatchPaneIsReachableWithNoScript:
             seed_user, merchant="Kroger", amount="-12.34",
         )
         db.session.commit()
-        assert f'id="rec-match-{mine.id}"' in _open(
+        assert f'id="rec-match-{mine.id}"' in opened_page(
             auth_client, seed_user, mine.id,
         ), "?open= renders no pane for the owner's own line either"
 
@@ -314,7 +313,7 @@ class TestTheMatchPaneIsReachableWithNoScript:
         a_transaction(seed_user, name="Electricity bill", amount="57.96")
         db.session.commit()
 
-        page = _open(auth_client, seed_user, line.id, tab="explained")
+        page = opened_page(auth_client, seed_user, line.id, tab="explained")
 
         assert f'id="rec-match-{line.id}"' not in page
         assert "rec-match-waiting" not in page, (
@@ -344,8 +343,8 @@ class TestTheMatchPaneIsReachableWithNoScript:
             seed_user,
         )
 
-        opened = _open(auth_client, seed_user, line.id, tab="transfers")
-        shut = _page(auth_client, seed_user, "transfers")
+        opened = opened_page(auth_client, seed_user, line.id, tab="transfers")
+        shut = reconcile_page(auth_client, seed_user, "transfers")
 
         account_id = seed_user["account"].id
         assert (
@@ -380,8 +379,8 @@ class TestTheScriptlessPathRECORDSTheMatch:
         """`-$793.23` explained by `-$93.23` + `-$700.00`, from the page alone."""
         line, _ = _a_card_payment_and_a_payback_another_period_holds(seed_user)
 
-        page = _open(auth_client, seed_user, line.id, tab="transfers")
-        tokens = _row_tokens(page, line.id)
+        page = opened_page(auth_client, seed_user, line.id, tab="transfers")
+        tokens = row_tokens(page, line.id)
         assert len(tokens) == 2, (
             f"the opened card offered {len(tokens)} rows, not the two paybacks"
         )
@@ -391,7 +390,7 @@ class TestTheScriptlessPathRECORDSTheMatch:
         # is whichever one the PAGE checked -- which is the whole finding:
         # hand-writing ``verb=match`` grades the door and not the screen, and
         # a parked card's own suggestion is TRANSFER, a verb with no door.
-        applied = _post(
+        applied = press_apply(
             auth_client, seed_user,
             reconcile_form_fields(page)
             + [(f"rows-{line.id}", token) for token in tokens]
@@ -420,8 +419,8 @@ class TestTheScriptlessPathRECORDSTheMatch:
         """
         line, _ = _a_card_payment_and_a_payback_another_period_holds(seed_user)
 
-        opened = _open(auth_client, seed_user, line.id, tab="transfers")
-        shut = _page(auth_client, seed_user, "transfers")
+        opened = opened_page(auth_client, seed_user, line.id, tab="transfers")
+        shut = reconcile_page(auth_client, seed_user, "transfers")
 
         assert re.search(
             rf'id="verb-{line.id}-match"[^>]*\schecked', opened,
@@ -470,8 +469,8 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         Returns:
             ``(page, token_93, token_700)``.
         """
-        page = _open(auth_client, seed_user, line.id, tab="transfers")
-        tokens = _row_tokens(page, line.id)
+        page = opened_page(auth_client, seed_user, line.id, tab="transfers")
+        tokens = row_tokens(page, line.id)
         by_figure = {token.split(":")[2]: token for token in tokens}
         assert set(by_figure) == {"-93.23", "-700.00"}, (
             f"the opened card offered {tokens}, not the two paybacks"
@@ -505,7 +504,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         page, token_93, token_700 = self._opened_tokens(
             auth_client, seed_user, line,
         )
-        response = _post(
+        response = press_apply(
             auth_client, seed_user,
             reconcile_form_fields(page)
             + [(f"rows-{line.id}", token_93), ("ok", str(line.id))],
@@ -539,7 +538,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         assert self._ticked(body, line.id) == [token_93], (
             "the refused press did not come back with the owner's tick"
         )
-        assert token_700 in _row_tokens(body, line.id), (
+        assert token_700 in row_tokens(body, line.id), (
             "the unticked payback is no longer offered"
         )
         # **The sums block, and not the figures the row list prints anyway**:
@@ -568,7 +567,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
             auth_client, seed_user,
         )
 
-        applied = _post(
+        applied = press_apply(
             auth_client, seed_user,
             reconcile_form_fields(body)
             + [(f"consent-{line.id}", "-700.00"), ("ok", str(line.id))],
@@ -607,7 +606,7 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         db.session.commit()
 
         refused = auth_client.post(
-            _url(seed_user["account"].id) + f"?open={line.id}",
+            reconcile_url(seed_user["account"].id) + f"?open={line.id}",
             data=MultiDict(
                 [("csrf_token", "x")]
                 + reconcile_form_fields(body)
@@ -643,9 +642,9 @@ class TestARefusedApplyKeepsTheOwnersTicks:
             auth_client, seed_user,
         )
 
-        refused = _post(
+        refused = press_apply(
             auth_client, seed_user,
-            _choosing(
+            choosing(
                 reconcile_form_fields(body), f"rows-{line.id}", token_700,
             ) + [(f"consent-{line.id}", "-700.00"), ("ok", str(line.id))],
             body, opened=line.id,
@@ -676,18 +675,18 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         """
         line, _, _ = a_payroll_deposit(seed_user)
         first = priced_pane(auth_client, seed_user, line)
-        tokens = _row_tokens(first, line.id)
+        tokens = row_tokens(first, line.id)
         chosen = f"0.05@{tokens[0]}"
         assert chosen in consent_options(
             priced_pane(auth_client, seed_user, line, rows=tokens), line.id,
         ), "the act this case picks is not one the pane offers"
 
         pane = auth_client.post(
-            _match_url(seed_user["account"].id, line.id),
+            match_url(seed_user["account"].id, line.id),
             data=MultiDict(
                 [("csrf_token", "x"), (f"q-{line.id}", "Data"),
                  (f"line-{line.id}",
-                  _line_token(_page(auth_client, seed_user), line.id))]
+                  _line_token(reconcile_page(auth_client, seed_user), line.id))]
                 + [(f"rows-{line.id}", token) for token in tokens]
                 + [(f"consent-{line.id}", chosen)]
             ),
@@ -717,12 +716,12 @@ class TestARefusedApplyKeepsTheOwnersTicks:
             seed_user, merchant="Kroger", amount="-12.34",
         )
         db.session.commit()
-        page = _open(auth_client, seed_user, opened.id)
-        (token,) = _row_tokens(page, opened.id)
+        page = opened_page(auth_client, seed_user, opened.id)
+        (token,) = row_tokens(page, opened.id)
 
-        applied = _post(
+        applied = press_apply(
             auth_client, seed_user,
-            _choosing(
+            choosing(
                 reconcile_form_fields(page), f"verb-{other.id}", "skip",
             ) + [(f"rows-{opened.id}", token), ("ok", str(other.id))],
             page, opened=opened.id,
@@ -751,14 +750,14 @@ class TestARefusedApplyKeepsTheOwnersTicks:
             seed_user, merchant="Kroger", amount="-12.34",
         )
         db.session.commit()
-        page = _open(auth_client, seed_user, opened.id)
+        page = opened_page(auth_client, seed_user, opened.id)
 
         # POSTED DIRECTLY: the token is one no page renders.
         refused = auth_client.post(
-            _url(seed_user["account"].id) + f"?open={opened.id}",
+            reconcile_url(seed_user["account"].id) + f"?open={opened.id}",
             data=MultiDict(
                 [("csrf_token", "x")]
-                + _choosing(
+                + choosing(
                     reconcile_form_fields(page), f"verb-{other.id}", "skip",
                 )
                 + [(f"rows-{opened.id}", "not-a-token"), ("ok", str(other.id))]

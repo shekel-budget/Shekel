@@ -32,6 +32,15 @@ from app.services.one_time_transfer import (
 )
 from app.services.pay_calendar import calendar_for
 from tests._companions import text_of
+from tests._definition_edits import edit_door, post_edit, save_edit
+from tests._held_clock import signed_in_on
+from tests._recurring_items import (
+    empty_savings,
+    every_row_of,
+    price_read_at,
+    recurring_item,
+    row_answering,
+)
 from tests._statement_forms import form_fields
 from tests._test_helpers import (
     derived_span,
@@ -41,20 +50,11 @@ from tests._test_helpers import (
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests.test_routes._notices import LEFT_IN_PLACE
-from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
-from tests.test_routes.test_a_line_re_dated import _pay, _rows
-from tests.test_routes.test_an_answer_takes_the_whole_edit import (
-    _answered,
-    _savings,
-    _type_over,
-)
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _saved, _url
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _move, _reads, _row_of
-# Pylint: ``shekel-private-module-import`` -- the one planter of a repeat unit the
-# application does not model.
-# pylint: disable=shekel-private-module-import
-from tests.test_routes.test_recurrence_picker._helpers import _unmodelled_unit_id
+from tests.test_routes._repeats_on_page import unmodelled_unit_id
+from tests.test_routes.test_a_change_of_rhythm import _repeats
+from tests.test_routes.test_a_line_re_dated import _pay
+from tests.test_routes.test_an_answer_takes_the_whole_edit import _answered, _type_over
+from tests.test_routes.test_card_repeating_row_moved import _move
 
 _JAN_9 = date(2026, 1, 9)
 _FEB_6 = date(2026, 2, 6)
@@ -85,16 +85,16 @@ def _paydays(seed_user):
 @pytest.fixture(name="on_feb_21", autouse=True)
 def _on_feb_21(auth_client):
     """Today is Feb 21, inside Feb 20's paycheck."""
-    with _later(auth_client, _FEB_21):
+    with signed_in_on(auth_client, _FEB_21):
         yield
 
 
 @pytest.fixture(name="paying")
 def _paid_four(auth_client, seed_user):
     """$100.00 every paycheck from Jan 9, its first four paid."""
-    paying = _made(seed_user, "transfer", EVERY_PERIOD, _JAN_9, "100.00")
+    paying = recurring_item(seed_user, "transfer", EVERY_PERIOD, _JAN_9, "100.00")
     for day in (_JAN_9, date(2026, 1, 23), _FEB_6, _FEB_20):
-        _pay(auth_client, _row_of(paying, day))
+        _pay(auth_client, row_answering(paying, day))
     return paying
 
 
@@ -103,7 +103,7 @@ def _one_time_transfer(seed_user, period, price, *, made_on):
     template = place_one_time_transfer(
         OneTimeTransferToPlace(
             user_id=seed_user["user"].id, from_account_id=seed_user["account"].id,
-            to_account_id=_savings(seed_user).id, name="New tires",
+            to_account_id=empty_savings(seed_user).id, name="New tires",
             amount=Decimal(price), category_id=None,
         ),
         derived_span(period), scenario_id=seed_user["scenario"].id,
@@ -118,14 +118,14 @@ def _one_time_transfer(seed_user, period, price, *, made_on):
 
 def _stopped(client, paying, **typed):
     """Choose "Does not repeat" on the edit page and save it."""
-    _saved(client, paying, recurrence_unit="", **typed)
+    save_edit(client, paying, recurrence_unit="", **typed)
     assert paying.recurrence_rule is None
 
 
 def _owed(definition):
     """``(day, amount)`` of each live unpaid row, by day and then by amount."""
     return sorted(
-        (row.occurs_on, _reads(row, _FEB_21)) for row in _rows(definition).values()
+        (row.occurs_on, price_read_at(row, _FEB_21)) for row in every_row_of(definition).values()
         if not row.is_deleted and not row.status.is_settled
     )
 
@@ -137,11 +137,11 @@ def _at(amount, *days):
 
 def _asked_about(client, definition, **typed):
     """The rows the save's page asks about, and its text; nothing is saved."""
-    response = _edit(client, definition, **typed)
+    response = post_edit(client, definition, **typed)
     db.session.expire_all()
     asked = {
         int(name.removeprefix("conflict_decision_"))
-        for name, _ in form_fields(response.data.decode(), _url(definition))
+        for name, _ in form_fields(response.data.decode(), edit_door(definition))
         if name.startswith("conflict_decision_")
     }
     return asked, html.unescape(text_of(response.data.decode()))
@@ -154,14 +154,16 @@ def _keep(row):
 
 def _asks_nothing_more(client, definition):
     """Save a new name, then a new amount: neither asks, and what was kept stays as it was."""
-    kept = [row for row in _rows(definition).values()
+    kept = [row for row in every_row_of(definition).values()
             if row.is_override and row.place_in_line is None and not row.is_deleted]
-    before = {row.id: (row.occurs_on, _reads(row, _FEB_21)) for row in kept}
+    before = {row.id: (row.occurs_on, price_read_at(row, _FEB_21)) for row in kept}
     assert before
-    _saved(client, definition, name=f"{definition.name} again")
-    _saved(client, definition, amount="275.00")
+    save_edit(client, definition, name=f"{definition.name} again")
+    save_edit(client, definition, amount="275.00")
     assert before == {
-        row.id: (row.occurs_on, _reads(row, _FEB_21)) for row in _rows(definition).values()
+        row.id: (row.occurs_on, price_read_at(row, _FEB_21)) for row in every_row_of(
+            definition,
+        ).values()
         if row.id in before
     }
 
@@ -176,7 +178,7 @@ class TestARowChangedByHand:
         self, auth_client, paying, amount, monthly,
     ):
         """Typed as $80.00: April is $80.00 and the 25th's, once its owner says keep."""
-        april = _row_of(paying, _APR_3)
+        april = row_answering(paying, _APR_3)
         _type_over(auth_client, april, "80.00")
         _stopped(auth_client, paying)
 
@@ -193,7 +195,7 @@ class TestARowChangedByHand:
 
     def test_one_only_moved_is_kept_at_what_it_cost(self, auth_client, paying, paydays):
         """Moved to Apr 17's paycheck: $100.00 beside $250.00 a month, never $250.00."""
-        april = _move(auth_client, _row_of(paying, _APR_3), paydays[_APR_17])
+        april = _move(auth_client, row_answering(paying, _APR_3), paydays[_APR_17])
         _stopped(auth_client, paying)
 
         asked, page = _asked_about(auth_client, paying, **_monthly(amount="250.00"))
@@ -205,12 +207,12 @@ class TestARowChangedByHand:
         assert _owed(paying) == sorted(
             [*_at("100.00", _APR_3), *_at("250.00", *_MONTHLY_DATES)]
         )
-        assert _row_of(paying, _APR_3).pay_period_id == paydays[_APR_17].id
+        assert row_answering(paying, _APR_3).pay_period_id == paydays[_APR_17].id
         _asks_nothing_more(auth_client, paying)
 
     def test_removed_it_goes(self, auth_client, paying, paydays):
         """Answered "Remove it": the schedule's dates alone, and a rename brings nothing back."""
-        april = _move(auth_client, _row_of(paying, _APR_3), paydays[_APR_17])
+        april = _move(auth_client, row_answering(paying, _APR_3), paydays[_APR_17])
         _stopped(auth_client, paying)
 
         _answered(
@@ -219,7 +221,7 @@ class TestARowChangedByHand:
         )
 
         assert _owed(paying) == _at("250.00", *_MONTHLY_DATES)
-        _saved(auth_client, paying, name="Rent again")
+        save_edit(auth_client, paying, name="Rent again")
         assert _owed(paying) == _at("250.00", *_MONTHLY_DATES)
 
     def test_one_kept_is_asked_about_once_more_after_a_stop(self, auth_client, paying):
@@ -227,7 +229,7 @@ class TestARowChangedByHand:
 
         "Keep" was beside what that schedule had due, and it is gone (the card's Decision).
         """
-        april = _row_of(paying, _APR_3)
+        april = row_answering(paying, _APR_3)
         _type_over(auth_client, april, "80.00")
         _stopped(auth_client, paying)
         _answered(auth_client, paying, _keep(april), **_monthly())
@@ -266,30 +268,30 @@ class TestWhatIsNotAsked:
 
     def test_one_holding_a_note_is_named_and_keeps_its_price(self, auth_client, paying):
         """Apr 3's note keeps it, at the $100.00 it cost, and the notice says why."""
-        _row_of(paying, _APR_3).notes = "ask about the fee"
+        row_answering(paying, _APR_3).notes = "ask about the fee"
         db.session.commit()
         # A date typed later than Apr 3 leaves it when the schedule stops.
         _stopped(auth_client, paying, effective_from="2026-04-20")
 
-        landed = _saved(auth_client, paying, **_monthly(amount="250.00"))
+        landed = save_edit(auth_client, paying, **_monthly(amount="250.00"))
 
         assert LEFT_IN_PLACE in landed
         assert "or it keeps the price it had before this schedule began." in landed
         assert _owed(paying) == sorted(
             [*_at("100.00", _APR_3), *_at("250.00", *_MONTHLY_DATES)]
         )
-        _saved(auth_client, paying, name="Rent again")
-        assert _reads(_row_of(paying, _APR_3), _FEB_21) == Decimal("100.00")
+        save_edit(auth_client, paying, name="Rent again")
+        assert price_read_at(row_answering(paying, _APR_3), _FEB_21) == Decimal("100.00")
 
     def test_one_kept_off_a_repeat_the_app_cannot_read(
         self, app, auth_client, seed_user, paying,
     ):
         """No place is off the schedule already; one with a place is for the new one to ask."""
-        off, on = _row_of(paying, _APR_3), _row_of(paying, _MAR_20)
+        off, on = row_answering(paying, _APR_3), row_answering(paying, _MAR_20)
         _type_over(auth_client, off, "80.00")
         _type_over(auth_client, on, "90.00")
         off.place_in_line = None
-        paying.recurrence_rule.newest.unit_id = _unmodelled_unit_id()
+        paying.recurrence_rule.newest.unit_id = unmodelled_unit_id()
         db.session.flush()
 
         with app.test_request_context():
@@ -306,9 +308,9 @@ class TestTheAmountBesideIt:
     @pytest.fixture(name="overdue")
     def _overdue(self, auth_client, seed_user):
         """$500.00 every paycheck, Feb 6's never paid and Feb 20's paid, then stopped."""
-        paying = _made(seed_user, "transfer", EVERY_PERIOD, _JAN_9, "500.00")
+        paying = recurring_item(seed_user, "transfer", EVERY_PERIOD, _JAN_9, "500.00")
         for day in (_JAN_9, date(2026, 1, 23), _FEB_20):
-            _pay(auth_client, _row_of(paying, day))
+            _pay(auth_client, row_answering(paying, day))
         _stopped(auth_client, paying)
         assert _owed(paying) == _at("500.00", _FEB_6)
         return paying
@@ -320,13 +322,13 @@ class TestTheAmountBesideIt:
         self, auth_client, overdue, effective_from, costs,
     ):
         """Monthly from Feb 6 at $300.00: Feb 6's stays $500.00 unless a day typed reaches it."""
-        _saved(auth_client, overdue, **_monthly(
+        save_edit(auth_client, overdue, **_monthly(
             "2026-02-06", amount="300.00", effective_from=effective_from,
         ))
 
         assert _owed(overdue)[:2] == [*_at(costs, _FEB_6), *_at("300.00", _MAR_6)]
-        assert _row_of(overdue, _FEB_6).place_in_line == 1
-        _saved(auth_client, overdue, name="Rent again")
+        assert row_answering(overdue, _FEB_6).place_in_line == 1
+        save_edit(auth_client, overdue, name="Rent again")
         assert _owed(overdue)[:2] == [*_at(costs, _FEB_6), *_at("300.00", _MAR_6)]
 
     def test_a_first_date_just_gone_costs_the_new_amount(
@@ -338,7 +340,7 @@ class TestTheAmountBesideIt:
         """
         once = _one_time_transfer(seed_user, paydays[_MAR_6], "500.00", made_on=_FEB_6)
 
-        _saved(
+        save_edit(
             auth_client, once, starts_on="2026-02-20", amount="300.00",
             **_repeats(RecurrenceUnitEnum.PERIOD),
         )
@@ -357,11 +359,11 @@ class TestTheAmountBesideIt:
         yesterday, $500.00 is what the transfer cost.
         """
         once = _one_time_transfer(seed_user, paydays[_APR_3], "500.00", made_on=made_on)
-        transfer, = _rows(once).values()
+        transfer, = every_row_of(once).values()
         transfer.notes = "ask about the alignment"
         db.session.commit()
 
-        landed = _saved(auth_client, once, **_monthly(amount="250.00"))
+        landed = save_edit(auth_client, once, **_monthly(amount="250.00"))
 
         assert LEFT_IN_PLACE in landed
         assert _owed(once) == sorted([*_at(kept_at, _APR_3), *_at("250.00", *_MONTHLY_DATES)])
@@ -377,7 +379,7 @@ class TestTheAmountBesideIt:
         db.session.commit()
         _stopped(auth_client, paying)
 
-        page = html.unescape(_saved(auth_client, paying, **_monthly(**amount)))
+        page = html.unescape(save_edit(auth_client, paying, **_monthly(**amount)))
 
         assert dict(_owed(paying))[date(2026, 6, 25)] == Decimal(june)
         went = (

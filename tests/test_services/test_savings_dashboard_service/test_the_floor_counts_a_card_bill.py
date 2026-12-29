@@ -33,16 +33,14 @@ from app.utils.dates import display_today
 from tests._card_charges import plan_charge
 from tests._card_payments import worked_out_payment
 from tests._card_terms import a_visa
+from tests._recurring_items import repeating_transfer
 from tests._test_helpers import (
     create_savings_account,
     freeze_today,
     make_expense_template,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
-from tests.test_services.test_the_recurring_page_counts_a_card_bill_once import (
-    _phone_on_the_card,
-    _plain_transfer,
-)
+from tests.test_services.test_the_recurring_page_counts_a_card_bill_once import _phone_on_the_card
 
 _JAN_5 = date(2026, 1, 5)
 _HUNDRED_A_PAYCHECK = Decimal("216.67")  # a month: 100 * 26 / 12
@@ -107,7 +105,7 @@ def test_a_card_paid_from_savings_counts_none_of_its_bills(seed_user, monkeypatc
 
     assert _floor(seed_user) == _FIFTY_A_PAYCHECK
 
-    _plain_transfer(
+    repeating_transfer(
         seed_user, card, "100.00", MONTHLY, "Extra to the Visa", fires_on_day=15,
     )
 
@@ -148,7 +146,7 @@ def test_a_fixed_amount_sent_to_the_card_is_not_counted(seed_user, monkeypatch):
     card = a_visa(seed_user)
     _phone_on_the_card(seed_user, card)
     worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-    _plain_transfer(
+    repeating_transfer(
         seed_user, card, "500.00", MONTHLY, "Extra to the Visa", fires_on_day=15,
     )
 
@@ -157,6 +155,6 @@ def test_a_fixed_amount_sent_to_the_card_is_not_counted(seed_user, monkeypatch):
     savings = create_savings_account(
         seed_user, db.session, "Savings", Decimal("500.00"),
     )
-    _plain_transfer(seed_user, savings, "50.00", EVERY_PERIOD, "To savings")
+    repeating_transfer(seed_user, savings, "50.00", EVERY_PERIOD, "To savings")
 
     assert _floor(seed_user) == _HUNDRED_A_PAYCHECK + _FIFTY_A_PAYCHECK

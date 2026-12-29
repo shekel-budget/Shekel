@@ -19,13 +19,10 @@ from app.models.salary_raise import SalaryRaise
 from app.services.retirement_plan import load_retirement_inputs, picture_at
 from app.utils.dates import display_today
 from tests._empty import EMPTY_LIST
+from tests._salary_profiles import main_job_profile
+from tests.test_routes._retirement_page import RAISE_ROW_MARKUP, matched_401k
 
-from ._helpers import (
-    _RAISE_ROW_MARKUP,
-    _create_salary_profile,
-    _create_pension,
-    _create_retirement_account,
-)
+from ._helpers import _create_pension
 
 
 class TestReturnRateClarity:
@@ -40,9 +37,9 @@ class TestReturnRateClarity:
         blended rate with its provenance caption.  With a single account
         at 7% the weighted average IS 7% -> "%.2f" renders "7.00%".
         """
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         _create_pension(seed_user, db.session, salary_profile=profile)
-        _create_retirement_account(seed_user, db.session)
+        matched_401k(seed_user, db.session)
         resp = auth_client.get("/retirement")
         assert resp.status_code == 200
         html = resp.data.decode()
@@ -52,7 +49,7 @@ class TestReturnRateClarity:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_per_account_rate_displayed_on_dashboard(self, auth_client, seed_user):
         """Each retirement account row shows its configured annual return rate."""
-        _create_retirement_account(seed_user, db.session)
+        matched_401k(seed_user, db.session)
         settings = db.session.query(UserSettings).filter_by(
             user_id=seed_user["user"].id
         ).first()
@@ -71,7 +68,7 @@ class TestReturnRateClarity:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_per_account_rate_accuracy_multiple_accounts(self, auth_client, seed_user):
         """Multiple accounts with different rates each show their own rate."""
-        _create_retirement_account(
+        matched_401k(
             seed_user, db.session, type_name="401(k)",
         )
         # Create a second account with a different rate.
@@ -119,7 +116,7 @@ class TestReturnRateClarity:
         include), so a full page load must contain zero hx-swap-oob
         attributes while still rendering the stable income panel shell.
         """
-        _create_retirement_account(seed_user, db.session)
+        matched_401k(seed_user, db.session)
         settings = db.session.query(UserSettings).filter_by(
             user_id=seed_user["user"].id
         ).first()
@@ -140,7 +137,7 @@ class TestReturnRateClarity:
         assumptions rail's what-if inputs (audit ruling 7) -- the SWR row
         input, the what-if-only return input, and the lever steppers.
         """
-        _create_retirement_account(seed_user, db.session)
+        matched_401k(seed_user, db.session)
         resp = auth_client.get("/retirement")
         assert resp.status_code == 200
         html = resp.data.decode()
@@ -154,7 +151,7 @@ class TestReturnRateClarity:
         """A user-created Retirement type with is_pretax=True is flagged
         as traditional (pre-tax) in the gap analysis projections."""
         with app.app_context():
-            _create_salary_profile(seed_user, db.session)
+            main_job_profile(seed_user)
             settings = db.session.query(UserSettings).filter_by(
                 user_id=seed_user["user"].id,
             ).one()
@@ -202,7 +199,7 @@ class TestReturnRateClarity:
     def test_gap_analysis_posttax_type(self, app, seed_user):
         """A Retirement type with is_pretax=False is NOT flagged as traditional."""
         with app.app_context():
-            _create_salary_profile(seed_user, db.session)
+            main_job_profile(seed_user)
             settings = db.session.query(UserSettings).filter_by(
                 user_id=seed_user["user"].id,
             ).one()
@@ -291,7 +288,7 @@ class TestTheRailStatesEachRecurringRaisesEndYear:
         ``ck_salary_raises_terminal_year_not_before_effective``, which is a
         test that expires rather than one that measures.
         """
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         merit = db.session.query(RaiseType).filter_by(name="merit").one()
         starts = effective_year or (display_today().year + 1)
         db.session.add(SalaryRaise(
@@ -311,7 +308,7 @@ class TestTheRailStatesEachRecurringRaisesEndYear:
 
         The row is a ``<form>`` since plan step salary:S3-f-3 gave it a Save.
         """
-        rows = re.findall(_RAISE_ROW_MARKUP, html, re.S)
+        rows = re.findall(RAISE_ROW_MARKUP, html, re.S)
         assert len(rows) == 1, f"expected one raise row, found {len(rows)}"
         return rows[0]
 
@@ -372,7 +369,7 @@ class TestTheRailStatesEachRecurringRaisesEndYear:
         as the feature having disappeared rather than as there being nothing
         to say.
         """
-        _create_salary_profile(seed_user, db.session)
+        main_job_profile(seed_user)
         db.session.commit()
 
         html = auth_client.get("/retirement").data.decode()
@@ -387,7 +384,7 @@ class TestTheRailStatesEachRecurringRaisesEndYear:
         one-time raise an end year, so a row for one would state a question
         that cannot be answered.
         """
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         merit = db.session.query(RaiseType).filter_by(name="merit").one()
         db.session.add(SalaryRaise(
             salary_profile_id=profile.id,
@@ -559,7 +556,7 @@ class TestAssumptionSaves:
         update_settings path resolves provenance itself -- it does not
         ride the dashboard context).
         """
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         _create_pension(seed_user, db.session, salary_profile=profile)
         resp = auth_client.post(
             "/retirement/settings",
@@ -583,7 +580,7 @@ class TestAssumptionSaves:
         settings column untouched, and the reloaded page projects from
         the new resolved date (recomputed countdown header).
         """
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         pension = _create_pension(seed_user, db.session, salary_profile=profile)
         settings = db.session.query(UserSettings).filter_by(
             user_id=seed_user["user"].id,
@@ -629,7 +626,7 @@ class TestAssumptionSaves:
         hire date, so the shared pension validator rejects it at 422
         and nothing persists.
         """
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         pension = PensionProfile(
             user_id=seed_user["user"].id,
             salary_profile_id=profile.id,
@@ -663,7 +660,7 @@ class TestAssumptionSaves:
         the 2018 hire, but precedes the earliest date -- the shared
         pension validator rejects it at 422 and nothing persists.
         """
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         pension = PensionProfile(
             user_id=seed_user["user"].id,
             salary_profile_id=profile.id,

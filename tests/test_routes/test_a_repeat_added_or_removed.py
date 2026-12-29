@@ -33,16 +33,14 @@ from app.services import (
 )
 from tests._card_payments import checking_and_card, payday_payoff
 from tests._card_terms import a_visa
+from tests._definition_edits import save_edit
+from tests._held_clock import held_at
+from tests._recurring_items import price_read_at
 from tests._test_helpers import transfer_amount
 from tests._typed_balances import true_up_card
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _placement, _saved
-from tests.test_routes.test_card_repeating_row_moved import _reads
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _placement
 from tests.test_routes.test_card_row_moved import _move, _save_row, _save_transfer
-from tests.test_routes.test_card_row_with_no_date import (
-    _add_bill,
-    _add_extra_payment,
-    _held_at,
-)
+from tests.test_routes.test_card_row_with_no_date import _add_bill, _add_extra_payment
 from tests.test_routes.test_recurrence_clear import (
     _recurring_transfer_template,
     _savings_account,
@@ -63,14 +61,14 @@ _FEB_27 = date(2026, 2, 27)
 @pytest.fixture(name="on_feb_14")
 def _on_feb_14():
     """Today is Feb 14, inside Feb 13's paycheck."""
-    with _held_at(_FEB_14):
+    with held_at(_FEB_14):
         yield
 
 
 @pytest.fixture(name="on_feb_20")
 def _on_feb_20():
     """Today is Feb 20, inside Feb 13's paycheck."""
-    with _held_at(_FEB_20):
+    with held_at(_FEB_20):
         yield
 
 
@@ -84,7 +82,7 @@ def _added(kind, client, seed_user, period):
 
 def _made_monthly(client, template, first):
     """Save *template* as repeating every month from *first*, funded where each falls."""
-    _saved(
+    save_edit(
         client, template,
         recurrence_unit=str(ref_cache.recurrence_unit_id(RecurrenceUnitEnum.MONTH)),
         recurrence_placement=_placement(PeriodPlacementEnum.CONTAINING_DATE),
@@ -174,14 +172,14 @@ class TestARepeatTakesItIntoItsLine:
             (_FEB_27, 1), (date(2026, 3, 27), 2), (date(2026, 4, 27), 3),
         ]
 
-        _saved(auth_client, row.template, starts_on=_FEB_26.isoformat(), repeats_on="")
+        save_edit(auth_client, row.template, starts_on=_FEB_26.isoformat(), repeats_on="")
 
         assert _held(row) == (_FEB_26, _FEB_26, _FEB_26)
         assert row.place_in_line == 1
         assert _line(row.template) == [
             (_FEB_26, 1), (date(2026, 3, 26), 2), (date(2026, 4, 26), 3),
         ]
-        assert _reads(row, _FEB_14) == price
+        assert price_read_at(row, _FEB_14) == price
 
     @pytest.mark.usefixtures("on_feb_14")
     def test_one_on_no_date_of_the_repeats_is_left_out_of_it(
@@ -330,7 +328,7 @@ class TestARepeatRemoved:
         kept.notes = "Ask the bank"
         db.session.commit()
 
-        _saved(auth_client, template, recurrence_unit="")
+        save_edit(auth_client, template, recurrence_unit="")
 
         assert template.recurrence_rule is None
         assert _held(kept) == (None, _FEB_13, _FEB_13)
@@ -352,10 +350,10 @@ class TestARepeatRemoved:
         assert response.status_code == 200, response.data[:400]
         db.session.refresh(paid)
         assert paid.status_id == ref_cache.status_id(StatusEnum.DONE)
-        _saved(auth_client, template, recurrence_unit="")
+        save_edit(auth_client, template, recurrence_unit="")
         assert _held(paid) == (None, _FEB_13, _FEB_13)
 
-        _saved(
+        save_edit(
             auth_client, template,
             recurrence_unit=str(
                 ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD),
@@ -384,12 +382,12 @@ class TestARepeatRemoved:
         kept = self._on(template, _FEB_13)
         kept.notes = "Ask the bank"
         db.session.commit()
-        _saved(auth_client, template, recurrence_unit="")
+        save_edit(auth_client, template, recurrence_unit="")
         _move(auth_client, kept, seed_periods[4])
         assert _held(kept) == (None, None, _FEB_27)
         assert kept.place_in_line is None
 
-        _saved(
+        save_edit(
             auth_client, template,
             recurrence_unit=str(
                 ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD),
@@ -414,7 +412,7 @@ class TestARepeatRemoved:
         beside it, through a rename and a new price that reaches the repeat's rows alone.
         """
         template = self._every_payday(seed_user)
-        _saved(auth_client, template, recurrence_unit="")
+        save_edit(auth_client, template, recurrence_unit="")
         by_hand, following = (
             db.session.query(Transfer).filter_by(
                 transfer_template_id=template.id, occurs_on=day,
@@ -425,15 +423,15 @@ class TestARepeatRemoved:
         assert _held(following) == (None, None, _FEB_27)
 
         _made_monthly(auth_client, template, _FEB_27)
-        _saved(auth_client, template, name="Sweep again")
-        _saved(auth_client, template, amount="70.00")
+        save_edit(auth_client, template, name="Sweep again")
+        save_edit(auth_client, template, amount="70.00")
 
         assert _held(by_hand) == (_FEB_27, _FEB_27, _FEB_27)
         assert _held(following) == (_FEB_27, None, _FEB_27)
         assert (by_hand.place_in_line, following.place_in_line) == (1, None)
         assert not (by_hand.is_deleted or following.is_deleted)
-        assert _reads(by_hand, _FEB_14) == Decimal("70.00")
-        assert _reads(following, _FEB_14) == Decimal("50.00")
+        assert price_read_at(by_hand, _FEB_14) == Decimal("70.00")
+        assert price_read_at(following, _FEB_14) == Decimal("50.00")
 
     @pytest.mark.usefixtures("on_feb_14")
     def test_what_each_transfer_keeps(self, seed_user, seed_periods):

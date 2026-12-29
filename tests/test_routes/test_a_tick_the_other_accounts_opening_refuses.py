@@ -32,11 +32,12 @@ from app.models.transfer import Transfer
 from app.services import transfer_service
 from tests._card_terms import a_visa
 from tests._events import events_of
+from tests._held_clock import held_at
 from tests._test_helpers import create_account_of_type, restate_account_opening
 from tests._typed_balances import true_up_card
 from tests.test_routes._not_in_the_balance import not_in_it, says_it_is_not_in
 from tests.test_routes.test_card_repeating_row_moved import _save
-from tests.test_routes.test_card_row_with_no_date import _add_bill, _held_at
+from tests.test_routes.test_card_row_with_no_date import _add_bill
 from tests.test_routes.test_cc5_4a5c_reconcile_panel import _panel, _payload, _post
 
 _JAN_5 = date(2026, 1, 5)
@@ -52,7 +53,7 @@ pytestmark = pytest.mark.usefixtures("on_jan_22")
 @pytest.fixture(name="on_jan_22")
 def _on_jan_22():
     """Today is Jan 22, inside Jan 16's paycheck."""
-    with _held_at(_JAN_22):
+    with held_at(_JAN_22):
         yield
 
 

@@ -15,7 +15,10 @@ from app.models.ref import CalcMethod, PaycheckLineKind, RaiseType
 from app.models.salary_raise import SalaryRaise
 from app.services import retirement_plan, retirement_readiness
 
-from ._helpers import _create_salary_profile, _create_pension, _create_retirement_account
+from tests._salary_profiles import main_job_profile
+from tests.test_routes._retirement_page import matched_401k
+
+from ._helpers import _create_pension
 
 
 class TestRetirementDashboard:
@@ -59,7 +62,7 @@ class TestRetirementDashboard:
         the dollar, and the line names the 48 months before the date that it is
         of (ruling#7191): July 2044 through June 2048.
         """
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         _create_pension(seed_user, db.session, salary_profile=profile)
         resp = auth_client.get("/retirement")
         assert resp.status_code == 200
@@ -85,8 +88,8 @@ class TestRetirementDashboard:
         never the funded one, and the stepper input survives the None
         solved amount.
         """
-        _create_salary_profile(seed_user, db.session)
-        _create_retirement_account(seed_user, db.session)
+        main_job_profile(seed_user)
+        matched_401k(seed_user, db.session)
         settings = db.session.query(UserSettings).filter_by(
             user_id=seed_user["user"].id,
         ).one()
@@ -139,7 +142,7 @@ class TestRetirementDashboard:
         RESOLVED (pension) date and the caption naming the pension it
         updates, linked to its edit page.
         """
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         pension = _create_pension(seed_user, db.session, salary_profile=profile)
         resp = auth_client.get("/retirement")
         assert resp.status_code == 200
@@ -155,7 +158,7 @@ class TestRetirementDashboard:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_settings_owned_date_row_keeps_the_editable_input(self, auth_client, seed_user):
         """Without a pension date the editable input + Save remain."""
-        _create_salary_profile(seed_user, db.session)
+        main_job_profile(seed_user)
         settings = db.session.query(UserSettings).filter_by(
             user_id=seed_user["user"].id,
         ).one()
@@ -197,7 +200,7 @@ class TestPensionCRUD:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_create_pension(self, auth_client, seed_user):
         """POST creates a new pension profile."""
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         resp = auth_client.post("/retirement/pension", data={
             "name": "LGERS",
             "salary_profile_id": str(profile.id),
@@ -221,7 +224,7 @@ class TestPensionCRUD:
         equivalent.  Arithmetic: 2.5 / 100 = 0.025 (stored at the
         column's ``Numeric(7, 5)`` precision as ``0.02500``).
         """
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         resp = auth_client.post("/retirement/pension", data={
             "name": "C12-2 Pension",
             "salary_profile_id": str(profile.id),
@@ -243,7 +246,7 @@ class TestPensionCRUD:
         ``benefit_multiplier`` percent input to its fraction equivalent
         on the update path too.  Arithmetic: 3.5 / 100 = 0.035.
         """
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         pension = _create_pension(seed_user, db.session, salary_profile=profile)
         resp = auth_client.post(f"/retirement/pension/{pension.id}", data={
             "name": pension.name,
@@ -272,7 +275,7 @@ class TestPensionCRUD:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_update_pension(self, auth_client, seed_user):
         """POST update modifies pension fields."""
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         pension = _create_pension(seed_user, db.session, salary_profile=profile)
         resp = auth_client.post(f"/retirement/pension/{pension.id}", data={
             "name": "Updated Pension",
@@ -297,7 +300,7 @@ class TestPensionCRUD:
         empty submit on the allow_none FK now loads as an explicit
         None and the route persists the unlink.
         """
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         pension = _create_pension(seed_user, db.session, salary_profile=profile)
         assert pension.salary_profile_id == profile.id
 
@@ -320,7 +323,7 @@ class TestPensionCRUD:
         pension projection (security rule: 404 for both not-found and
         not-yours).
         """
-        foreign = _create_salary_profile(seed_second_user, db.session)
+        foreign = main_job_profile(seed_second_user)
         resp = auth_client.post("/retirement/pension", data={
             "name": "IDOR Pension",
             "salary_profile_id": str(foreign.id),
@@ -344,9 +347,9 @@ class TestPensionCRUD:
         The update path must reject a salary_profile_id owned by another
         user with 404 and leave the existing (owned) link untouched.
         """
-        own = _create_salary_profile(seed_user, db.session)
+        own = main_job_profile(seed_user)
         pension = _create_pension(seed_user, db.session, salary_profile=own)
-        foreign = _create_salary_profile(seed_second_user, db.session)
+        foreign = main_job_profile(seed_second_user)
         resp = auth_client.post(f"/retirement/pension/{pension.id}", data={
             "name": pension.name,
             "salary_profile_id": str(foreign.id),
@@ -378,7 +381,7 @@ class TestPensionCRUD:
         returns idempotent success: the user lands on the retirement
         dashboard with the pension they intended to create.
         """
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         data = {
             "name": "DuplicateName",
             "salary_profile_id": str(profile.id),
@@ -407,7 +410,7 @@ class TestPensionCRUD:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_create_pension_different_names_allowed(self, auth_client, seed_user):
         """F-105 / C-22: distinct names create distinct pension rows."""
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         base = {
             "salary_profile_id": str(profile.id),
             "benefit_multiplier": "1.85",
@@ -440,7 +443,7 @@ class TestPensionCRUD:
         bypass the unique by editing an existing pension to match
         another's name.
         """
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         _create_pension(
             seed_user, db.session,
             salary_profile=profile, name="First Pension",
@@ -621,8 +624,8 @@ class TestRetirementProjections:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_dashboard_projects_with_contributions(self, auth_client, seed_user):
         """Dashboard projection includes employee contributions and employer match."""
-        profile = _create_salary_profile(seed_user, db.session)
-        account, _params = _create_retirement_account(seed_user, db.session)
+        profile = main_job_profile(seed_user)
+        account, _params = matched_401k(seed_user, db.session)
 
         # Set retirement date 20 years out.
         settings = db.session.query(UserSettings).filter_by(
@@ -675,7 +678,7 @@ class TestRetirementProjections:
         The page should render the Retirement Planning heading and content
         even when no retirement date is configured.
         """
-        _create_retirement_account(seed_user, db.session)
+        matched_401k(seed_user, db.session)
 
         # No planned_retirement_date set.
         settings = db.session.query(UserSettings).filter_by(
@@ -691,7 +694,7 @@ class TestRetirementProjections:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_dashboard_pension_tax_shown(self, auth_client, seed_user):
         """After-tax pension line shown when tax rate is set."""
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
         _create_pension(seed_user, db.session, salary_profile=profile)
 
         settings = db.session.query(UserSettings).filter_by(
@@ -716,8 +719,8 @@ class TestRetirementProjections:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_dashboard_projects_multiple_accounts(self, auth_client, seed_user):
         """Multiple retirement accounts all project correctly."""
-        _create_retirement_account(seed_user, db.session, "401(k)")
-        _create_retirement_account(seed_user, db.session, "Roth IRA")
+        matched_401k(seed_user, db.session, "401(k)")
+        matched_401k(seed_user, db.session, "Roth IRA")
 
         settings = db.session.query(UserSettings).filter_by(
             user_id=seed_user["user"].id
@@ -733,7 +736,7 @@ class TestRetirementProjections:
     @pytest.mark.usefixtures("seed_periods_today")
     def test_dashboard_uses_projected_salary_for_gap(self, auth_client, seed_user):
         """Gap analysis uses projected pre-retirement income, not current."""
-        profile = _create_salary_profile(seed_user, db.session)
+        profile = main_job_profile(seed_user)
 
         # Add a recurring 3% annual raise.
         merit = db.session.query(RaiseType).filter_by(name="merit").one()

@@ -43,6 +43,7 @@ from app.services.pay_calendar import calendar_for
 from app.services.planned_rows_books import definition_edit_refusal
 from app.utils.books_boundary import BooksDay
 from app.utils.dates import display_today
+from tests._definition_edits import as_flashed
 from tests._test_helpers import (
     clear_the_schedule,
     make_cadence_rule,
@@ -51,11 +52,7 @@ from tests._test_helpers import (
 )
 from tests.oracles.recurrence_baseline import MONTHLY_FIRST
 from tests.test_routes.test_a_revert_below_the_books import _projected, _rendered
-from tests.test_routes.test_archived_rows_bound_the_books import (
-    _flashed,
-    _fresh,
-    _restate_directly,
-)
+from tests.test_routes.test_archived_rows_bound_the_books import _fresh, _restate_directly
 from tests.test_routes.test_definition_edit_strands_no_row import (
     _a_save_made_today,
     _account_opened_on,
@@ -170,7 +167,7 @@ class TestTheUnarchive:
             )
 
             assert resp.status_code == 200
-            assert _flashed(
+            assert as_flashed(
                 f"2 items due {first_due.isoformat()} to "
                 f"{second_due.isoformat()} stay deleted: they fall inside "
                 f"{account.name}'s books, which open {second_due.isoformat()}."

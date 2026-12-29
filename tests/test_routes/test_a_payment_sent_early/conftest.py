@@ -13,9 +13,9 @@ from tests._card_payments import checking_and_card, payday_payoff
 from tests._card_terms import a_visa
 from tests._cards import tick_the_purchases
 from tests._events import all_events
+from tests._held_clock import held_at
+from tests._recurring_items import row_answering
 from tests._typed_balances import true_up_card
-from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _JAN_5 = date(2026, 1, 5)
 _JAN_6 = date(2026, 1, 6)
@@ -31,7 +31,7 @@ _FEB_13 = date(2026, 2, 13)
 @pytest.fixture(name="on_jan_28", autouse=True)
 def _on_jan_28():
     """Today is Jan 28, from before the client signs in."""
-    with _held_at(_JAN_28):
+    with held_at(_JAN_28):
         yield
 
 
@@ -67,7 +67,7 @@ def _the_payoff_sent(request, seed_user, card):
     *bought* is made first, as it is in the example.
     """
     request.getfixturevalue("bought")
-    return _row_of(payday_payoff(seed_user, card), _JAN_30)
+    return row_answering(payday_payoff(seed_user, card), _JAN_30)
 
 
 @pytest.fixture(name="ends_at")
@@ -118,4 +118,4 @@ def _overdue(seed_user, seed_periods, card):
             day,
         )
     true_up_card(card, "250.00", _JAN_28)
-    return _row_of(payoff, _JAN_16)
+    return row_answering(payoff, _JAN_16)

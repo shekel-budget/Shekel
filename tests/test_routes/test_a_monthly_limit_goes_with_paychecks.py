@@ -21,14 +21,15 @@ from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
+from tests._definition_edits import edit_door
+from tests._held_clock import held_at
+from tests._recurring_items import empty_savings, recurring_item
 from tests._statement_forms import form_fields
 from tests._test_helpers import leftover_answer_for
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests.test_routes._coming_dates_list import listed_by
-from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
-from tests.test_routes.test_a_line_re_dated import _savings
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates, _url
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_a_change_of_rhythm import _repeats
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates
 
 _JAN_16 = date(2026, 1, 16)
 
@@ -47,7 +48,7 @@ pytestmark = pytest.mark.usefixtures("seed_periods")
 @pytest.fixture(autouse=True)
 def _on_jan_10():
     """Today is Jan 10, inside Jan 2's paycheck."""
-    with _held_at(date(2026, 1, 10)):
+    with held_at(date(2026, 1, 10)):
         yield
 
 
@@ -63,7 +64,7 @@ def _limited(seed_user, kind):
 
     Jan 16 is January's second payday, so its first is Feb 13, then Mar 13, Apr 10, May 8.
     """
-    item = _made(seed_user, kind, EVERY_PERIOD, _JAN_16, "50.00", max_per_month=1)
+    item = recurring_item(seed_user, kind, EVERY_PERIOD, _JAN_16, "50.00", max_per_month=1)
     assert _live_dates(item) == [
         date(2026, 2, 13), date(2026, 3, 13), date(2026, 4, 10), date(2026, 5, 8),
     ]
@@ -93,7 +94,7 @@ def test_an_edit_sent_with_one_is_refused(auth_client, limited, unit):
     before = rule.newest.unit_id, rule.newest.max_per_month, _live_dates(limited)
 
     page = _sent(
-        auth_client, f"{_url(limited)}/edit", _url(limited),
+        auth_client, f"{edit_door(limited)}/edit", edit_door(limited),
         max_per_month="2", **_repeats(unit),
     )
 
@@ -111,7 +112,7 @@ def test_a_new_item_sent_with_one_is_refused(auth_client, seed_user, kind, unit)
     else:
         model, form = TransferTemplate, "transfers"
         whose = {
-            "from_account_id": checking, "to_account_id": str(_savings(seed_user).id),
+            "from_account_id": checking, "to_account_id": str(empty_savings(seed_user).id),
         }
         db.session.commit()
     typed = {
@@ -137,7 +138,7 @@ def test_an_item_made_weekly_loses_its_limit_with_the_box(auth_client, limited):
     listed = listed_by(auth_client, limited, starts_on="2026-01-16", max_per_month="",
                        **_repeats(RecurrenceUnitEnum.WEEK))
     _sent(
-        auth_client, f"{_url(limited)}/edit", _url(limited), without=("max_per_month",),
+        auth_client, f"{edit_door(limited)}/edit", edit_door(limited), without=("max_per_month",),
         starts_on="2026-01-16", **_repeats(RecurrenceUnitEnum.WEEK),
     )
 
@@ -153,7 +154,7 @@ def test_a_paycheck_item_keeps_its_limit_on_a_save(auth_client, limited):
     """The box is its own there, and a save that leaves it alone changes nothing."""
     before = _live_dates(limited)
 
-    _sent(auth_client, f"{_url(limited)}/edit", _url(limited))
+    _sent(auth_client, f"{edit_door(limited)}/edit", edit_door(limited))
 
     assert limited.recurrence_rule.newest.max_per_month == 1
     assert _live_dates(limited) == before

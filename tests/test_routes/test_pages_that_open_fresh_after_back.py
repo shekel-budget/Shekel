@@ -14,8 +14,8 @@ import pytest
 
 from app.extensions import db
 from tests._filed_lines import an_unexplained_outflow
-from tests.test_routes.test_retirement._helpers import seed_forever_raise
-from tests.test_routes.test_statement_reconcile._helpers import _page
+from tests.test_routes._reconcile_page import reconcile_page
+from tests.test_routes._retirement_page import seed_forever_raise
 
 
 class _Refilled(HTMLParser):
@@ -98,7 +98,7 @@ def test_the_bank_matching_cards(auth_client, seed_user):
     line = an_unexplained_outflow(seed_user, merchant="Target", amount="-9.99")
     db.session.commit()
 
-    controls = _read(_page(auth_client, seed_user))
+    controls = _read(reconcile_page(auth_client, seed_user))
 
     on_the_card = {name for name in (*controls.left, *controls.refilled) if str(line.id) in name}
     assert f"ok-{line.id}" in on_the_card

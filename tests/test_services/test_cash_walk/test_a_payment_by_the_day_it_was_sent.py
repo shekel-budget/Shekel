@@ -42,6 +42,7 @@ from tests._cards import add_savings
 from tests._events import match_on, matched, unmatched
 from tests._made_transfers import make_transfer
 from tests._match_submission import a_submission
+from tests._recurring_items import row_answering
 from tests._review_pass import a_scope, accepted_acts
 from tests._statement_rows import a_bank_line, a_sighting, an_import
 from tests._test_helpers import (
@@ -51,7 +52,6 @@ from tests._test_helpers import (
     make_its_typed_balance_set_it,
 )
 from tests._typed_balances import true_up_card
-from tests.test_routes.test_card_repeating_row_moved import _row_of
 
 _JAN = {day: date(2026, 1, day) for day in range(1, 32)}
 
@@ -241,7 +241,7 @@ class TestAPaymentTheLinePays:
         good.
         """
         true_up_card(card, "1000.00", _JAN[17])
-        payoff = _row_of(payday_payoff(seed_user, card), _JAN[16])
+        payoff = row_answering(payday_payoff(seed_user, card), _JAN[16])
         _matched(_line(seed_user, card, sent=17, amount="1000.00"), payoff)
 
         assert _owes(seed_user, card, 17, 18, 22) == ["1000.00", "0.00", "0.00"]

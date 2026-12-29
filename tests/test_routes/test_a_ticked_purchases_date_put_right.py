@@ -27,10 +27,10 @@ from tests._card_payments import checking_and_card, due_date_payment, payment_pr
 from tests._card_terms import a_visa
 from tests._cards import tick_the_purchases
 from tests._events import BankDay, HowKnown, matched
+from tests._held_clock import held_at
 from tests._statement_forms import form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests._typed_balances import true_up_card
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 
 _ZERO = Decimal("0.00")
@@ -53,7 +53,7 @@ pytestmark = pytest.mark.usefixtures("on_jan_22")
 @pytest.fixture(name="on_jan_22")
 def _on_jan_22():
     """Today is Jan 22."""
-    with _held_at(_JAN_22):
+    with held_at(_JAN_22):
         yield
 
 

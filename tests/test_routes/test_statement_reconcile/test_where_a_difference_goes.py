@@ -16,8 +16,15 @@ from tests._events import matches
 from tests._ledger_rows import a_transaction
 from tests._statement_forms import consent_options, reconcile_form_fields, reconcile_offerable
 from tests._statement_rows import a_bank_line, an_import
-
-from ._helpers import _url, _page, _choosing, _post, _row_tokens, a_payroll_deposit, priced_pane
+from tests.test_routes._reconcile_page import (
+    a_payroll_deposit,
+    choosing,
+    press_apply,
+    priced_pane,
+    reconcile_page,
+    reconcile_url,
+    row_tokens,
+)
 
 
 def _option_label(pane, value):
@@ -96,7 +103,7 @@ class TestThePaneOffersWHEREADifferenceGoes:
         value, which is the whole of ruling **R-BI2**.
         """
         line, _, _ = a_payroll_deposit(seed_user)
-        tokens = _row_tokens(
+        tokens = row_tokens(
             priced_pane(auth_client, seed_user, line), line.id,
         )
 
@@ -128,7 +135,7 @@ class TestThePaneOffersWHEREADifferenceGoes:
         decision the page made and the owner never saw, on either widget.
         """
         line, _, _ = a_payroll_deposit(seed_user)
-        tokens = _row_tokens(
+        tokens = row_tokens(
             priced_pane(auth_client, seed_user, line), line.id,
         )
 
@@ -152,7 +159,7 @@ class TestThePaneOffersWHEREADifferenceGoes:
         there are several to choose between.
         """
         line, _, _ = a_payroll_deposit(seed_user)
-        tokens = _row_tokens(
+        tokens = row_tokens(
             priced_pane(auth_client, seed_user, line), line.id,
         )
         # The difference the pane must state, from the scraped token's own
@@ -185,7 +192,7 @@ class TestThePaneOffersWHEREADifferenceGoes:
         The figure still travels, as a HIDDEN ``0.00`` naming no member.
         """
         line, _, _ = a_payroll_deposit(seed_user, amount="2573.38")
-        tokens = _row_tokens(
+        tokens = row_tokens(
             priced_pane(auth_client, seed_user, line), line.id,
         )
 
@@ -207,7 +214,7 @@ class TestThePaneOffersWHEREADifferenceGoes:
         written to a `$2,473.38` salary row the moment a group can attribute.
         """
         line, salary, _ = a_payroll_deposit(seed_user)
-        tokens = _row_tokens(
+        tokens = row_tokens(
             priced_pane(auth_client, seed_user, line), line.id,
         )
         salary_token = next(
@@ -241,14 +248,14 @@ class TestThePaneOffersWHEREADifferenceGoes:
         fail here rather than pass by agreement.
         """
         line, salary, allowance = a_payroll_deposit(seed_user)
-        tokens = _row_tokens(
+        tokens = row_tokens(
             priced_pane(auth_client, seed_user, line), line.id,
         )
         salary_token = next(
             token for token in tokens if token.split(":")[1] == str(salary.id)
         )
         pane = priced_pane(auth_client, seed_user, line, rows=tokens)
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         # No option is ticked, so the pane's own submitted set carries no
         # consent; ticking the salary option is the owner's act and its value
         # is the server's own -- the figure at the salary row -- read off
@@ -257,12 +264,12 @@ class TestThePaneOffersWHEREADifferenceGoes:
             pair for pair in reconcile_offerable(pane)
             if pair == (f"consent-{line.id}", f"0.05@{salary_token}")
         )
-        fields = _choosing(
+        fields = choosing(
             reconcile_form_fields(page) + reconcile_form_fields(pane),
             f"verb-{line.id}", "match",
         ) + [consent, ("ok", str(line.id))]
 
-        response = _post(auth_client, seed_user, fields, page, pane=pane)
+        response = press_apply(auth_client, seed_user, fields, page, pane=pane)
 
         assert response.status_code == 200
         db.session.expire_all()
@@ -286,21 +293,21 @@ class TestThePaneOffersWHEREADifferenceGoes:
         which act ran depended on a second field the consent did not bind.
         """
         line, salary, allowance = a_payroll_deposit(seed_user)
-        tokens = _row_tokens(
+        tokens = row_tokens(
             priced_pane(auth_client, seed_user, line), line.id,
         )
         pane = priced_pane(auth_client, seed_user, line, rows=tokens)
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         consent = next(
             pair for pair in reconcile_offerable(pane)
             if pair == (f"consent-{line.id}", "0.05")
         )
-        fields = _choosing(
+        fields = choosing(
             reconcile_form_fields(page) + reconcile_form_fields(pane),
             f"verb-{line.id}", "match",
         ) + [consent, ("ok", str(line.id))]
 
-        response = _post(auth_client, seed_user, fields, page, pane=pane)
+        response = press_apply(auth_client, seed_user, fields, page, pane=pane)
 
         assert response.status_code == 200
         db.session.expire_all()
@@ -340,7 +347,7 @@ class TestThePaneOffersWHEREADifferenceGoes:
             seed_user, name="Union Dues", amount="50.00",
         )
         db.session.commit()
-        tokens = _row_tokens(
+        tokens = row_tokens(
             priced_pane(auth_client, seed_user, line), line.id,
         )
         deduction_token = next(
@@ -396,7 +403,7 @@ class TestThePaneOffersWHEREADifferenceGoes:
             seed_user, name="Phone Allowance", amount="39.54", income=True,
         )
         db.session.commit()
-        tokens = _row_tokens(
+        tokens = row_tokens(
             priced_pane(auth_client, seed_user, line), line.id,
         )
         salary_token = next(
@@ -442,26 +449,26 @@ class TestThePaneOffersWHEREADifferenceGoes:
             income=True,
         )
         db.session.commit()
-        tokens = _row_tokens(
+        tokens = row_tokens(
             priced_pane(auth_client, seed_user, line), line.id,
         )
         pane = priced_pane(auth_client, seed_user, line, rows=tokens)
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         # The pane's own figure, at a row it never offered.
         figure = consent_options(pane, line.id)[0]
         assert "@" not in figure, "the first option must be the figure alone"
-        crafted = _choosing(
+        crafted = choosing(
             reconcile_form_fields(page) + reconcile_form_fields(pane),
             f"consent-{line.id}",
             f"{figure}@transaction:{foreign.id}:2473.38:{foreign.version_id}",
         ) + [("ok", str(line.id))]
-        crafted = _choosing(crafted, f"verb-{line.id}", "match")
+        crafted = choosing(crafted, f"verb-{line.id}", "match")
 
-        # POSTED DIRECTLY, not through ``_post``: this body names a control
+        # POSTED DIRECTLY, not through ``press_apply``: this body names a control
         # value the page could never have rendered, which is the whole point,
         # and that helper exists to refuse exactly such a payload.
         response = auth_client.post(
-            _url(seed_user["account"].id),
+            reconcile_url(seed_user["account"].id),
             data=MultiDict([("csrf_token", "x")] + crafted),
         )
 

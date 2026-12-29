@@ -35,8 +35,9 @@ from tests._test_helpers import (
     set_default_grid_account,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
+from tests.test_routes._priced_items import priced_template
 
-from ._helpers import _TODAYS_PERIOD_INDEX, _create_template
+from ._helpers import _TODAYS_PERIOD_INDEX
 
 
 def _select_options(html, select_id):
@@ -142,7 +143,7 @@ class TestTheEditFormSaysWhatAMoveDoes:
     ):
         """An expense's edit: "Paid from", its own account selected, and the note."""
         with app.app_context():
-            template = _create_template(seed_user, cadence=EVERY_PERIOD)
+            template = priced_template(seed_user, cadence=EVERY_PERIOD)
             checking = seed_user["account"].id
             html = auth_client.get(
                 f"/templates/{template.id}/edit",
@@ -181,7 +182,7 @@ class TestTheEditFormSaysWhatAMoveDoes:
         that rather than pointing at a box that is not there.
         """
         with app.app_context():
-            template = _create_template(
+            template = priced_template(
                 seed_user, name="Day Job", txn_type="Income",
                 cadence=EVERY_PERIOD, amount="2000.00",
             )
@@ -200,7 +201,7 @@ class TestTheEditFormSaysWhatAMoveDoes:
     def test_an_income_edit_says_paid_into(self, app, auth_client, seed_user):
         """The edit form reads the bill's own type for its label."""
         with app.app_context():
-            template = _create_template(
+            template = priced_template(
                 seed_user, name="Paycheck", txn_type="Income", cadence=EVERY_PERIOD,
             )
             html = auth_client.get(
@@ -222,7 +223,7 @@ class TestTheEditFormSaysWhatAMoveDoes:
                 seed_user, db.session, "Old Savings", Decimal("5000.00"),
             )
             db.session.flush()
-            template = _create_template(seed_user, cadence=EVERY_PERIOD)
+            template = priced_template(seed_user, cadence=EVERY_PERIOD)
             template.newest_account_id = savings.id
             savings.is_active = False
             db.session.commit()
@@ -261,7 +262,7 @@ def _generated_every_paycheck(seed_user):
     Returns:
         The :class:`TransactionTemplate`.
     """
-    template = _create_template(seed_user, cadence=EVERY_PERIOD)
+    template = priced_template(seed_user, cadence=EVERY_PERIOD)
     recurrence_engine.generate_for_template(
         template, GenerationSchedule.for_period_ids(
             BalanceContext.build(template.user_id),

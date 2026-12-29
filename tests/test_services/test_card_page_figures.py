@@ -48,11 +48,9 @@ from tests._card_charges import (
 from tests._card_payments import one_off_payment, payday_payoff
 from tests._card_terms import TERMS_FROM, a_visa, a_visa_with_no_terms, terms_in_force
 from tests._empty import EMPTY_TUPLE
+from tests._recurring_items import phone_bill_on_the_10th
 from tests._test_helpers import add_txn
 from tests._typed_balances import true_up_card
-from tests.test_services.test_balance_at.test_a_card_payment_past_the_horizon import (
-    _bill_on_the_10th,
-)
 
 _ZERO = Decimal("0.00")
 _JAN_3 = date(2026, 1, 3)
@@ -759,7 +757,7 @@ class TestThisCyclesPurchases:
         owed Jun 9 (the saved Jan 10 to May 10 bills, 5 x $100), $600.00 Jun 10.
         """
         card = a_visa(seed_user, due_day=15, days=26)
-        _bill_on_the_10th(seed_user, card)
+        phone_bill_on_the_10th(seed_user, card)
 
         statement = _figures(card, date(2026, 5, 21)).statement
 

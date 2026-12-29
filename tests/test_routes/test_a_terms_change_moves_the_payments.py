@@ -51,6 +51,7 @@ from app.services.pay_calendar import calendar_for
 from app.services.recurrence import RecurrenceSpec, author_rule
 from tests._card_payments import DUE_ON_THE_27TH, due_date_transfer
 from tests._card_terms import TERMS_FROM, named_card, named_card_with_no_terms
+from tests._definition_edits import save_edit
 from tests._events import transferred
 from tests._test_helpers import (
     freeze_today,
@@ -61,7 +62,6 @@ from tests._test_helpers import (
 )
 from tests.test_routes._card_terms_page import emitted_form, terms_form
 from tests.test_routes._notices import LEFT_IN_PLACE
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
 from tests.test_routes.test_card_payment_doors import _flashes
 
 #: The form's every control, due on the 20th from the first version's own day: the
@@ -403,7 +403,7 @@ class TestAPaymentItsEndHasStopped:
         """
         with app.app_context():
             card, template = _card_with_payment(seed_user, date(2026, 1, 21))
-            _saved(
+            save_edit(
                 auth_client, template,
                 recurrence_end_mode="on_date", end_date="2026-01-31",
             )
@@ -414,7 +414,7 @@ class TestAPaymentItsEndHasStopped:
 
             assert _live_dates(template) == left
             assert _starts(template) == (date(2026, 1, 20), 1)
-            _saved(auth_client, template, recurrence_end_mode="never")
+            save_edit(auth_client, template, recurrence_end_mode="never")
             assert _row_on(template, date(2026, 4, 20)).place_in_line == 4
 
 

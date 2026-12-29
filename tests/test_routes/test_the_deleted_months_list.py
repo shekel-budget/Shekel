@@ -21,21 +21,19 @@ import pytest
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.utils.money import money_text
+from tests._definition_edits import delete_by_its_popover, edit_door, save_edit
 from tests._events import all_events
+from tests._held_clock import signed_in_on
+from tests._recurring_items import recurring_item, row_answering
 from tests._test_helpers import (
     months_offered, rebuild_calendar, resolved_amount, transfer_amount,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._coming_dates_list import listed_by
-from tests.test_routes.test_a_change_of_rhythm import _made
 from tests.test_routes.test_a_date_typed_after_a_new_rhythm import _to_pay
 from tests.test_routes.test_a_line_re_dated import _pay
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _delete
 from tests.test_routes.test_an_archived_item_brought_back import _press
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved, _url
 from tests.test_routes.test_an_orphan_is_judged_by_its_own_day import _open_books_directly
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _row_of
 
 _JAN_10 = date(2026, 1, 10)
 _FEB_10 = date(2026, 2, 10)
@@ -58,11 +56,11 @@ def _kind(request):
 def _rent(auth_client, seed_user, kind):
     """The rent, January's and February's paid and May's deleted.  Today is Mar 15."""
     rebuild_calendar(seed_user["user"].id, date(2026, 1, 2), 26, 14)
-    rent = _made(seed_user, kind, MONTHLY, _JAN_10, "50.00")
-    with _later(auth_client, _MAR_15):
+    rent = recurring_item(seed_user, kind, MONTHLY, _JAN_10, "50.00")
+    with signed_in_on(auth_client, _MAR_15):
         for paid in (_JAN_10, _FEB_10):
-            _pay(auth_client, _row_of(rent, paid))
-        _delete(auth_client, _row_of(rent, _MAY_10))
+            _pay(auth_client, row_answering(rent, paid))
+        delete_by_its_popover(auth_client, row_answering(rent, _MAY_10))
         yield rent
 
 
@@ -110,7 +108,7 @@ def _list_on(html):
 
 def _page(client, definition):
     """The edit page of *definition*."""
-    response = client.get(f"{_url(definition)}/edit")
+    response = client.get(f"{edit_door(definition)}/edit")
     assert response.status_code == 200
     return response.data.decode()
 
@@ -134,7 +132,7 @@ class TestThePage:
     @pytest.mark.usefixtures("rent")
     def test_nothing_deleted(self, auth_client, seed_user, kind):
         """Another item's page has no list, and neither does the page that makes one."""
-        other = _made(seed_user, "bill", MONTHLY, _JAN_10, "20.00")
+        other = recurring_item(seed_user, "bill", MONTHLY, _JAN_10, "20.00")
         door = "/templates/new" if kind == "bill" else "/transfers/new"
 
         assert _listed(auth_client, other) is None
@@ -142,8 +140,8 @@ class TestThePage:
 
     def test_each_at_the_price_of_its_day(self, auth_client, rent):
         """$60.00 from Jun 1, July's deleted too: May's is $50.00 and July's $60.00."""
-        _saved(auth_client, rent, amount="60.00", effective_from="2026-06-01")
-        _delete(auth_client, _row_of(rent, _JUL_10))
+        save_edit(auth_client, rent, amount="60.00", effective_from="2026-06-01")
+        delete_by_its_popover(auth_client, row_answering(rent, _JUL_10))
 
         assert _listed(auth_client, rent).shown == [
             ("May 10, 2026", "$50.00"), ("Jul 10, 2026", "$60.00"),
@@ -151,16 +149,16 @@ class TestThePage:
 
     def test_its_day_moved(self, auth_client, rent):
         """Due on the 12th from April's: May's reads May 12, 2026."""
-        _saved(auth_client, rent, starts_on="2026-04-12", next_due_taken_by="4")
+        save_edit(auth_client, rent, starts_on="2026-04-12", next_due_taken_by="4")
 
         assert _listed(auth_client, rent).shown == [("May 12, 2026", "$50.00")]
 
     def test_one_that_cannot_come_back(self, auth_client, rent):
         """Ended Apr 30, May 10 is past the end: no list.  Archived, none either."""
-        _saved(auth_client, rent, recurrence_end_mode="on_date", end_date="2026-04-30")
+        save_edit(auth_client, rent, recurrence_end_mode="on_date", end_date="2026-04-30")
         assert _listed(auth_client, rent) is None
 
-        _saved(auth_client, rent, recurrence_end_mode="never")
+        save_edit(auth_client, rent, recurrence_end_mode="never")
         assert _listed(auth_client, rent).shown == [("May 10, 2026", "$50.00")]
 
         _press(auth_client, rent, "archive")
@@ -186,7 +184,7 @@ class TestThePress:
 
     def test_one_of_two(self, auth_client, rent):
         """February's paid one, deleted too, stays in the list as May's comes back."""
-        _delete(auth_client, _row_of(rent, _FEB_10))
+        delete_by_its_popover(auth_client, row_answering(rent, _FEB_10))
         february, may = _listed(auth_client, rent).lines
 
         answer = _list_on(auth_client.post(may.door).data.decode())
@@ -202,7 +200,7 @@ class TestThePress:
         version = re.search(r'name="version_id" value="(\d+)"', page).group(1)
         assert auth_client.post(_list_on(page).lines[0].door).status_code == 200
 
-        _saved(auth_client, rent, version_id=version, amount="55.00")
+        save_edit(auth_client, rent, version_id=version, amount="55.00")
 
         assert dict(_to_pay(rent, _MAR_15))[_MAY_10] == Decimal("55.00")
 
@@ -224,10 +222,10 @@ class TestARefusedPress:
 
     def test_another_items(self, auth_client, seed_user, rent):
         """A bill's deleted month asked of the rent: the same words, and both stay deleted."""
-        other = _made(seed_user, "bill", MONTHLY, _JAN_10, "20.00")
-        _delete(auth_client, _row_of(other, _MAY_10))
+        other = recurring_item(seed_user, "bill", MONTHLY, _JAN_10, "20.00")
+        delete_by_its_popover(auth_client, row_answering(other, _MAY_10))
         (theirs,) = months_offered(other).values()
-        door = f"{_url(rent)}/deleted-months/{theirs}/bring-back"
+        door = f"{edit_door(rent)}/deleted-months/{theirs}/bring-back"
 
         answer = auth_client.post(door)
 
@@ -237,7 +235,7 @@ class TestARefusedPress:
 
     def test_one_an_opening_balance_holds(self, auth_client, seed_user, rent):
         """February's deleted, then checking opened again on Feb 28, on a page left open."""
-        _delete(auth_client, _row_of(rent, _FEB_10))
+        delete_by_its_popover(auth_client, row_answering(rent, _FEB_10))
         february, may = _listed(auth_client, rent).lines
         _open_books_directly(seed_user["account"], date(2026, 2, 28))
         db.session.commit()
@@ -270,7 +268,7 @@ def test_the_amount_is_what_it_comes_back_at(auth_client, rent):
     auth_client.post(line.door)
     db.session.expire_all()
 
-    row = _row_of(rent, _MAY_10)
+    row = row_answering(rent, _MAY_10)
     worth = transfer_amount(row) if isinstance(row, Transfer) else resolved_amount(row)
     assert money_text(worth) == line.amount
 
@@ -285,29 +283,29 @@ class TestTheDeleteQuestion:
 
     def test_a_month_that_can_come_back(self, auth_client, rent):
         """July's: the question names its date and the page that brings it back, and it does."""
-        july = _row_of(rent, _JUL_10)
+        july = row_answering(rent, _JUL_10)
 
         assert _asked(auth_client, july).endswith(
             "Only the one due Jul 10, 2026 is deleted. The others stay. To bring it back, open "
             "Rent from the Recurring page."
         )
-        _delete(auth_client, july)
+        delete_by_its_popover(auth_client, july)
         assert [line.day for line in _listed(auth_client, rent).lines] == [
             "May 10, 2026", "Jul 10, 2026",
         ]
 
     def test_one_its_schedule_left_behind(self, auth_client, rent):
         """July's has a note, so it stayed when Rent ended Apr 30: deleting it is for good."""
-        july = _row_of(rent, _JUL_10)
+        july = row_answering(rent, _JUL_10)
         july.notes = "agreed with the landlord"
         db.session.commit()
-        _saved(auth_client, rent, recurrence_end_mode="on_date", end_date="2026-04-30")
-        july = _row_of(rent, _JUL_10)
+        save_edit(auth_client, rent, recurrence_end_mode="on_date", end_date="2026-04-30")
+        july = row_answering(rent, _JUL_10)
 
         assert _asked(auth_client, july).endswith(
             "Only the one due Jul 10, 2026 is deleted. The others stay. This cannot be undone."
         )
-        _delete(auth_client, july)
+        delete_by_its_popover(auth_client, july)
         assert _listed(auth_client, rent) is None
 
 

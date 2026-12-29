@@ -34,10 +34,10 @@ from tests._card_charges import (
 from tests._card_payments import cancel_payment, payday_payoff, payment_due, worked_out_payment
 from tests._card_terms import a_visa
 from tests._cards import tick_the_purchases
+from tests._held_clock import held_at
+from tests._recurring_items import row_answering
 from tests._test_helpers import add_txn
 from tests._typed_balances import true_up_card
-from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _JAN_2 = date(2026, 1, 2)
 _JAN_5 = date(2026, 1, 5)
@@ -73,7 +73,7 @@ def _the_payoff(seed_user, seed_periods, card):
 @pytest.fixture(name="on_jan_29", autouse=True)
 def _on_jan_29():
     """Today is Jan 29."""
-    with _held_at(_JAN_29):
+    with held_at(_JAN_29):
         yield
 
 
@@ -102,13 +102,13 @@ def _typed_for(account, day):
 
 def _asked_before(drop, payoff, *days):
     """What the payoff of each of *days* asked with the drop's balances left out."""
-    return [drop.asked_before[_row_of(payoff, day).id] for day in days]
+    return [drop.asked_before[row_answering(payoff, day).id] for day in days]
 
 
 @pytest.fixture(name="bought")
 def _bought(seed_user, seed_periods, card, payoff):
     """The example's $200.00 balance and its two purchases, nothing ticked, beside its payoff."""
-    assert _row_of(payoff, _JAN_30) is not None, "the payoff he sends"
+    assert row_answering(payoff, _JAN_30) is not None, "the payoff he sends"
     true_up_card(card, "200.00", _JAN_17)
     _buy(seed_user, seed_periods[1], card, ("400.00", _JAN_20), ("250.00", _JAN_27))
 
@@ -352,7 +352,7 @@ class TestInterestTheBalanceItselfBringsAbout:
     @pytest.fixture(name="on_jan_29", autouse=True)
     def _on_mar_10(self):
         """Today is Mar 10, in place of the example's day."""
-        with _held_at(_MAR_10):
+        with held_at(_MAR_10):
             yield
 
     @pytest.fixture(name="card")

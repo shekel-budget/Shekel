@@ -38,9 +38,15 @@ from tests._events import event, matches
 from tests._ledger_rows import a_transaction
 from tests._statement_forms import reconcile_form_fields
 from tests._test_helpers import create_account_of_type, typed
-from tests.test_routes.test_statements._helpers import _upload
+from tests.test_routes._reconcile_page import (
+    PaneSpan,
+    apply_action,
+    match_url,
+    opened_url,
+    reconcile_url,
+)
+from tests.test_routes._statement_upload import upload_statement
 
-from ._helpers import PaneSpan, _apply_action, _match_url, _open_url, _url
 
 #: What the refusal opens with, on the pane and on the receipt alike.
 _REFUSED = "reviewed against a different day"
@@ -130,7 +136,7 @@ class TestTheDayMovesUnderAnOpenCard:
         speak about the line the first one recorded.
         """
         posted = shown_on + timedelta(days=1)
-        answered = _upload(
+        answered = upload_statement(
             auth_client, card.id,
             ofx.build(
                 [ofx.line(
@@ -148,7 +154,7 @@ class TestTheDayMovesUnderAnOpenCard:
     def _repriced(auth_client, card, line, page):
         """Return *page* after the pane is asked for again with what it holds."""
         answered = auth_client.post(
-            _match_url(card.id, line.id),
+            match_url(card.id, line.id),
             data=MultiDict(reconcile_form_fields(page)),
         )
         assert answered.status_code == 200
@@ -160,7 +166,7 @@ class TestTheDayMovesUnderAnOpenCard:
 
         With *opened*, the bank line whose MATCH pane the page draws itself."""
         answered = auth_client.get(
-            _url(card.id) if opened is None else _open_url(card.id, opened.id),
+            reconcile_url(card.id) if opened is None else opened_url(card.id, opened.id),
         )
         assert answered.status_code == 200
         return answered.get_data(as_text=True)
@@ -168,8 +174,8 @@ class TestTheDayMovesUnderAnOpenCard:
     @staticmethod
     def _pressed(auth_client, card, line, page):
         """Return what Apply answers with the open card OK'd, pressed where *page* sends it."""
-        action = _apply_action(page)
-        assert action.split("?")[0] == _url(card.id)
+        action = apply_action(page)
+        assert action.split("?")[0] == reconcile_url(card.id)
         answered = auth_client.post(
             action,
             data=MultiDict(

@@ -37,10 +37,12 @@ from tests._card_charges import plan_charge
 from tests._card_payments import checking_and_card, one_off_payment
 from tests._card_terms import a_visa
 from tests._events import BankDay, HowKnown, event_of, events_of, matched
+from tests._held_clock import held_at
 from tests._reconcile_ticks import panel_of, sides_of, tick_and_save
 from tests._test_helpers import create_account_via_service
 from tests._form_controls import BrowserHoldsThePress, press
 from tests._typed_balances import balance_it_is_not_in, say_checking_holds
+from tests.test_routes._reconcile_page import payment_on_the_cards_statement
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _answer,
     _List,
@@ -49,10 +51,6 @@ from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _words,
 )
 from tests.test_routes.test_card_repeating_row_moved import _save
-from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_payment import (
-    _cards_line,
-)
 
 _JAN_2 = date(2026, 1, 2)
 _JAN_3 = date(2026, 1, 3)
@@ -80,7 +78,7 @@ _WAITS = (
 @pytest.fixture(name="on_jan_17", autouse=True)
 def _on_jan_17():
     """Today is Jan 17, the day the balance is typed, from before the client signs in."""
-    with _held_at(_JAN_17):
+    with held_at(_JAN_17):
         yield
 
 
@@ -540,7 +538,7 @@ class TestTheCardsOwnLine:
         scenario's fixtures, the day and the answer.
         """
         _pressed(client, extra, "Paid", balance_answer=_said(balance, False))
-        matched(_cards_line(seed_user, card, line_day), extra)
+        matched(payment_on_the_cards_statement(seed_user, card, line_day), extra)
         db.session.commit()
 
         assert _ends_at(seed_user, card) == reads

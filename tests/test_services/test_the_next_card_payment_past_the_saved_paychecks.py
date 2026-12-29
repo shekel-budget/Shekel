@@ -38,9 +38,9 @@ from app.utils.dates import display_today
 from tests._card_charges import plan_charge
 from tests._card_payments import due_date_payment, payday_payoff, payment_due
 from tests._card_terms import a_visa
+from tests._recurring_items import monthly_bill, monthly_transfer
 from tests._the_only import the_only
 from tests._test_helpers import freeze_today, rebuild_calendar
-from tests.test_routes.test_card_repeating_row_moved import _bill, _standing
 
 _MAY_3 = date(2026, 5, 3)
 _MAY_8 = date(2026, 5, 8)
@@ -102,7 +102,7 @@ def _paid_each_payday(seed_user, paychecks):
     """
     card = a_visa(seed_user)
     plan_charge(seed_user, card, paychecks[_LAST_OF_TEN], "800.00", _MAY_9)
-    _bill(seed_user, card, _JUN_1, price="60.00")
+    monthly_bill(seed_user, card, _JUN_1, price="60.00")
     return card, payday_payoff(seed_user, card)
 
 
@@ -215,7 +215,7 @@ class TestPaidOnItsDueDates:
         """
         card = a_visa(seed_user)
         plan_charge(seed_user, card, paychecks[_LAST_OF_TEN - 1], "800.00", _MAY_3)
-        _standing(seed_user, card, date(2026, 5, 23), price="100.00")
+        monthly_transfer(seed_user, card, date(2026, 5, 23), price="100.00")
         payment = due_date_payment(seed_user, card)
         pays = (_MAY_27, Decimal("700.00"))
 

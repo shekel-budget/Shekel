@@ -20,8 +20,8 @@ from tests._made_transfers import MOVED, a_day, a_savings, make_transfer, transf
 from tests._match_submission import a_submission
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
+from tests.test_routes._reconcile_page import reconcile_url
 
-from ._helpers import _url
 
 #: What the press's own act says of the transfer it made: today's words.
 _MADE_NOTE = (
@@ -50,7 +50,7 @@ _HANDED_CONFIRM = (
 
 def _explained(auth_client, account):
     """Return *account*'s Explained tab, its whitespace collapsed to single spaces."""
-    response = auth_client.get(_url(account.id, "explained"))
+    response = auth_client.get(reconcile_url(account.id, "explained"))
     assert response.status_code == 200, (
         f"the page did not render: {response.status_code}"
     )

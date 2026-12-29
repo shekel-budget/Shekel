@@ -11,8 +11,12 @@ from app.services import entry_service
 from app.services.statement_match import REGISTER_LIMIT
 from tests._events import all_events, event, matches
 from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_acts, filed_by
-
-from ._helpers import _url, _release_url, _page, _a_swipe_a_rule_files
+from tests.test_routes._reconcile_page import (
+    _a_swipe_a_rule_files,
+    _release_url,
+    reconcile_page,
+    reconcile_url,
+)
 
 
 def _undo_control(page):
@@ -88,8 +92,8 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         self._an_act(seed_user, "Walmart", envelope, by_rule=False, seq=1)
         db.session.commit()
 
-        by_hand = _page(auth_client, seed_user, "explained")
-        by_rule = _page(auth_client, seed_user, "filed_at_import")
+        by_hand = reconcile_page(auth_client, seed_user, "explained")
+        by_rule = reconcile_page(auth_client, seed_user, "filed_at_import")
 
         for page in (by_hand, by_rule):
             assert page.count('name="match_id"') == 1, "one card, one Undo"
@@ -112,7 +116,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         db.session.commit()
         purchase_id = purchase.entry_id
 
-        page = _page(auth_client, seed_user, "explained")
+        page = reconcile_page(auth_client, seed_user, "explained")
         action, match_id = _undo_control(page)
         response = auth_client.post(
             action, data={"csrf_token": "x", "match_id": match_id},
@@ -136,7 +140,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         self._an_act(seed_user, "Amazon", envelope, by_rule=True)
         db.session.commit()
 
-        page = _page(auth_client, seed_user, "filed_at_import")
+        page = reconcile_page(auth_client, seed_user, "filed_at_import")
         action, match_id = _undo_control(page)
         response = auth_client.post(
             action, data={"csrf_token": "x", "match_id": match_id},
@@ -145,7 +149,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         assert action == _release_url(
             seed_user["account"].id, tab="filed_at_import",
         )
-        assert response.headers["Location"] == _url(
+        assert response.headers["Location"] == reconcile_url(
             seed_user["account"].id, "filed_at_import",
         )
 
@@ -176,7 +180,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         )
         db.session.commit()
 
-        page = _page(auth_client, seed_user, "explained")
+        page = reconcile_page(auth_client, seed_user, "explained")
 
         assert "Undo is refused:" in page
         assert "you have edited that row since" in page
@@ -198,7 +202,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         self._an_act(seed_user, "Walmart", envelope, by_rule=False)
         db.session.commit()
 
-        page = _page(auth_client, seed_user, "explained")
+        page = reconcile_page(auth_client, seed_user, "explained")
 
         assert page.count('name="match_id"') == 1
         assert len(matches()) == 1, (
@@ -219,8 +223,8 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         _a_swipe_a_rule_files(seed_user, merchant="Lowe's")
         db.session.commit()
 
-        settled = _page(auth_client, seed_user, "explained")
-        inbox = _page(auth_client, seed_user)
+        settled = reconcile_page(auth_client, seed_user, "explained")
+        inbox = reconcile_page(auth_client, seed_user)
 
         assert 'name="ok"' not in settled
         assert "rec-footer" not in settled
@@ -244,8 +248,8 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
 
         # FILED BY RULES is empty -- that act was ticked by a person -- and
         # EXPLAINED holds it, so one account shows both arms.
-        empty = _page(auth_client, seed_user, "filed_at_import")
-        populated = _page(auth_client, seed_user, "explained")
+        empty = reconcile_page(auth_client, seed_user, "filed_at_import")
+        populated = reconcile_page(auth_client, seed_user, "explained")
 
         assert "Nothing on this tab." in empty
         assert 'name="match_id"' not in empty
@@ -290,7 +294,7 @@ class TestTheSettledBoundIsWiredToThePage:
         """
         filed_acts(seed_user, REGISTER_LIMIT + 1, by_rule=by_rule)
 
-        bounded = _page(auth_client, seed_user, tab)
+        bounded = reconcile_page(auth_client, seed_user, tab)
         # **FOLLOWED, not reconstructed.**  A case that builds the unbounded
         # URL by hand grades the route and never the LINK -- measured by
         # adversarial test-quality review 2026-08-31, which renamed the
@@ -318,5 +322,5 @@ class TestTheSettledBoundIsWiredToThePage:
         assert auth_client.post(
             action, data={"csrf_token": "x", "match_id": match_id},
         ).headers["Location"] == (
-            f"{_url(seed_user['account'].id, tab)}&all=1"
+            f"{reconcile_url(seed_user['account'].id, tab)}&all=1"
         )

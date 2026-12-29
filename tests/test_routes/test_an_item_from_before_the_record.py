@@ -21,6 +21,8 @@ from app.enums import PaycheckLineKindEnum
 from app.extensions import db
 from app.services.income_service import derived_paycheck_pricing
 from app.services.recurrence import EndsAfterOccurrences
+from tests._held_clock import held_at, signed_in_on
+from tests._recurring_items import row_answering
 from tests._test_helpers import (
     make_cadence_rule,
     make_flat_paycheck_line,
@@ -42,9 +44,6 @@ from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import (
 )
 from tests.test_routes.test_a_line_re_dated import _re_date
 from tests.test_routes.test_an_answer_takes_the_whole_edit import _type_over
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _NOV_7 = "2025-11-07"
 _JAN_2 = date(2026, 1, 2)
@@ -70,7 +69,7 @@ _THIRD_ON = (
 @pytest.fixture(name="on_feb_1", autouse=True)
 def _on_feb_1():
     """Today is Feb 1, inside Jan 30's paycheck."""
-    with _held_at(date(2026, 2, 1)):
+    with held_at(date(2026, 2, 1)):
         yield
 
 
@@ -156,14 +155,14 @@ class TestABill:
     def test_every_paycheck_rebuilt_three_days_later(self, auth_client, seed_user, kind):
         """Jan 30 is Feb 2, with none kept: its third is Feb 2's, and one typed keeps its place."""
         item = _limited(seed_user, kind, _JAN_2, None)
-        with _later(auth_client, _JAN_20):
-            _type_over(auth_client, _row_of(item, _FEB_13), "75.00")
+        with signed_in_on(auth_client, _JAN_20):
+            _type_over(auth_client, row_answering(item, _FEB_13), "75.00")
 
             _whole(auth_client, "regenerate", _FEB_2)
 
         assert _starts(item) == (_FEB_2, 3)
         assert _line(item)[:2] == _on_its_payday((3, _FEB_2), (4, _FEB_16))
-        assert _row_of(item, _FEB_16).is_override is True
+        assert row_answering(item, _FEB_16).is_override is True
 
     def test_one_from_the_first_recorded_goes_with_it(self, auth_client, seed_user, kind):
         """From Jan 30, first of its line, and Jan 30 is Feb 2: the first is Feb 2's.
@@ -171,7 +170,7 @@ class TestABill:
         Jan 19 is a payday before the record now, whose paycheck Jan 30 falls in.
         """
         item = _limited(seed_user, kind, _JAN_30, None)
-        with _later(auth_client, _JAN_20):
+        with signed_in_on(auth_client, _JAN_20):
             _whole(auth_client, "regenerate", _FEB_2)
 
         assert _starts(item) == (_FEB_2, 1)
@@ -185,7 +184,7 @@ class TestABill:
         """
         _paychecks_started(auth_client, _JAN_30.isoformat())
         item = _limited(seed_user, kind, _JAN_30, None)
-        with _later(auth_client, _JAN_20):
+        with signed_in_on(auth_client, _JAN_20):
             _whole(auth_client, "regenerate", date(2026, 2, 7), cadence_days="7")
 
         assert _starts(item) == (date(2026, 2, 7), 1)
@@ -195,7 +194,7 @@ class TestABill:
     def test_every_paycheck_rebuilt_the_same(self, auth_client, seed_user, kind, door):
         """The same paydays: Jan 2 is one of them still."""
         item = _limited(seed_user, kind, _JAN_2, None)
-        with _later(auth_client, _JAN_20):
+        with signed_in_on(auth_client, _JAN_20):
             _whole(auth_client, door, _JAN_30)
 
         assert _starts(item) == (_JAN_2, 1)
@@ -207,7 +206,7 @@ class TestABill:
         It was owed before the record, so the paycheck recorded earlier now has one too.
         """
         item = _limited(seed_user, "bill", _JAN_2, None)
-        with _later(auth_client, _JAN_20):
+        with signed_in_on(auth_client, _JAN_20):
             _whole(auth_client, "regenerate", date(2026, 1, 22), cadence_days="7")
 
         assert _starts(item) == (date(2026, 1, 22), 2)
@@ -218,7 +217,7 @@ class TestABill:
     def test_paid_every_week_from_the_first_recorded(self, auth_client, seed_user, kind):
         """Weekly from Jan 30, the ones before it too: Jan 30's is the third still."""
         item = _limited(seed_user, kind, _JAN_2, None)
-        with _later(auth_client, _JAN_20):
+        with signed_in_on(auth_client, _JAN_20):
             _whole(auth_client, "regenerate", _JAN_30, cadence_days="7")
 
         assert _starts(item) == (_JAN_30, 3)
@@ -351,7 +350,7 @@ class TestADeduction:
     def test_every_paycheck_rebuilt_every_week(self, auth_client, dues):
         """Weekly from Jan 30, none kept: it is taken from every paycheck from Jan 2 still."""
         line = dues()
-        with _later(auth_client, _JAN_20):
+        with signed_in_on(auth_client, _JAN_20):
             _whole(auth_client, "regenerate", _JAN_30, cadence_days="7")
 
         assert _starts(line) == (_JAN_2, 1)

@@ -53,11 +53,11 @@ from tests._card_payments import (
 )
 from tests._card_terms import a_visa
 from tests._events import BankDay, HowKnown, Side, event_of, side_on
+from tests._held_clock import held_at
 from tests._reconcile_ticks import panel_of
+from tests._recurring_items import price_read_at, row_answering
 from tests._test_helpers import create_account_via_service, restate_opening_equity
 from tests._typed_balances import balance_it_is_not_in
-from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _JAN_2 = date(2026, 1, 2)
 _JAN_3 = date(2026, 1, 3)
@@ -101,14 +101,14 @@ def _the_extra_payment(seed_user, seed_periods, card):
 @pytest.fixture(name="on_jan_10")
 def _on_jan_10():
     """Today is Jan 10."""
-    with _held_at(_JAN_10):
+    with held_at(_JAN_10):
         yield
 
 
 @pytest.fixture(name="on_jan_17")
 def _on_jan_17():
     """Today is Jan 17."""
-    with _held_at(_JAN_17):
+    with held_at(_JAN_17):
         yield
 
 
@@ -188,7 +188,7 @@ class TestBothExamples:
 
         assert report.outcome is AnchorTrueUpOutcome.COMMITTED
         assert report.governing_after.balance == Decimal("-800.00")
-        assert _reads(_row_of(payoff, _JAN_16), _JAN_10) == Decimal(payoff_asks)
+        assert price_read_at(row_answering(payoff, _JAN_16), _JAN_10) == Decimal(payoff_asks)
         assert _ends_at(seed_user, card, _JAN_10) == (Decimal(checking), Decimal("0.00"))
 
     @pytest.mark.usefixtures("on_jan_17")
@@ -200,12 +200,12 @@ class TestBothExamples:
         """ruling#6516: Jan 30 asks $500.00 and checking ends at 1,000 - 300 - 500 = $200.00."""
         plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
         payoff = payday_payoff(seed_user, card)
-        typed_over = _row_of(payoff, _JAN_16)
+        typed_over = row_answering(payoff, _JAN_16)
         type_over_payment(typed_over, "300.00")
 
         _asked_then(card, owes, _JAN_17, {typed_over: answer})
 
-        assert _reads(_row_of(payoff, _JAN_30), _JAN_17) == Decimal("500.00")
+        assert price_read_at(row_answering(payoff, _JAN_30), _JAN_17) == Decimal("500.00")
         assert _ends_at(seed_user, card, _JAN_17) == (Decimal("200.00"), Decimal("0.00"))
 
 

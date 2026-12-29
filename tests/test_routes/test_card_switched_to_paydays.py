@@ -38,6 +38,7 @@ from tests._card_payments import checking_and_card, due_date_payment
 from tests._card_terms import a_visa
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import events_of
+from tests._held_clock import held_at
 from tests.test_routes._not_in_the_balance import says_it_is_not_in
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_routes.test_a_line_re_dated import _pay
@@ -48,7 +49,6 @@ from tests.test_routes.test_a_terms_change_moves_the_payments import (
 )
 from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_routes.test_card_repeating_row_moved import _move, _save
-from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_routes.test_the_card_payment_door import (
     _apply,
     _read_chooser,
@@ -81,7 +81,7 @@ def _today():
 @pytest.fixture(name="clock", autouse=True)
 def _clock(today):
     """Hold both clocks on *today*, ahead of the login."""
-    with _held_at(today):
+    with held_at(today):
         yield
 
 

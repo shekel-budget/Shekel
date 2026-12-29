@@ -48,11 +48,12 @@ from tests._card_payments import (
 )
 from tests._card_terms import a_visa
 from tests._events import events_of, shown
+from tests._held_clock import held_at
 from tests._reconcile_ticks import panel_of, sides_of, tick_and_save
+from tests._recurring_items import price_read_at, row_answering
 from tests._test_helpers import an_entered_day, create_account_via_service
 from tests._typed_balances import balance_it_is_not_in, true_up_card
-from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of, _save
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_card_repeating_row_moved import _save
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_10 = date(2026, 1, 10)
@@ -75,7 +76,7 @@ _STILL_OWED = (Decimal("-600.00"), Decimal("800.00"), Decimal("800.00"))
 @pytest.fixture(name="on_jan_17", autouse=True)
 def _on_jan_17():
     """Today is Jan 17, the day the balance is typed, from before the client signs in."""
-    with _held_at(_JAN_17):
+    with held_at(_JAN_17):
         yield
 
 
@@ -113,7 +114,7 @@ def _paid(client, transfer):
 
 def _paid_on(day, transfer):
     """Press Paid on *transfer* on *day*, a day the client's sign-in does not reach."""
-    with _held_at(day):
+    with held_at(day):
         transfer_service.settle_transfer(transfer.id, transfer.user_id)
         db.session.commit()
         db.session.refresh(transfer)
@@ -125,7 +126,7 @@ def _sent_before(balance, transfer, on, *, amount=None):
     *amount* is what the page fills in as sent, of one the card works out.
     """
     sent = None if amount is None else Decimal(amount)
-    with _held_at(on):
+    with held_at(on):
         transfer_service.update_transfer(
             transfer.id, transfer.user_id, balance_answer=transfer_service.BalanceAnswer(
                 balance, True, filled_in=sent, sent_on=_JAN_17, amount=sent,
@@ -147,7 +148,7 @@ def _ends_at(seed_user, card, payoff, *, as_of=_JAN_17):
     db.session.expire_all()
     checking, _ = checking_and_card(seed_user, card, as_of, _JAN_30)
     _, held = checking_and_card(seed_user, card, as_of, as_of)
-    return checking, -held, _reads(_row_of(payoff, _JAN_30), as_of)
+    return checking, -held, price_read_at(row_answering(payoff, _JAN_30), as_of)
 
 
 def _balance_typed(card, owed, on=_JAN_17):
@@ -170,7 +171,7 @@ def _marked(client, card, payoff):
     Returns:
         ``(the Jan 16 transfer, the balance's id)``.
     """
-    row = _row_of(payoff, _JAN_16)
+    row = row_answering(payoff, _JAN_16)
     balance = _balance_typed(card, "800.00")
     _paid(client, row)
     return row, balance
@@ -191,10 +192,10 @@ class TestThePayoffStaysPaid:
 
     def test_marked_the_next_day_it_reads_the_same(self, seed_user, card, payoff):
         """Paid on Jan 18 (the control too): $200.00, $0.00, $0.00, counted from Jan 18."""
-        row = _row_of(payoff, _JAN_16)
+        row = row_answering(payoff, _JAN_16)
         _balance_typed(card, "800.00")
         _paid_on(_JAN_18, row)
-        with _held_at(_JAN_18):
+        with held_at(_JAN_18):
             assert _ends_at(seed_user, card, payoff, as_of=_JAN_18) == _CLEARED
         assert sides_of(row)[card.id][0] == _JAN_18
 
@@ -202,7 +203,7 @@ class TestThePayoffStaysPaid:
         self, client, seed_user, card, payoff,
     ):
         """$800.00 typed Jan 10: the dates say it, and the card keeps Jan 16 (ruling#4906)."""
-        row = _row_of(payoff, _JAN_16)
+        row = row_answering(payoff, _JAN_16)
         true_up_card(card, "800.00", _JAN_10)
         _paid(client, row)
 
@@ -263,7 +264,7 @@ class TestALaterChangeKeepsIt:
         assert _ends_at(seed_user, card, payoff) == (
             Decimal("200.00"), Decimal("800.00"), _ZERO,
         )
-        assert _reads(row, _JAN_17) == Decimal("800.00")
+        assert price_read_at(row, _JAN_17) == Decimal("800.00")
 
         _paid(client, row)
         assert _ends_at(seed_user, card, payoff) == _CLEARED
@@ -299,7 +300,7 @@ class TestALaterChangeKeepsIt:
         row, _ = _marked(client, card, payoff)
         _saved(client, row, status_id=_status(StatusEnum.PROJECTED))
         _saved(client, row, amount="500.00")
-        with _held_at(_JAN_24):
+        with held_at(_JAN_24):
             true_up_card(card, "300.00", _JAN_24)
             assert _ends_at(seed_user, card, payoff, as_of=_JAN_24) == (
                 Decimal("500.00"), Decimal("300.00"), _ZERO,
@@ -323,11 +324,11 @@ class TestALaterChangeKeepsIt:
         row, _ = _marked(client, card, payoff)
         _saved(client, row, status_id=_status(StatusEnum.PROJECTED))
         _saved(client, row, amount="500.00")
-        with _held_at(_JAN_24):
+        with held_at(_JAN_24):
             balance = _balance_typed(card, "300.00", on=_JAN_24)
         _sent_before(balance, row, _JAN_27)
 
-        with _held_at(_JAN_27):
+        with held_at(_JAN_27):
             assert _ends_at(seed_user, card, payoff, as_of=_JAN_27) == (
                 Decimal("200.00"), Decimal("300.00"), Decimal("300.00"),
             )
@@ -353,15 +354,15 @@ class TestALaterChangeKeepsIt:
         """
         row, _ = _marked(client, card, payoff)
         _saved(client, row, settled_amount="300.00")
-        with _held_at(_JAN_24):
+        with held_at(_JAN_24):
             balance = _balance_typed(card, "500.00", on=_JAN_24)
         _saved(client, row, status_id=_status(StatusEnum.PROJECTED))
-        assert _reads(row, _JAN_27) == Decimal("500.00")
+        assert price_read_at(row, _JAN_27) == Decimal("500.00")
         if already_in:
             _sent_before(balance, row, _JAN_27, amount="300.00")
         else:
             _paid_on(_JAN_27, row)
-        with _held_at(_JAN_27):
+        with held_at(_JAN_27):
             assert _ends_at(seed_user, card, payoff, as_of=_JAN_27) == left
 
     @pytest.mark.parametrize("days", [(_JAN_16, _JAN_17), (_JAN_19, _JAN_19)])
@@ -369,7 +370,7 @@ class TestALaterChangeKeepsIt:
         """Checking's bank shows Jan 16 or Jan 19: still $0.00, never before the balance's day."""
         bank_day, counted = days
         row, balance = _marked(client, card, payoff)
-        with _held_at(_JAN_20):
+        with held_at(_JAN_20):
             shown(row, Decimal("-800.00"), bank_day, account=seed_user["account"])
             db.session.commit()
             assert _ends_at(seed_user, card, payoff, as_of=_JAN_20) == _CLEARED
@@ -451,11 +452,11 @@ class TestThePlanSaysWhichPaymentsComeAfter:
         balance closes (ruling#2889), as before.
         """
         due = due_date_payment(seed_user, card)
-        row = _row_of(due, _JAN_27)
-        with _held_at(day):
+        row = row_answering(due, _JAN_27)
+        with held_at(day):
             true_up_card(card, "800.00", day)
         _paid_on(day, row)
-        with _held_at(day):
+        with held_at(day):
             db.session.expire_all()
             assert -checking_and_card(seed_user, card, day, day)[1] == owes
             assert payment_price(due, _FEB_27, day) == next_asks
@@ -466,7 +467,7 @@ class TestThePlanSaysWhichPaymentsComeAfter:
 
         Typed for Jan 16 too, the payment's own date, which the tick records.
         """
-        row = _row_of(payoff, _JAN_16)
+        row = row_answering(payoff, _JAN_16)
         true_up_card(card, "800.00", on)
         assert tick_and_save(panel_of(seed_user, card), transfers={row.id}) == 1
         db.session.refresh(row)
@@ -480,7 +481,7 @@ class TestThePlanSaysWhichPaymentsComeAfter:
         The plan had the $800.00 still to leave, and a line dated the balance's own day does
         not say otherwise, so it comes off as it does by Paid.
         """
-        row = _row_of(payoff, _JAN_16)
+        row = row_answering(payoff, _JAN_16)
         balance = _balance_typed(card, "800.00")
         shown(row, Decimal("800.00"), _JAN_17, account=card)
         db.session.commit()
@@ -497,7 +498,7 @@ class TestTheNextBalanceHoldsIt:
     def test_typed_at_nothing_owed_it_agrees(self, client, seed_user, card, payoff, on):
         """$0.00 typed the same day or Jan 24: $0.00 owed, and the records agree."""
         _marked(client, card, payoff)
-        with _held_at(on):
+        with held_at(on):
             ctx = BalanceContext.build(seed_user["user"].id, as_of=on)
             records = records_balance_at(card, ctx, on)
             assert (records.balance, records.on_top) == (_ZERO, _ZERO)
@@ -552,7 +553,7 @@ class TestTheBalanceNamedIsTheCardsOwn:
 
     def test_another_accounts_balance_is_refused(self, seed_user, card, payoff):
         """Checking's balance named by a payment into the card: the key refuses it."""
-        row = _row_of(payoff, _JAN_16)
+        row = row_answering(payoff, _JAN_16)
         checking = db.session.query(AccountAnchorHistory.id).filter_by(
             account_id=seed_user["account"].id,
         ).first()

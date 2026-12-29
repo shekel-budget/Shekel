@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import BusinessDayShiftEnum, RecurrenceUnitEnum, TxnTypeEnum
+from app.enums import BusinessDayShiftEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.ref import AccountType, RecurrenceUnit
 from app.models.transaction_template import TransactionTemplate
@@ -18,31 +18,6 @@ from tests._test_helpers import bare_rule, leftover_answer_for, state_template_p
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
-
-
-def _unmodelled_unit_id(name="Blue Moon"):
-    """Insert and commit a ``ref.recurrence_units`` row with no enum member.
-
-    Committed rather than flushed because the route under test runs in its own
-    request and session.
-
-    **It planted a surplus ``ref.recurrence_patterns`` row until plan step
-    R7c-c**, which dropped the column a rule pointed at one with.  The state a
-    rule can still reach is a ``unit_id`` the enums do not model -- a seed the
-    enums have diverged from, a hand edit, a partial restore -- so the same
-    class of unreadable rule is manufactured on the axis that survived.
-
-    Args:
-        name: The row's name; asserted not to collide with an enum value.
-
-    Returns:
-        int: The new row's primary key.
-    """
-    assert name not in {member.value for member in RecurrenceUnitEnum}
-    row = RecurrenceUnit(name=name)
-    db.session.add(row)
-    db.session.commit()
-    return row.id
 
 
 def _assert_unreadable(unit_id):

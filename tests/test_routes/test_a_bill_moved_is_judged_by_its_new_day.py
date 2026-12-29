@@ -21,17 +21,17 @@ import pytest
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
 from tests._card_terms import a_visa
+from tests._definition_edits import save_edit
 from tests._empty import EMPTY_LIST
+from tests._held_clock import signed_in_on
+from tests._recurring_items import fund_from, recurring_item, row_answering
 from tests._test_helpers import rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
-from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
+from tests.test_routes.test_a_change_of_rhythm import _repeats
 from tests.test_routes.test_a_date_typed_after_a_new_rhythm import _to_pay, _typed
 from tests.test_routes.test_a_line_re_dated import _pay
 from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import _rebuild
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _funded_from, _saved
 from tests.test_routes.test_an_end_before_the_current_dates import _ended, _ends
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _row_of
 
 _JAN_1 = date(2026, 1, 1)
 _JAN_20 = date(2026, 1, 20)
@@ -71,23 +71,23 @@ class TestABillMovedLater:
     @pytest.fixture(name="rent")
     def _rent(self, auth_client, seed_user, kind):
         """The rent, moved."""
-        rent = _made(seed_user, kind, MONTHLY, _JAN_1, "1200.00")
-        with _later(auth_client, _JAN_20):
-            _pay(auth_client, _row_of(rent, _JAN_1))
-            _saved(auth_client, rent, starts_on="2026-02-28")
+        rent = recurring_item(seed_user, kind, MONTHLY, _JAN_1, "1200.00")
+        with signed_in_on(auth_client, _JAN_20):
+            _pay(auth_client, row_answering(rent, _JAN_1))
+            save_edit(auth_client, rent, starts_on="2026-02-28")
             assert _to_pay(rent, _JAN_20)[:2] == [(_FEB_28, _RENT), (_MAR_28, _RENT)]
         return rent
 
     def test_an_end_stops_it(self, auth_client, rent):
         """Feb 28 paid, and on Mar 10 "ends Mar 15": nothing is left, and the list says so."""
-        with _later(auth_client, _MAR_10):
-            _pay(auth_client, _row_of(rent, _FEB_28))
+        with signed_in_on(auth_client, _MAR_10):
+            _pay(auth_client, row_answering(rent, _FEB_28))
 
             assert _ended(auth_client, rent, _MAR_10, **_ends(date(2026, 3, 15))) == EMPTY_LIST
 
     def test_a_number_of_times_stops_it(self, auth_client, rent):
         """On Feb 10, once in all: January's was that one."""
-        with _later(auth_client, _FEB_10):
+        with signed_in_on(auth_client, _FEB_10):
             assert _ended(
                 auth_client, rent, _FEB_10,
                 recurrence_end_mode="after_occurrences", max_occurrences="1",
@@ -95,7 +95,7 @@ class TestABillMovedLater:
 
     def test_a_new_repeat_takes_its_place(self, auth_client, rent):
         """On Feb 10, $600.00 every paycheck from Feb 20: Feb 28's $1,200.00 goes."""
-        with _later(auth_client, _FEB_10):
+        with signed_in_on(auth_client, _FEB_10):
             left = _typed(
                 auth_client, rent, _FEB_10, amount="600.00", starts_on="2026-02-20",
                 next_due_taken_by="2", **_repeats(RecurrenceUnitEnum.PERIOD),
@@ -113,12 +113,12 @@ class TestABillMovedEarlier:
 
         Mar 25, the day it left, is in the paycheck still open, and by that day it was dropped.
         """
-        bill = _made(seed_user, kind, MONTHLY, _FEB_25, "100.00")
-        with _later(auth_client, _MAR_2):
-            _pay(auth_client, _row_of(bill, _FEB_25))
-            _saved(auth_client, bill, starts_on="2026-03-10")
+        bill = recurring_item(seed_user, kind, MONTHLY, _FEB_25, "100.00")
+        with signed_in_on(auth_client, _MAR_2):
+            _pay(auth_client, row_answering(bill, _FEB_25))
+            save_edit(auth_client, bill, starts_on="2026-03-10")
 
-        with _later(auth_client, date(2026, 3, 21)):
+        with signed_in_on(auth_client, date(2026, 3, 21)):
             assert _ended(
                 auth_client, bill, date(2026, 3, 21), **_ends(date(2026, 3, 5)),
             ) == [(_MAR_10, _HUNDRED)]
@@ -130,15 +130,15 @@ def test_one_funded_from_the_paycheck_after_it(auth_client, seed_user, kind):
     On Mar 10 "ends Feb 27".  Mar 2 is in a paycheck that has ended, but Mar 6's pays it and is
     still open, so the bill goes.
     """
-    bill = _made(seed_user, kind, MONTHLY, date(2026, 1, 25), "100.00")
-    _funded_from(bill, PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER)
-    with _later(auth_client, _FEB_16):
-        _pay(auth_client, _row_of(bill, date(2026, 1, 25)))
-        _saved(auth_client, bill, starts_on="2026-03-02", next_due_taken_by="2")
-        moved = _row_of(bill, _MAR_2)
+    bill = recurring_item(seed_user, kind, MONTHLY, date(2026, 1, 25), "100.00")
+    fund_from(bill, PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER)
+    with signed_in_on(auth_client, _FEB_16):
+        _pay(auth_client, row_answering(bill, date(2026, 1, 25)))
+        save_edit(auth_client, bill, starts_on="2026-03-02", next_due_taken_by="2")
+        moved = row_answering(bill, _MAR_2)
         assert (moved.pay_period.start_date, moved.due_date) == (_MAR_6, _MAR_6)
 
-    with _later(auth_client, _MAR_10):
+    with signed_in_on(auth_client, _MAR_10):
         assert _ended(auth_client, bill, _MAR_10, **_ends(date(2026, 2, 27))) == EMPTY_LIST
 
 
@@ -147,13 +147,13 @@ def test_a_rebuilt_payday_moves_it_too(auth_client, seed_user, kind):
 
     Mar 6 is then in the paycheck before, over by Mar 10.  Mar 9's is not, so the bill goes.
     """
-    bill = _made(seed_user, kind, EVERY_PERIOD, _FEB_20, "100.00")
-    with _later(auth_client, _FEB_25):
-        _pay(auth_client, _row_of(bill, _FEB_20))
+    bill = recurring_item(seed_user, kind, EVERY_PERIOD, _FEB_20, "100.00")
+    with signed_in_on(auth_client, _FEB_25):
+        _pay(auth_client, row_answering(bill, _FEB_20))
         _rebuild(auth_client, date(2026, 3, 9), num_periods="10")
         assert _to_pay(bill, _FEB_25)[0] == (date(2026, 3, 9), _HUNDRED)
 
-    with _later(auth_client, _MAR_10):
+    with signed_in_on(auth_client, _MAR_10):
         assert _ended(auth_client, bill, _MAR_10, **_ends(date(2026, 3, 8))) == EMPTY_LIST
 
 
@@ -164,15 +164,15 @@ def test_a_bill_leaving_its_card_keeps_the_day_it_was_moved_to(auth_client, seed
     theirs any more.
     """
     card = a_visa(seed_user)
-    bill = _made(seed_user, "bill", MONTHLY, _FEB_25, "100.00")
-    with _later(auth_client, _FEB_16):
-        _saved(auth_client, bill, account_id=str(card.id))
-        _saved(auth_client, bill, starts_on="2026-02-28")
-        _saved(auth_client, bill, starts_on="2026-04-20", next_due_taken_by="3")
+    bill = recurring_item(seed_user, "bill", MONTHLY, _FEB_25, "100.00")
+    with signed_in_on(auth_client, _FEB_16):
+        save_edit(auth_client, bill, account_id=str(card.id))
+        save_edit(auth_client, bill, starts_on="2026-02-28")
+        save_edit(auth_client, bill, starts_on="2026-04-20", next_due_taken_by="3")
         left = [_FEB_28, _MAR_28, date(2026, 4, 20)]
         assert [day for day, _amount in _to_pay(bill, _FEB_16)][:3] == left
 
-        _saved(auth_client, bill, account_id=str(seed_user["account"].id))
+        save_edit(auth_client, bill, account_id=str(seed_user["account"].id))
 
         db.session.expire_all()
-        assert [_row_of(bill, day).due_date for day in left] == left
+        assert [row_answering(bill, day).due_date for day in left] == left

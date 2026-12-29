@@ -54,6 +54,7 @@ from app.utils.account_validation import (
 from app.utils.dates import display_today
 from tests._card_payments import DUE_ON_THE_27TH, FIRST_PAYDAY, due_date_transfer
 from tests._card_terms import named_card, named_card_with_no_terms
+from tests._salary_profiles import paycheck_line_form
 from tests._test_helpers import (
     cadence_payload,
     create_account_of_type,
@@ -61,7 +62,6 @@ from tests._test_helpers import (
     leftover_answer_for,
 )
 from tests.test_routes.test_card_payment_doors import _flashes, _store_credit_type
-from tests.test_routes.test_salary.test_deduction_cadence import _line_form
 
 
 def _due_dates_cadence():
@@ -234,7 +234,7 @@ class TestAPayrollLineIsRefused:
     def test_the_line_schema_refuses_it_on_the_unit_field(self, app):
         """A due-date repeat on a line would raise at the walk: no dates reach it."""
         with app.app_context():
-            payload = _line_form("Benefit", amount="10.00", **_due_dates_cadence())
+            payload = paycheck_line_form("Benefit", amount="10.00", **_due_dates_cadence())
             with pytest.raises(ValidationError) as refused:
                 PaycheckLineCreateSchema().load(payload)
             assert "recurrence_unit" in refused.value.normalized_messages()

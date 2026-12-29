@@ -35,7 +35,7 @@ from tests._seed_owner_fixtures import log_in_seed_user
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._definition_price import newest_price
 from tests._form_controls import enabled_form_controls
-from tests.test_routes.test_templates._helpers import _create_template, _future_override_txn
+from tests.test_routes._priced_items import last_row_repriced, priced_template
 
 from ._helpers import (
     _template_with_history,
@@ -67,7 +67,7 @@ class TestTheConflictChooserRoundTrip:
         Returns the template, the overridden row, and the series as the
         FIXTURE left it.  **Both cases below assert a DELTA against that
         third value rather than a hard-coded list**, and the reason is worth
-        stating: `_create_template` opens the price series the way the real
+        stating: `priced_template` opens the price series the way the real
         create door does -- ``set_amount`` at the owner's today, which plan
         step balance:X-au-e made load-bearing because a template with no
         series generates rows nothing can price.  An absolute expectation
@@ -89,14 +89,14 @@ class TestTheConflictChooserRoundTrip:
         stays future, after every existing version, so the delta below is an
         append in sorted order.*
         """
-        template = _create_template(
+        template = priced_template(
             seed_user, cadence=EVERY_PERIOD, amount="1200.00",
         )
         tas.set_amount(
             template, Decimal("1200.00"), effective_on=date(2026, 1, 1),
         )
         db.session.commit()
-        txn = _future_override_txn(seed_user, template, amount="1500.00")
+        txn = last_row_repriced(seed_user, template, amount="1500.00")
         return template, txn, _price_series(template)
 
     @pytest.mark.usefixtures("seed_periods_today")
@@ -245,10 +245,10 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
         moved.
         """
         with app.app_context():
-            template = _create_template(
+            template = priced_template(
                 seed_user, cadence=EVERY_PERIOD, amount="1200.00",
             )
-            txn = _future_override_txn(seed_user, template, amount="1500.00")
+            txn = last_row_repriced(seed_user, template, amount="1500.00")
             tas.set_amount(
                 template, Decimal("1800.00"),
                 effective_on=txn.due_date + timedelta(days=30),
@@ -287,14 +287,14 @@ class TestTheChooserAsksWhetherThePriceHistoryChanged:
         shows none.
         """
         with app.app_context():
-            template = _create_template(
+            template = priced_template(
                 seed_user, name="Day Job", txn_type="Income",
                 cadence=EVERY_PERIOD, amount="2000.00",
             )
             profile = make_salary_profile(seed_user, db.session)
             profile.template_id = template.id
             db.session.commit()
-            txn = _future_override_txn(seed_user, template, amount="2500.00")
+            txn = last_row_repriced(seed_user, template, amount="2500.00")
             tid, txn_id = template.id, txn.id
             before = _price_series(template)
             assert before, "precondition: the definition holds a dormant series"
@@ -391,7 +391,7 @@ class TestAWorkedOutAmountIsShownNotTyped:
     @staticmethod
     def _salary_definition(seed_user):
         """A paycheck definition priced at $2,000.00 before its profile named it."""
-        template = _create_template(
+        template = priced_template(
             seed_user, name="Day Job", txn_type="Income",
             cadence=EVERY_PERIOD, amount="2000.00",
         )

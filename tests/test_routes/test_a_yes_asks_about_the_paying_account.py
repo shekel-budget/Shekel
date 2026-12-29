@@ -43,6 +43,7 @@ from tests._card_terms import a_visa
 from tests._empty import EMPTY_TUPLE
 from tests._events import BankDay, HowKnown, entered_at, event_of, events_of, side_on
 from tests._form_controls import BrowserHoldsThePress, press
+from tests._held_clock import held_at
 from tests._test_helpers import (
     an_observed_day,
     create_account_via_service,
@@ -61,7 +62,6 @@ from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
 )
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import _said, _typed, _words
 from tests.test_routes.test_an_unpaid_payment_asks_before_paid import _popup, _pressed
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_9 = date(2026, 1, 9)
@@ -89,7 +89,7 @@ _READS = pytest.mark.parametrize(
 def _today(request):
     """Today, held from before the client signs in: Jan 13 unless a case says another day."""
     day = getattr(request, "param", _JAN_13)
-    with _held_at(day):
+    with held_at(day):
         yield day
 
 

@@ -24,16 +24,17 @@ from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.extensions import db
 from app.services.definition_accounts import accounts_of
 from tests._card_terms import a_visa
+from tests._definition_edits import post_edit, save_edit
 from tests._empty import EMPTY_LIST
+from tests._held_clock import signed_in_on
+from tests._recurring_items import recurring_item, row_answering
 from tests._test_helpers import leftover_answer_for, rebuild_calendar
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY, MONTHLY_FIRST, WEEKLY
 from tests.test_routes._coming_dates_list import listed_by
 from tests.test_routes.test_a_card_bill_dated_by_hand import _help_text, _pairs, _to_pay
-from tests.test_routes.test_a_change_of_rhythm import _made, _repeats
+from tests.test_routes.test_a_change_of_rhythm import _repeats
 from tests.test_routes.test_a_line_re_dated import _pay
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _saved
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _row_of, _save
+from tests.test_routes.test_card_repeating_row_moved import _save
 from tests.test_routes.test_the_next_due_box import _box, _refused_with
 
 _JAN_31 = date(2026, 1, 31)
@@ -99,14 +100,14 @@ def _off_the_card(paying, on_the_card):
 @pytest.fixture(name="today", autouse=True)
 def _today(auth_client):
     """Today is Mar 15."""
-    with _later(auth_client, _MAR_15):
+    with signed_in_on(auth_client, _MAR_15):
         yield
 
 
 @pytest.fixture(name="made")
 def _made_as(seed_user, kind):
     """Makes the bill or the transfer: ``made(cadence, starts_on, price)``."""
-    return partial(_made, seed_user, kind)
+    return partial(recurring_item, seed_user, kind)
 
 
 @pytest.fixture(name="paying")
@@ -119,7 +120,7 @@ def _paying(made):
 def _late(auth_client, paying, off_the_card, on_the_card):
     """The same, put on the card today."""
     assert off_the_card != on_the_card
-    _saved(auth_client, paying, **on_the_card)
+    save_edit(auth_client, paying, **on_the_card)
     return paying
 
 
@@ -141,7 +142,7 @@ def _agrees(client, definition, expected, **typed):
     assert listed.refusal is None
     assert _pairs(listed, len(expected)) == expected
 
-    _saved(client, definition, **typed)
+    save_edit(client, definition, **typed)
 
     left = [day for _now, day in expected if day is not None]
     assert [day for day, _payday in _to_pay(definition)][:len(left)] == sorted(left)
@@ -193,9 +194,9 @@ class TestTheSaveThatPutsItThere:
         """February's was left when March's was typed as Mar 20."""
         from_day, february = reach
         paying = made(MONTHLY, _FEB_10, "100.00")
-        with _later(auth_client, _MAR_5):
-            _saved(auth_client, paying, starts_on="2026-03-20", next_due_taken_by="2")
-        with _later(auth_client, _MAR_15):
+        with signed_in_on(auth_client, _MAR_5):
+            save_edit(auth_client, paying, starts_on="2026-03-20", next_due_taken_by="2")
+        with signed_in_on(auth_client, _MAR_15):
             _agrees(auth_client, paying, [
                 (_FEB_10, february), (_MAR_20, _MAR_20), (_APR_20, _APR_20),
             ], effective_from=from_day, **on_the_card)
@@ -209,7 +210,7 @@ class TestTheSaveThatPutsItThere:
         """February's paycheck is over, so an end before it leaves it due."""
         from_day, february = reach
         paying = made(MONTHLY, date(2026, 1, 10), "100.00")
-        _pay(auth_client, _row_of(paying, date(2026, 1, 10)))
+        _pay(auth_client, row_answering(paying, date(2026, 1, 10)))
 
         _agrees(
             auth_client, paying, [(_FEB_10, february)], effective_from=from_day,
@@ -221,22 +222,22 @@ class TestTheSaveThatPutsItThere:
     ):
         """The save leaves it between its two accounts; a bill's goes to the card."""
         assert _save(
-            auth_client, _row_of(paying, _MAR_10), notes="Call them first",
+            auth_client, row_answering(paying, _MAR_10), notes="Call them first",
         ).status_code == 200
         march = _MAR_15 if kind == "bill" else _MAR_10
         listed = listed_by(auth_client, paying, **on_the_card)
         assert _pairs(listed, 2) == [(_MAR_10, march), (_APR_10, _APR_10)]
 
-        assert _edit(auth_client, paying, **on_the_card).status_code == 200
+        assert post_edit(auth_client, paying, **on_the_card).status_code == 200
 
         assert _to_pay(paying)[:2] == [(march, _MAR_6), (_APR_10, _APR_3)]
 
     def test_one_kept_for_its_note(self, auth_client, made, on_the_card):
         """Ended Mar 5, March's is off the schedule: kept for its note, where it was."""
         paying = made(MONTHLY, _FEB_10, "100.00")
-        _pay(auth_client, _row_of(paying, _FEB_10))
+        _pay(auth_client, row_answering(paying, _FEB_10))
         assert _save(
-            auth_client, _row_of(paying, _MAR_10), notes="Call them first",
+            auth_client, row_answering(paying, _MAR_10), notes="Call them first",
         ).status_code == 200
 
         _agrees(
@@ -247,14 +248,14 @@ class TestTheSaveThatPutsItThere:
     def test_one_that_comes_back(self, auth_client, made, on_the_card):
         """On the card and ended Feb 28; with no end, March's is planned again, from today."""
         paying = made(MONTHLY, _FEB_10, "100.00")
-        with _later(auth_client, _FEB_20):
-            _pay(auth_client, _row_of(paying, _FEB_10))
-            _saved(
+        with signed_in_on(auth_client, _FEB_20):
+            _pay(auth_client, row_answering(paying, _FEB_10))
+            save_edit(
                 auth_client, paying,
                 recurrence_end_mode="on_date", end_date="2026-02-28", **on_the_card,
             )
             assert not _to_pay(paying)
-        with _later(auth_client, _MAR_15):
+        with signed_in_on(auth_client, _MAR_15):
             _agrees(auth_client, paying, [
                 (None, _MAR_15), (None, _APR_10), (None, _MAY_10),
             ], recurrence_end_mode="never")
@@ -264,7 +265,7 @@ class TestTheSaveThatPutsItThere:
     ):
         """The save asks whether it goes to the card too, so the list does not say it does."""
         assert _save(
-            auth_client, _row_of(paying, _MAR_10), **_priced(paying, "123.45"),
+            auth_client, row_answering(paying, _MAR_10), **_priced(paying, "123.45"),
         ).status_code == 200
 
         listed = listed_by(auth_client, paying, **on_the_card)
@@ -282,7 +283,7 @@ class TestTheSaveThatPutsItThere:
         listed = listed_by(auth_client, paying, **typed, **on_the_card)
         assert _pairs(listed, 2) == [(_MAR_10, _MAR_10), (_APR_10, _APR_10)]
 
-        _saved(auth_client, paying, **typed, **on_the_card)
+        save_edit(auth_client, paying, **typed, **on_the_card)
 
         assert [day for day, _payday in _to_pay(paying)][:2] == [_MAR_20, _APR_17]
         assert _pairs(listed_by(auth_client, paying), 1) == [(_MAR_10, _MAR_10)]
@@ -306,7 +307,7 @@ class TestWhatThePageSaysAfter:
         """Mar 10 still, and only then is there anything to explain."""
         assert _WHY_THEY_DIFFER not in _help_text(auth_client, paying)
 
-        _saved(auth_client, paying, **on_the_card)
+        save_edit(auth_client, paying, **on_the_card)
 
         assert _box(auth_client, paying) == ("2026-03-10", "1")
         assert _help_text(auth_client, paying).endswith(_WHY_THEY_DIFFER)
@@ -322,7 +323,7 @@ class TestWhatThePageSaysAfter:
     ):
         """Mar 25's is due on Apr 3's payday, the day its repeat gives it: its date, as ever."""
         paying = made(MONTHLY_FIRST, _MAR_25, "100.00")
-        _saved(auth_client, paying, **on_the_card)
+        save_edit(auth_client, paying, **on_the_card)
         assert _to_pay(paying)[0] == (_APR_3, _APR_3)
 
         listed = listed_by(auth_client, paying)
@@ -340,9 +341,9 @@ class TestWhatThePageSaysAfter:
         dates there are, and nothing of it is written.
         """
         paying = made(MONTHLY_FIRST, _JAN_31, "100.00")
-        with _later(auth_client, date(2026, 1, 19)):
-            _saved(auth_client, paying, **on_the_card)
-            january = _row_of(paying, _JAN_31)
+        with signed_in_on(auth_client, date(2026, 1, 19)):
+            save_edit(auth_client, paying, **on_the_card)
+            january = row_answering(paying, _JAN_31)
             assert _save(auth_client, january, **_priced(paying, "123.45")).status_code == 200
             assert january.due_date == _FEB_6
             changed = _funded(PeriodPlacementEnum.CONTAINING_DATE) | {
@@ -351,7 +352,7 @@ class TestWhatThePageSaysAfter:
             before = listed_by(auth_client, paying, **changed)
             assert _pairs(before, 1) == [(_JAN_31, _JAN_31)]
 
-            _saved(auth_client, paying, **changed)
+            save_edit(auth_client, paying, **changed)
 
             db.session.refresh(january)
             assert january.due_date == _FEB_6
@@ -364,16 +365,16 @@ class TestWhatThePageSaysAfter:
         It is due Mar 15 again, the day it came onto the card, and not Mar 10.
         """
         paying = made(MONTHLY, _FEB_10, "100.00")
-        _pay(auth_client, _row_of(paying, _FEB_10))
-        _saved(
+        _pay(auth_client, row_answering(paying, _FEB_10))
+        save_edit(
             auth_client, paying, starts_on="2026-03-28", next_due_taken_by="3", **on_the_card,
         )
         before = _to_pay(paying)
         assert [day for day, _payday in before][:2] == [_MAR_15, _MAR_28]
 
-        _saved(auth_client, paying, recurrence_end_mode="on_date", end_date="2026-03-05")
+        save_edit(auth_client, paying, recurrence_end_mode="on_date", end_date="2026-03-05")
         assert _to_pay(paying) == EMPTY_LIST
-        _saved(auth_client, paying, recurrence_end_mode="never")
+        save_edit(auth_client, paying, recurrence_end_mode="never")
 
         assert _to_pay(paying) == before
 
@@ -386,10 +387,10 @@ class TestWhatThePageSaysAfter:
         to Feb 1, the later ones move and February's stays due Mar 1.
         """
         paying = made(MONTHLY, _FEB_25, "100.00")
-        with _later(auth_client, _MAR_1):
-            _saved(auth_client, paying, **on_the_card)
+        with signed_in_on(auth_client, _MAR_1):
+            save_edit(auth_client, paying, **on_the_card)
             assert _to_pay(paying)[0] == (_MAR_1, _FEB_20)
-        with _later(auth_client, _MAR_28):
+        with signed_in_on(auth_client, _MAR_28):
             _agrees(
                 auth_client, paying, [(_MAR_1, _MAR_1)], effective_from="2026-02-01",
                 **_funded(PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER),
@@ -427,7 +428,7 @@ class TestTheDayTyped:
 
     def test_once_it_is_paid(self, auth_client, late):
         """March's was the one due Mar 15, so April's is not due that day too."""
-        _pay(auth_client, _row_of(late, _MAR_10))
+        _pay(auth_client, row_answering(late, _MAR_10))
 
         assert _ALREADY_ONE in listed_by(auth_client, late, starts_on="2026-03-15").refusal
         _refused_with(auth_client, late, _ALREADY_ONE, starts_on="2026-03-15")
@@ -435,8 +436,8 @@ class TestTheDayTyped:
     def test_once_it_is_paid_on_paydays(self, auth_client, made, on_the_card):
         """Every paycheck, Mar 6's put on the card and paid today: Mar 15 is taken too."""
         paying = made(EVERY_PERIOD, _MAR_6, "100.00")
-        _saved(auth_client, paying, **on_the_card)
-        _pay(auth_client, _row_of(paying, _MAR_6))
+        save_edit(auth_client, paying, **on_the_card)
+        _pay(auth_client, row_answering(paying, _MAR_6))
 
         _refused_with(auth_client, paying, _ALREADY_ONE, starts_on="2026-03-15")
 
@@ -451,7 +452,7 @@ class TestAChangeOfHowOften:
         assert _pairs(listed) == [(_MAR_15, _MAR_28), (_APR_10, None), (None, _MAY_28)]
         assert listed.marked == [1]
 
-        _saved(auth_client, late, **typed)
+        save_edit(auth_client, late, **typed)
 
         assert _to_pay(late) == [(_MAR_28, _MAR_20), (_MAY_28, _MAY_15)]
 
@@ -463,13 +464,13 @@ class TestAChangeOfHowOften:
         Both are owed today, and nobody typed a date.
         """
         paying = made(WEEKLY, _MAR_8, "100.00")
-        _saved(auth_client, paying, **on_the_card)
+        save_edit(auth_client, paying, **on_the_card)
         typed = _repeats(RecurrenceUnitEnum.WEEK, 2) | {"next_due_taken_by": "2"}
 
         listed = listed_by(auth_client, paying, **typed)
         assert listed.refusal is None
         assert listed.marked == [2]
-        _saved(auth_client, paying, **typed)
+        save_edit(auth_client, paying, **typed)
 
         assert [day for day, _payday in _to_pay(paying)][:3] == [_MAR_15, _MAR_15, _MAR_29]
 

@@ -41,6 +41,7 @@ from app.services.recurrence import RecurrenceResolutionError
 from app.services.transfer_service import TransfersUnanswered
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.dates import display_today
+from tests._definition_edits import as_flashed
 from tests._test_helpers import (
     make_cadence_rule,
     months_deleted,
@@ -285,7 +286,7 @@ class TestARowTheBooksHavePassedStaysDeleted:
             )
 
             assert resp.status_code == 200
-            assert _flashed(
+            assert as_flashed(
                 f"{len(others)} projected transaction(s) restored.",
             ) in resp.data
             assert b"stays deleted" not in resp.data
@@ -312,7 +313,7 @@ class TestARowTheBooksHavePassedStaysDeleted:
                 f"/templates/{template_id}/unarchive", follow_redirects=True,
             )
 
-            assert _flashed(
+            assert as_flashed(
                 f"{len(others)} projected transaction(s) restored. 1 item due "
                 f"{first_due.isoformat()} stays deleted: it falls inside "
                 f"Planned-rows account's books, which open "
@@ -341,7 +342,7 @@ class TestARowTheBooksHavePassedStaysDeleted:
                 f"/templates/{template_id}/unarchive", follow_redirects=True,
             )
 
-            assert _flashed(
+            assert as_flashed(
                 f"2 items due {first_due.isoformat()} to {second_due.isoformat()} "
                 "stay deleted: they fall inside Planned-rows account's books, "
                 f"which open {second_due.isoformat()}."
@@ -371,7 +372,7 @@ class TestARowTheBooksHavePassedStaysDeleted:
                 f"/transfers/{template_id}/unarchive", follow_redirects=True,
             )
 
-            assert _flashed(
+            assert as_flashed(
                 f"1 item due {first_due.isoformat()} stays deleted: it falls "
                 "inside Hidden savings's books, which open "
                 f"{first_due.isoformat()}."
@@ -541,7 +542,7 @@ class TestAnUnarchiveOfAnActiveDefinitionRestoresNothing:
                 f"/templates/{template_id}/unarchive", follow_redirects=True,
             )
 
-            assert _flashed(
+            assert as_flashed(
                 "Recurring transaction 'Recurring rent' is not archived, so "
                 "nothing was restored."
             ) in resp.data
@@ -574,7 +575,7 @@ class TestAnUnarchiveOfAnActiveDefinitionRestoresNothing:
                 f"/transfers/{template_id}/unarchive", follow_redirects=True,
             )
 
-            assert _flashed(
+            assert as_flashed(
                 "Recurring transfer 'Monthly save' is not archived, so nothing "
                 "was restored."
             ) in resp.data
@@ -631,7 +632,7 @@ class TestARowNoWalkNamesIsJudgedByItsOwnDay:
                 f"/transfers/{template_id}/unarchive", follow_redirects=True,
             )
 
-            assert _flashed(
+            assert as_flashed(
                 f"{len(hidden) - 1} projected transfer(s) restored. 1 item due "
                 f"{first_due.isoformat()} stays deleted: it falls inside "
                 f"Unrepeat savings's books, which open {first_due.isoformat()}."
@@ -677,7 +678,7 @@ class TestARowNoWalkNamesIsJudgedByItsOwnDay:
                 f"/templates/{template_id}/unarchive", follow_redirects=True,
             )
 
-            assert _flashed(
+            assert as_flashed(
                 f"1 item due {first_due.isoformat()} stays deleted"
             ) in resp.data, "precondition: the books drop an occurrence"
             db.session.expire_all()
@@ -705,7 +706,7 @@ class TestARowNoWalkNamesIsJudgedByItsOwnDay:
                 f"/templates/{template_id}/unarchive", follow_redirects=True,
             )
 
-            assert _flashed(
+            assert as_flashed(
                 f"{restorable} projected transaction(s) restored. 1 item due "
                 f"{due.isoformat()} stays deleted: it falls inside "
                 f"Planned-rows account's books, which open {due.isoformat()}."
@@ -870,11 +871,6 @@ def _forecast(seed_user, account):
         _fresh(account), BalanceContext.build(seed_user["user"].id),
         display_today() + timedelta(days=30),
     )
-
-
-def _flashed(text):
-    """*text* as the page renders a flash: autoescaped, an apostrophe as ``&#39;``."""
-    return text.replace("'", "&#39;").encode()
 
 
 def _monthly_save_into(seed_user, seed_periods, savings):

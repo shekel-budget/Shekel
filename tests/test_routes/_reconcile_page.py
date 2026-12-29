@@ -1,26 +1,31 @@
-"""The helpers and constants every part of this package shares: the module-level helpers of
-``tests/test_routes/test_statement_reconcile.py``, moved verbatim by ``tools/split``, and the
-reader of where a card's MATCH pane stands in a page (:class:`PaneSpan`).
+"""The Reconcile page: its URLs, the bank lines staged for it, and an owner working it.
+
+**A browser submits only what a page rendered**, so a press is made of controls read off the
+page and refuses any other (:func:`press_apply`).  :class:`ReconcilePage` is the page as its
+owner has it with the script running: a card's MATCH pane redrawn where :class:`PaneSpan` finds
+it, rows ticked, questions answered (:func:`card_answer`), Apply pressed.
 """
 
 import re
+from html import unescape
 from html.parser import HTMLParser
 
 from werkzeug.datastructures import MultiDict
 
+from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.services.statement_match import skip_line
+from app.services.transfer_service import BalanceAnswer
 from tests._filed_lines import an_envelope, an_unexplained_outflow
 from tests._ledger_rows import a_transaction
-from tests._statement_forms import reconcile_form_fields, reconcile_offerable
+from tests._statement_forms import card_markup, reconcile_form_fields, reconcile_offerable
 from tests._statement_rows import a_bank_line, a_rule, an_import
 
-
 #: What SECU files a card payment under, which ruling **R-GJ** reads.
-_CARD_PAYMENT = "Financial Services/Credit Card Payment"
+CARD_PAYMENT = "Financial Services/Credit Card Payment"
 
 
-def _url(account_id, tab=None):
+def reconcile_url(account_id, tab=None):
     """Return the Reconcile page's URL for *account_id*."""
     suffix = "" if tab is None else f"?tab={tab}"
     return f"/accounts/{account_id}/statements/reconcile{suffix}"
@@ -50,23 +55,23 @@ def _release_url(account_id, tab=None, show_all=False):
     )
 
 
-def _match_url(account_id, line_id):
+def match_url(account_id, line_id):
     """Return the MATCH pane's own read endpoint."""
     return (
         f"/accounts/{account_id}/statements/reconcile/line/{line_id}/match"
     )
 
 
-def _page(auth_client, seed_user, tab=None):
+def reconcile_page(auth_client, seed_user, tab=None):
     """Return the rendered Reconcile page for the seeded account."""
-    response = auth_client.get(_url(seed_user["account"].id, tab))
+    response = auth_client.get(reconcile_url(seed_user["account"].id, tab))
     assert response.status_code == 200, (
         f"the page did not render: {response.status_code}"
     )
     return response.get_data(as_text=True)
 
 
-def _choosing(fields, name, value):
+def choosing(fields, name, value):
     """Return *fields* with *name* set to *value*, replacing what was there.
 
     **Replacing rather than appending**, because a browser sends one value per
@@ -86,9 +91,39 @@ def _choosing(fields, name, value):
     return replaced + [(name, value)]
 
 
-def _post(
-    auth_client, seed_user, fields, page, pane=None, opened=None, *, account=None,
-):
+def _apply_url(seed_user, page, *, opened=None, account=None):
+    """Return the URL an Apply press from *page* posts to.
+
+    Args:
+        seed_user: The seeded user bundle.
+        page: The rendered page the press is made on.
+        opened: The bank line the page was opened on with ``?open=``, or
+            ``None``.  **The form's own action carries it** (plan step
+            ``bank_import:X-gi-1``), so a press from an opened page posts to
+            that URL and not to the bare one -- and since plan step
+            ``bank_import:X-gi-2a`` the difference is what the answer prices
+            the pane from.  **The URL is SCRAPED from the page's Apply form
+            and asserted to name that line**, rather than composed here
+            (adversarial review 2026-09-11): a re-drawn page whose action had
+            dropped ``open=`` would otherwise be pressed at a URL it never
+            rendered, and the door reads the rows and consent from the body
+            either way, so nothing else would notice.
+        account: The account whose page *page* is, or ``None`` for the
+            seeded checking one, as :func:`~tests._review_pass.a_scope`
+            takes it.  It names the URL an unopened page posts to; an opened
+            one posts to the action it rendered, which names its own account.
+    """
+    if opened is None:
+        return reconcile_url((seed_user["account"] if account is None else account).id)
+    target = apply_action(page)
+    assert target.endswith(f"?open={opened}"), (
+        f"the page's Apply form posts to {target!r}, which does not name "
+        f"the card it was opened on"
+    )
+    return target
+
+
+def press_apply(auth_client, seed_user, fields, page, pane=None, **where):
     """Post *fields* to Apply, refusing anything the owner could not have sent.
 
     **The refusal is the point, and it is structural rather than a rule to
@@ -131,22 +166,8 @@ def _post(
             It is a SECOND document rather than a flag, so the universe stays
             *what was actually rendered* rather than *what a caller says is
             allowed*: a control in neither document is still refused.
-        opened: The bank line the page was opened on with ``?open=``, or
-            ``None``.  **The form's own action carries it** (plan step
-            ``bank_import:X-gi-1``), so a press from an opened page posts to
-            that URL and not to the bare one -- and since plan step
-            ``bank_import:X-gi-2a`` the difference is what the answer prices
-            the pane from.  **The URL is SCRAPED from the page's Apply form
-            and asserted to name that line**, rather than composed here
-            (adversarial review 2026-09-11): a re-drawn page whose action had
-            dropped ``open=`` would otherwise be pressed at a URL it never
-            rendered, and the door reads the rows and consent from the body
-            either way, so nothing else would notice.
-        account: The account whose page *page* is, or ``None`` for the
-            seeded checking one, as :func:`~tests._review_pass.a_scope`
-            takes it.  It names the
-            URL an unopened page posts to; an opened one posts to the action
-            it rendered, which names its own account.
+        **where: The ``opened`` line and the ``account`` the page is for, as
+            :func:`_apply_url` takes them.
 
     Returns:
         The response.
@@ -167,19 +188,13 @@ def _post(
             f"browser could never submit it -- post it through auth_client "
             f"directly if the case is about a crafted or stale body"
         )
-    target = _url((seed_user["account"] if account is None else account).id)
-    if opened is not None:
-        target = _apply_action(page)
-        assert target.endswith(f"?open={opened}"), (
-            f"the page's Apply form posts to {target!r}, which does not name "
-            f"the card it was opened on"
-        )
     return auth_client.post(
-        target, data=MultiDict([("csrf_token", "x")] + list(fields)),
+        _apply_url(seed_user, page, **where),
+        data=MultiDict([("csrf_token", "x")] + list(fields)),
     )
 
 
-def _apply_action(page):
+def apply_action(page):
     """Return the Apply form's ``action``, exactly as the page emits it.
 
     Scraped rather than composed, which is the rule
@@ -280,7 +295,7 @@ def _line_token(document, line_id):
     press and every re-price (``hx-include="closest .rec-card"``).  The MATCH
     pane carries none (task#5055), so it is read off the PAGE.  A case that
     posts a fragment body by hand reads the token off the page it rendered
-    rather than spelling one, for :func:`_post`'s reason: a hand-picked
+    rather than spelling one, for :func:`press_apply`'s reason: a hand-picked
     payload is the shape that hid a dead control once.
 
     Args:
@@ -303,7 +318,7 @@ def _line_token(document, line_id):
     return tokens[0]
 
 
-def _row_tokens(pane, line_id):
+def row_tokens(pane, line_id):
     """Return every candidate-row token the pane rendered, ticked or not.
 
     :func:`~tests._statement_forms.reconcile_form_fields` keeps
@@ -368,24 +383,24 @@ def priced_pane(auth_client, seed_user, line, rows=(), chosen=None):
     # The line AS THE SCREEN SHOWED IT travels with every re-price
     # (ruling R-BI14); it is read off the page rather than spelled here,
     # as :func:`_line_token` says.
-    page = _page(auth_client, seed_user)
+    page = reconcile_page(auth_client, seed_user)
     body = [("csrf_token", "x"), (f"line-{line.id}", _line_token(page, line.id))]
     body += [(f"rows-{line.id}", token) for token in rows]
     if chosen is not None:
         body.append((f"consent-{line.id}", chosen))
     return auth_client.post(
-        _match_url(seed_user["account"].id, line.id),
+        match_url(seed_user["account"].id, line.id),
         data=MultiDict(body),
     ).get_data(as_text=True)
 
 
-def _open_url(account_id, line_id, tab=None):
+def opened_url(account_id, line_id, tab=None):
     """Return the Reconcile page's URL with one card's MATCH pane in the document."""
     query = f"?open={line_id}" if tab is None else f"?tab={tab}&open={line_id}"
     return f"/accounts/{account_id}/statements/reconcile{query}"
 
 
-def _open(auth_client, seed_user, line_id, tab=None):
+def opened_page(auth_client, seed_user, line_id, tab=None):
     """Return the Reconcile page with one card's MATCH pane in the document.
 
     Args:
@@ -398,7 +413,7 @@ def _open(auth_client, seed_user, line_id, tab=None):
         The rendered page, as text.
     """
     response = auth_client.get(
-        _open_url(seed_user["account"].id, line_id, tab),
+        opened_url(seed_user["account"].id, line_id, tab),
     )
     assert response.status_code == 200, (
         f"the page did not render: {response.status_code}"
@@ -462,3 +477,119 @@ class PaneSpan(HTMLParser):
             self._divs -= 1
             if not self._divs:
                 self.span = (self.span[0], self._html.index(">", self._at()) + 1)
+
+
+def payment_on_the_cards_statement(seed_user, card, on):
+    """The $200.00 as the card's own statement shows it."""
+    shown = a_bank_line(
+        seed_user, an_import(seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX),
+        amount="200.00", posted_on=on, description="CAPITAL ONE MOBILE PYMT",
+        merchant="CAPITAL ONE MOBILE PYMT",
+    )
+    db.session.commit()
+    return shown
+
+
+def words_of(page):
+    """What *page* says, its spaces and entities read as a browser does."""
+    return " ".join(unescape(page).split())
+
+
+class ReconcilePage:
+    """An account's Reconcile page as its owner has it, script running.
+
+    Attributes:
+        page: What the browser holds now.
+    """
+
+    def __init__(self, client, account, tab=None):
+        """Open *account*'s page."""
+        self.client = client
+        self.account_id = account.id
+        response = client.get(reconcile_url(account.id, tab))
+        assert response.status_code == 200
+        self.page = response.get_data(as_text=True)
+
+    def _card_fields(self, line):
+        """What a redraw of *line*'s pane posts: its whole card (``closest .rec-card``)."""
+        return reconcile_form_fields(card_markup(self.page, line.id))
+
+    def _choose(self, fields, name, value):
+        """*fields* with *name* on *value*, which the page must offer."""
+        offered = reconcile_offerable(self.page)
+        assert (name, value) in offered, f"the page does not offer {name}={value}"
+        return choosing(fields, name, value)
+
+    def picks(self, line, *amounts, **said):
+        """Open *line*'s MATCH tab with exactly the rows of *amounts* ticked.
+
+        Args:
+            line: The bank line.
+            amounts: The rows' amounts as the page signs them.
+            said: Fields to choose before the redraw, ``__`` for ``-``.
+        """
+        self.redraws(line)
+        tokens = [
+            token for token in row_tokens(self.page, line.id)
+            if token.split(":")[2] in amounts
+        ]
+        assert len(tokens) == len(amounts), row_tokens(self.page, line.id)
+        fields = [
+            pair for pair in self._card_fields(line) if pair[0] != f"rows-{line.id}"
+        ] + [(f"rows-{line.id}", token) for token in tokens]
+        self.redraws(line, fields, **said)
+        return self
+
+    def redraws(self, line, fields=None, **said):
+        """Put the pane the server answers *line*'s card with where htmx puts it."""
+        fields = self._card_fields(line) if fields is None else fields
+        for name, value in said.items():
+            fields = self._choose(fields, name.replace("__", "-"), value)
+        response = self.client.post(
+            match_url(self.account_id, line.id),
+            data=MultiDict([("csrf_token", "x")] + fields),
+        )
+        assert response.status_code == 200, response.get_data(as_text=True)[:400]
+        start, end = PaneSpan(line.id, self.page).span
+        self.page = self.page[:start] + response.get_data(as_text=True) + self.page[end:]
+
+    def pane(self, line):
+        """What *line*'s card says."""
+        return words_of(card_markup(self.page, line.id))
+
+    def applies(self, *lines, script=True, **said):
+        """OK *lines* on MATCH with *said* chosen, press Apply, and hold what answers.
+
+        Returns:
+            What the page says.
+        """
+        fields = reconcile_form_fields(self.page)
+        for line in lines:
+            fields = self._choose(fields, f"verb-{line.id}", "match")
+            assert ("ok", str(line.id)) in reconcile_offerable(self.page)
+            fields.append(("ok", str(line.id)))
+        for name, value in said.items():
+            fields = self._choose(fields, name.replace("__", "-"), value)
+        response = self.client.post(
+            apply_action(self.page), data=MultiDict([("csrf_token", "x")] + fields),
+            headers={"HX-Request": "true"} if script else {},
+        )
+        assert response.status_code == 200, response.get_data(as_text=True)[:400]
+        self.page = response.get_data(as_text=True)
+        db.session.expire_all()
+        return words_of(self.page)
+
+
+def card_answer(line, payment, balance, already_in):
+    """What choosing Yes or No about the card's *balance* posts on *line*'s card."""
+    return {
+        f"balance_answer__{line.id}__{payment.id}": BalanceAnswer(balance, already_in).posted,
+    }
+
+
+def checking_answer(line, payment, balance, already_out):
+    """What the answer about checking's *balance* posts there."""
+    return {
+        f"paying_balance_answer__{line.id}__{payment.id}":
+            BalanceAnswer(balance, already_out).posted,
+    }

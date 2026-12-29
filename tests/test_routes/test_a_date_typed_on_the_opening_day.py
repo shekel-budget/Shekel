@@ -23,6 +23,9 @@ import pytest
 
 from app.enums import RecurrenceUnitEnum
 from app.extensions import db
+from tests._definition_edits import edit_door, post_edit
+from tests._held_clock import held_at, signed_in_on
+from tests._recurring_items import row_answering
 from tests._statement_forms import form_fields
 from tests.test_routes._coming_dates_list import asked_of, listed_by
 from tests.test_routes.test_a_change_of_rhythm import _repeats, _starts, _still_to_pay
@@ -31,10 +34,6 @@ from tests.test_routes.test_a_line_re_dated import (
     _line,
     _paid_from_books_opened_on,
 )
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _url
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
-from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _FEB_16 = date(2026, 2, 16)
 _FEB_17 = date(2026, 2, 17)
@@ -67,7 +66,7 @@ _REPEATS = {
 @pytest.fixture(name="on_feb_16", autouse=True)
 def _on_feb_16():
     """Today is Feb 16, inside Feb 13's paycheck."""
-    with _held_at(_FEB_16):
+    with held_at(_FEB_16):
         yield
 
 
@@ -91,7 +90,7 @@ def _said_and_saved(client, definition, **typed):
     """
     listed = listed_by(client, definition, **typed)
     assert listed.refusal is None, listed.refusal
-    page = html.unescape(_edit(client, definition, **typed).data.decode())
+    page = html.unescape(post_edit(client, definition, **typed).data.decode())
     assert "is already counted" not in page
     left = _still_to_pay(definition)
     said = [one.due_after for one in listed.still_due]
@@ -115,7 +114,7 @@ def test_today_is_refused_and_says_why(
 
     typed = {"starts_on": "2026-02-16", **repeats()}
     assert listed_by(auth_client, definition, **typed).refusal == _COUNTED
-    assert _COUNTED in html.unescape(_edit(auth_client, definition, **typed).data.decode())
+    assert _COUNTED in html.unescape(post_edit(auth_client, definition, **typed).data.decode())
 
     assert _line(definition, seed_periods) == before
     assert definition.recurrence_rule.newest.starts_on == first
@@ -146,13 +145,13 @@ def test_a_date_gone_by_leaves_the_bill_whose_new_day_is_the_opening_day(
     day, and the two days read alike.  The save was refused on the first of them.
     """
     february = opened_today(_FEB_18)
-    row_id = _row_of(february, _FEB_18).id
+    row_id = row_answering(february, _FEB_18).id
 
-    with _later(auth_client, today):
+    with signed_in_on(auth_client, today):
         assert _said_and_saved(auth_client, february, starts_on="2026-01-16") == [
             _FEB_18, _MAR_16, _APR_16, _MAY_16,
         ]
-    assert _row_of(february, _FEB_18).id == row_id
+    assert row_answering(february, _FEB_18).id == row_id
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -166,11 +165,11 @@ def test_a_bill_not_planned_yet_is_not_lost_to_the_opening_day(
     the opening balance counts, so May's $100.00 keeps May 25, that day and the next, and
     June's is Jun 18.
     """
-    with _later(auth_client, today):
+    with signed_in_on(auth_client, today):
         definition = _paid_from_books_opened_on(seed_user, kind, _MAY_18, _MAY_25)
 
         listed = listed_by(auth_client, definition, starts_on="2026-04-18")
-        _edit(auth_client, definition, starts_on="2026-04-18")
+        post_edit(auth_client, definition, starts_on="2026-04-18")
 
         assert listed.refusal is None
         assert [one.due_after for one in listed.dates[:2]] == [_MAY_25, date(2026, 6, 18)]
@@ -186,15 +185,15 @@ def test_a_date_gone_by_with_nothing_due_after_it_changes_nothing(
     On the 16th only February's could move, and Feb 16 is in the opening balance.
     """
     definition = opened_today(_FEB_18)
-    _edit(
+    post_edit(
         auth_client, definition,
         recurrence_end_mode="on_date", end_date="2026-02-28",
     )
     before = _line(definition, seed_periods)
     assert [due for _place, _answers, due, _payday in before] == [_FEB_18]
 
-    with _later(auth_client, today):
-        page = _edit(auth_client, definition, starts_on="2026-01-16").data.decode()
+    with signed_in_on(auth_client, today):
+        page = post_edit(auth_client, definition, starts_on="2026-01-16").data.decode()
 
     assert (
         "The next due date was not changed: Jan 16, 2026 has already passed, and nothing is "
@@ -211,15 +210,15 @@ def test_one_first_due_that_day_is_due_next_a_month_later(auth_client, opened_to
     February bill, $100.00 the opening balance had already paid.
     """
     definition = opened_today(_FEB_16)
-    march = _row_of(definition, _MAR_16).id
-    url = _url(definition)
+    march = row_answering(definition, _MAR_16).id
+    url = edit_door(definition)
     page = auth_client.get(f"{url}/edit").data.decode()
     assert dict(form_fields(page, url))["starts_on"] == "2026-03-16"
 
     assert _said_and_saved(auth_client, definition, starts_on="2026-02-17") == [
         _FEB_17, _MAR_17, _APR_17, _MAY_17,
     ]
-    assert _row_of(definition, _FEB_17).id == march
+    assert row_answering(definition, _FEB_17).id == march
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -232,7 +231,7 @@ def test_a_first_date_the_app_picks_passes_over_the_opening_day(
     schedule can start at once, on the first Monday there is.  That is May 18, which the
     opening balance counts: picked, the save would be refused over a date nobody typed.
     """
-    with _later(auth_client, _MAY_18):
+    with signed_in_on(auth_client, _MAY_18):
         definition = _paid_from_books_opened_on(seed_user, kind, _MAY_18, _MAY_25)
         typed = _repeats(RecurrenceUnitEnum.WEEK)
 
@@ -252,7 +251,7 @@ def test_an_envelope_is_the_next_paydays(auth_client, seed_user, opened):
     An envelope is due on its payday, and Feb 13's has gone by, whether the account opens in
     the middle of that paycheck or on its last day.  So no day of it is refused.
     """
-    with _later(auth_client, opened):
+    with signed_in_on(auth_client, opened):
         bill = _paid_from_books_opened_on(seed_user, "bill", opened, date(2026, 3, 18))
 
         assert _said_and_saved(
@@ -280,10 +279,10 @@ def test_another_owners_account_is_never_named(
     }
 
     listed = auth_client.get(
-        f"{_url(definition)}/coming-dates",
+        f"{edit_door(definition)}/coming-dates",
         query_string=asked_of(auth_client, definition, **typed),
     )
-    page = html.unescape(_edit(auth_client, definition, **typed).data.decode())
+    page = html.unescape(post_edit(auth_client, definition, **typed).data.decode())
 
     assert listed.status_code == 404
     assert "Invalid account." in page or "Invalid destination account." in page

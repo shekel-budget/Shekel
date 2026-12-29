@@ -40,9 +40,9 @@ from tests._card_charges import groceries_envelope, swipe_card
 from tests._card_payments import checking_and_card, one_off_payment
 from tests._cards import tick_the_purchases
 from tests._events import all_events, event, event_of, shown
+from tests._held_clock import held_at
+from tests._recurring_items import row_answering
 from tests._typed_balances import true_up_card
-from tests.test_routes.test_card_repeating_row_moved import _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 from .test_a_cards_balance_is_saved_with_its_ticks import _last_balance, _refusal, _save, _ticked
 
@@ -61,7 +61,7 @@ _FEB_27 = date(2026, 2, 27)
 @pytest.fixture(name="on_feb_10", autouse=True)
 def _on_feb_10():
     """Today is Feb 10."""
-    with _held_at(_FEB_10):
+    with held_at(_FEB_10):
         yield
 
 
@@ -91,7 +91,7 @@ def _asked(payment):
 @pytest.fixture(name="refunded")
 def _refunded(card, bought):
     """$220.00 typed for Jan 28 and $600.00 said to be in it, which leaves the refund's $30.00."""
-    with _held_at(_JAN_29):
+    with held_at(_JAN_29):
         ticked = _ticked(*bought)
         refused = _refusal(card, "220.00", ticked=ticked)
         assert refused.asked.lower_by == Decimal("630.00")
@@ -111,7 +111,7 @@ class TestTheNextPayment:
         (payment,) = refused.payments
         assert _asked(payment) == (_FEB_13, Decimal("220.00"), Decimal("220.00"))
         _save(card, "0.00", _FEB_10, answers=_yes(payment, payment.yes.sent, _FEB_10))
-        assert event_of(_row_of(payoff, _FEB_13)).amount == Decimal("220.00")
+        assert event_of(row_answering(payoff, _FEB_13)).amount == Decimal("220.00")
         assert ends_at() == Decimal("180.00")
 
     def test_beside_a_purchase_since(self, seed_user, seed_periods, card, ends_at):
@@ -151,7 +151,7 @@ class TestTheNextPayment:
             None, Decimal("220.00"), Decimal("220.00"),
         )
 
-        payment = _row_of(payoff, _FEB_13)
+        payment = row_answering(payoff, _FEB_13)
         transfer_service.update_transfer(
             payment.id, payment.user_id, balance_answer=first.answer(False),
         )
@@ -166,7 +166,7 @@ class TestTheNextPayment:
         """What Feb 13's payment asks in its popup, read afresh."""
         db.session.expire_all()
         return balance_question(
-            _row_of(payoff, _FEB_13), BalanceContext.build(card.user_id),
+            row_answering(payoff, _FEB_13), BalanceContext.build(card.user_id),
         )
 
 
@@ -177,7 +177,7 @@ def test_a_payment_moved_to_where_a_balance_could_hold_it_asks_first(card, payof
     """
     true_up_card(card, "250.00", _JAN_28)
     tick_the_purchases(card)
-    payment = _row_of(payoff, _FEB_13)
+    payment = row_answering(payoff, _FEB_13)
     assert len(bought) == 2
     assert balance_question(payment, BalanceContext.build(card.user_id)) is None
 
@@ -252,7 +252,7 @@ class TestTwoSentBeforeEitherIsAsked:
         self, card, payoff, sent_on, lower_by,
     ):
         """The first answered by itself in its popup: what is left is asked about, never lost."""
-        first = _row_of(payoff, _JAN_30)
+        first = row_answering(payoff, _JAN_30)
 
         transfer_service.update_transfer(
             first.id, first.user_id, balance_answer=BalanceAnswer(
@@ -280,7 +280,7 @@ def test_one_he_said_no_about_is_asked_about_later_balances_alone(
     extra = one_off_payment(seed_user, card, seed_periods[2], "50.00", _FEB_5)
     true_up_card(card, "250.00", _JAN_28)
     tick_the_purchases(card)
-    first = _row_of(payoff, _JAN_30)
+    first = row_answering(payoff, _JAN_30)
     said_no = next(
         payment for payment in _open(card).in_turn if payment.transfer_id == first.id
     )

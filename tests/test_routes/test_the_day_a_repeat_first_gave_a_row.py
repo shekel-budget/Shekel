@@ -25,14 +25,17 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import definition_edit
 from tests._card_terms import a_visa
-from tests.test_routes.test_an_answer_takes_the_whole_edit import _savings
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import (
-    _funded_from,
-    _placement,
-    _saved,
+from tests._definition_edits import save_edit
+from tests._held_clock import held_at
+from tests._recurring_items import (
+    empty_savings,
+    fund_from,
+    monthly_bill,
+    monthly_transfer,
+    row_answering,
 )
-from tests.test_routes.test_card_repeating_row_moved import _bill, _move, _row_of, _standing
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _placement
+from tests.test_routes.test_card_repeating_row_moved import _move
 from tests._test_helpers import clear_the_schedule
 
 _FEB_5 = date(2026, 2, 5)
@@ -44,15 +47,15 @@ _FEB_27 = date(2026, 2, 27)
 @pytest.fixture(name="on_feb_14", autouse=True)
 def _on_feb_14():
     """Today is Feb 14, inside Feb 13's paycheck and after Jan 30's."""
-    with _held_at(_FEB_14):
+    with held_at(_FEB_14):
         yield
 
 
 def _paying(seed_user, kind):
     """A monthly *kind* due the 5th, funded by the paycheck covering it."""
     if kind == "transfer":
-        return _standing(seed_user, _savings(seed_user), _FEB_5)
-    return _bill(seed_user, seed_user["account"], _FEB_5)
+        return monthly_transfer(seed_user, empty_savings(seed_user), _FEB_5)
+    return monthly_bill(seed_user, seed_user["account"], _FEB_5)
 
 
 @pytest.mark.parametrize("kind", ["transfer", "bill"])
@@ -63,22 +66,22 @@ class TestNoEditChangesIt:
     def test_its_funding_changed(self, auth_client, seed_user, kind):
         """Written for Feb 13; funded from its own paycheck now, it is due Feb 5."""
         paying = _paying(seed_user, kind)
-        _funded_from(paying, PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER)
-        assert _row_of(paying, _FEB_5).first_due_on == _FEB_13
+        fund_from(paying, PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER)
+        assert row_answering(paying, _FEB_5).first_due_on == _FEB_13
 
-        _saved(
+        save_edit(
             auth_client, paying,
             recurrence_placement=_placement(PeriodPlacementEnum.CONTAINING_DATE),
         )
 
-        row = _row_of(paying, _FEB_5)
+        row = row_answering(paying, _FEB_5)
         assert (row.due_date, row.first_due_on) == (_FEB_5, _FEB_13)
 
     def test_its_row_moved(self, auth_client, seed_user, seed_periods, kind):
         """Moved unpaid into Feb 13's paycheck, it was still written for Jan 30's."""
         paying = _paying(seed_user, kind)
 
-        row = _move(auth_client, _row_of(paying, _FEB_5), seed_periods[3])
+        row = _move(auth_client, row_answering(paying, _FEB_5), seed_periods[3])
 
         assert row.first_due_on == _FEB_5
 
@@ -91,14 +94,14 @@ class TestACardDoesNotMoveIt:
         """Written for Feb 13 and put on the card Feb 14, it is due Feb 14 there."""
         card = a_visa(seed_user)
         bill = _paying(seed_user, "bill")
-        _funded_from(bill, PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER)
+        fund_from(bill, PeriodPlacementEnum.PERIOD_STARTING_ON_OR_AFTER)
 
-        _saved(auth_client, bill, account_id=str(card.id))
-        row = _row_of(bill, _FEB_5)
+        save_edit(auth_client, bill, account_id=str(card.id))
+        row = row_answering(bill, _FEB_5)
         assert (row.due_date, row.first_due_on) == (_FEB_14, _FEB_13)
 
-        _saved(auth_client, bill, account_id=str(seed_user["account"].id))
-        row = _row_of(bill, _FEB_5)
+        save_edit(auth_client, bill, account_id=str(seed_user["account"].id))
+        row = row_answering(bill, _FEB_5)
         assert (row.due_date, row.first_due_on) == (_FEB_13, _FEB_13)
 
 
@@ -113,7 +116,7 @@ class TestARowNoRepeatWrote:
             "name": "Once",
             "amount": "100.00",
             "from_account_id": seed_user["account"].id,
-            "to_account_id": _savings(seed_user).id,
+            "to_account_id": empty_savings(seed_user).id,
             "recurrence_unit": "",
             "start_period_id": str(seed_periods[4].id),
             "category_id": str(seed_user["categories"]["Rent"].id),
@@ -123,14 +126,14 @@ class TestARowNoRepeatWrote:
         row = db.session.query(Transfer).filter_by(transfer_template_id=once.id).one()
         assert (row.due_date, row.occurs_on, row.first_due_on) == (_FEB_27, None, None)
 
-        _saved(
+        save_edit(
             auth_client, once,
             recurrence_unit=str(ref_cache.recurrence_unit_id(RecurrenceUnitEnum.MONTH)),
             recurrence_placement=_placement(PeriodPlacementEnum.CONTAINING_DATE),
             interval_n="1", starts_on=_FEB_27.isoformat(),
         )
 
-        taken_up = _row_of(once, _FEB_27)
+        taken_up = row_answering(once, _FEB_27)
         assert (taken_up.id, taken_up.first_due_on) == (row.id, _FEB_27)
 
 
@@ -141,12 +144,12 @@ class TestARepeatThatStopped:
     def test_a_transfer_renamed(self, auth_client, seed_user):
         """Feb 5's row stays in Jan 30's ended paycheck; the rename reaches it."""
         paying = _paying(seed_user, "transfer")
-        _saved(auth_client, paying, recurrence_unit="")
+        save_edit(auth_client, paying, recurrence_unit="")
         assert paying.recurrence_rule is None
 
-        _saved(auth_client, paying, name="Renamed")
+        save_edit(auth_client, paying, name="Renamed")
 
-        row = _row_of(paying, _FEB_5)
+        row = row_answering(paying, _FEB_5)
         assert (row.name, row.first_due_on) == ("Renamed", _FEB_5)
 
     @pytest.mark.usefixtures("seed_periods")
@@ -158,7 +161,7 @@ class TestARepeatThatStopped:
 
         definition_edit.propagate_to_unruled_rows(bill, refiled=False)
 
-        assert _row_of(bill, _FEB_5).first_due_on == _FEB_5
+        assert row_answering(bill, _FEB_5).first_due_on == _FEB_5
 
     @pytest.mark.usefixtures("seed_periods")
     def test_a_transfer_sent_to_a_card_and_back(self, auth_client, seed_user):
@@ -169,14 +172,14 @@ class TestARepeatThatStopped:
         """
         card = a_visa(seed_user)
         paying = _paying(seed_user, "transfer")
-        savings, row_id = paying.newest_to_account_id, _row_of(paying, _FEB_5).id
-        _saved(auth_client, paying, recurrence_unit="")
+        savings, row_id = paying.newest_to_account_id, row_answering(paying, _FEB_5).id
+        save_edit(auth_client, paying, recurrence_unit="")
 
-        _saved(auth_client, paying, to_account_id=str(card.id))
+        save_edit(auth_client, paying, to_account_id=str(card.id))
         row = db.session.get(Transfer, row_id)
         assert (row.due_date, row.on_card_from) == (_FEB_14, _FEB_14)
         assert row.first_due_on == _FEB_5
 
-        _saved(auth_client, paying, to_account_id=str(savings))
+        save_edit(auth_client, paying, to_account_id=str(savings))
         row = db.session.get(Transfer, row_id)
         assert (row.on_card_from, row.first_due_on) == (None, _FEB_5)

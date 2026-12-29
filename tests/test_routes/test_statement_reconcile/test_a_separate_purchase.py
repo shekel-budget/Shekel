@@ -35,8 +35,8 @@ from tests._review_pass import a_scope
 from tests._statement_forms import reconcile_form_fields, reconcile_offerable
 from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import create_account_of_type
+from tests.test_routes._reconcile_page import choosing, press_apply, reconcile_page
 
-from ._helpers import _choosing, _page, _post
 
 MERCHANT = "Food Lion"
 
@@ -103,7 +103,7 @@ class TestThePageDrawsTheBox:
         line = _a_charge(seed_user)
         db.session.commit()
 
-        card = _card(_page(auth_client, seed_user), line.id)
+        card = _card(reconcile_page(auth_client, seed_user), line.id)
 
         assert _box(card, line.id) == _token(logged)
         assert not _is_ticked(card, line.id)
@@ -122,7 +122,7 @@ class TestThePageDrawsTheBox:
         line = _a_charge(seed_user)
         db.session.commit()
 
-        card = _card(_page(auth_client, seed_user), line.id)
+        card = _card(reconcile_page(auth_client, seed_user), line.id)
 
         assert set(_box(card, line.id).split(",")) == {
             _token(purchase) for purchase in logged
@@ -134,7 +134,7 @@ class TestThePageDrawsTheBox:
         line = _a_charge(seed_user)
         db.session.commit()
 
-        card = _card(_page(auth_client, seed_user), line.id)
+        card = _card(reconcile_page(auth_client, seed_user), line.id)
 
         assert _box(card, line.id) is None
         assert f'id="held-{line.id}"' in card
@@ -158,7 +158,7 @@ class TestThePageDrawsTheBox:
         a_rule(seed_user, "Amazon", template_id=improvement.template_id)
         db.session.commit()
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         assert "This is a separate refund, not any" in _card(page, refund.id)
         assert "This is separate income, not any" in _card(page, deposit.id)
@@ -215,7 +215,7 @@ class TestNoOneClickOKWhereTheBooksMayHoldIt:
         a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
         db.session.commit()
 
-        card = _card(_page(auth_client, seed_user), line.id)
+        card = _card(reconcile_page(auth_client, seed_user), line.id)
 
         assert ("data-rec-one-click" in card) is not held
         assert ("ok", str(line.id)) in reconcile_offerable(card), (
@@ -250,7 +250,7 @@ class TestPickingAnotherEnvelopeAsksAgain:
         line = _a_charge(seed_user)
         db.session.commit()
 
-        card = _card(_page(auth_client, seed_user), line.id)
+        card = _card(reconcile_page(auth_client, seed_user), line.id)
         select = re.search(r"<select[^>]*data-destination[^>]*>", card).group(0)
 
         assert f'hx-post="{_held_url(seed_user["account"].id, line.id)}"' in select
@@ -261,11 +261,11 @@ class TestPickingAnotherEnvelopeAsksAgain:
         """A card with no box gets one, and the page submits it when ticked."""
         line = _a_charge(seed_user)
         db.session.commit()
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         card = _card(page, line.id)
         assert _box(card, line.id) is None
 
-        answered = self._asked(auth_client, seed_user, line, _choosing(
+        answered = self._asked(auth_client, seed_user, line, choosing(
             reconcile_form_fields(card), f"destination-{line.id}",
             str(household.id),
         ))
@@ -275,9 +275,9 @@ class TestPickingAnotherEnvelopeAsksAgain:
         assert "Household: Target -$50.00" in pane
         assert not _is_ticked(pane, line.id)
 
-        pressed = _post(
+        pressed = press_apply(
             auth_client, seed_user,
-            _choosing(
+            choosing(
                 reconcile_form_fields(page), f"destination-{line.id}",
                 str(household.id),
             ) + [
@@ -321,13 +321,13 @@ class TestPickingAnotherEnvelopeAsksAgain:
         line = _a_charge(seed_user)
         a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
         db.session.commit()
-        card = _card(_page(auth_client, seed_user), line.id)
+        card = _card(reconcile_page(auth_client, seed_user), line.id)
         ticked = reconcile_form_fields(card) + [
             (f"separate-{line.id}", _box(card, line.id)),
         ]
 
         def after_picking(envelope):
-            answered = self._asked(auth_client, seed_user, line, _choosing(
+            answered = self._asked(auth_client, seed_user, line, choosing(
                 ticked, f"destination-{line.id}", str(envelope.id),
             ))
             assert answered.status_code == 200
@@ -425,13 +425,13 @@ class TestARowOnAnotherAccountIsAskedAboutToo:
             return sorted(one.amount for one in all_events())
 
         unanswered = reconcile_form_fields(page) + [("ok", str(line.id))]
-        refused = _post(
+        refused = press_apply(
             auth_client, seed_user, unanswered, page, account=card_account,
         )
         assert "was not added" in refused.get_data(as_text=True)
         assert recorded() == [Decimal("50.00")]
 
-        _post(
+        press_apply(
             auth_client, seed_user,
             unanswered + [(f"separate-{line.id}", _box(card, line.id))],
             page, account=card_account,
@@ -505,7 +505,7 @@ class TestThePressCarriesWhatTheCardShowed:
         line = _a_charge(seed_user)
         a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
         db.session.commit()
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         item = review_set(a_scope(seed_user)).creatable_line(line.id)
 
         batch = self._batch(page, [("ok", str(line.id))] + (
@@ -531,7 +531,7 @@ class TestThePressCarriesWhatTheCardShowed:
             description="ACH CREDIT PAYROLL",
         )
         db.session.commit()
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         [inflow] = review_set(a_scope(seed_user)).recordable_inflows
 
         [income] = self._batch(page, [

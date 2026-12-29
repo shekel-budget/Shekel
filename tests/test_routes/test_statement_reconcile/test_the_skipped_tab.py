@@ -12,15 +12,14 @@ from tests._events import matches
 from tests._filed_lines import an_envelope, an_unexplained_outflow
 from tests._statement_forms import reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
-
-from ._helpers import (
-    _url,
-    _page,
-    _choosing,
-    _post,
-    _unskip_url,
+from tests.test_routes._reconcile_page import (
     _a_skipped_line,
     _a_swipe_a_rule_files,
+    _unskip_url,
+    choosing,
+    press_apply,
+    reconcile_page,
+    reconcile_url,
 )
 
 
@@ -104,7 +103,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         """
         line, _recorded = _a_skipped_line(seed_user)
 
-        page = _page(auth_client, seed_user, "skipped")
+        page = reconcile_page(auth_client, seed_user, "skipped")
 
         assert "Target" in page
         assert str(line.posted_on) in page
@@ -130,7 +129,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         _line, recorded = _a_skipped_line(seed_user)
         assert db.session.query(StatementLineSkip).count() == 1
 
-        page = _page(auth_client, seed_user, "skipped")
+        page = reconcile_page(auth_client, seed_user, "skipped")
         action, skip_id = _unskip_control(page)
         response = auth_client.post(
             action, data={"csrf_token": "x", "skip_id": skip_id},
@@ -153,15 +152,15 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         line, _recorded = _a_skipped_line(seed_user)
         an_envelope(seed_user)
         db.session.commit()
-        before = _page(auth_client, seed_user, "skipped")
+        before = reconcile_page(auth_client, seed_user, "skipped")
         assert _skipped_tab_count(before) == 1
 
         action, skip_id = _unskip_control(before)
         auth_client.post(
             action, data={"csrf_token": "x", "skip_id": skip_id},
         )
-        after = _page(auth_client, seed_user, "skipped")
-        inbox = _page(auth_client, seed_user, "to_explain")
+        after = reconcile_page(auth_client, seed_user, "skipped")
+        inbox = reconcile_page(auth_client, seed_user, "to_explain")
 
         assert _unskip_control(after) is None
         assert "Nothing on this tab." in after
@@ -176,14 +175,14 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         """
         _a_skipped_line(seed_user)
 
-        page = _page(auth_client, seed_user, "skipped")
+        page = reconcile_page(auth_client, seed_user, "skipped")
         action, skip_id = _unskip_control(page)
         response = auth_client.post(
             action, data={"csrf_token": "x", "skip_id": skip_id},
         )
 
         assert action == _unskip_url(seed_user["account"].id, tab="skipped")
-        assert response.headers["Location"] == _url(
+        assert response.headers["Location"] == reconcile_url(
             seed_user["account"].id, "skipped",
         )
 
@@ -202,7 +201,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         """
         _a_skipped_line(seed_user)
 
-        page = _page(auth_client, seed_user, "skipped")
+        page = reconcile_page(auth_client, seed_user, "skipped")
         dialog = re.search(r'data-confirm="([^"]*)"', page)
 
         assert dialog is not None, "the skip Undo shipped with no dialog"
@@ -228,7 +227,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         """
         line, _recorded = _a_skipped_line(seed_user)
 
-        page = _page(auth_client, seed_user, "skipped")
+        page = reconcile_page(auth_client, seed_user, "skipped")
         action, skip_id = _unskip_control(page)
         landed = auth_client.post(
             action, data={"csrf_token": "x", "skip_id": skip_id},
@@ -255,7 +254,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         """
         _a_skipped_line(seed_user)
 
-        page = _page(auth_client, seed_user, "skipped")
+        page = reconcile_page(auth_client, seed_user, "skipped")
 
         # **A POSITIVE control first**, so the negatives below are asserted
         # over a tab that really drew a card rather than over an empty one.
@@ -267,7 +266,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         # the path, which is this page's own GET URL -- ``data-rec-sweep`` is
         # already withheld for every tab but the inbox by ``reconcile_page``,
         # and ``name="ok"`` is unreachable because rendering ``line_card`` over
-        # a ``SkipCard`` raises on the undefined ``card.line`` and ``_page``'s
+        # a ``SkipCard`` raises on the undefined ``card.line`` and ``reconcile_page``'s
         # own status assertion fires first.
         assert "data-rec-form" not in page
         assert "data-rec-ok-count" not in page
@@ -281,7 +280,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         an_unexplained_outflow(seed_user, merchant="Target")
         db.session.commit()
 
-        page = _page(auth_client, seed_user, "skipped")
+        page = reconcile_page(auth_client, seed_user, "skipped")
 
         assert "Nothing on this tab." in page
         assert _unskip_control(page) is None
@@ -314,7 +313,7 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         )
         db.session.commit()
 
-        page = _page(auth_client, seed_user, "skipped")
+        page = reconcile_page(auth_client, seed_user, "skipped")
 
         assert "SOMEONE ELSES SWIPE" not in page
         assert _unskip_control(page) is None
@@ -385,9 +384,9 @@ class TestTheSkippedBoundIsWiredToThePage:
         """
         self._many_skips(seed_user, REGISTER_LIMIT + 1)
 
-        bounded = _page(auth_client, seed_user, "skipped")
+        bounded = reconcile_page(auth_client, seed_user, "skipped")
         everything = auth_client.get(
-            _url(seed_user["account"].id, "skipped") + "&all=1"
+            reconcile_url(seed_user["account"].id, "skipped") + "&all=1"
         ).get_data(as_text=True)
 
         assert bounded.count('name="skip_id"') == REGISTER_LIMIT
@@ -415,7 +414,7 @@ class TestTheSkippedBoundIsWiredToThePage:
         self._many_skips(seed_user, REGISTER_LIMIT + 1)
 
         everything = auth_client.get(
-            _url(seed_user["account"].id, "skipped") + "&all=1"
+            reconcile_url(seed_user["account"].id, "skipped") + "&all=1"
         ).get_data(as_text=True)
         action, skip_id = _unskip_control(everything)
         response = auth_client.post(
@@ -426,7 +425,7 @@ class TestTheSkippedBoundIsWiredToThePage:
             seed_user["account"].id, tab="skipped", show_all=True,
         )
         assert response.headers["Location"] == (
-            _url(seed_user["account"].id, "skipped") + "&all=1"
+            reconcile_url(seed_user["account"].id, "skipped") + "&all=1"
         )
 
     def test_an_unbounded_tab_offers_no_link_at_all(self, auth_client, seed_user):
@@ -438,7 +437,7 @@ class TestTheSkippedBoundIsWiredToThePage:
         """
         self._many_skips(seed_user, 2)
 
-        page = _page(auth_client, seed_user, "skipped")
+        page = reconcile_page(auth_client, seed_user, "skipped")
 
         assert page.count('name="skip_id"') == 2
         assert "skip(s)</a>" not in page
@@ -461,10 +460,10 @@ class TestTheSKIPVerbIsPressableFromTheRenderedPage:
     def test_the_page_renders_a_selectable_skip_radio(self, auth_client, seed_user):
         """FIRING CONTROL for the two cases below.
 
-        Both post ``verb-<line>=skip`` through :func:`_choosing`, which is what
+        Both post ``verb-<line>=skip`` through :func:`choosing`, which is what
         clicking the SKIP tab does; if the template stopped rendering that
         radio they would be hand-picked payloads no browser could produce --
-        the defect ``_post`` exists to refuse, and the one that left a primary
+        the defect ``press_apply`` exists to refuse, and the one that left a primary
         control dead on 31 of 248 cards.
 
         **It asserts on the DOCUMENT and not on the scrape**, and the
@@ -476,7 +475,7 @@ class TestTheSKIPVerbIsPressableFromTheRenderedPage:
         """
         _, line = _a_swipe_a_rule_files(seed_user)
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         assert f'id="verb-{line.id}-skip"' in page, (
             "the card renders no SKIP tab, so nothing below posts what a "
@@ -491,12 +490,12 @@ class TestTheSKIPVerbIsPressableFromTheRenderedPage:
         """The press, end to end, and it writes exactly one table."""
         _, line = _a_swipe_a_rule_files(seed_user)
         transactions_before = db.session.query(Transaction).count()
-        page = _page(auth_client, seed_user)
-        fields = _choosing(
+        page = reconcile_page(auth_client, seed_user)
+        fields = choosing(
             reconcile_form_fields(page), f"verb-{line.id}", "skip",
         )
 
-        response = _post(
+        response = press_apply(
             auth_client, seed_user, fields + [("ok", str(line.id))], page,
         )
 
@@ -517,13 +516,13 @@ class TestTheSKIPVerbIsPressableFromTheRenderedPage:
         which is what the store was built to stop.
         """
         _, line = _a_swipe_a_rule_files(seed_user)
-        page = _page(auth_client, seed_user)
-        fields = _choosing(
+        page = reconcile_page(auth_client, seed_user)
+        fields = choosing(
             reconcile_form_fields(page), f"verb-{line.id}", "skip",
         )
-        _post(auth_client, seed_user, fields + [("ok", str(line.id))], page)
+        press_apply(auth_client, seed_user, fields + [("ok", str(line.id))], page)
 
-        inbox = _page(auth_client, seed_user)
+        inbox = reconcile_page(auth_client, seed_user)
         assert f"verb-{line.id}" not in inbox, (
             "the skipped line is still being asked about on the inbox"
         )

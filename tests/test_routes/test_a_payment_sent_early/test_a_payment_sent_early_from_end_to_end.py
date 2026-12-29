@@ -19,12 +19,12 @@ from app.enums import StatementSourceEnum
 from app.extensions import db
 from tests._grid_reads import grid_page
 from tests._statement_rows import a_bank_line, an_import
+from tests.test_routes._grid_rows import row_figures
+from tests.test_routes._reconcile_page import ReconcilePage
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
     _window,
 )
-from tests.test_routes.test_grid._helpers import _row_figures
-from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_payment import _Reconcile
 
 from .test_a_payment_that_may_be_sent_is_noted import _lines
 from .test_one_window_after_a_cards_balance import _choice, _says_yes
@@ -39,7 +39,7 @@ def _ends_at(client):
 
     It draws Jan 16's first, the one Jan 28 is in, and then Jan 30's.
     """
-    return _row_figures(grid_page(client), "Projected End Balance")[2]
+    return row_figures(grid_page(client), "Projected End Balance")[2]
 
 
 @pytest.mark.parametrize(("already_in", "ends"), [(True, "$150"), (False, "$750")])
@@ -62,7 +62,7 @@ def test_an_import_brings_it_up(  # pylint: disable=too-many-arguments
         for amount, day in (("-400.00", _JAN_21), ("-250.00", _JAN_28))
     ]
     db.session.commit()
-    page = _Reconcile(client, card)
+    page = ReconcilePage(client, card)
     for line, amount in zip(lines, ("-400.00", "-250.00"), strict=True):
         page.picks(line, amount)
     assert "2 applied" in page.applies(*lines)

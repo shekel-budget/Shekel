@@ -17,16 +17,9 @@ from app.services.statement_import import bank_levels
 from app.utils.log_events import EVT_STATEMENT_IMPORTED
 
 from tests import _csv_builder as build
+from tests.test_routes._statement_upload import upload_statement
 
-from ._helpers import (
-    _ENTRIES,
-    _flash_toasts,
-    _payload,
-    _placed_on,
-    _remove,
-    _toasts,
-    _upload,
-)
+from ._helpers import _ENTRIES, _flash_toasts, _payload, _placed_on, _remove, _toasts
 
 
 class TestTheAccountPageLinksHere:
@@ -61,7 +54,7 @@ class TestTheAccountPageLinksHere:
         assert auth_client.get(
             f"/accounts/{loan.id}/statements"
         ).status_code == 404
-        assert _upload(
+        assert upload_statement(
             auth_client, loan.id, _payload(),
         ).status_code == 404
 
@@ -96,7 +89,7 @@ class TestTheAccountPageLinksHere:
             "100.00", _ENTRIES, with_running=False,
         ))
 
-        response = _upload(auth_client, seed_user["account"].id, payload)
+        response = upload_statement(auth_client, seed_user["account"].id, payload)
         toasts = _flash_toasts(response.get_data(as_text=True))
 
         assert len(toasts) == 1
@@ -132,7 +125,7 @@ class TestTheAccountPageLinksHere:
         `-6.00` on 03-02 that the first did not, so its opening is `$100.00`
         and its closing `100.00 - 25.00 - 6.00 + 1500.00 - 30.00 = 1539.00`.
         """
-        _upload(
+        upload_statement(
             auth_client, seed_user["account"].id,
             build.build(
                 build.chained("100.00", _ENTRIES, with_running=False),
@@ -140,7 +133,7 @@ class TestTheAccountPageLinksHere:
             ),
         )
 
-        response = _upload(
+        response = upload_statement(
             auth_client, seed_user["account"].id,
             build.build(
                 build.chained(
@@ -176,7 +169,7 @@ class TestTheAccountPageLinksHere:
         unconditionally would fail here and one that never warned would fail
         there -- and the same for the colour.
         """
-        response = _upload(auth_client, seed_user["account"].id, _payload())
+        response = upload_statement(auth_client, seed_user["account"].id, _payload())
         toasts = _flash_toasts(response.get_data(as_text=True))
 
         assert len(toasts) == 1
@@ -199,9 +192,9 @@ class TestTheAccountPageLinksHere:
         sentence, because until this step there was no balance fact for it to
         carry.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
 
-        response = _upload(auth_client, seed_user["account"].id, _payload())
+        response = upload_statement(auth_client, seed_user["account"].id, _payload())
         toasts = _flash_toasts(response.get_data(as_text=True))
 
         assert len(toasts) == 1
@@ -225,9 +218,9 @@ class TestTheAccountPageLinksHere:
         payload = build.build(build.chained(
             "100.00", _ENTRIES, with_running=False,
         ))
-        _upload(auth_client, seed_user["account"].id, payload)
+        upload_statement(auth_client, seed_user["account"].id, payload)
 
-        response = _upload(auth_client, seed_user["account"].id, payload)
+        response = upload_statement(auth_client, seed_user["account"].id, payload)
         toasts = _flash_toasts(response.get_data(as_text=True))
 
         assert len(toasts) == 1
@@ -256,7 +249,7 @@ class TestTheAccountPageLinksHere:
         balance before its first line is `1575.00 - 1500.00 = 75.00` and its
         own closing is `75.00 + 1500.00 - 30.00 = 1545.00`.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
 
         later = build.build(
             build.chained(
@@ -269,7 +262,7 @@ class TestTheAccountPageLinksHere:
             ),
             stated_balance="1545.00",
         )
-        response = _upload(auth_client, seed_user["account"].id, later)
+        response = upload_statement(auth_client, seed_user["account"].id, later)
         toasts = _flash_toasts(response.get_data(as_text=True))
 
         assert len(toasts) == 1
@@ -294,9 +287,9 @@ class TestTheAccountPageLinksHere:
         finding **N-342** records, and it is why the first upload here carries
         a chain.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
 
-        response = _upload(
+        response = upload_statement(
             auth_client, seed_user["account"].id,
             build.build(build.chained("100.00", _ENTRIES, with_running=False),
                         balance_as_of="08/23/2026", stated_balance="2459.60"),
@@ -330,9 +323,9 @@ class TestTheAccountPageLinksHere:
         disagreeing -- and the receipt says which, and what closes it (the
         span that is missing).
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
 
-        response = _upload(
+        response = upload_statement(
             auth_client, seed_user["account"].id,
             build.build(
                 build.chained(
@@ -373,10 +366,10 @@ class TestTheAccountPageLinksHere:
         is missing is a balance for it.
         """
         account_id = seed_user["account"].id
-        _upload(auth_client, account_id, _payload())
+        upload_statement(auth_client, account_id, _payload())
 
         def _one_line_on(day, stated):
-            return _upload(
+            return upload_statement(
                 auth_client, account_id,
                 build.build(
                     build.chained(
@@ -410,7 +403,7 @@ class TestTheAccountPageLinksHere:
             if not line.startswith(b"Balance as of")
         )
 
-        response = _upload(auth_client, seed_user["account"].id, without)
+        response = upload_statement(auth_client, seed_user["account"].id, without)
         toasts = _flash_toasts(response.get_data(as_text=True))
 
         assert len(toasts) == 1
@@ -426,7 +419,7 @@ class TestTheAccountPageLinksHere:
         The days are asserted rather than the sentence's prefix, because
         swapping them left the old assertion green.
         """
-        response = _upload(
+        response = upload_statement(
             auth_client, seed_user["account"].id,
             build.build(build.chained("100.00", _ENTRIES, with_running=False),
                         balance_as_of="03/09/2026"),
@@ -464,9 +457,9 @@ class TestTheAccountPageLinksHere:
         before it and its opening is worked back from the record inside it.
         Neither outcome may read as the gap's: no span is missing.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
 
-        response = _upload(
+        response = upload_statement(
             auth_client, seed_user["account"].id,
             build.build(
                 build.chained(
@@ -521,12 +514,12 @@ class TestTheAccountPageLinksHere:
         with caplog.at_level(
             logging.INFO, logger="app.routes.accounts.statements",
         ):
-            _upload(auth_client, seed_user["account"].id, _payload())
+            upload_statement(auth_client, seed_user["account"].id, _payload())
             first = db.session.query(StatementImport).one()
             assert _placed_on(
                 seed_user["account"].id, first.id,
             ) == date(2026, 3, 3)
-            response = _upload(
+            response = upload_statement(
                 auth_client, seed_user["account"].id,
                 build.build(build.chained("100.00", [
                     _ENTRIES[0],
@@ -560,7 +553,7 @@ class TestTheAccountPageLinksHere:
         are: rendered unconditionally the receipt would read "0 other
         import(s) had placed" on every import.
         """
-        response = _upload(auth_client, seed_user["account"].id, _payload())
+        response = upload_statement(auth_client, seed_user["account"].id, _payload())
 
         toasts = _flash_toasts(response.get_data(as_text=True))
         assert toasts, "the import should still have flashed its receipt"
@@ -576,7 +569,7 @@ class TestTheAccountPageLinksHere:
         the flash is gone -- and the whole column had no test, so forcing
         ``_imported_balance`` to return ``None`` left 233 tests passing.
         """
-        _upload(
+        upload_statement(
             auth_client, seed_user["account"].id,
             build.build(build.chained("100.00", _ENTRIES, with_running=False)),
         )
@@ -610,7 +603,7 @@ class TestTheAccountPageLinksHere:
         payload = build.build(build.chained(
             "100.00", _ENTRIES, with_running=False,
         ))
-        response = _upload(auth_client, seed_user["account"].id, payload)
+        response = upload_statement(auth_client, seed_user["account"].id, payload)
         _, receipt = _flash_toasts(response.get_data(as_text=True))[0]
 
         page = auth_client.get(
@@ -644,7 +637,7 @@ class TestTheAccountPageLinksHere:
         badge, the delete control), so a body-wide assertion would be graded by
         whichever of them happened to render.
         """
-        _upload(
+        upload_statement(
             auth_client, seed_user["account"].id,
             build.build(build.chained(
                 "100.00", _ENTRIES, with_running=False,
@@ -673,10 +666,10 @@ class TestTheAccountPageLinksHere:
         the second import records a line beneath the first's placement -- and
         the title is read off the badge itself.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
         first = db.session.query(StatementImport).one()
         assert _placed_on(seed_user["account"].id, first.id) == date(2026, 3, 3)
-        _upload(
+        upload_statement(
             auth_client, seed_user["account"].id,
             build.build(build.chained("100.00", [
                 _ENTRIES[0],
@@ -717,9 +710,9 @@ class TestTheAccountPageLinksHere:
         changed while the key's ``SET NULL`` takes the import off it; the
         badge says that rather than guessing a file name.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
         first = db.session.query(StatementImport).one()
-        _upload(
+        upload_statement(
             auth_client, seed_user["account"].id,
             build.build(build.chained("100.00", [
                 _ENTRIES[0],
@@ -764,7 +757,7 @@ class TestTheAccountPageLinksHere:
         than claiming an import was deleted when none was.  The line is
         removed the way the owner removes it, through its day's Remove form.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
         doomed = db.session.query(BankStatementLine).filter(
             BankStatementLine.posted_on == date(2026, 3, 2),
         ).one().id
@@ -809,11 +802,11 @@ class TestTheAccountPageLinksHere:
         "before the file's first day" until **ruling#4859** and
         **ruling#4870** let a balance on a day INSIDE the file check it.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
         # ADJACENT to the first file's last day, so the recorded opening is
         # known (the first import's placement reaches it) and the header's
         # figure fails to reconcile on any day.
-        _upload(
+        upload_statement(
             auth_client, seed_user["account"].id,
             build.build(
                 build.chained("1534.19", [

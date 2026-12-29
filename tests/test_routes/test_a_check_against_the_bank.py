@@ -22,6 +22,7 @@ import pytest
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from tests._events import bought, paid
+from tests._held_clock import held_at
 from tests._statement_rows import seed_import
 from tests._test_helpers import (
     append_balance_assertion,
@@ -34,7 +35,6 @@ from tests._test_helpers import (
     settle_instant_on,
 )
 from tests.test_routes.test_a_cards_page_states_what_it_owes import _words
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _HX = {"HX-Request": "true"}
 _JAN_2 = date(2026, 1, 2)
@@ -51,7 +51,7 @@ _MESSAGE = 'hx-swap-oob="beforeend:#anchor-ack-mount"'
 @pytest.fixture(name="on_jan_22", autouse=True)
 def _on_jan_22():
     """Today is Jan 22, from before the client signs in."""
-    with _held_at(_JAN_22):
+    with held_at(_JAN_22):
         yield
 
 

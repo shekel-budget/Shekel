@@ -33,6 +33,7 @@ from app.services.row_valuation import settled_figure
 from app.utils.balance_predicates import is_projected
 from tests._card_payments import checking_and_card
 from tests._card_terms import a_visa
+from tests._held_clock import held_at
 from tests._seed_owner_fixtures import log_in_seed_user
 from tests._test_helpers import (
     clear_the_schedule,
@@ -48,7 +49,6 @@ from tests.test_routes.test_card_repeating_row_moved import _move, _rendered, _s
 from tests.test_routes.test_card_row_with_no_date import (
     _add_bill,
     _add_extra_payment,
-    _held_at,
     _THE_ADD_FORM,
 )
 
@@ -73,7 +73,7 @@ _IT_NEEDS_ITS_OWN = b"needs a date of its own"
 @pytest.fixture(name="on_jan_22", autouse=True)
 def _on_jan_22():
     """Today is Jan 22, inside Jan 16's paycheck, from before the client signs in."""
-    with _held_at(_JAN_22):
+    with held_at(_JAN_22):
         yield
 
 
@@ -492,7 +492,7 @@ class TestItsItemsOtherRows:
         first.stated_due_date = first.occurs_on = None
         first.on_card_from = _JAN_22
         db.session.commit()
-        with _held_at(_JAN_23):
+        with held_at(_JAN_23):
             _refused(
                 log_in_seed_user(app.test_client()), second, _IT_NEEDS_ITS_OWN,
                 due_date="",

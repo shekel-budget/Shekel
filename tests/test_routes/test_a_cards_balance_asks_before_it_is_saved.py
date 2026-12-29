@@ -49,9 +49,12 @@ from tests._card_payments import (
     type_over_payment,
 )
 from tests._card_terms import a_visa
+from tests._definition_edits import post_edit
 from tests._events import HowKnown, event_of
 from tests._form_controls import press
+from tests._held_clock import held_at
 from tests._reconcile_ticks import panel_of, sides_of, tick_and_save
+from tests._recurring_items import price_read_at, row_answering
 from tests._statement_forms import reconcile_offerable
 from tests._test_helpers import (
     make_every_period_rule,
@@ -60,6 +63,7 @@ from tests._test_helpers import (
 )
 from tests._typed_balances import balance_it_is_not_in, say_checking_holds
 from tests.test_routes._card_terms_page import whole_div
+from tests.test_routes._row_cards import one_time_transfer, submit_transfer_card
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _List,
     _press_paid,
@@ -68,10 +72,6 @@ from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _status,
     _typed,
 )
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit
-from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of
-from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_routes.test_one_time_transfer_doors._helpers import _one_time, _submit
 
 _JAN_2 = date(2026, 1, 2)
 _JAN_3 = date(2026, 1, 3)
@@ -99,7 +99,7 @@ _ON_JAN_10 = pytest.mark.parametrize("today", [_JAN_10], indirect=True)
 def _today(request):
     """Today, held from before the client signs in: Jan 17 unless a case says another day."""
     day = getattr(request, "param", _JAN_17)
-    with _held_at(day):
+    with held_at(day):
         yield day
 
 
@@ -172,7 +172,7 @@ def _shown(row, of=None):
 
     *of* is the figure filled in for one the card works out, where that is not its price.
     """
-    return f"{row.version_id}-{_reads(row, display_today()) if of is None else of}"
+    return f"{row.version_id}-{price_read_at(row, display_today()) if of is None else of}"
 
 
 def _yes(row, sent_on=None, of=None):
@@ -255,12 +255,12 @@ def _each_payday(seed_user, card, amount):
         Transfer.transfer_template_id == template.id, Transfer.due_date != _JAN_30,
     ).all():
         cancel_payment(other)
-    return _row_of(template, _JAN_30)
+    return row_answering(template, _JAN_30)
 
 
 def _set_price(client, template, amount):
     """Save *template*'s edit page with *amount* from Jan 2 typed over what it renders."""
-    page = _edit(client, template, amount=amount, effective_from=_JAN_2.isoformat())
+    page = post_edit(client, template, amount=amount, effective_from=_JAN_2.isoformat())
     assert page.status_code == 200, page.data[:400]
 
 
@@ -290,14 +290,14 @@ class TestBothExamples:
         assert response.status_code == 200
         assert _stored(card)[-1] == (_JAN_10, Decimal("-800.00"))
         assert is_projected(extra) is not already_in
-        assert _reads(_row_of(payoff, _JAN_16), _JAN_10) == Decimal(payoff_asks)
+        assert price_read_at(row_answering(payoff, _JAN_16), _JAN_10) == Decimal(payoff_asks)
         assert _ends_at(seed_user, card, _JAN_10) == (Decimal(checking), Decimal("0.00"))
 
     @pytest.fixture(name="typed_over")
     def _a_payoff_typed_over(self, seed_user, seed_periods, card):
         """Jan 16's payoff at $300.00, with $800.00 bought on the card on Jan 3."""
         plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        row = _row_of(payday_payoff(seed_user, card), _JAN_16)
+        row = row_answering(payday_payoff(seed_user, card), _JAN_16)
         type_over_payment(row, "300.00")
         return row
 
@@ -311,7 +311,7 @@ class TestBothExamples:
         response = _answered(client, window, **(_yes if already_in else _no)(typed_over))
 
         assert response.status_code == 200
-        assert _reads(_row_of(payoff, _JAN_30), _JAN_17) == Decimal("500.00")
+        assert price_read_at(row_answering(payoff, _JAN_30), _JAN_17) == Decimal("500.00")
         assert _ends_at(seed_user, card, _JAN_17) == (Decimal("200.00"), Decimal("0.00"))
 
 
@@ -517,10 +517,10 @@ class TestAnsweredShort:
         """
         paychecks = request.getfixturevalue("seed_periods")
         if request.param == "its popup":
-            row = _one_time(client, seed_user, card, paychecks[2], amount="200.00")
+            row = one_time_transfer(client, seed_user, card, paychecks[2], amount="200.00")
 
             def make_it_500():
-                assert _submit(client, row, amount="500.00").status_code == 200
+                assert submit_transfer_card(client, row, amount="500.00").status_code == 200
         else:
             row = _each_payday(seed_user, card, "200.00")
 
@@ -543,7 +543,7 @@ class TestAnsweredShort:
         said, version = (_yes if already_in else _no)(row), row.version_id
         make_it_500()
         db.session.expire_all()
-        assert (_reads(row, _JAN_17), row.version_id) == (Decimal("500.00"), version)
+        assert (price_read_at(row, _JAN_17), row.version_id) == (Decimal("500.00"), version)
 
         again = _refused(client, card, window, **said)
 
@@ -611,7 +611,7 @@ class TestYourRecords:
         payoff = payday_payoff(seed_user, card)
         _typed(card, "800.00", _JAN_10)
         assert tick_and_save(panel_of(seed_user, card), rows={only_row_on(card).id}) == 1
-        row = _row_of(payoff, getattr(request, "param", _JAN_16))
+        row = row_answering(payoff, getattr(request, "param", _JAN_16))
         type_over_payment(row, "300.00")
         return row
 
@@ -656,7 +656,7 @@ class TestYourRecords:
 
         $300.00 is filled in, of the $500.00 it was set to pay.
         """
-        card, payoff = payment.to_account, _row_of(payment.template, _JAN_30)
+        card, payoff = payment.to_account, row_answering(payment.template, _JAN_30)
         window = _window(client, card, "500.00")
         assert f"payment_answer-{payoff.id}" not in window
 
@@ -740,7 +740,7 @@ class TestTheListBesideTheQuestion:
         card owed $0.00 on Jan 15, so there is no payment to say is missing (ruling#7018).
         """
         plan_charge(seed_user, card, seed_periods[0], "800.00", _JAN_3)
-        row = _row_of(payday_payoff(seed_user, card), _JAN_16)
+        row = row_answering(payday_payoff(seed_user, card), _JAN_16)
         balance = _typed(card, "800.00")
         _press_paid(client, row)
         _saved(client, row, status_id=_status(StatusEnum.PROJECTED))
@@ -754,7 +754,7 @@ class TestTheListBesideTheQuestion:
         db.session.commit()
         db.session.expire_all()
 
-        assert (_reads(row, _JAN_17), row.after_balance_id) == (Decimal("0.00"), balance)
+        assert (price_read_at(row, _JAN_17), row.after_balance_id) == (Decimal("0.00"), balance)
         assert "is not listed" not in _says(client.get(panel).get_data(as_text=True))
 
     def test_the_list_for_checking_still_offers_it(self, client, seed_user, card, extra):

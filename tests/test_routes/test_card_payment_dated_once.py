@@ -39,11 +39,11 @@ from tests._card_payments import (
     type_over_payment,
 )
 from tests._card_terms import a_visa
+from tests._held_clock import held_at
 from tests._test_helpers import priced_alone
 from tests._typed_balances import true_up_card
 from tests.test_routes.test_a_pay_rebuild_keeps_each_bill import _rebuild
 from tests.test_routes.test_card_repeating_row_moved import _save
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _ZERO = Decimal("0.00")
 _EIGHT_HUNDRED = Decimal("800.00")
@@ -59,14 +59,14 @@ _FEB_2 = date(2026, 2, 2)
 @pytest.fixture(name="on_feb_1")
 def _on_feb_1():
     """Today is Feb 1, inside Jan 30's paycheck, which is what Carry Forward carries to."""
-    with _held_at(_FEB_1):
+    with held_at(_FEB_1):
         yield
 
 
 @pytest.fixture(name="on_jan_8")
 def _on_jan_8():
     """Today is Jan 8, inside Jan 2's paycheck, so every later one can be rebuilt."""
-    with _held_at(date(2026, 1, 8)):
+    with held_at(date(2026, 1, 8)):
         yield
 
 
@@ -307,7 +307,7 @@ class TestAPaymentDatedOutsideItsPaycheckIsDatedOnce:
         self, seed_user, seed_periods, case, marked_on,
     ):
         """Each mode's statement and payment row: unmarked, marked as moved, or on its date."""
-        with _held_at(case["as_of"]):
+        with held_at(case["as_of"]):
             card, payment, extra = _dated_outside(seed_user, seed_periods, case)
             if marked_on is not None:
                 settle_payment(extra, case[marked_on])
@@ -328,7 +328,7 @@ class TestAPaymentDatedOutsideItsPaycheckIsDatedOnce:
         $600.00 on Feb 6.  Before task#4588 the card took it in at that paycheck's last
         day too, Jan 29, inside the Feb 5 statement: $600.00, and a $25.00 row, read Jan 21.
         """
-        with _held_at(_JAN_21):
+        with held_at(_JAN_21):
             read_early = {**_case(_MIRROR, "minimum", _FEB_27, None), "as_of": _JAN_21}
             card, payment, _extra = _dated_outside(seed_user, seed_periods, read_early)
             figures = _statement_and_row(seed_user, card, payment, read_early)

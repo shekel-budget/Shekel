@@ -49,6 +49,7 @@ from app.services.recurrence import recurrence_spec
 from tests._card_charges import plan_charge
 from tests._card_payments import DUE_ON_THE_27TH, worked_out_payment
 from tests._card_terms import TERMS_FROM, card_terms
+from tests._recurring_items import monthly_bill
 from tests._test_helpers import create_account_of_type, freeze_today, months_deleted
 from tests.test_routes._not_in_the_balance import says_it_is_not_in
 from tests.test_routes._notices import LEFT_IN_PLACE
@@ -62,7 +63,7 @@ from tests.test_routes.test_a_terms_change_moves_the_payments import (
     _typed_over,
 )
 from tests.test_routes.test_card_payment_doors import _flashes
-from tests.test_routes.test_card_repeating_row_moved import _bill, _save
+from tests.test_routes.test_card_repeating_row_moved import _save
 
 #: Today, for every request and pass here but one class's: inside the Jan 2 paycheck.
 _TODAY = date(2026, 1, 8)
@@ -635,7 +636,7 @@ class TestAPaymentOnlyMoved:
         """
         card = _card(seed_user)
         template = _with_its_payoff(seed_user, seed_periods, card)
-        _bill(seed_user, card, date(2026, 2, 3))
+        monthly_bill(seed_user, card, date(2026, 2, 3))
         _switch(auth_client, card, "statement")
         db.session.expire_all()
         row = _row_on(template, date(2026, 1, 27))

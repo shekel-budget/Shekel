@@ -23,19 +23,13 @@ import pytest
 
 from app.enums import CardPaymentModeEnum
 from app.extensions import db
-from app.models.transfer_template import TransferTemplate
 from app.services import recurring_view
 from app.services.balance_at import BalanceContext
 from app.services.recurrence_engine import generate_for_template
 from tests._card_payments import generated_on_a_fresh_pass, worked_out_payment
 from tests._card_terms import a_visa
-from tests._test_helpers import (
-    create_savings_account,
-    freeze_today,
-    make_cadence_rule,
-    make_expense_template,
-    state_template_price,
-)
+from tests._recurring_items import repeating_transfer
+from tests._test_helpers import create_savings_account, freeze_today, make_expense_template
 from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
 
 _JAN_20 = date(2026, 1, 20)
@@ -62,22 +56,6 @@ def _payment_paying_jan_16s_phone(seed_user, card):
     $0.00, and this fixture cancelled both rows to reach Jan 30's.
     """
     return worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-
-
-def _plain_transfer(seed_user, to_account, amount, cadence, name, **rule):
-    """A recurring transfer of the owner's own *amount* from checking, committed."""
-    template = TransferTemplate(
-        user_id=seed_user["user"].id,
-        newest_from_account_id=seed_user["account"].id,
-        newest_to_account_id=to_account.id,
-        name=name,
-    )
-    db.session.add(template)
-    db.session.flush()
-    state_template_price(template, Decimal(amount))
-    make_cadence_rule(template, cadence, **rule)
-    db.session.commit()
-    return template
 
 
 def _view(seed_user, expenses, transfers):
@@ -133,7 +111,7 @@ def test_a_transfer_to_savings_still_counts_beside_it(seed_user, monkeypatch):
     savings = create_savings_account(
         seed_user, db.session, "Savings", Decimal("500.00"),
     )
-    to_savings = _plain_transfer(
+    to_savings = repeating_transfer(
         seed_user, savings, "50.00", EVERY_PERIOD, "To savings",
     )
 
@@ -157,7 +135,7 @@ def test_a_fixed_amount_sent_to_the_card_is_left_out_too(seed_user, monkeypatch)
     """
     freeze_today(monkeypatch, _JAN_20)
     card = a_visa(seed_user)
-    fixed = _plain_transfer(
+    fixed = repeating_transfer(
         seed_user, card, "500.00", MONTHLY, "Extra to the Visa", fires_on_day=15,
     )
 

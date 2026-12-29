@@ -32,50 +32,6 @@ from tests._test_helpers import (
 )
 
 
-def _create_profile(seed_user):
-    """Helper: create a salary profile with linked template and recurrence."""
-    filing_status = db.session.query(FilingStatus).filter_by(name="single").one()
-    income_type = db.session.query(TransactionType).filter_by(name="Income").one()
-
-    # Find or create Salary category.
-    cat = (
-        db.session.query(Category)
-        .filter_by(user_id=seed_user["user"].id, group_name="Income", item_name="Salary")
-        .first()
-    )
-    if not cat:
-        cat = Category(user_id=seed_user["user"].id, group_name="Income", item_name="Salary")
-        db.session.add(cat)
-        db.session.flush()
-
-    template = TransactionTemplate(
-        user_id=seed_user["user"].id,
-        newest_account_id=seed_user["account"].id,
-        category_id=cat.id,
-        transaction_type_id=income_type.id,
-        leftover_answer_id=leftover_answer_for(),
-        name="Day Job",
-    )
-    db.session.add(template)
-    db.session.flush()
-    # The definition first, then the cadence onto it (plan step R-F6).
-    make_every_period_rule(template)
-
-    profile = SalaryProfile(
-        period_end_days_before_payday=6,
-        user_id=seed_user["user"].id,
-        scenario_id=seed_user["scenario"].id,
-        template_id=template.id,
-        filing_status_id=filing_status.id,
-        name="Day Job",
-        state_code="NC",
-    )
-    db.session.add(profile)
-    start_test_pay_list(profile, Decimal("2884.62"))  # $75,000.00 a year / 26
-    db.session.commit()
-    return profile
-
-
 def _create_other_user_profile():
     """Create a second user with a salary profile.
 
@@ -257,39 +213,6 @@ def _a_line(profile, name, per_year=26):
     return deduction
 
 
-def _line_form(name, amount="100.00", **cadence):
-    """Every non-cadence control the line form renders, plus *cadence*.
-
-    Built to the FORM's control list rather than hand-picked: a browser posts
-    every enabled control the template renders, empties included, and
-    ``TestDeductionCadenceForm.test_the_payload_is_what_the_form_renders``
-    pins this helper's keys to the rendered form in both directions.  The
-    SPAN controls (plan step salary:R18-c) post what the rendered form posts
-    beside a cadence: a BLANK start (the opening payday), the bound's select
-    on its rendered ``never`` (it has no empty option), and the bound's two
-    value boxes empty; a case that states a span passes it in *cadence*.
-    """
-    pre_tax = db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one()
-    flat_method = db.session.query(CalcMethod).filter_by(name="flat").one()
-    return {
-        "version_id": "",
-        "name": name,
-        "paycheck_line_kind_id": str(pre_tax.id),
-        "target_account_id": "",
-        "calc_method_id": str(flat_method.id),
-        "amount": amount,
-        "annual_cap": "",
-        "inflation_rate": "",
-        "inflation_effective_month": "",
-        "starts_on": "",
-        "repeats_on": "",
-        "recurrence_end_mode": "never",
-        "end_date": "",
-        "max_occurrences": "",
-        **cadence,
-    }
-
-
 class _TestDeductionCadenceFormMembers:
     """The deduction form authors a line's cadence through the shared controls.
 
@@ -375,7 +298,7 @@ def _create_second_user_salary_profile(second_user_data):
 def _create_inactive_profile(seed_user, name="Old Job"):
     """Create an INACTIVE salary profile for the seed user.
 
-    Distinct name so it does not collide with ``_create_profile``'s
+    Distinct name so it does not collide with ``day_job_profile``'s
     ``uq_salary_profiles_user_scenario_name`` on the same scenario.
 
     Returns:

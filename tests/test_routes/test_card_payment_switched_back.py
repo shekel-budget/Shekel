@@ -35,6 +35,7 @@ from tests._card_payments import checking_and_card, due_date_payment, payday_pay
 from tests._card_terms import a_visa
 from tests._empty import EMPTY_TUPLE
 from tests._events import events_of
+from tests._held_clock import held_at
 from tests._test_helpers import restate_account_opening
 from tests.test_routes._undo_button import said, undo_button
 from tests.test_routes.test_a_line_re_dated import _pay
@@ -45,7 +46,6 @@ from tests.test_routes.test_a_terms_change_moves_the_payments import (
 )
 from tests.test_routes.test_card_payment_doors import _flashes
 from tests.test_routes.test_card_repeating_row_moved import _save
-from tests.test_routes.test_card_row_with_no_date import _held_at
 from tests.test_routes.test_card_switched_to_paydays import (
     _is_there,
     _live,
@@ -87,7 +87,7 @@ def _today():
 @pytest.fixture(name="clock", autouse=True)
 def _clock(today):
     """Hold both clocks on *today*, ahead of the login."""
-    with _held_at(today):
+    with held_at(today):
         yield
 
 

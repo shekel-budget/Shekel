@@ -38,13 +38,13 @@ from app.models.ref import AccountType
 from tests._card_charges import groceries_envelope, post_charge, swiped_from_checking
 from tests._card_terms import a_visa
 from tests._events import bought
+from tests._held_clock import held_at
 from tests._test_helpers import (
     append_balance_assertion,
     create_account_via_service,
     settle_instant_on,
 )
 from tests._typed_balances import true_up_card
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _JAN_10 = date(2026, 1, 10)
 _JAN_15 = date(2026, 1, 15)
@@ -79,7 +79,7 @@ _CHECKING_FOOTER = (
 @pytest.fixture(name="on_jan_22", autouse=True)
 def _on_jan_22():
     """Today is Jan 22, inside Jan 16's paycheck, from before the client signs in."""
-    with _held_at(_JAN_22):
+    with held_at(_JAN_22):
         yield
 
 

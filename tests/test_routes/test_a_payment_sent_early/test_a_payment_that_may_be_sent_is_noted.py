@@ -31,12 +31,12 @@ from tests._cards import tick_the_purchases
 from tests._empty import EMPTY_LIST
 from tests._form_controls import press
 from tests._grid_reads import by_id, grid_page, read_address, read_again, whole
+from tests._recurring_items import row_answering
 from tests._test_helpers import create_hysa_account
 from tests._two_factor_sign_in import sign_in_seed_companion
 from tests._typed_balances import true_up_card
 from tests.figures.page import parsed
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import _says
-from tests.test_routes.test_card_repeating_row_moved import _row_of
 
 from .test_one_window_after_a_cards_balance import _choice, _says_yes
 from .test_paid_asks_what_the_card_was_lowered_by import _popup, _said, _sent
@@ -164,7 +164,7 @@ class TestHowMuch:
             "$1,300.00 may already be sent to Visa",
         ]
 
-        popup = _popup(client, _row_of(payoff, _JAN_16), "&paid_waits=1")
+        popup = _popup(client, row_answering(payoff, _JAN_16), "&paid_waits=1")
         assert _sent(client, press(popup, "Save", **_said(popup, True))).status_code == 200
         assert [words for words, _ in _lines(client)] == [
             "$800.00 may already be sent to Visa",

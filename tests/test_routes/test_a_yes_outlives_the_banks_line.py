@@ -45,11 +45,13 @@ from tests._card_payments import checking_and_card, one_off_payment
 from tests._card_terms import a_visa
 from tests._events import entered_at, event_of, matched, matches, unmatched
 from tests._form_controls import press
+from tests._held_clock import held_at
 from tests._review_pass import accepted_acts
 from tests._statement_forms import card_markup, with_the_banks_boxes_open
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_observed_day, left_unexplained, restate_opening_equity
 from tests._typed_balances import balance_it_is_not_in
+from tests.test_routes._reconcile_page import ReconcilePage, card_answer, checking_answer
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
     _window,
@@ -67,12 +69,6 @@ from tests.test_routes.test_a_yes_asks_about_the_paying_account import (
     _paying,
 )
 from tests.test_routes.test_an_unpaid_payment_asks_before_paid import _popup, _pressed
-from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_payment import (
-    _on_card,
-    _on_checking,
-    _Reconcile,
-)
 from tests.test_routes.test_the_cards_list_shows_payments_marked_paid import (
     _field,
     _list,
@@ -117,7 +113,7 @@ class _Owner:
 
     def pays_on_jan_17(self):
         """Mark the payment Paid on Jan 17, a day the client's sign-in does not reach."""
-        with _held_at(_JAN[17]):
+        with held_at(_JAN[17]):
             transfer_service.settle_transfer(self.payment.id, self.payment.user_id)
             db.session.commit()
 
@@ -138,7 +134,7 @@ class _Owner:
 
     def matches(self, account, line, **said):
         """Match *line* to the payment on *account*'s Reconcile page, answering *said*."""
-        page = _Reconcile(self.client, account).picks(
+        page = ReconcilePage(self.client, account).picks(
             line, "200.00" if account.id == self.card.id else "-200.00",
         )
         assert "1 applied" in page.applies(line, **said)
@@ -170,7 +166,7 @@ class _Owner:
 @pytest.fixture(name="on_jan_22", autouse=True)
 def _on_jan_22():
     """Today is Jan 22, from before the client signs in."""
-    with _held_at(_JAN[22]):
+    with held_at(_JAN[22]):
         yield
 
 
@@ -214,7 +210,7 @@ def _beside_the_paying_line(owner, already_in):
     balance = _typed(owner.card, "800.00", _JAN[17])
     line = owner.line(owner.checking, posted=20)
     owner.matches(
-        owner.checking, line, **_on_card(line, owner.payment, balance, already_in),
+        owner.checking, line, **card_answer(line, owner.payment, balance, already_in),
     )
 
 
@@ -536,8 +532,8 @@ class TestThePayingBalance:
             else:
                 line = owner.line(owner.card, posted=17)
                 owner.matches(
-                    owner.card, line, **_on_card(line, owner.payment, balance, True),
-                    **_on_checking(line, owner.payment, checking, already_out),
+                    owner.card, line, **card_answer(line, owner.payment, balance, True),
+                    **checking_answer(line, owner.payment, checking, already_out),
                 )
         owner.matches(owner.checking, owner.line(owner.checking))
 
@@ -614,7 +610,7 @@ class TestTheCardsOwnLineAsks:
     def test_a_day_that_settles_it_asks_nothing(self, owner, sent, owes):
         """Sent Jan 16 the $800.00 had it, and sent Jan 18 it did not; one press says OK."""
         line = owner.line(owner.card, sent=sent)
-        page = _Reconcile(owner.client, owner.card)
+        page = ReconcilePage(owner.client, owner.card)
         assert "data-rec-one-click" in card_markup(page.page, line.id)
         assert _ASKS not in page.picks(line, "200.00").pane(line)
         assert "1 applied" in page.applies(line)
@@ -625,14 +621,14 @@ class TestTheCardsOwnLineAsks:
     def test_the_balances_own_day_asks(self, owner, balance, already_in, owes):
         """Sent Jan 17, the hour is not known, however late it posted: he says which."""
         line = owner.line(owner.card, sent=17)
-        page = _Reconcile(owner.client, owner.card)
+        page = ReconcilePage(owner.client, owner.card)
         assert "data-rec-one-click" not in card_markup(page.page, line.id)
         assert _ASKS in page.picks(line, "200.00").pane(line)
         assert "Nothing was changed." in page.applies(line)
         assert owner.payment.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
 
         owner.matches(
-            owner.card, line, **_on_card(line, owner.payment, balance, already_in),
+            owner.card, line, **card_answer(line, owner.payment, balance, already_in),
         )
 
         assert owner.owes(17, 18, 22) == owes
@@ -643,11 +639,11 @@ class TestTheCardsOwnLineAsks:
         owner.payment.stated_due_date = _JAN[20]
         db.session.commit()
         line = owner.line(owner.card, sent=17)
-        page = _Reconcile(owner.client, owner.card)
+        page = ReconcilePage(owner.client, owner.card)
         assert _ASKS in page.picks(line, "200.00").pane(line)
 
         owner.matches(
-            owner.card, line, **_on_card(line, owner.payment, balance, already_in),
+            owner.card, line, **card_answer(line, owner.payment, balance, already_in),
         )
 
         assert owner.owes(17, 18, 22) == owes

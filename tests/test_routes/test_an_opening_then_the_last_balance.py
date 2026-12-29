@@ -37,9 +37,11 @@ from tests._card_charges import plan_charge
 from tests._card_payments import one_off_payment
 from tests._card_terms import a_visa
 from tests._form_controls import BrowserHoldsThePress, press
+from tests._held_clock import held_at
 from tests._statement_forms import reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_account_via_service, left_unexplained
+from tests.test_routes._reconcile_page import ReconcilePage
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
     _refused,
@@ -48,10 +50,6 @@ from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
 )
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import _typed
 from tests.test_routes.test_an_unpaid_payment_asks_before_paid import _popup, _pressed
-from tests.test_routes.test_card_row_with_no_date import _held_at
-from tests.test_routes.test_statement_reconcile.test_a_match_asks_about_a_payment import (
-    _Reconcile,
-)
 
 _JAN_3, _JAN_13, _JAN_15 = date(2026, 1, 3), date(2026, 1, 13), date(2026, 1, 15)
 
@@ -68,7 +66,7 @@ _THREE = pytest.mark.parametrize("first, second, comes_to", [
 @pytest.fixture(name="today", autouse=True)
 def _on_jan_15():
     """Today is Jan 15, from before the client signs in."""
-    with _held_at(_JAN_15):
+    with held_at(_JAN_15):
         yield
 
 
@@ -146,7 +144,7 @@ class _Spare:
         }
 
     def on_line(self, line, first=None, second=None, card=None):
-        """What they post on *line*'s card, as :class:`_Reconcile` takes them."""
+        """What they post on *line*'s card, as :class:`ReconcilePage` takes them."""
         mine = f"{line.id}__{self.row.id}"
         said = {} if card is None else {
             f"balance_answer__{mine}": BalanceAnswer(self.cards, card).posted,
@@ -175,7 +173,7 @@ class _Spare:
             amount=amount, posted_on=_JAN_15, description="CARD PAYMENT",
         )
         db.session.commit()
-        return shown, _Reconcile(self.client, account).picks(shown, amount)
+        return shown, ReconcilePage(self.client, account).picks(shown, amount)
 
 
 @pytest.fixture(name="spare")
@@ -416,7 +414,7 @@ class TestOnABankLine:
             amount="-250.00", posted_on=_JAN_15, description="CARD PAYMENT",
         )
         db.session.commit()
-        page = _Reconcile(spare.has_it().client, spare.account)
+        page = ReconcilePage(spare.has_it().client, spare.account)
 
         page.picks(line, "-200.00", "-50.00")
 

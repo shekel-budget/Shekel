@@ -31,6 +31,7 @@ from tests._card_payments import checking_and_card, payday_payoff, payment_price
 from tests._card_terms import a_visa
 from tests._events import events_of
 from tests._filed_lines import add_income
+from tests._held_clock import held_at
 from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import create_account_of_type, leftover_answer_for
 from tests._typed_balances import true_up_card
@@ -54,31 +55,24 @@ _THE_CELL = "/transactions/inline"
 _THE_ADD_FORM = "/transactions"
 
 
-def _held_at(day):
-    """Hold both clocks at noon Eastern on *day*."""
-    return time_machine.travel(
-        datetime(day.year, day.month, day.day, 17, tzinfo=timezone.utc), tick=False,
-    )
-
-
 @pytest.fixture(name="on_jan_10")
 def _on_jan_10():
     """Today is Jan 10, ahead of Jan 16's paycheck."""
-    with _held_at(_JAN_10):
+    with held_at(_JAN_10):
         yield
 
 
 @pytest.fixture(name="on_jan_22")
 def _on_jan_22():
     """Today is Jan 22, inside Jan 16's paycheck and after a Jan 20 true-up."""
-    with _held_at(_JAN_22):
+    with held_at(_JAN_22):
         yield
 
 
 @pytest.fixture(name="on_jan_25")
 def _on_jan_25():
     """Today is Jan 25, after a bank line posted Jan 22."""
-    with _held_at(_JAN_25):
+    with held_at(_JAN_25):
         yield
 
 
@@ -92,14 +86,14 @@ def _on_the_night_of_jan_21():
 @pytest.fixture(name="on_feb_10")
 def _on_feb_10():
     """Today is Feb 10, after Jan 16's paycheck has ended."""
-    with _held_at(_FEB_10):
+    with held_at(_FEB_10):
         yield
 
 
 @pytest.fixture(name="on_feb_13")
 def _on_feb_13():
     """Today is Feb 13, a payday."""
-    with _held_at(_FEB_13):
+    with held_at(_FEB_13):
         yield
 
 

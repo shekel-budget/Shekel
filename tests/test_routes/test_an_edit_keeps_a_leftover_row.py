@@ -28,24 +28,23 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
-from app.services import recurrence_engine, transfer_recurrence
 from app.services.balance_at import BalanceContext, balance_at
+from tests._definition_edits import edit_door, post_edit, save_edit
+from tests._held_clock import held_at
+from tests._recurring_items import (
+    fund_from,
+    monthly_bill,
+    monthly_transfer,
+    price_read_at,
+    row_answering,
+)
 from tests._statement_forms import form_fields
 from tests._test_helpers import (
     create_account_of_type,
     state_template_price,
     leftover_answer_for,
 )
-from tests.test_routes.test_card_repeating_row_moved import (
-    _bill,
-    _move,
-    _reads,
-    _row_of,
-    _save,
-    _schedule,
-    _standing,
-)
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_card_repeating_row_moved import _move, _save
 from tests.test_routes.test_definition_edit_strands_no_row import _account_opened_on
 
 _JAN_1 = date(2026, 1, 1)
@@ -61,47 +60,21 @@ _MAR_10 = date(2026, 3, 10)
 @pytest.fixture(name="on_feb_14")
 def _on_feb_14():
     """Today is Feb 14, inside Feb 13's paycheck and after Jan 30's."""
-    with _held_at(_FEB_14):
+    with held_at(_FEB_14):
         yield
 
 
 @pytest.fixture(name="on_jan_10")
 def _on_jan_10():
     """Today is Jan 10, inside the owner's first paycheck."""
-    with _held_at(_JAN_10):
+    with held_at(_JAN_10):
         yield
-
-
-def _url(template):
-    """The door *template*'s edit form posts to."""
-    kind = "transfers" if isinstance(template, TransferTemplate) else "templates"
-    return f"/{kind}/{template.id}"
-
-
-def _edit(client, template, **typed):
-    """POST *template*'s edit form as a browser would, *typed* over what it renders."""
-    url = _url(template)
-    page = client.get(f"{url}/edit").data.decode()
-    payload = [pair for pair in form_fields(page, url) if pair[0] not in typed]
-    payload.extend(typed.items())
-    return client.post(url, data=MultiDict(payload), follow_redirects=True)
-
-
-def _saved(client, template, **typed):
-    """Save the edit, and answer the Recurring page it lands on."""
-    response = _edit(client, template, **typed)
-    assert response.status_code == 200
-    page = response.data.decode()
-    assert "cannot be saved" not in page, page[page.find("cannot be saved") - 60:][:400]
-    assert "conflict_apply" not in page, "the save stopped on the chooser"
-    db.session.expire_all()
-    return page
 
 
 def _followed(client, template, row, **typed):
     """Save the edit, then answer "Follow the template" for *row* on the page it stops on."""
-    url = _url(template)
-    first = _edit(client, template, **typed)
+    url = edit_door(template)
+    first = post_edit(client, template, **typed)
     answer = f"conflict_decision_{row.id}"
     asked = form_fields(first.data.decode(), url)
     assert answer in dict(asked), "the chooser did not ask about the row"
@@ -118,27 +91,10 @@ def _put_and_followed(client, bill, paycheck, **typed):
     The $130.00 typed is what the save asks about (step#5216, task#6440): a row only moved
     is not asked, and stays held where its owner put it.
     """
-    row = _move(client, _row_of(bill, _JAN_30), paycheck)
+    row = _move(client, row_answering(bill, _JAN_30), paycheck)
     assert _save(client, row, estimated_amount="130.00").status_code == 200
     _followed(client, bill, row, **typed)
     return row
-
-
-def _funded_from(template, placement):
-    """Fund *template* from *placement* and write its rows again, as though made that way."""
-    is_transfer = isinstance(template, TransferTemplate)
-    template.recurrence_rule.newest.placement_id = ref_cache.period_placement_id(placement)
-    db.session.flush()
-    if is_transfer:
-        db.session.query(Transfer).filter_by(transfer_template_id=template.id).delete()
-    else:
-        db.session.query(Transaction).filter_by(template_id=template.id).delete()
-    engine = transfer_recurrence if is_transfer else recurrence_engine
-    engine.generate_for_template(
-        template, _schedule(template.user_id),
-        BalanceContext.build(template.user_id).scenario_id,
-    )
-    db.session.commit()
 
 
 def _placement(placement):
@@ -184,14 +140,14 @@ class TestTheLeftoverRowStays:
         page asks about it: before, the one save deleted it and checking on Feb 26 read
         $1,000.00.
         """
-        bill = _bill(seed_user, seed_user["account"], _FEB_5)
-        _funded_from(bill, _ON_OR_AFTER)
-        row_id = _row_of(bill, _FEB_5).id
+        bill = monthly_bill(seed_user, seed_user["account"], _FEB_5)
+        fund_from(bill, _ON_OR_AFTER)
+        row_id = row_answering(bill, _FEB_5).id
         assert _checking(seed_user, _FEB_26) == Decimal("900.00")
 
-        _saved(auth_client, bill, recurrence_placement=_placement(_CONTAINING))
+        save_edit(auth_client, bill, recurrence_placement=_placement(_CONTAINING))
 
-        row = _row_of(bill, _FEB_5)
+        row = row_answering(bill, _FEB_5)
         assert row.id == row_id
         # Funded by its own paycheck now, so it is dated the 5th and not Feb 13's payday.
         assert (row.due_date, row.pay_period_id) == (_FEB_5, seed_periods[3].id)
@@ -203,12 +159,12 @@ class TestTheLeftoverRowStays:
         The rename names no date, and it was the save that deleted the row.  It takes the
         new name, as every row of the bill does.
         """
-        bill = _bill(seed_user, seed_user["account"], _JAN_30)
+        bill = monthly_bill(seed_user, seed_user["account"], _JAN_30)
         row = _put_and_followed(auth_client, bill, seed_periods[3], amount="120.00")
 
-        _saved(auth_client, bill, name="Renamed")
+        save_edit(auth_client, bill, name="Renamed")
 
-        kept = _row_of(bill, _JAN_30)
+        kept = row_answering(bill, _JAN_30)
         assert (kept.id, kept.name, kept.pay_period_id) == (
             row.id, "Renamed", seed_periods[3].id,
         )
@@ -219,7 +175,7 @@ class TestTheLeftoverRowStays:
         The rule no longer names Jan 30 at all.  The row stays at $100.00, the price on its
         own due date, beside Mar 10 at $120.00, and a later rename leaves it too.
         """
-        bill = _bill(seed_user, seed_user["account"], _JAN_30)
+        bill = monthly_bill(seed_user, seed_user["account"], _JAN_30)
         # Priced from Jan 1, so that Jan 30 reads the old price and not the edit's.
         state_template_price(bill, Decimal("100.00"), effective_on=_JAN_1)
         db.session.commit()
@@ -227,12 +183,12 @@ class TestTheLeftoverRowStays:
             auth_client, bill, seed_periods[3], amount="120.00", starts_on="2026-02-10",
         )
 
-        _saved(auth_client, bill, name="Renamed")
+        save_edit(auth_client, bill, name="Renamed")
 
-        kept = _row_of(bill, _JAN_30)
+        kept = row_answering(bill, _JAN_30)
         assert (kept.id, kept.due_date) == (row.id, _JAN_30)
-        assert _reads(kept, _FEB_14) == Decimal("100.00")
-        assert _reads(_row_of(bill, _MAR_10), _FEB_14) == Decimal("120.00")
+        assert price_read_at(kept, _FEB_14) == Decimal("100.00")
+        assert price_read_at(row_answering(bill, _MAR_10), _FEB_14) == Decimal("120.00")
         # $1,000.00 less the one $100.00 bill; Mar 10's is the next paycheck's.
         assert _checking(seed_user, _FEB_26) == Decimal("900.00")
 
@@ -242,13 +198,13 @@ class TestTheLeftoverRowStays:
             seed_user, db.session, "Savings", "Savings",
             anchor_balance=Decimal("0.00"), observed_on=date(2026, 1, 2),
         )
-        transfer = _standing(seed_user, savings, _FEB_5)
-        _funded_from(transfer, _ON_OR_AFTER)
-        row_id = _row_of(transfer, _FEB_5).id
+        transfer = monthly_transfer(seed_user, savings, _FEB_5)
+        fund_from(transfer, _ON_OR_AFTER)
+        row_id = row_answering(transfer, _FEB_5).id
 
-        _saved(auth_client, transfer, recurrence_placement=_placement(_CONTAINING))
+        save_edit(auth_client, transfer, recurrence_placement=_placement(_CONTAINING))
 
-        row = _row_of(transfer, _FEB_5)
+        row = row_answering(transfer, _FEB_5)
         assert (row.id, row.due_date, row.pay_period_id) == (
             row_id, _FEB_5, seed_periods[3].id,
         )
@@ -268,13 +224,13 @@ class TestADateNoPaycheckHolds:
         could write the row again: before, the save deleted it and checking on Jan 15 read
         $1,000.00.
         """
-        bill = _bill(seed_user, seed_user["account"], _JAN_1)
-        _funded_from(bill, _ON_OR_AFTER)
-        row_id = _row_of(bill, _JAN_1).id
+        bill = monthly_bill(seed_user, seed_user["account"], _JAN_1)
+        fund_from(bill, _ON_OR_AFTER)
+        row_id = row_answering(bill, _JAN_1).id
 
-        _saved(auth_client, bill, recurrence_placement=_placement(_CONTAINING))
+        save_edit(auth_client, bill, recurrence_placement=_placement(_CONTAINING))
 
-        row = _row_of(bill, _JAN_1)
+        row = row_answering(bill, _JAN_1)
         assert (row.id, row.due_date, row.pay_period_id) == (
             row_id, _JAN_1, seed_periods[0].id,
         )
@@ -287,9 +243,9 @@ class TestWhatAnEditStillDeletes:
     @pytest.mark.usefixtures("on_feb_14", "seed_periods")
     def test_a_row_ahead_whose_date_the_edit_dropped(self, auth_client, seed_user):
         """The other direction: Mar 5's paycheck has not ended, so moving the bill drops it."""
-        bill = _bill(seed_user, seed_user["account"], date(2026, 3, 5))
+        bill = monthly_bill(seed_user, seed_user["account"], date(2026, 3, 5))
 
-        _saved(auth_client, bill, starts_on="2026-03-10")
+        save_edit(auth_client, bill, starts_on="2026-03-10")
 
         assert _live_dates(bill) == [_MAR_10, date(2026, 4, 10), date(2026, 5, 10)]
 
@@ -300,10 +256,10 @@ class TestWhatAnEditStillDeletes:
         Its row goes, and the paycheck that funds it writes it when the schedule reaches
         it.  Kept, the row would hold its date in the wrong paycheck for good.
         """
-        bill = _bill(seed_user, seed_user["account"], _MAR_10)
+        bill = monthly_bill(seed_user, seed_user["account"], _MAR_10)
         assert _live_dates(bill)[-1] == date(2026, 5, 10)
 
-        _saved(auth_client, bill, recurrence_placement=_placement(_ON_OR_AFTER))
+        save_edit(auth_client, bill, recurrence_placement=_placement(_ON_OR_AFTER))
 
         assert _live_dates(bill) == [_MAR_10, date(2026, 4, 10)]
 
@@ -316,11 +272,11 @@ class TestWhatAnEditStillDeletes:
             seed_user, db.session, "Savings", "Savings",
             anchor_balance=Decimal("0.00"), observed_on=date(2026, 1, 2),
         )
-        transfer = _standing(seed_user, savings, _FEB_5)
-        _funded_from(transfer, _ON_OR_AFTER)
-        assert _row_of(transfer, _FEB_5).pay_period_id == seed_periods[3].id
+        transfer = monthly_transfer(seed_user, savings, _FEB_5)
+        fund_from(transfer, _ON_OR_AFTER)
+        assert row_answering(transfer, _FEB_5).pay_period_id == seed_periods[3].id
 
-        _saved(auth_client, transfer, recurrence_unit="")
+        save_edit(auth_client, transfer, recurrence_unit="")
 
         assert not _live_dates(transfer)
 
@@ -337,18 +293,18 @@ class TestTheBooksStillBoundIt:
         The edit moves the dates as well, so the rule names Jan 30 nowhere and only where
         the row would SIT can refuse it.
         """
-        bill = _bill(seed_user, seed_user["account"], _JAN_30)
+        bill = monthly_bill(seed_user, seed_user["account"], _JAN_30)
         row = _put_and_followed(auth_client, bill, seed_periods[3], amount="120.00")
         later = _account_opened_on(seed_user, "Later", _FEB_10)
 
-        page = _edit(
+        page = post_edit(
             auth_client, bill, account_id=str(later.id), starts_on="2026-03-10",
         ).data.decode()
 
         assert "This change cannot be saved" in page
         assert "still projected and due 2026-01-30, and Later&#39;s books open 2026-02-10" in page
         db.session.expire_all()
-        kept = _row_of(bill, _JAN_30)
+        kept = row_answering(bill, _JAN_30)
         assert (kept.id, kept.account_id) == (row.id, seed_user["account"].id)
         assert bill.newest_account_id == seed_user["account"].id
         # It would sit inside the books; no pass would delete it, so nothing says one would.
@@ -361,12 +317,12 @@ class TestTheBooksStillBoundIt:
         Un-archiving would bring Jan 30's back on the account the save gives it, inside its
         opening balance (**ruling#528**), so the save is refused and the bill is as it was.
         """
-        bill = _bill(seed_user, seed_user["account"], _JAN_30)
-        row_id = _row_of(bill, _JAN_30).id
-        assert auth_client.post(f"{_url(bill)}/archive").status_code == 302
+        bill = monthly_bill(seed_user, seed_user["account"], _JAN_30)
+        row_id = row_answering(bill, _JAN_30).id
+        assert auth_client.post(f"{edit_door(bill)}/archive").status_code == 302
         later = _account_opened_on(seed_user, "Later", _FEB_10)
 
-        page = _edit(auth_client, bill, account_id=str(later.id)).data.decode()
+        page = post_edit(auth_client, bill, account_id=str(later.id)).data.decode()
 
         assert "This change cannot be saved" in page
         assert "is archived and still holds an unpaid item due 2026-01-30" in page
@@ -385,11 +341,11 @@ class TestTheBooksStillBoundIt:
         onto a day the new account's opening holds.  The query that finds such rows reads
         the date STORED, which is after the opening.
         """
-        bill = _bill(seed_user, seed_user["account"], _FEB_5)
-        _funded_from(bill, _ON_OR_AFTER)
+        bill = monthly_bill(seed_user, seed_user["account"], _FEB_5)
+        fund_from(bill, _ON_OR_AFTER)
         later = _account_opened_on(seed_user, "Later", _FEB_10)
 
-        page = _edit(
+        page = post_edit(
             auth_client, bill, account_id=str(later.id),
             recurrence_placement=_placement(_CONTAINING),
         ).data.decode()
@@ -397,7 +353,7 @@ class TestTheBooksStillBoundIt:
         assert "This change cannot be saved" in page
         assert "due 2026-02-05, and Later&#39;s books open 2026-02-10" in page
         db.session.expire_all()
-        row = _row_of(bill, _FEB_5)
+        row = row_answering(bill, _FEB_5)
         assert (row.due_date, row.account_id) == (
             date(2026, 2, 13), seed_user["account"].id,
         )
@@ -412,11 +368,11 @@ class TestTheBooksStillBoundIt:
         13's paycheck funds it, due that day, which is after the new account's books opened
         on Feb 10, so it goes to that account and the save goes through.
         """
-        bill = _bill(seed_user, seed_user["account"], _FEB_5)
-        _funded_from(bill, _ON_OR_AFTER)
+        bill = monthly_bill(seed_user, seed_user["account"], _FEB_5)
+        fund_from(bill, _ON_OR_AFTER)
         later = _account_opened_on(seed_user, "Later", _FEB_10)
 
-        _saved(
+        save_edit(
             auth_client, bill, account_id=str(later.id), starts_on="2026-03-10",
             recurrence_placement=_placement(_CONTAINING),
         )
@@ -424,9 +380,9 @@ class TestTheBooksStillBoundIt:
         assert _live_dates(bill) == [
             _FEB_5, _MAR_10, date(2026, 4, 10), date(2026, 5, 10),
         ]
-        kept = _row_of(bill, _FEB_5)
+        kept = row_answering(bill, _FEB_5)
         assert (kept.due_date, kept.account_id) == (date(2026, 2, 13), later.id)
-        assert _row_of(bill, _MAR_10).account_id == later.id
+        assert row_answering(bill, _MAR_10).account_id == later.id
 
     def test_an_envelope_the_books_do_not_hold_goes_with_its_bill(
         self, auth_client, seed_user, seed_periods,
@@ -437,18 +393,18 @@ class TestTheBooksStillBoundIt:
         hold, so the rule drops the date.  That refused the save while the drop deleted the
         row.  The row stays now, outside the books, so there is nothing to refuse.
         """
-        envelope = _bill(seed_user, seed_user["account"], _FEB_5)
+        envelope = monthly_bill(seed_user, seed_user["account"], _FEB_5)
         envelope.leftover_answer_id = leftover_answer_for(is_envelope=True)
-        _funded_from(envelope, _ON_OR_AFTER)
-        row_id = _row_of(envelope, _FEB_5).id
+        fund_from(envelope, _ON_OR_AFTER)
+        row_id = row_answering(envelope, _FEB_5).id
         later = _account_opened_on(seed_user, "Later", _FEB_14)
 
-        _saved(
+        save_edit(
             auth_client, envelope, account_id=str(later.id),
             recurrence_placement=_placement(_CONTAINING),
         )
 
-        row = _row_of(envelope, _FEB_5)
+        row = row_answering(envelope, _FEB_5)
         assert (row.id, row.account_id, row.pay_period_id) == (
             row_id, later.id, seed_periods[3].id,
         )

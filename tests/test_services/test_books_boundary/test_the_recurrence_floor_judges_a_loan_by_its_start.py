@@ -35,6 +35,7 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import account_opening_fact, books_start
 from app.services.recurring_definition import resolved_rule_of
 from app.utils.by_day import ByDay
+from tests._definition_edits import as_flashed
 from tests._test_helpers import (
     create_loan_account,
     create_loan_with_a_late_opening_record,
@@ -42,11 +43,7 @@ from tests._test_helpers import (
     LoanSpec,
     months_deleted,
 )
-from tests.test_routes.test_archived_rows_bound_the_books import (
-    _flashed,
-    _monthly_save_into,
-    _transfers,
-)
+from tests.test_routes.test_archived_rows_bound_the_books import _monthly_save_into, _transfers
 from tests.test_services.test_opening_restatement_planned_rows import (
     _account_opened_early,
 )
@@ -236,7 +233,7 @@ class TestALoanStartingAfterEveryRecord:
             assert resp.status_code == 200
             # Checking's books open 2024-01-04, so the sentence names only the
             # account whose books open on the day that holds the rows.
-            assert _flashed(
+            assert as_flashed(
                 "7 items due 2026-01-02 to 2026-03-27 stay deleted: they fall "
                 "inside Test Loan's books, which open 2026-03-27."
             ) in resp.data

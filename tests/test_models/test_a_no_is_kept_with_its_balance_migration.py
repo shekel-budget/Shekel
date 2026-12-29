@@ -21,12 +21,12 @@ from app.models.unexplained_drop_answer import UnexplainedDropAnswer
 from app.services import cash_ledger
 from tests._card_payments import one_off_payment, payday_payoff, payment_due
 from tests._card_terms import a_visa
+from tests._held_clock import held_at
 from tests._test_helpers import (
     load_migration_module,
     run_migration_callable,
 )
 from tests._typed_balances import true_up_card
-from tests.test_routes.test_card_row_with_no_date import _held_at
 
 _MIGRATION = load_migration_module("f2d8b6a4c935_a_no_is_kept_with_its_balance.py")
 
@@ -61,7 +61,7 @@ def _payments():
 @pytest.fixture(name="on_jan_16", autouse=True)
 def _on_jan_16():
     """Today is Jan 16."""
-    with _held_at(_JAN_16):
+    with held_at(_JAN_16):
         yield
 
 

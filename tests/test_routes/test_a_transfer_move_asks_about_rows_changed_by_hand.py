@@ -25,6 +25,9 @@ from app.services import transfer_recurrence
 from app.services.balance_at import BalanceContext, balance_at
 from tests import _events
 from tests._card_terms import a_visa
+from tests._definition_edits import delete_by_its_popover, post_edit, save_edit
+from tests._held_clock import held_at
+from tests._recurring_items import empty_savings, monthly_transfer, price_read_at, row_answering
 from tests._statement_forms import form_fields
 from tests._test_helpers import create_account_of_type, month_brought_back
 from tests.test_routes.test_an_answer_takes_the_whole_edit import (
@@ -37,21 +40,12 @@ from tests.test_routes.test_an_answer_takes_the_whole_edit import (
     _MAR_3,
     _MAR_31,
     _answered,
-    _delete,
     _follow,
     _paying,
-    _savings,
     _type_over,
     _url,
 )
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _saved
-from tests.test_routes.test_card_repeating_row_moved import (
-    _move,
-    _reads,
-    _row_of,
-    _standing,
-)
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_card_repeating_row_moved import _move
 
 _ZERO = Decimal("0.00")
 
@@ -59,14 +53,14 @@ _ZERO = Decimal("0.00")
 @pytest.fixture(name="on_jan_10")
 def _on_jan_10():
     """Today is Jan 10, inside the owner's first paycheck and before every row."""
-    with _held_at(_JAN_10):
+    with held_at(_JAN_10):
         yield
 
 
 @pytest.fixture(name="on_feb_14")
 def _on_feb_14():
     """Today is Feb 14, inside Feb 13's paycheck and after Jan 30's has ended."""
-    with _held_at(_FEB_14):
+    with held_at(_FEB_14):
         yield
 
 
@@ -82,7 +76,7 @@ def _spare(seed_user):
 
 def _typed_march(client, template):
     """Mar 3's row of *template*, typed to $300.00."""
-    row = _row_of(template, _MAR_3)
+    row = row_answering(template, _MAR_3)
     _type_over(client, row, "300.00")
     return row
 
@@ -118,9 +112,9 @@ class TestTheSaveAsks:
         template = _paying(seed_user, "transfer")
         savings_id = template.newest_to_account_id
         row = _typed_march(auth_client, template)
-        holiday = _savings(seed_user, "Holiday")
+        holiday = empty_savings(seed_user, "Holiday")
 
-        page = _said(_edit(auth_client, template, to_account_id=str(holiday.id)))
+        page = _said(post_edit(auth_client, template, to_account_id=str(holiday.id)))
 
         assert (
             "You moved <strong>Extra to the card</strong> to "
@@ -133,7 +127,7 @@ class TestTheSaveAsks:
         assert "conflict_decision_" not in page
         db.session.expire_all()
         assert template.newest_to_account_id == savings_id
-        assert _row_of(template, _FEB_3).to_account_id == savings_id
+        assert row_answering(template, _FEB_3).to_account_id == savings_id
         assert row.to_account_id == savings_id
 
     def test_moved_it_goes_to_the_new_account_as_it_was_typed(self, auth_client, seed_user):
@@ -141,7 +135,7 @@ class TestTheSaveAsks:
         template = _paying(seed_user, "transfer")
         savings = template.newest_to_account
         row = _typed_march(auth_client, template)
-        holiday = _savings(seed_user, "Holiday")
+        holiday = empty_savings(seed_user, "Holiday")
 
         _answered(
             auth_client, template, _where(row, "use"), to_account_id=str(holiday.id),
@@ -149,7 +143,7 @@ class TestTheSaveAsks:
 
         assert _accounts(row) == (seed_user["account"].id, holiday.id)
         assert (row.is_override, row.due_date) == (True, _MAR_3)
-        assert _reads(row, _JAN_10) == Decimal("300.00")
+        assert price_read_at(row, _JAN_10) == Decimal("300.00")
         assert _held_on(seed_user, seed_user["account"], savings, holiday) == [
             Decimal("500.00"), _ZERO, Decimal("500.00"),
         ]
@@ -159,15 +153,15 @@ class TestTheSaveAsks:
         template = _paying(seed_user, "transfer")
         savings = template.newest_to_account
         row = _typed_march(auth_client, template)
-        holiday = _savings(seed_user, "Holiday")
+        holiday = empty_savings(seed_user, "Holiday")
 
         _answered(
             auth_client, template, _where(row, "keep"), to_account_id=str(holiday.id),
         )
-        _saved(auth_client, template, name="Put by")
+        save_edit(auth_client, template, name="Put by")
 
         assert _accounts(row) == (seed_user["account"].id, savings.id)
-        assert (row.is_override, _row_of(template, _FEB_3).name) == (True, "Put by")
+        assert (row.is_override, row_answering(template, _FEB_3).name) == (True, "Put by")
         assert _held_on(seed_user, seed_user["account"], savings, holiday) == [
             Decimal("500.00"), Decimal("300.00"), Decimal("200.00"),
         ]
@@ -178,11 +172,11 @@ class TestTheSaveAsks:
         template = _paying(seed_user, "transfer")
         savings = template.newest_to_account
         row = _typed_march(auth_client, template)
-        spare, holiday = _spare(seed_user), _savings(seed_user, "Holiday")
+        spare, holiday = _spare(seed_user), empty_savings(seed_user, "Holiday")
         goes_to = holiday if both else savings
         typed = {"from_account_id": str(spare.id), "to_account_id": str(goes_to.id)}
 
-        page = _said(_edit(auth_client, template, **typed))
+        page = _said(post_edit(auth_client, template, **typed))
         _answered(auth_client, template, _where(row, "use"), **typed)
 
         assert f"Move to Spare → {goes_to.name}" in page
@@ -212,8 +206,8 @@ class TestTheSaveAsks:
     ):
         """Mar 3's $200.00 put in Mar 13's paycheck is a hand change: asked, and kept there."""
         template = _paying(seed_user, "transfer")
-        row = _move(auth_client, _row_of(template, _MAR_3), seed_periods[5])
-        holiday = _savings(seed_user, "Holiday")
+        row = _move(auth_client, row_answering(template, _MAR_3), seed_periods[5])
+        holiday = empty_savings(seed_user, "Holiday")
 
         _answered(
             auth_client, template, _where(row, "use"), to_account_id=str(holiday.id),
@@ -222,20 +216,20 @@ class TestTheSaveAsks:
         assert (row.to_account_id, row.pay_period_id, row.is_override) == (
             holiday.id, seed_periods[5].id, True,
         )
-        assert _reads(row, _JAN_10) == Decimal("200.00")
+        assert price_read_at(row, _JAN_10) == Decimal("200.00")
 
     def test_a_crafted_answer_moves_no_paid_row(self, auth_client, seed_user):
         """Feb 3's is paid, so it is never asked about; answered for, it stays on savings."""
         template = _paying(seed_user, "transfer")
         savings = template.newest_to_account
         row = _typed_march(auth_client, template)
-        paid = _row_of(template, _FEB_3)
+        paid = row_answering(template, _FEB_3)
         _events.transferred(paid)
         db.session.commit()
-        holiday = _savings(seed_user, "Holiday")
+        holiday = empty_savings(seed_user, "Holiday")
         url = _url(template)
         asked = form_fields(
-            _edit(auth_client, template, to_account_id=str(holiday.id)).data.decode(), url,
+            post_edit(auth_client, template, to_account_id=str(holiday.id)).data.decode(), url,
         )
         assert f"conflict_account_{paid.id}" not in dict(asked)
 
@@ -259,7 +253,7 @@ class TestBesideANewAmount:
         template = _paying(seed_user, "transfer")
         savings = template.newest_to_account
         row = _typed_march(auth_client, template)
-        holiday = _savings(seed_user, "Holiday")
+        holiday = empty_savings(seed_user, "Holiday")
 
         _answered(
             auth_client, template, {**_follow(row), **_where(row, answer)},
@@ -268,7 +262,7 @@ class TestBesideANewAmount:
 
         assert row.to_account_id == (savings.id if held else holiday.id)
         assert row.is_override is held
-        assert _reads(row, _JAN_10) == Decimal("250.00")
+        assert price_read_at(row, _JAN_10) == Decimal("250.00")
         # Feb 3's $250.00 goes to Holiday either way.
         assert _held_on(seed_user, seed_user["account"], savings, holiday) == [
             Decimal("500.00"),
@@ -282,13 +276,13 @@ class TestBesideANewAmount:
         """Mar 3's deleted, then the move: back at $250.00, to Holiday and not to savings."""
         template = _paying(seed_user, "transfer")
         savings = template.newest_to_account
-        _delete(auth_client, _row_of(template, _MAR_3))
-        holiday = _savings(seed_user, "Holiday")
-        _saved(auth_client, template, to_account_id=str(holiday.id), amount="250.00")
+        delete_by_its_popover(auth_client, row_answering(template, _MAR_3))
+        holiday = empty_savings(seed_user, "Holiday")
+        save_edit(auth_client, template, to_account_id=str(holiday.id), amount="250.00")
 
         month_brought_back(template, _MAR_3)
 
-        row = _row_of(template, _MAR_3)
+        row = row_answering(template, _MAR_3)
         assert row.is_override is False
         assert _accounts(row) == (seed_user["account"].id, holiday.id)
         assert _held_on(seed_user, seed_user["account"], savings, holiday) == [
@@ -308,9 +302,9 @@ class TestOntoACard:
         A day already past is the card's counted history (ruling#2965), so left on Jan 30 it
         would pay nothing off.
         """
-        savings = _savings(seed_user)
-        template = _standing(seed_user, savings, _JAN_30)
-        row = _move(auth_client, _row_of(template, _JAN_30), seed_periods[3])
+        savings = empty_savings(seed_user)
+        template = monthly_transfer(seed_user, savings, _JAN_30)
+        row = _move(auth_client, row_answering(template, _JAN_30), seed_periods[3])
         assert (row.due_date, row.pay_period_id) == (_JAN_30, seed_periods[3].id)
         card = a_visa(seed_user)
         db.session.commit()
@@ -335,11 +329,11 @@ class TestOneThatDoesNotRepeat:
         template = _paying(seed_user, "transfer")
         savings = template.newest_to_account
         row = _typed_march(auth_client, template)
-        _saved(auth_client, template, recurrence_unit="")
+        save_edit(auth_client, template, recurrence_unit="")
         assert not template.recurs
-        holiday = _savings(seed_user, "Holiday")
+        holiday = empty_savings(seed_user, "Holiday")
 
-        page = _said(_edit(auth_client, template, to_account_id=str(holiday.id)))
+        page = _said(post_edit(auth_client, template, to_account_id=str(holiday.id)))
         _answered(
             auth_client, template, _where(row, answer), to_account_id=str(holiday.id),
         )
@@ -349,7 +343,7 @@ class TestOneThatDoesNotRepeat:
         assert "They move to" not in page
         assert "conflict_decision_" not in page
         assert template.newest_to_account_id == holiday.id
-        assert (row.is_override, _reads(row, _JAN_10)) == (True, Decimal("300.00"))
+        assert (row.is_override, price_read_at(row, _JAN_10)) == (True, Decimal("300.00"))
         gets_it, does_not = (holiday, savings) if answer == "use" else (savings, holiday)
         assert _held_on(seed_user, gets_it, does_not) == [Decimal("300.00"), _ZERO]
 
@@ -357,12 +351,12 @@ class TestOneThatDoesNotRepeat:
         """Stopped, re-priced and moved at once: the accounts alone are asked about."""
         template = _paying(seed_user, "transfer")
         row = _typed_march(auth_client, template)
-        holiday = _savings(seed_user, "Holiday")
+        holiday = empty_savings(seed_user, "Holiday")
         typed = {
             "to_account_id": str(holiday.id), "recurrence_unit": "", "amount": "250.00",
         }
 
-        page = _said(_edit(auth_client, template, **typed))
+        page = _said(post_edit(auth_client, template, **typed))
         _answered(auth_client, template, _where(row, "use"), **typed)
 
         assert "conflict_decision_" not in page
@@ -374,9 +368,9 @@ class TestOneThatDoesNotRepeat:
         """Renamed after it was stopped: it saves, and Mar 3's is left as it was."""
         template = _paying(seed_user, "transfer")
         row = _typed_march(auth_client, template)
-        _saved(auth_client, template, recurrence_unit="")
+        save_edit(auth_client, template, recurrence_unit="")
 
-        _saved(auth_client, template, name="Put by")
+        save_edit(auth_client, template, name="Put by")
 
         assert (template.name, row.is_override) == ("Put by", True)
 
@@ -395,9 +389,9 @@ class TestTheActItself:
         paid, typed, deleted, untouched = rows
         _type_over(auth_client, typed, "300.00")
         _type_over(auth_client, deleted, "300.00")
-        _delete(auth_client, deleted)
+        delete_by_its_popover(auth_client, deleted)
         _events.transferred(paid)
-        holiday = _savings(seed_user, "Holiday")
+        holiday = empty_savings(seed_user, "Holiday")
         template.newest_to_account_id = holiday.id
         db.session.flush()
 

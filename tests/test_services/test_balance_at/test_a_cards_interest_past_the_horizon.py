@@ -43,6 +43,7 @@ from app.services.pay_period_admin import extend_pay_periods
 from tests._card_charges import post_charge
 from tests._card_payments import cancel_payment_due, worked_out_payment
 from tests._card_terms import a_visa, a_visa_with_no_terms, at_29_percent
+from tests._recurring_items import phone_bill_on_the_10th
 from tests._test_helpers import (
     make_transfer_template,
     populate_in_a_fresh_pass,
@@ -50,7 +51,6 @@ from tests._test_helpers import (
 )
 from tests._typed_balances import true_up_card
 from tests.test_services.test_balance_at.test_a_card_payment_past_the_horizon import (
-    _bill_on_the_10th,
     _past_the_horizon,
 )
 
@@ -156,7 +156,7 @@ def test_a_plan_saved_further_reads_the_same(seed_user, card, mode, as_of, more)
 
     With $100.00 billed to the card on the 10th of each month, saved or estimated.
     """
-    _bill_on_the_10th(seed_user, card)
+    phone_bill_on_the_10th(seed_user, card)
     if mode is not None:
         worked_out_payment(seed_user, card, mode, on_due_dates=mode is not _EVERYTHING)
 

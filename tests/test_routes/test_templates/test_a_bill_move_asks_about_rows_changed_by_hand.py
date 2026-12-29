@@ -41,8 +41,9 @@ from tests._test_helpers import (
     restate_account_opening,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
+from tests.test_routes._priced_items import priced_template
 
-from ._helpers import _TODAYS_PERIOD_INDEX, _create_template
+from ._helpers import _TODAYS_PERIOD_INDEX
 
 TODAY = _TODAYS_PERIOD_INDEX
 
@@ -75,7 +76,7 @@ def _a_bill(seed_user, periods, *, from_index=0, savings_opened_on=None, account
     if savings_opened_on is not None:
         restate_account_opening(db.session, savings, savings_opened_on)
     savings = savings.id
-    template = _create_template(seed_user, cadence=EVERY_PERIOD)
+    template = priced_template(seed_user, cadence=EVERY_PERIOD)
     template.newest_account_id = account_id or seed_user["account"].id
     recurrence_engine.generate_for_template(
         template, GenerationSchedule.for_period_ids(

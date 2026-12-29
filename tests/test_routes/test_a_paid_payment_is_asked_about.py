@@ -32,6 +32,8 @@ from tests._card_charges import plan_charge
 from tests._card_payments import checking_and_card, payday_payoff
 from tests._card_terms import a_visa
 from tests._events import event_of, shown, side_on
+from tests._held_clock import held_at
+from tests._recurring_items import price_read_at, row_answering
 from tests._test_helpers import an_entered_day
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _answered,
@@ -43,8 +45,7 @@ from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import (
     _window,
 )
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import _said
-from tests.test_routes.test_card_repeating_row_moved import _reads, _row_of, _save
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_card_repeating_row_moved import _save
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_16 = date(2026, 1, 16)
@@ -92,13 +93,13 @@ class _Books(NamedTuple):
         """``(checking on Jan 30, what the card owes today, what Jan 30's payoff asks)``."""
         db.session.expire_all()
         checking, _ = checking_and_card(self.seed_user, self.card, _JAN_21, _JAN_30)
-        return checking, self.owed(), _reads(_row_of(row.template, _JAN_30), _JAN_21)
+        return checking, self.owed(), price_read_at(row_answering(row.template, _JAN_30), _JAN_21)
 
 
 @pytest.fixture(name="on_jan_21", autouse=True)
 def _on_jan_21():
     """Today is Jan 21, from before the client signs in."""
-    with _held_at(_JAN_21):
+    with held_at(_JAN_21):
         yield
 
 
@@ -125,7 +126,7 @@ def _the_books(seed_user, card):
 @pytest.fixture(name="payoff")
 def _the_payoff(client, seed_user, card):
     """Jan 16's payment, at what the card works out, and $800.00 typed for Jan 17 over it."""
-    row = _row_of(payday_payoff(seed_user, card), _JAN_16)
+    row = row_answering(payday_payoff(seed_user, card), _JAN_16)
     window = _window(client, card, "800.00", _JAN_17)
     ((_box, bought),) = re.findall(r'name="(transaction_ids)" value="(\d+)"', window)
     assert _answered(client, window, transaction_ids=bought).status_code == 200
@@ -155,7 +156,7 @@ def _balance_for(card, on):
 
 def _paid_on(day, row):
     """Press Paid on *row* on *day*."""
-    with _held_at(day):
+    with held_at(day):
         transfer_service.settle_transfer(row.id, row.user_id)
         db.session.commit()
         db.session.refresh(row)

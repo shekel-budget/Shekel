@@ -20,8 +20,8 @@ from tests._filed_lines import an_envelope
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._statement_forms import reconcile_form_fields, reconcile_offerable
 from tests._statement_rows import a_bank_line, a_rule, an_import
+from tests.test_routes._reconcile_page import choosing, press_apply, reconcile_page, reconcile_url
 
-from ._helpers import _choosing, _page, _post, _url
 
 MERCHANT = "Food Lion"
 
@@ -62,10 +62,10 @@ def _is_open(card):
 
 def _filed_in(page, line, destination, *more):
     """Return the whole form with *line* OK'd to be added to *destination*."""
-    fields = _choosing(
+    fields = choosing(
         reconcile_form_fields(page), f"destination-{line.id}", destination,
     )
-    return _choosing(fields, f"verb-{line.id}", "add") + [
+    return choosing(fields, f"verb-{line.id}", "add") + [
         ("ok", str(line.id)), *more,
     ]
 
@@ -87,7 +87,7 @@ def _amounts():
 
 def _pressed(auth_client, seed_user, fields, page):
     """Press Apply and return the page that answers."""
-    response = _post(auth_client, seed_user, fields, page)
+    response = press_apply(auth_client, seed_user, fields, page)
     assert response.status_code == 200
     return response.get_data(as_text=True)
 
@@ -98,7 +98,7 @@ class TestARowLoggedWhileThePageWasOpen:
     @pytest.fixture(name="answered")
     def _answered(self, auth_client, seed_user, groceries, line):
         """The first press: refused, and the page that answers it."""
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         assert f"separate-{line.id}" not in {
             name for name, _ in reconcile_offerable(page)
         }
@@ -172,11 +172,11 @@ class TestWhatElseComesBack:
         )
         db.session.commit()
         rent = str(seed_user["categories"]["Rent"].id)
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         fields = _filed_in(page, line, "new")
         for name, value in (("envelope_name", "Shop"), ("category_id", rent)):
             assert (f"{name}-{line.id}", value) not in fields
-            fields = _choosing(fields, f"{name}-{line.id}", value)
+            fields = choosing(fields, f"{name}-{line.id}", value)
 
         came_back = reconcile_form_fields(
             _card(_pressed(auth_client, seed_user, fields, page), line.id),
@@ -195,13 +195,13 @@ class TestWhatElseComesBack:
             seed_user, groceries, amount="50.00", description=MERCHANT,
         )
         db.session.commit()
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         ticked = _box(_card(page, line.id), line)
         stale = (line.posted_on - timedelta(days=1)).isoformat()
 
         answer = _pressed(
             auth_client, seed_user,
-            _choosing(
+            choosing(
                 _filed_in(page, line, str(groceries.id), ticked),
                 f"line-{line.id}", f"{line.id}:{stale}",
             ),
@@ -222,13 +222,13 @@ class TestWhatElseComesBack:
             posted_on=seed_user["bootstrap_period"].start_date,
         )
         db.session.commit()
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         a_transaction(seed_user, name="Salary", amount="2473.38", income=True)
         db.session.commit()
 
         answer = _pressed(
             auth_client, seed_user,
-            _choosing(
+            choosing(
                 reconcile_form_fields(page), f"verb-{deposit.id}", "add",
             ) + [("ok", str(deposit.id))],
             page,
@@ -260,7 +260,7 @@ class TestAPageDrawnBeforeThis:
         self, auth_client, seed_user, groceries, line,
     ):
         """One more press, not a dead end."""
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         old = [
             pair for pair in _filed_in(page, line, str(groceries.id))
             if pair[0] != f"line-{line.id}"
@@ -284,7 +284,7 @@ class TestACardTheLinkHadOpened:
     def test_a_refused_add_opens_it_on_add(self, auth_client, seed_user, groceries, line):
         """Drawn by the link it opens on MATCH, which is the control."""
         page = auth_client.get(
-            f"{_url(seed_user['account'].id)}?open={line.id}",
+            f"{reconcile_url(seed_user['account'].id)}?open={line.id}",
         ).get_data(as_text=True)
         assert (f"verb-{line.id}", "match") in reconcile_form_fields(page)
         a_purchase(
@@ -292,7 +292,7 @@ class TestACardTheLinkHadOpened:
         )
         db.session.commit()
 
-        response = _post(
+        response = press_apply(
             auth_client, seed_user,
             _filed_in(page, line, str(groceries.id)), page, opened=line.id,
         )
@@ -312,7 +312,7 @@ class TestARulesPickAndTheOwners:
         pets = an_envelope(seed_user, name="Pets")
         a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
         db.session.commit()
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         assert (f"destination-{line.id}", str(groceries.id)) in (
             reconcile_form_fields(page)
         )

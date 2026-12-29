@@ -29,7 +29,7 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
 )
-from tests.test_routes.test_one_off_row_doors._helpers import _card, _placed, _submit
+from tests.test_routes._row_cards import placed_one_off, row_card, submit_row_card
 
 _BACK = LeftoverAnswerEnum.BACK_TO_CHECKING
 _OVER = LeftoverAnswerEnum.CARRIES_OVER
@@ -372,9 +372,9 @@ class TestAOneTimeItemsCard:
     ):
         """No earlier paycheck of the item's to keep: no change is dated."""
         with app.app_context():
-            row = _placed(seed_user, seed_periods_today[5], is_envelope=True)
+            row = placed_one_off(seed_user, seed_periods_today[5], is_envelope=True)
 
-            resp = _submit(auth_client, row, leftover_answer_id=_id(_BACK))
+            resp = submit_row_card(auth_client, row, leftover_answer_id=_id(_BACK))
 
             assert resp.status_code == 200
             assert _stored(row.template) == (_BACK, [])
@@ -390,7 +390,7 @@ class TestAOneTimeItemsCard:
             clear_the_schedule(template)
             db.session.commit()
 
-            resp = _submit(auth_client, later, leftover_answer_id=_id(_UNPAID))
+            resp = submit_row_card(auth_client, later, leftover_answer_id=_id(_UNPAID))
 
             assert resp.status_code == 200
             assert _stored(template) == (
@@ -409,11 +409,11 @@ class TestAOneTimeItemsCard:
             )
             clear_the_schedule(template)
             db.session.commit()
-            _submit(auth_client, later, leftover_answer_id=_id(_UNPAID))
+            submit_row_card(auth_client, later, leftover_answer_id=_id(_UNPAID))
 
             picked = {
                 row.id: dict(form_fields(
-                    _card(auth_client, row), f"/transactions/{row.id}",
+                    row_card(auth_client, row), f"/transactions/{row.id}",
                     attribute="hx-patch",
                 ))["leftover_answer_id"]
                 for row in (first, later)
@@ -435,9 +435,9 @@ class TestAOneTimeItemsCard:
             )
             clear_the_schedule(template)
             db.session.commit()
-            _submit(auth_client, later, leftover_answer_id=_id(_UNPAID))
+            submit_row_card(auth_client, later, leftover_answer_id=_id(_UNPAID))
 
-            resp = _submit(
+            resp = submit_row_card(
                 auth_client, first, pay_period_id=str(seed_periods_today[6].id),
             )
 
@@ -455,11 +455,11 @@ class TestAOneTimeItemsCard:
         """$12.50 spent under it: unpaid until paid is refused, its new name with it."""
         with app.app_context():
             now = seed_periods_today[_NOW]
-            row = _placed(seed_user, now, is_envelope=True, name="Party")
+            row = placed_one_off(seed_user, now, is_envelope=True, name="Party")
             _events.bought(row, Decimal("12.50"), now.start_date)
             db.session.commit()
 
-            resp = _submit(
+            resp = submit_row_card(
                 auth_client, row, name="Renamed", leftover_answer_id=_id(_UNPAID),
             )
 
@@ -486,7 +486,7 @@ class TestMovingARowOnlyAnEnvelopeCanBe:
                 leftover_start_period_id=str(target.id),
             )
 
-            resp = _submit(auth_client, rows[0], pay_period_id=str(target.id))
+            resp = submit_row_card(auth_client, rows[0], pay_period_id=str(target.id))
 
             assert resp.status_code == 400
             assert "so it can&#39;t move there" in resp.data.decode()
@@ -513,7 +513,7 @@ class TestMovingARowOnlyAnEnvelopeCanBe:
                 leftover_start_period_id=str(target.id),
             )
 
-            resp = _submit(auth_client, rows[1], pay_period_id=str(target.id))
+            resp = submit_row_card(auth_client, rows[1], pay_period_id=str(target.id))
 
             assert resp.status_code == 400
             page = resp.data.decode()
@@ -534,7 +534,7 @@ class TestMovingARowOnlyAnEnvelopeCanBe:
                 leftover_start_period_id=str(seed_periods_today[6].id),
             )
 
-            resp = _submit(auth_client, rows[0], pay_period_id=str(target.id))
+            resp = submit_row_card(auth_client, rows[0], pay_period_id=str(target.id))
 
             assert resp.status_code == 200
             db.session.expire_all()

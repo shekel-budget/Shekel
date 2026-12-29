@@ -20,8 +20,13 @@ from tests._review_pass import as_shown
 from tests._statement_forms import form_fields, reconcile_form_fields
 from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
 from tests._test_helpers import a_later_period
-
-from ._helpers import _url, _page, _choosing, _post, _a_swipe_a_rule_files
+from tests.test_routes._reconcile_page import (
+    _a_swipe_a_rule_files,
+    choosing,
+    press_apply,
+    reconcile_page,
+    reconcile_url,
+)
 
 
 class TestARuleNamingAOneOffEnvelopePlacesItsRowFromThisPage:
@@ -52,7 +57,7 @@ class TestARuleNamingAOneOffEnvelopePlacesItsRowFromThisPage:
         a_rule(seed_user, "Amazon", template_id=definition_id)
         db.session.commit()
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         fields = reconcile_form_fields(page)
         token = place_token(definition_id)
         assert (f"destination-{line.id}", token) in fields, (
@@ -60,7 +65,7 @@ class TestARuleNamingAOneOffEnvelopePlacesItsRowFromThisPage:
         )
         assert "placed in this paycheck" in page
 
-        response = _post(
+        response = press_apply(
             auth_client, seed_user, fields + [("ok", str(line.id))], page,
         )
 
@@ -90,12 +95,12 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
     @staticmethod
     def _ok_a_swipe(auth_client, seed_user, line, envelope):
         """OK one card into *envelope* and return the answering body."""
-        page = _page(auth_client, seed_user)
-        chosen = _choosing(
+        page = reconcile_page(auth_client, seed_user)
+        chosen = choosing(
             reconcile_form_fields(page),
             f"destination-{line.id}", str(envelope.id),
         )
-        response = _post(
+        response = press_apply(
             auth_client, seed_user, chosen + [("ok", str(line.id))], page,
         )
         assert response.status_code == 200
@@ -123,7 +128,7 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
             body,
             f"/accounts/{seed_user['account'].id}/statements/reconcile/merchants",
         )
-        chosen = _choosing(
+        chosen = choosing(
             offered, f"rule-{merchant_id}", f"t:{envelope.template_id}",
         )
         response = auth_client.post(
@@ -185,13 +190,13 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         db.session.commit()
         merchant_id = the_merchant_id(seed_user, "Lowe's")
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
         fields = reconcile_form_fields(page)
         for line in (first, second):
-            fields = _choosing(
+            fields = choosing(
                 fields, f"destination-{line.id}", str(envelope.id),
             )
-        response = _post(auth_client, seed_user, fields + [
+        response = press_apply(auth_client, seed_user, fields + [
             ("ok", str(first.id)), ("ok", str(second.id)),
         ], page)
 
@@ -248,14 +253,14 @@ class TestTheROUTEHandsTheOfferWhatTheDoorAPPLIED:
             Category.is_active.is_(True),
         ).first()
 
-        # **Posted directly and not through ``_post``**, and deliberately: the
+        # **Posted directly and not through ``press_apply``**, and deliberately: the
         # far line's ADD tab is SHUT (its ``withheld`` names the missing pay
         # period), so no card renders a destination for it and no browser
         # could send this. A stale page is how it arises -- the calendar is
         # extended, the page is drawn, the schedule is rolled back -- and the
         # per-item SAVEPOINT is what this is about either way.
         response = auth_client.post(
-            _url(seed_user["account"].id),
+            reconcile_url(seed_user["account"].id),
             data=MultiDict([
                 ("csrf_token", "x"),
                 ("ok", str(lands.id)),
@@ -323,7 +328,7 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
         """The tab bar counts it as work, and the section heading says so."""
         self._a_never_answered_swipe(seed_user)
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         assert "Foundation Donation" in page
         assert "Nothing suggested" in page
@@ -338,8 +343,8 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
         """
         self._a_never_answered_swipe(seed_user)
 
-        transfers = _page(auth_client, seed_user, "transfers")
-        skipped = _page(auth_client, seed_user, "skipped")
+        transfers = reconcile_page(auth_client, seed_user, "transfers")
+        skipped = reconcile_page(auth_client, seed_user, "skipped")
 
         assert "Foundation Donation" not in transfers
         assert "Foundation Donation" not in skipped
@@ -357,7 +362,7 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
         """
         line = self._a_never_answered_swipe(seed_user)
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         assert "You have said Foundation Donation is never a purchase" in page
         assert f'name="destination-{line.id}"' not in page, (
@@ -378,7 +383,7 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
         a_transaction(seed_user, name="Groceries", is_envelope=True)
         db.session.commit()
 
-        page = _page(auth_client, seed_user)
+        page = reconcile_page(auth_client, seed_user)
 
         assert f'name="ok" value="{line.id}"' in page, (
             "a line whose only shut door is ADD must still be matchable"

@@ -34,10 +34,19 @@ from app.services.recurrence import ClosesOn
 from app.services.recurring_definition import resolved_definition
 from app.services.use_the_template import PassAhead
 from tests._card_terms import a_visa
+from tests._definition_edits import delete_by_its_popover, post_edit, save_edit
+from tests._held_clock import held_at
+from tests._recurring_items import (
+    empty_savings,
+    monthly_bill,
+    monthly_transfer,
+    price_read_at,
+    row_answering,
+    schedule_of,
+)
 from tests._statement_forms import form_fields
 from tests._test_helpers import (
     bind_rule_to_loan,
-    create_account_of_type,
     create_loan_account,
     LoanSpec,
     make_loan_payment_template,
@@ -47,17 +56,8 @@ from tests._test_helpers import (
 from tests._typed_balances import true_up_card
 from tests.oracles.recurrence_baseline import MONTHLY
 from tests.test_routes._notices import LEFT_IN_PLACE
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _edit, _live_dates, _saved
-from tests.test_routes.test_card_repeating_row_moved import (
-    _bill,
-    _move,
-    _reads,
-    _row_of,
-    _save,
-    _schedule,
-    _standing,
-)
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_an_edit_keeps_a_leftover_row import _live_dates
+from tests.test_routes.test_card_repeating_row_moved import _move, _save
 from tests.test_routes.test_definition_edit_strands_no_row import _account_opened_on
 
 _JAN_2 = date(2026, 1, 2)
@@ -82,46 +82,36 @@ _ON_THE_10TH = [_FEB_10, _MAR_10, date(2026, 4, 10), date(2026, 5, 10)]
 @pytest.fixture(name="on_jan_10")
 def _on_jan_10():
     """Today is Jan 10, inside the owner's first paycheck and before every row."""
-    with _held_at(_JAN_10):
+    with held_at(_JAN_10):
         yield
 
 
 @pytest.fixture(name="on_feb_1")
 def _on_feb_1():
     """Today is Feb 1, ahead of the loan's first installment."""
-    with _held_at(_FEB_1):
+    with held_at(_FEB_1):
         yield
 
 
 @pytest.fixture(name="on_mar_7")
 def _on_mar_7():
     """Today is Mar 7, inside Feb 27's paycheck: Mar 3's row is unpaid and still in reach."""
-    with _held_at(_MAR_7):
+    with held_at(_MAR_7):
         yield
 
 
 @pytest.fixture(name="on_feb_14")
 def _on_feb_14():
     """Today is Feb 14, inside Feb 13's paycheck and after Jan 30's has ended."""
-    with _held_at(_FEB_14):
+    with held_at(_FEB_14):
         yield
-
-
-def _savings(seed_user, name="Savings"):
-    """A committed savings account holding nothing, its books opened on the first payday."""
-    account = create_account_of_type(
-        seed_user, db.session, "Savings", name,
-        anchor_balance=Decimal("0.00"), observed_on=_JAN_2,
-    )
-    db.session.commit()
-    return account
 
 
 def _paying(seed_user, kind):
     """A $200.00 *kind*, ``"transfer"`` (to savings) or ``"bill"``, monthly from Feb 3."""
     if kind == "transfer":
-        return _standing(seed_user, _savings(seed_user), _FEB_3)
-    return _bill(seed_user, seed_user["account"], _FEB_3, price="200.00")
+        return monthly_transfer(seed_user, empty_savings(seed_user), _FEB_3)
+    return monthly_bill(seed_user, seed_user["account"], _FEB_3, price="200.00")
 
 
 def _paying_off_a_loan(seed_user):
@@ -140,7 +130,7 @@ def _paying_off_a_loan(seed_user):
     bind_rule_to_loan(template.recurrence_rule, loan.id)
     db.session.commit()
     transfer_recurrence.generate_for_template(
-        template, _schedule(template.user_id), seed_user["scenario"].id,
+        template, schedule_of(template.user_id), seed_user["scenario"].id,
     )
     db.session.commit()
     return template
@@ -163,17 +153,6 @@ def _type_over(client, row, figure, **typed):
     assert row.is_override is True
 
 
-def _delete(client, row):
-    """Delete *row*, a month of a repeating item, by its popover's button: its item knows it."""
-    door = "transfers/instance" if isinstance(row, Transfer) else "transactions"
-    template, place, day = row.template, row.place_in_line, row.occurs_on
-    response = client.delete(f"/{door}/{row.id}")
-    assert response.status_code == 200, response.data[:400]
-    assert (place, None if place is not None else day) in {
-        (month.place_in_line, month.occurs_on) for month in template.deleted_occurrences
-    }
-
-
 def _url(template):
     """The door *template*'s edit form posts to."""
     kind = "transfers" if isinstance(template, TransferTemplate) else "templates"
@@ -186,7 +165,7 @@ def _answered(client, template, answers, **typed):
     *answers* is ``{control name: "use" | "keep"}``, each a control the page must render.
     """
     url = _url(template)
-    asked = form_fields(_edit(client, template, **typed).data.decode(), url)
+    asked = form_fields(post_edit(client, template, **typed).data.decode(), url)
     assert set(answers) <= set(dict(asked)), "the page did not ask that question"
     payload = [pair for pair in asked if pair[0] not in answers]
     payload.extend(answers.items())
@@ -219,7 +198,7 @@ class TestTheDatesMoved:
     ):
         """finding#2849: Mar 3 typed to $300.00, followed, is replaced by Mar 10."""
         template = _paying(seed_user, kind)
-        row = _row_of(template, _MAR_3)
+        row = row_answering(template, _MAR_3)
         _type_over(auth_client, row, "300.00")
 
         _answered(
@@ -234,8 +213,8 @@ class TestTheDatesMoved:
     ):
         """Mar 3 deleted, then the 10th typed: March is not owed, and comes back as Mar 10's."""
         template = _paying(seed_user, kind)
-        _delete(auth_client, _row_of(template, _MAR_3))
-        _saved(auth_client, template, amount="250.00", starts_on="2026-02-10")
+        delete_by_its_popover(auth_client, row_answering(template, _MAR_3))
+        save_edit(auth_client, template, amount="250.00", starts_on="2026-02-10")
         assert _live_dates(template) == [day for day in _ON_THE_10TH if day.month != 3]
 
         month_brought_back(template, date(2026, 3, 10))
@@ -253,16 +232,16 @@ class TestTheDatesMoved:
         March sent $500.00.  Paid once, checking ends March at 1,000 - 250 - 250 = $500.00.
         """
         template = _paying(seed_user, kind)
-        row = _row_of(template, _MAR_3)
+        row = row_answering(template, _MAR_3)
         _type_over(auth_client, row, "300.00", notes="call them")
 
         page = _answered(
             auth_client, template, _follow(row), amount="250.00", starts_on="2026-02-10",
         )
 
-        moved = _row_of(template, _MAR_10)
+        moved = row_answering(template, _MAR_10)
         assert (moved.id, moved.is_override, moved.notes) == (row.id, False, "call them")
-        assert _reads(moved, _JAN_10) == Decimal("250.00")
+        assert price_read_at(moved, _JAN_10) == Decimal("250.00")
         assert _live_dates(template) == _ON_THE_10TH
         assert _checking(seed_user, _MAR_31) == Decimal("500.00")
         # Nothing was left behind, so the page does not say something was.
@@ -281,9 +260,9 @@ class TestEverythingElseTheEditChanged:
         Whether it moves is a question of its own (task#6540).
         """
         template = _paying(seed_user, "transfer")
-        other = _savings(seed_user, "Holiday")
+        other = empty_savings(seed_user, "Holiday")
         category = seed_user["categories"]["Rent"]
-        row = _row_of(template, _MAR_3)
+        row = row_answering(template, _MAR_3)
         _type_over(auth_client, row, "300.00")
 
         _answered(
@@ -292,12 +271,12 @@ class TestEverythingElseTheEditChanged:
             to_account_id=str(other.id), category_id=str(category.id),
         )
 
-        kept = _row_of(template, _MAR_3)
+        kept = row_answering(template, _MAR_3)
         assert (kept.id, kept.is_override) == (row.id, False)
         assert (kept.name, kept.to_account_id, kept.category_id) == (
             "Holiday money", other.id, category.id,
         )
-        assert _reads(kept, _JAN_10) == Decimal("250.00")
+        assert price_read_at(kept, _JAN_10) == Decimal("250.00")
         # Feb 3 and Mar 3 both reach the new account: 250 + 250.
         assert balance_at(
             other, BalanceContext.build(seed_user["user"].id, as_of=_JAN_10), _MAR_31,
@@ -307,7 +286,7 @@ class TestEverythingElseTheEditChanged:
         """The same for a bill, whose row is named and filed by its bill."""
         template = _paying(seed_user, "bill")
         category = seed_user["categories"]["Groceries"]
-        row = _row_of(template, _MAR_3)
+        row = row_answering(template, _MAR_3)
         _type_over(auth_client, row, "300.00")
 
         _answered(
@@ -315,11 +294,11 @@ class TestEverythingElseTheEditChanged:
             category_id=str(category.id),
         )
 
-        kept = _row_of(template, _MAR_3)
+        kept = row_answering(template, _MAR_3)
         assert (kept.id, kept.is_override, kept.name, kept.category_id) == (
             row.id, False, "Films", category.id,
         )
-        assert _reads(kept, _JAN_10) == Decimal("250.00")
+        assert price_read_at(kept, _JAN_10) == Decimal("250.00")
 
 
 class TestARowItsOwnerPutSomewhere:
@@ -338,8 +317,8 @@ class TestARowItsOwnerPutSomewhere:
         1,000 - 250 = $750.00.
         """
         template = _paying(seed_user, "bill")
-        savings = _savings(seed_user)
-        row = _row_of(template, _MAR_3)
+        savings = empty_savings(seed_user)
+        row = row_answering(template, _MAR_3)
         _type_over(auth_client, row, "300.00")
         moved = {"starts_on": "2026-02-10"} if dates_moved else {}
 
@@ -351,11 +330,11 @@ class TestARowItsOwnerPutSomewhere:
 
         if dates_moved:
             assert _live_dates(template) == _ON_THE_10TH
-        kept = _row_of(template, _MAR_10 if dates_moved else _MAR_3)
+        kept = row_answering(template, _MAR_10 if dates_moved else _MAR_3)
         assert (kept.id, kept.account_id, kept.is_override) == (
             row.id, seed_user["account"].id, True,
         )
-        assert _reads(kept, _JAN_10) == Decimal("250.00")
+        assert price_read_at(kept, _JAN_10) == Decimal("250.00")
         assert _checking(seed_user, _MAR_31) == Decimal("750.00")
 
     @pytest.mark.usefixtures("on_mar_7", "seed_periods")
@@ -365,9 +344,9 @@ class TestARowItsOwnerPutSomewhere:
         Where it is due once the save has moved it is after those books opened, so the page
         offers to move it (ruling#5682), and March is paid once, from the new account.
         """
-        template = _bill(seed_user, seed_user["account"], _MAR_3, price="200.00")
+        template = monthly_bill(seed_user, seed_user["account"], _MAR_3, price="200.00")
         later = _account_opened_on(seed_user, "Later", _MAR_5)
-        row = _row_of(template, _MAR_3)
+        row = row_answering(template, _MAR_3)
         _type_over(auth_client, row, "300.00")
 
         _answered(
@@ -386,8 +365,8 @@ class TestARowItsOwnerPutSomewhere:
         The rule still names Mar 3 and those books alone drop it, so the row keeps its hold
         and its place on checking.  Both edit doors refuse a save that would leave this.
         """
-        template = _bill(seed_user, seed_user["account"], _MAR_3, price="200.00")
-        row = _row_of(template, _MAR_3)
+        template = monthly_bill(seed_user, seed_user["account"], _MAR_3, price="200.00")
+        row = row_answering(template, _MAR_3)
         row.is_override = True
         template.newest_account_id = _account_opened_on(seed_user, "Later", _MAR_5).id
         db.session.commit()
@@ -410,9 +389,9 @@ class TestARowItsOwnerPutSomewhere:
         from an ended paycheck (ruling#4960), so this one stays at $100.00, its price
         on Jan 30, and on checking where its owner kept it, through a later rename too.
         """
-        template = _bill(seed_user, seed_user["account"], _JAN_30)
-        savings = _savings(seed_user)
-        row = _move(auth_client, _row_of(template, _JAN_30), seed_periods[3])
+        template = monthly_bill(seed_user, seed_user["account"], _JAN_30)
+        savings = empty_savings(seed_user)
+        row = _move(auth_client, row_answering(template, _JAN_30), seed_periods[3])
         _type_over(auth_client, row, "130.00")
 
         _answered(
@@ -420,14 +399,14 @@ class TestARowItsOwnerPutSomewhere:
             {**_follow(row), f"conflict_account_{row.id}": "keep"},
             amount="120.00", account_id=str(savings.id), starts_on="2026-03-10",
         )
-        _edit(auth_client, template, name="Renamed")
+        post_edit(auth_client, template, name="Renamed")
 
         db.session.expire_all()
-        kept = _row_of(template, _JAN_30)
+        kept = row_answering(template, _JAN_30)
         assert (kept.id, kept.account_id, kept.pay_period_id, kept.is_override) == (
             row.id, seed_user["account"].id, seed_periods[3].id, True,
         )
-        assert _reads(kept, _FEB_14) == Decimal("100.00")
+        assert price_read_at(kept, _FEB_14) == Decimal("100.00")
         assert _checking(seed_user, _MAR_31, _FEB_14) == Decimal("900.00")
 
     @pytest.mark.usefixtures("on_feb_14")
@@ -440,9 +419,9 @@ class TestARowItsOwnerPutSomewhere:
         it would be inside the true-up, and the card would owe it nowhere.
         """
         card = a_visa(seed_user)
-        template = _bill(seed_user, card, _JAN_30)
+        template = monthly_bill(seed_user, card, _JAN_30)
         true_up_card(card, "0.00", _FEB_10)
-        row = _move(auth_client, _row_of(template, _JAN_30), seed_periods[3])
+        row = _move(auth_client, row_answering(template, _JAN_30), seed_periods[3])
         assert _save(auth_client, row, due_date=_FEB_13.isoformat()).status_code == 200
         _type_over(auth_client, row, "130.00")
 
@@ -452,11 +431,11 @@ class TestARowItsOwnerPutSomewhere:
             repeats_on="",
         )
 
-        kept = _row_of(template, _JAN_30)
+        kept = row_answering(template, _JAN_30)
         assert (kept.id, kept.due_date, kept.pay_period_id, kept.is_override) == (
             row.id, _FEB_13, seed_periods[3].id, True,
         )
-        assert _reads(kept, _FEB_14) == Decimal("100.00")
+        assert price_read_at(kept, _FEB_14) == Decimal("100.00")
         assert balance_at(
             card, BalanceContext.build(seed_user["user"].id, as_of=_FEB_14), _FEB_26,
         ) == Decimal("-100.00")
@@ -476,14 +455,14 @@ class TestThePassReadsWhatTheAnswersWrote:
         """
         paying = _paying_off_a_loan(seed_user)
         assert _live_dates(paying) == _INSTALLMENTS
-        row = _row_of(paying, _INSTALLMENTS[0])
+        row = row_answering(paying, _INSTALLMENTS[0])
         _type_over(auth_client, row, "900.00")
         assert _stops_on(paying) == ClosesOn(on=_INSTALLMENTS[1])
 
         _answered(auth_client, paying, _follow(row), amount="405.00")
 
         assert _live_dates(paying) == _INSTALLMENTS
-        assert _reads(_row_of(paying, _INSTALLMENTS[0]), _FEB_1) == Decimal("405.00")
+        assert price_read_at(row_answering(paying, _INSTALLMENTS[0]), _FEB_1) == Decimal("405.00")
         assert _stops_on(paying) == ClosesOn(on=_INSTALLMENTS[2])
 
 
@@ -502,9 +481,9 @@ class TestARefusedSaveUndoesTheAnswers:
         amount it is $200.00 again, Jan 30's price, still to savings and still held there.
         Until task#6540 following it sent it with its transfer, and the save was refused.
         """
-        savings = _savings(seed_user)
-        template = _standing(seed_user, savings, _JAN_30)
-        row = _move(auth_client, _row_of(template, _JAN_30), seed_periods[3])
+        savings = empty_savings(seed_user)
+        template = monthly_transfer(seed_user, savings, _JAN_30)
+        row = _move(auth_client, row_answering(template, _JAN_30), seed_periods[3])
         _type_over(auth_client, row, "210.00")
         later = _account_opened_on(seed_user, "Later", _FEB_10)
         edit = {
@@ -512,7 +491,7 @@ class TestARefusedSaveUndoesTheAnswers:
         }
 
         asked = " ".join(html.unescape(
-            _edit(auth_client, template, **edit).data.decode(),
+            post_edit(auth_client, template, **edit).data.decode(),
         ).split())
         assert (
             "Stays on Checking → Savings: Later's books open Feb 10, 2026, "
@@ -522,11 +501,11 @@ class TestARefusedSaveUndoesTheAnswers:
         page = _answered(auth_client, template, _follow(row), **edit)
 
         assert "This change cannot be saved" not in page
-        kept = _row_of(template, _JAN_30)
+        kept = row_answering(template, _JAN_30)
         assert (kept.id, kept.to_account_id, kept.is_override) == (
             row.id, savings.id, True,
         )
-        assert _reads(kept, _FEB_14) == Decimal("200.00")
+        assert price_read_at(kept, _FEB_14) == Decimal("200.00")
         assert template.newest_to_account_id == later.id
 
     @pytest.mark.usefixtures("on_mar_7", "seed_periods")
@@ -540,11 +519,11 @@ class TestARefusedSaveUndoesTheAnswers:
         moved to savings.  It goes back.
         """
         template = _paying(seed_user, "bill")
-        savings = _savings(seed_user)
-        typed = _row_of(template, _APR_3)
+        savings = empty_savings(seed_user)
+        typed = row_answering(template, _APR_3)
         _type_over(auth_client, typed, "300.00")
         url = _url(template)
-        asked = form_fields(_edit(
+        asked = form_fields(post_edit(
             auth_client, template, amount="250.00", account_id=str(savings.id),
         ).data.decode(), url)
         restate_account_opening(db.session, savings, _MAR_5)
@@ -565,5 +544,5 @@ class TestARefusedSaveUndoesTheAnswers:
         db.session.expire_all()
         checking_id = seed_user["account"].id
         assert (typed.is_override, typed.account_id) == (True, checking_id)
-        assert _reads(typed, _MAR_7) == Decimal("300.00")
+        assert price_read_at(typed, _MAR_7) == Decimal("300.00")
         assert template.newest_account_id == checking_id

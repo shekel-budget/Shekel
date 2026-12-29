@@ -6,7 +6,6 @@ from datetime import date
 from decimal import Decimal
 import html
 import re
-from io import BytesIO
 
 from app.extensions import db
 from app.models.account import Account
@@ -133,20 +132,6 @@ def _a_loan_account(seed_user):
     db.session.add(account)
     db.session.flush()
     return account
-
-
-def _upload(client, account_id, payload, source="secu_checking_csv",
-            filename="statement.csv", **extra):
-    """POST a statement file the way the form does."""
-    data = {"source": source, **extra}
-    if payload is not None:
-        data["statement_file"] = (BytesIO(payload), filename)
-    return client.post(
-        f"/accounts/{account_id}/statements",
-        data=data,
-        content_type="multipart/form-data",
-        follow_redirects=True,
-    )
 
 
 def _record_in_a_new_envelope(client, account_id, line, category_id,

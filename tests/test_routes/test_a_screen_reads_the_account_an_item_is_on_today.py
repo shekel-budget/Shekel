@@ -23,16 +23,16 @@ from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
 from app.services.paycheck_contributions import contributions_per_paycheck
 from tests._card_payments import worked_out_payment
+from tests._definition_edits import save_edit
+from tests._held_clock import signed_in_on
+from tests._recurring_items import recurring_item
 from tests._test_helpers import (
     create_account_of_type,
     make_investment_account,
     rebuild_calendar,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
-from tests.test_routes.test_a_change_of_rhythm import _made
 from tests.test_routes.test_a_save_from_a_later_date import _moved_to
-from tests.test_routes.test_an_edit_keeps_a_leftover_row import _saved
-from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import _later
 from tests.test_routes.test_the_card_payment_door import _card
 
 _NOV_28 = date(2025, 11, 28)
@@ -70,7 +70,7 @@ def _holiday_fund(seed_user):
 @pytest.fixture(name="phone")
 def _phone(seed_user, kind):
     """The phone, none of it paid."""
-    return _made(seed_user, kind, MONTHLY, _DEC_8, "80.00")
+    return recurring_item(seed_user, kind, MONTHLY, _DEC_8, "80.00")
 
 
 def _paid_from(kind, account):
@@ -89,7 +89,7 @@ class TestWhatCheckingMustCover:
     @staticmethod
     def _each_month(auth_client, seed_user, day):
         """``avg_monthly_expenses`` read on *day*, nothing having been paid."""
-        with _later(auth_client, day):
+        with signed_in_on(auth_client, day):
             return savings_dashboard_service.compute_dashboard_data(
                 _pass_on(seed_user, day),
             )["avg_monthly_expenses"]
@@ -98,8 +98,8 @@ class TestWhatCheckingMustCover:
         self, auth_client, seed_user, phone, kind, holiday_fund,
     ):
         """$80.00 a month on Dec 10, and none of it on Mar 10."""
-        with _later(auth_client, _DEC_10):
-            _saved(auth_client, phone, **_paid_from(kind, holiday_fund), **_FROM_MAR_1)
+        with signed_in_on(auth_client, _DEC_10):
+            save_edit(auth_client, phone, **_paid_from(kind, holiday_fund), **_FROM_MAR_1)
 
         assert self._each_month(auth_client, seed_user, _DEC_10) == _PHONE
         assert self._each_month(auth_client, seed_user, _MAR_10) == _NOTHING
@@ -108,9 +108,9 @@ class TestWhatCheckingMustCover:
         self, auth_client, seed_user, phone, kind, holiday_fund,
     ):
         """The other way about: on Holiday Fund now, and Checking's from Mar 1."""
-        with _later(auth_client, _DEC_10):
-            _saved(auth_client, phone, **_paid_from(kind, holiday_fund))
-            _saved(
+        with signed_in_on(auth_client, _DEC_10):
+            save_edit(auth_client, phone, **_paid_from(kind, holiday_fund))
+            save_edit(
                 auth_client, phone, **_paid_from(kind, seed_user["account"]), **_FROM_MAR_1,
             )
 
@@ -126,8 +126,8 @@ class TestWhatCheckingMustCover:
         """
         card = _card(seed_user)
         worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-        with _later(auth_client, _DEC_10):
-            _saved(auth_client, phone, account_id=str(card.id), **_FROM_MAR_1)
+        with signed_in_on(auth_client, _DEC_10):
+            save_edit(auth_client, phone, account_id=str(card.id), **_FROM_MAR_1)
 
         assert self._each_month(auth_client, seed_user, _DEC_10) == _PHONE
         assert self._each_month(auth_client, seed_user, _MAR_10) == _PHONE
@@ -136,8 +136,8 @@ class TestWhatCheckingMustCover:
     def test_a_transfer_that_goes_to_a_card(self, auth_client, seed_user, phone):
         """$80.00 a month into Savings counts; sent to a card, the card's own bills do instead."""
         card = _card(seed_user)
-        with _later(auth_client, _DEC_10):
-            _saved(auth_client, phone, **_moved_to("transfer", card), **_FROM_MAR_1)
+        with signed_in_on(auth_client, _DEC_10):
+            save_edit(auth_client, phone, **_moved_to("transfer", card), **_FROM_MAR_1)
 
         assert self._each_month(auth_client, seed_user, _DEC_10) == _PHONE
         assert self._each_month(auth_client, seed_user, _MAR_10) == _NOTHING
@@ -158,12 +158,12 @@ class TestWhatComesInEachMonth:
             for account in (savings, holiday_fund)
         ])
         db.session.commit()
-        with _later(auth_client, _DEC_10):
-            _saved(auth_client, phone, **_moved_to("transfer", holiday_fund), **_FROM_MAR_1)
+        with signed_in_on(auth_client, _DEC_10):
+            save_edit(auth_client, phone, **_moved_to("transfer", holiday_fund), **_FROM_MAR_1)
 
         def monthly(day):
             """Each goal's monthly contribution on *day*, by its name."""
-            with _later(auth_client, day):
+            with signed_in_on(auth_client, day):
                 return {
                     one.goal.name: one.monthly_contribution
                     for one in savings_dashboard_service.compute_goal_progress(
@@ -183,9 +183,9 @@ class TestWhatComesInEachMonth:
             )
             for name, type_name in (("401k", "401(k)"), ("Fund", "Brokerage"))
         )
-        with _later(auth_client, _DEC_10):
-            _saved(auth_client, phone, **_moved_to("transfer", retirement))
-            _saved(auth_client, phone, **_moved_to("transfer", brokerage), **_FROM_MAR_1)
+        with signed_in_on(auth_client, _DEC_10):
+            save_edit(auth_client, phone, **_moved_to("transfer", retirement))
+            save_edit(auth_client, phone, **_moved_to("transfer", brokerage), **_FROM_MAR_1)
 
         def set_aside(day):
             """What each account is put a paycheck on *day*, the 401(k)'s first."""
@@ -201,11 +201,11 @@ class TestWhatComesInEachMonth:
         self, auth_client, phone, holiday_fund,
     ):
         """ "Checking to Savings" until Mar 1, and "Checking to Holiday Fund" from then."""
-        with _later(auth_client, _DEC_10):
-            _saved(auth_client, phone, **_moved_to("transfer", holiday_fund), **_FROM_MAR_1)
+        with signed_in_on(auth_client, _DEC_10):
+            save_edit(auth_client, phone, **_moved_to("transfer", holiday_fund), **_FROM_MAR_1)
             assert _between(auth_client) == ["Checking", "Savings"]
 
-        with _later(auth_client, _MAR_10):
+        with signed_in_on(auth_client, _MAR_10):
             assert _between(auth_client) == ["Checking", "Holiday Fund"]
 
 

@@ -35,6 +35,7 @@ from app.services.one_off import place_row_of
 from app.services.pay_calendar import calendar_for
 from tests._card_payments import checking_and_card, payday_payoff, payment_price
 from tests._card_terms import a_visa
+from tests._held_clock import held_at
 from tests._statement_forms import form_fields
 from tests._test_helpers import (
     create_account_of_type,
@@ -48,7 +49,6 @@ from tests._typed_balances import true_up_card
 from tests.test_routes.test_card_row_with_no_date import (
     _add_bill,
     _add_extra_payment,
-    _held_at,
     _THE_ADD_FORM,
 )
 
@@ -72,28 +72,28 @@ _THE_NIGHT_OF_JAN_21 = datetime(2026, 1, 22, 4, 30, tzinfo=timezone.utc)
 @pytest.fixture(name="on_jan_22")
 def _on_jan_22():
     """Today is Jan 22, inside Jan 16's paycheck."""
-    with _held_at(_JAN_22):
+    with held_at(_JAN_22):
         yield
 
 
 @pytest.fixture(name="on_jan_30")
 def _on_jan_30():
     """Today is payday Jan 30."""
-    with _held_at(_JAN_30):
+    with held_at(_JAN_30):
         yield
 
 
 @pytest.fixture(name="on_jan_31")
 def _on_jan_31():
     """Today is Jan 31, the day after payday."""
-    with _held_at(_JAN_31):
+    with held_at(_JAN_31):
         yield
 
 
 @pytest.fixture(name="on_feb_1")
 def _on_feb_1():
     """Today is Feb 1, inside Jan 30's paycheck, which is what Carry Forward carries to."""
-    with _held_at(_FEB_1):
+    with held_at(_FEB_1):
         yield
 
 

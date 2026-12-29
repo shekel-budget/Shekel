@@ -30,38 +30,20 @@ from app.services.balance_at import (
     cash_daily_balance_series,
     cash_estimated_flows,
 )
-from app.services.recurrence_engine import generate_for_template
 from tests._card_charges import plan_charge
-from tests._card_payments import generated_on_a_fresh_pass, worked_out_payment
+from tests._card_payments import worked_out_payment
 from tests._card_terms import a_visa
 from tests._events import payment_of
-from tests._test_helpers import (
-    add_txn,
-    bare_expense_template,
-    freeze_today,
-    make_cadence_rule,
-    state_template_price,
-)
-from tests.oracles.recurrence_baseline import EVERY_PERIOD, MONTHLY
+from tests._recurring_items import phone_bill_on_the_10th, repeating_transfer
+from tests._test_helpers import add_txn, freeze_today
+from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests.test_services.test_credit_puts_the_row_on_the_card import _press
-from tests.test_services.test_the_recurring_page_counts_a_card_bill_once import (
-    _plain_transfer,
-)
 
 _AS_OF = date(2026, 3, 1)
 _HORIZON = date(2026, 5, 21)
 _LAST_DAY = date(2026, 7, 31)
 _HUNDRED = Decimal("100.00")
 _ZERO = Decimal("0.00")
-
-
-def _bill_on_the_10th(seed_user, card):
-    """A $100.00 bill on *card* on the 10th of each month, its saved rows generated."""
-    phone = bare_expense_template(db.session, seed_user, name="Phone", account=card)
-    state_template_price(phone, _HUNDRED)
-    make_cadence_rule(phone, MONTHLY, fires_on_day=10)
-    db.session.commit()
-    return generated_on_a_fresh_pass(seed_user, generate_for_template, phone)
 
 
 def _past_the_horizon(account):
@@ -112,7 +94,7 @@ class TestEachPaydayPaysWhatTheBillsLeft:
         here raised ``AmountUnresolvable`` until this task.
         """
         card = a_visa(seed_user)
-        _bill_on_the_10th(seed_user, card)
+        phone_bill_on_the_10th(seed_user, card)
         worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
         assert _past_the_horizon(card) == {
@@ -139,7 +121,7 @@ class TestEachPaydayPaysWhatTheBillsLeft:
         walk runs for checking's ask and the card's list reads the same walk.
         """
         card = a_visa(seed_user)
-        _bill_on_the_10th(seed_user, card)
+        phone_bill_on_the_10th(seed_user, card)
         payment = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
         expected = [
             (date(2026, 5, 22), _HUNDRED), (date(2026, 6, 5), _ZERO),
@@ -162,7 +144,7 @@ class TestEachPaydayPaysWhatTheBillsLeft:
         dated in its own paycheck, none of which a longer walk adds.
         """
         card = a_visa(seed_user)
-        _bill_on_the_10th(seed_user, card)
+        phone_bill_on_the_10th(seed_user, card)
         payment = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
         ctx = BalanceContext.build(seed_user["user"].id, _AS_OF)
         june_10 = date(2026, 6, 10)
@@ -199,8 +181,8 @@ class TestOtherMoneyIntoTheCardIsCounted:
         and the card $30.00 in credit after it.
         """
         card = a_visa(seed_user)
-        _bill_on_the_10th(seed_user, card)
-        _plain_transfer(seed_user, card, "30.00", EVERY_PERIOD, "Thirty to the Visa")
+        phone_bill_on_the_10th(seed_user, card)
+        repeating_transfer(seed_user, card, "30.00", EVERY_PERIOD, "Thirty to the Visa")
         worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
 
         seventy, thirty = Decimal("70.00"), Decimal("30.00")
@@ -248,8 +230,8 @@ class TestAPassDatedPastTheHorizon:
         two figures on one pass.
         """
         card = a_visa(seed_user)
-        _bill_on_the_10th(seed_user, card)
-        _plain_transfer(seed_user, card, "30.00", EVERY_PERIOD, "Thirty to the Visa")
+        phone_bill_on_the_10th(seed_user, card)
+        repeating_transfer(seed_user, card, "30.00", EVERY_PERIOD, "Thirty to the Visa")
         payment = worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
         ctx = BalanceContext.build(seed_user["user"].id, date(2026, 6, 10))
         may_22 = date(2026, 5, 22)
@@ -283,7 +265,7 @@ class TestADueDateRepeatPaysOnTheCardsDueDates:
         paycheck holding it.
         """
         card = a_visa(seed_user)
-        _bill_on_the_10th(seed_user, card)
+        phone_bill_on_the_10th(seed_user, card)
         worked_out_payment(
             seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE,
             on_due_dates=True,

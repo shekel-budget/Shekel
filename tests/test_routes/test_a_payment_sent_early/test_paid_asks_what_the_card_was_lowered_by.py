@@ -35,10 +35,10 @@ from tests._card_payments import payday_payoff
 from tests._cards import tick_the_purchases
 from tests._events import all_events, event_of, events_of, side_on
 from tests._form_controls import BrowserHoldsThePress, press
+from tests._recurring_items import row_answering
 from tests._statement_forms import form_fields, reconcile_offerable
 from tests._typed_balances import say_checking_holds, true_up_card
 from tests.test_routes.test_a_cards_balance_asks_before_it_is_saved import _says
-from tests.test_routes.test_card_repeating_row_moved import _row_of
 
 from .test_one_window_after_a_cards_balance import _last_balance
 from .test_the_cards_page_asks_about_a_payment import _box, _page
@@ -381,7 +381,7 @@ class TestTwoPaymentsItCouldBe:
             )
         true_up_card(card, "0.00", _JAN_28)
         tick_the_purchases(card)
-        return _row_of(payoff, _JAN_16), _row_of(payoff, _JAN_30)
+        return row_answering(payoff, _JAN_16), row_answering(payoff, _JAN_30)
 
     @pytest.mark.parametrize("first", [0, 1], ids=["the_older_first", "the_later_first"])
     def test_each_asks_about_itself(self, client, card, both, ends_at, first):

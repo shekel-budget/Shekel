@@ -21,6 +21,7 @@ from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_by
 from tests._match_submission import a_submission
 from tests._statement_rows import a_rule
 from tests._test_helpers import create_settled_cash_transaction
+from tests.test_routes._statement_upload import upload_statement
 
 from ._helpers import (
     _placed_on,
@@ -29,7 +30,6 @@ from ._helpers import (
     _delete_form,
     _delete_form_for,
     _a_loan_account,
-    _upload,
     _record_in_a_new_envelope,
 )
 
@@ -52,7 +52,7 @@ class TestTheDeletePost:
 
     def test_it_deletes_the_import_and_reports_what_went(self, auth_client, seed_user):
         """The happy path, with the counts in the flash."""
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
         recorded = db.session.query(StatementImport).one()
 
         response = self._delete(
@@ -79,7 +79,7 @@ class TestTheDeletePost:
         state this case exists to keep the skip count out of, and the four
         cases below it now keep the other two figures out of as well.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
         recorded = db.session.query(StatementImport).one()
         line = db.session.query(BankStatementLine).order_by(
             BankStatementLine.id,
@@ -115,7 +115,7 @@ class TestTheDeletePost:
         on every delete, which is the noise every other clause on this receipt
         is written to avoid.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
         recorded = db.session.query(StatementImport).one()
 
         response = self._delete(
@@ -139,9 +139,9 @@ class TestTheDeletePost:
         import's own placement goes with its row and is not among them, which
         is why one import alone (the case below) says nothing.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
         first = db.session.query(StatementImport).one()
-        _upload(
+        upload_statement(
             auth_client, seed_user["account"].id,
             build.build(build.chained("1575.00", [
                 (date(2026, 3, 4), "-10.00", "POINT OF SALE DEBIT L340 X"),
@@ -174,7 +174,7 @@ class TestTheDeletePost:
         unconditionally the receipt would read "0 other import(s) had placed"
         on every delete.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
         recorded = db.session.query(StatementImport).one()
 
         response = self._delete(
@@ -196,7 +196,7 @@ class TestTheDeletePost:
         sentence's figure is the sweep's own and not a count of the merchants
         the file named: a receipt reading the latter would say 2.
         """
-        _upload(auth_client, seed_user["account"].id, _payload([
+        upload_statement(auth_client, seed_user["account"].id, _payload([
             (date(2026, 3, 2), "-25.00",
              "POINT OF SALE DEBIT L340 COFFEE (Big Cheese Clayton)"),
             (date(2026, 3, 4), "-40.81",
@@ -231,7 +231,7 @@ class TestTheDeletePost:
         fixture that quietly did name one would make this case pass for the
         wrong reason.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
         recorded = db.session.query(StatementImport).one()
         assert db.session.query(Merchant).count() == 0
 
@@ -257,9 +257,9 @@ class TestTheDeletePost:
         released, no merchant named -- so both values are graded, and a zero
         is graded as a zero rather than as an absence.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
         first = db.session.query(StatementImport).one()
-        _upload(
+        upload_statement(
             auth_client, seed_user["account"].id,
             build.build(build.chained("1575.00", [
                 (date(2026, 3, 4), "-10.00", "POINT OF SALE DEBIT L340 X"),
@@ -293,9 +293,9 @@ class TestTheDeletePost:
         graded against the number the confirmation promised**, which is what
         *from the one read the act counts with* means in a browser.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
         first = db.session.query(StatementImport).one()
-        _upload(
+        upload_statement(
             auth_client, seed_user["account"].id,
             build.build(build.chained("1575.00", [
                 (date(2026, 3, 4), "-10.00", "POINT OF SALE DEBIT L340 X"),
@@ -339,7 +339,7 @@ class TestTheDeletePost:
         the receipt afterwards says the same one.  A confirmation counting the
         merchants the file named would say two.
         """
-        _upload(auth_client, seed_user["account"].id, _payload([
+        upload_statement(auth_client, seed_user["account"].id, _payload([
             (date(2026, 3, 2), "-25.00",
              "POINT OF SALE DEBIT L340 COFFEE (Big Cheese Clayton)"),
             (date(2026, 3, 4), "-40.81",
@@ -376,7 +376,7 @@ class TestTheDeletePost:
         placement and forgets no merchant, so neither sentence is on its
         confirmation -- rendered unconditionally each would promise a zero.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
         recorded = db.session.query(StatementImport).one()
         assert db.session.query(Merchant).count() == 0
 
@@ -399,8 +399,8 @@ class TestTheDeletePost:
         the delete would not have done.  Found by adversarial review
         2026-09-18.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
-        _upload(
+        upload_statement(auth_client, seed_user["account"].id, _payload())
+        upload_statement(
             auth_client, seed_user["account"].id, _payload(),
             filename="again.csv",
         )
@@ -426,7 +426,7 @@ class TestTheDeletePost:
         delete.  One import, so the two agree here; the two-import case is
         ``test_a_re_imports_confirmation_removes_nothing``.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
 
         response = auth_client.get(
             f"/accounts/{seed_user['account'].id}/statements"
@@ -454,7 +454,7 @@ class TestTheDeletePost:
         review said so -- it is the sentence that warns an owner they are about
         to undo work they accepted.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
         line = db.session.query(BankStatementLine).first()
         txn = create_settled_cash_transaction(
             seed_user, seed_user["bootstrap_period"],
@@ -501,7 +501,7 @@ class TestTheDeletePost:
         # period it is BUDGETED in, so a line outside every saved period is
         # never offered as creatable and this case would silently test nothing.
         inside = seed_user["bootstrap_period"].start_date + timedelta(days=2)
-        _upload(auth_client, seed_user["account"].id, _payload(entries=[
+        upload_statement(auth_client, seed_user["account"].id, _payload(entries=[
             (inside, "-25.00", "POINT OF SALE DEBIT L340 COFFEE"),
             (inside + timedelta(days=1), "1500.00",
              "ACH DEPOSIT TOWN OF CLAYTON  PAYROLL"),
@@ -555,7 +555,7 @@ class TestTheDeletePost:
         confirmation that lies on top of it.
         """
         inside = seed_user["bootstrap_period"].start_date + timedelta(days=2)
-        _upload(auth_client, seed_user["account"].id, _payload(entries=[
+        upload_statement(auth_client, seed_user["account"].id, _payload(entries=[
             (inside, "-25.00", "POINT OF SALE DEBIT L340 COFFEE"),
         ]))
         line = db.session.query(BankStatementLine).one()
@@ -594,7 +594,7 @@ class TestTheDeletePost:
         A dialog that always threatened destruction would train the owner to
         click through the one that means it.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
 
         listing = auth_client.get(
             f"/accounts/{seed_user['account'].id}/statements"
@@ -614,7 +614,7 @@ class TestTheDeletePost:
         tell a no-op from a much larger removal -- and this one reaches past
         the import itself, releasing matches and clearing the bank pairing.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
         recorded = db.session.query(StatementImport).one()
 
         response = self._delete(
@@ -666,7 +666,7 @@ class TestTheDeletePost:
         )
         db.session.add(theirs)
         db.session.flush()
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
         mine = db.session.query(StatementImport).one()
 
         response = auth_client.post(
@@ -698,7 +698,7 @@ class TestTheDeletePost:
             )
         )
         db.session.flush()
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
         mine = db.session.query(StatementImport).one()
 
         response = self._delete(auth_client, second.id, mine.id)
@@ -708,7 +708,7 @@ class TestTheDeletePost:
 
     def test_a_missing_id_is_refused_by_the_schema(self, auth_client, seed_user):
         """The validated-input discipline, not a bare ``request.form.get``."""
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
 
         response = auth_client.post(
             f"/accounts/{seed_user['account'].id}/statements/delete",
@@ -729,7 +729,7 @@ class TestTheDeletePost:
         padded id is the REAL one, so this case cannot pass by naming a row
         that does not exist.
         """
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
 
         recorded = db.session.query(StatementImport).one()
         response = self._delete(
@@ -741,7 +741,7 @@ class TestTheDeletePost:
 
     def test_a_refused_delete_leaves_the_pairing_alone(self, auth_client, seed_user):
         """The unit of work is the request, asserted through a real one."""
-        _upload(auth_client, seed_user["account"].id, _payload())
+        upload_statement(auth_client, seed_user["account"].id, _payload())
 
         self._delete(auth_client, seed_user["account"].id, 999999)
 

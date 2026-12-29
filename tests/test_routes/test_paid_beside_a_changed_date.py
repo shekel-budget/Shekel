@@ -30,6 +30,7 @@ from app.utils.balance_predicates import is_projected
 from tests._card_charges import plan_charge
 from tests._card_payments import checking_and_card
 from tests._card_terms import a_visa
+from tests._held_clock import held_at
 from tests._test_helpers import create_transfer
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _answer,
@@ -38,7 +39,7 @@ from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _words,
 )
 from tests.test_routes.test_card_repeating_row_moved import _save
-from tests.test_routes.test_card_row_with_no_date import _add_extra_payment, _held_at
+from tests.test_routes.test_card_row_with_no_date import _add_extra_payment
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_15 = date(2026, 1, 15)
@@ -66,7 +67,7 @@ _ASKS = "Is this payment already in the $800.00 you typed for Jan 17?"
 @pytest.fixture(name="on_jan_17", autouse=True)
 def _on_jan_17():
     """Today is Jan 17, the day the balance is typed, from before the client signs in."""
-    with _held_at(_JAN_17):
+    with held_at(_JAN_17):
         yield
 
 

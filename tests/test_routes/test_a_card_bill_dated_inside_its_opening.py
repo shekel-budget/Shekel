@@ -41,6 +41,8 @@ from tests._card_payments import checking_and_card, payday_payoff, payment_price
 from tests._card_terms import a_visa
 from tests._empty import EMPTY_TUPLE
 from tests._events import events_of
+from tests._held_clock import held_at
+from tests._recurring_items import monthly_bill, row_answering
 from tests._test_helpers import (
     leftover_answer_for,
     resolved_amount,
@@ -48,13 +50,8 @@ from tests._test_helpers import (
 )
 from tests._typed_balances import true_up_card
 from tests.test_routes.test_card_books_open_inside_a_paycheck import _card_opened
-from tests.test_routes.test_card_repeating_row_moved import _bill, _move, _row_of, _save
-from tests.test_routes.test_card_row_with_no_date import (
-    _add_bill,
-    _held_at,
-    _THE_ADD_FORM,
-    _THE_CELL,
-)
+from tests.test_routes.test_card_repeating_row_moved import _move, _save
+from tests.test_routes.test_card_row_with_no_date import _add_bill, _THE_ADD_FORM, _THE_CELL
 
 _ZERO = Decimal("0.00")
 _DEC_20 = date(2025, 12, 20)
@@ -71,7 +68,7 @@ _FEB_13 = date(2026, 2, 13)
 @pytest.fixture(name="on_jan_22")
 def _on_jan_22():
     """Today is Jan 22, inside Jan 16's paycheck."""
-    with _held_at(_JAN_22):
+    with held_at(_JAN_22):
         yield
 
 
@@ -120,7 +117,7 @@ class TestTheDateBox:
         card = a_visa(seed_user)
         payoff = payday_payoff(seed_user, card)
         row = _move(
-            auth_client, _row_of(_bill(seed_user, card, _JAN_30), _JAN_30),
+            auth_client, row_answering(monthly_bill(seed_user, card, _JAN_30), _JAN_30),
             seed_periods[1],
         )
         assert row.due_date == _JAN_22

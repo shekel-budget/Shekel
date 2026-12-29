@@ -39,14 +39,15 @@ from tests._card_payments import (
 )
 from tests._card_terms import a_visa
 from tests._events import event_of
+from tests._held_clock import held_at
+from tests._recurring_items import row_answering
 from tests.test_routes._not_in_the_balance import not_in_it
 from tests.test_routes.test_a_typed_payoff_asks_about_the_balance import (
     _answer,
     _typed,
     _words,
 )
-from tests.test_routes.test_card_repeating_row_moved import _row_of, _save
-from tests.test_routes.test_card_row_with_no_date import _held_at
+from tests.test_routes.test_card_repeating_row_moved import _save
 
 _JAN_3 = date(2026, 1, 3)
 _JAN_13 = date(2026, 1, 13)
@@ -76,7 +77,7 @@ def _today():
 @pytest.fixture(name="held", autouse=True)
 def _held(today):
     """Today, from before the client signs in."""
-    with _held_at(today):
+    with held_at(today):
         yield
 
 
@@ -140,7 +141,7 @@ class TestPaidMakesThePlanComeTrue:
         scenario's fixtures, and the two ways the change is made.
         """
         _typed(card, "800.00", _JAN_14)
-        row = _row_of(due, _JAN_27)
+        row = row_answering(due, _JAN_27)
         change = _early(seed_periods)
         if dated is not None:
             assert _save(client, row, **change).status_code == 200
@@ -169,7 +170,7 @@ class TestThePressIsTheDayItLeaves:
 
     def _moved(self, row, period):
         """*row* moved into *period* on Jan 14, before today's sign-in."""
-        with _held_at(_JAN_14):
+        with held_at(_JAN_14):
             transfer_service.update_transfer(
                 row.id, row.user_id, pay_period_id=period.id, is_override=True,
             )
@@ -181,7 +182,7 @@ class TestThePressIsTheDayItLeaves:
         self, client, seed_user, seed_periods, card, due,
     ):
         """$800.00 typed Jan 15, then Paid: he had not sent it, so it comes off that."""
-        row = _row_of(due, _JAN_27)
+        row = row_answering(due, _JAN_27)
         self._moved(row, seed_periods[0])
         _typed(card, "800.00", _JAN_15)
         assert _ends_at(seed_user, card, due, _JAN_15) == _CAME_TRUE
@@ -196,7 +197,7 @@ class TestThePressIsTheDayItLeaves:
         self, client, seed_user, seed_periods, card, due,
     ):
         """Checking on the press, the card on the payment's own date (ruling#4906)."""
-        row = _row_of(due, _JAN_27)
+        row = row_answering(due, _JAN_27)
         self._moved(row, seed_periods[0])
 
         assert _save(client, row, **_paid()).status_code == 200
@@ -237,7 +238,7 @@ class TestAnAmountHeTypes:
         (ruling#7164).  Checking holds 1,000 - 300 = $700.00 and Feb 27 asks the $500.00 left.
         """
         balance = _typed(card, "800.00", _JAN_14)
-        row = _row_of(due, _JAN_27)
+        row = row_answering(due, _JAN_27)
         change = {"amount": "300.00", **_early(seed_periods)}
 
         response = _save(client, row, **change, **_paid())

@@ -19,10 +19,10 @@ from app.models.ref import CalcMethod, PaycheckLineKind, RaiseType
 from app import ref_cache
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 
+from tests._salary_profiles import day_job_profile
 from tests._test_helpers import make_line_cadence_rule, NO_TAX_LAW
 
 from ._helpers import (
-    _create_profile,
     _create_other_user_profile,
     _cadence_payload,
     _prefill_attributes,
@@ -78,7 +78,7 @@ class TestDeductionFrequencyDisplay:
     def test_a_line_with_no_rule_reads_every_paycheck(self, app, auth_client, seed_user):
         """No rule is R-SAL3's NULL: every paycheck, worded by the one producer."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             ded_id = self._seed(profile, "401k", 26)
             response = auth_client.get(f"/salary/{profile.id}/edit")
             assert response.status_code == 200
@@ -88,7 +88,7 @@ class TestDeductionFrequencyDisplay:
     def test_the_twenty_four_shape_reads_at_most_two_a_month(self, app, auth_client, seed_user):
         """The migrated 24 is every paycheck with a ceiling of 2, and says so."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             ded_id = self._seed(profile, "Health Insurance", 24)
             response = auth_client.get(f"/salary/{profile.id}/edit")
             assert response.status_code == 200
@@ -100,7 +100,7 @@ class TestDeductionFrequencyDisplay:
     def test_the_twelve_shape_reads_monthly_first_paycheck(self, app, auth_client, seed_user):
         """The migrated 12 is monthly on the first paycheck, and says so."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             ded_id = self._seed(profile, "Transit", 12)
             response = auth_client.get(f"/salary/{profile.id}/edit")
             assert response.status_code == 200
@@ -110,7 +110,7 @@ class TestDeductionFrequencyDisplay:
     def test_every_line_reads_its_own_cadence(self, app, auth_client, seed_user):
         """Three lines, three phrases, each on its own cell."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             ids = {
                 per_year: self._seed(profile, f"D{per_year}", per_year)
                 for per_year in (26, 24, 12)
@@ -141,7 +141,7 @@ class TestDeductionFrequencyDisplay:
         fails here.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             self._seed(profile, "401k", 26)
 
             def calendar_loads():
@@ -178,7 +178,7 @@ class TestDeductionFrequencyDisplay:
     def test_deduction_frequency_column_header(self, app, auth_client, seed_user):
         """Deduction table header reads 'Frequency', not 'Per Year'."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             self._seed(profile, "401k", 26)
             response = auth_client.get(f"/salary/{profile.id}/edit")
             assert response.status_code == 200
@@ -197,7 +197,7 @@ class TestDeductionFrequencyDisplay:
         the line starts from.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one()
             flat_method = db.session.query(CalcMethod).filter_by(name="flat").one()
             response = auth_client.post(
@@ -239,7 +239,7 @@ class TestDeductionFrequencyDisplay:
     def test_the_htmx_edit_response_keeps_the_lines_rule(self, app, auth_client, seed_user):
         """An edit of a migrated 24 line re-renders its cadence unchanged."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             ded_id = self._seed(profile, "Health Insurance", 24)
             pre_tax = db.session.query(PaycheckLineKind).filter_by(name="pre_tax_deduction").one()
             flat_method = db.session.query(CalcMethod).filter_by(name="flat").one()
@@ -274,7 +274,7 @@ class TestBreakdown:
         is now an ownership-checked redirect stub carrying the focus params.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             response = auth_client.get(
                 f"/salary/{profile.id}/breakdown/{seed_periods[0].id}"
@@ -288,7 +288,7 @@ class TestBreakdown:
     def test_breakdown_current_redirects(self, app, auth_client, seed_user):
         """GET /salary/<id>/breakdown 302s into the cockpit at the current period."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             response = auth_client.get(f"/salary/{profile.id}/breakdown")
 
@@ -300,7 +300,7 @@ class TestBreakdown:
     def test_projection_renders(self, app, auth_client, seed_user):
         """GET /salary/<id>/projection renders the projection ledger."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             response = auth_client.get(f"/salary/{profile.id}/projection")
 
@@ -323,7 +323,7 @@ class TestBreakdown:
         badged both March paychecks (P-SA1, projection surface).
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(name="merit").one()
             db.session.add(SalaryRaise(
                 salary_profile_id=profile.id,
@@ -349,7 +349,7 @@ class TestBreakdown:
         alone.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             raise_type = db.session.query(RaiseType).filter_by(name="merit").one()
             for day in (date(2026, 3, 1), date(2026, 3, 15)):
                 db.session.add(SalaryRaise(
@@ -373,7 +373,7 @@ class TestBreakdown:
         cockpit then shows its generate-periods empty state.
         """
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             response = auth_client.get(
                 f"/salary/{profile.id}/breakdown",
@@ -407,7 +407,7 @@ class TestBreakdownRedirectStubs:
     ):
         """The per-period stub's Location carries both profile and period."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             resp = auth_client.get(
                 f"/salary/{profile.id}/breakdown/{seed_periods[3].id}"
             )
@@ -419,7 +419,7 @@ class TestBreakdownRedirectStubs:
     def test_breakdown_period_other_period_404(self, app, auth_client, seed_user):
         """Own profile but another user's period 404s BEFORE any redirect."""
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
             other = _create_other_user_profile()
             other_period = (
                 db.session.query(PayPeriod)
@@ -453,7 +453,7 @@ class TestProjectionSummary:
         """
         tax_law(NO_TAX_LAW)
         with app.app_context():
-            profile = _create_profile(seed_user)
+            profile = day_job_profile(seed_user)
 
             response, ctx = _capture_render(
                 app, auth_client, f"/salary/{profile.id}/projection",

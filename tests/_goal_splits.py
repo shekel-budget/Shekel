@@ -54,3 +54,28 @@ def a_split(account, *parts):
     )
     db.session.flush()
     return split
+
+
+def goal_fields(side, account, picked, *amounts, left_to=None):
+    """What a transfer page's box for *account* posts, on the *side* ("from" or "to") it is.
+
+    *picked* is a goal, "split", or None for no goal; each of *amounts* is a (goal, what is typed
+    for it) pair, and *left_to* the goal that gets what they leave.
+    """
+    return {
+        f"{side}_goal-{account.id}": getattr(picked, "id", picked) or "",
+        f"{side}_goal_left-{account.id}": "" if left_to is None else left_to.id,
+    } | {
+        f"{side}_goal_amount-{account.id}-{goal.id}": typed for goal, typed in amounts
+    }
+
+
+def parts_by_name(split_id):
+    """What the split *split_id* gives each goal, by its name: an amount, or None for the rest."""
+    if split_id is None:
+        return None
+    db.session.expire_all()
+    return {
+        db.session.get(SavingsGoal, part.goal_id).name: part.amount
+        for part in db.session.get(GoalSplit, split_id).parts
+    }

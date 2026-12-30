@@ -18,6 +18,7 @@ No Flask imports.
 """
 
 from collections.abc import Iterable, Sequence
+from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
 
@@ -95,6 +96,16 @@ def splits_of(account_ids: Iterable[int]) -> dict[int, GoalSplit]:
     }
 
 
+def parts_named(split_id: int | None) -> tuple[PartWanted, ...]:
+    """Return what the split *split_id* gives each goal it names; nothing for ``None``."""
+    if split_id is None:
+        return ()
+    return tuple(
+        PartWanted(part.goal_id, part.amount)
+        for part in db.session.query(GoalSplitPart).filter_by(goal_split_id=split_id)
+    )
+
+
 def split_for(account: Account, parts: Sequence[PartWanted]) -> GoalSplit | None:
     """Return the split of *account* that says *parts*, the one there is or a new one.
 
@@ -155,7 +166,9 @@ def _refuse_parts(account: Account, parts: Sequence[PartWanted]) -> None:
         raise ValidationError("Each goal's part has to be more than $0.00.")
 
 
-def refuse_parts_over(parts: Sequence[PartWanted], amount: Decimal) -> None:
+def refuse_parts_over(
+    parts: Sequence[PartWanted], amount: Decimal, *, since: date | None = None,
+) -> None:
     """Refuse *parts* that come to more than the *amount* they are parts of.
 
     Asked where an owner types either one.  A transfer the bank took less of is not asked: what
@@ -164,6 +177,7 @@ def refuse_parts_over(parts: Sequence[PartWanted], amount: Decimal) -> None:
     Args:
         parts: What each goal gets.
         amount: What the transfer moves, a magnitude.
+        since: The day it moves that from, where the page shows another amount.
 
     Raises:
         ValidationError: They come to more.
@@ -172,7 +186,8 @@ def refuse_parts_over(parts: Sequence[PartWanted], amount: Decimal) -> None:
     if taken > amount:
         raise ValidationError(
             f"The goals' parts come to {money_text(taken)}, more than the transfer's "
-            f"{money_text(amount)}."
+            f"{money_text(amount)}{'' if since is None else f' from {since:%b %-d, %Y}'}. "
+            "Lower a part, or raise the amount."
         )
 
 

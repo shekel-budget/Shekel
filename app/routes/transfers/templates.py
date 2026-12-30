@@ -86,6 +86,11 @@ from app.routes._transfer_creation_helpers import (
 )
 from app.routes.transfers._bp import transfers_bp
 from app.routes.transfers._form_accounts import accounts_for_an_edit
+from app.routes.transfers._goal_boxes import (
+    form_boxes,
+    refuse_an_edits_goals,
+    take_an_edits_goals,
+)
 from app.routes.transfers._instances import propagate_to_non_repeating_transfers
 from app.routes.transfers._helpers import (
     card_payment_lock,
@@ -155,6 +160,7 @@ def edit_transfer_template(template_id):
         "transfers/form.html",
         template=template,
         form_accounts=form_accounts,
+        goal_boxes=form_boxes(form_accounts, template),
         categories=categories,
         # The EDIT controls' starting state: see ``templates.edit_template``.
         # Since plan step R2e-3 this form offers the same empty "Does not
@@ -339,6 +345,10 @@ def update_transfer_template(template_id):
     submission = refused_or_next_due_settled(
         template, data, submission, pass_ctx=pass_ctx, redirect=edit_form,
     )
+    # Then which goals of each account it is for, where the form asked and the save changes
+    # it (step#7072): two of its columns, written with its accounts below.
+    if not isinstance(submission, Response):
+        submission = take_an_edits_goals(template, data, redirect=edit_form) or submission
     if isinstance(submission, Response):
         return submission
     # The template's before-image, captured BEFORE anything overwrites it
@@ -417,15 +427,13 @@ def update_transfer_template(template_id):
     takes_effect = state_the_typed_amount(template, data, before)
 
     # Flush template changes first so name-uniqueness violations are caught
-    # before regeneration dirties the session with transfer deletes/creates.
-    namedup_redirect = flush_template_or_namedup_redirect(
-        redirect=RedirectTarget(
-            "transfers.edit_transfer_template",
-            {"template_id": template_id},
-        ),
-    )
-    if namedup_redirect is not None:
-        return namedup_redirect
+    # before regeneration dirties the session with transfer deletes/creates.  Then its
+    # goals' parts are held to what it moves, both as this save leaves them.
+    refusal = flush_template_or_namedup_redirect(
+        redirect=edit_form,
+    ) or refuse_an_edits_goals(template, data, before, redirect=edit_form)
+    if refusal is not None:
+        return refusal
 
     return _regenerate_and_commit_template(
         template, before, takes_effect, stranding, by_hand,

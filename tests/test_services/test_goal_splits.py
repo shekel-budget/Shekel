@@ -4,6 +4,7 @@ step#7072's task#7657, **ruling#7654**'s 5B: he sends one amount for two goals.
 """
 
 import re
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -187,8 +188,21 @@ def test_parts_of_more_than_the_transfer(goals):
     _savings, homeschool, roof = goals
 
     with pytest.raises(ValidationError, match=re.escape(
-        "The goals' parts come to $250.01, more than the transfer's $250.00."
+        "The goals' parts come to $250.01, more than the transfer's $250.00. "
+        "Lower a part, or raise the amount."
     )):
         refuse_parts_over(
             [_wanted(homeschool, "150.00"), _wanted(roof, "100.01")], Decimal("250.00"),
+        )
+
+
+def test_parts_of_more_than_it_is_from_a_later_day(goals):
+    """The page shows today's amount, so the refusal says which day's it means."""
+    _savings, homeschool, _roof = goals
+
+    with pytest.raises(ValidationError, match=re.escape(
+        "come to $50.00, more than the transfer's $40.00 from Jun 1, 2026. Lower"
+    )):
+        refuse_parts_over(
+            [_wanted(homeschool, "50.00")], Decimal("40.00"), since=date(2026, 6, 1),
         )

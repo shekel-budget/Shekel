@@ -65,6 +65,7 @@ from app.routes.transfers._gates import (
     _reject_finalised_transfer_edit,
     _reject_generated_due_date_edit,
 )
+from app.routes.transfers._goal_boxes import take_an_updates_goals
 from app.routes.transfers._helpers import (
     _error_transfer_response,
     _get_owned_transfer,
@@ -288,6 +289,10 @@ def update_transfer(xfer_id):
         # the day is not a field the lock protects, which its own comment says.
         or _reject_generated_due_date_edit(xfer, data)
         or _reject_finalised_transfer_edit(xfer, data)
+        # After the lock: which goals a paid transfer was for is open (step#7072).
+        or take_an_updates_goals(
+            xfer, data, amount_authored=amount_authored, undoes=undoes,
+        )
         or _execute_transfer_update(
             xfer, data, amount_authored=amount_authored, undoes=undoes,
         )

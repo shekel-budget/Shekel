@@ -26,6 +26,7 @@ from app.routes._redirect_target import RedirectTarget
 from app.routes._transfer_creation_helpers import flush_template_or_namedup_redirect
 from app.routes.transfers._bp import transfers_bp
 from app.routes.transfers._form_accounts import accounts_for_a_new_transfer
+from app.routes.transfers._goal_boxes import form_boxes, goals_of_a_new_transfer
 from app.routes.transfers._helpers import (
     _create_schema,
     _user_owns,
@@ -79,7 +80,7 @@ def new_transfer_template():
     """
     # A quick-action link names an account: the Accounts page's menu as
     # ``account``, which side it stands on being the form's to say, and a
-    # savings goal's as ``to_account``.
+    # savings goal's as ``to_account``, with the goal itself (step#7072).
     form_accounts = accounts_for_a_new_transfer(
         current_user,
         linked=request.args.get("account", type=integer_arg),
@@ -94,6 +95,9 @@ def new_transfer_template():
         "transfers/form.html",
         template=None,
         form_accounts=form_accounts,
+        goal_boxes=form_boxes(
+            form_accounts, None, linked_goal=request.args.get("to_goal", type=integer_arg),
+        ),
         categories=categories,
         # One value for every recurrence control (see the transaction-template
         # twin).  A CREATE form locks nothing on the SERVER -- there is no
@@ -300,6 +304,15 @@ def create_transfer_template():
     # column: it is the price the definition's series opens at, its only
     # price.
     amount = data.pop("amount")
+
+    # Which goals of each account it is for, where the form asked (step#7072): columns of
+    # the definition, and of the one transfer a one-time one is.
+    goals = goals_of_a_new_transfer(
+        data, amount, redirect=RedirectTarget("transfers.new_transfer_template"),
+    )
+    if isinstance(goals, Response):
+        return goals
+    data |= goals
 
     # A one-time transfer is made whole by its service producer, the one the
     # Transfer button on a bank line calls too (task#5266); a repeating one

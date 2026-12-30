@@ -82,7 +82,7 @@
              class="btn btn-sm btn-outline-secondary" aria-label="Edit {{ gd.goal.name }}">
             <i class="bi bi-pencil"></i>
           </a>
-          <a href="{{ url_for('transfers.new_transfer_template', to_account=gd.goal.account_id) }}"
+          <a href="{{ url_for('transfers.new_transfer_template', to_account=gd.goal.account_id, to_goal=gd.goal.id) }}"
              class="btn btn-sm btn-outline-primary" title="Create recurring transfer to this goal">
             <i class="bi bi-arrow-left-right"></i>
           </a>

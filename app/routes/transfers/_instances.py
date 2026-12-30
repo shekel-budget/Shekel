@@ -52,6 +52,7 @@ from app.services import (
     transfer_service,
 )
 from app.services.card_today import today_on_a_card
+from app.services.goal_splits import SideGoals
 from app.services.scenario_resolver import require_baseline_scenario
 from app.utils.balance_predicates import is_projected_clause
 from app.routes._retained_notice import flash_retained_notice
@@ -211,6 +212,9 @@ def create_one_time_transfer(data, amount, start_period):
                 name=data["name"],
                 amount=amount,
                 category_id=data["category_id"],
+                goals=SideGoals(**{
+                    side: data[side] for side in SideGoals._fields if side in data
+                }),
             ),
             start_period,
             scenario_id=scenario.id,

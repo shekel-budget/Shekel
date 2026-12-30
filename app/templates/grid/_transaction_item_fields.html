@@ -44,7 +44,7 @@
     {% if txn.category_id is none %}
     <option value="" selected>(no category yet)</option>
     {% endif %}
-    {% for cat in categories %}
+    {% for cat in categories|sort(attribute='display_name') %}
     <option value="{{ cat.id }}" {{ 'selected' if txn.category_id == cat.id else '' }}>
       {{ cat.display_name }}
     </option>

@@ -41,7 +41,7 @@ from tests._card_terms import a_visa
 from tests._events import BankDay, HowKnown, event, matched
 from tests._reconcile_ticks import panel_of, tick_and_save
 from tests._request_race import race_two_requests, signed_in_clients
-from tests._statement_forms import form_fields, reconcile_form_fields
+from tests._statement_forms import form_fields, pressing, reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_asserted_day, an_entered_day
 from tests._typed_balances import true_up_card
@@ -214,10 +214,9 @@ def test_a_match_saved_while_the_tick_waits_keeps_its_day(
     matching, ticking = signed_in_clients(app)
     match_door = f"/accounts/{card.id}/statements/reconcile"
     tick_door = f"/accounts/{card.id}/reconcile"
-    matched_as_offered = [
-        *reconcile_form_fields(matching.get(match_door).get_data(as_text=True)),
-        ("ok", str(line.id)),
-    ]
+    matched_as_offered = pressing(
+        reconcile_form_fields(matching.get(match_door).get_data(as_text=True)), line.id,
+    )
     listed = ticking.get(tick_door).get_data(as_text=True)
     assert re.findall(r'name="entry_ids" value="(\d+)"', listed) == [str(movement_id)]
     ticked = [

@@ -189,6 +189,15 @@ class TransferTab:
         return not self.arriving
 
     @property
+    def picks(self) -> str:
+        """Return what the picker's choice is called where its sentence is looked up.
+
+        One account can be paid from one line and pay into another, which are two
+        sentences (:func:`~._said.said_of_each_pick`).
+        """
+        return "transfer-from" if self.arriving else "transfer-to"
+
+    @property
     def chosen(self) -> "TransferEnd | None":
         """Return the account the picker opens on.
 

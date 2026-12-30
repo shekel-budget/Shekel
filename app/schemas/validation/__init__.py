@@ -114,8 +114,7 @@ from app.schemas.validation.cards import (
     StatementPaymentSchema,
 )
 from app.schemas.validation.categories import (
-    CategoryCreateSchema,
-    CategoryEditSchema,
+    CategorySchema,
 )
 from app.schemas.validation.debt_strategy import DebtStrategyCalculateSchema
 from app.schemas.validation.entries import (
@@ -237,8 +236,7 @@ __all__ = [
     "CashBackReadingSchema",
     "CashBackRedemptionSchema",
     "StatementPaymentSchema",
-    "CategoryCreateSchema",
-    "CategoryEditSchema",
+    "CategorySchema",
     "ChangePasswordSchema",
     "CompanionCreateSchema",
     "CompanionEditSchema",

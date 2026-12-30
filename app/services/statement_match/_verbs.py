@@ -313,9 +313,9 @@ class VerbOffer:
         **An open SKIP pane renders no submitting control of its own**, and
         that is a fact about the ACT rather than an omission.  MATCH offers
         rows and ADD offers a destination because those verbs take an
-        argument; a skip takes none, so the card's own OK checkbox and the
-        verb radio it was left on are the whole submission.  The pane's
-        content is what the act does and what it does NOT do.
+        argument; a skip takes none, so the card's own act is the whole
+        submission.  The pane's content is what the act does and what it does
+        NOT do.
         """
         return self.verb is Verb.SKIP
 

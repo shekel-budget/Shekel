@@ -1,6 +1,7 @@
 {% from "_money_macros.html" import money %}
 {% from "_balance_question.html" import balance_answers, payer_question %}
 {% from "_opening_question.html" import opening_of_a_line %}
+{% from "accounts/_statement_reconcile_macros.html" import pane_says %}
 
 {% macro payment_question(opened, ask, option_id=none) %}
 {#- WHETHER THE CARD'S BALANCE ALREADY HAD THIS PAYMENT (ruling#6760), the same Yes or No
@@ -182,6 +183,8 @@
    which is separate from `opened.totals.refusal`, the DOOR's). #}
 
 <div class="rec-match" id="rec-match-{{ opened.line.line_id }}">
+  {# WHAT THE CARD SAYS with these rows ticked (task#7668), drawn again with them. #}
+  {{ pane_says(opened.says) }}
   {# THE BANK LINE IS NOT CARRIED HERE.  Its token states the day the CARD'S
      HEADER prints, and this fragment does not redraw the header, so the card
      carries it (`line_card`, task#5055). #}
@@ -270,13 +273,8 @@
 
     {# THE SEARCH IS RENDERED ONLY WHERE IT WORKS (plan step
        bank_import:X-gi-1, adversarial review 2026-09-05).  Nothing re-fetches
-       on the scriptless page, so this box would be inert -- and worse than
-       inert: it sits inside the Apply form whose only submit is the money
-       button, so implicit form submission means pressing Enter in it PRESSES
-       THAT DOOR, applying every card already OK'd.  Ruling R-BI1 rejected a
-       scriptless search submit on exactly that ground; rendering the control
-       anyway ships the outcome the ruling refused.  That render needs no
-       search in any case: its list already IS every unexplained row. #}
+       on the scriptless page, so this box would be inert, and that render needs
+       no search in any case: its list already IS every unexplained row. #}
     {% if opened.re_fetches %}
     <label class="form-label small text-body-secondary mb-1"
            for="q-{{ opened.line.line_id }}">
@@ -494,7 +492,7 @@
       There is nothing to accept while the sentence above stands.
       {% elif opened.re_fetches %}
       Tick the rows this line paid for. If they come to the
-      <strong>same total</strong> as the bank, OK records the match. If they
+      <strong>same total</strong> as the bank, Apply records the match. If they
       <strong>disagree</strong>, the difference appears here and you choose
       what to do with it before anything is written.
       {% else %}
@@ -515,7 +513,7 @@
          review 2026-09-05 found the pane promising a difference that "appears
          here" on the one render where nothing can make it appear. #}
       Tick the rows this line paid for. Nothing re-prices as you tick without
-      JavaScript: press Apply and the two sides are compared then. If they
+      JavaScript: press Match, then Apply, and the two sides are compared then. If they
       come to the <strong>same total</strong>, the match is recorded; if they
       <strong>disagree</strong>, nothing is written, and this card comes back
       with your rows still ticked, both totals, and what would happen to the

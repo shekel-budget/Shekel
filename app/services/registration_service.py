@@ -497,12 +497,7 @@ def register_user(spec: RegistrationSpec):
     )
 
     # Create default categories.
-    for sort_idx, (group, item) in enumerate(DEFAULT_CATEGORIES):
-        db.session.add(Category(
-            user_id=user.id,
-            group_name=group,
-            item_name=item,
-            sort_order=sort_idx,
-        ))
+    for group, item in DEFAULT_CATEGORIES:
+        db.session.add(Category(user_id=user.id, group_name=group, item_name=item))
 
     return user

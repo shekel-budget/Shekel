@@ -47,7 +47,7 @@ from tests._events import WhoSaid, event_of, events_of, share_for
 from tests._match_submission import a_submission
 from tests._reconcile_ticks import panel_typed_for
 from tests._review_pass import a_scope
-from tests._statement_forms import reconcile_form_fields
+from tests._statement_forms import pressing, reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import outstanding_set_of, priced_alone
 from tests.test_routes._not_in_the_balance import not_in_it
@@ -455,7 +455,7 @@ class TestTheScreensThatReadThePass:
         )
 
         applied = press_apply(
-            auth_client, seed_user, fields + ticked + [("ok", str(line.id))], page,
+            auth_client, seed_user, pressing(fields + ticked, line.id), page,
         )
 
         assert applied.status_code == 200, applied.get_data(as_text=True)

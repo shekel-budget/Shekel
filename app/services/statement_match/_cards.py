@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING
 
 from ._bars import CreationBar
 from ._came_back import aimed_again
-from ._panel import AddAct, AddTab, VerbPanel
+from ._panel import AddAct, AddTab, MatchTab, VerbPanel
 from ._rules import is_inflow
 from ._sentence import NAMED_ROW_LIMIT, Span, choose
 from ._sentence import for_card_payment, for_income_placement
@@ -272,9 +272,10 @@ class LineCard:
         **Nor where the books may already hold the line** (ruling#5151): what
         one click would add could be money counted twice, and the rows it could
         be are in the panel, beside the box that answers for them.  **Nor on a
-        card that came back**: its sentence is the rule's suggestion and its
-        control holds what the owner picked, which can be somewhere else, or
-        another verb altogether (a refused TRANSFER, task#5524).
+        card that came back**: its sentence is the app's suggestion and its
+        control holds what the owner picked, which can be somewhere else, other
+        rows (a refused MATCH, task#7669), or another verb altogether (a refused
+        TRANSFER, task#5524).
 
         **Nor where the verb suggested is TRANSFER** (task#5274): its act
         names the account at the other end, and nothing justifies one the
@@ -295,76 +296,49 @@ class LineCard:
             return False
         if self.came_back or self.suggested is Verb.TRANSFER:
             return False
-        if self.panel.proposal_asks:
+        if self.panel.match.asks:
             return False
         return self.panel.offer_for(self.suggested).is_open
 
     @property
     def came_back(self) -> bool:
-        """Return whether this card is an ADD or a TRANSFER the last press refused.
+        """Return whether this card is an act the last press refused, drawn again.
 
         It is drawn open, as its owner left it (:mod:`._came_back`).  Only a
         line that can still be added comes back on ADD, and what such a line
         suggests, if anything, is ADD, so :attr:`opens_on` needs no arm for
         it.  A TRANSFER comes back where its line still offers one
-        (task#5524), whatever the line suggests, so it has one.
+        (task#5524) and a MATCH where it waits for its owner (task#7669),
+        whatever the line suggests, so each has one.
 
         Returns:
-            Whether its ADD tab or its TRANSFER tab holds one.  One press
-            submits one verb a line, so never both.
+            Whether its ADD, its TRANSFER or its MATCH is one.  One press
+            submits one verb a line, so never two.
         """
         add, transfer = self.panel.add, self.panel.transfer
-        return (add is not None and add.refused is not None) or (
-            transfer is not None and transfer.came_back is not None
-        )
+        return self.panel.match.came_back or (
+            add is not None and add.refused is not None
+        ) or (transfer is not None and transfer.came_back is not None)
 
     @property
     def takes_ok(self) -> bool:
-        """Return whether this card can be consented to at all.
+        """Return whether this card can be told to do anything at all.
 
-        Plan step ``bank_import:X-gj-1b``.  **The question the CHECKBOX asks,
-        and it is not the one :attr:`offers_ok` asks.**  ``offers_ok`` says
-        whether the SUMMARY shows a one-click OK button -- a verb was
-        justified and its door exists.  This says whether the card has any act
-        to consent to at all, which is what decides whether the ``ok``
-        checkbox is in the document.
-
-        **They were one question until an adversarial review measured what
-        that cost.**  The panel renders its primary button as a
-        ``<label for="ok-N">`` inside every open verb pane, and the checkbox
-        it points at was rendered only where ``offers_ok`` -- so a card with no
-        suggestion rendered a button pointing at an element that was not in the
-        document.  Measured 2026-08-30 on a restored production clone: **31 of
-        248 cards**, and on those the primary act was dead in a browser -- an
-        inflow could never be recorded, an unruled swipe could never become a
-        purchase, a parked payment could never be group-matched -- with the
-        whole suite green, because every acting test hand-appended an ``ok``
-        value a browser could not have produced.
+        **It is not the question :attr:`offers_ok` asks.**  That says whether the
+        SUMMARY shows a one-click OK: a verb was justified and its door exists.  This
+        says whether the card has any act, which is what decides whether its act control
+        is in the document.  They were one question until an adversarial review measured
+        what that cost (plan step ``bank_import:X-gj-1b``, 2026-08-30): the panel's
+        buttons are labels for that control, so on 31 of 248 cards, each with an act and
+        no suggestion, they pointed at nothing and the act was dead in a browser.
 
         Returns:
             Whether any verb's door would accept this line
-            (:attr:`~._panel.VerbPanel.open_verbs`).  **It is the set of
-            verbs this card may be consented TO**, which is what decides
-            whether the ``ok`` checkbox is in the document.  TRANSFER is open
-            wherever an account could be its other end (task#5274); SKIP is
-            open on most cards since plan step ``bank_import:X-gj-4b``, and on
-            a card with no other act it is what puts the checkbox there at
-            all.  *This read
-            "TRANSFER and SKIP have no door so they are never open", and
-            called this "exactly the set whose panes render a submitting
-            control" -- that step falsified both*: an open SKIP pane renders
-            no control of its own, because the verb takes no argument, and
-            the footer's verb-named button is what submits it.  An open MATCH
-            always offers the row list, and an open ADD always carries an
-            :class:`~._panel.AddTab` -- a card whose ADD has no act states its
-            refusal through ``add_waits`` instead, which shuts the verb.
-            Measured on the same 248 cards: this predicate and *a pane renders
-            a control* agree on every one, with no disagreement.
+            (:attr:`~._panel.VerbPanel.open_verbs`), which is the set the control offers.
 
-            ``False`` is reachable and is the holding state ruling **R-HQ**
-            names: a parked card payment on an account whose every row is
-            already explained has no act, so it takes no OK and its panel is a
-            disclosure.
+            ``False`` is reachable and is the holding state ruling **R-HQ** names: a
+            parked card payment on an account whose every row is already explained, with
+            no account a transfer could name, has no act, and its panel is a disclosure.
         """
         return bool(self.panel.open_verbs)
 
@@ -388,8 +362,9 @@ class LineCard:
           only act they have behind a tab.
 
         A TRANSFER the last press refused opens on TRANSFER before either
-        (task#5524): the owner pressed it, and an ADD a rule suggests is not
-        what they left the card on.
+        (task#5524), and a MATCH it refused on MATCH (task#7669): the owner
+        pressed it, and an ADD a rule suggests is not what they left the card
+        on.
 
         Returns:
             The :class:`~._verbs.Verb` whose tab opens.  A card with NO open
@@ -402,6 +377,8 @@ class LineCard:
         transfer = self.panel.transfer
         if transfer is not None and transfer.came_back is not None:
             return Verb.TRANSFER
+        if self.panel.match.came_back:
+            return Verb.MATCH
         if self.suggested is not None:
             return self.suggested
         open_verbs = self.panel.open_verbs
@@ -571,7 +548,7 @@ def proposal_card(
         proposal: The proposal, which names exactly one line -- every tier
             constructs ``lines=(line,)``.
         asks: Whether it waits for an answer about a payment into a card
-            (:attr:`~._panel.VerbPanel.proposal_asks`).
+            (:attr:`~._panel.MatchTab.asks`).
 
     Returns:
         The :class:`LineCard`.
@@ -599,9 +576,8 @@ def proposal_card(
             # was worked out for it -- which is exactly what
             # :data:`~._verbs.ADD_SHUT_BY_A_PROPOSAL` says on the tab.
             add=None,
-            proposal=proposal,
+            match=MatchTab(proposal=proposal, asks=asks),
             transfer=offers.transfer,
-            proposal_asks=asks,
         ),
     )
 
@@ -670,7 +646,7 @@ def creatable_card(
             ),
             answer_door=None,
             add=AddTab.for_purchase(creatable, refused),
-            proposal=None,
+            match=MatchTab(),
             transfer=offers.transfer,
         ),
     )
@@ -781,7 +757,7 @@ def inflow_card(
                     refused=refused,
                 )
             ),
-            proposal=None,
+            match=MatchTab(),
             transfer=offers.transfer,
         ),
     )
@@ -830,7 +806,7 @@ def _barred_panel(
         # destination is resolved, so there is nothing for the tab to offer
         # beyond the refusal its own offer carries.
         add=None,
-        proposal=None,
+        match=MatchTab(),
         transfer=offers.transfer,
     )
 
@@ -942,7 +918,7 @@ def add_shut_card(
     Returns:
         The :class:`LineCard`.  :attr:`LineCard.offers_ok` is False because
         nothing here justifies a verb, and :attr:`LineCard.takes_ok` is True
-        wherever MATCH is open, which is what puts the consent checkbox in the
+        wherever MATCH is open, which is what puts the act control in the
         document for the act this card does have.
     """
     pays_this_card = barred.barred_by is CreationBar.PAYS_THIS_ACCOUNT

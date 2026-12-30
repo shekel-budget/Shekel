@@ -31,13 +31,11 @@ def transfer_data(seed_full_user_data):
         user_id=user.id,
         group_name="Transfers",
         item_name="Incoming",
-        sort_order=90,
     )
     outgoing_cat = Category(
         user_id=user.id,
         group_name="Transfers",
         item_name="Outgoing",
-        sort_order=91,
     )
     db.session.add_all([incoming_cat, outgoing_cat])
     db.session.commit()

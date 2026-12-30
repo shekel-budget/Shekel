@@ -347,47 +347,6 @@ class TestRegisterUser:
             item_names = {c.item_name for c in transfer_cats}
             assert item_names == {"Incoming", "Outgoing"}
 
-    def test_transfer_categories_have_valid_sort_order(self, app):
-        """Transfer categories have unique, non-null sort_order values."""
-        with app.app_context():
-            user = registration_service.register_user(registration_spec(
-                email="xfer_sort@example.com", password="securepass123",
-                display_name="Transfer Sort Test",
-            ))
-            db.session.flush()
-
-            all_cats = db.session.query(Category).filter_by(
-                user_id=user.id
-            ).all()
-            all_orders = [c.sort_order for c in all_cats]
-
-            # All sort_order values are non-null.
-            assert all(o is not None for o in all_orders)
-            # All sort_order values are unique (no collisions).
-            assert len(all_orders) == len(set(all_orders))
-
-            # Transfer categories specifically have valid sort_order.
-            transfer_cats = [c for c in all_cats if c.group_name == "Transfers"]
-            for cat in transfer_cats:
-                assert cat.sort_order is not None
-
-    def test_register_user_categories_have_sort_order(self, app):
-        """register_user() assigns sequential sort_order to its 23 categories (24 before
-        step#1034).
-        """
-        with app.app_context():
-            user = registration_service.register_user(registration_spec(
-                email="sort@example.com", password="securepass123",
-                display_name="Sort Test",
-            ))
-            db.session.flush()
-
-            categories = db.session.query(Category).filter_by(
-                user_id=user.id
-            ).order_by(Category.sort_order).all()
-            orders = [c.sort_order for c in categories]
-            assert orders == list(range(23))
-
     def test_register_user_categories_rollback_on_failure(self, app):
         """register_user() categories are discarded on transaction rollback."""
         with app.app_context():

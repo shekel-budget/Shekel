@@ -18,9 +18,14 @@ from tests._empty import EMPTY_LIST
 from tests._events import all_events
 from tests._filed_lines import an_envelope
 from tests._ledger_rows import a_purchase, a_transaction
-from tests._statement_forms import reconcile_form_fields, reconcile_offerable
+from tests._statement_forms import (
+    choosing,
+    pressing,
+    reconcile_form_fields,
+    reconcile_offerable,
+)
 from tests._statement_rows import a_bank_line, a_rule, an_import
-from tests.test_routes._reconcile_page import choosing, press_apply, reconcile_page, reconcile_url
+from tests.test_routes._reconcile_page import press_apply, reconcile_page, reconcile_url
 
 
 MERCHANT = "Food Lion"
@@ -61,13 +66,11 @@ def _is_open(card):
 
 
 def _filed_in(page, line, destination, *more):
-    """Return the whole form with *line* OK'd to be added to *destination*."""
+    """Return the whole form with *line* pressed to be added to *destination*."""
     fields = choosing(
         reconcile_form_fields(page), f"destination-{line.id}", destination,
     )
-    return choosing(fields, f"verb-{line.id}", "add") + [
-        ("ok", str(line.id)), *more,
-    ]
+    return pressing(fields, line.id, "add") + list(more)
 
 
 def _box(card, line):
@@ -121,16 +124,16 @@ class TestARowLoggedWhileThePageWasOpen:
     def test_the_card_comes_back_open_on_add_as_it_was_left(
         self, groceries, line, answered,
     ):
-        """The envelope picked, the row listed, its box and its OK unticked."""
+        """The envelope picked, the row listed, its box unticked and nothing pressed."""
         card = _card(answered, line.id)
         fields = reconcile_form_fields(card)
 
         assert _is_open(card)
-        assert (f"verb-{line.id}", "add") in fields
+        assert (f"tab-{line.id}", "add") in fields
         assert (f"destination-{line.id}", str(groceries.id)) in fields
         assert "Groceries: weekly shop -$50.00" in card
         assert f"separate-{line.id}" not in dict(fields)
-        assert "ok" not in dict(fields)
+        assert (f"act-{line.id}", "") in fields
 
     def test_ticking_its_box_and_pressing_again_adds_it_once(
         self, auth_client, seed_user, line, answered,
@@ -140,9 +143,7 @@ class TestARowLoggedWhileThePageWasOpen:
 
         after = _pressed(
             auth_client, seed_user,
-            reconcile_form_fields(answered) + [
-                ("ok", str(line.id)), _box(card, line),
-            ],
+            pressing(reconcile_form_fields(answered), line.id) + [_box(card, line)],
             answered,
         )
 
@@ -155,7 +156,7 @@ class TestARowLoggedWhileThePageWasOpen:
         """The control: the box is what the second press turned on."""
         _pressed(
             auth_client, seed_user,
-            reconcile_form_fields(answered) + [("ok", str(line.id))],
+            pressing(reconcile_form_fields(answered), line.id),
             answered,
         )
 
@@ -186,6 +187,21 @@ class TestWhatElseComesBack:
         assert (f"envelope_name-{line.id}", "Shop") in came_back
         assert (f"category_id-{line.id}", rent) in came_back
         assert db.session.query(Transaction).filter_by(name="Shop").count() == 0
+
+    def test_a_name_left_blank_comes_back_blank(self, auth_client, seed_user, line):
+        """Refused for having no name: pressed again it must not make an envelope called None."""
+        rent = str(seed_user["categories"]["Rent"].id)
+        page = reconcile_page(auth_client, seed_user)
+        fields = _filed_in(page, line, "new")
+        for name, value in (("envelope_name", ""), ("category_id", rent)):
+            fields = choosing(fields, f"{name}-{line.id}", value)
+
+        answered = _pressed(auth_client, seed_user, fields, page)
+
+        assert "A new envelope needs both a name and a category" in " ".join(answered.split())
+        came_back = reconcile_form_fields(_card(answered, line.id))
+        assert (f"envelope_name-{line.id}", "") in came_back
+        assert (f"category_id-{line.id}", rent) in came_back
 
     def test_a_box_ticked_over_every_row_still_listed_stays_ticked(
         self, auth_client, seed_user, groceries, line,
@@ -228,10 +244,7 @@ class TestWhatElseComesBack:
 
         answer = _pressed(
             auth_client, seed_user,
-            choosing(
-                reconcile_form_fields(page), f"verb-{deposit.id}", "add",
-            ) + [("ok", str(deposit.id))],
-            page,
+            pressing(reconcile_form_fields(page), deposit.id, "add"), page,
         )
         card = _card(answer, deposit.id)
 
@@ -241,9 +254,7 @@ class TestWhatElseComesBack:
 
         _pressed(
             auth_client, seed_user,
-            reconcile_form_fields(answer) + [
-                ("ok", str(deposit.id)), _box(card, deposit),
-            ],
+            pressing(reconcile_form_fields(answer), deposit.id) + [_box(card, deposit)],
             answer,
         )
         assert sorted(
@@ -273,7 +284,7 @@ class TestAPageDrawnBeforeThis:
 
         _pressed(
             auth_client, seed_user,
-            reconcile_form_fields(answer) + [("ok", str(line.id))], answer,
+            pressing(reconcile_form_fields(answer), line.id), answer,
         )
         assert _amounts() == [Decimal("54.12")]
 
@@ -286,7 +297,7 @@ class TestACardTheLinkHadOpened:
         page = auth_client.get(
             f"{reconcile_url(seed_user['account'].id)}?open={line.id}",
         ).get_data(as_text=True)
-        assert (f"verb-{line.id}", "match") in reconcile_form_fields(page)
+        assert (f"tab-{line.id}", "match") in reconcile_form_fields(page)
         a_purchase(
             seed_user, groceries, amount="50.00", description=MERCHANT,
         )
@@ -300,8 +311,8 @@ class TestACardTheLinkHadOpened:
         assert response.status_code == 200
         card = _card(response.get_data(as_text=True), line.id)
         assert _is_open(card)
-        assert (f"verb-{line.id}", "add") in reconcile_form_fields(card)
-        assert (f"verb-{line.id}", "match") not in reconcile_form_fields(card)
+        assert (f"tab-{line.id}", "add") in reconcile_form_fields(card)
+        assert (f"tab-{line.id}", "match") not in reconcile_form_fields(card)
 
 
 class TestARulesPickAndTheOwners:

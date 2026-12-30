@@ -519,7 +519,7 @@
           <div class="mb-3">
             <label class="form-label" for="add_txn_category">Category</label>
             <select id="add_txn_category" name="category_id" class="form-select" required>
-              {% for cat in categories %}
+              {% for cat in categories|sort(attribute='display_name') %}
               <option value="{{ cat.id }}">{{ cat.display_name }}</option>
               {% endfor %}
             </select>

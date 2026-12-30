@@ -115,7 +115,6 @@ def _read_figures(
         categories=(
             db.session.query(Category)
             .filter_by(user_id=balance_ctx.user_id)
-            .order_by(Category.group_name, Category.item_name)
             .all()
         ),
     )

@@ -77,7 +77,7 @@ def matches_of(side_ids: Collection[int]) -> dict[int, NamedMatch]:
         db.session.execute(
             select(StatementMatchMember.transaction_entry_id, StatementMatchMember.match_id)
             .where(StatementMatchMember.transaction_entry_id.in_(side_ids))
-        ).tuples().all()
+        ).all()
     )
     if not match_ids:
         return {}

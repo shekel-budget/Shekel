@@ -81,7 +81,8 @@ def box_of(goals: Sequence[SavingsGoal], named: Sequence[PartWanted]) -> GoalBox
     """Return the box of the account whose active *goals* these are, for what is *named*.
 
     A part naming a goal that was deleted is left out: its money is the rest's
-    (``savings_dashboard_service._goal_money._divide``).
+    (``savings_dashboard_service._goal_money._divide``).  So is an amount of the goal that gets
+    what is left, one given everything else since: the two are one goal's money.
 
     Args:
         goals: Every active goal of one account.
@@ -89,9 +90,12 @@ def box_of(goals: Sequence[SavingsGoal], named: Sequence[PartWanted]) -> GoalBox
     """
     by_id = {goal.id: goal for goal in goals}
     there = {part.goal_id: part.amount for part in named if part.goal_id in by_id}
-    amounts = {goal_id: amount for goal_id, amount in there.items() if amount is not None}
     the_rest = next((goal for goal in goals if goal.takes_the_rest), None)
     takes = next((by_id[goal_id] for goal_id, amount in there.items() if amount is None), the_rest)
+    amounts = {
+        goal_id: amount for goal_id, amount in there.items()
+        if amount is not None and (takes is None or goal_id != takes.id)
+    }
     return GoalBox(
         goals=tuple(goals), amounts=amounts, all_to=None if amounts else takes,
         left_to=takes if amounts else the_rest,

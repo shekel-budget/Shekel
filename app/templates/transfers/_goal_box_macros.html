@@ -1,0 +1,94 @@
+{# Which goal of a savings account a transfer is for, or comes out of (step#7072, ruling#7655):
+   asked on the transfer form and in the popup, where the account has more than one goal.
+
+   **One box lists the goals, and its last choice, "Split it between goals", opens an amount
+   for each** (ruling#7676).  The goal that gets what they leave has no amount to type: it is
+   the one with everything else in the account, unless a split says another.
+
+   `box` is `app/services/goal_box.py`'s `GoalBox`, and `app/schemas/validation/goal_box.py`
+   reads the fields, each named by its side ("from" or "to") and its account.
+   `static/js/goal_box.js` turns off what is out of view, so none of it is drawn `disabled`
+   (step#4991). #}
+
+{# What the box asks, of one planned and of one paid. #}
+{% set ASKS = {
+  'from': {'planned': 'Which goal does it come out of?', 'paid': 'Which goal did it come out of?'},
+  'to': {'planned': 'Which goal is it for?', 'paid': 'Which goal was it for?'},
+} %}
+
+{# One account's box.
+
+   Expected:
+     id    -- the prefix of its ids.
+     asks  -- the question.
+     small -- the popup's size.
+     only_for -- the id of the list of accounts it is shown for one choice of, or none.
+     shown -- whether it is in view as drawn.
+     note  -- the words under it, or none. #}
+{% macro _goal_box(id, side, account_id, box, asks, small=false, only_for=none, shown=true, note=none) %}
+{% set its = side ~ '_goal' %}
+<fieldset class="mb-{{ '2' if small else '3' }}{{ '' if shown else ' d-none' }}" data-goal-box
+          {%- if only_for %} data-only-for="{{ only_for }}" data-account-id="{{ account_id }}"{% endif %}>
+  <label class="form-label{{ ' mb-0 small' if small else '' }}" for="{{ id }}">{{ asks }}</label>
+  <select id="{{ id }}" name="{{ its }}-{{ account_id }}" class="form-select{{ ' form-select-sm' if small else '' }}"
+          data-goal-pick{% if note %} aria-describedby="{{ id }}-note"{% endif %}>
+    {% if box.left_to is none %}
+    <option value=""{{ ' selected' if box.all_to is none and not box.is_split else '' }}>No goal</option>
+    {% endif %}
+    {% for goal in box.goals|sort(attribute='name') %}
+    <option value="{{ goal.id }}"{{ ' selected' if box.all_to is not none and goal.id == box.all_to.id else '' }}>
+      {{- goal.name }}{{ ' (everything else)' if goal.takes_the_rest else '' -}}
+    </option>
+    {% endfor %}
+    <option data-splits value="split"{{ ' selected' if box.is_split else '' }}>Split it between goals</option>
+  </select>
+  <fieldset class="goal-parts{{ ' small' if small else '' }}{{ '' if box.is_split else ' d-none' }}" data-goal-parts>
+    <legend class="visually-hidden">Each goal's part</legend>
+    {% for goal in box.goals|sort(attribute='name') if box.left_to is none or goal.id != box.left_to.id %}
+    <div class="goal-parts__goal">
+      <label for="{{ id }}-{{ goal.id }}">{{ goal.name }}</label>
+      <div class="input-group{{ ' input-group-sm' if small else '' }}">
+        <span class="input-group-text">$</span>
+        <input type="number" step="0.01" min="0.01" inputmode="decimal" class="form-control{{ ' form-control-sm' if small else '' }}"
+               id="{{ id }}-{{ goal.id }}" name="{{ its }}_amount-{{ account_id }}-{{ goal.id }}"
+               value="{{ box.amounts.get(goal.id, '') }}">
+      </div>
+    </div>
+    {% endfor %}
+    <div class="goal-parts__goal">
+      <span>{{ 'No goal' if box.left_to is none else box.left_to.name }}</span>
+      <span class="text-muted">what is left</span>
+    </div>
+    <input type="hidden" name="{{ its }}_left-{{ account_id }}" value="{{ '' if box.left_to is none else box.left_to.id }}">
+  </fieldset>
+  {% if note %}
+  <div class="form-text" id="{{ id }}-note">{{ note }}</div>
+  {% endif %}
+</fieldset>
+{% endmacro %}
+
+{# The transfer form's: one for each account of `boxes` that `side`'s list offers, the chosen
+   one's in view.
+
+   Expected:
+     boxes  -- `{account id: GoalBox}`, one side's of the route's `goal_boxes`.
+     chosen -- the account the list opens on, or none.
+     is_on  -- the account the transfer is on now, or none for a new one.
+     note   -- what is said under that account's, or none. #}
+{% macro goal_boxes_on_the_form(side, boxes, chosen, is_on, note) %}
+{% for account_id, box in boxes.items() %}
+{{ _goal_box(side ~ '-goal-' ~ account_id, side, account_id, box, ASKS[side]['planned'],
+             only_for=side ~ '_account_id', shown=account_id == chosen,
+             note=note if account_id == is_on else none) }}
+{% endfor %}
+{% endmacro %}
+
+{# The popup's: one for each of the transfer's two accounts that has one. #}
+{% macro goal_boxes_in_the_popup(xfer, goal_boxes, is_paid) %}
+{% for side in ('from', 'to') %}
+{% for account_id, box in goal_boxes[side].items() %}
+{{ _goal_box(side ~ '-goal-of-' ~ xfer.id, side, account_id, box,
+             ASKS[side]['paid' if is_paid else 'planned'], small=true) }}
+{% endfor %}
+{% endfor %}
+{% endmacro %}

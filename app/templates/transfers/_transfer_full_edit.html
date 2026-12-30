@@ -4,6 +4,7 @@
 {% from "_opening_question.html" import opening_in_popup %}
 {% from "grid/_refusal_banner.html" import page_refusal_banner %}
 {% from "grid/_grid_row_macros.html" import says_its_paycheck %}
+{% from "transfers/_goal_box_macros.html" import goal_boxes_in_the_popup %}
 {# Transfer full edit popover -- renders inside #txn-popover container.
    Contains amount, status, category, notes, and quick status action buttons.
    Form submits via HTMX PATCH targeting the original cell by ID.
@@ -210,6 +211,7 @@
     </div>
     {% endif %}
 
+    {{ goal_boxes_in_the_popup(xfer, goal_boxes, is_paid=false) }}
     {% include "transfers/_transfer_category_and_notes.html" %}
 
     {# Due Date -- an INPUT on a transfer no rule generated, TEXT on a

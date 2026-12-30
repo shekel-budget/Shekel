@@ -1,11 +1,12 @@
 """Which goal a transfer is for, as each of its pages asks and saves it.
 
-step#7072's task#7661, **ruling#7654** and **ruling#7655**.  Savings is Emergency Fund's, which
-has everything the other goals do not, beside Homeschool and Roof.  The repeat is $250.00 on the
-8th of each month from Jan 8 into it; paydays are every second Friday from Nov 28, 2025, and today
-is Jan 10, so Jan 8's is overdue.
+step#7072's task#7661, **ruling#7654**, **ruling#7655** and **ruling#7676**.  Savings is
+Emergency Fund's, which has everything the other goals do not, beside Homeschool and Roof.  The
+repeat is $250.00 on the 8th of each month from Jan 8 into it; paydays are every second Friday
+from Nov 28, 2025, and today is Jan 10, so Jan 8's is overdue.
 """
 
+import re
 from datetime import date
 from decimal import Decimal
 from typing import NamedTuple
@@ -21,14 +22,21 @@ from app.services import transfer_service
 from app.services.definition_goals import goals_of
 from app.services.template_amount_service import set_amount
 from app.utils.by_day import ByDay
-from tests._definition_edits import as_flashed, post_edit, save_edit
+from tests._definition_edits import as_flashed, edit_door, post_edit, save_edit
+from tests._dropdowns import read_dropdowns
 from tests._empty import EMPTY_LIST
+from tests._form_controls import enabled_form_controls, press
 from tests._goal_splits import a_goal, a_named_goal, a_split, goal_fields, parts_by_name
 from tests._held_clock import signed_in_on
 from tests._other_user_fixtures import add_other_owner
 from tests._recurring_items import empty_savings, recurring_item, row_answering
 from tests._settle_days import undo_payment
-from tests._test_helpers import create_savings_account, rebuild_calendar
+from tests._test_helpers import (
+    create_loan_account,
+    create_savings_account,
+    make_loan_payment_template,
+    rebuild_calendar,
+)
 from tests.oracles.recurrence_baseline import MONTHLY
 
 _JAN_8, _FEB_8, _APR_8 = date(2026, 1, 8), date(2026, 2, 8), date(2026, 4, 8)
@@ -402,3 +410,246 @@ class TestTheTransfersPopup:
 
         assert response.status_code == 409
         assert _for(february) is None
+
+
+def _boxes(html):
+    """Each goal box *html* draws: the words of its lines and the one it opens on, by its name."""
+    return {
+        dropdown.name: (dropdown.words, dropdown.opens_on)
+        for dropdown in read_dropdowns(html).dropdowns if "_goal-" in (dropdown.name or "")
+    }
+
+
+def _in_view(page):
+    """The accounts whose boxes the form draws in view, each as (its list's id, its own id)."""
+    return [
+        (names, int(account_id)) for shown, names, account_id in re.findall(
+            r'<fieldset class="([^"]*)" data-goal-box data-only-for="(\w+)" '
+            r'data-account-id="(\d+)">', page,
+        ) if "d-none" not in shown.split()
+    ]
+
+
+_SPLIT_IT = "Split it between goals"
+_LINES = ["Emergency Fund (everything else)", "Homeschool", "Roof", _SPLIT_IT]
+
+
+class TestWhatTheFormDraws:
+    """The box on the form, and what the form posts of it untouched."""
+
+    @staticmethod
+    def _page(client, url):
+        """The page at *url*."""
+        response = client.get(url)
+        assert response.status_code == 200
+        return response.get_data(as_text=True)
+
+    def test_a_goal_cards_button_opens_it_on_the_goal(self, auth_client, seed_user, world):
+        """Homeschool's button on the Accounts page, and the form it opens saved as it is drawn."""
+        link = f"/transfers/new?to_account={world.savings.id}&to_goal={world.homeschool.id}"
+        assert link.replace("&", "&amp;") in self._page(auth_client, "/savings")
+
+        page = self._page(auth_client, link)
+
+        name = f"to_goal-{world.savings.id}"
+        assert _boxes(page)[name] == (_LINES, "Homeschool")
+        assert _in_view(page) == [("to_account_id", world.savings.id)]
+        assert "Which goal is it for?" in page
+        auth_client.post("/transfers", data=enabled_form_controls(page, "/transfers") | {
+            "name": "To Savings", "amount": "250.00", "recurrence_unit": "",
+            "category_id": seed_user["categories"]["Rent"].id,
+        })
+        made = db.session.query(TransferTemplate).filter_by(name="To Savings").one()
+        assert _for(made) == {"Homeschool": None}
+
+    def test_which_accounts_have_one(self, auth_client, seed_user, world):
+        """Savings on either side; the house fund has one goal, so none (ruling#7655)."""
+        a_goal(empty_savings(seed_user, "House fund"), "Deck")
+        db.session.commit()
+
+        page = self._page(auth_client, "/transfers/new")
+
+        assert _boxes(page) == {
+            f"{side}_goal-{world.savings.id}": (_LINES, _LINES[0]) for side in ("from", "to")
+        }
+        assert not _in_view(page)
+
+    def test_where_no_goal_has_everything_else(self, auth_client, world):
+        """A transfer may be no goal's then, and is until he picks one."""
+        world.emergency.takes_the_rest = False
+        db.session.commit()
+
+        boxes = _boxes(self._page(auth_client, "/transfers/new"))
+
+        assert boxes[f"to_goal-{world.savings.id}"] == (
+            ["No goal", "Emergency Fund", "Homeschool", "Roof", _SPLIT_IT], "No goal",
+        )
+
+    def test_a_split_repeat_saved_as_drawn(self, auth_client, world):
+        """$50.00 and $25.00 in their boxes, Emergency Fund's what is left: a rename keeps it."""
+        split = a_split(
+            world.savings, (world.homeschool, "50.00"), (world.roof, "25.00"),
+            (world.emergency, None),
+        ).id
+        world.repeat.to_goal_split_id = split
+        db.session.commit()
+        door = edit_door(world.repeat)
+
+        page = self._page(auth_client, f"{door}/edit")
+        save_edit(auth_client, world.repeat, name="Put by")
+
+        assert _boxes(page)[f"to_goal-{world.savings.id}"] == (_LINES, _SPLIT_IT)
+        drawn = enabled_form_controls(page, door)
+        assert {
+            name: value for name, (value,) in drawn.items() if name.startswith("to_goal_")
+        } == {
+            f"to_goal_amount-{world.savings.id}-{world.homeschool.id}": "50.00",
+            f"to_goal_amount-{world.savings.id}-{world.roof.id}": "25.00",
+            f"to_goal_left-{world.savings.id}": str(world.emergency.id),
+        }
+        assert _is_called(world, "Put by") and world.repeat.to_goal_split_id == split
+
+    def test_one_that_comes_out_of_a_goal(self, auth_client, seed_user, world):
+        """The repeat turned round, out of Roof: From's box says so, and a rename keeps it."""
+        world.repeat.newest_from_account_id, world.repeat.newest_to_account_id = (
+            world.savings.id, seed_user["account"].id,
+        )
+        split = a_split(world.savings, (world.roof, None)).id
+        world.repeat.from_goal_split_id = split
+        db.session.commit()
+
+        page = self._page(auth_client, f"{edit_door(world.repeat)}/edit")
+        save_edit(auth_client, world.repeat, name="Put by")
+
+        assert _boxes(page) == {
+            f"from_goal-{world.savings.id}": (_LINES, "Roof"),
+            f"to_goal-{world.savings.id}": (_LINES, _LINES[0]),
+        }
+        assert _in_view(page) == [("from_account_id", world.savings.id)]
+        assert _is_called(world, "Put by") and world.repeat.from_goal_split_id == split
+
+    def test_it_says_when_a_change_starts(self, auth_client, seed_user, world):
+        """With the repeat's amount; from today where a loan works that out; never for one time."""
+        payment = make_loan_payment_template(
+            db.session, seed_user, create_loan_account(seed_user, db.session), amount="500.00",
+        )
+        payment.newest_from_account_id = world.savings.id
+        db.session.commit()
+        auth_client.post("/transfers", data={
+            "name": "Refund", "amount": "250.00", "recurrence_unit": "",
+            "from_account_id": seed_user["account"].id, "to_account_id": world.savings.id,
+            "category_id": seed_user["categories"]["Rent"].id,
+            "start_period_id": row_answering(world.repeat, _FEB_8).pay_period_id,
+        })
+        once = db.session.query(TransferTemplate).filter_by(name="Refund").one()
+
+        said = {
+            row.id: [
+                line.strip() for line in self._page(
+                    auth_client, f"{edit_door(row)}/edit",
+                ).splitlines() if "A change here is for transfers due" in line
+            ] for row in (world.repeat, payment, once)
+        }
+
+        assert "from the &#34;Amount effective from&#34; date on, or" in said[world.repeat.id][0]
+        assert "due from today on. Earlier ones keep their goals." in said[payment.id][0]
+        assert [len(said[row.id]) for row in (world.repeat, payment, once)] == [1, 1, 0]
+
+    def test_the_page_that_asks_about_a_row_keeps_it(self, auth_client, world):
+        """February's amount was typed over, so $300.00 asks of it first; its Save says the goal.
+        """
+        february = row_answering(world.repeat, _FEB_8)
+        _press(auth_client, february, amount="275.00", amount_as_rendered="250.00")
+        door = edit_door(world.repeat)
+
+        asked = post_edit(
+            auth_client, world.repeat, amount="300.00", **_for_homeschool(world),
+        ).get_data(as_text=True)
+        assert _for(world.repeat) is None
+        auth_client.post(door, data=enabled_form_controls(asked, door))
+
+        assert _named_by_day(world, _FEB_8, _APR_8) == [{"Homeschool": None}] * 2
+
+
+class TestWhatThePopupDraws:
+    """The box in a transfer's popup, pressed as a browser presses it."""
+
+    @staticmethod
+    def _popup(client, xfer):
+        """*xfer*'s popup."""
+        response = client.get(f"/transfers/{xfer.id}/full-edit")
+        assert response.status_code == 200
+        return response.get_data(as_text=True)
+
+    @pytest.mark.parametrize(("is_paid", "asks"), [
+        (False, "Which goal is it for?"), (True, "Which goal was it for?"),
+    ])
+    def test_it_is_picked_and_split(self, auth_client, world, is_paid, asks):
+        """Homeschool, and then $50.00 of it for Roof with the rest left to Emergency Fund."""
+        february = row_answering(world.repeat, _FEB_8)
+        if is_paid:
+            _pay(february)
+        name = f"to_goal-{world.savings.id}"
+
+        page = self._popup(auth_client, february)
+        assert _boxes(page) == {name: (_LINES, _LINES[0])} and asks in page
+        press(page, "Save", **{name: str(world.homeschool.id)}).send(auth_client)
+        assert _for(february) == {"Homeschool": None}
+
+        page = self._popup(auth_client, february)
+        assert _boxes(page) == {name: (_LINES, "Homeschool")}
+        press(page, "Save", **{
+            name: "split", f"to_goal_amount-{world.savings.id}-{world.roof.id}": "50.00",
+        }).send(auth_client)
+        assert _for(february) == {"Roof": Decimal("50.00"), "Emergency Fund": None}
+        assert _boxes(self._popup(auth_client, february)) == {name: (_LINES, _SPLIT_IT)}
+
+    def test_paid_is_pressed_with_a_goal_picked(self, auth_client, world):
+        """One press pays it and says which goal it was for."""
+        february = row_answering(world.repeat, _FEB_8)
+
+        press(self._popup(auth_client, february), "Paid", **{
+            f"to_goal-{world.savings.id}": str(world.homeschool.id),
+        }).send(auth_client)
+
+        assert _for(february) == {"Homeschool": None}
+        assert "Which goal was it for?" in self._popup(auth_client, february)
+
+    def test_saved_as_drawn_it_changes_nothing(self, auth_client, world):
+        """A note alone: it names nothing still, and follows its repeat still."""
+        february = row_answering(world.repeat, _FEB_8)
+
+        press(self._popup(auth_client, february), "Save", notes="tax").send(auth_client)
+
+        assert _for(february) is None and february.notes == "tax"
+        assert not february.is_override
+
+    @pytest.mark.usefixtures("world")
+    def test_each_account_has_its_own(self, auth_client, seed_user):
+        """Between two savings accounts of two goals each, and none for one with one goal."""
+        house, trips = (
+            create_savings_account(seed_user, db.session, name, Decimal("900.00"))
+            for name in ("House fund", "Trips")
+        )
+        a_goal(house, "Repairs")
+        deck = a_named_goal(house, "Deck")
+        a_goal(trips, "Maine")
+        db.session.commit()
+        auth_client.post("/transfers", data={
+            "name": "Refund", "amount": "250.00", "recurrence_unit": "",
+            "from_account_id": house.id, "to_account_id": trips.id,
+            "category_id": seed_user["categories"]["Rent"].id,
+            "start_period_id": db.session.query(Transfer).first().pay_period_id,
+        })
+        once = db.session.query(Transfer).filter_by(name="Refund").one()
+
+        page = self._popup(auth_client, once)
+        name = f"from_goal-{house.id}"
+        assert _boxes(page) == {
+            name: (["Deck", "Repairs (everything else)", _SPLIT_IT], "Repairs (everything else)"),
+        }
+        assert "Which goal does it come out of?" in page
+        press(page, "Save", **{name: str(deck.id)}).send(auth_client)
+
+        db.session.expire_all()
+        assert parts_by_name(once.from_goal_split_id) == {"Deck": None}

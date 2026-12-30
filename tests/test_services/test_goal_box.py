@@ -96,6 +96,16 @@ class TestTheBox:
 
         assert box.left_to == savings.emergency
 
+    def test_one_whose_goal_was_given_everything_else_since(self, savings):
+        """$50.00 for Homeschool and the rest Homeschool's too: all of it is Homeschool's."""
+        savings.emergency.takes_the_rest = False
+        savings.homeschool.takes_the_rest = True
+
+        box = box_of(savings[1:], [_part(savings.homeschool, "50.00")])
+
+        assert box.all_to == savings.homeschool and not box.is_split
+        assert box.parts == (_part(savings.homeschool),)
+
     def test_a_deleted_goal_is_not_on_it(self, savings):
         """Roof is deleted, and its part with it: all of it is Emergency Fund's again."""
         box = box_of(savings[1:3], [_part(savings.roof, "50.00")])

@@ -565,7 +565,10 @@ class TestOnAPhone:
 
 @pytest.mark.usefixtures("world")
 def test_another_window_closed_loads_nothing(computer):
-    """Add Transaction opened and closed, and the typed balance's window closed unsaved."""
+    """Add Transaction opened and closed, and the typed balance's window closed unsaved.
+
+    Add Transaction asks for its line about the money set aside each time it opens (ruling#7574).
+    """
     window = _type_the_balance(computer)
     _close(computer, window)
     computer.page.locator('[data-bs-target="#addTransactionModal"]').click()
@@ -574,7 +577,7 @@ def test_another_window_closed_loads_nothing(computer):
     computer.settle()
 
     assert not _was_loaded_again(computer)
-    assert not computer.sent
+    assert computer.sent == ["GET /transactions/new/unplanned"]
 
 
 def test_the_same_save_from_the_dashboard(computer, world):

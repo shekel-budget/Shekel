@@ -48,6 +48,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from app.models.account import Account
 from app.models.transfer_template import TransferTemplate
+from app.services.definition_goals import goals_of
 from app.services.goal_splits import side_split_id
 from app.services.money_moved import Share
 from app.services.pay_calendar import DerivedPeriod
@@ -277,7 +278,10 @@ def transfer_moves(
         ),
         *(
             TransferMove(
-                side_split_id(flow.template, is_income=flow.is_income), flow.signed,
+                side_split_id(
+                    goals_of(flow.template).on(flow.priced.unwritten.days.priced_on),
+                    is_income=flow.is_income,
+                ), flow.signed,
             )
             for flow in folded.estimated_flows_through(through)
             if isinstance(flow.template, TransferTemplate)

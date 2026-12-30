@@ -22,6 +22,7 @@ from app.services.transfer_service._endpoints import (
     _apply_endpoint_move,
     _resolve_endpoints,
 )
+from app.services.transfer_service._goal_sides import write_goals
 from app.services.transfer_service._validation import (
     _get_transfer_or_raise,
     assert_restorable,
@@ -137,8 +138,9 @@ def put_a_hidden_one_on(xfer: Transfer, where: Mapping[str, object]) -> None:
         xfer: The hidden transfer, of a definition that repeats.  Written through the ORM
             under its version counter; nothing is flushed here.
         where: The columns to write, by name: the accounts it goes to
-            (``from_account_id``, ``to_account_id``) and its days there (``due_date``,
-            ``on_card_from``).  One left out stands.
+            (``from_account_id``, ``to_account_id``), the goals of each it is for
+            (``from_goal_split_id``, ``to_goal_split_id``) and its days there
+            (``due_date``, ``on_card_from``).  One left out stands.
 
     Raises:
         NotFoundError: An account is not its owner's.
@@ -146,6 +148,7 @@ def put_a_hidden_one_on(xfer: Transfer, where: Mapping[str, object]) -> None:
         ValueError: *xfer* is paid.  An archive hides none.
     """
     _apply_endpoint_move(xfer, _resolve_endpoints(xfer, xfer.user_id, dict(where)))
+    write_goals(xfer, where)
     if "due_date" in where:
         xfer.stated_due_date = where["due_date"]
     if "on_card_from" in where:

@@ -60,15 +60,15 @@ logger = logging.getLogger(__name__)
 class TransferSpec:  # pylint: disable=too-many-instance-attributes
     """The canonical inputs for creating a transfer.
 
-    Bundles the seventeen fields :func:`create_transfer` needs into one
+    Bundles the nineteen fields :func:`create_transfer` needs into one
     cohesive value object so the sole transfer-creation path takes a
-    single argument rather than a seventeen-field signature.  Every field
+    single argument rather than a nineteen-field signature.  Every field
     is read by ``create_transfer`` and supplied together by every caller
     (the new-transfer route, the recurrence engine, the materialize path)
     -- this is one "transfer to create" request, mirroring the columns
     of the ``Transfer`` row it produces.
 
-    Pylint: ``too-many-instance-attributes`` (17/7) -- these are the
+    Pylint: ``too-many-instance-attributes`` (19/7) -- these are the
     irreducible inputs of one creation request, read as a flat unit by
     the single consumer; there is NO cohesive sub-group to nest, so
     splitting would fragment one concept for no gain.  Mirrors the
@@ -128,6 +128,10 @@ class TransferSpec:  # pylint: disable=too-many-instance-attributes
         first_due_on: The day the repeat writing this transfer gives it
             (**ruling#5109**), from the transfer recurrence engine; ``None`` from every
             other caller.
+        from_goal_split_id: Which goals of the account the money leaves it is for, a split of
+            that account (:func:`app.services.goal_splits.split_for`), or ``None`` for the
+            goal that has the rest of it.
+        to_goal_split_id: Which goals of the account it goes to, likewise.
     """
 
     user_id: int
@@ -147,6 +151,8 @@ class TransferSpec:  # pylint: disable=too-many-instance-attributes
     series_number: int | None = None
     on_card_from: date | None = None
     first_due_on: date | None = None
+    from_goal_split_id: int | None = None
+    to_goal_split_id: int | None = None
 
 
 def create_transfer(spec: TransferSpec) -> Transfer:
@@ -279,6 +285,8 @@ def create_transfer(spec: TransferSpec) -> Transfer:
         series_number=spec.series_number,
         on_card_from=spec.on_card_from,
         first_due_on=spec.first_due_on,
+        from_goal_split_id=spec.from_goal_split_id,
+        to_goal_split_id=spec.to_goal_split_id,
         is_override=False,
         is_deleted=False,
     )

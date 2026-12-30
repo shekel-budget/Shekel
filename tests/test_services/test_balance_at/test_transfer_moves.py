@@ -18,6 +18,7 @@ from app.enums import StatusEnum
 from app.extensions import db
 from app.services import transfer_service
 from app.services.balance_at import BalanceContext, cash_balance_at, transfer_moves
+from app.services.definition_accounts import accounts_of
 from tests._dated_books import a_balance_typed_on
 from tests._empty import EMPTY_LIST
 from tests._goal_splits import a_named_goal, a_split
@@ -170,3 +171,21 @@ class TestWhichSplitASideNames:
         ]
         assert _amounts(savings, date(2026, 5, 21)) == EMPTY_LIST
         assert _amounts(savings, date(2026, 6, 10)) == [Decimal("200.00")] * 2
+
+    def test_one_no_paycheck_is_saved_for_yet_names_what_its_day_does(self, seed_user, savings):
+        """The goals change from Jun 1: 05-22's is for the old ones and 06-05's for the new."""
+        template = make_transfer_template(db.session, seed_user, savings, amount="200.00")
+        old, new = (
+            a_split(savings, (a_named_goal(savings, name), None)) for name in ("Trip", "Car")
+        )
+        for split, since in ((old, None), (new, date(2026, 6, 1))):
+            on = accounts_of(template)
+            transfer_service.write_definition_sides(
+                template, on, {"to_goal_split_id": split.id}, of=on.newest, starts=since,
+            )
+        db.session.commit()
+        ctx = BalanceContext.build(savings.user_id, as_of=_TODAY)
+
+        assert transfer_moves(savings, date(2026, 6, 10), ctx) == [
+            (old.id, Decimal("200.00")), (new.id, Decimal("200.00")),
+        ]

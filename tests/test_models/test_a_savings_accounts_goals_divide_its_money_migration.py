@@ -5,12 +5,14 @@ That the models build the same tables is ``test_schema_parity``'s case, and what
 refuse is ``test_goal_splits``'.
 """
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import text
 
 from app.extensions import db
+from app.models.ended_accounts import TransferEndedAccounts
 from app.models.transfer_template import TransferTemplate
 from tests._card_terms import a_visa
 from tests._goal_splits import a_goal, a_named_goal, a_split
@@ -29,6 +31,7 @@ _ADDED = {
     "savings_goals": {"takes_the_rest", "put_in_by_hand"},
     "transfers": {"from_goal_split_id", "to_goal_split_id"},
     "transfer_templates": {"from_goal_split_id", "to_goal_split_id"},
+    "transfer_ended_accounts": {"from_goal_split_id", "to_goal_split_id"},
 }
 
 
@@ -40,7 +43,7 @@ def _shape():
             "SELECT table_name, column_name, data_type, is_nullable, column_default "
             "FROM information_schema.columns WHERE table_schema = 'budget' "
             "AND table_name IN ('savings_goals', 'transfers', 'transfer_templates', "
-            "'goal_splits', 'goal_split_parts') ORDER BY 1, 2",
+            "'transfer_ended_accounts', 'goal_splits', 'goal_split_parts') ORDER BY 1, 2",
             "SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid) "
             "FROM pg_constraint WHERE connamespace = 'budget'::regnamespace ORDER BY 1, 2",
             "SELECT indexname, indexdef FROM pg_indexes "
@@ -51,7 +54,7 @@ def _shape():
 
 
 def _stored():
-    """Every row of the three tables that were there, without what the migration adds."""
+    """Every row of the four tables that were there, without what the migration adds."""
     return {
         table: [
             {name: value for name, value in row.items() if name not in added}
@@ -85,9 +88,14 @@ def _goals_of_every_kind(seed_user):
     a_goal(retired, "Old car", is_active=False)
     a_goal(retired, "Car")
     a_named_goal(card, "Pay down")
+    for_the_trip = a_split(shared, (trip, None)).id
     db.session.add(TransferTemplate(
         user_id=shared.user_id, name="Put by", newest_from_account_id=retired.id,
-        newest_to_account_id=shared.id, to_goal_split_id=a_split(shared, (trip, None)).id,
+        newest_to_account_id=shared.id, to_goal_split_id=for_the_trip,
+        ended_accounts=[TransferEndedAccounts(
+            until_day=date(2026, 2, 28), from_account_id=retired.id,
+            to_account_id=shared.id, to_goal_split_id=for_the_trip,
+        )],
     ))
     db.session.commit()
     return shared, retired, card
@@ -97,7 +105,7 @@ def _goals_of_every_kind(seed_user):
 def test_the_round_trip():
     """Down drops it all, up makes it again, and nothing that was there moves either way."""
     shape, stored = _shape(), _stored()
-    assert [len(rows) for rows in stored.values()] == [5, 0, 1]
+    assert [len(rows) for rows in stored.values()] == [5, 0, 1, 1]
     assert {("audit_goal_splits",), ("audit_goal_split_parts",)} <= set(shape[3])
 
     run_migration_callable(_MIGRATION.downgrade, db.session)

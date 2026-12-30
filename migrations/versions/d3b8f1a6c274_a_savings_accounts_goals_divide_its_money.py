@@ -7,11 +7,12 @@ Create Date: 2026-12-30
 Step#7072, task#7656 (**ruling#7654**, and the card's Decisions on what a goal has and where a
 split is kept)::
 
-    budget.savings_goals       takes_the_rest, put_in_by_hand   NEW
-    budget.goal_splits         NEW, audited: which goals of an account a transfer is for
-    budget.goal_split_parts    NEW, audited: what one goal gets of it
-    budget.transfers           from_goal_split_id, to_goal_split_id   NEW
-    budget.transfer_templates  the same two   NEW
+    budget.savings_goals            takes_the_rest, put_in_by_hand   NEW
+    budget.goal_splits              NEW, audited: which goals of an account a transfer is for
+    budget.goal_split_parts         NEW, audited: what one goal gets of it
+    budget.transfers                from_goal_split_id, to_goal_split_id   NEW
+    budget.transfer_templates       the same two   NEW
+    budget.transfer_ended_accounts  the same two   NEW
 
 **Why.**  A goal named an account and nothing said which of its money was the goal's, so two
 goals on one account each counted all of it.
@@ -41,7 +42,7 @@ branch_labels = None
 depends_on = None
 
 #: The tables whose two sides name a split, and the account of each side.
-_SIDED = ("transfers", "transfer_templates")
+_SIDED = ("transfers", "transfer_templates", "transfer_ended_accounts")
 _SIDES = ("from", "to")
 
 #: The oldest active goal of each account that is not a debt's takes the rest.
@@ -175,7 +176,7 @@ def _splits() -> None:
 
 
 def _what_a_transfer_is_for() -> None:
-    """Give a transfer and its definition a split for each side, held to that side's account."""
+    """Give a transfer, its definition and what that was a split a side, held to its account."""
     for table in _SIDED:
         for side in _SIDES:
             column = f"{side}_goal_split_id"

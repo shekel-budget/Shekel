@@ -3,8 +3,10 @@ Shekel Budget App -- Goal Splits: which goals of an account a transfer's money i
 
 A transfer and its definition each name a split for each side, or none
 (:mod:`app.models.goal_split`, step#7072, **ruling#7654**), and this module reads them: which
-one a side names (:func:`side_split_id`), an account's splits (:func:`splits_of`), whether any
+ones a row names (:class:`SideGoals`), an account's splits (:func:`splits_of`), whether any
 was made for a goal (:func:`has_named`), and what each goal gets of an amount (:func:`shares`).
+**It makes one too** (:func:`split_for`), of the parts an owner chose, and is where they are
+refused.  What a definition names on a day is :mod:`app.services.definition_goals`'s.
 
 **One function shares out an amount**, whatever the amount is: what a transfer moved, what one
 still planned will move, and what a repeat puts in each month.  A goal the split does not name
@@ -15,22 +17,56 @@ which is a subtraction made once for the whole account
 No Flask imports.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from decimal import Decimal
+from typing import NamedTuple
 
+from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
+from app.models.account import Account
 from app.models.goal_split import GoalSplit, GoalSplitPart
 from app.models.savings_goal import SavingsGoal
 from app.models.transfer import Transfer
-from app.models.transfer_template import TransferTemplate
-from app.utils.money import ZERO
+from app.services.account_category import is_liability_account
+from app.utils.money import ZERO, money_text
 
 
-def side_split_id(named_by: Transfer | TransferTemplate, *, is_income: bool) -> int | None:
+class SideGoals(NamedTuple):
+    """The split each side of a transfer names, under the names a transfer holds them by.
+
+    Attributes:
+        from_goal_split_id: Which goals of the account the money leaves it is for; ``None`` for
+            the one that has the rest of it.
+        to_goal_split_id: Which goals of the account it goes to, likewise.
+    """
+
+    from_goal_split_id: int | None = None
+    to_goal_split_id: int | None = None
+
+    @classmethod
+    def of(cls, row: object) -> "SideGoals":
+        """Return the splits *row* names: a transfer, or a definition's earlier accounts."""
+        return cls(*(getattr(row, side) for side in cls._fields))
+
+
+class PartWanted(NamedTuple):
+    """What an owner said one goal gets of a transfer.
+
+    Attributes:
+        goal_id: The goal.
+        amount: What it gets, or ``None`` for what the other parts leave.
+    """
+
+    goal_id: int
+    amount: Decimal | None
+
+
+def side_split_id(named_by: Transfer | SideGoals, *, is_income: bool) -> int | None:
     """Return the split *named_by* names for the account its money goes to, or leaves.
 
     Args:
-        named_by: A transfer, or the definition of one.
+        named_by: A transfer, or what a definition names on the day one is due
+            (:func:`app.services.definition_goals.goals_of`).
         is_income: Whether the side is the one the money arrives on.
 
     Returns:
@@ -57,6 +93,87 @@ def splits_of(account_ids: Iterable[int]) -> dict[int, GoalSplit]:
         split.id: split for split in
         db.session.query(GoalSplit).filter(GoalSplit.account_id.in_(wanted))
     }
+
+
+def split_for(account: Account, parts: Sequence[PartWanted]) -> GoalSplit | None:
+    """Return the split of *account* that says *parts*, the one there is or a new one.
+
+    **Found before it is made**, since a split is a value (:mod:`app.models.goal_split`): a
+    transfer whose goals were not touched names the split it named, and is not written.
+
+    Args:
+        account: The owner's account the parts divide the money of.
+        parts: What each goal gets, in any order.
+
+    Returns:
+        The split, flushed; ``None`` for no parts, which is the goal's that has the rest.
+
+    Raises:
+        NotFoundError: A part names a goal that is not one of *account*'s, is deleted, or is a
+            debt's, which holds no money.
+        ValidationError: One goal is named twice, two parts are what is left, or a part is no
+            more than ``$0.00``.
+    """
+    if not parts:
+        return None
+    _refuse_parts(account, parts)
+    wanted = set(parts)
+    for split in splits_of([account.id]).values():
+        if {PartWanted(part.goal_id, part.amount) for part in split.parts} == wanted:
+            return split
+    made = GoalSplit(user_id=account.user_id, account_id=account.id)
+    db.session.add(made)
+    # The parts name it, and its account, by its id.
+    db.session.flush()
+    made.parts = [
+        GoalSplitPart(account_id=account.id, goal_id=part.goal_id, amount=part.amount)
+        for part in parts
+    ]
+    db.session.flush()
+    return made
+
+
+def _refuse_parts(account: Account, parts: Sequence[PartWanted]) -> None:
+    """Refuse *parts* that name a goal they may not, or say one thing twice (:func:`split_for`)."""
+    named = {part.goal_id for part in parts}
+    there = set() if is_liability_account(account) else {
+        goal_id for (goal_id,) in db.session.query(SavingsGoal.id).filter(
+            SavingsGoal.id.in_(named),
+            SavingsGoal.account_id == account.id,
+            SavingsGoal.user_id == account.user_id,
+            SavingsGoal.is_active.is_(True),
+        )
+    }
+    if named - there:
+        raise NotFoundError(f"No savings goal {min(named - there)} on account {account.id}.")
+    if len(named) < len(parts):
+        raise ValidationError("Each goal can be named once. Give it one amount and save again.")
+    amounts = [part.amount for part in parts if part.amount is not None]
+    if len(amounts) < len(parts) - 1:
+        raise ValidationError("Only one goal can have what is left of the transfer.")
+    if any(amount <= ZERO for amount in amounts):
+        raise ValidationError("Each goal's part has to be more than $0.00.")
+
+
+def refuse_parts_over(parts: Sequence[PartWanted], amount: Decimal) -> None:
+    """Refuse *parts* that come to more than the *amount* they are parts of.
+
+    Asked where an owner types either one.  A transfer the bank took less of is not asked: what
+    is left is then less, which :func:`shares` says.
+
+    Args:
+        parts: What each goal gets.
+        amount: What the transfer moves, a magnitude.
+
+    Raises:
+        ValidationError: They come to more.
+    """
+    taken = sum((part.amount for part in parts if part.amount is not None), ZERO)
+    if taken > amount:
+        raise ValidationError(
+            f"The goals' parts come to {money_text(taken)}, more than the transfer's "
+            f"{money_text(amount)}."
+        )
 
 
 def has_named(goal: SavingsGoal) -> bool:

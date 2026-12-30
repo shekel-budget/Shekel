@@ -10,7 +10,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services.definition_accounts import accounts_of, moved, write_accounts
+from app.services.definition_accounts import NO_GOALS, accounts_of, moved, write_accounts
 from app.services.statement_match import PurchaseCreation
 from app.services.statement_match._offerable import offerable_templates
 from app.utils.dates import display_today
@@ -35,7 +35,7 @@ def _moves_to(definition, account, starts: date):
     accounts = accounts_of(definition)
     write_accounts(definition, moved(
         accounts, accounts.newest._replace(account_id=account.id), starts,
-    ))
+    ), NO_GOALS)
     db.session.commit()
 
 

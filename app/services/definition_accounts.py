@@ -27,7 +27,8 @@ account as a row does, and :func:`as_the_item_holds_them` is where what it posts
 item's names.
 
 **What a save leaves is worked out once** (:func:`left_by`), for the page that lists what it
-would do and the save alike, and written once (:func:`write_accounts`).
+would do and the save alike, and written once (:func:`write_accounts`), with the goals a
+transfer is for (:mod:`app.services.definition_goals`): an earlier set keeps both.
 
 **A planned row is on the accounts its item gives the day it is due**, so a pass that moves
 one or the other moves the row (:func:`accounts_taken`), but for a row that is its owner's to
@@ -50,7 +51,11 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services._recurrence_common import holds_a_note
+from app.services.goal_splits import SideGoals
 from app.utils.by_day import ByDay
+
+#: What a bill says of goals, which are a transfer's alone.
+NO_GOALS = ByDay(SideGoals())
 
 #: ``{an account as a row and a form name it: as an item holds the one it is on now}``.  A
 #: bill has the first alone and a transfer the other two.
@@ -139,7 +144,8 @@ def accounts_of(definition: object) -> ByDay[MoneyAccounts]:
             line, whose schedule says which paychecks carry it), moves none of its own.
 
     Returns:
-        The newest set and each earlier one.
+        The newest set and each earlier one.  Two it keeps apart because a transfer's goals
+        changed between them (:mod:`app.services.definition_goals`) are one here.
     """
     newest = MoneyAccounts(**{
         name: getattr(definition, attribute, None)
@@ -147,11 +153,11 @@ def accounts_of(definition: object) -> ByDay[MoneyAccounts]:
     })
     # Sorted because a set the save in progress added stands last until the item is loaded
     # again.
-    return ByDay(newest, tuple(
+    return ByDay.of(newest, [
         (ended.until_day, accounts_on(ended)) for ended in sorted(
             getattr(definition, "ended_accounts", ()), key=lambda ended: ended.until_day,
         )
-    ))
+    ])
 
 
 def ended_sets(accounts: ByDay[MoneyAccounts]) -> tuple[EndedSet, ...]:
@@ -224,8 +230,12 @@ def left_by(
 
 def write_accounts(
     definition: TransactionTemplate | TransferTemplate, accounts: ByDay[MoneyAccounts],
+    goals: ByDay[SideGoals],
 ) -> None:
-    """Write *accounts* onto *definition*, the one place an item's are written.
+    """Write *accounts* and *goals* onto *definition*, the one place an item's are written.
+
+    **A set is kept for each last day of either**, since a goal is one of an account: which
+    account the money was on and which goals of it are one fact of a day.
 
     A set kept under the day it had is written in place, since a new row for that day would
     meet the old one's key before it is deleted.
@@ -233,22 +243,31 @@ def write_accounts(
     Args:
         definition: The item.  Written through the ORM and not flushed.
         accounts: What it is on, every account the owner's.
+        goals: Which goals of each a transfer is for, each a split of the account of its day;
+            :data:`NO_GOALS` for a bill.
     """
-    for name, account_id in accounts.newest._asdict().items():
-        attribute = NEWEST_ACCOUNT_ATTRIBUTES[name]
-        if hasattr(type(definition), attribute):
-            setattr(definition, attribute, account_id)
+    _set_those_it_has(definition, {
+        NEWEST_ACCOUNT_ATTRIBUTES[name]: account_id
+        for name, account_id in accounts.newest._asdict().items()
+    } | goals.newest._asdict())
     stored = {ended.until_day: ended for ended in definition.ended_accounts}
-    for until_day, held in accounts.ended:
+    for until_day in sorted({day for one in (accounts, goals) for day, _ in one.ended}):
         row = stored.pop(until_day, None)
         if row is None:
             row = _ended_model(type(definition))(until_day=until_day)
             definition.ended_accounts.append(row)
-        for name, account_id in held._asdict().items():
-            if hasattr(type(row), name):
-                setattr(row, name, account_id)
+        _set_those_it_has(
+            row, accounts.on(until_day)._asdict() | goals.on(until_day)._asdict(),
+        )
     for row in stored.values():
         definition.ended_accounts.remove(row)
+
+
+def _set_those_it_has(row: object, values: Mapping[str, int | None]) -> None:
+    """Set each of *values* on *row* that its table has a column for: a bill's has one account."""
+    for name, value in values.items():
+        if hasattr(type(row), name):
+            setattr(row, name, value)
 
 
 def _ended_model(model: type) -> type:
@@ -374,6 +393,7 @@ __all__ = [
     "EndedSet",
     "MoneyAccounts",
     "NEWEST_ACCOUNT_ATTRIBUTES",
+    "NO_GOALS",
     "accounts_of",
     "accounts_on",
     "accounts_taken",

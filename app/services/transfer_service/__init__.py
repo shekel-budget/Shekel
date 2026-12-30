@@ -125,6 +125,7 @@ from app.services.transfer_service._placed import (
     take_the_places_away,
     transfer_dates_after_move,
 )
+from app.services.transfer_service._goal_sides import write_definition_sides
 from app.services.transfer_service._open_drop import WentDown, went_down
 from app.services.transfer_service._opening_retyped import (
     RetypeAnswer,
@@ -254,4 +255,5 @@ __all__ = [
     "unmodeled_source_refusal",
     "update_transfer",
     "went_down",
+    "write_definition_sides",
 ]

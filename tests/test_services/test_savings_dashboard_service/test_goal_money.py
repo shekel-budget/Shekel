@@ -13,8 +13,9 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.services import savings_dashboard_service
+from app.services import savings_dashboard_service, transfer_service
 from app.services.balance_at import BalanceContext, balance_at
+from app.services.definition_accounts import accounts_of
 from app.services.savings_dashboard_service._goal_money import divided
 from app.services.savings_dashboard_service._tile import tile_reading_on
 from tests._goal_splits import READ_ON, a_goal, a_named_goal, a_split, shared_savings
@@ -212,6 +213,22 @@ class TestWhatGoesIntoEachGoalAMonth:
         }
 
         assert monthly == {"Emergency": Decimal("433.34"), "Trip": Decimal("108.33")}
+
+    def test_a_change_still_to_come_is_not_this_months(self, seed_user, savings):
+        """$50.00 of each is the trip's, 108.33 a month, and none will be from Apr 1."""
+        a_goal(savings, "Emergency")
+        trip = a_named_goal(savings, "Trip")
+        repeat = make_transfer_template(db.session, seed_user, savings, amount="250.00")
+        for split_id, since in (
+            (a_split(savings, (trip, "50.00")).id, None), (None, date(2026, 4, 1)),
+        ):
+            on = accounts_of(repeat)
+            transfer_service.write_definition_sides(
+                repeat, on, {"to_goal_split_id": split_id}, of=on.newest, starts=since,
+            )
+        assert repeat.to_goal_split_id is None
+
+        assert _shown(seed_user["user"].id)["Trip"].monthly_contribution == Decimal("108.33")
 
     def test_a_repeat_naming_no_goal_is_the_rests(self, seed_user, savings):
         """So a goal with nothing coming in says so."""

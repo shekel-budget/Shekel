@@ -36,6 +36,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services import balance_at, obligations_aggregator
 from app.services.balance_at import BalanceContext
 from app.services.definition_accounts import accounts_of, moves_money_in
+from app.services.definition_goals import goals_of
 from app.services.goal_splits import shares, side_split_id, splits_of
 from app.services.savings_dashboard_service._tile import TileReading, tile_reading_on
 from app.utils.money import ZERO, percent_complete, round_money
@@ -251,8 +252,8 @@ def monthly_by_goal(goals: Iterable[SavingsGoal], ctx: BalanceContext) -> dict[i
 
     Every definition priced and filtered as the Recurring page's totals are
     (:func:`app.services.obligations_aggregator.committed_monthly_shares`), on the pass's one
-    day, which also says which account each goes to.  A transfer out of the account lowers no
-    goal's figure here, as it never lowered the account's.
+    day, which also says which account each goes to and which goals it is for.  A transfer out
+    of the account lowers no goal's figure here, as it never lowered the account's.
 
     Args:
         goals: Every active goal of each of their accounts, none on a debt.
@@ -276,7 +277,9 @@ def monthly_by_goal(goals: Iterable[SavingsGoal], ctx: BalanceContext) -> dict[i
     def _share_out(template: TransferTemplate, amount: Decimal) -> dict[tuple, Decimal]:
         """Key the whole of *amount* by the account, and each goal's share by the goal."""
         account_id = _into(template)
-        split = splits.get(side_split_id(template, is_income=True))
+        split = splits.get(
+            side_split_id(goals_of(template).on(ctx.as_of), is_income=True),
+        )
         return {(account_id, None): amount} | {
             (account_id, goal_id): share for goal_id, share in shares(amount, split).items()
         }

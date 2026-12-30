@@ -30,7 +30,6 @@ from app.services.definition_accounts import (
     accounts_of,
     as_the_item_holds_them,
     left_by,
-    write_accounts,
 )
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today
@@ -67,6 +66,7 @@ from app.routes._edit_form_amount import (
     refuse_a_typed_worked_out_amount,
     say_which_later_entry_went,
     state_the_typed_amount,
+    takes_effect_on,
 )
 from app.services.balance_at import BalanceContext
 from app.routes._coming_dates import coming_dates_fragment
@@ -800,9 +800,11 @@ def _apply_update_fields(template, data, calendar, *, begins):
     The update route's field loop, over :data:`_TEMPLATE_UPDATE_FIELDS` --
     the columns a submission may set directly; the amount, the rule and
     ``archived_on`` each have their own door.  The accounts have theirs too, since they are
-    dated (step#5218, :func:`~app.services.definition_accounts.write_accounts`), once each
+    dated (step#5218, :func:`~app.services.transfer_service.write_definition_sides`), once each
     payment on the due dates of a card it leaves has its day written
-    (:func:`~app.services.card_line_left.write_the_days_they_had`).  Its own
+    (:func:`~app.services.card_line_left.write_the_days_they_had`), and with them which goals
+    of each its transfers are for, from the day the amount beside them starts
+    (:func:`~app.services.definition_goals.goals_left_by`, step#7072).  Its own
     function since plan step ``pay_calendar:C18-a`` gave the route one more value to hold
     (its :class:`~app.routes._recurrence_form_refusals.StrandingCheck`),
     past pylint's local-variable threshold.
@@ -815,7 +817,10 @@ def _apply_update_fields(template, data, calendar, *, begins):
     """
     accounts = left_by(template, data)
     write_the_days_they_had(template, accounts, calendar, begins=begins)
-    write_accounts(template, accounts)
+    transfer_service.write_definition_sides(
+        template, accounts, data, of=accounts.newest,
+        starts=takes_effect_on(data) if template.recurs else None,
+    )
     for field, value in data.items():
         if field in _TEMPLATE_UPDATE_FIELDS:
             setattr(template, field, value)

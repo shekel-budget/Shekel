@@ -71,7 +71,9 @@ from app.services.recurrence_engine import (
     resolve_generation_plan,
 )
 from app.services import transfer_service
-from app.services.definition_accounts import accounts_of
+from app.services.definition_accounts import accounts_on
+from app.services.definition_goals import DefinitionSays, goals_followed, goals_of
+from app.services.goal_splits import SideGoals
 from app.services.recurrence import price_series_at
 from app.services.use_the_template import PassAhead
 from app.utils.log_events import (
@@ -168,6 +170,10 @@ class DerivedTransferFields(NamedTuple):
         first_due_on: The day the repeat that WROTE the transfer gave it, or ``None``
             for one no repeat wrote (**ruling#5109**); handed back unchanged to a
             transfer that exists.
+        from_goal_split_id: Which goals of the account the money leaves it is for, by the day
+            it is due (:func:`~app.services.definition_goals.goals_of`, step#7072), or
+            ``None`` for the goal that has the rest.
+        to_goal_split_id: Which goals of the account it goes to, likewise.
     """
 
     from_account_id: int
@@ -178,6 +184,8 @@ class DerivedTransferFields(NamedTuple):
     due_date: date | None
     on_card_from: date | None
     first_due_on: date | None
+    from_goal_split_id: int | None
+    to_goal_split_id: int | None
 
 
 def _derive_row_fields(template, dates: RowDates) -> DerivedTransferFields:
@@ -193,7 +201,8 @@ def _derive_row_fields(template, dates: RowDates) -> DerivedTransferFields:
     transaction twin and for its reason: on a card they turn on the day the row came
     onto it, which the pass settles
     (:class:`~app.services.card_row_dates.RowDating`).  **The two accounts are the
-    ones its item is between that day**, as a bill's one is (step#5218).
+    ones its item is between that day**, as a bill's one is (step#5218), and its goals
+    are those it is for.
 
     Args:
         template: The
@@ -204,16 +213,17 @@ def _derive_row_fields(template, dates: RowDates) -> DerivedTransferFields:
     Returns:
         The :class:`DerivedTransferFields` this definition says about such a row.
     """
-    accounts = accounts_of(template).on(dates.off_a_card)
+    says = DefinitionSays.on(template, dates.off_a_card)
     return DerivedTransferFields(
-        from_account_id=accounts.from_account_id,
-        to_account_id=accounts.to_account_id,
+        from_account_id=says.accounts.from_account_id,
+        to_account_id=says.accounts.to_account_id,
         name=template.name,
         category_id=template.category_id,
         amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
         due_date=dates.due_date,
         on_card_from=dates.on_card_from,
         first_due_on=dates.first_due_on,
+        **says.goals._asdict(),
     )
 
 
@@ -752,7 +762,8 @@ def _put_on_its_definitions_accounts(xfer: Transfer, due: date) -> None:
     """Put unpaid *xfer* on the two accounts its definition gives a transfer due *due*.
 
     Both at once, so the pair is always one the definition has (task#6540): the owner's
-    "Move" and an unarchive both make it the transfer as saved.  Into a
+    "Move" and an unarchive both make it the transfer as saved, and for the goals its
+    definition names there (:func:`~app.services.definition_goals.goals_followed`).  Into a
     card it is dated as a bill's row put on one is
     (:meth:`~app.services.card_row_dates.RowDating.of_a_row_put_here`, ruling#2965).
 
@@ -765,15 +776,17 @@ def _put_on_its_definitions_accounts(xfer: Transfer, due: date) -> None:
         due: See :attr:`~app.services.recurrence_engine.AnswerActs.put_on_its_accounts`.
     """
     dates = RowDating.of(xfer.template).of_a_row_put_here(xfer, due)
-    accounts = accounts_of(xfer.template).on(due)
+    says = DefinitionSays.on(xfer.template, due)
     where = {
         name: value for name, value in (
-            ("from_account_id", accounts.from_account_id),
-            ("to_account_id", accounts.to_account_id),
+            ("from_account_id", says.accounts.from_account_id),
+            ("to_account_id", says.accounts.to_account_id),
             ("due_date", dates.due_date),
             ("on_card_from", dates.on_card_from),
         ) if getattr(xfer, name) != value
-    }
+    } | goals_followed(
+        xfer, says.accounts, goals_of(xfer.template).on(xfer.day_off_a_card), says,
+    )
     if xfer.is_deleted:
         transfer_service.put_a_hidden_one_on(xfer, where)
     else:
@@ -781,12 +794,15 @@ def _put_on_its_definitions_accounts(xfer: Transfer, due: date) -> None:
 
 
 def _hand_a_transfer_back(xfer: Transfer, keeps_its_hold: bool) -> None:
-    """Hand *xfer* back to its definition, priced by it.
+    """Hand *xfer* back to its definition, priced by it and for the goals it names.
 
     ONE statement rather than a flag plus a figure plus a claim about who authored it (ruling
     **R-BAL11**): the ownership names TEMPLATE, so the transfer stores nothing and reads
     its series, and both legs read the transfer.  ``is_override`` rides with it still,
     because the flag means *this row is the OWNER's, not the rule's* (plan step X-au-h).
+
+    **The goals its owner picked go with it** (step#7072), on each side that is on the
+    definition's account: those of an account it was moved to stay its own.
 
     Args:
         xfer: The transfer, naming a definition.
@@ -796,6 +812,10 @@ def _hand_a_transfer_back(xfer: Transfer, keeps_its_hold: bool) -> None:
     transfer_service.update_transfer(
         xfer.id, xfer.user_id, is_override=keeps_its_hold,
         amount_ownership=derived_ownership(AmountSourceEnum.TEMPLATE),
+        **goals_followed(
+            xfer, accounts_on(xfer), SideGoals.of(xfer),
+            DefinitionSays.on(xfer.template, xfer.day_off_a_card),
+        ),
     )
 
 

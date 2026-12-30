@@ -1,0 +1,10 @@
+{#- By how much the goals of one account have more than it holds (step#7072, ruling#7654's 2A):
+    said, and never settled for him.  Over the goals on /savings and on the dashboard.
+
+    Context: ``over`` -- the amount; ``holder`` -- the account, as the page names it. -#}
+{% from "_money_macros.html" import money %}
+<div class="goals-over">
+  <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+  <span>Your goals have <strong class="font-mono">{{ money(over) }}</strong> more than {{ holder }} holds.</span>
+  <span>Move money out of a goal to settle it.</span>
+</div>

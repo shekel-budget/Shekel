@@ -76,6 +76,7 @@ from app.services.transfer_service._card_dates import (
     balance_it_came_after,
     say_it_is_not_in,
 )
+from app.services.transfer_service._goal_sides import take_its_repeats_goals
 from app.services.transfer_service._opening_reach import reject_one_planned_later
 from app.services.transfer_service._side_days import (
     NO_DAYS,
@@ -83,6 +84,7 @@ from app.services.transfer_service._side_days import (
     given_days,
 )
 from app.utils.balance_predicates import (
+    reverts_to_projected,
     settled_status_ids,
     touches_settled_band,
 )
@@ -513,6 +515,9 @@ def apply_status_to_all_three(
     moves in one act, since a paid transfer becomes nothing but unpaid
     (``state_machine``).
 
+    **One planned again is for what its repeat says now** (step#7072,
+    :func:`~._goal_sides.take_its_repeats_goals`), but for one its owner changed.
+
     Args:
         transfer: The transfer; only it and its sides' records are written.
         new_status_id: The ``ref.statuses.id`` the transfer moves to.  The
@@ -576,6 +581,8 @@ def apply_status_to_all_three(
         # Paid reads it (step#6229's first Decision).
         say_it_is_not_in(transfer, None if days.after is None else days.after.anchor_id)
         says = status_seam.SideDays((days.given.expense, days.given.income), days.sent_on)
+    if reverts_to_projected(transfer, new_status_id):
+        take_its_repeats_goals(transfer)
     # The sides BEFORE the transfer's status, so the arm reads the status the
     # act is leaving.
     status_seam.sync_side_records(

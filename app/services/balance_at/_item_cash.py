@@ -30,22 +30,32 @@ task#4940).  :func:`expenses_paid_from` adds the same movements without
 what a plan holds back, which the Savings page's average monthly expenses is
 worked from.
 
+**And its transfers alone, by the balance's own days** (step#7072).
+:func:`transfer_moves` lists what each transfer moves on the account through one
+day, so the goals a transfer names have its money from the day the account's
+balance does.
+
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes; all money is
-:class:`~decimal.Decimal`.  Seam-PRIVATE but for :func:`cash_moved_by_item` and
-:func:`expenses_paid_from`.
+:class:`~decimal.Decimal`.  Seam-PRIVATE but for :func:`cash_moved_by_item`,
+:func:`expenses_paid_from` and :func:`transfer_moves`.
 """
 
 from collections.abc import Collection, Iterable, Iterator
+from datetime import date
 from decimal import Decimal
 from itertools import chain
 from typing import TYPE_CHECKING, NamedTuple
 
 from app.models.account import Account
+from app.models.transfer_template import TransferTemplate
+from app.services.definition_goals import goals_of
+from app.services.goal_splits import side_split_id
 from app.services.money_moved import Share
 from app.services.pay_calendar import DerivedPeriod
-from app.services.transfer_legs import PlanItem, cell_key
+from app.services.transfer_legs import PlanItem, TransferLeg, cell_key
 
 from . import _cash_fold
+from ._cash_plan import is_a_transfers_side
 from ._inputs import _require_scenario
 
 if TYPE_CHECKING:
@@ -205,3 +215,76 @@ def expenses_paid_from(
         ),
         _ZERO_MONEY,
     )
+
+
+class TransferMove(NamedTuple):
+    """What one transfer moves on one account, and which of its goals it says that is for.
+
+    Attributes:
+        split_id: The split the transfer, or the definition of one not saved yet, names
+            for its side here (:func:`~app.services.goal_splits.side_split_id`), or ``None``.
+        amount: What it moves the account by, signed into the account.  UNROUNDED.
+    """
+
+    split_id: int | None
+    amount: Decimal
+
+
+def transfer_moves(
+    account: Account, through: date, ctx: "BalanceContext",
+) -> list[TransferMove]:
+    """Return what each transfer moves on *account* by the end of *through*.
+
+    The transfers inside the balance the account's cash fold has that day, each on the day
+    the fold counts it from:
+
+    * one that moved, from the day the balance counts its money
+      (:meth:`~app.services.cash_ledger.CashLedgerWalk.counted_from`), whichever paycheck
+      it was planned for;
+    * one still planned, from the day it lands (:attr:`~._cash_plan._CashPlan.held`): never
+      today or before, so an unpaid one a week overdue is in from tomorrow;
+    * past the last saved paycheck, each one its definition would make there, from the day
+      that lands (:meth:`~._cash_estimate.EstimatedFlow.lands_on`).
+
+    Next month's planned transfer is in none of them, as it is in no balance until then.
+
+    Args:
+        account: The account, session-attached: any but a debt, whose worked-out payment
+            the plan leaves out.
+        through: The day.
+        ctx: The read pass.
+
+    Raises:
+        AmountUnresolvable: When a definition states no price for one *through* reaches past
+            the last saved paycheck.
+        BaselineMissingError: When ``ctx`` carries no scenario.
+        ForeignAccountError: When *account* belongs to another owner.
+    """
+    _require_scenario(ctx)
+    folded = _cash_fold.assembled_fold(account, ctx)
+    moved = [
+        (share.plan, share.amount) for share in folded.walk.moved
+        if isinstance(share.plan, TransferLeg)
+        and folded.walk.counted_from(share.side) <= through
+    ]
+    planned = [
+        (held.item.plan, held.net) for held in folded.plan.held
+        if is_a_transfers_side(held.item) and held.held_from <= through
+    ]
+    return [
+        *(
+            TransferMove(side_split_id(leg.transfer, is_income=leg.is_income), amount)
+            for leg, amount in chain(moved, planned)
+        ),
+        *(
+            TransferMove(
+                side_split_id(
+                    goals_of(flow.template).on(flow.priced.unwritten.days.priced_on),
+                    is_income=flow.is_income,
+                ), flow.signed,
+            )
+            for flow in folded.estimated_flows_through(through)
+            if isinstance(flow.template, TransferTemplate)
+            and flow.lands_on(ctx.as_of) <= through
+        ),
+    ]

@@ -37,6 +37,10 @@ Module map:
   / default).
 * :mod:`app.services.savings_dashboard_service._goals` -- savings-goal
   progress, contributions, and trajectory.
+* :mod:`app.services.savings_dashboard_service._goal_money` -- how the goals of
+  one savings account divide its money (step#7072).  ``goal_money_of`` and
+  ``apart_from_transfers`` are re-exported for the goal door, the acts on a
+  goal's money (``app.services.goal_money_acts``) and the goal form.
 * :mod:`app.services.savings_dashboard_service._metrics` -- emergency-fund
   expenses, the DTI block, and the canonical current-pay producer.
 * :mod:`app.services.savings_dashboard_service._debt_summary` -- the
@@ -108,6 +112,10 @@ Module map:
 # unexported is what made two signatures drop their type hints, against
 # ``.claude/rules/coding.md`` -- an out-of-package annotation had no name it was
 # allowed to say.
+from app.services.savings_dashboard_service._goal_money import (
+    apart_from_transfers,
+    goal_money_of,
+)
 from app.services.savings_dashboard_service._goals import GoalProgress
 from app.services.savings_dashboard_service._debt_summary import DebtSummary
 from app.services.savings_dashboard_service._net_worth import NetWorthRegion
@@ -129,10 +137,12 @@ __all__ = [
     "GoalProgress",
     "NetWorthRegion",
     "TileReading",
+    "apart_from_transfers",
     "compute_account_balance_cell",
     "compute_dashboard_data",
     "compute_debt_summary",
     "compute_goal_progress",
+    "goal_money_of",
     "is_configured_loan",
     "tile_balance_on",
     "tile_reading_on",

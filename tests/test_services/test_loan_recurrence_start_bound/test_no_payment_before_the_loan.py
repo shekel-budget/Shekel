@@ -172,7 +172,7 @@ class TestNoPaymentGeneratesBeforeTheLoan:
         loan holds no payment: the definition created IS its standing payment.
 
         NEGATIVE CONTROL: remove the ``settle_first_occurrence`` call from
-        ``transfers.templates._settle_create_references`` and those three come
+        ``transfers.new._settle_create_references`` and those three come
         back.  It named ``bind_rule_to_loan`` until plan step R7c-b, and that
         control is now FALSE: the derivation moved AHEAD of the rule being
         built (developer ruling 2026-08-15, so nothing is authored and then

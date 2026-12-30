@@ -86,6 +86,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service, transfer_service
 from app.services.amount_ownership import derived_ownership
+from app.services.goal_splits import SideGoals
 from app.services.pay_calendar import DerivedPeriod
 
 
@@ -125,6 +126,8 @@ class OneTimeTransferToPlace:
         amount: What it moves, the definition's first price.
         category_id: What the money is, or ``None``: the column is nullable,
             and the page's schema requires one.
+        goals: Which goals of each account it is for, each side a split of that account
+            (:func:`app.services.goal_splits.split_for`); none where nobody said.
     """
 
     user_id: int
@@ -133,6 +136,7 @@ class OneTimeTransferToPlace:
     name: str
     amount: Decimal
     category_id: int | None
+    goals: SideGoals = SideGoals()
 
 
 def _name_is_taken(user_id: int, name: str) -> bool:
@@ -253,6 +257,7 @@ def place_one_time_transfer(
         newest_to_account_id=spec.to_account_id,
         category_id=spec.category_id,
         name=spec.name,
+        **spec.goals._asdict(),
     )
     db.session.add(definition)
     db.session.flush()
@@ -273,6 +278,7 @@ def place_one_time_transfer(
             occurs_on=due_date,
             on_card_from=on_card_from,
             series_number=template_amount_service.current_series(definition),
+            **spec.goals._asdict(),
         ),
     )
 

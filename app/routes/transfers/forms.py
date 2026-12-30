@@ -43,6 +43,7 @@ from app.routes._render_helpers import (
     transfer_side_boxes,
 )
 from app.routes.transfers._bp import transfers_bp
+from app.routes.transfers._goal_boxes import popup_boxes
 from app.routes.transfers._helpers import _get_owned_transfer, _transfer_as_stored
 from app.utils.digit_strings import parse_row_id
 from app.utils.error_fragments import TRANSFER_NO_LONGER_EXISTS_MSG, designed_error
@@ -261,6 +262,9 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
         # its side's OWN day or left empty for a side borrowing the other's
         # (ruling **R-BAL164**) -- the same producer the PATCH grades by.
         side_boxes=transfer_side_boxes(xfer),
+        # Which goals of each account it is for, where the account has more than one
+        # (step#7072).
+        goal_boxes=popup_boxes(xfer),
         # The settle-day corrections' bounds -- ``max`` from ruling R-EJ,
         # ``min`` from ruling R-EL.  The USER's today via ``display_today()``,
         # never the process's UTC day: the input must not refuse a day

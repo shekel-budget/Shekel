@@ -115,7 +115,9 @@ kill.
   totals add and the grid's subtotals add by paycheck (ruling#4938).
   :func:`expenses_paid_from` adds the recorded half of the same figures, what
   an account's expenses have taken from it so far, which the Savings page's
-  average monthly expenses reads (ruling#4939).  See :mod:`._item_cash`.
+  average monthly expenses reads (ruling#4939), and :func:`transfer_moves` lists
+  what each transfer moves on an account by one day, which its goals share out
+  (step#7072).  See :mod:`._item_cash`.
 * The ASSERTION REPLAY (:func:`assertion_corrections`, its record
   :class:`CashAnchorCorrection`) is published for the LEDGER, which is not a
   screen: each assertion's balance just before it and the jump it booked, over
@@ -368,7 +370,12 @@ from ._card_books import CardBooks, card_books, movements_on_top
 from ._card_owed import InterestCharge
 from ._card_rewards import AutomaticRedemption, CardRewards, CashBackShort
 from ._card_rewards_door import card_rewards, payments_lowered_on
-from ._item_cash import cash_moved_by_item, expenses_paid_from
+from ._item_cash import (
+    TransferMove,
+    cash_moved_by_item,
+    expenses_paid_from,
+    transfer_moves,
+)
 from ._lowered_payments import LoweredPayment
 from ._plan_item_day import plan_item_day
 from ._raised_payments import CloseCharge, RaisedPayment
@@ -627,6 +634,7 @@ __all__ = [
     "statement_closed_on",
     "statements_to_fall_due",
     "tick_day_on_a_card",
+    "transfer_moves",
     "unexplained_drop",
     "unpaid",
 ]

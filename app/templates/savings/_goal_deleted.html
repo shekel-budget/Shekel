@@ -1,0 +1,11 @@
+{#- Where a deleted goal's money goes, said by the question its Delete button asks (step#7072).
+    Nothing for a debt's goal, which has none, or for a goal alone on its account, whose money
+    is the account's as it was.  Every line is trimmed: this is drawn inside an attribute. -#}
+{%- from "_money_macros.html" import money -%}
+{%- set its = goal_money.get(goal.account_id) -%}
+{%- if its is not none and its.goals|length > 1 -%}
+{{- ' ' -}}Its {{ money(its.has[goal.id]) }}
+{%- if goal.takes_the_rest or its.the_rest is none %} will be in no goal
+{%- else %} goes to {{ its.the_rest.name }}
+{%- endif -%}. Nothing moves at the bank.
+{%- endif -%}

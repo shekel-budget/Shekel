@@ -331,14 +331,15 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 
 {#- The words under that figure: how much of how much.  An open one that nothing has
     used is the whole amount, and says nothing.  Where refunds came to more than was
-    bought it holds more than was set aside, and used none of it. -#}
+    bought it holds more than was set aside, and used none of it.  No more than the
+    seventeen characters of "$100 of $350 used": the table's cell cuts longer words off. -#}
 {% macro set_aside_words(es, recorded) -%}
 {% if es.over_budget -%}
 <small class="d-block fs-mini fw-semibold text-danger">{{ money(es.over, cents=false) }} over {{ money(es.budget, cents=false) }}</small>
 {%- elif recorded is not none -%}
 <small class="cell-caption d-block fs-mini">{{ 'none' if es.used < 0 else money(es.used, cents=false) }} of {{ money(es.budget, cents=false) }} used</small>
 {%- elif es.is_used -%}
-<small class="cell-caption d-block fs-mini">left of {{ money(es.budget, cents=false) }}{{ ', with refunds' if es.used < 0 }}</small>
+<small class="cell-caption d-block fs-mini">left {{ 'with refunds' if es.used < 0 else 'of ' ~ money(es.budget, cents=false) }}</small>
 {%- endif %}
 {%- endmacro %}
 

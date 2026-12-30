@@ -102,7 +102,7 @@ class TestItsCell:
 
         page = grid_page(auth_client)
 
-        assert _pieces(page)[_cell_id(unplanned)].text() == "$384 left of $350, with refunds"
+        assert _pieces(page)[_cell_id(unplanned)].text() == "$384 left with refunds"
         assert 'title="$384.40 left of $350.00, with refunds -- Projected"' in page
 
     def test_once_it_is_closed(self, auth_client, seed_user, unplanned):

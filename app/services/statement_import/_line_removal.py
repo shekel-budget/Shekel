@@ -21,9 +21,8 @@ rule, are forgotten.  Each step but the coverage calls the door the import
 delete calls, so what a release, a withdrawal and a forgetting mean is decided
 once; the delete needs no coverage step, because it takes the whole window.
 
-* **The match.**  A line is in at most one (``uq_statement_match_members_line``),
-  but a match may name several lines, and a match is released whole: the
-  others go back to unexplained and stay recorded.  The release takes any row
+* **The match.**  A line is in at most one (``uq_statement_matches_bank_line``),
+  and a match names no other line.  The release takes any row
   the review CREATED from the match (ruling **R-GG**), so this act MOVES MONEY
   exactly where the import delete does.  A release that is refused blocks the
   whole act before anything is written.
@@ -46,7 +45,7 @@ once; the delete needs no coverage step, because it takes the whole window.
   stopped that walk.  An import whose window holds the day without showing
   the line still covers it.
 * **The line.**  Deleting its row takes every sighting, source id and skip it
-  has by cascade, and ``fk_statement_match_members_line_account`` would refuse
+  has by cascade, and ``fk_statement_matches_bank_line`` would refuse
   it while a match still named it: the release above is what makes the delete
   succeed, so that ordering is CHECKED rather than merely observed.
 * **The imports stand.**  Each one that showed the line loses one sighting,
@@ -83,7 +82,7 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.statement_import import BankStatementLine, StatementImport
 from app.models.statement_line_skip import StatementLineSkip
-from app.models.statement_match import StatementMatchMember
+from app.models.statement_match import StatementMatch
 from app.services.bank_file_coverage import withdraw_coverage
 from app.services.statement_match import UndoPlan, release_matches
 
@@ -114,9 +113,9 @@ class RecordedLine:
 class LineRemoval:  # pylint: disable=too-many-instance-attributes
     """What removing one recorded bank line actually did.
 
-    Pylint: ``too-many-instance-attributes`` (11/7) -- eleven because the
+    Pylint: ``too-many-instance-attributes`` (10/7) -- ten because the
     receipt names the line that went (four facts, read before it went) and
-    the seven things its removal undid.  ``ImportRemoval`` carries the same
+    the six things its removal undid.  ``ImportRemoval`` carries the same
     disable for the same reason.
 
     Every count is the act's own, taken as it ran, because afterwards the rows
@@ -132,7 +131,6 @@ class LineRemoval:  # pylint: disable=too-many-instance-attributes
         imports: How many imports showed it.  Each stands, one line fewer,
             and no longer covers :attr:`posted_on` (:mod:`app.services.bank_file_coverage`).
         match_released: Whether a match naming it was released.
-        freed_lines: How many other lines that match named, now unexplained.
         undone: What became of everything that match named or made
             (:class:`~app.services.statement_match.UndoPlan`), empty where no
             match named the line.
@@ -148,7 +146,6 @@ class LineRemoval:  # pylint: disable=too-many-instance-attributes
     description: str
     imports: int
     match_released: bool
-    freed_lines: int
     undone: UndoPlan
     skip_forgotten: bool
     anchors_released: int
@@ -189,30 +186,17 @@ def _owned_lines(
     )
 
 
-def _match_naming(account_id: int, line_id: int) -> "tuple[int | None, int]":
-    """Return the match naming a line, and how many OTHER lines it names.
+def _match_naming(account_id: int, line_id: int) -> "int | None":
+    """Return the one match naming a line, or ``None`` where none does.
 
     Args:
         account_id: The account.
         line_id: The line.
-
-    Returns:
-        ``(match_id, other_lines)``, a line being in at most one match
-        (``uq_statement_match_members_line``); ``(None, 0)`` where none names
-        it.
     """
-    names_a_line = db.session.query(StatementMatchMember.match_id).filter(
-        StatementMatchMember.account_id == account_id,
-        StatementMatchMember.bank_statement_line_id.isnot(None),
-    )
-    match_id = names_a_line.filter(
-        StatementMatchMember.bank_statement_line_id == line_id,
+    return db.session.query(StatementMatch.id).filter(
+        StatementMatch.account_id == account_id,
+        StatementMatch.bank_line_id == line_id,
     ).scalar()
-    if match_id is None:
-        return None, 0
-    return match_id, names_a_line.filter(
-        StatementMatchMember.match_id == match_id,
-    ).count() - 1
 
 
 def _is_skipped(account_id: int, line_id: int) -> bool:
@@ -328,7 +312,7 @@ def remove_line(line_id: int, owner_id: int, account_id: int) -> LineRemoval:
     amount = line.amount
     description = line.description
     showed_it = [sighting.import_id for sighting in line.sightings]
-    match_id, freed_lines = _match_naming(account_id, line_id)
+    match_id = _match_naming(account_id, line_id)
     skipped = _is_skipped(account_id, line_id)
     merchant_ids = orphan_merchants_by_line(account_id).get(line_id, [])
 
@@ -372,7 +356,6 @@ def remove_line(line_id: int, owner_id: int, account_id: int) -> LineRemoval:
         description=description,
         imports=len(showed_it),
         match_released=match_id is not None,
-        freed_lines=freed_lines,
         undone=undone,
         skip_forgotten=skipped,
         anchors_released=anchors_released,

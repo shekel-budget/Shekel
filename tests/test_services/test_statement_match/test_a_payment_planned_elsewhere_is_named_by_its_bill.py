@@ -120,7 +120,7 @@ class TestANearMissIsSuggestedOnlyThereToo:
             line = _an_amazon_line(seed_user, "-120.05")
 
             pairs = [
-                (proposal.lines[0].line_id, proposal.rows[0].row_id)
+                (proposal.line.line_id, proposal.rows[0].row_id)
                 for proposal in review_set(a_scope(seed_user)).proposals
             ]
 

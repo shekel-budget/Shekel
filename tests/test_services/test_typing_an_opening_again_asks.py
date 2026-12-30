@@ -42,7 +42,6 @@ from tests._settle_days import as_paid_before_it_asked
 from tests._test_helpers import (
     an_entered_day,
     restate_opening_equity,
-    typed,
 )
 from tests.test_services.test_a_new_card_and_its_payer_ask import _Paying
 
@@ -322,7 +321,7 @@ class TestWhatItDoesNotAskAbout:
     def test_one_closed_at_nothing(self, again):
         """$0.00 moved no money."""
         savings = again.open()
-        again.paid(savings, True, on=3, figure=typed(Decimal("0.00")))
+        again.paid(savings, True, on=3, figure=Decimal("0.00"))
 
         assert again.again(savings, "800.00") == EMPTY_TUPLE
 

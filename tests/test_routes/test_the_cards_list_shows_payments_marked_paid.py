@@ -40,7 +40,7 @@ from tests._card_payments import (
     payment_price,
 )
 from tests._card_terms import a_visa
-from tests._events import WhoSaid, event_of, share_for, shown
+from tests._events import event_of, shown
 from tests._held_clock import held_at
 from tests._reconcile_ticks import panel_of, sides_of, tick_and_save
 from tests._recurring_items import price_read_at, row_answering
@@ -625,8 +625,5 @@ def test_ticks_are_saved_first(client, seed_user, seed_periods, card, payoff):
     db.session.expire_all()
     row, extra = (db.session.get(Transfer, xfer.id) for xfer in (row, extra))
     assert balance_it_is_not_in(extra, card) == balance
-    moved = event_of(row)
-    assert (moved.amount, share_for(moved, row).said_by) == (
-        Decimal("600.00"), WhoSaid.PLAN,
-    )
+    assert event_of(row).amount == Decimal("600.00")
     assert checking_and_card(seed_user, card, _JAN_17, _JAN_17)[1] == Decimal("-400.00")

@@ -43,11 +43,15 @@ WHERE NOT t.is_deleted
 ORDER BY p.start_date, t.id, a.id
 """
 _SPENT = """
-INSERT INTO budget.transaction_entries
-    (transaction_id, user_id, owner_id, account_id, amount, description, purchased_on,
-     figure_source_id)
-SELECT %(envelope)s, %(owner)s, %(owner)s, %(card)s, %(amount)s, 'Planted', %(day)s, id
-FROM ref.movement_figure_sources WHERE name = 'typed'
+WITH event AS (
+    INSERT INTO budget.financial_events (owner_id, recorded_by_id, occurred_on, description)
+    VALUES (%(owner)s, %(owner)s, %(day)s, 'Planted') RETURNING id, owner_id
+), side AS (
+    INSERT INTO budget.financial_event_sides (event_id, owner_id, account_id)
+    SELECT id, owner_id, %(card)s FROM event
+)
+INSERT INTO budget.financial_event_shares (event_id, owner_id, transaction_id, amount)
+SELECT id, owner_id, %(envelope)s, %(amount)s FROM event
 """
 
 

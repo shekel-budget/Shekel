@@ -2,10 +2,10 @@
 
 A test that starts from "a $40.25 purchase the bank took on Jan 3" records it here, and
 gets back the plain value :mod:`._read` reads for it.  The app writes the rows, so a test
-starts from a state the app can make, and the step that replaces the money tables
-(step#6237) changes the doors and not the tests.
+starts from a state the app can make.
 
-:func:`planted` is the one writer that goes around a door, for a state no door makes.
+:func:`planted` goes around a door, for a state no door makes, and :func:`entered_at` and
+:func:`numbered` say what the database says by itself.
 
 Every act flushes and none commits.  A test ABOUT a door calls that door itself.
 """
@@ -14,15 +14,16 @@ from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 
+from sqlalchemy import text
+
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.statement_import import BankStatementLine
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.models.user import User
-from app.services import transaction_service
+from app.services import money_writer, transaction_service
 from app.services.account_projection import is_revolving
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import governing_anchor
@@ -46,11 +47,8 @@ from app.utils.dates import display_today
 from tests._match_submission import a_submission
 from tests._settle_days import (
     an_entered_day,
-    figure_source_columns,
     press_paid_on_transfer,
     press_undo,
-    settle_day_columns,
-    typed,
 )
 from tests._statement_rows import a_bank_line, an_import
 
@@ -88,7 +86,7 @@ def bought(  # pylint: disable=too-many-arguments
     named = None if account is None else account.id
     ticked = named not in (None, envelope.account_id) and is_revolving(account)
     recorded = create_entry(envelope.id, envelope.user_id if by is None else by.id, EntryDetails(
-        figure=typed(amount), description=description, purchased_on=happened_on,
+        figure=amount, description=description, purchased_on=happened_on,
         settle_day=None if bank_day is None else an_entered_day(bank_day),
         on_card=ticked, card_account_id=named if ticked else None,
         account_id=None if ticked else named,
@@ -117,7 +115,7 @@ def paid(
     """
     _require_open(plan)
     transaction_service.settle_transaction(
-        plan, submitted=None if amount is None else typed(amount),
+        plan, submitted=amount,
         settle_day=None if on is None else an_entered_day(on),
         tender_account_id=None if account is None else account.id,
     )
@@ -188,7 +186,7 @@ def matched(
     offered = [_as_offered(one) for one in what]
     transfers = [one for one in offered if isinstance(one, Transfer)]
     submitted = a_submission(
-        scope, lines=[line],
+        scope, line=line,
         transactions=[one for one in offered if isinstance(one, Transaction)],
         entries=[one for one in offered if isinstance(one, Event)],
         transfers=transfers, residual=difference,
@@ -300,7 +298,7 @@ def entered_at(what: Event, moment: datetime) -> Event:
     the ORDER he did things in says each moment itself.
 
     Args:
-        what: What was recorded.  Of a transfer, both its sides.
+        what: What was recorded.
         moment: When, with its timezone.
 
     Returns:
@@ -308,16 +306,37 @@ def entered_at(what: Event, moment: datetime) -> Event:
     """
     assert moment.tzinfo is not None, "say which timezone the moment is in"
     plan = what.shares[0].plan
-    where = (
-        TransactionEntry.expense_transfer_id == plan.id
-    ) | (
-        TransactionEntry.income_transfer_id == plan.id
-    ) if plan.is_transfer else TransactionEntry.id == what.ref
-    stamped = db.session.query(TransactionEntry).filter(where).update(
-        {TransactionEntry.created_at: moment}, synchronize_session="fetch",
-    )
-    assert stamped, f"nothing is recorded for {what}"
+    db.session.flush()
+    stamped = db.session.execute(text(
+        "UPDATE budget.financial_events SET created_at = :moment WHERE transfer_id = :plan"
+        if plan.is_transfer else
+        "UPDATE budget.financial_events SET created_at = :moment WHERE id = "
+        "(SELECT event_id FROM budget.financial_event_sides WHERE id = :side)"
+    ), {"moment": moment} | ({"plan": plan.id} if plan.is_transfer else {"side": what.ref}))
+    assert stamped.rowcount == 1, f"nothing is recorded for {what}"
+    db.session.expire_all()
     return what
+
+
+def numbered(what: Event, ref: int) -> Event:
+    """Give a purchase the id *ref*, which the database alone hands out.
+
+    For a test that two things of one id are told apart, or that a list is put in order.
+
+    Args:
+        what: What was recorded.
+        ref: The id a page then names it by.
+
+    Returns:
+        It, by that id.
+    """
+    db.session.flush()
+    moved = db.session.execute(text(
+        "UPDATE budget.financial_event_sides SET id = :ref WHERE id = :was"
+    ), {"ref": ref, "was": what.ref})
+    assert moved.rowcount == 1, f"nothing is recorded for {what}"
+    db.session.expire_all()
+    return event(ref)
 
 
 def planted(  # pylint: disable=too-many-arguments
@@ -325,10 +344,10 @@ def planted(  # pylint: disable=too-many-arguments
     account: Account | None = None, bank_day: date | None = None,
     description: str = "Purchase",
 ) -> Event:
-    """Write a purchase the app's door refuses, straight into the tables.
+    """Record a purchase the app's door refuses, by the writer beneath the door.
 
-    **The package's one bare writer, and it asks the door first**: where the door takes the
-    purchase this fails, so no test skips the door's rules for a state the door makes.
+    **It asks the door first**: where the door takes the purchase this fails, so no test skips
+    the door's rules for a state the door makes.
 
     Pylint: ``too-many-arguments`` (7/5) -- :func:`bought`'s, and why it is not that.
 
@@ -351,16 +370,18 @@ def planted(  # pylint: disable=too-many-arguments
             description=description,
         )
     except ValidationError:
-        row = TransactionEntry(
-            transaction_id=plan.id, owner_id=plan.user_id, user_id=plan.user_id,
-            account_id=plan.account_id if account is None else account.id,
-            amount=amount, description=description, purchased_on=happened_on,
-            **settle_day_columns(bank_day), **figure_source_columns(),
+        recorded = money_writer.record(
+            plan,
+            (money_writer.NewSide(
+                plan.account_id if account is None else account.id,
+                None if bank_day is None else an_entered_day(bank_day),
+            ),),
+            money_writer.NewEvent(
+                amount, plan.user_id, name=description, own_day=happened_on,
+            ),
         )
-        db.session.add(row)
         db.session.flush()
-        db.session.expire(plan, ["entries"])
-        return event(row.id)
+        return event(recorded.side_ids[0])
     raise AssertionError(
         f"the app's door takes this purchase, so record it with bought(): {made} "
         f"(planted because: {reason})"

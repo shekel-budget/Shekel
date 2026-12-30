@@ -74,7 +74,7 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
+from app.enums import SettledDayBasisEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
@@ -85,7 +85,6 @@ from app.services.account_projection import is_revolving
 from app.services.cash_ledger import movement_figure_for
 from app.services.money_moved import Share
 from app.services.settle_day import SettleDay
-from app.services.stated_figure import StatedFigure
 from app.utils.log_events import (
     BUSINESS,
     EVT_STATEMENT_LINE_RECORDED,
@@ -103,7 +102,7 @@ from ._container import (
     resolve_destination,
     ActReads,
 )
-from ._resolve import load_lines
+from ._resolve import load_line
 from ._creations import (
     CreatedPurchase,
     PurchaseCreation,
@@ -130,13 +129,13 @@ def _load_line(
     """Return the submitted line, refusing one this door may not record.
 
     **The account scope and the already-matched refusal are
-    :func:`~._resolve.load_lines`', not restated here** (plan step
+    :func:`~._resolve.load_line`'s, not restated here** (plan step
     ``bank_import:X-f6a-3c-2``).  This door records a match like every other,
     so *is this line on this account, and has something already claimed it* has
     to be ONE answer; it carried a second copy of both while that function was
     private, which is two places for a refusal to stop firing.  The
     already-matched half matters here for the same reason it does there:
-    ``uq_statement_match_members_line`` refuses the second act anyway, but it
+    ``uq_statement_matches_bank_line`` refuses the second act anyway, but it
     arrives as an ``IntegrityError`` after a purchase has been created, which
     reaches the user as "Something went wrong" and logs a traceback for an
     ordinary stale page.
@@ -149,9 +148,9 @@ def _load_line(
     **It was *the line must be money LEAVING*, and neither half of that is the
     rule any more** (ruling **bank_import:R-II**, plan step
     ``bank_import:X-gj-2b``).  The REASON was the schema -- *a purchase is an
-    expense (``ck_transaction_entries_positive_amount``), so a deposit or a
-    refund cannot become one* -- and that CHECK is ``amount <> 0`` now, so a
-    refund IS a purchase the table can hold: a negative one, against the
+    expense, so a deposit or a
+    refund cannot become one* -- and it asks only that a purchase is not nothing
+    now, so a refund IS a purchase the table can hold: a negative one, against the
     envelope its merchant rule names.  The TEST was the sign, and plan step
     ``bank_import:X-gj-2b-2`` built the act that files such a line, so the sign
     no longer decides: an inflow whose merchant carries a container answer is a
@@ -192,9 +191,7 @@ def _load_line(
     Raises:
         ValidationError: On any of the three.
     """
-    line = load_lines(
-        scope.account_id, frozenset({creation.line_id}), for_write=True,
-    )[0]
+    line = load_line(scope.account_id, creation.line_id, for_write=True)
     # **An inflow is a purchase only where the owner's own rule claims it**
     # (plan step ``bank_import:X-gj-2b-2``, ruling **R-HT(a)**).  A merchant
     # credit from a merchant whose SPENDING the owner has placed is a refund
@@ -306,16 +303,7 @@ def _born_purchase(
             # ``bank_import:X-gj-2b-2`` is what lets a refund reach this line,
             # and it needed nothing added here to file one.  It was spelled
             # ``-line.amount`` here, the expense arm alone, until X-bi-3b.
-            # The BANK wrote this figure -- the line IS why the purchase
-            # exists -- and the builder says so with the figure itself (plan
-            # step X-bi-3e-1, ruling R-BAL61) rather than leaving the door to
-            # read it off the ``observed`` day beside it.
-            figure=StatedFigure(
-                amount=movement_figure_for(
-                    envelope, Decimal(str(line.amount)),
-                ),
-                source=MovementFigureSourceEnum.OBSERVED,
-            ),
+            figure=movement_figure_for(envelope, Decimal(str(line.amount))),
             # What the BANK NAMES the merchant, not the whole line
             # (:func:`~._offers.merchant_label`).  The app's own purchases are
             # named "Walmart" and "Food Lion", and a purchase called
@@ -325,7 +313,7 @@ def _born_purchase(
             # which the match this door records ties to this purchase.
             # **The LABEL, not the key** (plan step X-f6a-3d): it falls back to
             # the description for a source that names no merchant, because
-            # ``transaction_entries.description`` is NOT NULL and this door
+            # a purchase must have a name and this door
             # calls ``create_entry`` directly.
             description=merchant_label(
                 line.merchant_name, line.description,
@@ -374,7 +362,7 @@ def _match_content(
     """
     candidate = recorded_row(entry, calendar)
     return MatchContent(
-        lines=[line], rows=[candidate],
+        line=line, rows=[candidate],
         created=created_with_its_row(candidate, envelope, created),
     )
 
@@ -468,8 +456,7 @@ def create_purchase_from_line(
     # step ``bank_import:X-gm``, finding **N-325**).  A line the bank dates
     # MADE after it POSTED can become no purchase at all: ``create_entry``
     # refuses the resulting pair through
-    # ``entry_service._reject_settled_before_purchase``, backed by
-    # ``ck_transaction_entries_settled_not_before_purchase`` -- and refuses it
+    # ``entry_service._reject_settled_before_purchase`` -- and refuses it
     # AFTER ``resolve_destination`` may have minted an envelope, which is
     # exactly what the comment above says this module does not do.  The screen
     # withholds the ADD control on the same sentence
@@ -569,7 +556,7 @@ def create_purchase_from_line(
         card_item=creation.card_item,
         # **From the ROW, not from a second copy of the arithmetic.**
         # :func:`_born_purchase` computed the figure from the line and
-        # ``create_entry`` stored it, so reading it back is the one place it is
+        # ``create_entry`` recorded it, so reading it back is the one place it is
         # stated -- and a receipt that recomputed it could report a figure the
         # database does not hold.
         amount=movement_figure_for(envelope, entry.amount),

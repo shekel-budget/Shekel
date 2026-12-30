@@ -14,13 +14,11 @@ from sqlalchemy import text
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services.statement_match import accept_match, release_match
+from app.services.statement_match import release_match
 from tests._events import Made, Plan, all_made, made_by, matched, purchases_of
 from tests._filed_lines import a_purchase_in_a_minted_envelope
 from tests._made_transfers import a_transfer_line, make_transfer
-from tests._match_submission import a_submission
 from tests._plans import a_plan, day_of, savings_of
-from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
 
 
@@ -96,29 +94,6 @@ def test_a_record_handed_on_is_found_by_the_line_that_has_it(seed_user):
     assert made_by(theirs.id) == (
         replace(before, line_ids=frozenset({theirs.id}), account_id=savings.id),
     )
-
-
-def test_a_match_of_two_lines_answers_for_each(seed_user):
-    """Bills of $70.00 and $50.00, lines of $80.00 and $45.00: a row was made for the $5.00."""
-    bills = [
-        a_plan(seed_user, "Electric", Decimal("70.00")),
-        a_plan(seed_user, "Water", Decimal("50.00")),
-    ]
-    statement = an_import(seed_user)
-    first, second = (
-        a_bank_line(seed_user, statement, amount=amount, posted_on=day_of(seed_user, 2))
-        for amount in ("-80.00", "-45.00")
-    )
-    scope = a_scope(seed_user)
-    accept_match(a_submission(
-        scope, lines=[first, second], transactions=bills, residual="-5.00",
-    ), scope)
-
-    [made] = made_by(first.id)
-
-    assert made.line_ids == {first.id, second.id}
-    assert made.what not in {Plan(bill.id) for bill in bills}
-    assert made_by(second.id) == (made,)
 
 
 def test_every_record_is_told_oldest_first(seed_user):

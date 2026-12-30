@@ -150,7 +150,7 @@ class TestTheDefectThisTierExists:
         proposals, undecided = _offered([line], [row])
 
         assert len(proposals) == 1
-        assert proposals[0].lines == (line,)
+        assert proposals[0].line == line
         assert proposals[0].rows == (row,)
         assert proposals[0].difference == Decimal("0.03")
         assert proposals[0].bank_amount == Decimal("-178.29")
@@ -664,7 +664,7 @@ class TestTheTiersInPROPOSE:
         proposals = propose([exact_line, near_line], [row]).proposals
 
         assert len(proposals) == 1
-        assert proposals[0].lines == (exact_line,)
+        assert proposals[0].line == exact_line
 
     def test_a_group_is_never_scored_as_a_near_miss(self):
         """Measured: a subset sum can hit any target.

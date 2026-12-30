@@ -243,7 +243,7 @@ def cash_balance_without_movement(
         ctx: The read pass (its scenario scopes the fold; its ``as_of`` is the
             reader's NOW).
         as_of: The calendar date to value the account at.
-        movement_id: The ``budget.transaction_entries`` row to leave out, a
+        movement_id: The side (``budget.financial_event_sides``) to leave out, a
             dated movement on *account*.
 
     Returns:
@@ -479,7 +479,7 @@ def cash_last_record_on(
     A RECORD is a settled source fact (a row or a transfer leg marked done, a
     purchase dated against one) or a balance assertion (a true-up), read by
     its own day and never by what it moved.  A source fact always moves money
-    (a movement is never ``$0.00``, ``ck_transaction_entries_positive_amount``,
+    (a movement is never ``$0.00``, ``ck_financial_event_shares_amount_real_nonzero``,
     and a transfer closed at ``$0.00`` records no side); a true-up may move
     none, and one agreeing with the records to the cent is still a record,
     because it states a balance for its day.  ruling#2400 put the

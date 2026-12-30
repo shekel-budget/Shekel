@@ -16,6 +16,7 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum, StatusEnum
@@ -24,7 +25,6 @@ from app.models.amount_ownership import AmountOwnership
 from app.models.mixins import reject_settle_instant
 from app.models.ref import AccountType, Status, TransactionType
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import account_service
 from app.services.cash_ledger import (
@@ -49,11 +49,11 @@ from tests._events import transferred
 from tests._test_helpers import (
     add_txn,
     amount_basis_for,
+    constraint_name_from,
     create_savings_account,
     create_settled_transfer,
     one_off_row_of,
     priced_alone,
-    refused_by_database_rule,
 )
 
 
@@ -76,21 +76,17 @@ class TestTransactionEffectiveAmount:
     reachable on an UNSETTLED row and OUTRANKED the plan there, so the class
     pinned "a Projected row with an actual prefers the actual" (case 5A.1) and
     its ``$0.00`` twin (E-12's projected half).  Both are refuted now, and by
-    the STATUS rather than by the record: an unsettled row carrying a recorded
-    figure is perfectly constructible -- it is the RETAINED state a revert
-    leaves behind, the covering movement kept un-dated on purpose (plan step
-    X-bi-3e-2) -- and ``row_valuation.settled_figure`` answers ``None`` for it
-    whatever it still remembers, so such a row is worth its PLAN.  The
-    preference those two cases asserted has no state left to hold in.
+    the STATUS rather than by the record: ``row_valuation.settled_figure``
+    answers ``None`` for an unsettled row, so such a row is worth its PLAN, and
+    an undo takes the payment off (step#6229).  The preference those two cases
+    asserted has no state left to hold in.
 
     The five production rows carrying a figure while unsettled were promoted
     into their PLAN by migration ``e4b8a71c0f36`` -- balance-neutrally, because
     the valuation was already answering the promoted figure.  So the correction
     5A.1 was about is made on ``estimated_amount`` now, which
     ``test_projected_returns_estimated`` grades, and E-12's rule survives on the
-    settled half in ``test_done_with_zero_actual``.  That the retained state is
-    STORABLE and worth nothing is graded in
-    ``tests/test_models/test_settlement_record.py``.
+    settled half in ``test_done_with_zero_actual``.
     """
 
     def _make_txn(self, seed_user, seed_periods, status_name, estimated, actual=None):
@@ -145,23 +141,11 @@ class TestTransactionEffectiveAmount:
         here covered: a soft-deleted row is worth nothing even when its status
         is a settled one and it recorded a figure.
 
-        **The row is a transfer's leg because no other can be hidden still
-        recording money** (ruling **R-CC92**): the database refuses a commit
-        leaving any other row hidden while it holds its payment, and a row
-        whose payment is gone records no figure for this branch to zero.
-        This flagged a Paid $75.00 row hidden with its payment inside and
-        never committed.  A settled transfer's soft delete hid its legs
-        holding their payments (finding **balance:BAL-532**) until plan step
-        ``balance:X-bi-6-4d-2``.  Re-expressed under rule 5,
-        developer-confirmed 2026-09-23.
-
-        **Since that step the state is STAGED inside the save and refused at
-        its commit** (ruling **R-BAL167** class 2): the delete door takes the
-        payments off (ruling **credit_card:R-CC75**) and the deleted-row
-        rule's transfer arm refuses a transfer hidden holding one, so the
-        transfer is hidden by SQL with the payments left on, the Checking
-        leg -- its transfer and its side's record -- is valued inside the
-        save (``settled_contribution`` of the leg's parent,
+        **The state is STAGED inside the save and refused at its commit**: a
+        key holds a deleted transfer to no money, and a deleted plan row is
+        held the same (rulings **R-CC89**, **R-CC92**), so the transfer is
+        hidden by SQL with its money left on, the Checking leg is valued
+        inside the save (``settled_contribution`` of the leg's parent,
         **ruling#1983**), and then the commit is refused.
         """
         with app.app_context():
@@ -174,8 +158,6 @@ class TestTransactionEffectiveAmount:
                 settled_amount=Decimal("75.00"),
             )
             db.session.commit()
-            # Hidden the way the soft delete left it until the step: the
-            # transfer flagged, the payments in place.
             db.session.execute(
                 text("UPDATE budget.transfers SET is_deleted = TRUE WHERE id = :t"),
                 {"t": xfer.id},
@@ -185,21 +167,17 @@ class TestTransactionEffectiveAmount:
                 transfer=xfer, account_id=seed_user["account"].id,
                 is_income=False,
             )
-            # Read off the transfer's list (ruling#1984), checked by its
-            # own SQL rather than handed to the leg.
-            assert leg.record is db.session.query(TransactionEntry).filter(
-                TransactionEntry.expense_transfer_id == xfer.id,
-            ).one()
-            assert leg.is_deleted and leg.status.is_settled and leg.covering_movements
+            assert leg.is_deleted and leg.status.is_settled and leg.record is not None
+            assert xfer.settled_figure == Decimal("75.00")
 
             assert settled_contribution(parent_of(leg)) == Decimal("0")
 
-            with refused_by_database_rule(
-                "was deleted while it still holds a recorded payment",
-            ) as caught:
+            with pytest.raises(IntegrityError) as caught:
                 db.session.commit()
             db.session.rollback()
-            assert f"transfer {xfer.id} " in str(caught.value)
+            assert constraint_name_from(caught.value) == (
+                "fk_financial_events_transfer_not_deleted"
+            )
 
     def test_done_with_actual_returns_actual(self, app, seed_user, seed_periods):
         """A Paid row that recorded a human's CORRECTION is worth that figure."""

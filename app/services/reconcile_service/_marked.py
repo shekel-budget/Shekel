@@ -17,8 +17,8 @@ developer 2026-12-21):
 the Jan 16 payoff is marked paid for it.  $800.00 is typed for Jan 17, the payment not
 in it: the card went on owing $800.00, Jan 30 asked $800.00 and checking read -$600.00.
 
-**The answer is the transfer's stored key**
-(:attr:`~app.models.transfer.Transfer.after_balance_id`): unticked, the payment came
+**The answer is kept on the card's side of the payment**
+(:attr:`~app.models.financial_event.EventSide.after_balance_id`): unticked, the payment came
 after this balance, and only a later one can hold it.  So a balance typed next shows
 it again, ticked.  Left ticked nothing is written, because the balance holds it by its
 date already.
@@ -42,9 +42,10 @@ from decimal import Decimal
 from app.enums import SettledDayBasisEnum
 from app.exceptions import PageOutOfDate
 from app.services import cash_ledger, transfer_service
-from app.services.money_moved import Share, Side, reached_by_transfer
+from app.services.money_moved import Share, reached_by_transfer
 from app.services.reconcile_service._offers import BALANCE_ANSWER_PREFIX
 from app.services.reconcile_service._rows import Statement
+from app.services.transfer_legs import side_legs
 from app.services.transfer_service import BalanceAnswer
 
 #: What a save unticking a payment this list no longer shows is told.
@@ -146,27 +147,36 @@ def _not_shown_by_the_card(statement: Statement) -> list[Share]:
 
     What the one reader says reached the card by transfer (step#6233), less those the
     card has shown (:func:`_shown_already`).  A deleted payment and one set back to
-    Projected hold no record to be read (``app.deleted_row_infrastructure``,
-    ``app.side_band_infrastructure``), nor does one closed at ``$0.00``.
+    Projected hold no record to be read (``app.event_infrastructure``), nor does one
+    closed at ``$0.00``.
     """
     return [
         share for share in reached_by_transfer(
             [statement.account_id], statement.scenario_id,
         )
-        if not _shown_already(share.side)
+        if not _shown_already(share)
     ]
 
 
-def _shown_already(side: Side) -> bool:
-    """Return whether the card has shown the payment *side* received.
+def _shown_already(payment: Share) -> bool:
+    """Return whether the card has shown *payment*, which it received.
 
-    One linked to a balance on a day of the card's own is one he ticked here, or
-    marked Paid by saying the balance had it, so it is shown already.  Linked with no day
-    of the card's own, he said only that the balance had it.
+    One its own bank line shows is.  One linked to a balance on a day of the card's own is one
+    he ticked here, or marked Paid by saying the balance had it, so it is shown already.
+    Linked with no day of the card's own, he said only that the balance had it.  So he did of
+    one ticked in checking's balance too, on checking's list: the card's list shows a payment
+    still to be marked, and never ticks one marked there.
+
+    Args:
+        payment: What reached the card, its transfer's records loaded.
     """
-    if side.balance_id is None:
-        return side.bank_day.basis is SettledDayBasisEnum.OBSERVED
-    return side.bank_day.basis is not None
+    known = payment.side.bank_day.basis
+    if known is SettledDayBasisEnum.OBSERVED:
+        return True
+    if payment.side.balance_id is None or known is None:
+        return False
+    paying, _arriving = side_legs(payment.plan.transfer)
+    return paying.record.in_balance_id is None
 
 
 def leave_out(

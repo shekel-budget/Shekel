@@ -76,9 +76,8 @@ _INVALID_REFERENCE_MSG = INVALID_REFERENCE_MSG
 # FACT about their bank, and an observed fact gets corrected when the statement
 # says otherwise.  Locking it would make the correction UNREACHABLE -- undoing
 # the payment and marking it paid again stamps TODAY, so "this actually cleared
-# last Tuesday" would be inexpressible.  It is the same line ``TransactionEntry``
-# draws one table over (``purchased_on`` guarded, ``settled_on`` freely
-# editable on the inline form).
+# last Tuesday" would be inexpressible.  It is the same line a purchase's own form
+# draws (the day it was made guarded, the bank's day freely editable).
 #
 # ``settled_amount`` is NOT here either, and it sits on exactly the same side
 # of that line as ``settled_on`` (developer ruling, 2026-08-17).  A draft of

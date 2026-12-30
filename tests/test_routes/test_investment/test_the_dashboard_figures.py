@@ -33,7 +33,7 @@ class TestInvestmentEntryAwareRouting:
 
     Pins the R-1 finding: pre-Commit-8 the two investment handlers
     each had bare ``calculate_balances`` calls with no
-    ``selectinload(Transaction.entries)``.  Routing both through
+    ``selectinload(Transaction.shares)``.  Routing both through
     ``balance_resolver.balances_for`` (which owns the eager-load and
     the anchor resolution) makes the entries-aware reduction
     structural for these routes.

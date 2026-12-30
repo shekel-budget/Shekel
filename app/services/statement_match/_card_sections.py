@@ -100,7 +100,7 @@ def to_explain_sections(
     """
     cards = (
         [
-            proposal_card(review, one, one.lines[0].line_id in asking)
+            proposal_card(review, one, one.line.line_id in asking)
             for one in review.proposals
         ]
         + [

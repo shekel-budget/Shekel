@@ -40,7 +40,7 @@ the payment's own date (``money_moved._worked_out.CardDate``).
 import sqlalchemy as sa
 from alembic import op
 
-from app.side_band_infrastructure import (
+from migrations._side_band_infrastructure import (
     BAND_ARM,
     FIGURE_ARM,
     PAIR_ARM,

@@ -1,30 +1,14 @@
-"""The helpers and constants every part of this package shares: the module-level helpers of
-``tests/test_models/test_statement_match_schema.py``, moved verbatim by ``tools/split``.
-"""
+"""The states this package's tests plant, and what they read back from the database."""
 
-from datetime import date
 from decimal import Decimal
 
-from app import ref_cache
-from app.enums import StatementSourceEnum
+from sqlalchemy import text
+
 from app.extensions import db
 from app.models.ref import AccountType
-from app.models.statement_import import BankStatementLine, StatementImport, StatementLineSighting
-from app.models.statement_match import StatementMatchCreation, StatementMatchMember
-from app.models.transaction_entry import TransactionEntry
+from app.models.statement_match import StatementMatchCreation
 from app.services import account_service
-from tests._test_helpers import (
-    a_match_of,
-    a_match_of_one_purchase,
-    figure_source_columns,
-    generate_row_of,
-    load_migration_module,
-    make_expense_template,
-    settle_day_columns,
-)
-
-
-_MIGRATION = load_migration_module("c1e7d4b3a850_a_bank_line_is_this_row.py")
+from tests._test_helpers import generate_row_of, make_expense_template
 
 
 def _another_account(seed_user, name="Other Checking"):
@@ -53,138 +37,32 @@ def _another_account(seed_user, name="Other Checking"):
     return account
 
 
-def _a_line(seed_user, account=None, **overrides):
-    """Stage and return one recorded bank line, with its import.
-
-    Args:
-        seed_user: The seeded user bundle.
-        account: The account it belongs to; the seeded checking one by default.
-        **overrides: Line fields to replace.
-
-    Returns:
-        The staged :class:`~app.models.statement_import.BankStatementLine`.
-    """
-    account_id = (account or seed_user["account"]).id
-    statement = StatementImport(
-        account_id=account_id,
-        user_id=seed_user["user"].id,
-        source_id=ref_cache.statement_source_id(
-            StatementSourceEnum.SECU_CHECKING_CSV
-        ),
-        file_name="statement.csv",
-        file_digest="b" * 64,
-        declared_start=date(2026, 3, 1),
-        declared_end=date(2026, 3, 31),
-    )
-    db.session.add(statement)
-    db.session.flush()
-    fields = {
-        "account_id": account_id,
-        "posted_on": date(2026, 3, 2),
-        "amount": Decimal("-25.00"),
-        "sequence_in_group": 0,
-    }
-    fields.update(overrides)
-    line = BankStatementLine(**fields)
-    db.session.add(line)
-    db.session.flush()
-    # The wording and the stated day are the import's SIGHTING of the line
-    # (plan step ``bank_import:X-f6b-1``).
-    db.session.add(StatementLineSighting(
-        account_id=account_id, line_id=line.id, import_id=statement.id,
-        description="POINT OF SALE DEBIT L340 COFFEE",
-        transaction_on=date(2026, 3, 2),
-    ))
-    db.session.flush()
-    return line
-
-
-def _a_match(seed_user, account=None, *, holding=None):
-    """Stage and return one match act.
-
-    Args:
-        seed_user: The seeded user bundle.
-        account: The account it is for; the seeded checking one by default.
-        holding: The record it holds, on its own account; a new purchase by default.
-
-    Returns:
-        The staged :class:`~app.models.statement_match.StatementMatch`.  A
-        TICK: ``filed_at_import`` is NOT NULL with no default (ruling
-        **R-GT**), so every construction states who consented, and a fixture
-        that did not would be staging an act nobody agreed to.  It holds one
-        record from the start, since a match must name one of its own as the
-        one that takes the rest of its line (step#7250).
-    """
-    if holding is not None:
-        return a_match_of(holding.id)
-    return a_match_of_one_purchase(seed_user, account)
-
-
-def _rows(table, row_id, column="id", value=None):
-    """Return how many rows the DATABASE holds, bypassing the identity map.
+def _rows(table, row_id):
+    """Return how many rows of *table* have the id *row_id*, bypassing the identity map.
 
     A raw ``DELETE`` leaves the ORM session's identity map untouched, so
     ``session.get`` answers from memory and a delete assertion written that way
     passes whether the row went or not -- the shape
     ``tests/test_services/test_statement_match`` has already paid for once.
-
-    Args:
-        table: The schema-qualified table name.
-        row_id: The id to look for, when *column* is the default.
-        column: The column to filter on.
-        value: The value for a non-default *column*.
-
-    Returns:
-        The row count.
     """
     return db.session.execute(
-        db.text(f"SELECT count(*) FROM {table} WHERE {column} = :value"),
-        {"value": row_id if value is None else value},
+        text(f"SELECT count(*) FROM {table} WHERE id = :value"), {"value": row_id},
     ).scalar()
 
 
-def _a_member(match, **overrides):
-    """Stage and return one member of *match*.
-
-    Args:
-        match: The act it belongs to.
-        **overrides: Member fields to replace.
-
-    Returns:
-        The staged
-        :class:`~app.models.statement_match.StatementMatchMember`.
-    """
-    fields = {
-        "match_id": match.id,
-        "account_id": match.account_id,
-        "bank_statement_line_id": None,
-        "transaction_entry_id": None,
-    }
-    fields.update(overrides)
-    member = StatementMatchMember(**fields)
-    db.session.add(member)
-    db.session.flush()
-    return member
-
-
 def _a_transaction(seed_user, name="Electricity"):
-    """Stage and return one transaction on the seeded checking account.
+    """Stage and return one Projected bill of $25.00 on the seeded checking account.
 
-    **``seed_user`` creates NO transaction at all**, which is a trap this arc
-    has already paid for once: a test in the previous leaf compared ``[] == []``
-    and reported it as proof that nothing moved.  So these tests build their
-    own row rather than looking one up -- the ENGINE's row of a definition
-    built for the purpose (:func:`generate_row_of`, plan step balance:X-cf),
-    not a hand-built copy of one.
+    ``seed_user`` creates NO transaction at all, so these tests build their own: the ENGINE's row
+    of a definition built for the purpose (:func:`generate_row_of`, plan step balance:X-cf), not
+    a hand-built copy of one.
 
     Args:
         seed_user: The seeded user bundle.
         name: The row's name, unique per template here.
 
     Returns:
-        The flushed :class:`~app.models.transaction.Transaction`.  These are
-        SCHEMA tests, about the keys rather than about what the row is worth,
-        so a plain projected expense is all they need.
+        The flushed :class:`~app.models.transaction.Transaction`.
     """
     template = make_expense_template(
         db.session, seed_user, amount="25.00",
@@ -193,61 +71,23 @@ def _a_transaction(seed_user, name="Electricity"):
     return generate_row_of(template, seed_user["bootstrap_period"])
 
 
-def _an_entry(seed_user, transaction, amount="25.00", *, covers_settlement=False):
-    """Stage and return one purchase under *transaction*, or its payment.
+def _a_creation(match, **subject):
+    """Write and return one creation record of *match*, straight into its table.
 
     Args:
-        seed_user: The seeded user bundle.
-        transaction: The parent budget row.
-        amount: Its figure, as a string.
-        covers_settlement: Stage the row's covering movement -- its PAYMENT,
-            the member shape a matched settled row takes, dated as every
-            payment is (step#6229) -- rather than a purchase.
+        match: The match that made the subject.
+        **subject: The one column naming it, or whatever fields a case puts in its place.
 
     Returns:
-        The staged
-        :class:`~app.models.transaction_entry.TransactionEntry`.  A SCHEMA
-        fixture: it exists so a creation record has a second KIND of subject
-        to name, not to be worth anything.
-    """
-    day = seed_user["bootstrap_period"].start_date
-    entry = TransactionEntry(
-        **figure_source_columns(),
-        **settle_day_columns(day if covers_settlement else None),
-        transaction_id=transaction.id,
-        account_id=transaction.account_id,
-        owner_id=transaction.user_id,
-        user_id=seed_user["user"].id,
-        amount=Decimal(amount),
-        description="Kroger",
-        purchased_on=day,
-        covers_settlement=covers_settlement,
-    )
-    db.session.add(entry)
-    db.session.flush()
-    return entry
-
-
-def _a_creation(match, **overrides):
-    """Stage and return one creation record of *match*.
-
-    Args:
-        match: The act that made the subject.
-        **overrides: Creation fields to replace.
-
-    Returns:
-        The staged
-        :class:`~app.models.statement_match.StatementMatchCreation`.
+        The :class:`~app.models.statement_match.StatementMatchCreation`.
     """
     fields = {
         "match_id": match.id,
         "account_id": match.account_id,
         "user_id": match.user_id,
-        "transaction_id": None,
-        "transaction_entry_id": None,
-    }
-    fields.update(overrides)
-    creation = StatementMatchCreation(**fields)
-    db.session.add(creation)
-    db.session.flush()
-    return creation
+    } | subject
+    creation_id = db.session.execute(text(
+        f"INSERT INTO budget.statement_match_creations ({', '.join(fields)}) "
+        f"VALUES ({', '.join(f':{name}' for name in fields)}) RETURNING id"
+    ), fields).scalar_one()
+    return db.session.get(StatementMatchCreation, creation_id)

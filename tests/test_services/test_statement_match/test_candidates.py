@@ -23,7 +23,7 @@ from app.enums import SettledDayBasisEnum, StatusEnum
 from app.extensions import db
 from app.models.pay_period import PayPeriod
 from app.models.transaction import Transaction
-from app.services import transaction_service
+from app.services import money_writer, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import (
     ReviewedRow,
@@ -41,7 +41,6 @@ from tests._test_helpers import (
     create_transfer,
     generate_row_of,
     last_covered_day,
-    settled_day_basis_id,
 )
 
 
@@ -517,13 +516,11 @@ class TestAReconciledDayIsABoundAndNotAnObservation:
                 seed_user, name="Electricity", period=later,
                 settled_on=asserted_for, status=StatusEnum.DONE,
             )
-            # Ticked by hand: the list a balance opens offers no bill whose paycheck
+            # Ticked here: the list a balance opens offers no bill whose paycheck
             # starts after its day, and a paid bill cannot be moved to a later one.
-            (payment,) = txn.covering_movements
-            payment.settled_day_basis_id = settled_day_basis_id(
-                SettledDayBasisEnum.ASSERTED,
-            )
-            payment.reconciled_by_id = assertion.id
+            paid_by = payment_of(txn).ref
+            money_writer.state_bank_day({paid_by: None})
+            money_writer.in_balance([paid_by], assertion.id)
             db.session.commit()
 
             row = _settled_candidate(seed_user, txn)

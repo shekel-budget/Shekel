@@ -27,7 +27,7 @@ from app.services.entry_service import (
 )
 from app.services.pay_calendar import calendar_for
 from tests._empty import EMPTY_DICT, EMPTY_LIST
-from tests._events import event_of, events_of, payment_of
+from tests._events import event_of, events_of, payment_of, purchases_of
 from tests._paid_on import paid_on
 from tests._test_helpers import (
     create_savings_account,
@@ -36,7 +36,6 @@ from tests._test_helpers import (
     parts_of,
     planted_basis,
     priced_alone,
-    typed,
 )
 
 from ._helpers import _bill, _settle, _revert, _settled_pair
@@ -48,7 +47,7 @@ def _undone_manual_close(seed_user, period, *, budget="100.00", close="120.00"):
     Returns the envelope, which holds nothing.
     """
     envelope = _bill(seed_user, period, budget, is_envelope=True)
-    _settle(envelope, submitted=typed(Decimal(close)))
+    _settle(envelope, submitted=Decimal(close))
     db.session.flush()
     assert payment_of(envelope).amount == Decimal(close)
     _revert(envelope)
@@ -64,7 +63,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
     undone (step#6229's first Decision): the `$120.00` is gone, so each reader
     answers the `$100.00` plan and no purchase.  Until then the payment stayed on
     the row un-dated, and these cases held each reader to ``purchases`` rather
-    than ``entries`` (ruling **R-BAL68**), whose live subject now is a close
+    than everything it holds (ruling **R-BAL68**), whose live subject now is a close
     that stands: :meth:`test_a_settled_manual_close_envelope_lists_no_purchase`.
     The two cases on the kept payment's own day and its own tick went with it.
     """
@@ -115,9 +114,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
                 cash_ledger.amounts_by_key, target, planted_basis(envelope, target),
             ) == Decimal("200.00"), "the whole `$100.00` rolled"
             assert envelope.status.is_settled
-            assert status_seam.recorded_settlement(envelope) == status_seam.Settlement(
-                None, None,
-            )
+            assert status_seam.recorded_settlement(envelope) == status_seam.Settlement(None)
             assert not events_of(envelope)
 
     def test_the_dashboards_still_due_reads_the_whole_budget(
@@ -168,7 +165,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             entry_service.create_entry(
                 envelope.id, seed_user["user"].id,
                 EntryDetails(
-                    figure=typed(Decimal("30.00")), description="Kroger",
+                    figure=Decimal("30.00"), description="Kroger",
                     purchased_on=seed_periods[0].start_date,
                 ),
             )
@@ -182,18 +179,13 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             _settle(envelope)
             db.session.flush()
 
-            assert status_seam.recorded_settlement(envelope) == status_seam.Settlement(
-                None, None,
-            )
+            assert status_seam.recorded_settlement(envelope) == status_seam.Settlement(None)
             # The purchase carries the `$30.00`; the row, closed from its
-            # purchases, has no covering movement and is worth nothing of its
+            # purchases, has no payment and is worth nothing of its
             # own (ruling R-BAL81).
-            assert envelope.covering_movements == EMPTY_LIST
+            assert payment_of(envelope) is None
             assert paid_on(envelope, envelope.account_id) == Decimal("0")
-            assert [
-                cash_ledger.movement_cash_leg(envelope, entry)
-                for entry in envelope.entries
-            ] == [Decimal("-30.00")]
+            assert [one.amount for one in purchases_of(envelope)] == [Decimal("30.00")]
 
     def test_a_settled_manual_close_envelope_lists_no_purchase(
         self, app, seed_user, seed_periods,

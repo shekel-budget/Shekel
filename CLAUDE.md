@@ -241,11 +241,10 @@ Routes (Blueprints) → Services (no Flask imports) → Models (SQLAlchemy) / Sc
 `request`/`session`. Do not violate this boundary.
 
 **Transfers are one row each, and the database holds their rules**, each constraint's comment saying
-why (`app/models/transfer.py`, `app/models/transaction_entry.py`,
-`app/side_band_infrastructure.py`): a settled transfer's amount is stored once, on the transfer. One
-rule is not structural yet, and `balance:X-eu` deletes it:
-**every write of a transfer goes through `transfer_service`**. Older comments cite these as transfer
-invariants 4 and 5.
+why (`app/models/transfer.py`, `app/models/financial_event.py`): a settled transfer's amount is
+stored once, on the event of its payment. One rule is not structural yet, and `balance:X-eu` deletes
+it: **every write of a transfer goes through `transfer_service`**. Older comments cite these as
+transfer invariants 4 and 5.
 
 **Reference tables: IDs for logic, strings for display only.** Never compare against string `name`
 columns in Python or Jinja; the rule and its gates are in `.claude/rules/coding.md`.

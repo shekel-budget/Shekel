@@ -244,7 +244,7 @@ def _counted_on(item: PlanItem) -> Account:
     Feb 13 paycheck was drawn in February while January's card balance fell.
 
     Args:
-        item: A row, with ``entries`` loaded, or a transfer leg.
+        item: A row, with what moved for it loaded, or a transfer leg.
 
     Returns:
         The account: a leg's own side; a row's card where it is Paid on one

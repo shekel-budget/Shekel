@@ -1,14 +1,11 @@
 """Plan step ``balance:X-bi-6-4c-4``: the entry doors ask the MOVEMENT, not its row.
 
-``X-bi-6-4d`` re-parents a transfer's covering movements onto the transfer
-(ruling **R-BAL88**), after which such a movement has no row at all.  The
-purchase edit and delete doors read three things off the parent ROW that a
-movement can answer for itself or through the one resolution of its parent
-(``transfer_legs.movement_parent``), and each is moved here while the mirror
-still holds, so 6-4d finds nothing to move in them:
+A transfer's money hangs off the transfer (ruling **R-BAL88**), so a side of it has no
+transaction at all.  The purchase edit and delete doors read three things a side can answer
+for itself, or through the one resolution of its parent (``transfer_legs.movement_parent``):
 
 * **ownership** reads the movement's own ``owner_id`` -- one value with the
-  row's ``user_id`` by key (``fk_transaction_entries_owner_transaction``), so
+  row's ``user_id`` by key (``fk_financial_event_shares_plan``), so
   the case PLANTS the two apart around the key to show which one the door
   reads;
 * **the payment-record refusal comes FIRST** in the edit door, as it always
@@ -38,7 +35,6 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     transfer_side_record,
-    typed,
 )
 
 
@@ -61,9 +57,9 @@ def _a_settled_bill(seed_user, period):
 
 
 class TestOwnershipIsTheMovementsOwn:
-    """Both doors read ``TransactionEntry.owner_id`` -- and nothing off the row.
+    """Both doors read the record's own ``owner_id`` -- and nothing off the row.
 
-    ``fk_transaction_entries_owner_transaction`` holds the movement's owner
+    ``fk_financial_event_shares_plan`` holds the movement's owner
     equal to its row's on every write, so each direction is PLANTED with the
     referential triggers off, inside the test's one transaction: the
     movement's owner moved away (the row's owner must get the 404), and the
@@ -105,8 +101,7 @@ class TestOwnershipIsTheMovementsOwn:
             db.session.rollback()
 
             self._plant(
-                "UPDATE budget.transaction_entries SET owner_id = :owner "
-                "WHERE id = :id",
+                "UPDATE budget.financial_event_sides SET owner_id = :owner WHERE id = :id",
                 {"owner": seed_second_user["user"].id, "id": movement_id},
             )
 
@@ -158,7 +153,7 @@ class TestAPaymentRecordIsRefusedFirst:
             with pytest.raises(ValidationError) as refused:
                 entry_service.update_entry(
                     movement.ref, seed_user["user"].id,
-                    figure=typed(Decimal("1.00")),
+                    figure=Decimal("1.00"),
                 )
 
             message = str(refused.value)

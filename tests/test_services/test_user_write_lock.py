@@ -315,7 +315,7 @@ class TestASaveLocksBeforeItReadsTheOwnersData:
 
         The books-boundary triggers take no lock (``app.opening_infrastructure``),
         so what closes the two-transaction race is the request's lock.  The day
-        bound reads ``budget.transaction_entries``, which a concurrent settle
+        bound reads ``budget.financial_event_sides``, which a concurrent settle
         WRITES -- a read ahead of the lock lets the restatement pass its own
         predicate and then abort at COMMIT on the deferred trigger (found by
         adversarial review 2026-08-31, when the lock sat below that read).
@@ -346,7 +346,7 @@ class TestASaveLocksBeforeItReadsTheOwnersData:
                 owner_lock_key(seed_user["user"].id),
             }
             assert _read_after_the_lock(statements, "account_openings")
-            assert _read_after_the_lock(statements, "transaction_entries")
+            assert _read_after_the_lock(statements, "financial_event_sides")
 
     def test_an_account_edit_locks_before_it_touches_the_accounts_row(
         self, app, auth_client, seed_user, seed_periods_today,

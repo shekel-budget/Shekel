@@ -52,11 +52,11 @@ class TestTheReceiptSaysWhatHappened:
                 seed_user,
                 matches=[
                     _match(
-                        seed_user, lines=[settle_line],
+                        seed_user, line=settle_line,
                         transactions=[projected],
                     ),
                     _match(
-                        seed_user, lines=[correct_line], transactions=[settled],
+                        seed_user, line=correct_line, transactions=[settled],
                     ),
                 ],
                 creations=[_creation(
@@ -120,7 +120,7 @@ class TestTheReceiptSaysWhatHappened:
             outcome = _batch(
                 seed_user,
                 matches=[_match(
-                    seed_user, lines=[matched_line], transactions=[projected],
+                    seed_user, line=matched_line, transactions=[projected],
                 )],
                 creations=[
                     _creation(named, transaction_id=envelope.id),
@@ -162,7 +162,7 @@ class TestTheReceiptSaysWhatHappened:
             )
 
             outcome = _batch(seed_user, matches=[
-                _match(seed_user, lines=[line], transactions=[row]),
+                _match(seed_user, line=line, transactions=[row]),
             ])
 
             assert outcome.applied_count == 1
@@ -200,7 +200,7 @@ class TestTheReceiptSaysWhatHappened:
             # bank_import:X-gj-1b.
             outcome = _batch(seed_user, matches=[
                 _match(
-                    seed_user, lines=[line], transactions=[row],
+                    seed_user, line=line, transactions=[row],
                     residual="-0.04",
                 ),
             ])

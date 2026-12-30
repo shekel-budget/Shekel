@@ -26,7 +26,7 @@ from app.services import entry_service
 from tests._events import Plan, event, events_of, match_on, matched, purchases_of, unmatched
 from tests._popup_presses import committed, delete_values, refused
 from tests._statement_rows import a_bank_line, an_import
-from tests._test_helpers import generate_row_of, make_expense_template, typed
+from tests._test_helpers import generate_row_of, make_expense_template
 from tests.test_routes.test_cc5_4a3_captions import _claimed, _day, _popover
 
 
@@ -298,7 +298,7 @@ def _bought(seed_user, txn_id, description, amount, on=None):
     """A purchase of *amount* at *description* on *on* (default ``_day``) under *txn_id*."""
     entry = entry_service.create_entry(
         txn_id, seed_user["user"].id, entry_service.EntryDetails(
-            figure=typed(Decimal(amount)), description=description,
+            figure=Decimal(amount), description=description,
             purchased_on=on or _day(seed_user),
         ),
     )

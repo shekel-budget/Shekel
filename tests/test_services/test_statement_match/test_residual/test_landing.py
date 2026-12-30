@@ -67,7 +67,7 @@ class TestALoneRowsLandingIsTheOldAnswerEXACTLY:
     def test_the_figure_is_the_banks_own_total(self, bank, row):
         """Whatever the sign and whatever the gap."""
         member = a_named_row(RowKind.TRANSACTION, 1, row)
-        sides = MatchSides.of([_ALine(Decimal(bank))], [member])
+        sides = MatchSides.of(_ALine(Decimal(bank)), [member])
 
         landing = DifferenceLanding.of(sides, [member], None)
 
@@ -92,7 +92,7 @@ class TestALoneRowsLandingIsTheOldAnswerEXACTLY:
         :class:`TestTheTwoSidesAreRoundedBeforeTheyAreCompared` is.
         """
         row = a_named_row(RowKind.TRANSACTION, 1, "-100.005")
-        sides = MatchSides.of([_ALine(Decimal("200.00"))], [row])
+        sides = MatchSides.of(_ALine(Decimal("200.00")), [row])
 
         landing = DifferenceLanding.of(sides, [row], None)
 
@@ -108,7 +108,7 @@ class TestALoneRowsLandingIsTheOldAnswerEXACTLY:
         the app offers would silently become a minted uncategorized row.
         """
         row = a_named_row(RowKind.TRANSACTION, 1, "-178.32")
-        sides = MatchSides.of([_ALine(Decimal("-178.29"))], [row])
+        sides = MatchSides.of(_ALine(Decimal("-178.29")), [row])
 
         landing = DifferenceLanding.of(sides, [row], None)
 
@@ -130,7 +130,7 @@ class TestAGroupLandsNOWHEREUntilTheOwnerNamesAMember:
         """Which is what every group did before this step."""
         salary = a_named_row(RowKind.TRANSACTION, 1, "2473.38")
         allowance = a_named_row(RowKind.TRANSACTION, 2, "100.00")
-        sides = MatchSides.of([_ALine(Decimal("2573.43"))], [salary, allowance])
+        sides = MatchSides.of(_ALine(Decimal("2573.43")), [salary, allowance])
 
         landing = DifferenceLanding.of(sides, [salary, allowance], None)
 
@@ -151,7 +151,7 @@ class TestAGroupLandsNOWHEREUntilTheOwnerNamesAMember:
         """
         salary = a_named_row(RowKind.TRANSACTION, 1, "2473.38")
         allowance = a_named_row(RowKind.TRANSACTION, 2, "100.00")
-        sides = MatchSides.of([_ALine(Decimal("2573.43"))], [salary, allowance])
+        sides = MatchSides.of(_ALine(Decimal("2573.43")), [salary, allowance])
 
         landing = DifferenceLanding.of(
             sides, [salary, allowance], (RowKind.TRANSACTION, 1),
@@ -170,7 +170,7 @@ class TestAGroupLandsNOWHEREUntilTheOwnerNamesAMember:
         """
         salary = a_named_row(RowKind.TRANSACTION, 1, "2473.38")
         allowance = a_named_row(RowKind.TRANSACTION, 2, "100.00")
-        sides = MatchSides.of([_ALine(Decimal("2573.43"))], [salary, allowance])
+        sides = MatchSides.of(_ALine(Decimal("2573.43")), [salary, allowance])
 
         landing = DifferenceLanding.of(
             sides, [salary, allowance], (RowKind.TRANSACTION, 1),
@@ -187,7 +187,7 @@ class TestAGroupLandsNOWHEREUntilTheOwnerNamesAMember:
         """
         txn = a_named_row(RowKind.TRANSACTION, 7, "2473.38")
         purchase = a_named_row(RowKind.PURCHASE, 7, "100.00")
-        sides = MatchSides.of([_ALine(Decimal("2573.43"))], [txn, purchase])
+        sides = MatchSides.of(_ALine(Decimal("2573.43")), [txn, purchase])
 
         landing = DifferenceLanding.of(
             sides, [txn, purchase], (RowKind.PURCHASE, 7),
@@ -206,7 +206,7 @@ class TestAGroupLandsNOWHEREUntilTheOwnerNamesAMember:
         """
         salary = a_named_row(RowKind.TRANSACTION, 1, "2473.38")
         allowance = a_named_row(RowKind.TRANSACTION, 2, "100.00")
-        sides = MatchSides.of([_ALine(Decimal("2573.43"))], [salary, allowance])
+        sides = MatchSides.of(_ALine(Decimal("2573.43")), [salary, allowance])
 
         with pytest.raises(ValueError):
             DifferenceLanding.of(
@@ -262,7 +262,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         line, salary, allowance = self._a_payroll_deposit(seed_user)
 
         accepted = _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
             attributed=(RowKind.TRANSACTION, salary),
         )
@@ -287,7 +287,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         line, salary, allowance = self._a_payroll_deposit(seed_user)
 
         _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
             attributed=(RowKind.TRANSACTION, allowance),
         )
@@ -307,7 +307,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         line, salary, allowance = self._a_payroll_deposit(seed_user)
 
         accepted = _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
         )
 
@@ -332,7 +332,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         before = Decimal("2473.38") + Decimal("100.00")
 
         _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
             attributed=(RowKind.TRANSACTION, salary),
         )
@@ -359,7 +359,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         line, salary, allowance = self._a_payroll_deposit(seed_user)
 
         _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
             attributed=(RowKind.TRANSACTION, salary),
         )
@@ -389,7 +389,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
 
         with pytest.raises(ValidationError) as caught:
             _submit(
-                seed_user, lines=[line], transactions=[salary, allowance],
+                seed_user, line=line, transactions=[salary, allowance],
                 residual="0.05",
                 attributed=(RowKind.TRANSACTION, elsewhere),
             )
@@ -411,7 +411,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         line, salary, allowance = self._a_payroll_deposit(seed_user)
         scope = a_scope(seed_user)
         submission = a_submission(
-            scope, lines=[line], transactions=[salary, allowance],
+            scope, line=line, transactions=[salary, allowance],
             residual="0.05",
             attributed=(RowKind.TRANSACTION, salary),
         )
@@ -451,7 +451,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
 
         with pytest.raises(ValidationError) as caught:
             _submit(
-                seed_user, lines=[line], transactions=[salary, allowance],
+                seed_user, line=line, transactions=[salary, allowance],
                 residual="0.04",
                 attributed=(RowKind.TRANSACTION, salary),
             )
@@ -471,7 +471,7 @@ class TestAGroupsDifferenceLandsOnTheMemberTheOwnerNames:
         """
         line, salary, allowance = self._a_payroll_deposit(seed_user)
         accepted = _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
             attributed=(RowKind.TRANSACTION, salary),
         )
@@ -540,7 +540,7 @@ class TestAMemberCannotBeGivenAFigureItsOwnRowCannotHold:
 
         with pytest.raises(ValidationError) as caught:
             _submit(
-                seed_user, lines=[line], transactions=[salary, deduction],
+                seed_user, line=line, transactions=[salary, deduction],
                 residual="60.00",
                 attributed=(RowKind.TRANSACTION, deduction),
             )
@@ -574,7 +574,7 @@ class TestAMemberCannotBeGivenAFigureItsOwnRowCannotHold:
 
         with pytest.raises(ValidationError) as caught:
             _submit(
-                seed_user, lines=[line], transactions=[salary, deduction],
+                seed_user, line=line, transactions=[salary, deduction],
                 residual="50.00",
                 attributed=(RowKind.TRANSACTION, deduction),
             )
@@ -593,7 +593,7 @@ class TestAMemberCannotBeGivenAFigureItsOwnRowCannotHold:
         line, salary, deduction = self._a_net_deposit(seed_user)
 
         accepted = _submit(
-            seed_user, lines=[line], transactions=[salary, deduction],
+            seed_user, line=line, transactions=[salary, deduction],
             residual="60.00",
             attributed=(RowKind.TRANSACTION, salary),
         )
@@ -624,7 +624,7 @@ class TestAMemberCannotBeGivenAFigureItsOwnRowCannotHold:
         second = a_purchase(seed_user, envelope, amount="40.00")
 
         accepted = _submit(
-            seed_user, lines=[line], entries=[first, second],
+            seed_user, line=line, entries=[first, second],
             residual="5.00",
             attributed=(RowKind.PURCHASE, second),
         )
@@ -664,7 +664,7 @@ class TestAMemberCannotBeGivenAFigureItsOwnRowCannotHold:
         refunded = a_purchase(seed_user, envelope, amount="10.00")
 
         accepted = _submit(
-            seed_user, lines=[line], entries=[spend, refunded],
+            seed_user, line=line, entries=[spend, refunded],
             residual="15.00",
             attributed=(RowKind.PURCHASE, refunded),
         )

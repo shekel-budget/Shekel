@@ -156,9 +156,8 @@ def query_expenses(
     same legs and a payment due to the card IS a bill there; and here rather than in the
     reductions below it, because every figure the report states reads this one list.
 
-    **What it pre-loads is what the report reads of an item**: a row's category and what
-    was recorded for it (:func:`~app.services.money_moved.recorded_load`), and every
-    transfer side's record in ONE statement (``side_records``, **ruling#2136**).  A row's
+    **What it pre-loads is what the report reads of a row**: its category and what was
+    recorded for it (:func:`~app.services.money_moved.recorded_load`).  A row's
     ``pay_period`` is not loaded: the report asks no item which paycheck it is in, and what
     pricing reads the amount model's door loads (ruling#4121).
 
@@ -183,7 +182,6 @@ def query_expenses(
             money_on=cash_flow.member_ids if band is PlanBand.HOLDS_MONEY else (),
         ),
         (joinedload(Transaction.category), recorded_load()),
-        side_records=True,
     )
     return [item for item in items if not _pays_a_card(item)]
 

@@ -60,7 +60,7 @@ tail.**  A line can carry at most one verb (ruling **bank_import:R-HP**), and
 :func:`~._skipping.skip_line` refuses a line an accepted match already answers
 -- reading the database, so it sees what THIS pass has already flushed.  Put
 the skips first and the same collision refuses the MATCH instead, through
-:func:`~._resolve.load_lines`.  The developer's 2026-08-19 ruling on the
+:func:`~._resolve.load_line`.  The developer's 2026-08-19 ruling on the
 create-versus-match collision is that the act explaining money the records
 already hold WINS, and this is that ruling one verb over: a skip records that
 nothing explains the line, so it may not beat a match that does.  No browser
@@ -69,7 +69,7 @@ can submit the pair -- :func:`~app.schemas.validation.statement_reconcile
 crafted body gets.  It is a real decision rather than an arbitrary one: two ticked items can
 collide, because an envelope a match names may also be the destination a
 recorded line was aimed at, and one of them has to be refused.  The matches
-run first, so the match settles the envelope on a covering movement, and a
+run first, so the match settles the envelope on a payment, and a
 settled row holding a payment takes no purchase (ruling **R-BAL78**): the
 creation is refused by the destination re-ask
 (:func:`~._destinations.current_destinations`), which asks the envelope as

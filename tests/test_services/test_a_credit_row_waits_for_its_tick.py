@@ -50,7 +50,7 @@ from tests._card_charges import (
 from tests._card_payments import payday_payoff, payment_price
 from tests._card_terms import a_visa
 from tests._cards import add_savings
-from tests._events import BankDay, HowKnown, event_of, events_of, shown
+from tests._events import event_of, events_of, shown
 from tests._reconcile_ticks import panel_of, tick_and_save
 from tests._test_helpers import (
     an_entered_day,
@@ -200,9 +200,9 @@ class TestATickPutsItInsideThatBalance:
         assert tick_and_save(statement, purchases={payment.ref}) == 1
 
         row = db.session.query(Transaction).filter_by(name="Pharmacy").one()
-        took = event_of(row).side
-        assert took.in_balance_id == cash_ledger.governing_anchor(card.id).anchor_id
-        assert took.bank_day == BankDay(_JAN_18, HowKnown.BALANCE)
+        payment = event_of(row)
+        assert payment.side.in_balance_id == cash_ledger.governing_anchor(card.id).anchor_id
+        assert payment.happened_on == _JAN_18
 
     def test_ticked_on_a_later_balance_the_days_between_keep_it(
         self, seed_user, seed_periods,

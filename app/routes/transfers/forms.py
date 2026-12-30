@@ -193,9 +193,8 @@ def render_full_edit(xfer, leg_account_id, *, refusal):
     question = transfer_service.balance_question(xfer, ctx)
     # The sides' records, loaded ONCE for their readers below -- what an opening
     # balance is asked, the two day boxes and what an undo takes away (ledger row
-    # **BAL-530**: two readers each loaded them) -- into the transfer's own lists,
-    # which each side's record is read off (**ruling#1984**).  The figures read none
-    # since plan step ``balance:X-bi-6-4d-2``: both are the transfer's.
+    # **BAL-530**: two readers each loaded them) -- as the transfer's event, which each
+    # side's record and the figure that moved are read off (**ruling#1984**).
     transfer_legs.preload_side_records((xfer,))
     # What each account was opened with, by account (step#7251).
     openings = {

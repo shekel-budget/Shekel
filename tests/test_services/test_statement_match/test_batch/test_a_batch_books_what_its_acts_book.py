@@ -107,7 +107,7 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
             seed_user, statement, amount="-180.00", posted_on=day,
         )
         matches.append(_match(
-            seed_user, lines=[settle_line], transactions=[projected],
+            seed_user, line=settle_line, transactions=[projected],
         ))
 
         settled = a_transaction(
@@ -119,7 +119,7 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
             sequence_in_group=1,
         )
         matches.append(_match(
-            seed_user, lines=[correct_line], transactions=[settled],
+            seed_user, line=correct_line, transactions=[settled],
         ))
 
         envelope = a_transaction(
@@ -138,7 +138,7 @@ class TestABatchBooksWhatTheSameActsBookOneAtATime:
             transaction_on=day + timedelta(days=2), sequence_in_group=2,
         )
         matches.append(_match(
-            seed_user, lines=[redate_line], entries=[late],
+            seed_user, line=redate_line, entries=[late],
         ))
 
         swipe = a_bank_line(

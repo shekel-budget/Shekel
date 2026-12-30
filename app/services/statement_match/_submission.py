@@ -687,7 +687,8 @@ class ReviewedDifference:
     is that adding or removing ANY row moves the difference, so the gate
     refuses the stale figure.  That holds only because no candidate is worth
     nothing: :func:`~._valuation.transaction_candidate` answers ``None`` at
-    zero, and ``ck_transaction_entries_positive_amount`` is ``amount <> 0``.
+    zero, and the database refuses money of nothing
+    (``ck_financial_event_shares_amount_real_nonzero``).
     A zero-cash candidate would let a row join or leave a set under a consent
     that still compares equal.
 
@@ -769,7 +770,7 @@ class ReviewedDifference:
 
 @dataclass(frozen=True)
 class MatchSubmission:
-    """What the owner accepted: the lines, and the rows AS THEY WERE REVIEWED.
+    """What the owner accepted: the line, and the rows AS THEY WERE REVIEWED.
 
     **Nothing here is written but** :attr:`answers`.  Every figure and
     every day the door commits it re-derives from the rows the ids name, inside
@@ -808,8 +809,9 @@ class MatchSubmission:
     disagree with the scope the rows were priced from.
 
     Attributes:
-        lines: The bank lines to explain, each as the screen showed it
-            (:class:`ReviewedLine`).  **They carried no reviewed state until
+        line: The bank line to explain, as the screen showed it
+            (:class:`ReviewedLine`), or ``None`` where the body named none, which
+            the door refuses.  **It carried no reviewed state until
             plan step ``bank_import:X-f6b-2``** (ruling **bank_import:R-BI14**,
             finding **N-338**), and the reason it was left was that whether a
             re-import should invalidate an open review is a RULING: the
@@ -819,10 +821,9 @@ class MatchSubmission:
             incoming line against a recorded one by exactly those) and travel implied
             by the id; the day the bank says it was MADE is the line-side
             fact that both can move -- a re-import's new sighting -- and
-            feeds a MONEY-CLOCK write (:func:`~._offers.corrected_purchase_day`),
+            feeds a MONEY-CLOCK read (:func:`~._offers.corrected_purchase_day`),
             so it is the one the token carries (:class:`ReviewedLine` names
-            the label read it leaves uncovered).  The ids are DERIVED
-            (:attr:`line_ids`), as :attr:`subjects` derives the rows' keys.
+            the label read it leaves uncovered).
         rows: The app rows that explain them, each as the screen showed it.
         consent: What the owner agreed to about the DIFFERENCE -- the figure
             the screen showed, and the member it lands on -- as one
@@ -879,7 +880,7 @@ class MatchSubmission:
             by transfer id: whether each already had the money (step#7251).
     """
 
-    lines: "frozenset[ReviewedLine]"
+    line: "ReviewedLine | None"
     rows: "frozenset[ReviewedRow]"
     consent: "ReviewedDifference | None" = None
     answers: "dict[int, BalanceAnswer]" = field(
@@ -891,33 +892,12 @@ class MatchSubmission:
 
     @property
     def line_ids(self) -> "frozenset[int]":
-        """Return the bank line ids this submission names.
+        """Return the bank line this submission names, as a set of one id or none.
 
-        Derived from :attr:`lines` for every reader that needs only WHICH
-        lines -- the locked read, the receipt's correlation key, the batch's
-        lock order -- so the ids and the reviewed state cannot be two lists.
-        **Two entries naming one line COLLAPSE here** exactly as
-        :attr:`subjects` collapses two entries naming one row, and
-        :func:`~._resolve.resolve_lines` refuses that body by name for the
-        same reason, comparing :attr:`reviewed_lines` against ``len(lines)``.
-
-        Returns:
-            The ids, as a set.
+        For every reader that takes WHICH lines an act names, whatever its verb:
+        the receipt's correlation key and the batch's lock order.
         """
-        return frozenset(line.line_id for line in self.lines)
-
-    @property
-    def reviewed_lines(self) -> "dict[int, ReviewedLine]":
-        """Return the reviewed lines keyed by the line each one names.
-
-        :attr:`subjects`' twin, built once so the lookup that says WHICH
-        lines were submitted and the one that reconciles each against the
-        locked row cannot range over different sets.
-
-        Returns:
-            ``{line_id: ReviewedLine}``.
-        """
-        return {line.line_id: line for line in self.lines}
+        return frozenset() if self.line is None else frozenset({self.line.line_id})
 
     @property
     def attributed_subject(self) -> "tuple[RowKind, int] | None":

@@ -106,8 +106,8 @@ def movements_on_top(
     """Return the movements a card owes on top of the balance typed for *day*.
 
     The purchases ticked CC and the rows Credit put there that no balance typed by
-    *day* holds (ruling#5060 and ruling#5061), by their
-    ``budget.transaction_entries`` ids: the rows behind the figure the balance form
+    *day* holds (ruling#5060 and ruling#5061), by the ids of
+    their sides: the rows behind the figure the balance form
     says counts on top (:attr:`~._records.RecordsBalance.on_top`).  The card's tick
     list offers them (``reconcile_service._purchases``).  *It spelled the rule for a
     Credit row in SQL until task#5094, beside the balance's own in Python, and

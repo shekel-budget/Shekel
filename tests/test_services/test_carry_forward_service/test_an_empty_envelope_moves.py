@@ -43,7 +43,6 @@ from tests._test_helpers import (
     populate_in_a_fresh_pass,
     repriced_by_the_owner,
     resolved_amount,
-    typed,
 )
 from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import MONTHLY
@@ -150,7 +149,7 @@ class TestOneEmptyRowFollowsTheSpentEnvelope:
             _, paid = _spent_then_carried(seed_user, seed_periods)
             projected_id = paid.status_id
             transaction_service.settle_transaction(
-                paid, submitted=typed(Decimal("20.00")),
+                paid, submitted=Decimal("20.00"),
             )
             db.session.commit()
             transaction_service.apply_requested_status(paid, projected_id)

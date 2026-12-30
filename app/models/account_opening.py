@@ -99,7 +99,7 @@ into market performance that never unwinds).
 each place a movement's day is written, all of them ``money_writer``'s.
 What makes the state UNSTORABLE rather than
 merely refused is :mod:`app.opening_infrastructure`: deferrable constraint
-triggers over ``budget.transaction_entries`` and this
+triggers over the money that moved (``budget.financial_event_sides``) and this
 table, so the rule holds in BOTH directions -- an opening cannot be restated
 FORWARD past a movement either -- and against a writer nobody enumerated.
 **A configured loan is bounded by its origination instead** (card step#2436):
@@ -131,7 +131,7 @@ typed balance is, and it was stored twice, here and in ``account_anchor_history`
 nothing linking the two; so whether money moved near that day was already in it had
 nowhere to be said.  ``balance_id`` names the typed balance, whose day and figure are then
 this opening's, and a transfer's side says it was in that balance, or not yet in it, by the
-two links it has for every other one (``transaction_entries.reconciled_by_id``,
+two links it has for every other one (``financial_event_sides.in_balance_id``,
 ``after_balance_id``).  ``ck_account_openings_named_or_stated`` holds the two apart: a row
 names a balance, or it states both.  **The rows that state both are the older ones**: those
 a migration worked out, for which nobody typed a balance, and those stated before

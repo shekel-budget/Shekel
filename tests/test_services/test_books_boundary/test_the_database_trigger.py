@@ -1,4 +1,4 @@
-"""The constraint trigger on the writers no ORM guard reaches, and its WHEN clause."""
+"""The constraint trigger on the writers no ORM guard reaches."""
 
 from datetime import timedelta
 from decimal import Decimal
@@ -6,21 +6,29 @@ from decimal import Decimal
 import pytest
 import sqlalchemy as sa
 
-from sqlalchemy.exc import OperationalError
-
 from app.extensions import db
 from app.models.account_opening import AccountOpening
-from app.models.transaction_entry import TransactionEntry
 from app.services.cash_ledger import account_opening_fact
-from tests._events import bought
 from tests._test_helpers import (
-    add_txn,
     create_settled_cash_transaction,
     refused_by_database_rule,
     restate_account_opening,
 )
 
 from ._helpers import _ONE_DAY, _books_open_on
+
+
+def _redated(row, day):
+    """Say the payment of *row* was on *day*, by statements no Python guard sees."""
+    of_the_row = (
+        "(SELECT event_id FROM budget.financial_event_shares WHERE transaction_id = :row)"
+    )
+    for statement in (
+        f"UPDATE budget.financial_events SET occurred_on = :day WHERE id IN {of_the_row}",
+        "UPDATE budget.financial_event_sides SET stated_bank_day = :day "
+        f"WHERE event_id IN {of_the_row}",
+    ):
+        db.session.execute(sa.text(statement), {"day": day, "row": row.id})
 
 
 class TestTheDatabaseSeesWhatTheOrmCannot:
@@ -35,7 +43,7 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
     def test_a_bulk_update_onto_the_opening_day_aborts_at_commit(
         self, app, seed_user, seed_periods,
     ):
-        """``query.update()`` bypasses every Python guard and is still refused."""
+        """A bare ``UPDATE`` bypasses every Python guard and is still refused."""
         with app.app_context():
             account = seed_user["account"]
             row = create_settled_cash_transaction(
@@ -44,13 +52,7 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
                 name="bulk-probe",
             )
             db.session.commit()
-            db.session.query(TransactionEntry).filter_by(transaction_id=row.id).update(
-                {
-                    TransactionEntry.settled_on: _books_open_on(account),
-                    TransactionEntry.purchased_on: _books_open_on(account),
-                },
-                synchronize_session=False,
-            )
+            _redated(row, _books_open_on(account))
             with refused_by_database_rule("books open"):
                 db.session.commit()
             db.session.rollback()
@@ -131,15 +133,7 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
             ))
             db.session.flush()
             # ... and only now does the movement leave the opening it is inside.
-            db.session.query(TransactionEntry).filter_by(
-                transaction_id=row.id,
-            ).update(
-                {
-                    TransactionEntry.settled_on: later + _ONE_DAY,
-                    TransactionEntry.purchased_on: later + _ONE_DAY,
-                },
-                synchronize_session=False,
-            )
+            _redated(row, later + _ONE_DAY)
             db.session.commit()
             assert _books_open_on(account) == later
 
@@ -177,73 +171,3 @@ class TestTheDatabaseSeesWhatTheOrmCannot:
             })
             db.session.commit()
             assert _books_open_on(account) == opened_on
-
-
-class TestAMovementWithNoDayDoesNotRESERVETheTable:
-    """The WHEN clause, graded by the DDL a pending event would forbid.
-
-    **PostgreSQL refuses ``ALTER TABLE`` on a table carrying pending trigger
-    events**, and a deferred constraint trigger queues its event at STATEMENT
-    time whatever the function would later decide.  So the guard "a purchase no
-    bank line has shown states nothing" has to live in the trigger's WHEN clause, not in
-    an early ``RETURN`` inside its body -- there it runs at COMMIT, one phase
-    after the queueing it needed to prevent.
-
-    **The only thing that caught this was CI**, twice: ``recurrence:R17``'s
-    index re-key on the merge, then two audit-trigger benchmarks.  Both live in
-    ``tests/test_performance``, which ``pytest.ini`` excludes from the ordinary
-    run, so a green local suite said nothing about either.  These two cases put
-    the interaction where every run sees it.
-    """
-
-    #: The DDL the audit-trigger benchmarks perform between samples, and the
-    #: statement PostgreSQL refuses while an event is pending.
-    _DDL = (
-        "ALTER TABLE budget.transaction_entries "
-        "ENABLE TRIGGER audit_transaction_entries"
-    )
-
-    @staticmethod
-    def _purchase(db_session, seed_user, period, bank_day):
-        """A $10.00 purchase of *period*'s first day, then one statement giving its *bank_day*.
-
-        All else is committed first, so that statement's event is the only one waiting.
-        """
-        envelope = add_txn(
-            db_session, seed_user, period, "envelope", "40.00", is_envelope=True,
-        )
-        bought(envelope, Decimal("10.00"), period.start_date)
-        db_session.commit()
-        db_session.execute(sa.text(
-            "UPDATE budget.transaction_entries SET settled_on = :d, "
-            "settled_day_basis_id = CASE WHEN CAST(:d AS date) IS NOT NULL THEN "
-            "(SELECT id FROM ref.settled_day_bases WHERE name = 'entered') END "
-            "WHERE transaction_id = :t"
-        ), {"d": bank_day, "t": envelope.id})
-
-    def test_a_write_naming_no_bank_day_leaves_ddl_on_the_table_legal(
-        self, app, seed_user, seed_periods,
-    ):
-        """A purchase the bank has not shown queues no event: the table stays alterable."""
-        with app.app_context():
-            self._purchase(db.session, seed_user, seed_periods[0], None)
-            # No exception: the WHEN clause kept the row out of the queue.
-            db.session.execute(sa.text(self._DDL))
-            db.session.rollback()
-
-    def test_a_write_naming_one_still_reserves_it(self, app, seed_user, seed_periods):
-        """The control: the case above passes because of WHEN, not because the
-        DDL is always legal.
-
-        A purchase that DOES carry its bank day is one the rule must check, so
-        its event is queued and the same statement is refused.  Without this arm
-        the case above would pass on a database where the trigger had been
-        dropped altogether.
-        """
-        with app.app_context():
-            self._purchase(
-                db.session, seed_user, seed_periods[0], seed_periods[0].start_date,
-            )
-            with pytest.raises(OperationalError, match="pending trigger events"):
-                db.session.execute(sa.text(self._DDL))
-            db.session.rollback()

@@ -190,7 +190,7 @@ def build_day_entry(
     leg's parent's columns read through the leg.
 
     Args:
-        txn: The row or leg to convert, a row with its ``entries`` loaded.
+        txn: The row or leg to convert, a row with what moved for it loaded.
         figures: The item's :class:`ItemFigures`, from the build's one
             valuation of its items (``calendar_items._figures``), a leg
             valued by its parent transfer (**ruling#1983**).  It
@@ -349,8 +349,8 @@ def fold_income_expense(
     ``bank_import:X-gj-2b-3``, and that was a MONEY DEFECT.**
     An entry's figure for a
     settled envelope is the sum of its entries -- NEGATIVE for one whose
-    refunds exceeded its purchases, since ruling **bank_import:R-II** relaxed
-    ``ck_transaction_entries_positive_amount`` to ``amount <> 0``.  ``abs()``
+    refunds exceeded its purchases, since ruling **bank_import:R-II** let a
+    purchase be worth less than nothing.  ``abs()``
     could not change that answer while every purchase was positive and became a
     SIGN FLIP the moment one could be negative: ``-86.67`` reported as
     ``+86.67``, moving ``net`` by ``$173.34`` on a day the account RECEIVED the

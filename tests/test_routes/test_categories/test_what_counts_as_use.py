@@ -33,7 +33,6 @@ from tests._test_helpers import (
     make_expense_template,
     make_transfer_template,
     one_off_row_of,
-    typed,
     leftover_answer_for,
 )
 
@@ -649,10 +648,9 @@ class TestATransferAnswersForItsOwnCategoryAndAccounts:
         Projected, or live, cannot pass here.  It ran over a Projected
         transfer only, hidden by hand, until an adversarial review of plan
         step balance:X-bi-6-4d-2 found an arm narrowed to Projected passing
-        the whole suite; a Paid transfer holding its payment records cannot be
-        hidden (``ck_hidden_transfer_holds_nothing``), so its [DONE] one is deleted.
-        Until
-        4d-2 made a transfer one row, the case hid its shadows around the
+        the whole suite; a Paid transfer holding money cannot be hidden
+        (``fk_financial_events_transfer_not_deleted``), so its [DONE] one is deleted.
+        Until 4d-2 made a transfer one row, the case hid its shadows around the
         service to plant the state a shadowless transfer presents.
         """
         with app.app_context():
@@ -698,7 +696,7 @@ class TestATransferAnswersForItsOwnCategoryAndAccounts:
             )
             transfer_service.settle_transfer(
                 transfer.id, seed_user["user"].id,
-                submitted=typed(Decimal("0.00")),
+                submitted=Decimal("0.00"),
             )
             db.session.commit()
             assert db.session.get(Transfer, transfer.id).status_id == (

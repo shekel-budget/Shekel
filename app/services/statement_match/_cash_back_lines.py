@@ -211,40 +211,38 @@ def propose_for_the_page(
     offered = tuple(
         proposal for proposal in found.proposals
         if all(
-            cash_back.may_match(proposal.lines[0], row)
+            cash_back.may_match(proposal.line, row)
             for row in proposal.rows
         )
     )
-    kept = {proposal.lines[0].line_id for proposal in offered}
+    kept = {proposal.line.line_id for proposal in offered}
     return PageMatches(
         cash_back=cash_back,
         matches=matches.joined(replace(found, proposals=offered)),
         turned_away={
-            proposal.lines[0].line_id: proposal.rows
+            proposal.line.line_id: proposal.rows
             for proposal in found.proposals
-            if proposal.lines[0].line_id not in kept
+            if proposal.line.line_id not in kept
         },
     )
 
 
-def _calls_it_cash_back(lines: "list[BankStatementLine]") -> str:
-    """Return how a refusal about *lines* opens, for one line or for several."""
-    which = "this line" if len(lines) == 1 else "one of these lines"
-    return f"This card's statement calls {which} cash back"
+#: How every refusal about a cash-back line opens.
+_CALLS_IT_CASH_BACK = "This card's statement calls this line cash back"
 
 
 def reject_not_a_redemption(
-    lines: "list[BankStatementLine]", rows: "list[CandidateRow]",
+    line: "BankStatementLine", rows: "list[CandidateRow]",
     scope: "ReviewScope",
 ) -> None:
     """Refuse a match of a cash-back line to a row that is not a redemption.
 
-    **One cash-back line holds every row of the match to the rule**: a match
-    says its lines and its rows are one movement, so nothing in it says which
+    **A cash-back line holds every row of the match to the rule**: a match
+    says its line and its rows are one movement, so nothing in it says which
     row the cash back is.
 
     Args:
-        lines: The match's bank lines.
+        line: The match's bank line.
         rows: Its app rows, as priced.
         scope: The pass.
 
@@ -254,12 +252,12 @@ def reject_not_a_redemption(
             the owner moved a row, or a crafted body, reaches it.
     """
     cash_back = CashBackLines.of(scope)
-    if not any(cash_back.is_one(line) for line in lines):
+    if not cash_back.is_one(line):
         return
     for row in rows:
         if not cash_back.is_a_redemption(row):
             raise ValidationError(
-                f"{_calls_it_cash_back(lines)}, so it can be matched "
+                f"{_CALLS_IT_CASH_BACK}, so it can be matched "
                 f'{cash_back.only_to}, and "{row.label}" is not.  If they are '
                 f"the same money, delete that row, and then add the line here."
                 f"  Nothing was changed."
@@ -267,7 +265,7 @@ def reject_not_a_redemption(
 
 
 def leftover_refusal(
-    lines: "list[BankStatementLine]", scope: "ReviewScope",
+    line: "BankStatementLine", scope: "ReviewScope",
 ) -> "str | None":
     """Return why a match's difference may not become a new row, or ``None``.
 
@@ -278,25 +276,25 @@ def leftover_refusal(
     goes on one of the redemptions instead.
 
     Args:
-        lines: The match's bank lines.
+        line: The match's bank line.
         scope: The pass.
 
     Returns:
         The door's sentence, which the pane shows beside the choice it shuts,
-        or ``None`` where no line is cash back.
+        or ``None`` where the line is not cash back.
     """
     cash_back = CashBackLines.of(scope)
-    if not any(cash_back.is_one(line) for line in lines):
+    if not cash_back.is_one(line):
         return None
     return (
-        f"{_calls_it_cash_back(lines)}, so the difference cannot become a "
+        f"{_CALLS_IT_CASH_BACK}, so the difference cannot become a "
         f"row outside this card's {cash_back.under.item} item.  Put it on one "
         f"of the rows you ticked.  Nothing was changed."
     )
 
 
 def reject_a_new_row(
-    lines: "list[BankStatementLine]", sides: "MatchSides",
+    line: "BankStatementLine", sides: "MatchSides",
     landing: "DifferenceLanding", scope: "ReviewScope",
 ) -> None:
     """Refuse a match whose difference would become a row :func:`leftover_refusal` bars.
@@ -306,7 +304,7 @@ def reject_a_new_row(
     told there that it may be recorded as a new row, which this shuts.
 
     Args:
-        lines: The match's bank lines.
+        line: The match's bank line.
         sides: Its two sides.
         landing: Where the owner put the difference.
         scope: The pass.
@@ -316,6 +314,6 @@ def reject_a_new_row(
     """
     if not landing.mints_a_row or sides.difference == 0:
         return
-    refusal = leftover_refusal(lines, scope)
+    refusal = leftover_refusal(line, scope)
     if refusal is not None:
         raise ValidationError(refusal)

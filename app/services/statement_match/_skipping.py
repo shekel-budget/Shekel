@@ -222,14 +222,14 @@ def _line_on(
     tabs apart** (:func:`~._resolve.locked_for_write` says what is left for
     this one).  Ruling R-HP's "exactly one verb" needs one of the two.  Both
     halves of the exclusivity are app-tier reads -- this door asks whether a
-    match answers the line, and :func:`~._resolve.load_lines` asks whether a
+    match answers the line, and :func:`~._resolve.load_line` asks whether a
     skip does -- and write transactions run at ``READ COMMITTED``
     (:mod:`app.db_transaction`), so two writers interleave like this without a
     lock: T1 finds no match and inserts a skip, T2 finds no skip and inserts a
     member, both commit, and the line carries BOTH answers with nothing
     raising.  No key can catch it, because the pair spans two tables.  What
     both writers DO share is the bank line row itself, which both of their
-    foreign keys reference -- so locking it here and in ``load_lines``, each
+    foreign keys reference -- so locking it here and in ``load_line``, each
     BEFORE it reads the other table, serialises them on the one row they have
     in common.
 
@@ -488,8 +488,8 @@ def _mine(owner_id: int, account_id: int):
     **ONE narrowing for the count and the list**, which is finding **N-389**'s
     lesson applied before it can happen again: the accepted set had a caption
     derived by one reader and cards by another, they disagreed by one, and the
-    remedy was a single clause both compose on
-    (:data:`~._acts.NAMES_A_BANK_LINE`).
+    remedy was a single clause both composed on, until a key made what it
+    excluded unstorable (step#7254).
 
     **It filters the OWNER as well as the account**, which is
     :func:`~._accepted_view.accepted_counts`' own narrowing and
@@ -556,12 +556,11 @@ def skipped_count(owner_id: int, account_id: int) -> int:
     by compiling the statement -- a paragraph whose whole job is to enumerate
     what could drop a row may not omit a join.  So there is no state in which
     the caption counts a skip the tab could not draw FOR WANT OF A JOIN --
-    the defect finding **N-389** measured for the accepted set, where the
-    loader's own ``NAMES_A_BANK_LINE`` clause is what a key gives this one for
-    free.  **What the caption may legitimately exceed is what the BOUND
-    renders**, which is a different thing and is said on the page rather than
-    hidden: the bar states the whole record and the list says how many it
-    withheld (:class:`SkippedRegister`).
+    the defect finding **N-389** measured for the accepted set.  **What the
+    caption may legitimately exceed is what the BOUND renders**, which is a
+    different thing and is said on the page rather than hidden: the bar states
+    the whole record and the list says how many it withheld
+    (:class:`SkippedRegister`).
 
     Args:
         owner_id: The user the route proved owns the account.

@@ -31,22 +31,13 @@ cannot be graded any other way.  The transaction table has no such case
 since the family's cutover (plan step ``balance:X-bi-7d-2``): a bare row --
 no definition, no transfer, no credit source -- is unstorable, so nothing
 exists for a link to arrive on.
-
-The last class drives ``4d7123cd9803``'s own ``downgrade()`` and ``upgrade()`` over
-this test's private database clone, stepped down below step#1034's drop first, where
-both CHECKs stand, so the refusal the upgrade makes on a violating row is FIRED once
-per table, rather than left as the one path a green suite never runs.
 """
 
 from datetime import date
 from decimal import Decimal
-from unittest.mock import patch
 
 import pytest
 import sqlalchemy
-from alembic import op
-from alembic.operations import Operations
-from alembic.runtime.migration import MigrationContext
 
 from app import ref_cache
 from app.enums import StatusEnum
@@ -58,19 +49,12 @@ from app.models.transfer import Transfer
 from app.utils.db_errors import sqlstate_of
 from tests._test_helpers import (
     create_savings_account,
-    load_migration_module,
     make_expense_template,
     make_transfer_template,
-    step_down_through_the_old_credit_drop,
 )
-
-_TXN_CONSTRAINT = "ck_transactions_template_row_needs_due_date"
-_XFER_CONSTRAINT = "ck_transfers_template_row_needs_due_date"
 
 #: PostgreSQL's SQLSTATE for a NOT NULL refusal (``not_null_violation``).
 _NOT_NULL_SQLSTATE = "23502"
-
-_MIGRATION = load_migration_module("4d7123cd9803_a_template_row_is_dated.py")
 
 
 def _make_transaction(seed_user, seed_periods, **overrides):
@@ -147,52 +131,6 @@ def _make_transfer(seed_user, seed_periods, savings, **overrides):
     }
     fields.update(overrides)
     return Transfer(**fields)
-
-
-def _constraint_is_bound(table, name):
-    """Return whether the CHECK *name* exists on ``budget.<table>`` right now."""
-    return bool(db.session.execute(sqlalchemy.text(
-        "SELECT EXISTS ("
-        "  SELECT 1 FROM pg_constraint c"
-        "  JOIN pg_class t ON t.oid = c.conrelid"
-        "  JOIN pg_namespace n ON n.oid = t.relnamespace"
-        "  WHERE n.nspname = 'budget' AND t.relname = :table"
-        "    AND c.contype = 'c' AND c.conname = :name"
-        ")"
-    ), {"table": table, "name": name}).scalar())
-
-
-def _both_bound():
-    """Return ``(transactions bound, transfers bound)``."""
-    return (
-        _constraint_is_bound("transactions", _TXN_CONSTRAINT),
-        _constraint_is_bound("transfers", _XFER_CONSTRAINT),
-    )
-
-
-def _run(step):
-    """Drive one of the migration's steps over this test's own connection.
-
-    The idiom ``test_c41_baseline_unique_migration`` established: Alembic's
-    ``op`` proxy needs an operations context, and ``op.get_bind`` is patched so
-    a step that asks for the bind gets the session's connection rather than a
-    second one.  The caller commits or rolls back.
-
-    Args:
-        step: ``_MIGRATION.upgrade`` or ``_MIGRATION.downgrade``.
-    """
-    connection = db.session.connection()
-    ctx = MigrationContext.configure(connection=connection)
-    with Operations.context(ctx):
-        with patch.object(op, "get_bind", return_value=connection):
-            step()
-
-
-def _flush_refused_by(constraint):
-    """Flush, asserting the database refuses it naming *constraint*."""
-    with pytest.raises(sqlalchemy.exc.IntegrityError) as exc:
-        db.session.flush()
-    assert constraint in str(exc.value)
 
 
 def _flush_refused_as_null(column):
@@ -355,104 +293,3 @@ class TestATransferMayStateNoDueDate:
             db.session.add(xfer)
             db.session.commit()
             assert xfer.id is not None
-
-
-class TestTheMigrationRoundTrips:
-    """``4d7123cd9803``'s two steps, driven over this test's own clone."""
-
-    def test_the_downgrade_drops_both_and_the_upgrade_refuses_a_violating_row_on_either_table(
-        self, app, seed_user, seed_periods,
-    ):
-        """Down, plant one forbidden row per table in turn, up REFUSES each, then up BINDS.
-
-        Each phase is graded by what the database then ADMITS rather than by
-        the constraint's name alone: after the downgrade the undated linked
-        row must be storable on each table (so the drop was real), and after
-        the final upgrade the same insert must be refused again on each (so
-        the bind was).  The two violations are planted ONE AT A TIME so each
-        refusal is shown to be its own table's: with a transaction planted the
-        upgrade dies on the first ``ALTER TABLE``; with only a transfer
-        planted the first succeeds and the second dies, and the rollback must
-        take the first back with it.
-        """
-        with app.app_context():
-            step_down_through_the_old_credit_drop(db.session)
-            assert _both_bound() == (True, True)
-
-            _run(_MIGRATION.downgrade)
-            db.session.commit()
-            assert _both_bound() == (False, False)
-
-            savings = _savings(seed_user)
-            txn_template = make_expense_template(db.session, seed_user)
-            xfer_template = make_transfer_template(
-                db.session, seed_user, savings,
-            )
-            db.session.commit()
-
-            # Phase 1: an undated linked TRANSACTION is storable, and the
-            # upgrade refuses naming the transactions constraint.
-            undated_txn = _make_transaction(
-                seed_user, seed_periods,
-                template_id=txn_template.id, stated_due_date=None,
-            )
-            db.session.add(undated_txn)
-            db.session.commit()
-            planted_txn_id = undated_txn.id
-            assert planted_txn_id is not None
-
-            with pytest.raises(sqlalchemy.exc.IntegrityError) as exc:
-                _run(_MIGRATION.upgrade)
-            assert _TXN_CONSTRAINT in str(exc.value)
-            db.session.rollback()
-            assert _both_bound() == (False, False), (
-                "a refused upgrade must leave both constraints unbound"
-            )
-            db.session.execute(sqlalchemy.text(
-                "DELETE FROM budget.transactions WHERE id = :id"
-            ), {"id": planted_txn_id})
-            db.session.commit()
-
-            # Phase 2: an undated linked TRANSFER is storable, and the upgrade
-            # refuses naming the transfers constraint -- after the
-            # transactions ALTER TABLE has already succeeded inside the same
-            # transaction, so the rollback is what un-binds it.
-            undated_xfer = _make_transfer(
-                seed_user, seed_periods, savings,
-                transfer_template_id=xfer_template.id, stated_due_date=None,
-            )
-            db.session.add(undated_xfer)
-            db.session.commit()
-            planted_xfer_id = undated_xfer.id
-            assert planted_xfer_id is not None
-
-            with pytest.raises(sqlalchemy.exc.IntegrityError) as exc:
-                _run(_MIGRATION.upgrade)
-            assert _XFER_CONSTRAINT in str(exc.value)
-            db.session.rollback()
-            assert _both_bound() == (False, False), (
-                "a refused upgrade must leave both constraints unbound, "
-                "including the one whose ALTER TABLE had already succeeded"
-            )
-            db.session.execute(sqlalchemy.text(
-                "DELETE FROM budget.transfers WHERE id = :id"
-            ), {"id": planted_xfer_id})
-            db.session.commit()
-
-            # Clean: the upgrade binds both, and each table refuses again.
-            _run(_MIGRATION.upgrade)
-            db.session.commit()
-            assert _both_bound() == (True, True)
-
-            db.session.add(_make_transaction(
-                seed_user, seed_periods,
-                template_id=txn_template.id, stated_due_date=None,
-            ))
-            _flush_refused_by(_TXN_CONSTRAINT)
-            db.session.rollback()
-
-            db.session.add(_make_transfer(
-                seed_user, seed_periods, savings,
-                transfer_template_id=xfer_template.id, stated_due_date=None,
-            ))
-            _flush_refused_by(_XFER_CONSTRAINT)

@@ -745,29 +745,8 @@ def reconcile_page(
     # already in hand.  :mod:`._card_sections` performs no query.
     #
     # **THIS COUNTS CARDS AND THE BADGE COUNTS LINES, and they agree because
-    # every proposal names exactly ONE line.**
-    # :func:`~._propose._one_to_one`, :func:`~._propose._groups` and
-    # :func:`~._near.near_misses` all construct ``lines=(line,)``, and
-    # :attr:`~._cards.LineCard.line` is singular -- ``proposal_card`` renders
-    # ``proposal.lines[0]``.  So a proposal naming TWO lines would render one
-    # card about the first and NO card for the second, and this figure would
-    # be one short of :func:`~._undisposed.inbox_partition`'s.
-    # **That is plan step ``bank_import:X-gn``'s to keep** -- it is the step
-    # that lets a match name a second bank line -- and the failure it would
-    # cause is the RIGHT one: a badge disagreeing with the page it links to,
-    # rather than a line silently rendering nowhere.  **It is not caught for
-    # free, and saying so is the point**: the equality is asserted by ONE case
-    # (``test_awaiting_count.TestTheCountAgreesWithTheScreenItLinksTo
-    # .test_the_badge_equals_the_page_it_links_to``) over ONE fixture, whose
-    # proposal names one line -- so ``X-gn`` owes that case a multi-line
-    # fixture or the alarm will not fire.  Counting distinct proposal LINES
-    # here instead would restore the arithmetic and hide the missing card,
-    # which is the trade plan step ``bank_import:X-gm`` exists to refuse; the
-    # opposite reading of the same premise was argued at the retired
-    # ``ReviewSet.explained_by_a_proposal``, which counted lines for a value
-    # that was a REPORT rather than a caption over cards; it went with the
-    # queue at ``bank_import:X-gi-3``, and the premise is recorded here
-    # because THIS figure still turns on it.
+    # a proposal names one line** (:attr:`~._offers.MatchProposal.line`), so
+    # each line it counts has one card.
     inbox = to_explain_sections(
         review, echo, came_back, proposals_that_ask(scope, review.proposals),
     )

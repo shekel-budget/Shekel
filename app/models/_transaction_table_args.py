@@ -231,9 +231,8 @@ transaction_table_args = (
         "version_id > 0",
         name="ck_transactions_version_id_positive",
     ),
-    # The SUPERKEY ``transaction_entries`` names to prove a movement's OWNER
-    # is its parent row's (``fk_transaction_entries_owner_transaction``, plan
-    # step ``credit_card:CC-5-1``, ruling **R-BAL76**), and the statement
+    # The SUPERKEY a share names to prove its OWNER is this row's
+    # (``fk_financial_event_shares_plan``, ruling **R-BAL76**), and the statement
     # matcher's creations table to prove a row an act minted is the act's
     # owner's (``fk_statement_match_creations_transaction_owner``,
     # task#5051).  It constrains nothing -- ``id`` is already the primary key,
@@ -248,6 +247,9 @@ transaction_table_args = (
     # movement's (``credit_card:CC-5-1``), a match member's
     # (``credit_card:CC-5-4a-2``) and a creation's (task#5051).
     db.UniqueConstraint("id", "user_id", name="uq_transactions_id_user"),
+    # What a share names to prove this row is not deleted
+    # (``fk_financial_event_shares_plan_not_deleted``).
+    db.UniqueConstraint("id", "is_deleted", name="uq_transactions_id_deleted"),
     # **THIS ROW'S OWNER IS ITS ACCOUNT'S, guaranteed rather than
     # maintained** (plan step ``pay_calendar:C13-a``, ruling **R-PC32**).
     # The pair keys straight onto ``uq_accounts_id_user``, the superkey

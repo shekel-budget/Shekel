@@ -569,7 +569,7 @@ def heard_of_openings(
     for question in _left_open(transfer, dated):
         answer = said.pop(question.balance_id, None)
         given = stated.income if question.arriving else stated.expense
-        if given is not None and given.basis is SettledDayBasisEnum.ENTERED:
+        if given is not None and given.is_his:
             _refuse_a_yes_beside_a_day(question, answer, given)
         elif answer is not None and answer.already_in is not question.already_counted:
             heard.append(answer)

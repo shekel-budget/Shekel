@@ -23,9 +23,9 @@ from __future__ import annotations
 MOVEMENT_ARM = "movement"
 
 #: The RECORDED-MONEY arm: no money may be recorded on or before the day its account opens,
-#: asked of ``budget.transaction_entries`` alone, where every payment and purchase is.
+#: asked of ``budget.transaction_entries`` alone, where every payment and purchase was.
 #: Installed by revision ``f0efafc440bd``, which deletes the bill row's own copy of its payment's
-#: day.
+#: day.  **Head installs** :data:`STATED_DAY_ARM` **in its place** (step#7254).
 #: That copy was graded against the account the bill is PLANNED on, so a bill paid from a card
 #: was refused for a day before Checking opened, on which nothing moved there (finding#3058).
 RECORDED_MONEY_ARM = "recorded_money"
@@ -33,7 +33,15 @@ RECORDED_MONEY_ARM = "recorded_money"
 #: The MATCHED-LINE arm: a bank line some match names may not be dated on or
 #: before its account's opening.  Installed by revision ``d1f6a83c9e47``, which
 #: censuses the matched lines already in the way before turning it on.
+#: **Head installs** :data:`LINE_OF_A_MATCH_ARM` **in its place** (step#7254).
 MATCHED_LINE_ARM = "matched_line"
+
+#: The two above over the tables of events, sides and matches (step#7254), installed by the
+#: revision that carries every row there, ``e4a91c6d7f38``.  A side holds a day only where its
+#: owner said one, so the first grades what they said (:mod:`._stated_day`); a match names its
+#: own line, so the second reads it there (:mod:`._line_of_a_match`).
+STATED_DAY_ARM = "stated_day"
+LINE_OF_A_MATCH_ARM = "line_of_a_match"
 
 #: The LOAN-ORIGINATION arm: a CONFIGURED LOAN's books open on its
 #: origination (ruling#3954), and the writes that decide whether an
@@ -108,11 +116,11 @@ NAMED_BALANCE_ARM = "named_balance"
 #: :data:`MOVEMENT_ARM` still reads both tables.  Every other body is still
 #: read live.
 ALL_ARMS = (
-    RECORDED_MONEY_ARM, MATCHED_LINE_ARM, LOAN_ORIGINATION_ARM, NAMED_BALANCE_ARM,
+    STATED_DAY_ARM, LINE_OF_A_MATCH_ARM, LOAN_ORIGINATION_ARM, NAMED_BALANCE_ARM,
 )
 
-#: Every arm these builders can build: head's, and the one only an older revision names.
-KNOWN_ARMS = (MOVEMENT_ARM, *ALL_ARMS)
+#: Every arm these builders can build: head's, and those only an older revision names.
+KNOWN_ARMS = (MOVEMENT_ARM, RECORDED_MONEY_ARM, MATCHED_LINE_ARM, *ALL_ARMS)
 
 #: The day an account's books open, stated ONCE in SQL so every trigger below
 #: reads it the same way.  Without :data:`LOAN_ORIGINATION_ARM` it is the

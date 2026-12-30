@@ -664,7 +664,7 @@ class TestTheSKIPVerbIsLitAndShutWhereTheDoorWouldRefuse:
             for row in review.held_rows.unexplained
         ), "the purchase row the tier would have paired is not in the pass"
         assert not any(
-            one.lines[0].line_id == line.id for one in review.proposals
+            one.line.line_id == line.id for one in review.proposals
         ), "a holding state was offered to the proposer"
         assert any(
             one.line.line_id == line.id for one in review.parked

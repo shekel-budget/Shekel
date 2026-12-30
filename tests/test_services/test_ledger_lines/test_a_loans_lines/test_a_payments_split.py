@@ -36,7 +36,6 @@ from tests._test_helpers import (
     insert_trueup_event,
     LoanSpec,
     read_pass,
-    typed,
 )
 
 from ._helpers import (
@@ -571,7 +570,7 @@ class TestTheSplitIsADateKeyedCorrection:
             settle_day = _loan_side_day(xfer, loan)
 
             transfer_service.update_transfer(
-                xfer.id, seed_user["user"].id, figure=typed(Decimal("0.00")),
+                xfer.id, seed_user["user"].id, figure=Decimal("0.00"),
             )
             db.session.commit()
 

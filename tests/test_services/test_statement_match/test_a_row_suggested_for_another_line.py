@@ -87,7 +87,7 @@ def _the_line(seed_user, line, *, taken_by, row_id):
     review = review_set(a_scope(seed_user))
     [proposal] = [
         proposal for proposal in review.proposals
-        if proposal.lines[0].line_id == taken_by.id
+        if proposal.line.line_id == taken_by.id
     ]
     assert [one.row_id for one in proposal.rows] == [row_id], (
         "the case is about a row the other charge took"

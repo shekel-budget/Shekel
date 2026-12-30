@@ -35,7 +35,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
 
         with pytest.raises(ValidationError) as caught:
             _submit(
-                seed_user, lines=[line], transactions=[salary, allowance],
+                seed_user, line=line, transactions=[salary, allowance],
                 residual="-1006.00",
             )
 
@@ -57,7 +57,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
 
         with pytest.raises(ValidationError) as caught:
             _submit(
-                seed_user, lines=[line], transactions=[salary, allowance],
+                seed_user, line=line, transactions=[salary, allowance],
                 residual="0.054",
             )
 
@@ -80,7 +80,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
 
         with pytest.raises(ValidationError) as caught:
             _submit(
-                seed_user, lines=[line], transactions=[salary, allowance],
+                seed_user, line=line, transactions=[salary, allowance],
                 residual="0.05",
             )
 
@@ -104,7 +104,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
         line, salary, allowance = _payroll(seed_user, bank="2573.38")
 
         accepted = _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.00",
         )
 
@@ -129,7 +129,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
         line, salary, allowance = _payroll(seed_user, bank="2573.38")
 
         accepted = _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
         )
 
         assert accepted.residual is None
@@ -154,7 +154,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
         # The bank took LESS than the row says, so the difference is POSITIVE
         # on the cash convention both sides use: -178.29 - (-178.32) = +0.03.
         accepted = _submit(
-            seed_user, lines=[line], transactions=[txn], residual="0.03",
+            seed_user, line=line, transactions=[txn], residual="0.03",
         )
 
         assert accepted.repriced_count == 1
@@ -168,7 +168,7 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
         line, salary, allowance = _payroll(seed_user)
 
         with pytest.raises(ValidationError) as caught:
-            _submit(seed_user, lines=[line], transactions=[salary, allowance])
+            _submit(seed_user, line=line, transactions=[salary, allowance])
 
         assert "+0.05" in str(caught.value)
         assert not _minted(seed_user)
@@ -202,7 +202,7 @@ class TestUntickingAProposedRowCannotRepriceTheSurvivor:
         line, salary, allowance = _payroll(seed_user, bank="2573.43")
 
         with pytest.raises(ValidationError) as caught:
-            _submit(seed_user, lines=[line], transactions=[salary])
+            _submit(seed_user, line=line, transactions=[salary])
 
         # The gap the survivor would have absorbed: 2573.43 - 2473.38.
         assert "+100.05" in str(caught.value)
@@ -221,7 +221,7 @@ class TestUntickingAProposedRowCannotRepriceTheSurvivor:
         line, salary, allowance = _payroll(seed_user, bank="2573.43")
 
         accepted = _submit(
-            seed_user, lines=[line], transactions=[salary], residual="100.05",
+            seed_user, line=line, transactions=[salary], residual="100.05",
         )
 
         assert accepted.repriced_count == 1
@@ -229,61 +229,11 @@ class TestUntickingAProposedRowCannotRepriceTheSurvivor:
         assert not allowance.status.is_settled
 
 
-class TestOneRowIsDeterminateHoweverManyLinesExplainIt:
-    """Developer's decision 2026-08-23, widening ``bank_cash_for``.
+class TestOneRowTakesWhatTheBankSaysOnlyWhereTheDifferenceIsAgreed:
+    """Developer's decision 2026-08-23: what the bank says one row is worth is that row's.
 
-    Two lines against one row apportion nothing either: their SUM is what the
-    bank says that row is worth.  Before this step such a match was refused as
-    a group, and once a group's difference became recordable it would have
-    minted a residual beside a row the bank had just priced exactly.
+    It is stated on the wire first, so no press rewrites an amount it did not show.
     """
-
-    def test_two_lines_correct_the_one_row_they_name(self, seed_user):
-        """The row takes the lines' total; nothing is minted."""
-        statement = an_import(seed_user)
-        first = seed_user["bootstrap_period"].start_date
-        line_a = a_bank_line(
-            seed_user, statement, amount="-100.00", posted_on=first,
-        )
-        line_b = a_bank_line(
-            seed_user, statement, amount="-80.06",
-            posted_on=first + timedelta(days=1),
-        )
-        txn = a_transaction(seed_user, amount="180.00")
-
-        accepted = _submit(
-            seed_user, lines=[line_a, line_b], transactions=[txn],
-            residual="-0.06",
-        )
-
-        assert accepted.repriced_count == 1
-        assert accepted.residual is None
-        assert settled_figure(txn) == Decimal("180.06")
-        assert not _minted(seed_user)
-
-    def test_two_lines_with_no_accepted_figure_are_refused(self, seed_user):
-        """The widening needed a consent gate and a first version had none.
-
-        Nothing bounds which lines an owner may tick, so without one a mis-tick
-        rewrites a row's amount to an arbitrary sum in a single press with no
-        undo.  Only the near tier's single-line one-row shape is exempt.
-        """
-        statement = an_import(seed_user)
-        first = seed_user["bootstrap_period"].start_date
-        line_a = a_bank_line(
-            seed_user, statement, amount="-100.00", posted_on=first,
-        )
-        line_b = a_bank_line(
-            seed_user, statement, amount="-80.06",
-            posted_on=first + timedelta(days=1),
-        )
-        txn = a_transaction(seed_user, amount="180.00")
-
-        with pytest.raises(ValidationError) as caught:
-            _submit(seed_user, lines=[line_a, line_b], transactions=[txn])
-
-        assert "-0.06" in str(caught.value)
-        assert status_seam.recorded_settlement(txn) is None
 
     def test_one_line_against_one_row_needs_the_figure_too(self, seed_user):
         """The shape that was exempt until 2026-08-30, and no longer is.
@@ -305,7 +255,7 @@ class TestOneRowIsDeterminateHoweverManyLinesExplainIt:
         txn = a_transaction(seed_user, amount="178.32")
 
         with pytest.raises(ValidationError) as caught:
-            _submit(seed_user, lines=[line], transactions=[txn])
+            _submit(seed_user, line=line, transactions=[txn])
 
         assert "+0.03" in str(caught.value)
         assert status_seam.recorded_settlement(txn) is None
@@ -324,7 +274,7 @@ class TestOneRowIsDeterminateHoweverManyLinesExplainIt:
         txn = a_transaction(seed_user, amount="178.32")
 
         accepted = _submit(
-            seed_user, lines=[line], transactions=[txn], residual="0.03",
+            seed_user, line=line, transactions=[txn], residual="0.03",
         )
 
         assert accepted.repriced_count == 1
@@ -360,7 +310,7 @@ class TestOneRowIsDeterminateHoweverManyLinesExplainIt:
 
         with pytest.raises(ValidationError) as caught:
             _submit(
-                seed_user, lines=[line], transactions=[other],
+                seed_user, line=line, transactions=[other],
                 transfers=[transfer], residual="-0.06",
             )
 
@@ -392,7 +342,7 @@ class TestThePairMustBeTheSameDirection:
 
         with pytest.raises(ValidationError) as caught:
             _submit(
-                seed_user, lines=[line], transactions=[one, two],
+                seed_user, line=line, transactions=[one, two],
                 residual="-150.00",
             )
 
@@ -420,7 +370,7 @@ class TestThePairMustBeTheSameDirection:
 
         # The rows net to 0.00, so the whole line is the difference.
         accepted = _submit(
-            seed_user, lines=[line], transactions=[out, back],
+            seed_user, line=line, transactions=[out, back],
             residual="-500.00",
         )
 
@@ -443,7 +393,7 @@ class TestThePairMustBeTheSameDirection:
         )
 
         accepted = _submit(
-            seed_user, lines=[line], transactions=[gross, deduction],
+            seed_user, line=line, transactions=[gross, deduction],
             residual="0.05",
         )
 
@@ -451,8 +401,15 @@ class TestThePairMustBeTheSameDirection:
         assert len(_minted(seed_user)) == 1
 
 
-class TestAFigureThisAppCannotStoreIsRefused:
-    """A door that SUMS is not bounded by the columns it sums.
+def test_a_sum_past_the_column_is_a_refusal_and_not_a_500(seed_user):
+    """One line at the ceiling, against three rows at it.
+
+    Staged as an OUTFLOW against expense rows, so the sign check passes
+    and this arm is what fires.  Without the bound the difference reaches
+    the minted row as ``+19,999,999,999.98`` and dies at the database
+    -- an unhandled 500 that takes every other item in the pass with it.
+
+    A door that SUMS is not bounded by the columns it sums.
 
     Every figure descends from a ``Numeric(12, 2)`` column, but a match may
     name ANY NUMBER of them per side -- plan step ``bank_import:X-go`` deleted
@@ -464,66 +421,21 @@ class TestAFigureThisAppCannotStoreIsRefused:
     the WHOLE pass and every item that had landed beside it.  Reproduced by
     adversarial security review 2026-08-23.
     """
+    line = a_bank_line(
+        seed_user, an_import(seed_user), amount="-9999999999.99",
+        posted_on=seed_user["bootstrap_period"].start_date,
+    )
+    bills = [
+        a_transaction(seed_user, name=name, amount="9999999999.99")
+        for name in ("Power", "Water", "Gas")
+    ]
 
-    @staticmethod
-    def _at_the_ceiling(seed_user, count):
-        """Stage *count* bank lines each at the money columns' maximum.
+    with pytest.raises(ValidationError) as caught:
+        _submit(
+            seed_user, line=line, transactions=bills,
+            residual="19999999999.98",
+        )
 
-        Args:
-            seed_user: The seeded user bundle.
-            count: How many to stage.
-
-        Returns:
-            The lines.
-        """
-        statement = an_import(seed_user)
-        bank_day = seed_user["bootstrap_period"].start_date
-        return [
-            a_bank_line(
-                seed_user, statement, amount="-9999999999.99",
-                posted_on=bank_day, sequence_in_group=index,
-            )
-            for index in range(count)
-        ]
-
-    def test_a_sum_past_the_column_is_a_refusal_and_not_a_500(self, seed_user):
-        """Three lines at the ceiling, against one row.
-
-        Staged as OUTFLOWS against an expense row, so the sign check passes
-        and this arm is what fires.  Without the bound the sum reaches
-        the record's figure as ``-29,999,999,999.97`` and dies at the database
-        -- an unhandled 500 that takes every other item in the pass with it.
-        (The column was the row's own ``settled_amount`` through plan step
-        ``balance:X-bi-4b-1``; the covering movement's ``amount`` is
-        ``Numeric(12, 2)`` too.)
-        """
-        lines = self._at_the_ceiling(seed_user, 3)
-        txn = a_transaction(seed_user, amount="1.00")
-
-        with pytest.raises(ValidationError) as caught:
-            _submit(
-                seed_user, lines=lines, transactions=[txn],
-                residual="-29999999997.97",
-            )
-
-        assert "larger than this app can record" in str(caught.value)
-        assert status_seam.recorded_settlement(txn) is None
-
-    def test_a_difference_past_the_column_is_refused_too(self, seed_user):
-        """The other write the bound protects: the row this door mints.
-
-        The bank side alone fits here; it is what the group leaves over that
-        does not, so a bound on the sums alone would let this through.
-        """
-        lines = self._at_the_ceiling(seed_user, 2)
-        one = a_transaction(seed_user, name="Power", amount="1.00")
-        two = a_transaction(seed_user, name="Water", amount="1.00")
-
-        with pytest.raises(ValidationError) as caught:
-            _submit(
-                seed_user, lines=lines, transactions=[one, two],
-                residual="-19999999997.98",
-            )
-
-        assert "larger than this app can record" in str(caught.value)
-        assert not _minted(seed_user)
+    assert "larger than this app can record" in str(caught.value)
+    assert not any(bill.status.is_settled for bill in bills)
+    assert not _minted(seed_user)

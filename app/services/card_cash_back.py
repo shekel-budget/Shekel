@@ -77,16 +77,12 @@ from uuid import UUID
 
 import logging
 
-from app.enums import (
-    CardItemKindEnum,
-    MovementFigureSourceEnum,
-    SettledDayBasisEnum,
-)
+from app.enums import CardItemKindEnum, SettledDayBasisEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
+from app.models.financial_event import EventSide, FinancialEvent
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service, transaction_service
 from app.services.balance_at import BalanceContext, CardRewards, card_rewards
 from app.services.card_item import CARD_ITEM_WORDS, held_item
@@ -96,7 +92,6 @@ from app.services.cash_ledger import movement_figure_for
 from app.services.money_moved import Share, shares_of
 from app.services.pay_calendar import DerivedPeriod, no_period_refusal
 from app.services.settle_day import SettleDay
-from app.services.stated_figure import StatedFigure
 from app.utils.books_boundary import books_hold
 from app.utils.dates import display_today
 from app.utils.log_events import BUSINESS, EVT_CASH_BACK_REDEEMED, log_event
@@ -165,14 +160,13 @@ class Redemption:
         on: The day it was made, which the card counts it from: the day the
             statement line posted, or the day the owner says they redeemed it.
         paid_out: What the card paid out, positive, or below zero for what it
-            took back, and who wrote the figure: ``observed`` off a statement
-            line, ``typed`` by the owner.
+            took back.
         description: What its entry is called in the item's list.
         posted: The day a bank statement showed it, or ``None`` until one has.
     """
 
     on: date
-    paid_out: StatedFigure
+    paid_out: Decimal
     description: str
     posted: "SettleDay | None" = None
 
@@ -247,10 +241,7 @@ def place_redemption(
             # Money INTO the card, stored in its row's own direction: below
             # zero under an expense, by the sign rule a refund is stored by,
             # and above zero for what the card took back.
-            figure=StatedFigure(
-                amount=movement_figure_for(row, redemption.paid_out.amount),
-                source=redemption.paid_out.source,
-            ),
+            figure=movement_figure_for(row, redemption.paid_out),
             description=redemption.description,
             purchased_on=redemption.on,
             settle_day=redemption.posted,
@@ -288,7 +279,7 @@ class RedeemedByHand:
 def _recorded_from(owner_id: int, form_key: UUID) -> "Share | None":
     """Return the entry the form keyed *form_key* recorded, or ``None`` before it has.
 
-    One indexed read (``uq_transaction_entries_owner_form_key``).  Asked after
+    One indexed read (``uq_financial_events_owner_form_key``).  Asked after
     the request's owner lock (:mod:`app.db_transaction`), so of two presses at
     once the second reads the entry the first committed.
 
@@ -300,10 +291,11 @@ def _recorded_from(owner_id: int, form_key: UUID) -> "Share | None":
         The entry, at most one.
     """
     recorded = (
-        db.session.query(TransactionEntry.id)
+        db.session.query(EventSide.id)
+        .join(EventSide.event)
         .filter(
-            TransactionEntry.owner_id == owner_id,
-            TransactionEntry.form_key == form_key,
+            FinancialEvent.owner_id == owner_id,
+            FinancialEvent.form_key == form_key,
         )
         .scalar()
     )
@@ -396,13 +388,7 @@ def redeem_by_hand(
     _reject_before_the_books(card, rewards.opened_on, on)
     placed = place_redemption(
         card, period,
-        Redemption(
-            on=on,
-            paid_out=StatedFigure(
-                amount=amount, source=MovementFigureSourceEnum.TYPED,
-            ),
-            description=REDEEMED_BY_HAND,
-        ),
+        Redemption(on=on, paid_out=amount, description=REDEEMED_BY_HAND),
         scenario_id=ctx.scenario_id,
         form_key=form_key,
     )

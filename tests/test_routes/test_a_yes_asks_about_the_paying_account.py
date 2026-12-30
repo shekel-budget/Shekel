@@ -31,7 +31,7 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.services import cash_ledger, transfer_service
+from app.services import cash_ledger, money_writer, transfer_service
 from app.services.anchor_service import AnchorTrueUpOutcome
 from app.services.cash_anchor_service import Told, apply_anchor_true_up
 from app.services.transfer_legs import leg_of
@@ -430,7 +430,7 @@ class TestInAPaidPaymentsPopup:
     def test_a_no_takes_back_the_tick(self, client, seed_user, card, sent, balance):
         """Ticked on the $2,000.00's list, then "not yet": that list had not shown it after all."""
         _paid(client, seed_user, card, sent, True)
-        transfer_service.record_leg_clearing(leg_of(sent, seed_user["account"].id), balance)
+        money_writer.in_balance([leg_of(sent, seed_user["account"].id).record.id], balance)
         db.session.commit()
         assert side_on(event_of(sent), seed_user["account"]).in_balance_id == balance
 

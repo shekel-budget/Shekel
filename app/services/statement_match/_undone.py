@@ -99,15 +99,13 @@ class Matched:
     Attributes:
         side_id: The record its match names (``money_moved.Side.id``).
         reading: What they say of it.
-        lines: How many bank lines its match names.
-        shares_them: Whether its match names something else too, so the lines' amount is not
+        shares_it: Whether its match names something else too, so the line's amount is not
             its own.
     """
 
     side_id: int
     reading: Reading
-    lines: int
-    shares_them: bool
+    shares_it: bool
 
 
 @dataclass(frozen=True)

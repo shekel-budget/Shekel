@@ -108,7 +108,7 @@ class _AtTheBank(_Asked):
     def submitted(self, line, *, account=None, said=None, of_the_card=None):
         """What the page posts for *line* ticked against the transfer, with what he said."""
         return replace(
-            a_submission(self.scope(account), lines=(line,), transfers=(self.transfer,)),
+            a_submission(self.scope(account), line=line, transfers=(self.transfer,)),
             openings={} if said is None else {self.transfer.id: _each(said)},
             answers={} if of_the_card is None else {self.transfer.id: of_the_card},
         )
@@ -329,8 +329,8 @@ class TestALineMatchedToTheTransfer:
 
         outcome = apply_reviewed(ReviewedBatch(
             matches=(
-                a_submission(scope, lines=(waiting,), transfers=(first,)),
-                a_submission(scope, lines=(other,), transfers=(bank.transfer,)),
+                a_submission(scope, line=waiting, transfers=(first,)),
+                a_submission(scope, line=other, transfers=(bank.transfer,)),
             ),
             creations=(), incomes=(), transfers=(), skips=(), consent=Consent.TICKED,
         ), scope)

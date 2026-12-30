@@ -82,8 +82,9 @@ def _declared_rows() -> list:
         "  JOIN budget.transactions t ON t.id = a.row_id "
         " WHERE a.table_name = 'transactions' "
         "   AND a.changed_fields::text = :declared "
-        "   AND EXISTS (SELECT 1 FROM budget.transaction_entries e "
-        "               WHERE e.transaction_id = t.id AND e.covers_settlement) "
+        "   AND t.closed_on IS NULL "
+        "   AND EXISTS (SELECT 1 FROM budget.financial_event_shares s "
+        "               WHERE s.transaction_id = t.id) "
         " ORDER BY a.row_id"
     ), {"declared": _DECLARED}).mappings().all()
 

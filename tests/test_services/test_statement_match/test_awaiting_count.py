@@ -184,7 +184,7 @@ class TestTheCountTheGridRenders:
 
         scope = a_scope(seed_user)
         statement_match.accept_match(
-            a_submission(scope, lines=[line], transactions=[txn]),
+            a_submission(scope, line=line, transactions=[txn]),
             scope,
         )
         db.session.flush()
@@ -350,10 +350,7 @@ class TestTakingTheHoldingStatesOffTheProposerCostsNoACT:
 
         review = statement_match.review_set(a_scope(seed_user))
 
-        proposed = [
-            line.line_id
-            for one in review.proposals for line in one.lines
-        ]
+        proposed = [one.line.line_id for one in review.proposals]
         assert proposed == [swipe.id], (
             "the freed row did not reach the line the split leaves offerable"
         )

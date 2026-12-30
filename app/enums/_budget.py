@@ -33,11 +33,9 @@ class StatusEnum(enum.Enum):
     ``transaction_service.deletion_refusal`` never named it.
 
     **How firmly a settled row is known is PROVENANCE, and it already ships**:
-    the covering movement's ``figure_source_id`` (who wrote the FIGURE),
-    ``settled_day_basis_id`` (how the DAY is known) and ``reconciled_by_id``
-    (which statement was seen to show it) -- three columns answering three
-    different questions, each correctable without destroying the row.  A
-    status member is a cruder fourth answer to the same question and the only
+    the bank line or the typed balance that showed its money, or its owner's own day
+    (:class:`~app.models.financial_event.EventSide`), each correctable without destroying
+    the row.  A status member is a cruder answer to the same question and the only
     one with no way back.
 
     ``pay_period_locks`` answers the neighbouring question -- whether a SPAN may

@@ -123,7 +123,7 @@ class TestTheFoldPricesItsPlanInOneLoad:
         ten, ten_balance = _fold_read(account, scenario)
 
         assert one == ten
-        assert any("budget.transaction_entries" in read for read in one), one
+        assert any("budget.financial_event_shares" in read for read in one), one
         assert (one_balance, ten_balance) == (
             Decimal("2850.00"), Decimal("19500.00"),
         )

@@ -63,7 +63,6 @@ from app.routes.transactions._press import (
 from app.routes._authored_figure import figure_was_authored
 from app.routes._popup_act import take_act
 from app.routes._refused_press import PICK_NO_LONGER_EXISTS_MSG, said_in_the_popup
-from app.routes._typed_figure import typed_figure
 from app.utils.rendered_figure import as_rendered_field
 from app.routes._render_helpers import (
     fragment_pass,
@@ -330,7 +329,7 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
             #
             # **INSIDE the net, because it FLUSHES.**  Its derived-amount guard asks
             # ``settles_from_entries``, which lazy-loads ``template`` (or
-            # ``entries``) and so autoflushes the ``setattr`` loop's staged
+            # the purchases) and so autoflushes the ``setattr`` loop's staged
             # mutations as the version-pinned UPDATE.  Left above the ``try`` that
             # was the request's FIRST flush sitting outside its own exception net: a
             # concurrent commit surfaced as a 500 instead of the designed 409, and a
@@ -430,11 +429,7 @@ def _apply_status(txn, data, new_status_id):
     # it called ``settled_amount_for_status``, which read the STATUS alone
     # and so could not tell an untouched prefill from a number the user had
     # just retyped.  That rule needs the row, and the door has it.
-    # **A figure out of the Actual box is a PERSON's statement**, and the
-    # route says so with the figure (plan step X-bi-3e-1, ruling R-BAL61):
-    # the door takes the amount and who wrote it as one value, and this is
-    # the full-edit popover, never the bank.
-    submitted_figure = typed_figure(data.get("settled_amount"))
+    submitted_figure = data.get("settled_amount")
     # **A submitted TENDER is a fourth reason** (plan step
     # ``credit_card:CC-5-3``), for the reason the figure is a third: the
     # popover posts its "Paid from" picker on every Save, and the door -- not
@@ -778,17 +773,13 @@ def mark_done(txn, target):
         return _error_transaction_response(
             txn.id, flatten_schema_errors(exc.messages), target, status=422,
         )
-    # The Mark Paid form's optional figure is a PERSON's (plan step
-    # X-bi-3e-1, ruling R-BAL61), stated once here for both branches below.
-    submitted = typed_figure(mark_done_data.get("settled_amount"))
-
     # The income/expense status pick is NOT made here.  It used to be, and
     # ``transaction_service.settle_from_entries`` re-derived the same id from
     # the same predicate with a comment saying it "mirrors" this line -- two
     # spellings of one rule that agreed by reading.  It is now
     # ``transaction_service.settled_status_id``, inside the verb.
 
-    return mark_done_regular(txn, submitted, target)
+    return mark_done_regular(txn, mark_done_data.get("settled_amount"), target)
 
 
 @transactions_bp.route("/transactions/<int:txn_id>/cancel", methods=["POST"])

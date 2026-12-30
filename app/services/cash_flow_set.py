@@ -134,14 +134,18 @@ from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext, EstimatedFlow, unpaid
 from app.services.definition_accounts import MoneyAccounts, accounts_on
-from app.services.money_moved import holds_money, may_count_in, rows_moving_money_on
+from app.services.money_moved import (
+    holds_money,
+    may_count_in,
+    recorded_load,
+    rows_moving_money_on,
+)
 from app.services.transfer_legs import (
     PlanItem,
     PlanParent,
     TransferLeg,
     expense_legs,
     grid_transfer_legs,
-    preload_side_records,
 )
 from app.services.unpaid_item import UnpaidItem
 from app.services.unpaid_rows import saved_rows
@@ -444,16 +448,14 @@ def touched_transfers_clause(cash_flow: CashFlowSet):
 def set_transfer_legs(
     cash_flow: CashFlowSet, transfers: Iterable[Transfer],
 ) -> list[TransferLeg]:
-    """Return the legs the set draws for *transfers*, their records not loaded.
+    """Return the legs the set draws for *transfers*.
 
     :func:`~app.services.transfer_legs.grid_transfer_legs` under the set's
     own rule: one leg per account :func:`leg_accounts_shown` names for each
     transfer.  The leaf's loader takes the rule as a function so that it
     states no set of its own; this is where the set supplies it, ONCE, for
     every reader (leaf ``X-bi-6-1b``), through :func:`load_plan_items` since
-    **step#2130**.  A reader that reads the legs' records asks that
-    loader to pre-load them (``side_records``: the Spending report,
-    **ruling#2136**); the grid, the dashboard and the calendar read none.
+    **step#2130**.
 
     Args:
         cash_flow: The set.
@@ -730,8 +732,6 @@ class PlanScope:
 def load_plan_items(
     scope: PlanScope,
     row_loads: tuple[LoaderOption, ...],
-    *,
-    side_records: bool = False,
 ) -> list[PlanItem]:
     """Load the plan items *scope* selects: bill rows, then transfer sides.
 
@@ -750,9 +750,10 @@ def load_plan_items(
     (task#4569, ruling#4121 and ruling#4123).  What pricing reads is
     the amount model's to load: each of its set doors re-selects what the
     parents it is handed miss, so a load a screen applied for pricing's
-    sake would be a second home of the door's.  No screen reads anything of its own
-    off a TRANSFER: its endpoints, status and category are ``lazy="joined"`` on the
-    model.  The dashboard's bills read its period until step#6533.
+    sake would be a second home of the door's.  Off a TRANSFER every screen reads the
+    same: its endpoints, status and category, which are ``lazy="joined"`` on the model,
+    and what moved for it once it is paid, which only the saved half can hold
+    (:func:`~app.services.money_moved.recorded_load`).
 
     **The list is in one order, a function of the data**: rows by id, then
     the sides in transfer id then side order -- exactly
@@ -765,18 +766,12 @@ def load_plan_items(
     in: none for the saved half of a screen that draws only what is unpaid, none
     for an unpaid half with nothing in it or, already loaded by the pass, with no
     loads asked of it; none at all for a window that
-    :attr:`~Paychecks.selects_nothing`; one more for *side_records*.
+    :attr:`~Paychecks.selects_nothing`.
 
     Args:
         scope: The screen's :class:`PlanScope`.
         row_loads: The loader options for what the screen's readers read off
             a ROW (each screen keeps its own).
-        side_records: ``True`` for a screen whose readers read a side's
-            RECORD (the Spending report's timeliness): every side's record is
-            pre-loaded in one statement
-            (:func:`~app.services.transfer_legs.preload_side_records`,
-            **ruling#2136**: called by a reader that reads records, and by no
-            other).
 
     Returns:
         The rows, then the sides: one list of
@@ -795,13 +790,13 @@ def load_plan_items(
     )
     sides = set_transfer_legs(scope.cash_flow, _by_id(
         _unpaid_in(scope, Transfer, ()),
-        _saved_in(scope, Transfer, (), on_the_set=touched, drawn=touched),
+        _saved_in(
+            scope, Transfer, (recorded_load(Transfer),), on_the_set=touched, drawn=touched,
+        ),
     ))
     if scope.expenses_only:
         rows = [row for row in rows if not row.is_income]
         sides = expense_legs(sides)
-    if side_records:
-        preload_side_records(side.transfer for side in sides)
     return [*rows, *sides]
 
 

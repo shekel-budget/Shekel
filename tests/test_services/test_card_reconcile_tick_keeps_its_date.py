@@ -23,16 +23,13 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import SettledDayBasisEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.amount_ownership import AmountOwnership
 from app.models.transfer import Transfer
 from app.services import cash_ledger, reconcile_service, transfer_service
 from app.services.balance_at import BalanceContext, balance_at, cash_balance_at
-from app.services.settle_day import recorded_settle_day
-from app.services.status_seam import day_on_record
-from app.services.transfer_legs import transfer_sides
 from tests._card_charges import (
     Charge,
     groceries_envelope,
@@ -45,11 +42,11 @@ from tests._card_charges import (
 from tests._card_payments import due_date_payment, one_off_payment, payday_payoff, payment_price
 from tests._card_terms import a_visa
 from tests._empty import EMPTY_DICT
-from tests._events import BankDay, HowKnown, Side, event, event_of, events_of, payment_of
+from tests._events import BankDay, HowKnown, event, event_of, events_of, payment_of
 from tests._reconcile_ticks import panel_of, sides_of, tick_and_save
 from tests._test_helpers import (
     add_txn,
-    an_asserted_day,
+    an_entered_day,
     append_balance_assertion,
     create_account_via_service,
     left_unexplained,
@@ -191,9 +188,8 @@ class TestABillOnTheCard:
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
         payment = payment_of(row)
         assert payment.amount == Decimal("800.00")
-        assert payment.side == Side(
-            card.id, anchor_id, BankDay(_JAN_3, HowKnown.BALANCE),
-        )
+        assert (payment.side.account_id, payment.side.in_balance_id) == (card.id, anchor_id)
+        assert payment.happened_on == _JAN_3
 
     def test_it_is_offered_by_its_own_date(self, seed_user, seed_periods):
         """Dated Jan 14 with the row in Jan 16's paycheck: offered by Jan 14, marked Jan 14.
@@ -209,7 +205,7 @@ class TestABillOnTheCard:
 
         assert _offered_rows(statement) == {row.id: _JAN_14}
         assert tick_and_save(statement, rows={row.id}) == 1
-        assert payment_of(only_row_on(card)).side.bank_day.day == _JAN_14
+        assert payment_of(only_row_on(card)).happened_on == _JAN_14
 
     def test_one_dated_after_the_statement_is_not_offered(
         self, seed_user, seed_periods,
@@ -246,8 +242,6 @@ class TestABillOnTheCard:
         assert event_of(row).side.bank_day == BankDay(
             _JAN_20, HowKnown.BALANCE,
         )
-        # The stored word, for the reason :func:`_stored_kind` gives.
-        assert day_on_record(row) == an_asserted_day(_JAN_20)
 
     def test_a_bill_inside_the_opening_keeps_the_statements_day(
         self, seed_user, seed_periods,
@@ -267,23 +261,6 @@ class TestABillOnTheCard:
         assert event_of(row).side.bank_day == BankDay(
             _JAN_20, HowKnown.BALANCE,
         )
-        # The stored word, for the reason :func:`_stored_kind` gives.
-        assert day_on_record(row) == an_asserted_day(_JAN_20)
-
-
-def _stored_kind(transfer, card):
-    """How *card*'s side of *transfer* stores that its day is known, in the tables' word.
-
-    Asked where that day is the balance's own.  On a card the package reads "the owner said
-    so" beside a balance as the balance's word too, so only the stored kind tells an item's
-    own date from the balance's day, and the new tables keep no such kind.
-    """
-    [stored] = [
-        side.record
-        for side in transfer_sides(db.session.get(Transfer, transfer.id))
-        if side.account_id == card.id
-    ]
-    return recorded_settle_day(stored).basis
 
 
 def _checking_at(seed_user, day, as_of=_JAN_21):
@@ -373,6 +350,39 @@ class TestAPaymentIntoTheCard:
             Decimal("800.00"),
         ]
 
+    def test_a_later_day_typed_for_checking_leaves_it_in_the_cards_balance(
+        self, seed_user, seed_periods,
+    ):
+        """Ticked in the $600.00 of Jan 20, then checking's bank took it Jan 22: still $600.00.
+
+        0 - 800 + 200 = -600: the $200 is inside what the card was typed at, and the day
+        checking's bank took it says nothing of that.  Taken off once more, the card would
+        owe $400.00 (step#7254's Decision).  The card counts it no later than the balance
+        that had it, and checking pays it on the day he typed.
+        """
+        card, checking = a_visa(seed_user), seed_user["account"]
+        transfer = _payment(seed_user, seed_periods, card)
+        anchor_id = cash_ledger.governing_anchor(card.id).anchor_id
+        assert tick_and_save(panel_of(seed_user, card), transfers={transfer.id}) == 1
+
+        transfer_service.update_transfer(
+            transfer.id, seed_user["user"].id,
+            side_days=(transfer_service.SideDay(checking.id, an_entered_day(_JAN_22)),),
+        )
+        db.session.commit()
+
+        assert sides_of(transfer) == {
+            card.id: (_JAN_20, HowKnown.WORKED_OUT, anchor_id),
+            checking.id: (_JAN_22, HowKnown.OWNER, None),
+        }
+        assert [
+            _card_at(seed_user, card, day, as_of=_JAN_27)
+            for day in (_JAN_19, _JAN_20, _JAN_22, _JAN_27)
+        ] == [Decimal("-800.00"), Decimal("-600.00"), Decimal("-600.00"), Decimal("-600.00")]
+        assert [
+            _checking_at(seed_user, day, as_of=_JAN_27) for day in (_JAN_21, _JAN_22)
+        ] == [Decimal("1000.00"), Decimal("800.00")]
+
     @pytest.mark.parametrize(("typed", "unexplained"), [
         ("800.00", "0.00"), ("1000.00", "200.00"),
     ])
@@ -427,7 +437,6 @@ class TestAPaymentIntoTheCard:
 
         assert tick_and_save(panel_of(seed_user, card), transfers={transfer.id}) == 1
         assert sides_of(transfer)[card.id][0] == _JAN_20
-        assert _stored_kind(transfer, card) is SettledDayBasisEnum.ENTERED
 
     def test_one_dated_after_the_statement_is_not_offered(
         self, seed_user, seed_periods,
@@ -474,7 +483,6 @@ class TestAPaymentOnTheCardsBooks:
             card.id: (_JAN_20, HowKnown.BALANCE),
             seed_user["account"].id: (_JAN_20, HowKnown.WORKED_OUT),
         }
-        assert _stored_kind(transfer, card) is SettledDayBasisEnum.ASSERTED
 
     @pytest.mark.parametrize("already_out, left", [
         (True, Decimal("1000.00")), (False, Decimal("800.00")),
@@ -656,7 +664,7 @@ class TestAPaycheckThatHasNotStarted:
         unticked = [_card_at(seed_user, card, day) for day in (_JAN_13, _JAN_14, _JAN_16)]
         assert unticked == [_ZERO, _OWED, _OWED]
         assert tick_and_save(statement, rows={row.id}) == 1
-        assert payment_of(only_row_on(card)).side.bank_day.day == _JAN_14
+        assert payment_of(only_row_on(card)).happened_on == _JAN_14
         assert [
             _card_at(seed_user, card, day) for day in (_JAN_13, _JAN_14, _JAN_16)
         ] == unticked

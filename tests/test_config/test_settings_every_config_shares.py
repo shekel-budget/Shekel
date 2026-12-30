@@ -75,7 +75,7 @@ class TestTheUploadCeiling:
 
         The range above allows anything up to 1 MB, and the notes that state
         the bound quote 524,288 bytes -- ``app/schemas/validation/statements.py``,
-        ``TestAMatchMayNameAsManyRowsAsThePassOFFERS`` and
+        ``test_a_match_naming_more_than_a_hundred_rows_loads`` and
         ``test_oversized_backup_code_rejected_before_bcrypt`` -- and the first
         two price a crafted body at the 23,830 ticks it carries.  A change to
         the value has to come here and re-measure them.

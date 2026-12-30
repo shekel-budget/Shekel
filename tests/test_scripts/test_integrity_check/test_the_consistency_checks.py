@@ -26,7 +26,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.user import User, UserSettings
 from app.services.auth_service import hash_password
 from app.services import account_service, transaction_service
-from tests._events import paid
+from tests._events import paid, payment_of
 from tests._test_helpers import (
     create_savings_account,
     definition_firing_twice_in_a_paycheck,
@@ -151,10 +151,6 @@ class TestDataConsistency:
             assert dc02.details[0]["from_account_id"] == account.id
             assert dc02.details[0]["to_account_id"] == account.id
         finally:
-            # The INSERT's deferred figure-arm event would block the ALTER.
-            db.session.execute(db.text(
-                "SET CONSTRAINTS budget.ck_side_record_figure_on_insert IMMEDIATE"
-            ))
             # Restore the CHECK constraint.
             db.session.execute(db.text(
                 "ALTER TABLE budget.transfers "
@@ -400,14 +396,11 @@ class TestDataConsistency:
                 db.text("DELETE FROM budget.transactions WHERE id = :id"),
                 {"id": duplicate.id},
             )
-            # **Drain the deferred constraint triggers before the DDL** (plan
-            # step X-f3c-2b), the same two lines the sibling case above needs
-            # and for the same reason.  The engine's INSERTs queued an event
-            # for ``ck_movement_after_books_open`` whatever that trigger would
-            # DECIDE -- the event is queued at statement time and the function
-            # only runs at COMMIT -- and PostgreSQL refuses ``CREATE INDEX`` on
-            # a table carrying pending trigger events.  Making them immediate
-            # runs the check now, inside this transaction.
+            # **Drain the deferred keys before the DDL.**  A key onto these
+            # rows that is asked at COMMIT queues an event as the statement
+            # runs, whatever it will decide, and PostgreSQL refuses ``CREATE
+            # INDEX`` on a table carrying pending ones.  Making them immediate
+            # asks them now, inside this transaction.
             db.session.execute(db.text("SET CONSTRAINTS ALL IMMEDIATE"))
             # The index as migration ``6b51949c2c1b`` (step#5216) ships it:
             # NO ``is_override`` term (plan step X-au-h) and only one-off rows
@@ -684,15 +677,15 @@ class TestDataConsistency:
         assert not dc09.passed
         assert dc09.detail_count == 1  # 1 deduction targeting another user's account
 
-    def test_dc11_detects_a_settled_row_that_says_no_day_or_two(self, seed_user, seed_periods):
-        """A settled row says its day once: its payment's, or the day it was closed.
+    def test_dc11_detects_a_settled_row_with_no_day_or_two_payments(self, seed_user, seed_periods):
+        """A settled row says its day once: its one payment's, or the day it was closed.
 
-        No door leaves one saying neither or both, and the database cannot
+        No door leaves one saying neither, or paid twice, and the database cannot
         refuse it, since the rule spans two tables (step#6236's Decision).  So
         each state is planted by SQL.  A bill settled through the verb passes,
-        and fires with a closed day beside its payment's.  The payment gone, it
-        is an ordinary close at ``$0.00`` (ruling **R-BAL82**) and passes; the
-        closed day gone too, it fires, hidden or not.
+        and fires with a second payment.  The payments gone, it fires, hidden
+        or not; the day it was closed put on it, it is an ordinary close at
+        ``$0.00`` (ruling **R-BAL82**) and passes.
         """
         def dc11():
             return next(
@@ -709,34 +702,34 @@ class TestDataConsistency:
         )
         transaction_service.settle_transaction(txn)
         db.session.flush()
-        (movement,) = txn.covering_movements
+        day = payment_of(txn).happened_on
         assert dc11().passed
 
         def planted(statement):
             """Run *statement* on the bill, and return what the check says of it."""
-            db.session.execute(sqlalchemy.text(statement), {"id": txn.id})
+            db.session.execute(sqlalchemy.text(statement), {"id": txn.id, "day": day})
             return dc11()
 
-        paid_and_closed = {
-            "transaction_id": txn.id, "account_id": txn.account_id, "status": "Paid",
-            "is_deleted": False, "closed_on": movement.settled_on,
-            "covering_movements": 1,
-        }
-        both = planted(
-            "UPDATE budget.transactions t SET closed_on = e.settled_on "
-            "FROM budget.transaction_entries e WHERE e.transaction_id = t.id AND t.id = :id"
+        its_row = {"transaction_id": txn.id, "account_id": txn.account_id, "status": "Paid"}
+        twice = planted(
+            "WITH event AS (INSERT INTO budget.financial_events"
+            " (owner_id, recorded_by_id, description, occurred_on)"
+            " SELECT user_id, user_id, 'Paid again', CAST(:day AS date)"
+            " FROM budget.transactions WHERE id = :id RETURNING id, owner_id)"
+            ", side AS (INSERT INTO budget.financial_event_sides (event_id, owner_id, account_id)"
+            " SELECT event.id, event.owner_id, plan.account_id"
+            " FROM event, budget.transactions plan WHERE plan.id = :id)"
+            " INSERT INTO budget.financial_event_shares"
+            " (event_id, owner_id, transaction_id, amount)"
+            " SELECT id, owner_id, :id, 1.00 FROM event"
         )
-        assert both.details == [paid_and_closed]
+        assert twice.details == [{**its_row, "payments": 2}]
 
-        closed_at_nothing = planted(
-            "DELETE FROM budget.transaction_entries WHERE transaction_id = :id"
-        )
-        assert closed_at_nothing.passed
-
-        neither = {**paid_and_closed, "closed_on": None, "covering_movements": 0}
         assert planted(
-            "UPDATE budget.transactions SET closed_on = NULL WHERE id = :id"
-        ).details == [neither]
+            "DELETE FROM budget.financial_events WHERE id IN"
+            " (SELECT event_id FROM budget.financial_event_shares WHERE transaction_id = :id)"
+        ).details == [{**its_row, "payments": 0}]
         assert planted(
             "UPDATE budget.transactions SET is_deleted = TRUE WHERE id = :id"
-        ).details == [{**neither, "is_deleted": True}]
+        ).details == [{**its_row, "payments": 0}]
+        assert planted("UPDATE budget.transactions SET closed_on = :day WHERE id = :id").passed

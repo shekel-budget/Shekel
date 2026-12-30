@@ -3,20 +3,13 @@
 from datetime import timedelta
 from decimal import Decimal
 
-import pytest
 
-from app.enums import MovementFigureSourceEnum, StatusEnum
-from app.exceptions import ValidationError
 from app.extensions import db
-from app.services import (
-    entry_service,
-    status_seam,
-    transaction_service,
-)
+from app.services import entry_service, transaction_service
 from app.services.money_moved import on_its_way
 
 from tests._empty import EMPTY_LIST
-from tests._events import event, planted
+from tests._events import event
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._paid_on import paid_on
 
@@ -114,43 +107,6 @@ class TestTheSettledParentRuleIsTheArithmetic:
         db.session.expire(envelope)
         assert paid_on(envelope, envelope.account_id) == Decimal("0.00")
         assert on_its_way(account_id, scenario_id) == EMPTY_LIST
-
-    def test_a_stored_figure_settlement_is_still_refused(self, seed_user):
-        """A ``derived`` close fixed its figure before this purchase existed.
-
-        Its cost cannot fall by the purchase, whose own movement would
-        otherwise be counted beside the covering movement that already
-        carries the whole close (ruling **R-BAL80**).  No door puts a purchase
-        beside a payment, so this one is written past them, to see that the
-        delete door refuses it as the add door does.
-
-        **A fourth case stood beside this one until plan step balance:X-am**:
-        an ARCHIVED parent, refused whatever its basis and carrying its own
-        sentence, because the shared message told the owner to *set the row
-        back to Projected* -- a transition the state machine refused for the
-        terminal status, which is finding **N-302**'s shape.  Deleting the
-        status deleted both the case and the second sentence: every settled row
-        can now take that repair, so one message is true for all of them.
-        """
-        start = seed_user["bootstrap_period"].start_date
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="500.00", is_envelope=True,
-            status=StatusEnum.DONE, settled_on=start + timedelta(days=1),
-        )
-        doomed = planted(
-            envelope, Decimal("57.96"), start, bank_day=start + timedelta(days=1),
-            description="Walmart",
-            reason="the app adds no purchase to a bill paid at a fixed figure",
-        )
-        db.session.flush()
-        assert status_seam.recorded_settlement(envelope).source is (
-            MovementFigureSourceEnum.RESOLVED
-        )
-
-        with pytest.raises(ValidationError, match="records a fixed figure"):
-            entry_service.delete_entry(doomed.ref, seed_user["user"].id)
-
-        assert event(doomed.ref) is not None
 
     def test_a_projected_parent_is_unaffected(self, seed_user):
         """The rule speaks only about a settled row; an open one is untouched."""

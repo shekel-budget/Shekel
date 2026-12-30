@@ -765,7 +765,7 @@ def _compute_month_end_balance(
     that (a) selected the last pay period whose ``end_date`` was on or
     before the calendar month-end (up to ~13 days stale when the
     period straddled the month boundary) and (b) issued a transaction
-    query without ``selectinload(Transaction.entries)``, silently
+    query without loading each row's purchases, silently
     degrading to the unreduced contribution (the F-009 seam on a second
     surface).  Both defects collapse into the single canonical
     "balance as of date D" producer.

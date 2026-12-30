@@ -6,11 +6,10 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
-from app.services import status_seam
+from app.services import money_writer
 from app.services.cash_ledger import walk_cash_ledger
 from app.services.money_moved import moved_on
-from tests._events import bought, paid
+from tests._events import bought, paid, payment_of
 from tests._settle_days import display_instant
 from tests._test_helpers import (
     create_envelope_txn,
@@ -84,7 +83,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         control = _corrections(account, scenario)[first_at][0]
         control_balance = _fold_at(account, scenario, date(2026, 2, 15))
 
-        status_seam.record_clearing(txn, later.id)
+        money_writer.in_balance([payment_of(txn).ref], later.id)
         db.session.commit()
 
         assert _corrections(account, scenario)[first_at][0] == control
@@ -119,7 +118,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
             account, Decimal("3000.00"),
             display_instant(2026, 2, 28, 9, 0, 0),
         )
-        status_seam.record_clearing(txn, ticked.id)
+        money_writer.in_balance([payment_of(txn).ref], ticked.id)
         db.session.commit()
 
         assert _fold_at(account, scenario, date(2026, 2, 28)) == Decimal(
@@ -187,10 +186,8 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         assert control[second_at][0] == Decimal("2000.00")
         control_balance = _fold_at(account, scenario, date(2026, 2, 15))
 
-        # Through the panel's own writer (plan step X-bi-3a): the link has to
-        # reach the covering movement whose fact carries the money, which a
-        # bare assignment on the row no longer does.
-        status_seam.record_clearing(txn, governing.id)
+        # Through the panel's own writer (plan step X-bi-3a).
+        money_writer.in_balance([payment_of(txn).ref], governing.id)
         db.session.commit()
 
         corrections = _corrections(account, scenario)
@@ -208,7 +205,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         """The per-purchase clearing path, which nothing else in the suite reads.
 
         Plan step X-f3b (ruling **R-FM**) made a purchase a cash movement of its
-        own, and with it a SECOND row type carrying ``reconciled_by_id``.  The
+        own, carrying ``in_balance_id``.  The
         chain from that column to the fold -- ``money_moved.moved_on`` ->
         ``Side.balance_id`` -> ``StatementCoverage`` -- is read
         by no other test, so a regression that dropped a purchase's link, or
@@ -274,7 +271,7 @@ class TestARecordedClearingFactMayNotMoveALineAcrossAStatement:
         control_balance = _fold_at(account, scenario, date(2026, 2, 15))
 
         # Written here: off a card, the list a balance opens offers no purchase already dated.
-        db.session.get(TransactionEntry, made.ref).reconciled_by_id = governing.id
+        money_writer.in_balance([made.ref], governing.id)
         db.session.commit()
 
         corrections = _corrections(account, scenario)

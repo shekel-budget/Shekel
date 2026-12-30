@@ -34,7 +34,7 @@ def fold_without_movement(
 
     **The what-if read a paid bill's left-in-credit line asks** (task#3095,
     ruling#3955): undoing the payment takes it off the card it is on
-    (``status_seam._covering._undo_payment``), and so does moving it to another
+    (``money_writer.remove``), and so does moving it to another
     account, so what the card holds after either is this fold with that
     movement left out of the card's walk.
     The same fold the card's balance always is
@@ -67,7 +67,7 @@ def fold_without_movement(
             ``ctx.user_id`` (:func:`~._cash_fold.assembled_fold` refuses it
             otherwise).
         ctx: The read pass.
-        movement_id: The ``budget.transaction_entries`` row to leave out.
+        movement_id: The side (``budget.financial_event_sides``) to leave out.
 
     Returns:
         A fresh :class:`~._cash_fold.AssembledCashFold`, held by nothing on

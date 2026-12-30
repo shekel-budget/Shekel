@@ -1,19 +1,15 @@
 """
 Shekel Budget App -- Analytics Taxes Report Service (T-P3)
 
-The producer behind the analytics Taxes tab (T-P4 renders it).  It fuses
-the two T-P1/T-P2 building blocks into the four surfaces the locked Taxes
-anatomy shows -- the refund estimate, the hero chips, the hybrid W-2
-preview, and the Schedule A check -- for one tax year:
+The producer behind the analytics Taxes tab (T-P4 renders it).  It builds
+the four surfaces the locked Taxes anatomy shows -- the refund estimate, the
+hero chips, the hybrid W-2 preview, and the Schedule A check -- around one
+tax year as :mod:`app.services.tax_refund` works it out:
 
-* **Refund** = withholding-to-date TOTAL (the measured year to date a pay
-  stub prints + the modeled remainder, from :mod:`tax_withholding_service`)
-  minus the filing-time
-  liability (from :mod:`tax_liability_service`), computed SEPARATELY for
-  federal and NC state.  The federal refund ADDS the refundable Additional
-  Child Tax Credit (T-P5), so a household whose CTC exceeds its tax still
-  shows the ACTC as a refund.  Positive = refund, negative = owed (see
-  :class:`RefundEstimate`).
+* **Refund** = that module's, withheld minus the filing-time liability,
+  federal and NC state apart; positive = refund, negative = owed.  It was
+  worked out here until step#7648, when the plan came to need it from below
+  the balances this module reads.
 * **Hybrid W-2 preview** = per-filer W-2 boxes built from the hybrid wages
   and the four hybrid withholding lines, labelled "measured through <stub
   date>, modeled after" via the carried measured / modeled split.
@@ -26,19 +22,14 @@ preview, and the Schedule A check -- for one tax year:
   election is out of scope and disclosed.
 
 Single-filer identity (audit ruling): every ACTIVE salary profile in the
-baseline scenario belongs to ONE filer (multiple jobs, one 1040).  Wages,
-pre-tax, and withholding are SUMMED across the active profiles; the filing
-inputs the liability needs -- filing status, dependent counts, W-4 Step
-4(a) -- are taken from the PRIMARY profile (the salary cockpit's
-first-by-``(sort_order, name)`` rule).  With the developer's single active
-profile this degrades to the trivially-correct one-profile case.
+baseline scenario belongs to ONE filer (multiple jobs, one 1040), whose
+filing inputs are the PRIMARY profile's (:mod:`app.services.tax_refund`).
 
 Liability basis (T-P1 ruling + T-P5 extension): 4(a) in, 4(b) out,
 nonrefundable CTC/ODC clamp on the liability with the unused child credit
 paid out as the refundable ACTC, and the NC filing-status standard deduction
 plus AGI-tiered per-child deduction -- all owned by
-:func:`tax_liability_service.compute_annual_liability`; this module only
-feeds it the hybrid wage and the hybrid pre-tax.
+:func:`tax_liability_service.compute_annual_liability`.
 
 The year's pay is split as its withholding is (step#7663, ruling#7701): the
 wages and the pre-tax deductions that come off them are measured from the same
@@ -60,20 +51,17 @@ having them copied onto :class:`TaxAssumptions` (which carries only the
 non-liability disclosures).
 
 Boundary discipline: no Flask import (``today`` and the query results are
-plain data).  DB reads (baseline scenario, active profiles, the year's pay
-periods, and the mortgage accounts the Schedule A figure needs) live in the
-service layer, mirroring the year-end summary orchestrator's precedent --
-this module loads the year's periods exactly as ``_load_common_data`` does.
-No tax arithmetic is re-implemented: the liability, the withholding hybrid,
-the bracket ladder, the primary-profile rule, and the mortgage-interest
-figure are all reused from their owning modules (the last from the balance
-seam, :func:`app.services.balance_at.loan_interest_in_year`).
+plain data).  DB reads (baseline scenario, the year's pay periods, and the
+mortgage accounts the Schedule A figure needs) live in the service layer.
+No tax arithmetic is re-implemented: the refund, the bracket ladder and the
+mortgage-interest figure are all reused from their owning modules (the last
+from the balance seam,
+:func:`app.services.balance_at.loan_interest_in_year`).
 """
 
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, ROUND_HALF_UP
-from typing import TYPE_CHECKING
 
 from app import ref_cache
 from app.enums import AcctTypeEnum
@@ -81,25 +69,17 @@ from app.services import (
     balance_at,
     tax_calculator,
 )
-from app.services.projection_inputs import (
-    load_active_accounts_with_types,
-    load_active_salary_profiles,
-)
+from app.services.projection_inputs import load_active_accounts_with_types
 from app.services.balance_at import BalanceContext
-from app.services.tax_liability_service import (
-    AnnualLiability,
-    compute_annual_liability,
+from app.services.tax_liability_service import AnnualLiability
+from app.services.tax_refund import (
+    EstimatedTaxYear,
+    RefundEstimate,
+    WithholdingSummary,
+    estimate_tax_year,
 )
-from app.services.tax_withholding_service import (
-    WithholdingComponents,
-    added_components,
-    compute_withholding_to_date,
-    year_paydays,
-)
-from app.services.uncovered_tax_year import UncoveredTaxYear, uncovered_year
-
-if TYPE_CHECKING:
-    from app.models.pay_stub import PayStub
+from app.services.tax_withholding_service import WithholdingComponents, year_paydays
+from app.services.uncovered_tax_year import UncoveredTaxYear
 
 ZERO = Decimal("0")
 
@@ -108,127 +88,6 @@ ZERO = Decimal("0")
 # held to (``app.tax_law._types``, which refuses a finer rate), so the two rate
 # chips render at one precision.
 _RATE_QUANTUM = Decimal("0.0001")
-
-
-@dataclass(frozen=True)
-class WithholdingBasis:
-    """What priced the taxes of ONE job's modeled paychecks (plan step salary:S11-c-2c).
-
-    Ruling **R-SAL100**: the Taxes tab names the stubs that priced the
-    year's estimated paychecks.  It is kept PER JOB because each job's
-    paychecks are priced from that job's own stubs: a union across jobs
-    would say "the tax formulas, then <stub>" of a filer whose second job
-    the formulas priced all year (the leaf's review, MED-1).
-
-    Attributes:
-        job: The salary profile's name, which the tab shows only when more
-            than one profile is active.
-        stub_paydays: The paydays of the stubs that priced any of the job's
-            modeled paychecks, ascending.
-        formulas_priced: ``True`` when the tax formulas priced at least one
-            of them alone -- no stub used for pricing dated on or before it.
-            For one job those paychecks are always its earliest: every
-            payday after a switched-on stub has that stub on or before it,
-            so the formulas price none of them, and the tab can say "the
-            tax formulas, then <stubs>".
-    """
-
-    job: str
-    stub_paydays: tuple[date, ...]
-    formulas_priced: bool
-
-
-def _basis_of(job: str, priced_from: tuple[date | None, ...]) -> WithholdingBasis:
-    """Read one job's :class:`WithholdingBasis` off what priced its modeled paychecks.
-
-    Args:
-        job: The salary profile's name.
-        priced_from: :attr:`~app.services.tax_withholding_service
-            .WithholdingToDate.priced_from` -- one entry per modeled
-            paycheck: its pricing stub's payday, or ``None`` for the formulas.
-
-    Returns:
-        The job's basis: its distinct stub paydays ascending, and whether
-        the formulas priced any paycheck alone.
-    """
-    return WithholdingBasis(
-        job=job,
-        stub_paydays=tuple(sorted({day for day in priced_from if day is not None})),
-        formulas_priced=None in priced_from,
-    )
-
-
-@dataclass(frozen=True)
-class MeasuredFrom:
-    """What ONE job's measured side was read from (step#2637, ruling#5247).
-
-    The Taxes tab's year-to-date card shows, per job, the figures its
-    latest pay stub of the year prints in its year-to-date column, linked
-    to that stub, or a link to enter one.  Per job for the reason
-    :class:`WithholdingBasis` is: each job's year to date is its own stub's.
-
-    Attributes:
-        job: The salary profile's name, which the tab shows only when more
-            than one profile is active.
-        profile_id: The salary profile's id, for the link that enters a stub.
-        stub: The pay stub the job's measured side is read from
-            (:attr:`~app.services.tax_withholding_service.WithholdingToDate
-            .measured_from`), or ``None`` when its year is fully modeled.
-        figures: Its year-to-date figures, all ``$0.00`` with no stub.
-    """
-
-    job: str
-    profile_id: int
-    stub: "PayStub | None"
-    figures: WithholdingComponents
-
-
-@dataclass(frozen=True)
-class WithholdingSummary:
-    """Per-filer withholding-to-date summed across the active profiles.
-
-    ``total`` (= ``measured + modeled`` component-wise) is what the refund
-    subtracts liability from and what the W-2 boxes are built on;
-    ``measured`` and ``modeled`` are kept apart so the W-2 preview labels
-    its per-box mix ("measured through <stub date>, modeled after").
-    ``measured_through`` is the LATEST stub date any profile is measured
-    through (exact for the single-profile case; the representative date for
-    the multi-profile combined preview), or ``None`` when every profile is
-    fully modeled.
-    ``measured_from`` is what each job's measured side was read from, one
-    :class:`MeasuredFrom` per active profile, in the profiles' order.
-    ``bases`` is what priced each job's modeled paychecks, one
-    :class:`WithholdingBasis` per active profile with any paycheck modeled,
-    in the profiles' order (empty when nothing is modeled).  It is read off
-    the engine's breakdowns, never off the profiles' stubs: whether a stub is
-    used for pricing is the engine picker's question, so a screen naming the
-    stubs that priced a paycheck cannot name one the engine passed over.
-    """
-
-    total: WithholdingComponents
-    measured: WithholdingComponents
-    modeled: WithholdingComponents
-    measured_through: date | None
-    measured_from: tuple[MeasuredFrom, ...]
-    bases: tuple[WithholdingBasis, ...]
-
-
-@dataclass(frozen=True)
-class RefundEstimate:
-    """The refund producer's output: federal + state + total refund.
-
-    State refund is ``withheld - liability``; federal refund is
-    ``withheld - liability + refundable_actc`` (the refundable Additional
-    Child Tax Credit, T-P5).  Positive = money back, negative = owed at
-    filing.  The withheld, liability, and ACTC operands themselves live on
-    the report's ``withholding`` / ``liability`` bundles, so only the three
-    precomputed deltas the templates cannot compute are carried here.
-    ``total_refund`` (federal + state) is the hero headline.
-    """
-
-    federal_refund: Decimal
-    state_refund: Decimal
-    total_refund: Decimal
 
 
 @dataclass(frozen=True)
@@ -388,11 +247,12 @@ class ModellingDisclosures:
     """The modelling caveats the assumptions card surfaces.
 
     The withholding basis -- what priced the modeled paychecks -- is not
-    here: it is :attr:`WithholdingSummary.bases`, per job, read off the
-    engine's breakdowns (plan step salary:S11-c-2c, ruling **R-SAL100**,
-    which deleted the primary profile's calibration state this carried).
+    here: it is :attr:`~app.services.tax_refund.WithholdingSummary.bases`,
+    per job, read off the engine's breakdowns (plan step salary:S11-c-2c,
+    ruling **R-SAL100**, which deleted the primary profile's calibration
+    state this carried).
     The measured stub date is not here either: it is
-    :attr:`WithholdingSummary.measured_through`.
+    :attr:`~app.services.tax_refund.WithholdingSummary.measured_through`.
     ``actc_modeled`` is always ``True``
     (T-P5: the refundable Additional Child Tax Credit IS now modeled, so the
     liability's zero clamp no longer swallows a CTC-heavy household's refund);
@@ -457,12 +317,9 @@ def compute_tax_report(
     the answer is an :class:`UncoveredTaxYear`, which says what is missing and
     holds no liability, refund or W-2.
 
-    Resolves the baseline scenario and the user's ACTIVE salary profiles
-    (ordered ``(sort_order, name)`` -- the first is the PRIMARY filer whose
-    filing inputs drive the liability), loads the year's pay periods the way
-    the year-end orchestrator does, and fuses the T-P1 liability and T-P2
-    withholding-to-date into the refund, chips, W-2 preview, and Schedule A
-    surfaces.
+    Has the year worked out in the baseline scenario
+    (:func:`~app.services.tax_refund.estimate_tax_year`) and builds the chips,
+    W-2 preview, and Schedule A surfaces around it.
 
     Args:
         user_id: The owning user (scopes every query below).
@@ -483,159 +340,38 @@ def compute_tax_report(
     # this producer was handed (the New-Year UTC/display seam).
     balance_ctx = BalanceContext.build(user_id, as_of=today)
     # ``scenario_id`` RAISES for a user with no baseline (plan step X-v2,
-    # ruling R-BX) and one application-level handler answers that state, so the
-    # ``return None`` this used to open with -- which rendered the same empty
-    # state as "no salary profile", two different conditions wearing one answer
-    # -- is gone.  The ``None`` below now means exactly one thing.
-    profiles = load_active_salary_profiles(user_id, balance_ctx.scenario_id)
-    if not profiles:
-        return None
-
-    job_years = [
-        (profile, compute_withholding_to_date(profile, year, balance_ctx))
-        for profile in profiles
-    ]
-    if any(wtd is None for _, wtd in job_years):
-        return uncovered_year(year, balance_ctx.calendar().opening_bound(), job_years)
-
-    primary = profiles[0]
-    # ONE calendar derivation for the whole report: the pass memoizes it, the
-    # year's periods are a filter of it, and its cadence is the paycheck count
-    # every projection below divides by (plan step R-F16).
-    calendar = balance_ctx.calendar()
-    # **Asked only when it can be ANSWERED, and the guard that used to say so
-    # is gone** (plan step balance:X-bh-1).  A conditional ``calendar.cadence
-    # if calendar.cadence_days is not None`` stood here to keep
-    # ``PayCalendar.cadence``'s refusal off the page; the basis carries the
-    # CALENDAR and resolves the cadence on read, so there was nothing left to
-    # guard.  **Since plan step pay_calendar:C4-d there is nothing left to
-    # refuse either** (ruling R-PC45): the owner that property refused holds no
-    # ``budget.pay_schedule`` row, and ``calendar_for`` now refuses THEM, so a
-    # calendar reaching this line always carries a cadence and the read above
-    # is total.
-    periods = year_paydays(calendar, year)
-    # The primary profile's law for the year is its PRICER's (plan step
-    # salary:X-at-5, R-IZ: move the leaf): the pass's one pricer for the
-    # primary resolves the year once, prices the primary's paychecks on it,
-    # and hands the same set to the liability, the W-2's Social Security cap
-    # and the marginal-rate chip.  So the basis the liability carries --
-    # which year's rules priced each part, the line the tab prints (ruling
-    # R-SAL75) -- is the law behind the primary's paychecks too.  Until then
-    # this function resolved the year itself beside the pricer: two slices
-    # of the primary's law and at least two resolutions of its year per
-    # request.
-    primary_paychecks = balance_ctx.paychecks().for_profile(primary)
-    law = primary_paychecks.law(year)
-
-    withholding = _aggregate_withholding(job_years)
-    liability = compute_annual_liability(
-        primary_paychecks, year, withholding.total.wages, withholding.total.pre_tax,
+    # ruling R-BX) and one application-level handler answers that state, so
+    # the ``None`` passed on below means exactly one thing.
+    estimate = estimate_tax_year(
+        balance_ctx.paychecks(), balance_ctx.scenario_id, year,
     )
-    w2_preview = _build_w2_preview(withholding, law["fica_config"])
-    next_stub = _next_stub(periods, today)
+    if not isinstance(estimate, EstimatedTaxYear):
+        return estimate
+
+    # The primary's law is remembered by its pricer, so the W-2's Social
+    # Security cap and the marginal-rate chip read the very set the liability
+    # and the primary's paychecks were priced on (plan step salary:X-at-5).
+    law = estimate.primary_paychecks.law(year)
+    w2_preview = _build_w2_preview(estimate.withholding, law["fica_config"])
+    next_stub = _next_stub(year_paydays(balance_ctx.calendar(), year), today)
 
     return TaxReport(
-        refund=_build_refund(withholding, liability),
-        withholding=withholding,
-        liability=liability,
+        refund=estimate.refund,
+        withholding=estimate.withholding,
+        liability=estimate.liability,
         w2_preview=w2_preview,
         schedule_a=_build_schedule_a(
-            user_id, year, balance_ctx, withholding, liability,
+            user_id, year, balance_ctx, estimate.withholding, estimate.liability,
         ),
         chips=_build_chips(
-            liability, w2_preview.wages.box1_wages, law["bracket_set"], next_stub,
+            estimate.liability, w2_preview.wages.box1_wages, law["bracket_set"],
+            next_stub,
         ),
-        assumptions=_build_assumptions(primary, profiles),
-    )
-
-
-# ── Data loading (year-end orchestrator precedent) ────────────────
-
-
-# ── Withholding aggregation (single-filer sum) ────────────────────
-
-
-def _aggregate_withholding(job_years: list) -> WithholdingSummary:
-    """Sum withholding-to-date across the active profiles (one filer).
-
-    Takes what :func:`tax_withholding_service.compute_withholding_to_date`
-    answered per profile -- so the measured-year-to-date + modeled-remainder
-    hybrid (and its full-year cumulative context) is owned by T-P2, not
-    re-derived -- and sums the ``total`` / ``measured`` / ``modeled`` sides
-    component-wise.
-    ``measured_through`` is the LATEST stub date any profile is measured
-    through (``None`` when all are fully modeled), ``measured_from`` what
-    each profile's measured side was read from (:class:`MeasuredFrom`), and
-    ``bases`` what priced each profile's modeled paychecks
-    (:func:`_basis_of`).
-
-    Args:
-        job_years: ``(profile, its WithholdingToDate)`` for each active salary
-            profile, none of them ``None``.
-
-    Returns:
-        The summed :class:`WithholdingSummary`.
-    """
-    totals: list[WithholdingComponents] = []
-    measures: list[WithholdingComponents] = []
-    models: list[WithholdingComponents] = []
-    stub_dates: list[date] = []
-    measured_from: list[MeasuredFrom] = []
-    bases: list[WithholdingBasis] = []
-
-    for profile, wtd in job_years:
-        totals.append(wtd.total)
-        measures.append(wtd.measured)
-        models.append(wtd.projected)
-        measured_from.append(MeasuredFrom(
-            job=profile.name, profile_id=profile.id,
-            stub=wtd.measured_from, figures=wtd.measured,
-        ))
-        if wtd.measured_through is not None:
-            stub_dates.append(wtd.measured_through)
-        if wtd.priced_from:
-            bases.append(_basis_of(profile.name, wtd.priced_from))
-
-    return WithholdingSummary(
-        total=added_components(totals),
-        measured=added_components(measures),
-        modeled=added_components(models),
-        measured_through=max(stub_dates) if stub_dates else None,
-        measured_from=tuple(measured_from),
-        bases=tuple(bases),
+        assumptions=_build_assumptions(estimate.profiles),
     )
 
 
 # ── Surface builders ──────────────────────────────────────────────
-
-
-def _build_refund(
-    withholding: WithholdingSummary, liability: AnnualLiability,
-) -> RefundEstimate:
-    """Build the federal + state refund from withheld minus liability.
-
-    Args:
-        withholding: The summed withholding-to-date.
-        liability: The filing-time liability (federal + state layers).
-
-    Returns:
-        The :class:`RefundEstimate` (positive = refund, negative = owed).
-    """
-    # Federal refund adds the refundable ACTC: withheld minus the
-    # nonrefundable liability PLUS the refundable Additional Child Tax Credit
-    # (T-P5).  For a household whose CTC exceeds its tax, the ACTC IS the
-    # refund (the liability floors at zero).
-    federal_refund = (
-        withholding.total.federal
-        - liability.federal.liability
-        + liability.federal.refundable_actc
-    )
-    state_refund = withholding.total.state - liability.state.liability
-    return RefundEstimate(
-        federal_refund=federal_refund,
-        state_refund=state_refund,
-        total_refund=federal_refund + state_refund,
-    )
 
 
 def _build_w2_preview(
@@ -847,19 +583,20 @@ def _next_stub(periods: list, today: date) -> date | None:
     return min(future) if future else None
 
 
-def _build_assumptions(primary, profiles: list) -> TaxAssumptions:
+def _build_assumptions(profiles: tuple) -> TaxAssumptions:
     """Build the structured non-liability disclosures the T-P4 card renders.
 
     Filing inputs come from the PRIMARY profile; when more than one profile
     is active the ``filing_inputs_from`` field names it (else ``None``).
 
     Args:
-        primary: The primary :class:`SalaryProfile` (filing inputs + state).
-        profiles: The active profiles (for the multi-profile disclosure).
+        profiles: The active salary profiles, the primary (filing inputs +
+            state) first.
 
     Returns:
         The populated :class:`TaxAssumptions`.
     """
+    primary = profiles[0]
     return TaxAssumptions(
         filing=FilingInputs(
             filing_status_id=int(primary.filing_status_id),

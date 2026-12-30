@@ -8,7 +8,8 @@ from decimal import Decimal
 
 from app.enums import WithholdingKindEnum
 from app.extensions import db
-from app.services.tax_report_service import MeasuredFrom, TaxReport, compute_tax_report
+from app.services.tax_refund import MeasuredFrom
+from app.services.tax_report_service import TaxReport, compute_tax_report
 from tests._empty import EMPTY_TUPLE
 from tests._test_helpers import (
     add_test_pay_stub,

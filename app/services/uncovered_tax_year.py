@@ -1,12 +1,12 @@
 """
-Shekel Budget App -- A tax year the Taxes tab cannot work out.
+Shekel Budget App -- A tax year whose refund cannot be worked out.
 
 **A tax year is whole or it is not answered** (step#7663, ruling#7705).  The
 app's records may open inside a year, and the paychecks before them are on a
 pay stub's year-to-date column or nowhere.  With neither to say
 (:func:`app.services.tax_withholding_service.compute_withholding_to_date`
-answers ``None``), :func:`app.services.tax_report_service.compute_tax_report`
-answers an :class:`UncoveredTaxYear` in the report's place: what is missing,
+answers ``None``), :func:`app.services.tax_refund.estimate_tax_year` answers
+an :class:`UncoveredTaxYear` in the estimate's place: what is missing,
 per job, and what its pay stub does give.  Its own module and its own value,
 with no liability, refund or W-2 on it, so no reader can take a figure of a
 part of the year for the year's.

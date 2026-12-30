@@ -20,10 +20,11 @@
    the Apply button sits in a sticky footer at the bottom of a long list --
    and htmx does not scroll on swap.
 
-   R-FP AND R-HS ARE STRUCTURAL HERE.  A card is applied only if its own OK
-   checkbox is in the body, and a browser submits a checkbox only when it is
-   ticked -- so a pre-filled destination on a card nobody touched writes
-   nothing.  There is no state in which an untouched control moves money.
+   R-FP AND R-HS ARE STRUCTURAL HERE.  What Apply does with a card is the
+   card's own radio group (`act-<line>`), which every card is drawn on NO ACT
+   of and whose blank value the door does nothing with -- so a pre-filled
+   destination on a card nobody touched writes nothing.  There is no state in
+   which an untouched control moves money.
 
    Context: account, page (ReconcilePage), show_all (whether this render
    lifted the bound on settled acts), chips ((HoldingChip, href) pairs),

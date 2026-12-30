@@ -372,11 +372,10 @@ class TestTheScriptlessPathRECORDSTheMatch:
     this package has shipped before -- a primary arm dead in a browser with
     the suite green.
 
-    **The verb is the trap.**  ``parked_card`` sets ``suggested=Verb.TRANSFER``,
-    so a card scraped and posted verbatim submits ``act-<line>=transfer`` -- a
-    verb with no door -- and the pass records NOTHING.  The page now opens the
-    named card on MATCH for exactly that reason, and this case asserts the
-    recorded act rather than the markup.
+    **The verb is the trap.**  A parked payment's own sentence opens on TRANSFER,
+    so a card drawn on that tab offers TRANSFER's button and hides the rows the
+    link was followed for.  The page opens the named card on MATCH for exactly
+    that reason, and this case asserts the recorded act rather than the markup.
     """
 
     def test_open_tick_ok_apply_records_the_group(self, auth_client, seed_user):
@@ -390,10 +389,9 @@ class TestTheScriptlessPathRECORDSTheMatch:
         )
 
         # **THE PAGE'S OWN BYTES, not a hand-built body.**  Everything except
-        # the two ticks and the OK is scraped, so the verb this card submits
-        # is whichever one the PAGE checked -- which is the whole finding:
-        # hand-writing ``verb=match`` grades the door and not the screen, and
-        # a parked card's own suggestion is TRANSFER, a verb with no door.
+        # the two ticks and the press is scraped, and the button pressed is the
+        # one of the tab the PAGE is on -- which is the whole finding:
+        # hand-writing ``act=match`` grades the door and not the screen.
         applied = press_apply(
             auth_client, seed_user,
             pressing(reconcile_form_fields(page), line.id)
@@ -412,13 +410,12 @@ class TestTheScriptlessPathRECORDSTheMatch:
         )
 
     def test_the_named_card_opens_on_match_and_the_others_do_not(self, auth_client, seed_user):
-        """The verb the card is OK'd with IS the tab CSS shows.
+        """The tab the card is drawn on is the one whose button and pane CSS shows.
 
-        A parked payment's own suggestion is TRANSFER, which has no door, so
-        leaving the radio there rendered the rows and hid them -- and recorded
-        nothing when the owner pressed OK.  **The second assertion is the
+        A parked payment's own sentence opens on TRANSFER, and leaving the tab
+        there rendered the rows and hid them.  **The second assertion is the
         control**: without it this passes against a page that opens EVERY card
-        on MATCH, which would change what an untouched card submits.
+        on MATCH.
         """
         line, _ = _a_card_payment_and_a_payback_another_period_holds(seed_user)
 

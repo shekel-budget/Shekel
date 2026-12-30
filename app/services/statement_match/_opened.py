@@ -179,11 +179,8 @@ class OpenedMatch:
             one value with a maintenance contract.
 
             ``False`` is the scriptless page, and both consequences are
-            user-facing.  The SEARCH box would be inert, its label would offer
-            a widening that cannot happen, and -- because the pane sits inside
-            the Apply form whose only submit is the money button -- pressing
-            Enter in it would PRESS THAT DOOR, which is what ruling **R-BI1**
-            rejected a scriptless search submit to avoid.  The FIGURES would
+            user-facing.  The SEARCH box would be inert, and its label would
+            offer a widening that cannot happen.  The FIGURES would
             be computed once and stale from the first tick, so the consent
             copy has to say what the door will do at the press rather than
             promise a difference that "appears here".  Adversarial review

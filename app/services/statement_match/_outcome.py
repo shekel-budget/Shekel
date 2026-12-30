@@ -303,8 +303,8 @@ class BatchOutcome:  # pylint: disable=too-many-instance-attributes
             two submits of one page.  *An earlier draft said a stale tab was
             the ONLY place a repeat comes from*, which is the
             one-writer-from-wrong shape.  What IS exclusive is that no single
-            PRESS can produce one: ``reconcile_payload`` dedupes on
-            ``set(form.getlist("ok"))``, so one body yields one item a line.  Named by
+            PRESS can produce one: ``reconcile_payload`` reads one act
+            a line, so one body yields one item a line.  Named by
             adversarial review 2026-09-04.
         transferred_count: How many bank lines became a TRANSFER the app did
             not have, made and settled on the bank's day (step#5047).  Its

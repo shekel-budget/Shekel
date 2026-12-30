@@ -535,6 +535,11 @@ round 4 of the mockup is the reference and this section wins where they differ.
   and R-HD, only where the class has members), the keyboard hints in mono (`j`/`k` move, Enter OK,
   `o` open, `z` undo), and the primary **Apply N OK'd**. Apply posts the OK'd cards through the
   existing reviewed-pass door and re-renders the tab with the receipt at its top.
+- **What OK'd means, since 2026-12-29** (ruling#7666, step#1928), where it differs from the items
+  above: an edit in the opened card states what Apply does with it, as a press of its tab's button
+  does; the control then reads that act (`✓ Add`), and the same mark is on its tab and its button;
+  looking at another tab changes nothing; pressing the button again changes nothing, and
+  **Leave out** takes the card back; Enter in a box applies nothing.
 - **The receipt** is the existing pass receipt, unchanged in content: what landed, every refusal in
   the service's words, per-item undo.
 - **Amber** appears on a card only where money is at risk (a suggested Add whose envelope already

@@ -12,8 +12,9 @@ step ``bank_import:X-gj-1b``; the direction was locked at Loop A round 4 on
 receipt).  **Both ids were minted in the ``balance`` arc the same day**, so
 every citation of them here names its arc.
 
-**IT MOVES MONEY, through doors that already exist.**  Apply posts the OK'd
-cards through :func:`~app.services.statement_match.apply_reviewed` -- the door
+**IT MOVES MONEY, through doors that already exist.**  Apply posts the cards
+that state an act (step#1928) through
+:func:`~app.services.statement_match.apply_reviewed` -- the door
 the review queue and the workbench posted through until plan step
 ``bank_import:X-gi-2`` deleted them, with the same savepoint-per-item
 policy (**R-FZ(a)**) and the same receipt; UNDO posts through
@@ -165,20 +166,6 @@ _DB_ERROR_MESSAGE = (
     "where you were."
 )
 
-#: What the screen says about a card the owner OK'd that named no act.  It is
-#: reachable from a browser -- pressing the panel's ADD button with nothing
-#: chosen -- so it may not be a pass-level refusal, which would cost every
-#: other OK on the page (**R-FZ(a)**), and it may not be a silent drop, which
-#: would leave a press unanswered.
-_OK_WITH_NO_ACT = (
-    "You pressed OK on {count} card(s) without choosing what to do with "
-    "them, so nothing was recorded for those: bank line(s) {lines}. Open the "
-    "card and pick a destination, or a row to match it against."
-)
-
-
-
-
 
 def _chip_href(account_id: int, chip) -> "str | None":
     """Return where a holding chip's count leads, or ``None``.
@@ -267,8 +254,11 @@ class _Answer:
         error: A sentence explaining why nothing was applied at all, or
             ``None``.  Distinct from a refused ITEM: this one means the
             submission never reached the door.
-        unacted: The sentence naming the cards the owner OK'd that named no
-            act, or ``None``.
+        unacted: The bank line, as submitted, of each card whose act named
+            nowhere to go: its Add or Transfer was pressed with nothing picked.
+            The page says so (:meth:`~app.services.statement_match._reconcile
+            .ReconcilePage.said_of_the_unpicked`), and the rest of the press
+            stands (**R-FZ(a)**).
         rules: What the RULE door recorded
             (:class:`~app.services.statement_match.StatedRules`), or ``None``
             on every render but the one answering a press of the receipt's own
@@ -280,7 +270,7 @@ class _Answer:
 
     outcome: "ReconcilePass | None" = None
     error: "str | None" = None
-    unacted: "str | None" = None
+    unacted: "tuple[str, ...]" = ()
     rules: object = None
 
 
@@ -352,7 +342,7 @@ def _reconcile_context(account, scope, tab, answer: _Answer, opened) -> dict:
         "offers": () if answer.outcome is None else answer.outcome.offers,
         "rules": answer.rules,
         "error": answer.error,
-        "unacted": answer.unacted,
+        "unacted": page.said_of_the_unpicked(answer.unacted),
     }
 
 
@@ -379,8 +369,7 @@ def _answering(account, tab, unacted, opened):
     Args:
         account: The owned, attached account.
         tab: Which tab is open.
-        unacted: The sentence naming cards OK'd with no act named, or
-            ``None``.
+        unacted: See :attr:`_Answer.unacted`.
         opened: The bank line whose MATCH pane renders in the document and
             what the form holds for it
             (:class:`~app.services.statement_match.OpenedAsk`), or ``None``.
@@ -463,7 +452,7 @@ def statement_reconcile(account_id):
 )
 @require_owner
 def apply_statement_reconcile(account_id):
-    """Apply every card the owner OK'd, and answer with the screen.
+    """Apply every card that states an act, and answer with the screen.
 
     The unit of work is the REQUEST: each item runs inside its own SAVEPOINT
     so a refused one leaves nothing behind while the rest still land, and this
@@ -476,7 +465,7 @@ def apply_statement_reconcile(account_id):
     transaction, so that a rule could not survive a rolled-back pass.  Ruling
     **bank_import:R-IB** (2026-08-30) moved that offer onto the RECEIPT, where
     it is asked once per merchant about what the door actually APPLIED: the
-    rule was derived from what was OK'd and computed BEFORE this door ran, so
+    rule was derived from what was pressed and computed BEFORE this door ran, so
     a per-item refusal rolling back inside its own savepoint left the rule
     standing for a purchase that had not happened.  What this route now does
     with the outcome is EARN the offer (:func:`~app.services.statement_match
@@ -502,33 +491,29 @@ def apply_statement_reconcile(account_id):
         balance_at.BalanceContext.build(current_user.id), account_id,
     )
 
-    payload, silent = reconcile_payload(request.form)
+    payload, unacted = reconcile_payload(request.form)
     # **The open card is read from THIS body, before the door** (plan step
     # ``bank_import:X-gi-2a``, finding **BI-478**).  The form the press came
     # from holds that card's tickboxes and its consent control, so what it
     # submitted for the card is what the answer prices the pane from -- a
     # refused press comes back with the owner's rows ticked and the
     # difference's acts offered, where it used to come back with the tier's
-    # proposal and every tick gone.  Read whether or not the card was OK'd,
-    # for :func:`~._reconcile_query.read_match`'s reason.
+    # proposal and every tick gone.  Read whatever the card's act, for
+    # :func:`~._reconcile_query.read_match`'s reason.
     opened_line = asked_to_open()
     submission, malformed = (
         (None, None) if opened_line is None
         else read_match(request.form, opened_line)
     )
     render = _answering(
-        account, tab,
-        None if not silent else _OK_WITH_NO_ACT.format(
-            count=len(silent), lines=", ".join(silent),
-        ),
-        opened_ask(opened_line, submission),
+        account, tab, unacted, opened_ask(opened_line, submission),
     )
     # **The grader runs before the door**, so a malformed body has written
     # nothing at all.  A malformed body is a pass-level refusal on purpose --
     # it is a fact about the SUBMISSION rather than about an act the owner
     # reviewed, and no browser of ours produces one.  **The open card's own
-    # fields are graded under the same rule even where the card was not
-    # OK'd**: the batch never reads them then, and a pane priced after the
+    # fields are graded under the same rule even where the card was left
+    # out**: the batch never reads them then, and a pane priced after the
     # commit from a body the schema would refuse is the door-before-reader
     # trap :mod:`._reconcile_query` records, one field over.  The answer is
     # the sentence over the card's baseline pane, and nothing applied.
@@ -681,7 +666,7 @@ def state_reconcile_merchant_rules(account_id):
 
     # **This door's form is the receipt's offer and carries no card**, so an
     # ``?open=`` on it is priced from the proposal, as the GET is.
-    render = _answering(account, tab, None, opened_ask(asked_to_open()))
+    render = _answering(account, tab, (), opened_ask(asked_to_open()))
 
     outcome = record_submitted_rules(
         request.form, current_user.id, account_id, _logger,

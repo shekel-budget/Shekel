@@ -30,14 +30,13 @@
    print.
 
    IT NEEDS NO JAVASCRIPT, and that is structural rather than a courtesy.
-   The disclosure is a <details>; the four verb tabs are a RADIO GROUP whose
-   checked member is submitted as the verb the card was OK'd with, so CSS
-   alone switches the panes and the act is a submitted fact rather than
-   script state; OK is a checkbox, so an untouched card submits nothing
-   (R-HS's "an untouched card is not submitted"); and Apply is a submit.
-   What JavaScript adds is the per-class sweeps, the new-envelope reveal, the
-   dismissable legend, the keyboard moves and the MATCH tab's live
-   difference -- conveniences over controls that all work without them.
+   The disclosure is a <details>; the four verb tabs are a RADIO GROUP, so CSS
+   alone switches the panes; what Apply does with a card is another, which the
+   OK, the panel's buttons and "Leave out" are labels for, and which is drawn
+   on no act, so an untouched card is left out (R-HS); and Apply is a submit.
+   What JavaScript adds is that an edit in a pane states its act (step#1928,
+   ruling#7666), the per-class sweeps, the new-envelope reveal, the dismissable
+   legend, the keyboard moves and the MATCH tab's live difference.
 
    A VERB WITH NO DOOR RENDERS ITS EXPLANATION AND NO CONTROL (R-HW).  Which
    verbs are open is the service's fact per line (VerbOffer.waiting_for),
@@ -78,7 +77,7 @@ under <strong>{{ add.income_category }}</strong>.
     whole point: the vocabulary is taught by the panel, and a disabled tab
     carrying its reason is a disclosure rather than a control that cannot
     succeed. -#}
-<section class="rec-pane" aria-label="{{ offer.verb.word }}">
+<section class="rec-pane" data-verb="{{ offer.verb.value }}" aria-label="{{ offer.verb.word }}">
   {% if not offer.is_open %}
   <p class="rec-waits small mb-0">{{ offer.waiting_for }}</p>
   {% elif offer.is_match %}
@@ -175,8 +174,9 @@ under <strong>{{ add.income_category }}</strong>.
         the rows this could be</a>, which reopens this card here on its MATCH
         tab with every row it could be matched to listed. Ticking them does
         not re-price without JavaScript: tick the rows that come to the same
-        total as the bank, and OK records the match; if they do not, OK shows
-        you the difference and asks you to agree to what happens to it.
+        total as the bank, press Match, and Apply records the match; if they do
+        not, Apply shows you the difference and asks you to agree to what
+        happens to it.
       </p>
     </noscript>
   </div>
@@ -205,10 +205,9 @@ under <strong>{{ add.income_category }}</strong>.
       Where does it go?
     </label>
     {# THE ONE CONTROL THAT NAMES THE DESTINATION, and it is read only for a
-       card the owner OK'd -- which is what lets a justified suggestion arrive
-       PRE-FILLED (R-HS) without an untouched card writing a purchase.  On the
-       review queue this select IS the tick, so it has to open on "leave this
-       line alone"; here OK is the tick and this says only WHERE. #}
+       card whose act is ADD -- which is what lets a justified suggestion arrive
+       PRE-FILLED (R-HS) without an untouched card writing a purchase.  Picking
+       here states that act (step#1928); this says only WHERE. #}
     {# WHAT IT OPENS ON IS THE SERVICE'S ANSWER: what a rule suggests, or, on a
        card whose ADD was just refused, what the owner had picked (R-BI3). #}
     {% set chosen = card.panel.add.chosen %}
@@ -216,7 +215,7 @@ under <strong>{{ add.income_category }}</strong>.
        purchase already in it could be this line, so the list below the control
        is asked for again.  The `unset` stops the Apply form's own
        hx-disabled-elt from reaching here, as it does on the MATCH pane. #}
-    <select class="form-select form-select-sm" data-destination
+    <select class="form-select form-select-sm" data-destination data-rec-pick
             id="destination-{{ card.line.line_id }}"
             name="destination-{{ card.line.line_id }}"
             hx-post="{{ url_for('accounts.statement_reconcile_held', account_id=account.id, line_id=card.line.line_id) }}"
@@ -366,7 +365,7 @@ under <strong>{{ add.income_category }}</strong>.
     Which account did it come from?
   </label>
   {% endif %}
-  <select class="form-select form-select-sm"
+  <select class="form-select form-select-sm" data-rec-pick
           id="other_account-{{ card.line.line_id }}"
           name="other_account-{{ card.line.line_id }}"
           hx-post="{{ url_for('accounts.statement_reconcile_transfer', account_id=account.id, line_id=card.line.line_id) }}"
@@ -416,14 +415,8 @@ under <strong>{{ add.income_category }}</strong>.
   {# THE FOURTH VERB, LIT (plan step bank_import:X-gj-4b, rulings R-JG and
      R-HW).
 
-     IT RENDERS NO SUBMITTING CONTROL OF ITS OWN, and that is the ACT rather
-     than an omission. MATCH offers rows and ADD offers a destination because
-     those verbs take an argument; a skip takes none, so the card's own OK
-     checkbox and the verb radio this pane belongs to ARE the submission, and
-     the footer's primary button is named by the verb like every other open
-     one. A hidden field stating the arm -- the shape the income arm above
-     needs -- would be a second spelling of the radio the browser already
-     sent.
+     IT RENDERS NO CONTROL OF ITS OWN, since a skip takes no argument: the
+     footer's button, named by the verb like every other open one, states it.
 
      TWO SENTENCES, AND THE SECOND IS THE ONE THIS ACT IS MISREAD WITHOUT.
      What a skip DOES is easy: the line stays on record and leaves this list.
@@ -493,7 +486,7 @@ under <strong>{{ add.income_category }}</strong>.
            and the press moved a purchase to a day this header was not showing.
 
            Every re-price sends it (`hx-include="closest .rec-card"`), and so
-           does Apply.  A card with no proposal carries it too: OK'd on MATCH,
+           does Apply.  A card with no proposal carries it too: told to MATCH,
            it still names its line and gets the door's empty-side refusal. #}
         <input type="hidden" name="line-{{ card.line.line_id }}"
                value="{{ card.line | reviewed_line_token }}">
@@ -537,48 +530,52 @@ under <strong>{{ add.income_category }}</strong>.
     </div>
     <div class="rec-ok">
       {% if card.takes_ok %}
-      {# OK IS A CHECKBOX, so an untouched card submits nothing at all and
-         R-HS's "an untouched card is not submitted" is structural rather than
-         a default that has to be got right.
+      {% set act = "act-" ~ card.line.line_id %}
+      {# WHAT APPLY DOES WITH THIS CARD, one radio group (step#1928, ruling#7666).
+         Its members are no act, checked as every card is drawn, and each verb
+         the card may end on, so an untouched card is left out (R-HS) and a
+         verb with no door cannot be stated (R-HW).  Every control that states
+         the act or takes it back is a label for one of them: the OK and the
+         pressed control beside it, and the panel's buttons.  The panel's TABS
+         are another group, which only shows.
 
          IT RENDERS WHENEVER THE CARD HAS AN ACT, not only where the summary
-         shows a button, and the two are different questions asked of the
-         service.  The panel's own primary button is a <label for="ok-N">, so
-         gating the INPUT on `offers_ok` left that label pointing at nothing on
-         31 of the developer's 248 cards -- every deposit, every unruled swipe,
-         every parked payment -- with the act dead in a browser and the suite
-         green.  `btn-check` hides the input itself, so a card with no
-         suggestion carries the consent without showing a second call to
-         action beside its caret. #}
-      <input class="btn-check" type="checkbox"
-             id="ok-{{ card.line.line_id }}" name="ok" value="{{ card.line.line_id }}"
-             data-rec-ok>
+         offers an OK: on a card with no suggestion the panel's buttons are the
+         labels, and a label for a control not in the document does nothing. #}
+      <input class="btn-check" type="radio" id="{{ act }}-none" name="{{ act }}" value=""
+             aria-label="Leave this line out" checked data-rec-act>
+      {% for verb in card.panel.open_verbs %}
+      <input class="btn-check" type="radio" id="{{ act }}-{{ verb.value }}"
+             name="{{ act }}" value="{{ verb.value }}"
+             aria-label="{{ verb.word }} this line" data-rec-act>
+      {% endfor %}
       {% if card.offers_ok %}
       {# The ONE-CLICK OK, on the summary, and only where a verb was justified,
          its door exists (R-HS, R-HX) and no row the books hold could be this
          line (ruling#5151).  Any other card shows its caret and the panel's
-         own button instead, so the two are exclusive. #}
+         own button instead. #}
       <label class="btn btn-sm btn-outline-primary rec-ok-btn" data-rec-one-click
-             for="ok-{{ card.line.line_id }}">OK</label>
+             for="{{ act }}-{{ card.suggested.value }}">OK</label>
       {% endif %}
+      {# THE ACT, ONCE THERE IS ONE, in the OK's place: CSS shows the one the
+         group is on.  Pressing it takes the card out. #}
+      {% for verb in card.panel.open_verbs %}
+      <label class="btn btn-sm rec-told" data-verb="{{ verb.value }}" for="{{ act }}-none"
+             title="Press to leave this card out">{{ verb.word }}</label>
+      {% endfor %}
       {% endif %}
     </div>
   </summary>
 
   <div class="rec-panel">
-    {# THE FOUR VERB TABS ARE A RADIO GROUP (R-HP, R-HW).  The checked member
-       is submitted as `verb-<line>`, so the tab the card is left on IS the
-       verb it is OK'd with -- one fact, on the wire, rather than script state
-       the server has to infer from which parameters happen to be present.
-       The panel opens on the service's own `opens_on`. #}
-    {# THE OPENED CARD OPENS ON MATCH, and that is the same fact as `?open=`
-       rather than a second one: the link exists so a scriptless owner can
-       build a match, and the checked radio is BOTH which pane CSS shows and
-       which verb the card is OK'd with.  Left on `opens_on`, a parked card
-       payment opened on TRANSFER -- then a verb with no door -- so the rows were
-       rendered but hidden, and OK plus Apply recorded nothing and said
-       "you pressed OK without choosing what to do with them" (adversarial
-       review 2026-09-05, which reproduced both halves against the door).
+    {# THE FOUR VERB TABS ARE A RADIO GROUP (R-HP, R-HW), and it says only which
+       pane is SHOWN: looking at one states nothing, and the act is the summary's
+       own group (step#1928).  The panel opens on the service's own `opens_on`.
+
+       THE CARD `?open=` NAMED OPENS ON MATCH, since the link exists so that a
+       scriptless owner can build one: left on `opens_on`, a parked card payment
+       opened on TRANSFER and the rows were drawn but hidden (adversarial review
+       2026-09-05).
 
        A CARD THAT CAME BACK FROM A REFUSED ADD OPENS ON ADD, and one from a
        refused TRANSFER on TRANSFER, even where the link opened it: its owner
@@ -586,15 +583,16 @@ under <strong>{{ add.income_category }}</strong>.
     {% set on_match = opened and not card.came_back %}
     {% for offer in card.panel.offers %}
     <input class="rec-verb" type="radio"
-           id="verb-{{ card.line.line_id }}-{{ offer.verb.value }}"
-           name="verb-{{ card.line.line_id }}" value="{{ offer.verb.value }}"
+           id="tab-{{ card.line.line_id }}-{{ offer.verb.value }}"
+           name="tab-{{ card.line.line_id }}" value="{{ offer.verb.value }}"
            {% if (offer.is_match if on_match else offer.verb == card.opens_on) %}checked{% endif %}>
     {% endfor %}
     <div class="rec-verb-strip" role="group"
          aria-label="What is this line?">
       {% for offer in card.panel.offers %}
       <label class="rec-verb-tab{% if not offer.is_open %} rec-verb-shut{% endif %}"
-             for="verb-{{ card.line.line_id }}-{{ offer.verb.value }}">
+             data-verb="{{ offer.verb.value }}"
+             for="tab-{{ card.line.line_id }}-{{ offer.verb.value }}">
         {{ offer.verb.word | upper }}
       </label>
       {% endfor %}
@@ -629,49 +627,26 @@ under <strong>{{ add.income_category }}</strong>.
     </p>
     {% endif %}
 
-    {# THE PANEL'S FOOTER: what this writes, Close, and ONE button named by the
-       verb.  The locked direction's own shape, and it is ONE band rather than
-       one per pane.
+    {# THE PANEL'S FOOTER: what Apply will do, Leave out, Close, and ONE button
+       named by the verb of the tab shown.  ONE band a card and not one a pane
+       (developer, 2026-08-30), which drew two bands on a card with two open verbs.
 
-       WHY IT MOVED HERE.  The footer was rendered inside every OPEN pane, so
-       a card whose MATCH and ADD are both open emitted TWO bands and two
-       copies of the sentence -- measured on a restored production clone
-       2026-08-30: 341 bands over 239 cards, 102 of them doubled, and the
-       collapse took both figures to 239.  The BUTTONS were never duplicates
-       of each other (each named its own pane's verb) and there are still 341
-       of them, one per open verb; what was duplicated was the band and the
-       promise printed on it.  Add the notes band and the Close and an opened
-       card stacked FOUR rules for one row of controls, which is the clutter
-       this rebuild exists to remove.  The developer ruled the collapse on
-       2026-08-30.
+       WHICH BUTTON SHOWS IS CSS OVER THE TABS, keyed by the verb's own VALUE and
+       not by position: only OPEN verbs get a button (R-HW), so their positions
+       depend on the line.  WHICH ONE IS PRESSED, and what the band says, is CSS
+       over the ACT, so a look at another tab leaves both as they were: the band
+       goes on naming the act Apply will do.  A card whose four verbs are ALL shut
+       gets no button and no sentence, so its band is the Close alone.
 
-       WHICH BUTTON SHOWS IS CSS OVER THE VERB RADIOS, keyed by the verb's own
-       VALUE rather than by position: only OPEN verbs get a button, so their
-       positions depend on the line and an nth-child pairing would point at
-       the wrong one.  The panes' own switcher pairs by position because all
-       four panes are always rendered; this set is not.
-
-       A SHUT VERB GETS NO BUTTON, which is R-HW unchanged -- and a card whose
-       four verbs are ALL shut gets no button and no sentence, so its footer
-       is the Close alone and the whole band is scripted-only.  `takes_ok` is
-       exactly that question, asked in the service.
+       PRESSING THE BUTTON AGAIN CHANGES NOTHING, being a label for a radio
+       (ruling#7666): it was one for a checkbox, and an owner who edited and then
+       pressed Add took the card back out.  Leave out is what does that.
 
        CLOSE IS RENDERED HIDDEN AND JAVASCRIPT REVEALS IT, the same rule the
        page footer's keyboard hints are rendered under: a details element is
-       closed by its own summary with nothing running, so the affordance that
-       WORKS without this file is the summary, and a Close that could not
-       close would be the control-that-cannot-succeed shape R-HW bounds.
-       Bootstrap's `[hidden]{display:none!important}` holds that against the
-       display rules beside it.
-
-       THE LOCKED DIRECTION ALSO SAID PRESSING THE VERB BUTTON CLOSES THE
-       PANEL, and that half is deliberately NOT built.  It was written when
-       that button was a write -- "nothing is written until you press <Verb>,
-       or OK the card and Apply".  In the shipped design it is a label for the
-       card's own OK checkbox, so it TOGGLES: on the 31 of 248 cards whose
-       summary offers no OK button, closing on press would make un-OK cost a
-       reopen.  The same sentence's first half is already not rendered, for
-       the same reason.
+       closed by its own summary with nothing running.  Bootstrap's
+       `[hidden]{display:none!important}` holds that against the display rules
+       beside it.
 
        NAME NO ELEMENT IN ANGLE BRACKETS IN A COMMENT HERE.  djlint reads a
        Jinja comment's raw tags into its own tag stack, so an unbalanced one
@@ -680,18 +655,27 @@ under <strong>{{ add.income_category }}</strong>.
        such mentions and a third fires the gate. #}
     <div class="rec-panel-foot"{% if not card.takes_ok %} data-rec-scripted hidden{% endif %}>
       {% if card.takes_ok %}
-      <span class="small text-body-secondary">
+      <span class="small text-body-secondary rec-untold">
         Nothing is written until you press Apply.
       </span>
+      {% for verb in card.panel.open_verbs %}
+      <span class="small text-body-secondary rec-will" data-verb="{{ verb.value }}">
+        Apply will <strong>{{ verb.word | lower }}</strong> this line.
+      </span>
+      {% endfor %}
       {% endif %}
       <div class="rec-panel-acts">
+        {% if card.takes_ok %}
+        <label class="btn btn-sm btn-outline-secondary rec-leave"
+               for="act-{{ card.line.line_id }}-none">Leave out</label>
+        {% endif %}
         <button class="btn btn-sm btn-outline-secondary" type="button"
                 data-rec-close data-rec-scripted hidden>Close</button>
         {% for offer in card.panel.offers %}
         {% if offer.is_open %}
         <label class="btn btn-sm btn-primary rec-cta"
                data-verb="{{ offer.verb.value }}"
-               for="ok-{{ card.line.line_id }}">{{ offer.verb.word }}</label>
+               for="act-{{ card.line.line_id }}-{{ offer.verb.value }}">{{ offer.verb.word }}</label>
         {% endif %}
         {% endfor %}
       </div>
@@ -726,8 +710,8 @@ under <strong>{{ add.income_category }}</strong>.
 
     IT ALSO CANNOT BE A DISCLOSURE.  Undo is a form, a summary's content model
     admits only phrasing content, and the whole tab sits outside the Apply form
-    because a form cannot nest in a form.  The bank-line card gets away with an
-    OK checkbox in its summary because a checkbox IS phrasing content.
+    because a form cannot nest in a form.  The bank-line card gets away with its
+    radios in its summary because an input IS phrasing content.
 
     THE GRID IS THE LINE CARD'S, so the two kinds of card line their amounts up
     down one list: facts, amount, sentence, control.  A reader moving between

@@ -30,7 +30,7 @@ from app.services.transaction_service import (
 from tests._events import matches, payment_of
 from tests._cards import add_savings
 from tests._review_pass import a_scope
-from tests._statement_forms import reconcile_form_fields, reconcile_offerable
+from tests._statement_forms import pressing, reconcile_form_fields, reconcile_offerable
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
@@ -48,20 +48,18 @@ def _screen(auth_client, account_id):
 
 
 def _press(auth_client, account_id, page, line_id):
-    """OK *line_id*'s card on *page* and press Apply, posting what the page rendered.
+    """Press *line_id*'s card on *page*, then Apply, posting what the page rendered.
 
     The fields are scraped from *page* -- a STALE page, in the cases that
     call this, which is the point: what a browser holding that page sends.
     """
-    assert ("ok", str(line_id)) in reconcile_offerable(page), (
-        "the page rendered no OK for this card, so a browser could not press it"
+    fields = pressing(reconcile_form_fields(page), line_id)
+    assert fields[-1] in reconcile_offerable(page), (
+        f"the page rendered no {fields[-1]} for this card, so a browser could not press it"
     )
     return auth_client.post(
         f"/accounts/{account_id}/statements/reconcile",
-        data=MultiDict(
-            [("csrf_token", "x")] + reconcile_form_fields(page)
-            + [("ok", str(line_id))],
-        ),
+        data=MultiDict([("csrf_token", "x")] + fields),
     )
 
 

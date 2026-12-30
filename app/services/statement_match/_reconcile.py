@@ -99,6 +99,7 @@ from ._last_import import last_import
 from ._opened_panes import OpenedPanes, opened_panes
 from ._payment_asks import proposals_that_ask
 from ._reads import review_set
+from ._sentence import listed
 from ._skipping import skipped_acts, skipped_count
 from ._transfer import transfers_came_back
 
@@ -375,6 +376,38 @@ class ReconcilePage:  # pylint: disable=too-many-instance-attributes
             self.hero.off_by == 0
             and self.hero.unpriced_after == 0
             and self.hero.to_explain == 0
+        )
+
+    def said_of_the_unpicked(
+        self, line_ids: "tuple[str, ...]",
+    ) -> "str | None":
+        """Return what the page says of cards whose button was pressed with nothing picked.
+
+        An Add with no envelope and a Transfer with no account name nothing to do, so
+        the press did nothing for them and the rest of it stands.
+
+        Args:
+            line_ids: Each such card's bank line, as the form submitted it.
+
+        Returns:
+            One sentence naming each by its merchant and day, as its card does, or ``None``
+            where this page holds no such card: a line explained elsewhere since has
+            nothing left to pick.
+        """
+        named = [
+            f"{card.line.merchant_label} ({card.line.posted_on})"
+            for section in self.sections for card in section.cards
+            if isinstance(card, LineCard) and str(card.line.line_id) in line_ids
+        ]
+        if not named:
+            return None
+        pressed = (
+            "its button was pressed" if len(named) == 1
+            else "their buttons were pressed"
+        )
+        return (
+            f"Nothing was recorded for {listed(named)}: {pressed} with nothing "
+            f"picked. Open the card and pick an envelope or an account."
         )
 
 

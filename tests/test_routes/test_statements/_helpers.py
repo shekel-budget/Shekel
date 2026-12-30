@@ -146,9 +146,8 @@ def _record_in_a_new_envelope(client, account_id, line, category_id,
     response = client.post(
         f"/accounts/{account_id}/statements/reconcile",
         data={
-            "ok": str(line.id),
             f"line-{line.id}": as_shown(line).token,
-            f"verb-{line.id}": Verb.ADD.value,
+            f"act-{line.id}": Verb.ADD.value,
             f"destination-{line.id}": NEW_ENVELOPE,
             f"envelope_name-{line.id}": name,
             f"category_id-{line.id}": str(category_id),

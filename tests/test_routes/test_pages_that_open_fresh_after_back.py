@@ -101,5 +101,5 @@ def test_the_bank_matching_cards(auth_client, seed_user):
     controls = _read(reconcile_page(auth_client, seed_user))
 
     on_the_card = {name for name in (*controls.left, *controls.refilled) if str(line.id) in name}
-    assert f"ok-{line.id}" in on_the_card
+    assert f"act-{line.id}-none" in on_the_card
     assert not on_the_card & set(controls.refilled)

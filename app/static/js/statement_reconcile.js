@@ -1,26 +1,22 @@
-// The Reconcile page's conveniences: the per-class sweeps, the new-envelope
-// reveal, the dismissable legend, the OK count and the keyboard moves.
+// The Reconcile page's conveniences: an edit that states its card's act, the
+// per-class sweeps, the new-envelope reveal, the dismissable legend, the count
+// on Apply and the keyboard moves.
 //
-// Plan step bank_import:X-gj-1b, rulings bank_import:R-FZ(c), R-HD and R-HR.
+// Plan step bank_import:X-gj-1b, rulings bank_import:R-FZ(c), R-HD and R-HR;
+// step#1928, ruling#7666.
 //
 // **EVERY BEHAVIOUR HERE IS A CONVENIENCE OVER A CONTROL THAT WORKS WITHOUT
 // IT**, and that is structural rather than a courtesy.  With scripting off:
 // each card's panel still opens (it is a <details>), its four verb tabs still
-// switch (they are a radio group, styled by CSS), each card still has its own
-// OK checkbox, the destination select and the income arm are still submitted,
-// and Apply is still a submit button.  What is lost is the bulk click, the
-// hidden new-envelope fields, the legend toggle, the running count and the
-// keyboard -- and the MATCH tab's live difference, whose absence leaves the
-// accept door refusing an unbalanced group and naming both sums.
-//
-// **THE MATCH TAB ITSELF WAS NOT REACHABLE WITHOUT SCRIPT UNTIL PLAN STEP
-// bank_import:X-gi-1** (ruling R-KA), and this comment said the sentence above
-// was "what it does today" while the pane was a fragment fetched on
-// `intersect once` -- a trigger that never fires with scripting off, so the
-// tab was a permanent spinner and no group could be built at all.  The card's
-// scriptless link now opens `?open=<line_id>`, which renders that one card's
-// rows server-side; the sentence above is true from that step and was not
-// before it.
+// switch (they are a radio group, styled by CSS), the OK and the panel's
+// buttons still state what Apply does with the card (they are labels for
+// another radio group), the destination select and the income arm are still
+// submitted, and Apply is still a submit button.  What is lost is that an edit
+// states its act by itself, the bulk click, the hidden new-envelope fields, the
+// legend toggle, the running count and the keyboard -- and the MATCH tab's live
+// difference, whose absence leaves the accept door refusing an unbalanced group
+// and naming both sums.  Its rows are reached by the card's scriptless link,
+// which opens `?open=<line_id>` (ruling R-KA).
 //
 // **NO MONEY IS COMPUTED HERE**, which is the project's coding rule.  The
 // difference a group comes to is rendered by the server
@@ -49,6 +45,55 @@
   // running, so the control that works without this file is the summary).
   const SCRIPTED_ONLY = "[data-rec-scripted]";
 
+  // ── What Apply does with a card ────────────────────────────────────────
+  //
+  // ONE control says it: the card's radio group, whose blank member is no act
+  // (ruling#7666).  Everything on the card that shows the act is CSS over that
+  // group, so nothing here keeps a second copy of it.
+  const ACT = "[data-rec-act]";
+  const NO_ACT = "";
+
+  function actOf(card) {
+    const checked = card.querySelector(ACT + ":checked");
+    return checked ? checked.value : NO_ACT;
+  }
+
+  // A card with no such member is one that verb has no door for: its pane holds
+  // no control, so nothing asks for it.
+  function tell(card, verb) {
+    const member = card.querySelector(ACT + '[value="' + verb + '"]');
+    if (member) {
+      member.checked = true;
+    }
+  }
+
+  // Whether a pane holds nothing to act on: an ADD with nowhere picked, a
+  // TRANSFER with no account, a MATCH with no row ticked.  An ADD that takes no
+  // pick always has its act.
+  function isBlank(pane) {
+    if (pane.dataset.verb === "match") {
+      return !pane.querySelector("input[type=checkbox][data-reprices]:checked");
+    }
+    const pick = pane.querySelector("[data-rec-pick]");
+    return pick !== null && pick.value === "";
+  }
+
+  // **AN EDIT IS THE ACT** (ruling#1932: "It should default to add if a user
+  // clicks in the row to edit it").  Putting a pane back to nothing takes the
+  // act back, but only where it is that pane's: emptying MATCH leaves an ADD
+  // the owner has already stated.  A TAB is not an edit, so looking at one
+  // changes nothing.
+  function edited(card, pane) {
+    card.dataset.recEdited = "";
+    delete card.dataset.recSwept;
+    if (!isBlank(pane)) {
+      tell(card, pane.dataset.verb);
+    } else if (actOf(card) === pane.dataset.verb) {
+      tell(card, NO_ACT);
+    }
+    count(card.closest("[data-rec-form]"));
+  }
+
   // ── The per-class sweep ────────────────────────────────────────────────
   //
   // PER CLASS and never one "tick all" (R-FZ(c)): filing into a budget line
@@ -62,17 +107,27 @@
   // `LineCard.sweep_class` answered -- a working verb, no withheld sentence
   // and no money at risk -- and the caption's count is derived over exactly
   // that predicate.  So the click cannot reach a card the same screen has
-  // just questioned, and the number in the caption is the number it sets.
-  function sweep(form, group, checked) {
+  // just questioned.
+  //
+  // **It sets what each card SUGGESTS, so it leaves a card the owner has
+  // touched** (step#1928): one they edited holds another pick than the one the
+  // caption describes, and one they stated an act for is already told.
+  // Unticking takes back what it set and nothing the owner did.
+  function sweep(form, group, wanted) {
     form
       .querySelectorAll('[data-rec-card][data-sweep-class="' + group + '"]')
       .forEach(function (card) {
-        const ok = card.querySelector("[data-rec-ok]");
-        if (ok) {
-          ok.checked = checked;
+        if (!wanted) {
+          if ("recSwept" in card.dataset) {
+            tell(card, NO_ACT);
+            delete card.dataset.recSwept;
+          }
+        } else if (actOf(card) === NO_ACT && !("recEdited" in card.dataset)) {
+          card.querySelector("[data-rec-one-click]").control.checked = true;
+          card.dataset.recSwept = "";
         }
       });
-    countOk(form);
+    count(form);
   }
 
   // ── The new-envelope reveal ────────────────────────────────────────────
@@ -96,19 +151,20 @@
 
   // ── The Apply button's count ───────────────────────────────────────────
   //
-  // It counts TICKED OK BOXES, which is exactly what the door will read: the
-  // button may not promise a number the submission does not carry.
-  function countOk(form) {
-    const slot = form.querySelector("[data-rec-ok-count]");
+  // It counts the cards that state an act, which is exactly what the door will
+  // read: the button may not promise a number the submission does not carry.
+  // The words it replaces are the server's, and come back where none does.
+  function count(form) {
+    const slot = form.querySelector("[data-rec-count]");
     if (!slot) {
       return;
     }
-    // The server renders this EMPTY so the button reads "Apply the cards you
-    // OK'd" when nothing runs; a count is only printed once something can
-    // keep it true.  Zero prints nothing rather than "0", so the label never
-    // contradicts a page with no ticks.
-    const ticked = form.querySelectorAll("[data-rec-ok]:checked").length;
-    slot.textContent = ticked ? String(ticked) + " of" : "";
+    const told = form.querySelectorAll(
+      ACT + ':checked:not([value=""])',
+    ).length;
+    slot.textContent = told
+      ? String(told) + (told === 1 ? " card" : " cards")
+      : slot.dataset.none;
   }
 
   // ── The legend ─────────────────────────────────────────────────────────
@@ -171,12 +227,35 @@
     return card;
   }
 
+  // Whether a key belongs to what it was pressed in.  A card's own radios are
+  // not that: pressing a button or a tab with the mouse leaves the focus on the
+  // one it is a label for, and the keys would stop there.
   function typing(target) {
-    if (!target || !target.tagName) {
-      return false;
+    return Boolean(target?.matches?.("input, select, textarea"))
+      && !target.matches(ACT + ", .rec-verb");
+  }
+
+  // Enter presses the control the card is SHOWING (ruling#7666): an open
+  // panel's own button, which never takes the card out, or on a shut card its
+  // OK, or the pressed control that stands there once it has an act.  A shut
+  // card with neither is opened instead, because what it still needs is in
+  // there.
+  function press(card) {
+    const act = actOf(card);
+    if (card.open) {
+      tell(card, card.querySelector(".rec-verb:checked").value);
+    } else if (act !== NO_ACT) {
+      tell(card, NO_ACT);
+    } else {
+      const ok = card.querySelector("[data-rec-one-click]");
+      if (!ok) {
+        card.open = true;
+        return;
+      }
+      ok.control.checked = true;
     }
-    const tag = target.tagName.toLowerCase();
-    return tag === "input" || tag === "select" || tag === "textarea";
+    delete card.dataset.recSwept;
+    count(card.closest("[data-rec-form]"));
   }
 
   document.addEventListener("change", function (event) {
@@ -195,25 +274,34 @@
       revealNewEnvelope(target);
       return;
     }
-    if (target.matches("[data-rec-ok]")) {
-      const form = target.closest("[data-rec-form]");
-      if (form) {
-        countOk(form);
-      }
+    if (target.matches(ACT)) {
+      delete target.closest("[data-rec-card]").dataset.recSwept;
+      count(target.closest("[data-rec-form]"));
     }
   });
 
-  // A change to a MATCH pane's search stops the read in flight for that card,
-  // whose answer was asked before it and would draw the box again without it
-  // (step#7148).  The pane asks again when the typing pauses, with every
-  // letter and every tick: its `hx-trigger` listens for this same event on
-  // this same box, so no read is stopped that is not asked for again.  The
-  // pane's `hx-sync` holds its reads on the card, so the card is what is told
-  // to stop.
+  // `input` and not `change`: every control raises it as it is edited, where a
+  // text box holds its `change` until it is left, and its card would go on
+  // showing the act it had while a name is typed.
+  //
+  // THE SEARCH IS NOT AN EDIT: it asks which rows to list and changes none of
+  // what Apply would send.  A change to it stops the read in flight for that
+  // card, whose answer was asked before it and would draw the box again without
+  // it (step#7148).  The pane asks again when the typing pauses, with every
+  // letter and every tick: its `hx-trigger` listens for this same event on this
+  // same box, so no read is stopped that is not asked for again.  The pane's
+  // `hx-sync` holds its reads on the card, so the card is what is told to stop.
   document.addEventListener("input", function (event) {
     const target = event.target;
-    if (target.matches?.('input[type="search"][data-reprices]')) {
-      htmx.trigger(target.closest("[data-rec-card]"), "htmx:abort");
+    const pane = target.closest?.(".rec-pane");
+    if (!pane) {
+      return;
+    }
+    const card = pane.closest("[data-rec-card]");
+    if (target.matches('input[type="search"]')) {
+      htmx.trigger(card, "htmx:abort");
+    } else {
+      edited(card, pane);
     }
   });
 
@@ -274,22 +362,8 @@
       all[at].open = !all[at].open;
       event.preventDefault();
     } else if (event.key === "Enter" && at >= 0) {
-      // Enter presses the OK this card is SHOWING: the summary's, or an open
-      // panel's own button.  A shut card with neither is opened instead,
-      // because what it still needs is in there -- and a tick the owner cannot
-      // see on it would be submitted.
-      const ok = all[at].querySelector("[data-rec-ok]");
-      if (!all[at].open && !all[at].querySelector("[data-rec-one-click]")) {
-        all[at].open = true;
-        event.preventDefault();
-      } else if (ok) {
-        ok.checked = !ok.checked;
-        const form = all[at].closest("[data-rec-form]");
-        if (form) {
-          countOk(form);
-        }
-        event.preventDefault();
-      }
+      press(all[at]);
+      event.preventDefault();
     }
   });
 
@@ -297,7 +371,7 @@
     document
       .querySelectorAll("select[data-destination]")
       .forEach(revealNewEnvelope);
-    document.querySelectorAll("[data-rec-form]").forEach(countOk);
+    document.querySelectorAll("[data-rec-form]").forEach(count);
     document.querySelectorAll(SCRIPTED_ONLY).forEach(function (control) {
       control.hidden = false;
     });

@@ -246,7 +246,7 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
     def test_a_settled_tab_offers_no_apply_and_no_ok(self, auth_client, seed_user):
         """Ruling **R-HW**: no control that cannot succeed.
 
-        There is nothing on a settled tab to Apply -- no OK checkbox, no
+        There is nothing on a settled tab to Apply -- no card's act, no
         sweep, no batch door -- so rendering the footer band would be a button
         whose press does nothing.  The inbox is asserted beside it, because
         "absent everywhere" would satisfy the first three lines alone.
@@ -259,10 +259,10 @@ class TestTheSettledTabsAreWhereAnActIsFoundAndUndone:
         settled = reconcile_page(auth_client, seed_user, "explained")
         inbox = reconcile_page(auth_client, seed_user)
 
-        assert 'name="ok"' not in settled
+        assert "data-rec-act" not in settled
         assert "rec-footer" not in settled
         assert "apply_statement_reconcile" not in settled
-        assert 'name="ok"' in inbox
+        assert "data-rec-act" in inbox
         assert "rec-footer" in inbox
 
     def test_an_empty_settled_tab_renders_no_card_and_no_undo_prose(self, auth_client, seed_user):

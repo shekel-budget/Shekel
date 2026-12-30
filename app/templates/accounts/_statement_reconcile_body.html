@@ -420,8 +420,8 @@
 
      AN ACT TAB AND A SKIP TAB RENDER OUTSIDE THE APPLY FORM, and that is
      structural rather than tidiness.  Undo is a form of its own, a form cannot
-     nest in a form, and there is nothing on either tab to Apply -- no OK
-     checkbox, no sweep, no submit -- so rendering the band at all would be a
+     nest in a form, and there is nothing on either tab to Apply -- no
+     card's act, no sweep, no submit -- so rendering the band at all would be a
      control that cannot succeed (R-HW). #}
   {% if page.kind.is_act %}
   {% for section in page.sections %}
@@ -527,8 +527,12 @@
         hx-post="{{ url_for('accounts.apply_statement_reconcile', account_id=account.id, open=open_line) }}"
         hx-target="#statement-reconcile-body"
         hx-swap="outerHTML show:top"
-        hx-disabled-elt="find button[type=submit]" autocomplete="off"
+        hx-disabled-elt="find [data-rec-apply]" autocomplete="off"
         data-rec-form>
+    {# ENTER IN A CARD'S BOX APPLIES NOTHING (ruling#7666).  A browser answers it by
+       pressing the form's FIRST submit button, so the first is this one, which is
+       never shown and can never be pressed; Apply is the second. #}
+    <button type="submit" class="d-none" disabled></button>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {# ONE reader for both methods (``_requested_tab``): the GET carries the
        tab as a query argument and the POST as this field, so a pass can never
@@ -588,15 +592,11 @@
           <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
           Applying...
         </span>
-        {# THE COUNT IS JAVASCRIPT'S AND THE LABEL MUST BE TRUE WITHOUT IT.
-           This read "Apply 0 OK'd" when the server rendered it, which is
-           false the moment a card is ticked and scripting is off -- the same
-           class as a caption promising a number a template computed.  The
-           span opens EMPTY and `countOk` fills it, so the sentence reads
-           "Apply the cards you OK'd" until something can keep a number
-           honest. #}
-        <button type="submit" class="btn btn-primary">
-          Apply <span data-rec-ok-count></span> the cards you OK'd
+        {# THE COUNT IS JAVASCRIPT'S AND THE LABEL MUST BE TRUE WITHOUT IT: the
+           words stand until the script can put a number in their place, and it
+           puts them back where no card has an act. #}
+        <button type="submit" class="btn btn-primary text-nowrap" data-rec-apply>
+          Apply <span data-rec-count data-none="the cards you OK'd">the cards you OK'd</span>
         </button>
       </div>
     </div>

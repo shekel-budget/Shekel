@@ -320,51 +320,23 @@ class LineCard:
 
     @property
     def takes_ok(self) -> bool:
-        """Return whether this card can be consented to at all.
+        """Return whether this card can be told to do anything at all.
 
-        Plan step ``bank_import:X-gj-1b``.  **The question the CHECKBOX asks,
-        and it is not the one :attr:`offers_ok` asks.**  ``offers_ok`` says
-        whether the SUMMARY shows a one-click OK button -- a verb was
-        justified and its door exists.  This says whether the card has any act
-        to consent to at all, which is what decides whether the ``ok``
-        checkbox is in the document.
-
-        **They were one question until an adversarial review measured what
-        that cost.**  The panel renders its primary button as a
-        ``<label for="ok-N">`` inside every open verb pane, and the checkbox
-        it points at was rendered only where ``offers_ok`` -- so a card with no
-        suggestion rendered a button pointing at an element that was not in the
-        document.  Measured 2026-08-30 on a restored production clone: **31 of
-        248 cards**, and on those the primary act was dead in a browser -- an
-        inflow could never be recorded, an unruled swipe could never become a
-        purchase, a parked payment could never be group-matched -- with the
-        whole suite green, because every acting test hand-appended an ``ok``
-        value a browser could not have produced.
+        **It is not the question :attr:`offers_ok` asks.**  That says whether the
+        SUMMARY shows a one-click OK: a verb was justified and its door exists.  This
+        says whether the card has any act, which is what decides whether its act control
+        is in the document.  They were one question until an adversarial review measured
+        what that cost (plan step ``bank_import:X-gj-1b``, 2026-08-30): the panel's
+        buttons are labels for that control, so on 31 of 248 cards, each with an act and
+        no suggestion, they pointed at nothing and the act was dead in a browser.
 
         Returns:
             Whether any verb's door would accept this line
-            (:attr:`~._panel.VerbPanel.open_verbs`).  **It is the set of
-            verbs this card may be consented TO**, which is what decides
-            whether the ``ok`` checkbox is in the document.  TRANSFER is open
-            wherever an account could be its other end (task#5274); SKIP is
-            open on most cards since plan step ``bank_import:X-gj-4b``, and on
-            a card with no other act it is what puts the checkbox there at
-            all.  *This read
-            "TRANSFER and SKIP have no door so they are never open", and
-            called this "exactly the set whose panes render a submitting
-            control" -- that step falsified both*: an open SKIP pane renders
-            no control of its own, because the verb takes no argument, and
-            the footer's verb-named button is what submits it.  An open MATCH
-            always offers the row list, and an open ADD always carries an
-            :class:`~._panel.AddTab` -- a card whose ADD has no act states its
-            refusal through ``add_waits`` instead, which shuts the verb.
-            Measured on the same 248 cards: this predicate and *a pane renders
-            a control* agree on every one, with no disagreement.
+            (:attr:`~._panel.VerbPanel.open_verbs`), which is the set the control offers.
 
-            ``False`` is reachable and is the holding state ruling **R-HQ**
-            names: a parked card payment on an account whose every row is
-            already explained has no act, so it takes no OK and its panel is a
-            disclosure.
+            ``False`` is reachable and is the holding state ruling **R-HQ** names: a
+            parked card payment on an account whose every row is already explained, with
+            no account a transfer could name, has no act, and its panel is a disclosure.
         """
         return bool(self.panel.open_verbs)
 
@@ -942,7 +914,7 @@ def add_shut_card(
     Returns:
         The :class:`LineCard`.  :attr:`LineCard.offers_ok` is False because
         nothing here justifies a verb, and :attr:`LineCard.takes_ok` is True
-        wherever MATCH is open, which is what puts the consent checkbox in the
+        wherever MATCH is open, which is what puts the act control in the
         document for the act this card does have.
     """
     pays_this_card = barred.barred_by is CreationBar.PAYS_THIS_ACCOUNT

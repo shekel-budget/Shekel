@@ -49,7 +49,7 @@ shape the old table cannot hold.
 carries it is a restore of the dump its deploy took, never the older image on this database.
 
 **Measured** on production's own copy of 2026-12-30, 2:08 AM EST, by the deploy step of each
-version (``dev`` at ``766c06323`` against this branch at ``29d23e74d``):
+version (``dev`` at ``766c06323`` against this branch at ``c34071935``):
 
 * 670 records went forward to 625 events, 670 sides and 625 shares, in under a second.  A reader
   written apart from this revision and from the app read each back whole: its account, amount,

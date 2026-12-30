@@ -21,6 +21,10 @@ refunds taken off, and a refund makes room in it without a cap (ruling#283,
 (:func:`app.services.one_time_answer.paycheck_of`), which for one still unpaid when its
 paycheck ended is that one, wherever it waits now.
 
+**A purchase its owner is only trying takes from it as a saved one would, and last**
+(:mod:`app.services.tried_purchase`, step#7085): each saved expense takes what it takes with
+nothing being tried, so what the tried one leaves uncovered is its own.
+
 What an expense comes to, and what a row was to cost, are the amount resolver's, which reads
 this module, so both are handed in.  It is apart from :mod:`._carry`, the money that moves on
 from one paycheck to the next, whose figure this lowers.
@@ -47,6 +51,7 @@ from app.services.one_time_expenses import (
     rows_set_aside,
 )
 from app.services.transfer_legs import PlanParent
+from app.services.tried_purchase import TriedPurchase
 
 from ._input_graph import SETTLEMENT
 from ._inputs import _load_inputs
@@ -61,12 +66,12 @@ class Taken(NamedTuple):
     """What one one-time expense took from one row set aside for them.
 
     Attributes:
-        expense: The expense.
+        expense: The expense, or the purchase its owner is trying.
         amount: What it took, below zero for a refund: all it comes to, but where two rows
             in one paycheck share it (:func:`_shared_out`).
     """
 
-    expense: Transaction
+    expense: Transaction | TriedPurchase
     amount: Decimal
 
 
@@ -83,14 +88,16 @@ class TakenOut:
         standing: Every row the owner sets aside, first made first, by its paycheck;
             ``None`` until one is priced, or somebody asks what an expense comes out of.
         expenses: The one-time expenses that come out of them, by the paycheck they come
-            out of.
+            out of, and :attr:`tried` after them in its own.
         taken: What each expense took from each row of a paycheck, by the row's id, for the
             paychecks asked about so far.
+        tried: The purchase the pass's owner is trying, or ``None``.
     """
 
     standing: dict[int, list[Transaction]] | None = None
-    expenses: dict[int, list[Transaction]] = field(default_factory=dict)
+    expenses: dict[int, list[Transaction | TriedPurchase]] = field(default_factory=dict)
     taken: dict[int, dict[int, list[Taken]]] = field(default_factory=dict)
+    tried: TriedPurchase | None = None
 
 
 def _taken_from(
@@ -106,7 +113,7 @@ def _taken_from(
         parent: A plan row or a transfer.  Any but a row set aside for them answers none,
             and so does such a row cancelled or deleted: it holds no money.
         held: What the pass has read already.
-        comes_to: What an expense comes to in all.
+        comes_to: What a saved expense comes to in all.
         room_in: What a row set aside was to cost less what was spent on it itself, asked
             only where a paycheck holds two.
 
@@ -143,7 +150,7 @@ def _set_aside_in(
         scenario_id: The scenario the pass prices.
     """
     if held.standing is None:
-        held.standing, held.expenses = _read(user_id, scenario_id)
+        held.standing, held.expenses = _read(user_id, scenario_id, held.tried)
     return held.standing.get(paycheck_id, [])
 
 
@@ -172,13 +179,14 @@ def _comes_out(row: Transaction, held: TakenOut) -> bool:
 
 
 def _read(
-    user_id: int, scenario_id: int,
-) -> tuple[dict[int, list[Transaction]], dict[int, list[Transaction]]]:
+    user_id: int, scenario_id: int, tried: TriedPurchase | None,
+) -> tuple[dict[int, list[Transaction]], dict[int, list[Transaction | TriedPurchase]]]:
     """Return every row an owner sets aside, and each expense that comes out of one.
 
     Args:
         user_id: The owner every row priced on the pass belongs to.
         scenario_id: The scenario the pass prices.
+        tried: The purchase he is trying, or ``None``.
 
     Returns:
         :attr:`TakenOut.standing` and :attr:`TakenOut.expenses`, what prices each expense
@@ -187,16 +195,19 @@ def _read(
     standing: defaultdict[int, list[Transaction]] = defaultdict(list)
     for row in rows_set_aside(user_id, scenario_id):
         standing[row.pay_period_id].append(row)
-    expenses: defaultdict[int, list[Transaction]] = defaultdict(list)
+    expenses: defaultdict[int, list[Transaction | TriedPurchase]] = defaultdict(list)
     for row in one_time_expenses_in(standing.keys(), scenario_id):
         if terms_of(row).answer is OneTimeAnswerEnum.COMES_OUT:
             expenses[paycheck_of(row)].append(row)
     _load_inputs([row for rows in expenses.values() for row in rows], SETTLEMENT)
+    if tried is not None and tried.comes_out_of is not None:
+        # After the load: it is no row, so nothing prices it but its own amount.
+        expenses[tried.comes_out_of].append(tried)
     return standing, expenses
 
 
 def _shared_out(
-    standing: list[Transaction], expenses: list[Transaction], *,
+    standing: list[Transaction], expenses: list[Transaction | TriedPurchase], *,
     comes_to: _Figure, room_in: _Figure,
 ) -> dict[int, list[Taken]]:
     """Return what each of *expenses* took from one paycheck's *standing* rows, by row id.
@@ -210,13 +221,13 @@ def _shared_out(
 
     Args:
         standing: The rows set aside in the paycheck, first made first.
-        expenses: The one-time expenses that come out of it.
+        expenses: The one-time expenses that come out of it, one being tried last.
         comes_to: As :func:`_taken_from`.
         room_in: As :func:`_taken_from`.
     """
     taken: dict[int, list[Taken]] = {row.id: [] for row in standing}
     for expense in expenses:
-        remaining = comes_to(expense)
+        remaining = expense.amount if isinstance(expense, TriedPurchase) else comes_to(expense)
         spent_from = _spent_from(expense.account, standing)
         for row in spent_from:
             part = remaining

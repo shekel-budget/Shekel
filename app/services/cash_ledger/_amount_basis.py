@@ -35,6 +35,7 @@ from app.services import income_service, salary_row_pricing
 from app.services.income_service import PaycheckPricing
 from app.services.loan_ledger import LoanCalendars
 from app.services.salary_row_pricing import SalaryPricing
+from app.services.tried_purchase import TriedPurchase
 
 from ._set_aside import TakenOut
 
@@ -117,7 +118,8 @@ class AmountBasis:
             function and the arrow stays one way.  ``None`` REFUSES such a row
             rather than guessing (:func:`._rule_answers._card_payment_answer`).
         set_aside: What one-time expenses took from each row the owner sets aside
-            for them (:class:`~._set_aside.TakenOut`, step#6129).
+            for them (:class:`~._set_aside.TakenOut`, step#6129), and the purchase he
+            is trying, which takes from them too (step#7085).
     """
 
     user_id: int
@@ -137,6 +139,7 @@ def amount_basis(
     scenario_id,
     loan_calendars: LoanCalendars,
     card_payments: Callable[[object], Decimal] | None = None,
+    tried: TriedPurchase | None = None,
 ) -> AmountBasis:
     """Return the read pass's :class:`AmountBasis` over its pricer and scenario.
 
@@ -214,6 +217,7 @@ def amount_basis(
         card_payments: The read pass's price of a card's worked-out payment
             (:attr:`AmountBasis.card_payments`), or ``None`` for a caller
             holding no pass.
+        tried: The purchase the read pass's owner is trying, or ``None``.
 
     Returns:
         The unresolved :class:`AmountBasis` for that owner and scenario.
@@ -224,6 +228,7 @@ def amount_basis(
         salary=salary_row_pricing.salary_pricing(scenario_id, paychecks),
         loans=loan_calendars,
         card_payments=card_payments,
+        set_aside=TakenOut(tried=tried),
     )
 
 

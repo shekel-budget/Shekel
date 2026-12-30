@@ -555,6 +555,11 @@ def create_goal():
     if verdict.refusal is not None:
         flash(verdict.refusal, "danger")
         return redirect(url_for("savings.new_goal"))
+    taken = savings_goal_door.refuse_name(data["account_id"], data["name"])
+    if taken is not None:
+        # The page that shows the goal, since a second press of Create lands here.
+        flash(taken, "warning")
+        return redirect(url_for("savings.dashboard"))
 
     # A new goal on a card or other non-loan debt records the start its
     # target was just judged against (ruling R-CC91); ``None`` otherwise.
@@ -663,8 +668,11 @@ def update_goal(goal_id):
         ),
         goal,
     )
-    if verdict.refusal is not None:
-        flash(verdict.refusal, "danger")
+    refusal = verdict.refusal or savings_goal_door.refuse_name(
+        data.get("account_id", goal.account_id), data.get("name", goal.name), goal,
+    )
+    if refusal is not None:
+        flash(refusal, "danger")
         return redirect(url_for("savings.edit_goal", goal_id=goal_id))
 
     for field, value in data.items():

@@ -15,6 +15,8 @@ liability is a debt), never by a column of its own:
 
 * **Every goal** is on an account the owner holds, and a save that chooses the
   account -- a create, or an edit that changes it -- chooses an ACTIVE one.
+* **A goal's name is its own on its account** (:func:`refuse_name`), a deleted
+  goal's too.
 * **A goal moves only from one savings account to another** (ruling R-CC87).
   A debt goal's start is what its debt owed the day the goal was created, so
   a move onto a debt, off one, or to another debt would re-read that start
@@ -168,6 +170,31 @@ def judge_goal_save(
     return GoalVerdict(
         refusal=_refuse_savings_goal(proposal),
         takes_the_rest=_no_goal_takes_the_rest(account) if chooses_account else None,
+    )
+
+
+def refuse_name(account_id: int, name: str, goal: SavingsGoal | None = None) -> str | None:
+    """Return why a goal of an account cannot be called *name*, or ``None``.
+
+    A name is one goal's on its account, a deleted goal's too
+    (``uq_savings_goals_user_acct_name``), and no page shows that one, so its refusal says so.
+
+    Args:
+        account_id: The account the goal would be on, one :func:`judge_goal_save` admitted.
+        name: The name it would have.
+        goal: The goal itself in an edit, which can keep its own name.
+    """
+    account = db.session.get(Account, account_id)
+    namesake = db.session.query(SavingsGoal).filter_by(
+        user_id=account.user_id, account_id=account.id, name=name,
+    ).first()
+    if namesake is None or namesake is goal:
+        return None
+    if namesake.is_active:
+        return f"A goal called {name} already exists on {account.name}."
+    return (
+        f"You deleted a goal called {name} on {account.name}, and its name stays taken. "
+        "Choose another name."
     )
 
 

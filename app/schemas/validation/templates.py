@@ -88,6 +88,9 @@ class TemplateCreateSchema(
 
     companion_visible = fields.Boolean(load_default=False)
 
+    # "I pay this myself" (step#7066): a box left unticked posts nothing, which is no.
+    paid_by_hand = fields.Boolean(load_default=False)
+
     # The recurrence controls this form submits are on
     # :class:`~app.schemas.validation._recurrence.RecurrenceFormFieldsMixin`,
     # every one of them shared with the transfer form since plan step

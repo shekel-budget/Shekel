@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_form_macros.html" import form_card %}
+{% from "_form_macros.html" import form_card, paid_by_hand_tick %}
 {% from "_amount_macros.html" import amount_field, amount_history with context %}
 {% from "_recurrence_fields.html" import recurrence_cadence_controls, recurrence_end_bound, recurrence_preview, recurrence_starts_on, start_period_field with context %}
 {% from "_recurrence_macros.html" import recurrence_cell %}
@@ -136,6 +136,9 @@
         </select>
         <div class="form-text">Category for this transfer (used in charts and grid grouping).</div>
       </div>
+
+      {# --- Who sends it (step#7066): a card's worked-out payment included. --- #}
+      {{ paid_by_hand_tick(template) }}
 
       {# --- Recurrence (accent emphasis section) --- #}
       <div class="form-section--accent">

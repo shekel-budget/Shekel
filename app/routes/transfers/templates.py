@@ -143,7 +143,7 @@ logger = logging.getLogger(__name__)
 # **R-R85**).  No update schema declares it (``BaseSchema`` drops unknown
 # keys), so the entry was dead -- and allowlisting it invited a future
 # schema field to archive a template through this door with neither.
-_TEMPLATE_UPDATE_FIELDS = {"name", "category_id", "sort_order"}
+_TEMPLATE_UPDATE_FIELDS = {"name", "category_id", "sort_order", "paid_by_hand"}
 
 
 @transfers_bp.route("/transfers")

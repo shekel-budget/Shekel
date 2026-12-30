@@ -211,6 +211,7 @@ def create_one_time_transfer(data, amount, start_period):
                 name=data["name"],
                 amount=amount,
                 category_id=data["category_id"],
+                paid_by_hand=data["paid_by_hand"],
             ),
             start_period,
             scenario_id=scenario.id,

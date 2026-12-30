@@ -17,7 +17,7 @@ from app.models.transfer import Transfer
 from app.services import account_service, cash_ledger
 from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import leg_of, parent_of
-from tests._events import WhoSaid, event_of, events_of, share_for, side_on
+from tests._events import event_of, events_of, side_on
 from tests._test_helpers import (
     create_hysa_account,
     create_transfer,
@@ -527,10 +527,8 @@ class TestTheTransferArmThroughItsROUTE:
             moved = event_of(parent)
             for account_id in (parent.from_account_id, parent.to_account_id):
                 assert side_on(moved, account_id).bank_day.day == display_today()
-            # Nobody typed a figure, so the plan stated it -- which is where
-            # "did a human correct this" lives since plan step X-au-c3, rather
-            # than in the figure's NULL-ness.
-            assert share_for(moved, parent).said_by is WhoSaid.PLAN
+            # Nobody typed a figure, so it moved what was planned.
+            assert moved.amount == Decimal("75.00")
 
     def test_a_correction_typed_on_a_transfer_lands_on_both_legs(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -606,9 +604,7 @@ class TestTheTransferArmThroughItsROUTE:
             parent = db.session.get(Transfer, transfer_id)
             assert events_of(parent), "the tick recorded no payment"
             moved = event_of(parent)
-            # An ECHOED prefill is not a correction: the plan states the
-            # amount the settle booked.
-            assert share_for(moved, parent).said_by is WhoSaid.PLAN
+            # An ECHOED prefill is not a correction.
             assert moved.amount == Decimal("75.00")
             assert [side.account_id for side in moved.sides] == [
                 parent.from_account_id, parent.to_account_id,

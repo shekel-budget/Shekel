@@ -238,6 +238,19 @@ class TestTheFormOnAPhone:
         assert computer.count("CC") == 2
         assert "Credit card" not in computer
 
+    def test_the_add_forms_tick_says_it_too(self, auth_client, seed_user, shopping):
+        """The one in the popup, and in the sheet Open Full brings up on a phone.
+
+        Its words were once a name another template set, and a form with a bare box in it was
+        shipped when that template stopped setting it.
+        """
+        add_card(seed_user)
+
+        page = list_html(auth_client, list_url(shopping.groceries))
+
+        assert "Credit card" in says_on_a_phone(page)
+        assert "CC" in says_on_a_computer(page)
+
     @pytest.mark.parametrize("on_the_card, way", [
         (False, "put this on a card"), (True, "take this off Visa"),
     ])

@@ -159,7 +159,7 @@ class TestTheReconcileRoute:
         so it is neither listed nor stamped -- and a forged id for it changes
         nothing.  The bound is real rather than cosmetic: stamping it would
         write a ``settled_on`` earlier than its own ``purchased_on``, which
-        ``ck_transaction_entries_settled_not_before_purchase`` refuses at the
+        ``ck_financial_events_spent_by_its_stated_day`` refuses at the
         database.  Filtering here makes that constraint a backstop instead of a
         reachable 500.
         """
@@ -705,9 +705,8 @@ class TestTheReconcileRoutesUngradedBranches:
     ):
         """A figure the column cannot hold is a 400, never a 500 mid-statement.
 
-        The record's figure (``budget.transaction_entries.amount``, the
-        covering movement's; the row's own ``settled_amount`` through plan
-        step ``balance:X-bi-4b-1``) is ``numeric(12, 2)``, so a figure at or
+        The payment's figure (``budget.financial_event_shares.amount``) is
+        ``numeric(12, 2)``, so a figure at or
         above ``10 ** 10`` cannot be stored.  The schema bounded
         the field below (``>= 0``) and not above, so such a value passed
         validation, reached the settle verb and died at the DATABASE as a

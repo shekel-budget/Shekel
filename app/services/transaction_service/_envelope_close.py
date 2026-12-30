@@ -81,14 +81,14 @@ def settle_from_entries(
 
     Effect on *txn* (in place):
       - **NO figure is stored at all** (plan step X-au-c3).  The record is
-        ``Settlement(None, None)`` and the seam writes no covering movement
-        for it, because the row's own entries ARE the record:
+        ``Settlement(None)`` and the seam writes no payment
+        for it, because the row's own purchases ARE the record:
         ``row_valuation.settled_figure`` sums them on demand.  It USED to set
-        ``actual_amount = sum(entries)``, and dropping that copy is what deleted
+        ``actual_amount`` to their sum, and dropping that copy is what deleted
         ``entry_service``'s re-derivation of a settled envelope's figure -- with
         one copy there is nothing for a reconciler to keep in step, and a
         purchase corrected later moves the close by exactly its own difference.
-        What the close BOOKS is still ``sum(e.amount for e in txn.purchases)``
+        What the close BOOKS is still the sum of its purchases
         -- which is ``Decimal("0")`` when the row holds no purchase -- see the
         ruling above.
       - ``status_id`` is set to the settled status of the row's type
@@ -211,15 +211,15 @@ def settle_from_entries(
     # None, which is the seam's "stamp the user's today on entering the settled
     # status and preserve an existing one".
     #
-    # The record STORES NO FIGURE (plan step X-au-c3): its basis is
-    # ``purchases``, and the row's own entries are what state the amount.  That
+    # The record STATES NO FIGURE (plan step X-au-c3): the row's own purchases
+    # are what state the amount.  That
     # is what deleted ``entry_service``'s re-derivation of a settled envelope's
     # figure -- with one copy there is nothing for a reconciler to keep in step,
     # and a purchase corrected next week moves the close by exactly its own
     # difference with no second write.
     apply_status_change(
         txn, new_status_id, settle_day=settle_day,
-        settlement=Settlement(amount=None, source=None, rolled_into=rolled_into),
+        settlement=Settlement(amount=None, rolled_into=rolled_into),
     )
 
     log_event(
@@ -240,7 +240,7 @@ def settle_from_entries(
         transaction_id=txn.id,
         new_status_id=new_status_id,
         # What the close BOOKS, computed for the log rather than read back off
-        # the row: a ``purchases`` settlement stores nothing to read.
+        # the row: such a settlement stores nothing to read.
         # ``spent_on`` answers ``Decimal("0")`` where nothing is recorded, which
         # is the carry-forward "no spend, full rollover" case.
         settled_amount=str(spent_on(txn)),

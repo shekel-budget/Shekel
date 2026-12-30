@@ -26,11 +26,10 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import or_
 
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
-from app.models.transaction_entry import TransactionEntry
+from app.models.financial_event import EventSide
 from app.services import opening_service
 from app.services.cash_ledger import (
     account_opening_fact,
@@ -38,7 +37,7 @@ from app.services.cash_ledger import (
     walk_cash_ledger,
 )
 from tests._empty import EMPTY_LIST
-from tests._events import Kind, all_events
+from tests._events import all_events, Kind
 from tests._test_helpers import (
     account_never_asserted,
     create_account_of_type,
@@ -214,17 +213,12 @@ class TestEachWalkIsItsAccountsOwn:
                 owner_id, seed_second_user["scenario"].id, [],
             )
 
-            held = sorted(
-                entry.id for entry in db.session.query(TransactionEntry)
-                .filter(
-                    TransactionEntry.owner_id == owner_id,
-                    # A purchase the bank has not taken: a payment always moved.
-                    or_(
-                        TransactionEntry.covers_settlement,
-                        TransactionEntry.settled_on.isnot(None),
-                    ),
-                )
-            )
+            # Every side there is: each here is a payment's, and a payment always moved.
+            assert Kind.PURCHASE not in {one.kind for one in all_events()}
+            held = [
+                side_id for (side_id,) in db.session.query(EventSide.id)
+                .filter(EventSide.owner_id == owner_id).order_by(EventSide.id)
+            ]
             assert [share.side.id for share in records.moved] == held
             assert loan.id in {
                 share.side.account_id for share in records.moved

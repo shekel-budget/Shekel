@@ -19,6 +19,7 @@ from app.services.spending_report_service._window import _spent_total
 from tests._test_helpers import (
     create_spent_envelope,
 )
+from tests._events import payment_of
 
 from ._helpers import _txn, _pp_window, _group
 
@@ -158,7 +159,7 @@ class TestBreakdown:
                  actual="999.00", is_income=True, status_enum=StatusEnum.RECEIVED)
             deleted = _txn(seed_user, seed_periods[0], "Del", "Rent",
                            "999.00", actual="999.00")
-            money_writer.remove([entry.id for entry in deleted.entries])
+            money_writer.remove([payment_of(deleted).ref])
             deleted.is_deleted = True
             _txn(seed_user, seed_periods[1], "Other", "Rent", "999.00")
             db.session.commit()
@@ -234,7 +235,7 @@ class TestARefundReducesSpendRatherThanAddingToIt:
 
     **This class exists because an ``abs()`` was hiding exactly that**, at
     ``_breakdown._totals_by_category`` and ``_window._spent_total``.  Both were
-    a provable no-op while ``ck_transaction_entries_positive_amount`` said
+    a provable no-op while ``ck_financial_event_shares_amount_real_nonzero`` said
     ``amount > 0``, and both became a SIGN FLIP when that CHECK moved.
     Measured before the fix: ``-86.67`` reported as ``+86.67``, a `$173.34`
     error on a window in which the account RECEIVED the money.

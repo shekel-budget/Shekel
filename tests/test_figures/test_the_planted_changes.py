@@ -17,10 +17,10 @@ import pytest
 from app.enums import WithholdingKindEnum
 from app.extensions import db
 from app.models.account import Account
+from app.models.financial_event import EventShare, EventSide, FinancialEvent
 from app.models.statement_import import BankStatementLine
-from app.models.statement_match import StatementMatchMember
+from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import balance_at, transaction_service
 from app.services.card_terms import set_terms
@@ -555,12 +555,18 @@ def test_the_last_payment_of_a_loan_a_cent_more(plant_and_read, records):
     assert planted.after == planted.must
 
 
+def _payment_of(records, amount):
+    """The one payment on the car loan that moved *amount*."""
+    return db.session.query(Transfer).join(Transfer.event).join(FinancialEvent.shares).filter(
+        Transfer.to_account_id == records.car_loan, EventShare.amount == Decimal(amount),
+    ).one()
+
+
 def test_the_last_of_two_payments_due_on_one_day_is_the_later_made(
     seed_user, plant_and_read, records,
 ):
     """A third payment of the installment, 50.00 that left a day before the others, is its last."""
-    second = db.session.query(Transfer).filter_by(
-        to_account_id=records.car_loan, settled_figure=Decimal("100.00")).one()
+    second = _payment_of(records, "100.00")
     create_settled_transfer(
         seed_user, second.from_account, second.to_account, second.pay_period,
         amount=Decimal("50.00"), settled_on=records.installment - _DAY,
@@ -583,11 +589,7 @@ def _match_to_one_line(records, line, *payments):
     One alone takes the line's amount where that is another.
     """
     day = records.installment
-    paid = [
-        db.session.query(Transfer).filter_by(
-            to_account_id=records.car_loan, settled_figure=Decimal(amount)).one()
-        for amount in payments
-    ]
+    paid = [_payment_of(records, amount) for amount in payments]
     savings = db.session.get(Account, paid[0].from_account_id)
     seed_import(savings, lines=[(day, line)], period=(day - _DAY, day + _DAY))
     db.session.flush()
@@ -704,38 +706,49 @@ def test_an_earlier_pay_stub_s_gross_a_dollar_more(
     assert len([name for name in planted.after if name.startswith("page/")]) > 2
 
 
-def test_every_movement_is_renumbered_in_its_order(plant_and_read, records, seed_user):
-    """None keeps its id, and in the order of the new ones each is the one it was.
+def test_all_that_happened_is_renumbered_in_its_order(plant_and_read, records, seed_user):
+    """No event, side or share keeps its id, and in the order of the new ones each is the one it
+    was.
 
     The bank's 30.00 is matched to the water it paid, and names that payment still.
     """
     scope = a_scope(seed_user, db.session.get(Account, records.bills))
     accept_match(a_submission(
         scope,
-        lines=[db.session.query(BankStatementLine).filter_by(
-            account_id=records.bills, amount=Decimal("-30.00")).one()],
+        line=db.session.query(BankStatementLine).filter_by(
+            account_id=records.bills, amount=Decimal("-30.00")).one(),
         transactions=[db.session.query(Transaction).filter_by(name="Water").one()],
     ), scope)
     db.session.commit()
 
     def held():
-        """Every movement, by id."""
+        """Every event, side and share by id, with what each says beside its event."""
         db.session.rollback()
-        return [(row.id, row.transaction_id, row.expense_transfer_id, row.income_transfer_id,
-                 row.amount, row.version_id)
-                for row in db.session.query(TransactionEntry).order_by(TransactionEntry.id)]
+        return [
+            [tuple(row) for row in db.session.query(kind.id, *said).order_by(kind.id)]
+            for kind, said in (
+                (FinancialEvent, (
+                    FinancialEvent.transfer_id, FinancialEvent.description,
+                    FinancialEvent.version_id,
+                )),
+                (EventSide, (EventSide.side_end, EventSide.account_id)),
+                (EventShare, (EventShare.transaction_id, EventShare.owner_id)),
+            )
+        ]
 
     def paid_by_each_match():
-        """The payment each match names, by what it paid."""
-        return db.session.query(
-            StatementMatchMember.match_id, TransactionEntry.transaction_id,
-        ).join(
-            TransactionEntry, TransactionEntry.id == StatementMatchMember.transaction_entry_id,
+        """The plan each match pays, by the share that takes the rest of its line."""
+        return db.session.query(StatementMatch.id, EventShare.transaction_id).join(
+            EventShare, EventShare.id == StatementMatch.rest_share_id,
+        ).join(EventSide, EventSide.match_id == StatementMatch.id).filter(
+            EventSide.event_id == EventShare.event_id,
         ).all()
     before, named = held(), paid_by_each_match()
     plant_and_read("loan_payment", "loan")
     after = held()
     assert len(named) == 1 and paid_by_each_match() == named
-    assert len(before) > 5 and records.car_loan
-    assert [row[1:] for row in after] == [row[1:] for row in before]
-    assert min(row[0] for row in after) > max(row[0] for row in before)
+    assert records.car_loan
+    for was, now in zip(before, after, strict=True):
+        assert len(was) > 5
+        assert [row[1:] for row in now] == [row[1:] for row in was]
+        assert min(row[0] for row in now) > max(row[0] for row in was)

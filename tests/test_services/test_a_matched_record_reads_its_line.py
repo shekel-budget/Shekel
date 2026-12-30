@@ -16,6 +16,7 @@ figure, so a sum with one sign wrong cannot come out right:
 Together, on one line of checking's: 500.00 + 30.00 + 20.00 - 25.00 - 40.00 - 50.00 = $435.00.
 """
 
+from dataclasses import replace
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 
@@ -25,22 +26,18 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services import entry_service, money_writer, status_seam
-from app.services.balance_at import BalanceContext
 from app.services.money_moved import (
-    holds_money,
     moved_on,
     on_its_way,
     payment_of,
     purchases_of,
     spent_on,
 )
-from app.services.statement_match import ReviewScope, accept_match
 from app.services.transfer_legs import leg_of
 from tests import _events as events
 from tests._empty import EMPTY_LIST
 from tests._events import BankDay, HowKnown
 from tests._ledger_rows import a_transaction
-from tests._match_submission import a_submission
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
@@ -49,7 +46,6 @@ from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
     spoil_what_is_stored,
-    typed,
 )
 
 
@@ -161,6 +157,11 @@ def _record_of(what):
     return events.event_of(_plan_of(what))
 
 
+def _as_put_down(what):
+    """*what* but for its version, which counts the writes and is no part of what happened."""
+    return replace(what, record=replace(what.record, version=None))
+
+
 def _noon(seed_user, after):
     """Noon of day *after*, New York time."""
     return datetime.combine(_day(seed_user, after), time(17), tzinfo=UTC)
@@ -241,34 +242,6 @@ class TestAlone:
         }
         assert on_its_way(books.checking.id, seed_user["scenario"].id) == EMPTY_LIST
 
-    def test_of_two_lines_it_is_both_amounts_on_the_later_day(self, books, seed_user):
-        """$25.00 taken on day 2 and $15.00 on day 5: a $40.00 purchase, gone by day 5."""
-        purchase, record = books.make("purchase")
-        held = an_import(seed_user, books.checking)
-        scope = ReviewScope.build(
-            BalanceContext.build(seed_user["user"].id), books.checking.id,
-        )
-        accept_match(a_submission(scope, entries=[purchase], lines=[
-            a_bank_line(seed_user, held, amount=amount, posted_on=_day(seed_user, after))
-            for amount, after in (("-25.00", 2), ("-15.00", 5))
-        ]), scope)
-        db.session.commit()
-        spoil_what_is_stored([record])
-
-        assert books.read(books.checking) == {
-            record: (Decimal("-40.00"), _day(seed_user, 5)),
-        }
-
-    def test_a_query_of_transfers_reads_the_line_too(self, books):
-        """$0.00 stored, $50.00 on the line: money moved for it."""
-        transfer, record = books.make("sent")
-        books.match(books.checking, "-50.00", transfer)
-        spoil_what_is_stored([record], amount=-50)
-
-        assert [
-            one.id for one in db.session.query(Transfer).filter(holds_money(Transfer))
-        ] == [transfer.id]
-
 
 class TestTheDayItWasBought:
     """His own day, unless the bank took the money before it (step#7252).
@@ -276,37 +249,28 @@ class TestTheDayItWasBought:
     Each purchase is matched and then made to store day 4 as the day he bought it.
     """
 
-    def _bought(self, books, *posted_and_stated):
-        """Match the $40.00 purchase to lines, each ``(day posted, day stated or None)``."""
-        seed_user, last = books.seed_user, len(posted_and_stated) - 1
+    def _bought(self, books, posted, stated):
+        """Match the $40.00 purchase to a line, of the day it posted and the day it states."""
+        seed_user = books.seed_user
         purchase = events.bought(books.groceries, Decimal("40.00"), _day(seed_user))
-        held = an_import(seed_user, books.checking)
-        scope = ReviewScope.build(
-            BalanceContext.build(seed_user["user"].id), books.checking.id,
-        )
-        accept_match(a_submission(scope, entries=[purchase], lines=[
-            a_bank_line(
-                seed_user, held, amount="-1.00" if at < last else f"-{40 - last}.00",
-                posted_on=_day(seed_user, posted),
-                transaction_on=None if stated is None else _day(seed_user, stated),
-            )
-            for at, (posted, stated) in enumerate(posted_and_stated)
-        ]), scope)
+        events.matched(a_bank_line(
+            seed_user, an_import(seed_user, books.checking), amount="-40.00",
+            posted_on=_day(seed_user, posted),
+            transaction_on=None if stated is None else _day(seed_user, stated),
+        ), purchase)
         spoil_what_is_stored([purchase.ref], day=None, bought=_day(seed_user, 4))
         db.session.commit()
 
-    @pytest.mark.parametrize("lines, bought", [
-        pytest.param([(6, 5)], 4, id="posted after it: his own, whatever day the line states"),
-        pytest.param([(4, 1)], 4, id="posted on it: his own"),
-        pytest.param([(3, 1)], 1, id="posted before it: the day the line states"),
-        pytest.param([(3, None)], 3, id="posted before it, no day stated: the day it posted"),
-        pytest.param([(3, 9)], 3, id="a day stated after the posting is not believed"),
-        pytest.param([(3, 2), (6, 5)], 2, id="two lines, his day between: the first refutes it"),
-        pytest.param([(5, 3), (6, 1)], 4, id="two lines, both after it: his own"),
+    @pytest.mark.parametrize("line, bought", [
+        pytest.param((6, 5), 4, id="posted after it: his own, whatever day the line states"),
+        pytest.param((4, 1), 4, id="posted on it: his own"),
+        pytest.param((3, 1), 1, id="posted before it: the day the line states"),
+        pytest.param((3, None), 3, id="posted before it, no day stated: the day it posted"),
+        pytest.param((3, 9), 3, id="a day stated after the posting is not believed"),
     ])
-    def test_the_bank_answers_only_where_it_refutes_his(self, books, seed_user, lines, bought):
+    def test_the_bank_answers_only_where_it_refutes_his(self, books, seed_user, line, bought):
         """What every reader of the purchase is told."""
-        self._bought(books, *lines)
+        self._bought(books, *line)
 
         (share,) = purchases_of(books.groceries)
 
@@ -316,7 +280,7 @@ class TestTheDayItWasBought:
         """Bought day 4 by his word and day 1 by the bank's: listed before one of day 2."""
         milk = events.bought(books.groceries, Decimal("3.00"), _day(seed_user, 2))
         db.session.commit()
-        self._bought(books, (3, 1))
+        self._bought(books, 3, 1)
 
         listed = [share.side.id for share in purchases_of(books.groceries)]
 
@@ -427,7 +391,7 @@ class TestWhatADoorComparesWith:
         books.match(books.checking, "-40.00", purchase)
         spoil_what_is_stored([record])
 
-        money_writer.edit(record, figure=typed(Decimal("40.00")))
+        money_writer.edit(record, amount=Decimal("40.00"))
         money_writer.state_bank_day({record: an_entered_day(_day(seed_user, 2))})
 
         assert books.read(books.checking) == {
@@ -448,8 +412,9 @@ class TestWhatWasPutDownStands:
     """A match, and a save while it stands, store nothing of the bank's over what was put down.
 
     What is stored shows again once the match is undone, so each case undoes it and asks for
-    the whole of the record as it was: the days, the amount and who said each, the balance it
-    is ticked in, and its version.
+    the whole of the record as it was: the days, the amount and the balance it is ticked in.
+    Its version alone is not: a match writes the side it names, and any write to one raises
+    its event's (``docs/design/event_model.md`` 6.3), so a form drawn before is out of date.
     """
 
     @pytest.mark.parametrize("kind", _CASH)
@@ -470,7 +435,11 @@ class TestWhatWasPutDownStands:
         events.unmatched(events.match_on(line.id))
         db.session.commit()
 
-        assert (_record_of(what), plan.version_id) == (before, version)
+        after = _record_of(what)
+        assert (_as_put_down(after), plan.version_id) == (_as_put_down(before), version)
+        raised = after.record.version
+        # A transfer's popup is told out of date by the transfer's own version.
+        assert raised is None if kind in ("sent", "received") else raised > before.record.version
 
     @pytest.mark.parametrize("bought, posted, line_on", [
         pytest.param(4, None, 2, id="bought after the line, and never seen by the bank"),
@@ -491,7 +460,7 @@ class TestWhatWasPutDownStands:
 
         events.unmatched(events.match_on(line.id))
 
-        assert events.event(purchase.ref) == purchase
+        assert _as_put_down(events.event(purchase.ref)) == _as_put_down(purchase)
 
     def test_a_tick_in_a_balance_comes_back_with_its_day(self, books, seed_user):
         """Ticked in checking's balance of day 3; its line posted on day 5."""
@@ -501,7 +470,7 @@ class TestWhatWasPutDownStands:
 
         events.unmatched(events.match_on(line.id))
 
-        assert events.event(ticked.ref) == ticked
+        assert _as_put_down(events.event(ticked.ref)) == _as_put_down(ticked)
 
     @pytest.mark.parametrize("kind", ["purchase", "refund"])
     def test_a_save_of_what_the_page_shows_stores_none_of_it(self, books, seed_user, kind):
@@ -517,7 +486,7 @@ class TestWhatWasPutDownStands:
         )
 
         entry_service.update_entry(
-            record, seed_user["user"].id, description="Renamed", figure=typed(says),
+            record, seed_user["user"].id, description="Renamed", figure=says,
             purchased_on=_day(seed_user), settle_day=an_entered_day(_day(seed_user, 2)),
         )
         db.session.commit()
@@ -553,12 +522,12 @@ class TestWhatWasPutDownStands:
             books.checking, str(-says), what, difference=Decimal("-1.50"),
         )
 
-        money_writer.edit(record, figure=typed(says))
+        money_writer.edit(record, amount=says)
         money_writer.state_bank_day({record: an_entered_day(_day(seed_user, 2))})
         db.session.commit()
         events.unmatched(events.match_on(line.id))
 
-        assert _record_of(what) == before
+        assert _as_put_down(_record_of(what)) == _as_put_down(before)
 
     @pytest.mark.parametrize("bought, then", [
         pytest.param(3, (3, HowKnown.BALANCE), id="still in the balance: posted by then"),

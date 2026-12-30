@@ -117,7 +117,7 @@ def payment_leaves_in_credit(
     sent for this purchase.
 
     Args:
-        txn: The row, with ``entries`` loaded or loadable.
+        txn: The row, with what moved for it loaded or loadable.
         ctx: The route's read pass for the row's owner.
 
     Returns:

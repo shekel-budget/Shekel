@@ -31,8 +31,8 @@ class TestTheWindowAccessorItself:
         assert row.expected_window == (date(2026, 5, 20), date(2026, 5, 20))
 
     def test_a_purchase_day_is_a_point(self):
-        """``transaction_entries.purchased_on`` is NOT NULL, so every purchase
-        has one and "undated" is true only of its cash clock."""
+        """Every purchase holds the day it was made (``financial_events.occurred_on``), so
+        "undated" is true only of its cash clock."""
         purchase = CandidateRow(
             version_id=1,
             kind=RowKind.PURCHASE, row_id=1, name="Kroger",
@@ -103,7 +103,7 @@ class TestOneLineToOneRow:
         )
 
         assert len(proposals) == 1
-        assert proposals[0].lines[0].line_id == 1
+        assert proposals[0].line.line_id == 1
         assert proposals[0].rows[0].row_id == 10
         assert proposals[0].day_gap == 3
 
@@ -225,7 +225,7 @@ class TestRepeatedAmountsAreAssignedGlobally:
             ],
         )
 
-        pairs = {p.lines[0].line_id: p.rows[0].row_id for p in proposals}
+        pairs = {p.line.line_id: p.rows[0].row_id for p in proposals}
         assert pairs == {1: 11, 2: 10}
         assert [p.day_gap for p in proposals] == [1, 1]
 
@@ -247,7 +247,7 @@ class TestRepeatedAmountsAreAssignedGlobally:
 
         proposals = _offers(lines, rows)
 
-        assert {p.lines[0].line_id: p.rows[0].row_id for p in proposals} == {
+        assert {p.line.line_id: p.rows[0].row_id for p in proposals} == {
             1: 10, 2: 11, 3: 12, 4: 13, 5: 14,
         }
 
@@ -275,7 +275,7 @@ class TestRepeatedAmountsAreAssignedGlobally:
         )
 
         assert len(proposals) == 1
-        assert proposals[0].lines[0].line_id == 1
+        assert proposals[0].line.line_id == 1
 
 
 class TestTheOrderPutsConfirmationsFirst:
@@ -344,7 +344,7 @@ class TestTheFloorIsAppliedPerPAIRAndNotPerAmountGroup:
         proposals = _offers([far, near], [purchase])
 
         assert len(proposals) == 1
-        assert proposals[0].lines[0].line_id == near.line_id
+        assert proposals[0].line.line_id == near.line_id
 
     def test_a_purchase_near_neither_line_is_not_offered(self):
         """No line in the group is legal, so no proposal survives.

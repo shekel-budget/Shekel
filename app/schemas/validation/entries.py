@@ -32,7 +32,7 @@ class EntryCreateSchema(BaseSchema):
     by the user's clock (step#7082's Decision).
 
     **The ``>= 0.01`` bound is THIS FORM's rule and not the table's** (ruling
-    **bank_import:R-II**).  ``transaction_entries`` requires only ``amount
+    **bank_import:R-II**).  ``financial_event_shares`` requires only ``amount
     <> 0``, because a merchant credit files as a NEGATIVE purchase; what makes
     a typed negative wrong HERE is that a form takes a MAGNITUDE.  The
     bank-import door does not pass through this schema and is the caller that

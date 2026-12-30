@@ -336,7 +336,7 @@ class TestADoublyAnsweredLineIsTHECOSTTwoRefusalsBUY:
 
         assert [card.skip.line.line_id for card in skipped] == [line.id]
         assert len(explained) == 1
-        assert line.description in explained[0].act.descriptions
+        assert explained[0].act.description == line.description
         assert counts[Tab.EXPLAINED] == 1
         assert counts[Tab.SKIPPED] == 1
         assert counts[Tab.TO_EXPLAIN] == 0

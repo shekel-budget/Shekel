@@ -45,7 +45,7 @@ from tests._ledger_rows import a_purchase, a_transaction, an_unpriced_bill
 from tests._made_transfers import make_transfer, transfers_of
 from tests._review_pass import a_scope, as_shown
 from tests._statement_rows import a_rule, an_import
-from tests._test_helpers import a_later_period, typed
+from tests._test_helpers import a_later_period
 
 from ._on_two_accounts import (
     DAY,
@@ -208,7 +208,7 @@ class TestOneShopOnTwoAccounts:
         assert held.is_answered_by(frozenset({own_row, other_row}))
 
     @pytest.mark.parametrize("edit", [
-        {"figure": typed(Decimal("51.00"))},
+        {"figure": Decimal("51.00")},
         {"description": "Food Lion, big shop"},
     ])
     def test_a_row_edited_since_the_page_was_drawn_is_asked_about_again(

@@ -27,7 +27,7 @@ JOIN ref.transaction_types y ON y.id = t.transaction_type_id AND y.name = 'Expen
 JOIN budget.pay_periods p ON p.id = t.pay_period_id
     AND COALESCE(t.due_date, p.start_date) >= p.start_date
 WHERE NOT t.is_deleted AND COALESCE(t.due_date, p.start_date) > %s
-AND NOT EXISTS (SELECT 1 FROM budget.transaction_entries e WHERE e.transaction_id = t.id)
+AND NOT EXISTS (SELECT 1 FROM budget.financial_event_shares h WHERE h.transaction_id = t.id)
 AND NOT EXISTS (
     SELECT 1 FROM budget.pay_periods n WHERE n.user_id = p.user_id
     AND n.start_date > p.start_date AND n.start_date <= COALESCE(t.due_date, p.start_date))

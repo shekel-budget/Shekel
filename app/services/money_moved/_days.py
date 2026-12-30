@@ -9,53 +9,61 @@ payment a day of its own, changes what is here and no caller.
 
 from __future__ import annotations
 
-from app.models.transaction_entry import TransactionEntry
-from app.services.settle_day import recorded_bought_day, recorded_settle_day
+from app.models.financial_event import EventSide
+from app.services.settle_day import SettleDay
+from app.utils.bank_line_days import bought_day
 from app.utils.kinds_of_day import MovedOn
 
 from ._share import DayKnown, HappenedDay
 
 
-def _bank_day(
-    entry: TransactionEntry, worked_out: MovedOn | None,
-) -> MovedOn | None:
-    """Return the day the bank took *entry*'s money and how that is known.
+def _bank_day(given: SettleDay | None, worked_out: MovedOn | None) -> MovedOn | None:
+    """Return the day the bank took a side's money and how that is known.
 
     Args:
-        entry: The movement.
+        given: The day its bank, its owner or a ticked balance gives it
+            (:func:`~._given.days_given`), or ``None``.
         worked_out: The day worked out for it, for a transfer's side nobody gave one
-            (:func:`~._worked_out.days_nobody_said`); ``None`` for every other movement.
+            (:func:`~._worked_out.days_nobody_said`); ``None`` for every other side.
 
     Returns:
-        The day its bank or its owner gave, else the one worked out.  ``None`` while the
-        bank has not been seen to take it, which only a purchase can say.
+        The day given, else the one worked out.  ``None`` while the bank has not been seen to
+        take it, which only a purchase can say.
     """
-    stated = recorded_settle_day(entry)
-    return worked_out if stated is None else MovedOn(stated.day, stated.basis)
+    return worked_out if given is None else MovedOn(given.day, given.basis)
 
 
-def _happened(
-    entry: TransactionEntry, bank_day: MovedOn | None,
-) -> HappenedDay:
-    """Return the day *entry*'s money was spent or paid, and how that is known.
+def _bought(purchase: EventSide, bank_day: MovedOn | None) -> HappenedDay:
+    """Return the day a purchase was bought.
 
-    A purchase records the day it was bought, and that day answers unless a bank line matched
-    to it had taken the money before then
-    (:func:`~app.services.settle_day.recorded_bought_day`, step#7252).  A payment is taken to
-    have happened on the day the bank took it **on the same side**: a bill's records no
-    other, and a transfer's two sides can carry different bank days, each answering for its
-    own account.
+    **The day he gave, unless a bank line matched to it had taken the money before then**
+    (``bank_line_days.bought_day``, step#7252).  Where he gave none, the day the line says its
+    money was spent, and without a line the day of the balance it is ticked in.
 
     Args:
-        entry: The movement.
+        purchase: The side its money moved through.
         bank_day: Its :func:`_bank_day`.
-
-    Returns:
-        The :class:`~._share.HappenedDay`.  A payment always has a bank day to
-        answer with: a bill's is given one as it is recorded
-        (``ck_transaction_entries_row_payment_is_dated``), and a transfer's side is given
-        one or has it worked out.
     """
-    if not entry.covers_settlement:
-        return HappenedDay(recorded_bought_day(entry), DayKnown.OWN)
+    own = purchase.event.occurred_on
+    if own is None:
+        day = bank_day.civil if purchase.line_spent_on is None else purchase.line_spent_on
+    elif purchase.line_day is None:
+        day = own
+    else:
+        day = bought_day(
+            own, posted_on=purchase.line_day, sent_on=purchase.line_spent_on,
+        )
+    return HappenedDay(day, DayKnown.OWN)
+
+
+def _paid(bank_day: MovedOn) -> HappenedDay:
+    """Return the day a payment happened: the day the bank took it **on the same side**.
+
+    A bill's records no other, and a transfer's two sides can carry different bank days, each
+    answering for its own account.
+
+    Args:
+        bank_day: Its :func:`_bank_day`, which every payment has: a bill's is given one as it is
+            recorded, and a transfer's side is given one or has it worked out.
+    """
     return HappenedDay(bank_day.civil, DayKnown.BY_THE_BANK)

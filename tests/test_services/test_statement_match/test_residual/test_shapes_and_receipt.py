@@ -56,7 +56,7 @@ class TestTheSHAPESAGroupCanTake:
         other = a_transaction(seed_user, name="Power", amount="40.00")
 
         accepted = _submit(
-            seed_user, lines=[line], transactions=[other],
+            seed_user, line=line, transactions=[other],
             entries=[purchase], residual="-0.06",
         )
 
@@ -88,7 +88,7 @@ class TestTheSHAPESAGroupCanTake:
         )
 
         _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
         )
 
@@ -96,59 +96,26 @@ class TestTheSHAPESAGroupCanTake:
         assert len(name) == 200
         assert name.startswith("Statement difference: Statement of record XXX")
 
-    def test_two_lines_on_one_day_break_the_tie_by_id(self, seed_user):
-        """The name may not depend on which row a query happened to return.
-
-        ``max`` over the posted day alone is satisfied by either line, so
-        without the id the row's caption would change without the record
-        changing.  Every other multi-line case here uses different days, which
-        is why a sweep found this ungraded.
-        """
-        statement = an_import(seed_user)
-        bank_day = seed_user["bootstrap_period"].start_date
-        first = a_bank_line(
-            seed_user, statement, amount="-100.00", posted_on=bank_day,
-            description="POINT OF SALE DEBIT LOWES", merchant="Lowe's",
-        )
-        second = a_bank_line(
-            seed_user, statement, amount="-80.06", posted_on=bank_day,
-            description="POINT OF SALE DEBIT WALMART", merchant="Walmart",
-        )
-        assert second.id > first.id, "the fixture must stage a real tie-break"
-        one = a_transaction(seed_user, name="Power", amount="100.00")
-        two = a_transaction(seed_user, name="Water", amount="80.00")
-
-        _submit(
-            seed_user, lines=[first, second], transactions=[one, two],
-            residual="-0.06",
-        )
-
-        assert _minted(seed_user)[0].name == "Statement difference: Walmart"
-
     def test_a_group_straddling_a_period_lands_by_the_day_it_posts_on(self, seed_user):
         """The match's own day decides, and the two candidates differ here.
 
         A residual has no budget clock -- it IS the movement -- so it belongs
-        to the paycheck holding the day the match posts on, which is the
-        LATEST of its lines.  Staged across a period boundary so that
-        ``happened_on`` (the earliest stated day) would file it in the other
-        paycheck, which is the mutation a sweep found nothing catching.
+        to the paycheck holding the day the match posts on.  Staged across a
+        period boundary, the line posting in one paycheck and made in the one
+        before, so that ``happened_on`` would file it in the other paycheck,
+        which is the mutation a sweep found nothing catching.
         """
         later = a_later_period(seed_user)
         statement = an_import(seed_user)
-        earlier = a_bank_line(
-            seed_user, statement, amount="-100.00",
-            posted_on=last_covered_day(seed_user["bootstrap_period"]),
-        )
         crossing = a_bank_line(
-            seed_user, statement, amount="-80.06",
-            posted_on=later.start_date,
+            seed_user, statement, amount="-180.06", posted_on=later.start_date,
+            transaction_on=last_covered_day(seed_user["bootstrap_period"]),
         )
         one = a_transaction(seed_user, name="Power", amount="100.00")
         two = a_transaction(seed_user, name="Water", amount="80.00")
 
         accepted = _submit(
-            seed_user, lines=[earlier, crossing], transactions=[one, two],
+            seed_user, line=crossing, transactions=[one, two],
             residual="-0.06",
         )
 
@@ -169,7 +136,7 @@ class TestTheReceiptNamesIt:
         line, salary, allowance = _payroll(seed_user)
 
         accepted = _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
         )
 
@@ -205,7 +172,7 @@ class TestTheReceiptNamesIt:
                 consent=statement_match.Consent.TICKED,
                 incomes=(),
                 matches=(a_submission(
-                    scope, lines=[line], transactions=[salary, allowance],
+                    scope, line=line, transactions=[salary, allowance],
                     residual="0.05",
                 ),),
                 creations=(),
@@ -258,11 +225,11 @@ class TestTheReceiptNamesIt:
                 incomes=(),
                 matches=(
                     a_submission(
-                        scope, lines=[deposit],
+                        scope, line=deposit,
                         transactions=[salary, allowance], residual="0.05",
                     ),
                     a_submission(
-                        scope, lines=[debit], transactions=[power, water],
+                        scope, line=debit, transactions=[power, water],
                         residual="-0.02",
                     ),
                 ),

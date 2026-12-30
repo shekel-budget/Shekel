@@ -151,7 +151,7 @@ def entries_of(txn_id):
 # ── Commit 7: canonical entries-aware producer routing ─────────────
 #
 # Pre-Commit-7 the /accounts checking detail built its own transaction
-# query without ``selectinload(Transaction.entries)`` (same shape as
+# query without ``selectinload(Transaction.shares)`` (same shape as
 # the savings tile pre-Commit-6) and forked on the NULL-anchor case
 # differently from the grid.  The silent-degrade seam in
 # ``cash_ledger._amounts._entry_aware_amount`` (closed at the math layer

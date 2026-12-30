@@ -192,7 +192,7 @@ class TestASettledActSaysWhichVerbItWas:
         scope = a_scope(seed_user)
         statement_match.accept_match(
             a_submission(
-                scope, lines=[line], transactions=[salary, allowance],
+                scope, line=line, transactions=[salary, allowance],
                 residual="0.05",
             ),
             scope,

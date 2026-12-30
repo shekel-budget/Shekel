@@ -31,13 +31,12 @@ from app.services import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
-from tests._events import WhoSaid, bought, event, matches, share_for, shown, unmatched
+from tests._events import bought, event, matches, shown, unmatched
 from tests._statement_forms import form_fields
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     resolved_amount,
-    typed,
 )
 from tests.test_routes._undo_button import undo_button
 
@@ -154,43 +153,45 @@ class TestAPaidEnvelopeIsCorrectedInPlace:
 class TestASaveThatLeavesTheAmountAlone:
     """The form posts the amount it opened with; that is nobody typing it."""
 
-    def _stated_by_the_bank(self, seed_user, periods):
-        """Return ``(source, purchase)``: `$57.96` as the bank's line stated it.
+    def _shown_by_the_bank(self, seed_user, periods):
+        """Return ``(source, purchase)``: `$57.96` as the bank's line says it.
 
         The owner had typed `$57.90`, and took the bank's 6 cents more with the match.
         """
         source, _target, purchase = _carried(seed_user, periods)
         entry_service.update_entry(
-            purchase.ref, seed_user["user"].id, figure=typed(Decimal("57.90")),
+            purchase.ref, seed_user["user"].id, figure=Decimal("57.90"),
         )
         shown(
             event(purchase.ref), Decimal("-57.96"), date(2026, 1, 6),
             difference=Decimal("-0.06"),
         )
         db.session.commit()
-        assert share_for(event(purchase.ref), source).said_by is WhoSaid.BANK
+        assert event(purchase.ref).amount == Decimal("57.96")
         return source, purchase
 
-    def test_a_rename_keeps_the_banks_figure_the_banks(
+    def test_a_rename_leaves_what_he_typed_beneath_the_line(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """Renamed and nothing else: `$57.96` is still what the bank stated."""
+        """Renamed alone: the `$57.96` shown is the line's, and an undo shows `$57.90`."""
         with app.app_context():
-            source, purchase = self._stated_by_the_bank(seed_user, seed_periods)
+            source, purchase = self._shown_by_the_bank(seed_user, seed_periods)
 
             _save(auth_client, source, purchase, description="Kroger fuel")
 
             renamed = event(purchase.ref)
             assert renamed.description == "Kroger fuel"
             assert renamed.amount == Decimal("57.96")
-            assert share_for(renamed, source).said_by is WhoSaid.BANK
+            unmatched(matches()[0])
+            db.session.commit()
+            assert event(purchase.ref).amount == Decimal("57.90")
 
     def test_a_changed_amount_is_the_owners(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """The control: a figure the owner did type says so, its match undone (ruling#563)."""
+        """The control: a figure the owner did type is kept, its match undone (ruling#563)."""
         with app.app_context():
-            source, purchase = self._stated_by_the_bank(seed_user, seed_periods)
+            source, purchase = self._shown_by_the_bank(seed_user, seed_periods)
             unmatched(matches()[0])
             db.session.commit()
 
@@ -198,7 +199,6 @@ class TestASaveThatLeavesTheAmountAlone:
 
             corrected = event(purchase.ref)
             assert corrected.amount == Decimal("67.96")
-            assert share_for(corrected, source).said_by is WhoSaid.OWNER
 
     def test_a_charge_turned_refund_is_a_change(
         self, app, auth_client, seed_user, seed_periods,

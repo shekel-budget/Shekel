@@ -26,13 +26,13 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable
 
-from sqlalchemy import ColumnElement, func, or_, select
+from sqlalchemy import ColumnElement, select
 
 from app.extensions import db
+from app.models.financial_event import EventSide
 from app.models.statement_import import BankStatementLine
-from app.models.statement_match import StatementMatchMember
+from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 
 from ._share import Share
 
@@ -51,8 +51,8 @@ def explained(side_ids: Collection[int]) -> frozenset[int]:
         return frozenset()
     return frozenset(
         db.session.scalars(
-            select(StatementMatchMember.transaction_entry_id).where(
-                StatementMatchMember.transaction_entry_id.in_(side_ids),
+            select(EventSide.id).where(
+                EventSide.id.in_(side_ids), EventSide.match_id.isnot(None),
             )
         )
     )
@@ -78,25 +78,12 @@ def other_sides_explained(shares: Iterable[Share]) -> frozenset[int]:
     }
     if not transfer_of:
         return frozenset()
-    transfer_ids = set(transfer_of.values())
     explained_sides: dict[int, set[int]] = {}
     for side_id, transfer_id in db.session.execute(
-        select(
-            TransactionEntry.id,
-            # A side's record names its transfer in exactly one of the two.
-            func.coalesce(
-                TransactionEntry.expense_transfer_id,
-                TransactionEntry.income_transfer_id,
-            ),
+        select(EventSide.id, EventSide.transfer_id).where(
+            EventSide.transfer_id.in_(set(transfer_of.values())),
+            EventSide.match_id.isnot(None),
         )
-        .join(
-            StatementMatchMember,
-            StatementMatchMember.transaction_entry_id == TransactionEntry.id,
-        )
-        .where(or_(
-            TransactionEntry.expense_transfer_id.in_(transfer_ids),
-            TransactionEntry.income_transfer_id.in_(transfer_ids),
-        ))
     ):
         explained_sides.setdefault(transfer_id, set()).add(side_id)
     return frozenset(
@@ -119,8 +106,5 @@ def lines_explaining_money_on(account_id: int) -> ColumnElement[bool]:
         :class:`~app.models.statement_import.BankStatementLine`, never ``NULL``.
     """
     return BankStatementLine.id.in_(
-        select(StatementMatchMember.bank_statement_line_id).where(
-            StatementMatchMember.account_id == account_id,
-            StatementMatchMember.bank_statement_line_id.isnot(None),
-        )
+        select(StatementMatch.bank_line_id).where(StatementMatch.account_id == account_id)
     )

@@ -17,7 +17,7 @@ from app.extensions import db
 from app.models.ref import TransactionType
 from app.models.transaction import Transaction
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 
 from app.services import entry_service, status_seam
@@ -31,7 +31,6 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     one_off_row_of,
-    typed,
 )
 
 
@@ -208,9 +207,6 @@ class TestMarkPaidRecordsThePurchases:
             assert resp.status_code == 200
 
             txn = db.session.get(Transaction, txn_id)
-            assert status_seam.recorded_settlement(txn).source is (
-                MovementFigureSourceEnum.RESOLVED
-            )
             # The definition's stated $500.00, which is what the DERIVED row
             # planned; its own column is None, so the plan is named here.
             assert settled_figure(txn) == Decimal("500.00")
@@ -341,7 +337,7 @@ class TestPostPaidEntryMutation:
                 transaction_id=txn_id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("50.00")),
+                    figure=Decimal("50.00"),
                     description="Late purchase",
                     purchased_on=date(2026, 1, 10),
                     settle_day=an_entered_day(date(2026, 1, 12)),
@@ -350,7 +346,7 @@ class TestPostPaidEntryMutation:
             db.session.flush()
 
             txn = db.session.get(Transaction, txn_id)
-            assert txn.covering_movements == EMPTY_LIST
+            assert txn.payments == EMPTY_LIST
             assert settled_figure(txn) == Decimal("350.00")
             assert len(events_of(txn)) == 3
 
@@ -381,7 +377,7 @@ class TestPostPaidEntryMutation:
                     transaction_id=txn_id,
                     user_id=seed_user["user"].id,
                     details=entry_service.EntryDetails(
-                        figure=typed(Decimal("600.00")),
+                        figure=Decimal("600.00"),
                         description="Late purchase",
                         purchased_on=date(2026, 1, 10),
                         settle_day=an_entered_day(date(2026, 1, 12)),
@@ -430,7 +426,7 @@ class TestPostPaidEntryMutation:
             entry_service.update_entry(
                 entry_id=entry_ids[0],
                 user_id=seed_user["user"].id,
-                figure=typed(Decimal("250.00")),
+                figure=Decimal("250.00"),
             )
             db.session.flush()
 
@@ -458,7 +454,7 @@ class TestPostPaidEntryMutation:
                 transaction_id=txn_id,
                 user_id=user_id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("100.00")),
+                    figure=Decimal("100.00"),
                     description="Projected period purchase",
                     purchased_on=date(2026, 1, 5),
                 ),

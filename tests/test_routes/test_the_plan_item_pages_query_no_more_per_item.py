@@ -240,7 +240,7 @@ def test_the_grids_items_load_what_the_page_reads_and_nothing_pricing_reads(
         assert len(rows) == 2
         for row in rows:
             unloaded = inspect(row).unloaded
-            assert "template" not in unloaded and "entries" not in unloaded
+            assert "template" not in unloaded and "shares" not in unloaded
             assert row.payday == seed_periods_today[4].start_date
             assert "pay_period" in inspect(row).unloaded
             assert {"amount_versions", "salary_profiles"} <= (

@@ -9,7 +9,8 @@ and neither writes.  The edit door's twin is :func:`tick_edit`
 charge was charged on (:func:`charged_on`) is the add door's too, and the edit door asks
 what its save leaves of the posting day in one place (:func:`posting_day_update`), a
 corrected date's among it (:func:`day_with_a_new_date`, and :func:`day_beneath_its_line`
-while a bank line is matched).  :mod:`._doors` reads them all, and nothing here reads back.
+while a bank line is matched), and what those days are held against
+(:func:`posting_day_after`).  :mod:`._doors` reads them all, and nothing here reads back.
 
 Architecture:
   - No Flask imports.
@@ -18,13 +19,13 @@ Architecture:
 
 from dataclasses import dataclass, replace
 from datetime import date
+from decimal import Decimal
 
 from app.enums import CardItemKindEnum, SettledDayBasisEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.transaction import Transaction
-from app.services.balance_at import card_books_open_on, purchase_day_on_a_card
 from app.services.card_item import item_kind_of_row
 from app.services.entry_service._refusals import (
     _reject_tick_beside_another_account,
@@ -36,7 +37,6 @@ from app.services.movement_account import (
     the_card,
 )
 from app.services.settle_day import SettleDay, settle_day_of
-from app.services.stated_figure import StatedFigure
 
 #: The card's items whose entries are money its company moves on its own, on the day its
 #: statement prints: never a purchase the company may not have taken yet.
@@ -53,11 +53,9 @@ class EntryDetails:
     routing/ownership context (the parent transaction and the acting user).
 
     Fields:
-        figure:      What the purchase cost and WHO WROTE the figure, as one
-            :class:`~app.services.stated_figure.StatedFigure` (plan step
-            **X-bi-3e-1**, ruling **R-BAL69**): ``typed`` from the add-purchase
-            form, ``observed`` from ``statement_match._create._born_purchase``,
-            where the bank line IS the figure.  Its amount is SIGNED --
+        figure:      What the purchase cost: as typed on the add-purchase form, or
+            the bank line's where ``statement_match._create._born_purchase`` makes
+            one from it.  It is SIGNED --
             POSITIVE for a charge and NEGATIVE for a REFUND (ruling
             **bank_import:R-II**).  **It said *Positive* until plan step
             ``bank_import:X-gj-2b-3``, and its own caller contradicted it**:
@@ -130,7 +128,7 @@ class EntryDetails:
     committed if anything after the first call refused.
     """
 
-    figure: StatedFigure
+    figure: Decimal
     description: str
     purchased_on: date
     on_card: bool = False
@@ -327,59 +325,20 @@ def charged_on(txn: Transaction, details: EntryDetails) -> SettleDay | None:
     return SettleDay(day=details.purchased_on, basis=SettledDayBasisEnum.ENTERED)
 
 
-def _day_its_date_gives(entry: Share, made_on: date) -> SettleDay | None:
-    """Return the posting day *entry*'s own date gives it, were that date *made_on*.
-
-    Two entries on a card hold a posting day that is their own date said again: a purchase
-    ticked on the card's list, which records the day the card counts it from
-    (``balance_at.purchase_day_on_a_card``, task#2958) and says a balance is how it is
-    known (``asserted``, step#6891); and a charge the card makes itself, while its posting
-    day is the day it was recorded with (:func:`charged_on`).
-
-    Args:
-        entry: The entry as stored.
-        made_on: The date.
-
-    Returns:
-        The day, known as the stored one is; ``None`` for any other entry, whose posting
-        day is a fact of its own or has not been seen.
-    """
-    recorded = settle_day_of(entry.side.bank_day)
-    if recorded is None:
-        return None
-    if recorded.basis is SettledDayBasisEnum.ASSERTED:
-        opened_on = card_books_open_on(db.session.get(Account, entry.side.account_id))
-        return None if opened_on is None else replace(
-            recorded, day=purchase_day_on_a_card(made_on, opened_on),
-        )
-    if (
-        item_kind_of_row(entry.plan) in _CHARGED_BY_THE_CARD
-        and recorded == SettleDay(entry.happened.day, SettledDayBasisEnum.ENTERED)
-    ):
-        return replace(recorded, day=made_on)
-    return None
-
-
 def day_with_a_new_date(
     entry: Share, valid_updates: dict,
 ) -> SettleDay | None:
     """Return the posting day a corrected date moves *entry* to.
 
-    The posting day such an entry holds is its date said again
-    (:func:`_day_its_date_gives`), so a corrected date corrects it too.  A charge
-    recorded for Feb 27 and put right to Feb 5 is held by a balance typed on Feb 10
-    again.  $800.00 bought and ticked Jan 6, put right to Jan 4, is on the statement
-    that closed Jan 5: left posted Jan 6, the payment due Jan 27 asked $0.00
-    (finding#3043).
+    A charge the card makes itself holds a posting day that is its own date said again,
+    while that is the day it was recorded with (:func:`charged_on`), so a corrected date
+    corrects it too.  A charge recorded for Feb 27 and put right to Feb 5 is held by a
+    balance typed on Feb 10 again.
 
     **Only where the two are still that one day**: a day a bank line showed, one the owner
-    typed, and one cleared are each their own, and stay.
-
-    **A tick stays with the day it moves.**  It says which balance typed holds the
-    purchase (ruling#5060), whatever its date; without it a balance typed earlier could
-    take it in.  A date after that balance's day is one it cannot hold, so none is
-    moved there, and the door refuses the date beside the day the tick recorded
-    (``_refusals._reject_settled_before_purchase``).
+    typed, and one cleared are each their own, and stay.  A purchase ticked on a card's list
+    needs no second write: its day is read from its date each time (``money_moved``,
+    finding#3043).
 
     Args:
         entry: The entry as stored.
@@ -390,18 +349,50 @@ def day_with_a_new_date(
     """
     made_on = valid_updates.get("purchased_on", entry.happened.day)
     recorded = settle_day_of(entry.side.bank_day)
-    given = _day_its_date_gives(entry, made_on)
     if (
         made_on == entry.happened.day
-        or given is None
+        or item_kind_of_row(entry.plan) not in _CHARGED_BY_THE_CARD
+        or recorded != SettleDay(entry.happened.day, SettledDayBasisEnum.ENTERED)
         or valid_updates.get("settle_day", recorded) != recorded
     ):
         return None
-    if entry.side.balance_id is not None and given.day > db.session.get(
-        AccountAnchorHistory, entry.side.balance_id,
-    ).observed_on:
+    ticked_in = _day_of_its_balance(entry)
+    # A balance cannot have had a charge made after its day: the door refuses the date.
+    if ticked_in is not None and made_on > ticked_in:
         return None
-    return given
+    return replace(recorded, day=made_on)
+
+
+def _day_of_its_balance(entry: Share) -> date | None:
+    """Return the day of the balance *entry* is ticked in, or ``None`` for none."""
+    if entry.side.balance_id is None:
+        return None
+    return db.session.get_one(AccountAnchorHistory, entry.side.balance_id).observed_on
+
+
+def posting_day_after(entry: Share, valid_updates: dict) -> date | None:
+    """Return the day the bank had *entry* by once *valid_updates* is applied.
+
+    What the edit door's two day rules are checked on: the day the submission states, else the
+    one the purchase holds, and ``None`` where neither is, the outstanding state.
+
+    **Of one only a tick dates, the balance's own day**, on a card too.  There its day is read
+    from the date it was bought, which the save may be changing; the balance is what cannot
+    have held a purchase made after it.
+
+    Args:
+        entry: The purchase, as stored.
+        valid_updates: The submission, already narrowed to updatable fields.
+    """
+    if "settle_day" in valid_updates:
+        stated = valid_updates["settle_day"]
+        return None if stated is None else stated.day
+    held = settle_day_of(entry.side.bank_day)
+    if held is None:
+        return None
+    if held.basis is SettledDayBasisEnum.ASSERTED:
+        return _day_of_its_balance(entry)
+    return held.day
 
 
 def day_beneath_its_line(entry_id: int, made_on: date) -> SettleDay | None:
@@ -409,8 +400,7 @@ def day_beneath_its_line(entry_id: int, made_on: date) -> SettleDay | None:
 
     :func:`day_with_a_new_date` asked of the purchase as it was put down
     (``money_moved.put_down``).  While a line is matched the line's day is shown, and undoing
-    the match shows this one: $800.00 bought and ticked Jan 6, matched, and put right to
-    Jan 4, is on the statement that closed Jan 5 with the match undone too (step#7253).
+    the match shows this one (step#7253).
 
     Args:
         entry_id: The purchase, proven the owner's.

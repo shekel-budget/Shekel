@@ -119,8 +119,7 @@ def impossible_days_refusal(line: BankLine) -> str:
 
     **The line's two dates contradict each other and this app does not choose
     between them.**  ``entry_service._reject_settled_before_purchase`` refuses
-    a purchase whose money left before it was spent, backed by
-    ``ck_transaction_entries_settled_not_before_purchase``, so a purchase from
+    a purchase whose money left before it was spent, so a purchase from
     such a line cannot exist -- and clamping the purchase day to the earlier of
     the two was refused on 2026-08-19 (developer, finding **N-325**), because
     it decides which day the app believes when the bank contradicts itself.

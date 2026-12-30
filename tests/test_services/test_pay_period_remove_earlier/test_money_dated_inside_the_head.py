@@ -28,7 +28,6 @@ from tests._test_helpers import (
     on_both_sides,
     open_books_before_the_first_assertion,
     reassert_balance_on,
-    typed,
 )
 
 from ._helpers import _paydays, _stored_eras, _unchanged, _added_head, _held
@@ -180,7 +179,7 @@ class TestMoneyDatedInsideTheHead:
                 ValidationError, match=r"A \$0\.00 close moved no money",
             ):
                 transfer_service.settle_transfer(
-                    xfer.id, user_id, submitted=typed(Decimal("0.00")),
+                    xfer.id, user_id, submitted=Decimal("0.00"),
                     side_days=on_both_sides(
                         xfer.from_account_id, xfer.to_account_id,
                         an_entered_day(self.DAY),
@@ -188,7 +187,7 @@ class TestMoneyDatedInsideTheHead:
                 )
             db.session.rollback()
             transfer_service.settle_transfer(
-                xfer.id, user_id, submitted=typed(Decimal("0.00")),
+                xfer.id, user_id, submitted=Decimal("0.00"),
             )
             db.session.commit()
             # The setup's own tell: the shape is the $0.00 close this case is

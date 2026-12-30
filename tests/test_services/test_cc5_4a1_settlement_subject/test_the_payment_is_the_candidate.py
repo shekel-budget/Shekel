@@ -36,7 +36,6 @@ from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
     state_template_price,
-    typed,
     undo_payment,
 )
 
@@ -112,7 +111,7 @@ class TestThePaymentIsTheCardScreensCandidate:
             )
             db.session.commit()
 
-            accepted = _accept(seed_user, card, [line], [txn])
+            accepted = _accept(seed_user, card, line, [txn])
 
             db.session.expire_all()
             txn = db.session.get(type(txn), txn.id)
@@ -190,7 +189,7 @@ class TestThePaymentIsTheCardScreensCandidate:
             )
             db.session.commit()
 
-            _accept(seed_user, card, [line], [txn])
+            _accept(seed_user, card, line, [txn])
 
             db.session.expire_all()
             assert _payment(txn).side.bank_day.day == bank_day + timedelta(days=1)
@@ -220,7 +219,7 @@ class TestThePaymentIsTheCardScreensCandidate:
             )
             db.session.commit()
 
-            _accept(seed_user, card, [line], [txn])
+            _accept(seed_user, card, line, [txn])
 
             match = match_on(line.id)
             assert match.account_id == card.id
@@ -253,7 +252,7 @@ class TestThePaymentIsTheCardScreensCandidate:
                 posted_on=bank_day,
             )
             db.session.commit()
-            _accept(seed_user, checking, [line], [txn])
+            _accept(seed_user, checking, line, [txn])
 
             (group,) = accepted_acts(seed_user, checking)
             assert (group.labels, group.amount) == (("Hotel",), -_HOTEL)
@@ -279,7 +278,7 @@ class TestARowIsOfferedOnce:
             savings = _savings(seed_user)
             txn = _hotel_bill(seed_user, seed_user["bootstrap_period"], account=savings)
             settle_transaction(
-                txn, submitted=typed(Decimal("130.00")),
+                txn, submitted=Decimal("130.00"),
                 settle_day=an_entered_day(_first_day(seed_user)),
                 tender_account_id=checking.id,
             )
@@ -318,7 +317,7 @@ class TestARowIsOfferedOnce:
             )
             db.session.commit()
             scope = a_scope(seed_user, checking)
-            stale = a_submission(scope, lines=[line], transactions=[txn])
+            stale = a_submission(scope, line=line, transactions=[txn])
             assert {row.kind for row in stale.rows} == {RowKind.SETTLEMENT}
             payment_version = _payment(txn).record.version
 

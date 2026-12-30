@@ -2,8 +2,8 @@
 Shekel Budget App -- What a purchase's edit form posts, as the door takes it
 
 The edit form posts an amount beside a Charge/Refund control, and a bare bank
-day; ``entry_service.update_entry`` takes one signed figure with who wrote it,
-and one day with how it is known.  These two turn the first into the second,
+day; ``entry_service.update_entry`` takes one signed figure, and one day with
+how it is known.  These two turn the first into the second,
 and both read a value the form posted back unchanged as nothing stated.  Split
 out of ``routes/entries.py`` at task#4898, which that module's length
 limit asked for.
@@ -13,7 +13,6 @@ They change the loaded payload in place and read no session.
 
 from typing import Any
 
-from app.routes._typed_figure import typed_figure
 from app.services import entry_service
 from app.services.cash_ledger import movement_figure_for
 from app.services.money_moved import Share
@@ -40,8 +39,8 @@ def compose_the_amount(
     **An amount posted back UNCHANGED states nothing**
     (task#4898), as :func:`pair_the_posting_day` reads an unchanged day: the
     box opens holding the stored amount, so a save that only re-dates or
-    renames a purchase carries it too, and writing it would say a person
-    typed a figure the bank stated.
+    renames a purchase carries it too, and writing it would store his own copy
+    of a figure the bank's line gives.
 
     ``direction`` is removed either way -- the service's ``_UPDATABLE_FIELDS``
     names the columns an entry has, and direction is not one of them: it is
@@ -65,15 +64,13 @@ def compose_the_amount(
             "and save it again."
         )
     if has_amount:
-        # A PERSON typed it -- this is the entry PATCH -- and the figure says
-        # so (plan step X-bi-3e-1, ruling R-BAL61); ``figure`` is the key the
-        # door reads, as ``settle_day`` is for the day.
+        # ``figure`` is the key the door reads, as ``settle_day`` is for the day.
         amount = entry_service.purchase_amount(
             data.pop("amount"),
             records_a_refund=data.pop("direction") == entry_service.REFUND,
         )
         if amount != movement_figure_for(entry.plan, entry.amount):
-            data["figure"] = typed_figure(amount)
+            data["figure"] = amount
     return None
 
 
@@ -82,12 +79,10 @@ def pair_the_posting_day(
 ) -> None:
     """Replace a submitted ``settled_on`` with the PAIR the service takes.
 
-    Plan step **X-az**.  ``entry_service.update_entry`` writes the posting day
-    and the basis that says how that day is known as one
-    :class:`app.services.settle_day.SettleDay`, so a bare date is not something
-    it can accept: the two columns are welded by
-    ``ck_transaction_entries_settle_day_basis_pairing`` and there is one writer
-    for the pair.
+    Plan step **X-az**.  ``entry_service.update_entry`` takes the posting day
+    and how it is known as one :class:`app.services.settle_day.SettleDay`, so a
+    bare date is not something it can accept: what is stored for the day follows
+    from who said it.
 
     **It is ECHO-AWARE, and that is not a nicety -- it is what stops this door
     re-opening the defect the step closes.**  The purchase popover renders the
@@ -112,7 +107,7 @@ def pair_the_posting_day(
 
     An explicit ``None`` is a real user act -- *"I ticked this as posted and the
     statement does not actually show it"* -- and stays a ``None``, which clears
-    both columns.  **An EMPTY date input IS that ``None``**: the schema declares
+    the day.  **An EMPTY date input IS that ``None``**: the schema declares
     ``settled_on`` ``allow_none``, and ``_normalize_empty_inputs`` maps ``""`` to
     ``None`` for exactly such a field rather than dropping the key, which is what
     ``EntryUpdateSchema``'s own comment says the flag is for.  It reaches here as

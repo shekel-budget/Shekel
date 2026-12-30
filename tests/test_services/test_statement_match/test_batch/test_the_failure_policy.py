@@ -87,8 +87,8 @@ class TestARefusedItemDoesNotCostTheOthers:
             )
 
             outcome = _batch(seed_user, matches=[
-                _match(seed_user, lines=[bad_line], transactions=bad_rows),
-                _match(seed_user, lines=[good_line], transactions=[good_row]),
+                _match(seed_user, line=bad_line, transactions=bad_rows),
+                _match(seed_user, line=good_line, transactions=[good_row]),
             ])
 
             assert outcome.applied_count == 1
@@ -121,8 +121,8 @@ class TestARefusedItemDoesNotCostTheOthers:
             )
 
             outcome = _batch(seed_user, matches=[
-                a_submission(a_scope(seed_user), lines=[line], transfers=[payment]),
-                _match(seed_user, lines=[good_line], transactions=[good_row]),
+                a_submission(a_scope(seed_user), line=line, transfers=[payment]),
+                _match(seed_user, line=good_line, transactions=[good_row]),
             ])
 
             assert [item.line_ids for item in outcome.applied] == [(good_line.id,)]
@@ -140,8 +140,8 @@ class TestARefusedItemDoesNotCostTheOthers:
             good_line, good_row, bad_line, bad_rows = self._good_and_bad(
                 seed_user,
             )
-            bad = _match(seed_user, lines=[bad_line], transactions=bad_rows)
-            good = _match(seed_user, lines=[good_line], transactions=[good_row])
+            bad = _match(seed_user, line=bad_line, transactions=bad_rows)
+            good = _match(seed_user, line=good_line, transactions=[good_row])
 
             outcome = _batch(seed_user, matches=[bad, good])
 
@@ -170,12 +170,12 @@ class TestARefusedItemDoesNotCostTheOthers:
             _, good_row, bad_line, bad_rows = self._good_and_bad(seed_user)
 
             _batch(seed_user, matches=[
-                _match(seed_user, lines=[bad_line], transactions=bad_rows),
+                _match(seed_user, line=bad_line, transactions=bad_rows),
                 _match(
                     seed_user,
-                    lines=[db.session.query(
+                    line=db.session.query(
                         type(bad_line),
-                    ).filter_by(amount=Decimal("-180.00")).one()],
+                    ).filter_by(amount=Decimal("-180.00")).one(),
                     transactions=[good_row],
                 ),
             ])
@@ -221,7 +221,7 @@ class TestARefusedItemDoesNotCostTheOthers:
             )
 
             outcome = _batch(seed_user, matches=[
-                _match(seed_user, lines=[line], entries=[first, second]),
+                _match(seed_user, line=line, entries=[first, second]),
             ])
             db.session.flush()
 
@@ -327,7 +327,7 @@ class TestWhatIsNOTCaughtPerItem:
 
             with pytest.raises(RuntimeError, match="the ledger does not balance"):
                 _batch(seed_user, matches=[
-                    _match(seed_user, lines=[line], transactions=[row]),
+                    _match(seed_user, line=line, transactions=[row]),
                 ])
 
     def test_a_validationerror_is_the_only_thing_reported_per_item(
@@ -352,7 +352,7 @@ class TestWhatIsNOTCaughtPerItem:
             )
 
             outcome = _batch(seed_user, matches=[
-                _match(seed_user, lines=[line], transactions=[row]),
+                _match(seed_user, line=line, transactions=[row]),
             ])
 
             assert outcome.refused_count == 1
@@ -380,7 +380,7 @@ class TestThePassIsOneUnitOfWorkForTheCALLER:
             )
 
             outcome = _batch(seed_user, matches=[
-                _match(seed_user, lines=[line], transactions=[row]),
+                _match(seed_user, line=line, transactions=[row]),
             ])
             assert outcome.applied_count == 1
 

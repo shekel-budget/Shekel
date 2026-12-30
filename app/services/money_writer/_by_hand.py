@@ -104,17 +104,16 @@ class HandEdit:
             _say_changed(self.match_id)
 
 
-def purchase_changed(side_id: int) -> None:
+def purchase_changed(event_id: int) -> None:
     """Say a person changed a purchase, where a match made it.
 
-    Saves nothing by asking: its two days are written one after the other, and the database
-    refuses one without the other.
+    Saves nothing by asking: it is asked part way through a save.
 
     Args:
-        side_id: The purchase (``money_moved.Side.id``).
+        event_id: The purchase's event.
     """
     with db.session.no_autoflush:
-        match_id = _unchanged_so_far(StatementMatchCreation.transaction_entry_id == side_id)
+        match_id = _unchanged_so_far(StatementMatchCreation.event_id == event_id)
         if match_id is not None:
             _say_changed(match_id)
 
@@ -191,8 +190,8 @@ def _holds(plan: Transaction | Transfer, alone: bool) -> tuple:
         if mapped.local_table.columns.contains_column(stored.columns[0])
         and stored.columns[0].name not in left_out
     )
-    said = () if isinstance(plan, Transaction) else tuple(
-        (side.id, side.settled_on, side.settled_day_basis_id, side.reconciled_by_id)
-        for side in (*plan.expense_movements, *plan.income_movements)
-    )
+    event = None if isinstance(plan, Transaction) else plan.event
+    said = () if event is None else (event.occurred_on, *(
+        (side.id, side.stated_bank_day, side.in_balance_id) for side in event.sides
+    ))
     return own, said, (plan.template.version_id, plan.template.recurs) if alone else None

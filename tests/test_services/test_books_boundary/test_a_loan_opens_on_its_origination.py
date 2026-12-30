@@ -34,7 +34,7 @@ from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
     LoanSpec,
-    match_two_lines,
+    match_a_line,
     open_books_before_the_first_assertion,
     refused_by_database_rule,
 )
@@ -232,8 +232,8 @@ class TestTheArmsJudgeALoanByItsOrigination:
         with app.app_context():
             loan = _paid_loan(seed_user, seed_periods, "Re-dated Payment")
             db.session.execute(sa.text(
-                "UPDATE budget.transaction_entries "
-                "SET settled_on = :d, purchased_on = :d WHERE account_id = :a"
+                "UPDATE budget.financial_event_sides "
+                "SET stated_bank_day = :d WHERE account_id = :a"
             ), {"d": _ORIGINATED, "a": loan.id})
             with refused_by_database_rule(r"books open \(2026-01-01\)"):
                 db.session.commit()
@@ -242,7 +242,7 @@ class TestTheArmsJudgeALoanByItsOrigination:
     def test_a_matched_line_after_the_origination_is_accepted_under_the_record(
         self, app, seed_user,
     ):
-        """The matched-line arm, legal side: two lines between the origination
+        """The matched-line arm, legal side: a line between the origination
         and a later record, which the record alone would refuse."""
         with app.app_context():
             loan = create_loan_account(
@@ -252,10 +252,7 @@ class TestTheArmsJudgeALoanByItsOrigination:
             _record_opening(loan, date(2026, 3, 20))
             db.session.commit()
 
-            match_two_lines(
-                seed_user, loan,
-                _ORIGINATED + _ONE_DAY, date(2026, 2, 1),
-            )
+            match_a_line(seed_user, loan, _ORIGINATED + _ONE_DAY)
 
             assert _books_day(loan) == _ORIGINATED
 
@@ -269,10 +266,7 @@ class TestTheArmsJudgeALoanByItsOrigination:
             with refused_by_database_rule(
                 r"bank statement line .* books open \(2026-01-01\)",
             ):
-                match_two_lines(
-                    seed_user, loan,
-                    _ORIGINATED, date(2026, 2, 1),
-                )
+                match_a_line(seed_user, loan, _ORIGINATED)
             db.session.rollback()
 
 

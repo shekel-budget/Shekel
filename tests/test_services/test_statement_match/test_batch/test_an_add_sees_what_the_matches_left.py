@@ -77,7 +77,7 @@ class TestTheBillAMatchPaidIsNoLongerAPlan:
     def test_the_other_charge_is_added_once_the_bill_is_matched(self, seed_user):
         """One press matches the bill and adds the other charge: both land."""
         bill, paid_by, add = self._staged(seed_user)
-        match = a_submission(a_scope(seed_user), lines=[paid_by], transactions=[bill])
+        match = a_submission(a_scope(seed_user), line=paid_by, transactions=[bill])
 
         outcome = _press(seed_user, add, match)
 
@@ -144,7 +144,7 @@ class TestAnEnvelopeIsWorthWhatWasCarriedIntoItNow:
         ]
         assert offered.cash_amount == Decimal("-160.00"), "the plant: 100.00 + 60.00"
         return (
-            a_submission(scope, lines=[corrects], entries=[bought], residual="-5.00"),
+            a_submission(scope, line=corrects, entries=[bought], residual="-5.00"),
             _add_into(charged, pets),
         )
 

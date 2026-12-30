@@ -17,21 +17,11 @@ from tests._ledger_reads import (
     linked_net_by_date,
     net_booked_by_day,
 )
-from tests._events import (
-    BankDay,
-    HowKnown,
-    WhoSaid,
-    event_of,
-    events_of,
-    share_for,
-    shown,
-    side_on,
-)
+from tests._events import BankDay, HowKnown, event_of, events_of, shown, side_on
 from tests._test_helpers import (
     an_entered_day,
     field_is_disabled,
     on_both_sides,
-    typed,
 )
 
 from ._helpers import _create_savings_account, _create_transfer, _three_days_ago
@@ -279,11 +269,8 @@ class TestTransferActualBox:
             db.session.expire_all()
             held = db.session.get(Transfer, xfer.id)
             moved = event_of(held)
-            assert (moved.amount, share_for(moved, held).said_by) == (
-                Decimal("214.37"), WhoSaid.OWNER,
-            ), (
-                f"transfer {xfer.id} did not record the correction as a "
-                "person's"
+            assert moved.amount == Decimal("214.37"), (
+                f"transfer {xfer.id} did not record the correction"
             )
             for side in moved.sides:
                 assert side.bank_day.day == day, (
@@ -324,24 +311,15 @@ class TestTransferActualBox:
 
         The box is PREFILLED with what the pair records, and this form submits
         every input it renders -- so an untouched Save posts the same figure
-        back.  Writing it would restamp a ``derived`` record as ``corrected``
-        and destroy the only stored signal that says a human read a number off a
-        statement, which is what ruling **R-FB**'s production measurement is
-        made of.
-
-        Shown to FIRE: deleting ``correction_record``'s equality test leaves
-        the pair's figure stamped ``corrected``.  Who wrote it is read
-        off the TRANSFER, its one home since plan step
-        ``balance:X-bi-6-4d-2``'s 4d-4 half (rulings **R-BAL365**,
-        **R-BAL366**), where each side's payment record carried a copy until
-        then, and off no twin (ruling R-BAL167 class 1, plan step
-        balance:X-bi-6-4d-2).
+        back.  An amount somebody stated is the real payment, so writing the
+        echo would make the app's own figure his.
         """
         with app.app_context():
             xfer = self._settled_transfer(
                 seed_user, seed_periods_today, _three_days_ago(),
             )
-            assert share_for(event_of(xfer), xfer).said_by is WhoSaid.PLAN, (
+            before = event_of(xfer)
+            assert before.amount == Decimal("200.00"), (
                 "fixture precondition: a plain settle records the PLAN's figure"
             )
             version = db.session.get(Transfer, xfer.id).version_id
@@ -353,9 +331,9 @@ class TestTransferActualBox:
 
             assert response.status_code == 200
             db.session.expire_all()
-            assert share_for(event_of(xfer), xfer).said_by is WhoSaid.PLAN, (
-                "an echoed prefill was recorded as a human's correction"
-            )
+            assert (event_of(xfer), db.session.get(Transfer, xfer.id).version_id) == (
+                before, version,
+            ), "an echoed prefill was recorded as a human's correction"
 
     def test_a_revert_carrying_the_box_drops_it_and_still_reverts(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -561,7 +539,7 @@ class TestTransferActualBox:
                 seed_user, seed_periods_today, _three_days_ago(),
             )
             transfer_service.update_transfer(
-                xfer.id, seed_user["user"].id, figure=typed(Decimal("0")),
+                xfer.id, seed_user["user"].id, figure=Decimal("0"),
             )
             db.session.commit()
             db.session.expire_all()
@@ -640,7 +618,6 @@ class TestTransferActualBox:
             for account_id in (xfer.from_account_id, xfer.to_account_id):
                 assert side_on(moved, account_id).bank_day.day == display_today()
             assert moved.amount == Decimal("200.00")
-            assert share_for(moved, xfer).said_by is WhoSaid.OWNER
 
     def test_an_undone_transfers_card_names_its_plan_alone(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -655,7 +632,7 @@ class TestTransferActualBox:
                 seed_user, seed_periods_today, _three_days_ago(),
             )
             transfer_service.update_transfer(
-                xfer.id, seed_user["user"].id, figure=typed(Decimal("214.37")),
+                xfer.id, seed_user["user"].id, figure=Decimal("214.37"),
             )
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
@@ -835,7 +812,7 @@ class TestAStalePopoverCannotOverwriteAFigureOrADay:
             xfer = self._settled(seed_user, seed_periods_today)
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
-                figure=typed(Decimal("214.37")),
+                figure=Decimal("214.37"),
             )
             db.session.commit()
             db.session.expire_all()

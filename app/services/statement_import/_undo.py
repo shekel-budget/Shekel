@@ -44,17 +44,10 @@ delete the owner's own records.  What those 165 rows have instead is the door
 ``entry_service`` gained in the same step: measured on that database, all 103
 are removable by hand and 0 are refused.
 
-**A match is RELEASED before its lines are removed, never orphaned.**  A match
-act with no bank line left asserts nothing about a bank:
-the register (:mod:`app.services.statement_match._accepted_view`) cannot
-render one, so no release button ever exists for it, while
-:func:`app.services.money_moved.explained` reads the member rows
-directly and goes on reporting its records as already matched -- which
-takes those rows out of every future proposal, permanently and invisibly.
-Measured on a production clone 2026-08-20, deleting an import by hand left an
-act standing with 0 line members and 1 transaction member.
-``fk_statement_match_members_line_account`` now refuses to produce that state at
-all, so this ordering is CHECKED rather than merely observed.
+**A match is RELEASED before its line is removed**, and the database holds
+that order: a match is one bank line's row (``statement_matches.bank_line_id``)
+and ``fk_statement_matches_bank_line`` refuses to remove a line a match
+still names.
 
 **Why this calls up into the match package.**  The two service packages are
 siblings and neither imported the other; ``statement_match`` reads only
@@ -132,8 +125,7 @@ class ImportRemoval:  # pylint: disable=too-many-instance-attributes
             had FIRST recorded" until that step*, when a line belonged to one
             import.
         matches_released: Accepted matches that named at least one of those
-            lines.  Each is released whole, so a match spanning two imports
-            frees the other import's lines back to unexplained as well.
+            lines.
         undone: What became of everything those matches named or made
             (:class:`~app.services.statement_match.UndoPlan`), which is what
             says the act moved money at all.
@@ -338,7 +330,7 @@ def delete_import(
     # so does the level the import placed
     # (``fk_anchor_history_statement_import_account``) -- which is also what
     # makes the ordering above provable: with the matches gone, nothing names
-    # a dying line, and ``fk_statement_match_members_line_account`` would
+    # a dying line, and ``fk_statement_matches_bank_line`` would
     # refuse this statement if anything did.
     db.session.delete(statement_import)
     db.session.flush()

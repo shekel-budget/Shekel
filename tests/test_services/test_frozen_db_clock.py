@@ -2,13 +2,11 @@
 
 ``tests/test_services`` freezes ``date.today()`` to 2026-03-20, inside the
 ``seed_periods`` window.  PostgreSQL's clock was untouched, and it answers in
-FOUR places: 61 columns take their INSERT value from a ``NOW()`` server
-default, one (``transaction_entries.entry_date``) from a raw-text
-``CURRENT_DATE`` default, 23 of them re-stamp on UPDATE, and ``status_seam``
-assigns ``db.func.now()`` to ``Transaction.settled_on`` outright.  So a fixture that
-settled a row "now" stamped it at the real wall clock -- months outside the
-periods the test seeded -- and the balance fold, which dates every event,
-replayed it outside the window entirely.  Nothing noticed while the shipping
+THREE places: 61 columns take their INSERT value from a ``NOW()`` server default, 23 of them
+re-stamp on UPDATE, and ``status_seam`` assigned ``db.func.now()`` to
+the day a row was paid outright.  So a fixture that settled a row "now" stamped it at the
+real wall clock -- months outside the periods the test seeded -- and the balance fold, which
+dates every event, replayed it outside the window entirely.  Nothing noticed while the shipping
 producers read the LATEST anchor row and ignored its date; the fold made the
 instant load-bearing.
 
@@ -34,13 +32,12 @@ from sqlalchemy import event
 
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
+from app.models.financial_event import EventSide, FinancialEvent
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.utils.dates import display_today
+from tests._empty import EMPTY_TUPLE
 from tests._events import payment_of
 from tests._test_helpers import (
-    add_txn,
-    figure_source_columns,
     _db_clock_insert_attrs,
     _rewrite_db_clock_calls,
     create_settled_cash_transaction,
@@ -57,44 +54,29 @@ class TestTheDatabaseClockIsTheTestClock:
     """A row the DATABASE timestamps lands on the day the test froze."""
 
     def test_the_omitted_default_columns_are_derived_not_listed(self):
-        """Premise: the derivation finds every clock default, in both spellings.
+        """Premise: the derivation finds every clock default.
 
         Asserted first and separately because every behavioural assertion in
         this class is vacuous if the derivation returns nothing -- a stamping
         rule that covers no columns would leave every timestamp to the database
         and still pass a test that only checked "no crash".
         """
-        anchor_attrs = dict(_db_clock_insert_attrs(AccountAnchorHistory))
+        anchor_attrs = _db_clock_insert_attrs(AccountAnchorHistory)
         assert "created_at" in anchor_attrs, (
             "AccountAnchorHistory.created_at is the NOW() server default "
             f"finding N-65 names; derivation found {anchor_attrs!r}"
         )
-        assert anchor_attrs["created_at"] is False  # an instant, not a date
-        txn_attrs = dict(_db_clock_insert_attrs(Transaction))
+        txn_attrs = _db_clock_insert_attrs(Transaction)
         assert "created_at" in txn_attrs
-        # the settle day is NOT a column default -- it is an assignment inside the
-        # status seam -- so it must NOT appear here.  That it is frozen anyway
+        # The day a plan closed is NOT a column default -- it is an assignment inside
+        # the status seam -- so it must NOT appear here.  That it is frozen anyway
         # is what the settle test below proves, through the other mechanism.
-        assert "settled_on" not in txn_attrs
-        # The RAW-TEXT spelling: ``purchased_on`` defaults to
-        # ``db.text("CURRENT_DATE")``, a TextClause, so an
-        # ``isinstance(..., now)`` test alone is blind to it -- which is how it
-        # kept landing on the real wall date while every timestamp beside it
-        # was frozen (found by plan step X-h's adversarial review).  And it is
-        # a DATE column, so it must be stamped with a date.
-        entry_attrs = dict(_db_clock_insert_attrs(TransactionEntry))
-        assert entry_attrs.get("purchased_on") is True, (
-            "transaction_entries.purchased_on is a CURRENT_DATE text default on "
-            f"a DATE column; derivation found {entry_attrs!r}"
-        )
-        # ``settled_on`` is the column plan step S1-c added BESIDE it, and it
-        # must NOT appear: it is nullable with no default precisely because a
-        # NULL means "the user has not seen this purchase post yet".  A clock
-        # default on it would be the engine guessing a posting day, which is
-        # the thing ruling R-DH (d) exists to prevent -- and it would be
-        # invisible to every behavioural test here, because a stamped date is
-        # indistinguishable from a recorded one once written.
-        assert "settled_on" not in entry_attrs
+        assert "closed_on" not in txn_attrs
+        # And no DAY of money that moved is one either: a day nobody said is stored
+        # as none, and a clock default would be the engine guessing it (ruling
+        # R-DH (d)), indistinguishable from a recorded one once written.
+        assert _db_clock_insert_attrs(FinancialEvent) == ("created_at", "updated_at")
+        assert _db_clock_insert_attrs(EventSide) == EMPTY_TUPLE
 
     def test_a_server_defaulted_instant_lands_on_the_frozen_day(
         self, app, seed_user, seed_periods,
@@ -234,38 +216,6 @@ class TestTheDatabaseClockIsTheTestClock:
             assert event.contains(
                 db.engine, "before_cursor_execute", _rewrite_db_clock_calls,
             ), "the frozen-clock rewriter is not bound to the engine"
-
-    def test_a_raw_text_date_default_is_frozen_too(self, app, seed_user, seed_periods):
-        """``entry_date`` defaults to ``CURRENT_DATE`` and must be frozen.
-
-        The fourth mechanism, and the one an ``isinstance(..., now)``
-        derivation is structurally blind to: the default is
-        ``db.text("CURRENT_DATE")``, a ``TextClause``.  It is also a ``DATE``
-        column, so it must be answered with a DATE -- handing it an instant is
-        a different value, not a formatting detail.  Found by plan step X-h's
-        adversarial review, from PostgreSQL's own error DETAIL on a row whose
-        timestamps were frozen and whose ``entry_date`` was not.
-        """
-        with app.app_context():
-            txn = add_txn(
-                db.session, seed_user, seed_periods[5],
-                "N-65: raw text default", "30.00", is_envelope=True,
-            )
-            entry = TransactionEntry(
-                **figure_source_columns(),
-                transaction_id=txn.id, account_id=txn.account_id, owner_id=txn.user_id,
-                user_id=seed_user["user"].id,
-                amount=Decimal("5.00"),
-                description="N-65: no explicit purchased_on",
-            )
-            db.session.add(entry)
-            db.session.commit()
-
-            db.session.expire(entry)
-            assert entry.purchased_on == FROZEN_DATE, (
-                f"purchased_on is {entry.purchased_on!r}, not the frozen "
-                f"{FROZEN_DATE!r} -- a raw-text clock default escaped"
-            )
 
     def test_ddl_is_not_rewritten(self):
         """Declaring a ``DEFAULT now()`` column is not asking the time.

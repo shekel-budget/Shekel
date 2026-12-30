@@ -7,16 +7,16 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.scenario import Scenario
 from app.models.transaction import Transaction
-from app.services import pay_calendar, statement_match, status_seam, transaction_service
+from app.services import pay_calendar, statement_match, transaction_service
 from app.services.balance_at import BalanceContext
 from tests._empty import EMPTY_LIST
 from tests._events import payment_of, purchases_of
 from tests._ledger_rows import a_transaction
-from tests._test_helpers import a_payday_on, eras_of, last_covered_day, typed
+from tests._test_helpers import a_payday_on, eras_of, last_covered_day
 
 from ._helpers import _closed_from_purchases, _offerable
 
@@ -299,9 +299,7 @@ class TestWhatTheScreenMayOFFER:
                 is_envelope=True, status=StatusEnum.DONE,
                 settled_on=seed_user["bootstrap_period"].start_date,
             )
-            assert status_seam.recorded_settlement(envelope).source is (
-                MovementFigureSourceEnum.RESOLVED
-            )
+            assert payment_of(envelope).amount == Decimal("132.69")
             assert envelope.id not in self._offered(seed_user)
 
     def test_an_envelope_closed_at_nothing_is_offered(self, app, seed_user):
@@ -322,7 +320,7 @@ class TestWhatTheScreenMayOFFER:
             )
             transaction_service.apply_requested_status(
                 envelope, envelope.status_id,
-                stated=transaction_service.StatedRecord(figure=typed(Decimal("0.00"))),
+                stated=transaction_service.StatedRecord(figure=Decimal("0.00")),
             )
             db.session.flush()
             assert payment_of(envelope) is None

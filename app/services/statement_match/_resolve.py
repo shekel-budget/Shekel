@@ -8,11 +8,11 @@ finding **N-336** asks for took the file past its line cap.  Nothing moved
 across it: :func:`resolve_rows` called nothing in the write half and the write
 half calls nothing here, so the split is the call graph's own shape.
 
-**NINE refusals live here and they share one subject**: whether what a body
-sent is what this pass could have offered.  Five are about the LINES -- a
+**EIGHT refusals live here and they share one subject**: whether what a body
+sent is what this pass could have offered.  Four are about the LINE -- a
 line this account does not hold, one another match has claimed, one the
-owner has already SKIPPED (plan step ``bank_import:X-gj-4a``), one line named
-twice, and a line whose DAY the bank has restated since the screen showed it
+owner has already SKIPPED (plan step ``bank_import:X-gj-4a``),
+and a line whose DAY the bank has restated since the screen showed it
 (plan step ``bank_import:X-f6b-2``, ruling **bank_import:R-BI14**) -- and
 four about the ROWS: a row this pass could not offer or can no longer price,
 one subject named twice, a row that has MOVED since the screen described it,
@@ -30,11 +30,10 @@ this module refuses it as a row this pass could not offer or can no longer
 price.)*
 
 *(This module's count is stated because this arc has shipped a taxonomy that
-did not add up before; if a tenth refusal is added here, this sentence is
-what has to change with it.  It read SIX until plan step
-``bank_import:X-gj-4a`` added the skip and SEVEN until ``X-f6b-2`` added the
-line side's twins of the row side's duplicate and moved-since-review
-refusals, which is the count moving with the predicate rather than a reader
+did not add up before; if a ninth refusal is added here, this sentence is
+what has to change with it.  It read NINE until step#7254, when a match came
+to name one line and could no longer name one twice, which is the count
+moving with the predicate rather than a reader
 being left to re-count.  No count is claimed for the other module, which
 owns its own.)*
 
@@ -47,7 +46,7 @@ not a candidate and cannot be reached by crafting a request.
 **The row lock every DOOR of this package takes on a bank line lives here
 too**, since plan step ``bank_import:X-gi-5``: its MODE is stated once in
 :func:`locked_for_write` (ruling **bank_import:R-BI5**), its ORDER once in
-the query :func:`load_lines` and :func:`lock_lines` share, so a door's own
+the query :func:`load_line` and :func:`lock_lines` share, so a door's own
 locked read and the pass's up-front one cannot come to take the same rows in
 two orders (finding **N-471**), and since plan step ``bank_import:X-gv`` its
 REFRESH beside the mode, so a row a door reads under the lock is the row the
@@ -94,7 +93,7 @@ def locked_for_write(query):
     **``FOR NO KEY UPDATE``, and the mode is stated here ONCE** (ruling
     **bank_import:R-BI5**, plan step ``bank_import:X-gi-5``).  Both halves of
     ruling **R-HP**'s *exactly one verb* are app-tier reads across two tables
-    -- :func:`load_lines` asks whether a SKIP answers the line, and
+    -- :func:`load_line` asks whether a SKIP answers the line, and
     :func:`~._skipping.skip_line` asks whether a MATCH does -- and write
     transactions run at ``READ COMMITTED`` (:mod:`app.db_transaction`), so
     two writers that nothing serialises interleave into a line carrying BOTH
@@ -124,7 +123,7 @@ def locked_for_write(query):
     test read the emitted text.  The compiled statement is what
     ``tests/test_services/test_statement_match/test_lock_order.py`` grades.
     One helper rather than a flag at each site is what stops the inversion
-    coming back at the next site: :func:`load_lines`, :func:`lock_lines` and
+    coming back at the next site: :func:`load_line`, :func:`lock_lines` and
     :func:`~._skipping._line_on` all take the lock through here, and nothing
     in this package spells ``with_for_update`` on a bank line itself.
 
@@ -193,7 +192,7 @@ def _lines_on(account_id: int, line_ids: "frozenset[int]"):
 
     **One spelling of the order every locked read of bank lines takes**
     (plan step ``bank_import:X-gi-5``): ascending by ``id``.
-    :func:`load_lines` reads through it per act and :func:`lock_lines` reads
+    :func:`load_line` reads through it per act and :func:`lock_lines` reads
     through it once per PASS, and sharing the query rather than the sentence
     is what makes the two orders one.  Two spellings that agree today are
     still two spellings (``CLAUDE.md`` rule 14).
@@ -255,7 +254,7 @@ def lock_lines(account_id: int, line_ids: "frozenset[int]") -> None:
     """Take every bank-line lock a PASS will need, in one order, up front.
 
     Plan step ``bank_import:X-gi-5``, finding **N-471**.  Each door locks the
-    line it writes through :func:`load_lines` or
+    line it writes through :func:`load_line` or
     :func:`~._skipping._line_on`, and each of those reads is ordered -- but
     :func:`~._batch.apply_reviewed` runs a door per ITEM across four arms, so
     a pass took its locks in the order the SUBMISSION listed them, one
@@ -340,16 +339,16 @@ def lock_lines(account_id: int, line_ids: "frozenset[int]") -> None:
     ).all()
 
 
-def load_lines(
-    account_id: int, line_ids: "frozenset[int]", *, for_write: bool,
-) -> "list[BankStatementLine]":
-    """Return the submitted bank lines, refusing any this account cannot match.
+def load_line(
+    account_id: int, line_id: int, *, for_write: bool,
+) -> BankStatementLine:
+    """Return a submitted bank line, refusing one this account cannot match.
 
     **A line ALREADY in a match is refused here, symmetrically with the row
     side**, and the asymmetry was a real defect rather than an omission.
-    ``uq_statement_match_members_line`` refuses the second act either way, so
+    ``uq_statement_matches_bank_line`` refuses the second act either way, so
     nothing could be corrupted -- but it arrives as an ``IntegrityError`` AFTER
-    ``_apply_day`` has moved a settle day, which reaches the user as
+    ``_apply_day`` has marked a plan Paid, which reaches the user as
     "Something went wrong" and logs a full traceback at ERROR for an ordinary
     stale page.  The hand-build form makes it easy to reach: its checkboxes
     render ``review.unmatched``, so one tab submitting a line another tab has
@@ -395,9 +394,9 @@ def load_lines(
 
     Args:
         account_id: The account the match is for.
-        line_ids: The submitted ids.
+        line_id: The submitted id.
         for_write: Whether the caller is about to WRITE a match, which decides
-            whether the lines are read under a row lock.  **Keyword-only and
+            whether the line is read under a row lock.  **Keyword-only and
             with NO DEFAULT**, because the value that reads as safe is the
             wrong one in both directions: defaulting to ``True`` makes a
             PREVIEW fail, and defaulting to ``False`` makes a DOOR race.  The
@@ -423,22 +422,15 @@ def load_lines(
             longer open.
 
     Returns:
-        The lines, ascending by id (:func:`_lines_on`); for a writing caller,
-        each as the locked row stands rather than as the pass first hydrated
-        it (:func:`locked_for_write`).
+        The line; for a writing caller, as the locked row stands rather than as the pass
+        first hydrated it (:func:`locked_for_write`).
 
     Raises:
-        ValidationError: When an id names no line on this account, names one
+        ValidationError: When the id names no line on this account, names one
             another match already explains, or names one the owner has already
-            skipped.  A REFUSAL rather than silently dropping the member,
-            unlike the reconcile panel's bulk tick: that door narrows a
-            set the user swept, and this one names specific rows on purpose, so
-            dropping a member would change what the match MEANS while
-            reporting success.  *(It read "rather than a silent skip" until
-            plan step ``bank_import:X-gj-4a`` made SKIP a verb of this
-            package's own, at which point the sentence read as being about the
-            refusal one line above it.)*
+            skipped.
     """
+    line_ids = frozenset({line_id})
     if matched_among(line_ids, account_id):
         raise ValidationError(
             "A statement line you picked is already matched to something "
@@ -466,8 +458,8 @@ def load_lines(
     query = _lines_on(account_id, line_ids)
     if for_write:
         query = locked_for_write(query)
-    lines = query.all()
-    if len(lines) != len(line_ids):
+    line = query.one_or_none()
+    if line is None:
         raise ValidationError(
             "A statement line you picked is no longer on this account.  "
             "Reload the page and try again -- nothing was changed."
@@ -478,73 +470,57 @@ def load_lines(
             "it is not waiting to be explained.  Undo that skip first if you "
             "meant to explain it.  Nothing was changed."
         )
-    return lines
+    return line
 
 
-def resolve_lines(
+def resolve_line(
     submission: MatchSubmission, account_id: int, *, for_write: bool,
-) -> "list[BankStatementLine]":
-    """Return a MATCH's submitted lines, refusing any the owner did not review.
+) -> "BankStatementLine | None":
+    """Return a MATCH's submitted line, refusing one the owner did not review.
 
     Plan step ``bank_import:X-f6b-2``, ruling **bank_import:R-BI14**, finding
     **N-338**: :func:`resolve_rows`' twin for the line side of a match, and
-    the ONE reader of :attr:`~._submission.MatchSubmission.lines` that
-    reconciles each against the row the door will write from.  The two doors
-    that record ONE line (:mod:`._create`, :mod:`._income`) call
-    :func:`load_lines` directly and hold the page's day to the bank's in the
+    the ONE reader of :attr:`~._submission.MatchSubmission.line` that
+    reconciles it against the row the door will write from.  The two doors
+    that record a line (:mod:`._create`, :mod:`._income`) call
+    :func:`load_line` directly and hold the page's day to the bank's in the
     one refusal they share (:meth:`~._adding.AddPass.reject_unreviewed`),
     which asks what else the owner was shown.
 
-    **Refused BEFORE the lines are read**: a body naming one line twice.
-    :attr:`~._submission.MatchSubmission.line_ids` collapses the pair, so
-    :func:`load_lines` would read one row and the reconciliation below would
-    look its reviewed day up in a mapping that kept whichever entry the set
-    iterated last -- letting the SENDER choose which day the guard checks,
-    which is :func:`resolve_rows`' duplicate-subject refusal one side over.
-
     **Reconciled AFTER the locked read**, so the day compared is the day the
-    door writes: :func:`load_lines` refreshes each line under its lock, and
+    door writes: :func:`load_line` refreshes the line under its lock, and
     :meth:`~._submission.ReviewedLine.disagrees_with` reads the day off that
     row through :attr:`~app.utils.bank_line_days.BankDays.made_on`, the same spelling
-    :meth:`~._offers.MatchDays.of` folds.  A preview
+    :meth:`~._offers.MatchDays.of` takes.  A preview
     (``for_write=False``) runs the same refusal without the lock, so the pane
     says what the press would.
 
     Args:
         submission: What the owner accepted.
         account_id: The account the match is for.
-        for_write: :func:`load_lines`' own flag, passed through.
+        for_write: :func:`load_line`'s own flag, passed through.
 
     Returns:
-        The lines, as :func:`load_lines` returns them.
+        The line, as :func:`load_line` returns it, or ``None`` where none was named.
 
     Raises:
-        ValidationError: On any of :func:`load_lines`' three refusals, on a
-            line named twice, or on a line whose day the bank has restated
-            since the screen showed it.
+        ValidationError: On any of :func:`load_line`'s three refusals, or on a line whose
+            day the bank has restated since the screen showed it.
     """
-    reviewed = submission.reviewed_lines
-    if len(reviewed) != len(submission.lines):
-        raise ValidationError(
-            "This match names the same bank line more than once.  Reload the "
-            "page and try again; nothing was changed."
-        )
-    lines = load_lines(
-        account_id, submission.line_ids, for_write=for_write,
-    )
-    _reject_day_restated(lines, reviewed)
-    return lines
+    reviewed = submission.line
+    if reviewed is None:
+        return None
+    line = load_line(account_id, reviewed.line_id, for_write=for_write)
+    _reject_day_restated(line, reviewed)
+    return line
 
 
-def _reject_day_restated(
-    lines: "list[BankStatementLine]",
-    reviewed: "dict[int, ReviewedLine]",
-) -> None:
+def _reject_day_restated(line: BankStatementLine, reviewed: "ReviewedLine") -> None:
     """Refuse a match whose line's day is no longer what the screen showed.
 
     :func:`_reject_moved_since_review`'s twin (ruling **R-BI14**).  The day
-    the bank says a line was MADE is what a match writes onto a matched
-    purchase's ``purchased_on`` (:func:`~._offers.corrected_purchase_day`),
+    the bank says a line was MADE is what a matched purchase it refutes reads
+    (:func:`~._offers.corrected_purchase_day`),
     and a re-import's sighting can move it between render and Apply:
     reproduced before the ruling as a screen promising `2026-06-10` and the
     door writing `2026-06-08`.  No re-import of SECU's CSV is known to do it
@@ -564,22 +540,19 @@ def _reject_day_restated(
     reviewed day is the one the door read.
 
     Args:
-        lines: The submitted lines as they stand now, under the door's lock.
-        reviewed: What the screen showed for each, by line id
-            (:attr:`~._submission.MatchSubmission.reviewed_lines`).
+        line: The submitted line as it stands now, under the door's lock.
+        reviewed: What the screen showed for it.
 
     Raises:
-        ValidationError: Naming the line and both days, on the first
-            disagreement -- ONE sentence, for **R-FZ(a)**'s reason.
+        ValidationError: Naming the line and both days.
     """
-    for line in lines:
-        moved = reviewed[line.id].disagrees_with(line)
-        if moved is not None:
-            raise ValidationError(
-                f"This match was reviewed against a different day -- {moved}."
-                "  Nothing was changed.  Reload the page to review it against "
-                "what the bank states now."
-            )
+    moved = reviewed.disagrees_with(line)
+    if moved is not None:
+        raise ValidationError(
+            f"This match was reviewed against a different day -- {moved}."
+            "  Nothing was changed.  Reload the page to review it against "
+            "what the bank states now."
+        )
 
 
 def resolve_rows(

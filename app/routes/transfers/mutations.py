@@ -51,7 +51,6 @@ from app.routes._authored_figure import (
     keep_only_a_typed_due_date,
 )
 from app.routes._popup_act import take_act
-from app.routes._typed_figure import typed_figure
 from app.routes._refused_press import (
     PICK_NO_LONGER_EXISTS_MSG,
     answer_refused_press,
@@ -807,14 +806,12 @@ def _execute_transfer_update(xfer, data, *, amount_authored, undoes):
         data["is_override"] = False
     elif amount_authored and figure is not None:
         data["amount_ownership"] = AmountOwnership.own(figure)
-    # **The Actual box's figure is a PERSON's statement of what the bank
-    # took**, and the route says so with the figure (plan step X-bi-3e-1,
-    # ruling R-BAL61): the service takes the amount and who wrote it as one
-    # ``figure`` value, the way it takes each side's day as ``side_days``.
-    # The key is REPLACED for the reason ``_grade_submitted_side_days`` gives:
-    # the service would silently ignore a ``settled_amount`` kwarg.  An empty box
-    # loads as ``None`` and is no statement, so no key.
-    actual = typed_figure(data.pop("settled_amount", None))
+    # The Actual box's figure is what the bank took, and the service takes it as
+    # ``figure``, the way it takes each side's day as ``side_days``.  The key is
+    # REPLACED for the reason ``_grade_submitted_side_days`` gives: the service
+    # would silently ignore a ``settled_amount`` kwarg.  An empty box loads as
+    # ``None`` and is no statement, so no key.
+    actual = data.pop("settled_amount", None)
     if actual is not None:
         data["figure"] = actual
     # Taken out of the bag the service reads as keywords: it says where the press

@@ -42,7 +42,7 @@ inserts, none of them on a line).
 **Nothing here moves a figure.**  Recording what a bank said is separable from
 deciding which of the app's own rows it explains, and that separation is the
 leaf boundary (plan step ``bank_import:X-f6a``): the match, the review and the
-``settled_on`` correction are the leaf after this one.  A reader can therefore
+correction of a record's day are the leaf after this one.  A reader can therefore
 grade this commit by a property rather than by inspection -- no balance moves,
 because no balance input is written.
 

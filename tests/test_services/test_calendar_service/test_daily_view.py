@@ -174,7 +174,7 @@ class TestARefundedDayOnTheRealCalendar:
     rules rest on -- that ``DayEntry.amount`` reaches them NEGATIVE.  The chain
     is ``contributions_by_key -> fixed_contribution -> settled_figure ->
     money_moved.spent_on``, and ruling **bank_import:R-II** relaxed
-    ``ck_transaction_entries_positive_amount`` to ``amount <> 0`` so a settled
+    ``ck_financial_event_shares_amount_real_nonzero`` to ``amount <> 0`` so a settled
     envelope can be worth less than nothing.
 
     **Without this case the pure tests grade a shape nothing produces**, which

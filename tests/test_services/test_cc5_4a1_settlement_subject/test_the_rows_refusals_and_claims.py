@@ -90,7 +90,7 @@ class TestTheRowsRefusalsApplyToItsPayment:
             )
             db.session.commit()
             scope = a_scope(seed_user, checking)
-            submission = a_submission(scope, lines=[line], transfers=[transfer])
+            submission = a_submission(scope, line=line, transfers=[transfer])
             (reviewed,) = submission.rows
             assert reviewed.kind is RowKind.SETTLEMENT
 
@@ -129,7 +129,7 @@ class TestTheClaimsSeeARowThroughItsPayment:
                 posted_on=bank_day,
             )
             db.session.commit()
-            _accept(seed_user, checking, [line], [txn])
+            _accept(seed_user, checking, line, [txn])
             assert lines_explained_on(checking.id) == {line.id}
 
             (match,) = matches()
@@ -175,7 +175,7 @@ class TestTheClaimsSeeARowThroughItsPayment:
             )
             db.session.commit()
             scope = a_scope(seed_user, checking)
-            stale = a_submission(scope, lines=[line], transactions=[txn])
+            stale = a_submission(scope, line=line, transactions=[txn])
             assert {row.kind for row in stale.rows} == {RowKind.SETTLEMENT}
 
             _correct_tender(txn, savings.id)

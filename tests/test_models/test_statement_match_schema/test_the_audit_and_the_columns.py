@@ -1,93 +1,39 @@
-"""The new tables are audited, the old marker column is gone, and an act records who consented to
-it.
-"""
+"""The match tables are audited, and a match records who consented to it."""
 
 import pytest
-import sqlalchemy.exc
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from app.audit_infrastructure import AUDITED_TABLES
 from app.extensions import db
 from app.models.statement_match import StatementMatch
-
 from tests._test_helpers import a_match_of_one_purchase
 
-from ._helpers import _MIGRATION, _a_transaction, _an_entry
 
+@pytest.mark.parametrize("table", ["statement_matches", "statement_match_creations"])
+class TestBothTablesAreAudited:
+    """A change to either leaves its trace."""
 
-class TestTheMigrationAndTheAuditListAgree:
-    """The migration's own list of new audited tables is not a second copy."""
-
-    def test_every_new_table_is_audited(self):
-        """A table the migration attaches a trigger to must be listed.
-
-        The migration names its new tables in ``_AUDITED_NEW_TABLES`` and
-        ``app.audit_infrastructure`` names every audited table; two lists that
-        must agree are two lists that can drift, so the agreement is a test
-        rather than a convention.
-        """
-        audited = {name for schema, name in AUDITED_TABLES if schema == "budget"}
-        assert set(_MIGRATION._AUDITED_NEW_TABLES) <= audited
-
-    def test_every_new_table_carries_its_trigger(self):
-        """The trigger is attached, under the name the health check enumerates."""
-        for table in _MIGRATION._AUDITED_NEW_TABLES:
-            found = db.session.execute(
-                db.text(
-                    "SELECT 1 FROM pg_trigger g "
-                    "JOIN pg_class t ON t.oid = g.tgrelid "
-                    "JOIN pg_namespace n ON n.oid = t.relnamespace "
-                    "WHERE n.nspname = 'budget' AND t.relname = :table "
-                    "AND g.tgname = :trigger"
-                ),
-                {"table": table, "trigger": f"audit_{table}"},
-            ).scalar()
-            assert found == 1, f"budget.{table} carries no audit trigger"
-
-
-class TestTheCreationsTableIsAudited:
-    """Every new table in ``budget`` carries the audit trigger."""
-
-    def test_it_is_on_the_audited_list(self):
+    def test_it_is_on_the_audited_list(self, table):
         """``app.audit_infrastructure.AUDITED_TABLES`` names it."""
-        assert ("budget", "statement_match_creations") in AUDITED_TABLES
+        assert ("budget", table) in AUDITED_TABLES
 
-    def test_it_carries_its_trigger(self):
+    def test_it_carries_its_trigger(self, table):
         """Under the name the deploy's trigger check enumerates."""
         found = db.session.execute(
-            db.text(
+            text(
                 "SELECT 1 FROM pg_trigger g "
                 "JOIN pg_class t ON t.oid = g.tgrelid "
                 "JOIN pg_namespace n ON n.oid = t.relnamespace "
-                "WHERE n.nspname = 'budget' "
-                "AND t.relname = 'statement_match_creations' "
-                "AND g.tgname = 'audit_statement_match_creations'"
+                "WHERE n.nspname = 'budget' AND t.relname = :table "
+                "AND g.tgname = :trigger"
             ),
+            {"table": table, "trigger": f"audit_{table}"},
         ).scalar()
-        assert found == 1
+        assert found == 1, f"budget.{table} carries no audit trigger"
 
 
-class TestTheOldMarkerIsGone:
-    """``statement_match_members.created_version_id`` was DROPPED.
-
-    Two relations in one column is what left the create-a-purchase arm's
-    container unrecordable; a column left behind would be a second place for a
-    writer to put the fact and for a reader to miss it.
-    """
-
-    def test_the_column_no_longer_exists(self):
-        """Asked of the catalogue, which is the only tier that can see it."""
-        found = db.session.execute(
-            db.text(
-                "SELECT count(*) FROM information_schema.columns "
-                "WHERE table_schema = 'budget' "
-                "AND table_name = 'statement_match_members' "
-                "AND column_name = 'created_version_id'"
-            ),
-        ).scalar()
-        assert found == 0
-
-
-class TestAnActRecordsWhoConsentedToIt:
+class TestAMatchRecordsWhoConsentedToIt:
     """``filed_at_import``, ruling **R-GT**, plan step ``bank_import:X-gd-2``.
 
     A standing rule is the owner's consent given ONCE (ruling **R-GH**), so an
@@ -95,51 +41,37 @@ class TestAnActRecordsWhoConsentedToIt:
     from a tick, and the receipt an application owes (ruling **R-GI**) has to be
     able to say which.  WHICH rule is deliberately not stored: the matched line
     carries the account and the merchant, which is exactly the rule's key.
-
-    **No writer sets it TRUE until plan step ``bank_import:X-ge``**, which
-    builds the door that applies a rule at import.  The column ships one leaf
-    ahead of that door so the step which MOVES MONEY carries no schema change,
-    which is what the cases here can and cannot show: the column holds both
-    values and refuses neither, and the DOOR states it.
     """
 
-    def test_an_act_that_states_nothing_is_unwritable(self, seed_user):
+    def test_one_that_states_nothing_is_refused(self, seed_user):
         """NOT NULL with no default, and this is what that buys.
 
-        A default of ``false`` would be correct for every row that exists today
-        and would still be wrong, because the value it supplies is *the owner
-        agreed to this*.  A door added later that simply did not think about
-        consent would record that they had given it.
+        A default of ``false`` would be wrong whatever the rows say, because the value it supplies
+        is *the owner agreed to this*.  A door added later that simply did not think about consent
+        would record that they had given it.
         """
-        purchase = _an_entry(seed_user, _a_transaction(seed_user))
-        db.session.add(StatementMatch(
-            account_id=seed_user["account"].id,
-            user_id=seed_user["user"].id,
-            rest_entry_id=purchase.id,
-        ))
+        match = a_match_of_one_purchase(seed_user)
 
-        with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            db.session.flush()
+        with pytest.raises(IntegrityError) as caught:
+            db.session.execute(text(
+                "INSERT INTO budget.statement_matches "
+                "(account_id, user_id, bank_line_id, rest_share_id, rest_event_id) "
+                "SELECT account_id, user_id, bank_line_id, rest_share_id, rest_event_id "
+                "FROM budget.statement_matches WHERE id = :match"
+            ), {"match": match.id})
 
-        assert "filed_at_import" in str(caught.value)
+        assert caught.value.orig.diag.column_name == "filed_at_import"
 
     def test_it_holds_both_answers(self, seed_user):
-        """The firing control: the column records a fact, it does not forbid one.
+        """CONTROL: the column records a fact, it does not forbid one.
 
-        Without this the case above would be satisfied by a column that refused
-        every value, and the arm ``bank_import:X-ge`` needs -- an act a rule
-        performed -- would be unwritable on the day that step ships.
-
-        **It reads the value BACK from the database rather than off the
-        instance.**  A first version asserted ``match.filed_at_import is
-        applied`` on the object it had just constructed, which re-read the
-        attribute Python had set and would have passed against a column that
-        was never written at all.  Found by adversarial review 2026-08-26.
+        Read BACK from the database rather than off the instance, which would answer with what
+        Python had set.
         """
         written = {}
-        for applied in (False, True):
-            written[applied] = a_match_of_one_purchase(
-                seed_user, filed_at_import=applied,
+        for filed in (False, True):
+            written[filed] = a_match_of_one_purchase(
+                seed_user, filed_at_import=filed,
             ).id
 
         db.session.expire_all()
@@ -148,8 +80,7 @@ class TestAnActRecordsWhoConsentedToIt:
             for row in db.session.query(StatementMatch).all()
         }
 
-        assert stored[written[False]] is False
-        assert stored[written[True]] is True
+        assert stored == {written[False]: False, written[True]: True}
 
     def test_it_carries_no_pointer_to_the_rule_that_acted(self):
         """Ruling **R-GT**'s other half, graded as an ABSENCE.
@@ -166,18 +97,11 @@ class TestAnActRecordsWhoConsentedToIt:
         while the column sat there unused, and the next person to want a rule
         id would find it and fill it in.
         """
-        columns = set(StatementMatch.__table__.columns.keys())
-        # Every table this act's columns point AT, read off the mapping rather
-        # than matched by name.  A first version asked whether any column name
-        # CONTAINED "rule_id", which a column called ``standing_rule`` or
-        # ``applied_rule`` sails straight past -- a substring probe standing in
-        # for the question the docstring asks.  Found by adversarial review
-        # 2026-08-26.
         referenced = {
             key.column.table.fullname
             for column in StatementMatch.__table__.columns
             for key in column.foreign_keys
         }
 
-        assert "filed_at_import" in columns
+        assert "budget.bank_statement_lines" in referenced
         assert "budget.merchant_rules" not in referenced

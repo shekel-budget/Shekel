@@ -304,8 +304,8 @@ class TestEveryScopePartOnBothTables:
                 )
                 for name in ("From checking", "From savings")
             )
-            [payment] = from_checking.entries
-            payment.account_id = seed_user["account"].id
+            [payment] = from_checking.payments
+            payment.event.sides[0].account_id = seed_user["account"].id
             db.session.flush()
             scope = _scope(
                 seed_user, Paychecks((seed_periods[0].id,)),
@@ -642,7 +642,7 @@ class TestWhatTheLoaderIssues:
 
             db.session.expunge_all()
             [row, side] = load_plan_items(scope, ())
-            assert {"template", "entries"} <= inspect(row).unloaded
+            assert {"template", "shares"} <= inspect(row).unloaded
             assert {"template", "pay_period"} <= inspect(side.transfer).unloaded
 
             db.session.expunge_all()
@@ -651,22 +651,14 @@ class TestWhatTheLoaderIssues:
                 (joinedload(Transaction.template),),
             )
             assert "template" not in inspect(row).unloaded
-            assert "entries" in inspect(row).unloaded
+            assert "shares" in inspect(row).unloaded
             assert {"amount_versions", "salary_profiles"} <= (
                 inspect(row.template).unloaded
             )
             assert {"template", "pay_period"} <= inspect(side.transfer).unloaded
 
-    def test_side_records_load_every_sides_record_in_one_more_statement(
-        self, app, seed_user, seed_periods,
-    ):
-        """With ``side_records`` a settled side's record reads no statement.
-
-        Without it the record is read lazily, one statement at the read; with
-        it that statement moves into the load (one more than the plain load)
-        and the read issues none.  The identity map is emptied before each
-        load, so neither inherits the other's loaded lists.
-        """
+    def test_a_settled_sides_record_is_loaded_with_it(self, app, seed_user, seed_periods):
+        """A settled side's record, and what its transfer moved, read no statement."""
         with app.app_context():
             checking = seed_user["account"]
             savings = create_savings_account(
@@ -682,16 +674,11 @@ class TestWhatTheLoaderIssues:
             scope = _scope(seed_user, Paychecks((period.id,)), PlanBand.SETTLED)
 
             db.session.expunge_all()
-            [plain], plain_load = capture_sql_statements(
-                lambda: load_plan_items(scope, ()),
+            [loaded] = load_plan_items(scope, ())
+            (record, figure), statements = capture_sql_statements(
+                lambda: (loaded.record, loaded.transfer.settled_figure),
             )
-            _record, plain_read = capture_sql_statements(lambda: plain.record)
-            db.session.expunge_all()
-            [loaded], loaded_load = capture_sql_statements(
-                lambda: load_plan_items(scope, (), side_records=True),
-            )
-            record, loaded_read = capture_sql_statements(lambda: loaded.record)
 
-            assert len(plain_read) == 1
-            assert (len(loaded_load), len(loaded_read)) == (len(plain_load) + 1, 0)
-            assert record is not None and record.expense_transfer_id == settled_id
+            assert statements == EMPTY_LIST
+            assert record.from_transfer_id == settled_id
+            assert figure == Decimal("250.00")

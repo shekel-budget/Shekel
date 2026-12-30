@@ -127,7 +127,7 @@ class TestWhatTheScreenShowsInstead:
                 consent=Consent.TICKED,
                 incomes=(),
                 matches=(a_submission(
-                    scope, lines=[line], transactions=[first, second],
+                    scope, line=line, transactions=[first, second],
                 ),),
                 creations=(),
             ),

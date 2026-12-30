@@ -269,7 +269,7 @@ class TestAnAcceptedMatchTakesARowOut:
             db.session.commit()
             scope = a_scope(seed_user)
             accept_match(
-                a_submission(scope, lines=[line], entries=[matched]), scope,
+                a_submission(scope, line=line, entries=[matched]), scope,
             )
             db.session.commit()
 
@@ -302,7 +302,7 @@ class TestAnAcceptedMatchTakesARowOut:
             )
             scope = a_scope(seed_user)
             accept_match(
-                a_submission(scope, lines=[line], transactions=[water]), scope,
+                a_submission(scope, line=line, transactions=[water]), scope,
             )
             db.session.commit()
 
@@ -324,7 +324,7 @@ class TestAnAcceptedMatchTakesARowOut:
             db.session.commit()
             scope = a_scope(seed_user)
             accept_match(
-                a_submission(scope, lines=[line], transactions=[water]), scope,
+                a_submission(scope, line=line, transactions=[water]), scope,
             )
             db.session.commit()
 
@@ -584,7 +584,7 @@ class TestNothingALineMayMatchHoldsOne:
             assert [one.line_id for one in review.unmatched] == [line.id]
             assert review.held_rows.rows == EMPTY_TUPLE
             (suggested,) = review_set(a_scope(seed_user)).proposals
-            assert suggested.lines[0].line_id == on_checking.id
+            assert suggested.line.line_id == on_checking.id
             assert [row.row_id for row in suggested.rows] == [shop.ref]
 
     def test_the_accept_door_refuses_one(self, app, seed_user):
@@ -599,7 +599,7 @@ class TestNothingALineMayMatchHoldsOne:
 
             with pytest.raises(ValidationError, match="no longer available to match"):
                 accept_match(
-                    a_submission(scope, lines=[line], entries=[shop]), scope,
+                    a_submission(scope, line=line, entries=[shop]), scope,
                 )
 
     def test_a_press_that_only_matches_never_reads_them(self, app, seed_user):
@@ -612,7 +612,7 @@ class TestNothingALineMayMatchHoldsOne:
             scope = a_scope(seed_user)
 
             accept_match(
-                a_submission(scope, lines=[line], entries=[shop]), scope,
+                a_submission(scope, line=line, entries=[shop]), scope,
             )
 
             assert "other_accounts" not in vars(scope)

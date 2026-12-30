@@ -30,7 +30,7 @@ from tests._events import (
     unmatched,
 )
 from tests._filed_lines import a_purchase_in_a_minted_envelope
-from tests._test_helpers import make_every_period_rule, typed
+from tests._test_helpers import make_every_period_rule
 from tests._cards import add_card
 
 from ._helpers import (
@@ -100,7 +100,7 @@ class TestADeletedRowTakesNoPurchase:
                 entry_service.create_entry(
                     row_id, user_id,
                     entry_service.EntryDetails(
-                        figure=typed(Decimal("12.34")),
+                        figure=Decimal("12.34"),
                         description="KROGER",
                         purchased_on=display_today(),
                     ),
@@ -238,7 +238,7 @@ class TestTheSeamRefusesAHiddenRow:
             )):
                 transaction_service.apply_requested_status(
                     hidden, ref_cache.status_id(StatusEnum.DONE),
-                    stated=transaction_service.StatedRecord(figure=typed(Decimal("125.00"))),
+                    stated=transaction_service.StatedRecord(figure=Decimal("125.00")),
                 )
             db.session.rollback()
             assert db.session.get(Transaction, row_id).status_id == projected
@@ -252,7 +252,7 @@ class TestTheSeamRefusesAHiddenRow:
 
             transaction_service.apply_requested_status(
                 row, row.status_id,
-                stated=transaction_service.StatedRecord(figure=typed(Decimal("125.00"))),
+                stated=transaction_service.StatedRecord(figure=Decimal("125.00")),
             )
             db.session.commit()
 

@@ -220,7 +220,7 @@ def compute_pulse_section(
     # ONE unpaid-item load for the still-due totals AND the due-soon list:
     # both read the current period's items (due-soon is exactly that subset)
     # and still-due additionally reads the next period's, so loading the
-    # current+next set once -- with its single ``selectinload(entries)``
+    # current+next set once -- with one load of their purchases
     # round trip -- and splitting it in memory avoids a second identical
     # load on the ``balanceChanged`` refresh path.  The items are the
     # paycheck's across the owner's cash-flow set (ruling R-CC16, plan step
@@ -804,7 +804,7 @@ def _row_still_due(
     unrounded; the caller rounds the period sum once at the boundary.
 
     Args:
-        txn: A projected expense row with ``entries`` eager-loaded (the
+        txn: A projected expense row with its purchases eager-loaded (the
             canonical load loads them), or a transfer's expense leg, which
             tracks no purchases and so contributes what it is worth.
         contribution: What this row contributes, from the caller's one

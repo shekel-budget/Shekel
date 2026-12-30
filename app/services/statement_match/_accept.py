@@ -1,6 +1,6 @@
 """The ONE place a match is recorded, and the only place here that MOVES MONEY.
 
-An accepted match asserts that a set of bank lines and a set of the app's own
+An accepted match asserts that a bank line and a set of the app's own
 rows are ONE movement.  Two things follow from that assertion, and this module
 now owns the second and ORCHESTRATES the first:
 
@@ -12,32 +12,30 @@ now owns the second and ORCHESTRATES the first:
   an undo has something to delete, and plan steps ``balance:X-f3a-2`` and
   ``balance:X-f3c`` have the provenance ruling **R-FT** promised them.
 
-**It writes TWO relations, and they are not the same set** (plan step
-``bank_import:X-f6f``, ruling **R-GG**): the MEMBERS this act asserts are one
+**It writes TWO facts, and they are not the same set** (plan step
+``bank_import:X-f6f``, ruling **R-GG**): the RECORDS this act asserts are one
 movement, and the rows it brought into EXISTENCE.  A group's residual is both;
 so is a purchase recorded from a bank line; the budget line that purchase was
 created to sit in is created and never named, because naming an envelope
 beside its own purchase counts the same money twice.  :mod:`._release` is what
-reads the second relation.
+reads the second fact.
 
-**Every MEMBER an act records is a MOVEMENT** (plan step
+**Every record a match names is MONEY THAT MOVED** (plan step
 ``credit_card:CC-5-4a-1``, ruling **R-CC43**, developer 2026-09-21): a
-purchase, or a row's covering movement -- the one the settle wrote for the
+purchase, or a row's payment -- the one the settle wrote for the
 Projected row the owner ticked, read back after :func:`~._moving.move_members`
 has run (:func:`_as_recorded`), or the one the screen offered as a
 SETTLEMENT because the row was settled already.  A settled row's money IS its
-movement (ruling **R-BAL80**), on whichever account it moved through, and
-naming the movement is what lets a bill charged to the card be matched on the
-card's statement at all: the member key held a row member to the ROW's
-account.  The rows an act CREATES are still recorded as rows (a residual, a
-minted envelope): what the act made and what it names are two relations, and
-the second names the money.  Acts recorded before that step named rows until
-plan step ``credit_card:CC-5-4a-2`` re-keyed each onto its payment and dropped
-the member table's row column (ruling **R-CC45**).
+payment (ruling **R-BAL80**), on whichever account it moved through, and
+naming the payment is what lets a bill charged to the card be matched on the
+card's statement at all.  The rows an act CREATES are still recorded as rows
+(a residual, a
+minted envelope): what the act made and what it names are two facts, and
+the second names the money.
 
-**It does NOT write ``reconciled_by_id``, and that is ruling R-FV.**  That
-column names an ``account_anchor_history`` row -- a balance the owner asserted
-by hand -- and a bank line is not one.  What it records, *which declared
+**It does NOT tick a record in a balance, and that is ruling R-FV.**  A tick
+names a balance the owner asserted
+by hand, and a bank line is not one.  What it records, *which declared
 balance already contains this row*, is DERIVABLE from the match once a
 statement carries the line, where the match is not derivable from it; so this
 door stores the fact and leaves the derivation alone.
@@ -76,7 +74,7 @@ every function in ``_moving`` calls a settle verb and nothing here does.
 
 **FOUR refusals live in this module.**  One is about the submission's SHAPE
 -- a side with nothing in it -- and reads no figure.  One is about the days the
-lines state (:func:`_reject_a_day_no_record_can_show`, step#7252).  The last two are
+line states (:func:`_reject_a_day_no_record_can_show`, step#7252).  The last two are
 about what the act did: :func:`_reject_paid_otherwise`, of what it paid each plan at,
 and :func:`_reject_read_otherwise`, of what each member reads once it is done.  *(The
 count is stated because this arc has shipped a taxonomy that did not add up
@@ -98,7 +96,7 @@ re-derived under the owner's own scope (:mod:`._resolve`) and reconciled with th
 state the screen showed, the two sides are checked against each other
 (:mod:`._variance`), and only then does a settle verb run, the same discipline
 ``statement_import.record_statement`` states for itself.  What a plan was paid at and
-what each member reads with its line joined cannot be asked before, so those two rest
+what each member reads with the line joined cannot be asked before, so those two rest
 on the batch's savepoint.
 
 **What is ALREADY EXPLAINED is read by the ACT, never by the scope**, so a batch
@@ -122,8 +120,8 @@ ordinary row goes through ``transaction_service.apply_requested_status``, the
 route layer's one status entry point; one side of a TRANSFER (a LEG or a
 leg's payment) through ``transfer_service`` on the TRANSFER, because every
 write of a transfer goes through it (the transfer paragraph of ``CLAUDE.md``'s
-Architecture).  A matcher that stamped
-``settled_on`` itself would be a fourth settle door, which is exactly what
+Architecture).  A matcher that marked
+a plan Paid itself would be a fourth settle door, which is exactly what
 ruling **R-FA** exists to prevent.  It is restated here rather than deleted
 because :func:`record_match` still owns the ORDER those doors run in and the
 refusals that must precede them.
@@ -173,7 +171,7 @@ from ._variance import (
     mint,
     reject_unrecordable,
 )
-from ._resolve import resolve_lines, resolve_rows
+from ._resolve import resolve_line, resolve_rows
 from ._scope import ReviewScope, future_line_refusal
 from ._submission import MatchSubmission
 from ._valuation import payment_row, repriced
@@ -185,12 +183,12 @@ _logger = logging.getLogger(__name__)
 class AcceptedMatch:  # pylint: disable=too-many-instance-attributes
     """What accepting one match did.
 
-    Pylint: too-many-instance-attributes (9/7) -- **nine because a receipt
-    for this act has nine things to say**, not because the value wants
-    splitting.  The eighth is ``repriced_count``, and it is the one that made
+    Pylint: too-many-instance-attributes (8/7) -- **eight because a receipt
+    for this act has eight things to say**, not because the value wants
+    splitting.  One is ``repriced_count``, and it is the one that made
     the panel say *"Nothing moved."* about a rewritten figure until
     2026-08-22; dropping a count to satisfy a limit is how that sentence came
-    to be false in the first place.  The ninth is ``residual``, which is the
+    to be false in the first place.  Another is ``residual``, which is the
     only field here naming money the app did not have at all, and the same
     argument covers it: a receipt silent about a row this act CREATED would be
     false in the same way.  ``CandidateRow`` carries the same disable for the
@@ -209,7 +207,6 @@ class AcceptedMatch:  # pylint: disable=too-many-instance-attributes
             carrying the bank's own posting day and needing no purchase-day
             correction is in neither, and reporting it as "corrected" would
             claim work that did not happen.
-        line_count: How many bank lines the act explains.
         repriced_count: How many member rows had their FIGURE moved onto the
             bank's (ruling **R-GD(a)**, plan step ``bank_import:X-f6d-1``).
             **It cuts ACROSS the day partition exactly as ``redated_count``
@@ -246,14 +243,13 @@ class AcceptedMatch:  # pylint: disable=too-many-instance-attributes
     amount: Decimal
     settled_count: int
     corrected_count: int
-    line_count: int
     redated_count: int
     repriced_count: int
     residual: "Decimal | None"
 
 
 def _reject_empty_side(
-    lines: "list[BankStatementLine]", rows: "list[CandidateRow]",
+    line: BankStatementLine | None, rows: "list[CandidateRow]",
 ) -> None:
     """Refuse a match missing either half.
 
@@ -263,13 +259,13 @@ def _reject_empty_side(
     line is a row the statement did not show.
 
     Args:
-        lines: The submitted bank lines.
+        line: The submitted bank line, or ``None``.
         rows: The submitted app rows.
 
     Raises:
         ValidationError: When either side is empty.
     """
-    if not lines or not rows:
+    if line is None or not rows:
         raise ValidationError(
             "A match needs at least one statement line and at least one row "
             "from your budget.  Nothing was changed."
@@ -279,21 +275,21 @@ def _reject_empty_side(
 def _reject_a_day_no_record_can_show(
     rows: "list[CandidateRow]", days: MatchDays,
 ) -> None:
-    """Refuse lines whose days no record can be read by, before anything is written.
+    """Refuse a line whose days no record can be read by, before anything is written.
 
     A recorded row is matched without being written (step#7252), so no door it would have
     gone through grades the bank's days.  Two are refused:
 
     * **a posting day still to come**: the money has not moved, and a balance counting from
       that day would read as if it had never left;
-    * **a purchase the lines refute** (:func:`~._offers.corrected_purchase_day`) **that they
-      date after they posted**: money cannot be spent after the bank took it, so they say no
+    * **a purchase the line refutes** (:func:`~._offers.corrected_purchase_day`) **that it
+      dates after it posted**: money cannot be spent after the bank took it, so it says no
       day it was bought.  A day he gives it on or before the posting one is not refuted, so
       that is the way on.
 
     Args:
-        rows: The rows the match's lines explain.
-        days: The days the lines state.
+        rows: The rows the match's line explains.
+        days: The days the line states.
 
     Raises:
         ValidationError: As above.
@@ -308,7 +304,7 @@ def _reject_a_day_no_record_can_show(
                 f"Your bank says {row.name} was bought on {days.happened_on.isoformat()} and "
                 f"that it took the money on {days.posts_on.isoformat()}, which is before "
                 "that, so it does not say when you bought it.  Nothing was changed.  Change "
-                f"the day you bought it to {days.posted_first.isoformat()} or earlier, then "
+                f"the day you bought it to {days.posts_on.isoformat()} or earlier, then "
                 "match it."
             )
 
@@ -372,7 +368,7 @@ def _reject_read_otherwise(
 ) -> None:
     """Refuse a match a member of which reads another amount than it was reviewed at.
 
-    Asked once the lines are joined, of each member by itself (step#7252).  **Their sum says
+    Asked once the line is joined, of each member by itself (step#7252).  **Their sum says
     nothing any more**: one of them takes whatever the others leave of the bank's figure
     (:func:`_takes_the_rest`), so they always add up, and what is wrong is wrong in one of
     them and made up for in another.
@@ -514,8 +510,9 @@ class MatchContent:
     where *scope* is whose pass this is, which is not content.
 
     Attributes:
-        lines: The bank lines this match explains, already scoped by
-            :func:`~._resolve.load_lines`.
+        line: The bank line this match explains, already scoped by
+            :func:`~._resolve.load_line`; ``None`` where a form named none, which
+            :func:`record_match` refuses.
         rows: The app rows that explain them, already priced -- resolved by
             :func:`~._resolve.resolve_rows` or built by the door that created
             one.
@@ -551,7 +548,7 @@ class MatchContent:
             doors too: the Transfer button asks before it makes one.
     """
 
-    lines: "list[BankStatementLine]"
+    line: BankStatementLine | None
     rows: "list[CandidateRow]"
     created: tuple[Made, ...] = ()
     residual: "Decimal | None" = None
@@ -566,7 +563,7 @@ def record_match(
     *,
     filed_at_import: bool,
 ) -> AcceptedMatch:
-    """Record that these bank lines ARE these app rows, and move the day.
+    """Record that this bank line IS these app rows, and move the day.
 
     **The ONE function that writes a match**, and the half of the old
     ``accept_match`` that does not care where its rows came from (plan step
@@ -582,15 +579,15 @@ def record_match(
     5c-2c-1** (finding **CC-386**, ruling **R-CC144**): the one refusal here
     that read them, an envelope named beside a purchase inside it, is deleted
     as unreachable (module docstring), and each caller's claims already
-    narrowed the lines and rows it hands in.
+    narrowed the line and rows it hands in.
 
     The order its refusals have to happen in: both sides are checked for
     presence; a line the card calls cash back for being matched to its
     redemptions alone, and for leaving no row over outside them
     (:mod:`._cash_back_lines`, task#6256: asked here so that every door that
     writes a match asks it); both sides for what their difference means
-    (:func:`~._variance.reject_unrecordable`); then the EARLIEST of the bank
-    days is checked against the day the account's books open
+    (:func:`~._variance.reject_unrecordable`); then the day the line
+    posted is checked against the day the account's books open
     (:meth:`~._scope.ReviewScope.reject_line_before_books_open`, plan step
     **balance:X-f3c-2b-2b**), which is the one refusal a settle door cannot
     make for it; then the paychecks this act places by, each of which can
@@ -609,7 +606,7 @@ def record_match(
     **R-FN**).  Where several rows explain one line and fall short of it, the
     shortfall is money the bank moved that no row of the owner's accounts for,
     so it is recorded as an ordinary uncategorized row and joins the match --
-    and ``Sigma(lines) == Sigma(members)`` then holds BY CONSTRUCTION rather
+    and the line then equals its records BY CONSTRUCTION rather
     than by a refusal.  It is minted AFTER every refusal has fired, so the
     module's own promise that a refused match leaves the database exactly as it
     was is kept without depending on the batch's savepoint.
@@ -653,14 +650,14 @@ def record_match(
             A 400: every one of them is reachable by an ordinary owner working
             from a stale page.
     """
-    lines, rows = content.lines, content.rows
-    _reject_empty_side(lines, rows)
-    reject_not_a_redemption(lines, rows, scope)
+    line, rows = content.line, content.rows
+    _reject_empty_side(line, rows)
+    reject_not_a_redemption(line, rows, scope)
     # ONE derivation of what the two halves come to, for the whole act -- the
     # refusal below and the residual it may let through are the same
     # subtraction, and summing money twice on the two sides of a gate is this
     # arc's own root cause 1.
-    sides = MatchSides.of(lines, rows)
+    sides = MatchSides.of(line, rows)
     # **DERIVED BEFORE THE REFUSALS AND HANDED TO THEM**, which is the whole
     # of why it moved up from below :func:`MatchDays.of` (plan step
     # ``bank_import:X-gj-3a``, second pass).  One of those refusals is about
@@ -686,33 +683,18 @@ def record_match(
     # middle arm -- a match naming SEVERAL rows and one member to carry the
     # gap, which is ruling **R-HT(b)**'s *onto a named row, re-pricing it*.
     landing = DifferenceLanding.of(sides, rows, content.attributed)
-    reject_a_new_row(lines, sides, landing, scope)
+    reject_a_new_row(line, sides, landing, scope)
     reject_unrecordable(rows, sides, content.residual, landing)
 
-    # THE LATEST bank day for the posting, the EARLIEST stated day for the
-    # purchase -- derived ONCE for the whole act, so no two members can be moved
-    # onto two answers to the same question.  See :class:`MatchDays` for why the
-    # two ends are opposite.
-    days = MatchDays.of([line.days for line in lines])
+    # Derived ONCE for the whole act, so no two members can be moved
+    # onto two answers to the same question.
+    days = MatchDays.of(line.days)
 
-    # **The EARLIEST posting day, against the day this account's books open**
-    # (plan step **balance:X-f3c-2b-2b**, finding **N-383**).  Asked here
-    # because ``posted_first`` is what it needs and this is the first line at
-    # which that exists -- and before ``_moving.move_members``, which is the first
-    # thing in this function that writes.
-    #
-    # **``posted_first`` and never ``posts_on``, and the difference is the
-    # whole defect.**  Every member settles on the LATEST of the bank days, so
-    # a group holding one pre-opening line and one later line settles after
-    # the books open and clears ``reject_movement_before_books_open``
-    # untouched -- while the pre-opening line's money is already inside the
-    # opening equity, and is now inside a settled row as well.  Measured on a
-    # restored production clone 2026-08-31: lines of 2026-03-26 (`-$15.96`)
-    # and 2026-08-17 (`-$64.04`) matched to one `$80.00` envelope were
-    # ACCEPTED against books opening 2026-03-26 at `$689.16`.  A one-line
-    # match refuses today only because ``max`` over one line is that line's
-    # own day, which is an accident of the derivation and not a rule.
-    scope.reject_line_before_books_open(days.posted_first, "this match")
+    # **The day the line posted, against the day this account's books open**
+    # (plan step **balance:X-f3c-2b-2b**, finding **N-383**): money the bank took
+    # before then is already inside the opening balance.  Asked before
+    # ``_moving.move_members``, which is the first thing in this function that writes.
+    scope.reject_line_before_books_open(days.posts_on, "this match")
     _reject_a_day_no_record_can_show(rows, days)
 
     # **The residual's PAY PERIOD is resolved here, before any member moves**,
@@ -757,13 +739,13 @@ def record_match(
     # each member is asked again below rather than argued about.  Found by two
     # independent adversarial reviews 2026-08-23.
     minted = (
-        mint(sides.difference, residual_period, scope, lines, days)
+        mint(sides.difference, residual_period, scope, line, days)
         if residual_period is not None
         else None
     )
-    # **What the act RECORDS is the MOVEMENTS** (ruling **R-CC43**): every
-    # ticked row has settled by now and holds the covering movement its
-    # settle wrote, and that movement -- not the row -- is the member.
+    # **What the act RECORDS is the MONEY** (ruling **R-CC43**): every
+    # ticked row has settled by now and holds the payment its
+    # settle wrote, and that payment -- not the row -- is the member.
     members = [_as_recorded(row, scope) for row in rows]
     _reject_paid_otherwise(rows, members, landing)
     if minted is not None:
@@ -775,7 +757,7 @@ def record_match(
     match_id = attach(Joined(
         account_id=scope.account_id,
         owner_id=scope.owner_id,
-        line_ids=tuple(line.id for line in lines),
+        line_id=line.id,
         side_ids=_named_records(members),
         filed_at_import=filed_at_import,
         made=(
@@ -794,20 +776,18 @@ def record_match(
         amount=sides.bank,
         settled_count=moved.outcomes.count("settled"),
         corrected_count=moved.outcomes.count("corrected"),
-        line_count=len(lines),
         redated_count=moved.redated_count,
         repriced_count=moved.repriced_count,
         residual=None if minted is None else sides.difference,
     )
     log_event(
         _logger, logging.INFO, EVT_STATEMENT_MATCHED, BUSINESS,
-        "A bank statement's lines were matched to the rows they explain.",
+        "A bank statement's line was matched to the rows it explains.",
         user_id=scope.owner_id,
         account_id=scope.account_id,
         match_id=accepted.match_id,
         posts_on=days.posts_on.isoformat(),
         happened_on=days.happened_on.isoformat(),
-        line_count=accepted.line_count,
         row_count=len(members),
         settled_count=accepted.settled_count,
         corrected_count=accepted.corrected_count,
@@ -821,7 +801,7 @@ def record_match(
 def accept_match(
     submission: MatchSubmission, scope: ReviewScope,
 ) -> AcceptedMatch:
-    """Record that the SUBMITTED bank lines ARE the SUBMITTED app rows.
+    """Record that the SUBMITTED bank line IS the SUBMITTED app rows.
 
     The form door: it turns ids into scoped, priced subjects and hands them to
     :func:`record_match`.  Nothing a request posts can reach a row the review
@@ -851,9 +831,9 @@ def accept_match(
     return record_match(
         scope,
         MatchContent(
-            # The lines AS THE SCREEN SHOWED THEM (ruling **R-BI14**): the
+            # The line AS THE SCREEN SHOWED IT (ruling **R-BI14**): the
             # locked read, then the reviewed day reconciled against it.
-            lines=resolve_lines(submission, scope.account_id, for_write=True),
+            line=resolve_line(submission, scope.account_id, for_write=True),
             rows=resolve_rows(submission, scope),
             # **Nothing, and that is the form door's whole character**: it
             # names rows the owner already had.  The one row this act can

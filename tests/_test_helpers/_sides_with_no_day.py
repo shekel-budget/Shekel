@@ -1,8 +1,8 @@
 """Paid transfers in every state a side nobody gave a day can be worked out from (step#7250).
 
 Written straight to the tables, since most are reached only by a run of saves over some
-days.  The reader's test and the migration's both ask what :mod:`tests._events` works out for
-each, which is written apart from the app's rule.
+days.  The reader's test asks what :mod:`tests._events` works out for each, which is written
+apart from the app's rule.
 """
 
 import json
@@ -18,10 +18,9 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transfer_template import TransferTemplate
 
-from tests._settle_days import settled_day_basis_id
-
 from ._accounts import create_account_via_service
 from ._anchors import append_balance_assertion
+from ._matches import a_match_of
 from ._transfers import create_settled_transfer
 
 #: The days a balance is typed for the card, counted from the day its books open.  Two on
@@ -94,23 +93,26 @@ class SidesWithNoDay(NamedTuple):
 
 def _copy_of(table, row_id, **changes):
     """Insert a copy of *table*'s row *row_id* with *changes*; return its id."""
+    # The columns the database works out for itself take no value.
+    given = ", ".join(db.session.execute(text(
+        "SELECT quote_ident(attname) FROM pg_attribute WHERE attrelid = CAST(:named AS regclass) "
+        "AND attnum > 0 AND NOT attisdropped AND attgenerated = '' ORDER BY attnum"
+    ), {"named": f"budget.{table}"}).scalars())
     return db.session.execute(
         text(
-            f"INSERT INTO budget.{table} SELECT (jsonb_populate_record("
-            f"NULL::budget.{table}, to_jsonb(x) || CAST(:changes AS jsonb) || "
-            "jsonb_build_object('id', "
-            f"nextval(pg_get_serial_sequence('budget.{table}', 'id'))))).* "
-            f"FROM budget.{table} x WHERE x.id = :id RETURNING id"
+            f"INSERT INTO budget.{table} ({given}) SELECT {given} FROM jsonb_populate_record("
+            f"NULL::budget.{table}, (SELECT to_jsonb(x) FROM budget.{table} x WHERE x.id = :id) "
+            "|| CAST(:changes AS jsonb) || jsonb_build_object('id', "
+            f"nextval(pg_get_serial_sequence('budget.{table}', 'id')))) RETURNING id"
         ),
         {"id": row_id, "changes": json.dumps(changes, default=str)},
     ).scalar_one()
 
 
-def _record_id(link, transfer_id):
-    """The id of the record that names *transfer_id* by its column *link*."""
+def _the_one(table, column, value):
+    """The id of the one row of *table* whose *column* is *value*."""
     return db.session.execute(
-        text(f"SELECT id FROM budget.transaction_entries WHERE {link} = :id"),
-        {"id": transfer_id},
+        text(f"SELECT id FROM budget.{table} WHERE {column} = :value"), {"value": value},
     ).scalar_one()
 
 
@@ -119,17 +121,23 @@ class _Copied(NamedTuple):
 
     Attributes:
         transfer: A transfer the app paid.
-        left: Its record on checking.
-        reached: Its record on the card.
+        event: The event of its money.
+        left: The side it left checking by.
+        reached: The side it reached the card by.
+        share: How much it moved.
         definition: The repeating transfer a placed one is made by.
         opened_on: The day the card's books open.
+        balances: The balance typed for checking on each day a tick names, by day.
     """
 
     transfer: int
+    event: int
     left: int
     reached: int
+    share: int
     definition: int
     opened_on: date
+    balances: dict[int, int]
 
     def day(self, after):
         """The day *after* that many days, or ``None`` for ``None``."""
@@ -152,22 +160,29 @@ class _Copied(NamedTuple):
         }
         planted = _copy_of(
             "transfers", self.transfer, amount=number, name=f"State {number}",
-            after_balance_id=after_balance_id, due_date=self.day(due.given),
-            on_card_from=self.day(due.came_on), **placed_by,
+            due_date=self.day(due.given), on_card_from=self.day(due.came_on), **placed_by,
         )
         bank_day = left.paid_on if left.on is None else left.on
-        _copy_of(
-            "transaction_entries", self.left, expense_transfer_id=planted,
-            purchased_on=self.day(left.paid_on),
-            settled_on=self.day(None if left.known is None else bank_day),
-            settled_day_basis_id=(
-                None if left.known is None else settled_day_basis_id(left.known)
+        ticked = left.known is SettledDayBasisEnum.ASSERTED
+        event = _copy_of(
+            # A tick is the whole of what was said of it, so nobody gave a day.
+            "financial_events", self.event, transfer_id=planted,
+            occurred_on=None if ticked else self.day(left.paid_on),
+        )
+        _copy_of("financial_event_shares", self.share, event_id=event, amount=number)
+        side = _copy_of(
+            "financial_event_sides", self.left, event_id=event, from_transfer_id=planted,
+            stated_bank_day=(
+                self.day(bank_day) if left.known is SettledDayBasisEnum.ENTERED else None
             ),
+            in_balance_id=self.balances[bank_day] if ticked else None,
         )
         _copy_of(
-            "transaction_entries", self.reached, income_transfer_id=planted,
-            purchased_on=self.day(left.paid_on),
+            "financial_event_sides", self.reached, event_id=event, to_transfer_id=planted,
+            after_balance_id=after_balance_id,
         )
+        if left.known is SettledDayBasisEnum.OBSERVED:
+            a_match_of(side, on=self.day(bank_day))
         return planted
 
 
@@ -190,13 +205,15 @@ def plant_sides_with_no_day(seed_user, paycheck) -> SidesWithNoDay:
         seed_user, db.session, "Credit Card", "Every state",
         anchor_balance=Decimal("0.00"), observed_on=opened_on,
     )
-    balances = [
-        append_balance_assertion(
-            db.session, card, "-1000.00",
+
+    def typed(account, after):
+        """The id of a balance typed for *account* that many days after the books open."""
+        return append_balance_assertion(
+            db.session, account, "-1000.00",
             datetime.combine(opened_on + timedelta(days=after), time(18), timezone.utc),
         ).id
-        for after in _TYPED_ON
-    ]
+
+    balances = [typed(card, after) for after in _TYPED_ON]
     first = create_settled_transfer(
         seed_user, checking, card, paycheck,
         amount=Decimal("9999.00"), settled_on=opened_on + timedelta(days=2),
@@ -207,10 +224,17 @@ def plant_sides_with_no_day(seed_user, paycheck) -> SidesWithNoDay:
     )
     db.session.add(definition)
     db.session.flush()
+    event = _the_one("financial_events", "transfer_id", first)
     copied = _Copied(
-        transfer=first, left=_record_id("expense_transfer_id", first),
-        reached=_record_id("income_transfer_id", first), definition=definition.id,
-        opened_on=opened_on,
+        transfer=first, event=event,
+        left=_the_one("financial_event_sides", "from_transfer_id", first),
+        reached=_the_one("financial_event_sides", "to_transfer_id", first),
+        share=_the_one("financial_event_shares", "event_id", event),
+        definition=definition.id, opened_on=opened_on,
+        balances={
+            left.paid_on: typed(checking, left.paid_on) for left in _LEFT
+            if left.known is SettledDayBasisEnum.ASSERTED
+        },
     )
     planted = [
         copied.plant(number, *state)

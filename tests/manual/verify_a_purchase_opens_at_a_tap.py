@@ -335,7 +335,7 @@ def test_a_purchase_that_shares_its_line_leads_to_the_match_once_open(shown, pla
     assert not purchases.list.locator(".purchase a:visible").count()
 
     purchases.tap_the_store("Kroger")
-    purchases.form.get_by_text("To delete it, undo the match first.").get_by_role("link").tap()
+    purchases.form.get_by_role("link", name="undo the match").tap()
 
     purchases.page.wait_for_url("**#act-*")
 

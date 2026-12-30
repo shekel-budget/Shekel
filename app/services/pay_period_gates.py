@@ -331,8 +331,8 @@ def gate_removable_head(
     2. A pay stub dated on the paycheck's payday: a stub sits on a paycheck
        the app holds (**R-SAL49**), and this would leave it on none.
     3. Money DATED inside the removed paychecks anywhere in the budget -- a
-       settle day on a plain row, on a transfer side's own record (its
-       covering movement, ruling **R-BAL142**) or on a purchase, or a
+       settle day on a plain row, on a transfer's side (ruling
+       **R-BAL142**) or on a purchase, or a
        balance recorded for an account or a loan -- because the removal
        raises the recordable floor (``pay_period_service.recordable_floor``)
        over it.  A settle day under that floor is refused on every save that

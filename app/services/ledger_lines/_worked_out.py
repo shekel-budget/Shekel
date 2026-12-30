@@ -130,7 +130,7 @@ def worked_out_lines(ctx: "balance_at.BalanceContext") -> list[LedgerLine]:
     The owner's accounts are loaded once, up front, and held for the read:
     each movement's account (its cash line's key) and each walked account
     is one of them, so neither costs a statement of its own -- a movement's
-    account is the owner's by ``fk_transaction_entries_owner_account``.  The
+    account is the owner's by ``fk_financial_event_sides_account``.  The
     owner's cash records are loaded once too
     (:func:`app.services.cash_ledger.owner_cash_records`): the movements the
     lines are booked from, and each non-loan account's walk built from the

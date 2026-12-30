@@ -6,7 +6,7 @@ carry-forward linked into it (``Transaction.rolled_into_id``, task#3985), each
 source's budget being its own resolved amount, so a chain composes::
 
     amount(row)  = own amount(row) + sum(unspent(source) for source into row)
-    unspent(src) = max(amount(src) - sum(src.entries), 0)
+    unspent(src) = max(amount(src) - sum(src.purchases), 0)
 
 A carry-forward writes the link (task#3989; ``test_carry_forward_service/
 test_a_carry_follows_its_source.py`` grades the two together).  The cases here
@@ -78,7 +78,7 @@ def _settled(db_session, template, period, *purchases):
     for amount, day in purchases:
         bought(row, Decimal(amount), day)
     db_session.flush()
-    db_session.expire(row, ["entries"])
+    db_session.expire(row, ["shares"])
     transaction_service.settle_from_entries(row)
     db_session.flush()
     return row

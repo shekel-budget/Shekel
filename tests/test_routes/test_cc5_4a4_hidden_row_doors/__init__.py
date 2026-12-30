@@ -62,7 +62,7 @@ twelve cases stay deleted and no answer replaces theirs; plan step
 waits on the owner's lock is graded by
 ``tests/test_services/test_cc5_4a4_row_lock_races/test_door_pairs.py``.*
 Finding **CC-376** -- a refused purchase removal was a 500 -- is
-:class:`TestARefusedRemovalIsTheListsBanner`.
+``test_a_payment_record_is_named_by_its_row``.
 
 Review 6 found a row its recurring item's ARCHIVE hid told "was deleted"
 (L1), and a deleted transfer shadow named where a live one is not (L2).

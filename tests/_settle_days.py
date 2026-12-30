@@ -1,5 +1,5 @@
-"""The day a payment is given, the figure's source, a transfer side's record, and the two
-presses that pay a transfer and take a payment back.
+"""The day a payment is given, a transfer side's record, and the two presses that pay a
+transfer and take a payment back.
 
 It imports no other test helper, so :mod:`tests._events` and every helper built on it can
 use what is here.
@@ -9,9 +9,9 @@ from datetime import datetime as _real_datetime, time, timezone
 from unittest import mock
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
+from app.enums import SettledDayBasisEnum, StatusEnum
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
+from app.models.financial_event import EventSide
 from app.models.transfer import Transfer
 from app.services import (
     money_writer,
@@ -21,7 +21,6 @@ from app.services import (
 )
 from app.services.pay_calendar import calendar_for
 from app.services.settle_day import SettleDay
-from app.services.stated_figure import StatedFigure
 from app.services.transfer_service import SideDay
 # Pylint: ``shekel-private-module-import`` -- the day is read in the settle's own module, and
 # only there can :func:`press_paid_on_transfer` pin the read.
@@ -98,63 +97,6 @@ def default_settle_day(period):
         ``period.start_date``, or today where that is earlier.
     """
     return min(period.start_date, display_today())
-
-
-def typed(amount):
-    """Return *amount* as a figure a PERSON stated.
-
-    The :class:`~app.services.stated_figure.StatedFigure` every human door
-    builds (plan step **X-bi-3e-1**, ruling **R-BAL69**), for a fixture that
-    plays one: the add-purchase form, the entry PATCH, the popovers, the
-    reconcile panel.  A test that means the BANK stated the figure says
-    :func:`observed`; the two names keep the writer visible at every call
-    site, which is the fact the step exists to record.
-
-    Args:
-        amount: The figure, a ``Decimal``.
-
-    Returns:
-        The ``typed`` :class:`~app.services.stated_figure.StatedFigure`.
-    """
-    return StatedFigure(amount=amount, source=MovementFigureSourceEnum.TYPED)
-
-
-def observed(amount):
-    """Return *amount* as a figure the BANK's line stated.
-
-    :func:`typed`'s twin for a fixture that plays the statement matcher, the
-    one writer that states ``observed`` (plan step **X-bi-3e-1**, ruling
-    **R-BAL61**).
-
-    Args:
-        amount: The figure, a ``Decimal``.
-
-    Returns:
-        The ``observed`` :class:`~app.services.stated_figure.StatedFigure`.
-    """
-    return StatedFigure(
-        amount=amount, source=MovementFigureSourceEnum.OBSERVED,
-    )
-
-
-def settled_day_basis_id(basis):
-    """Return one ``ref.settled_day_bases`` id, for a fixture that states it.
-
-    The narrow companion of :func:`settle_day_columns` (plan step **X-az**),
-    for a fixture writing the pair through raw SQL -- a simulated concurrent
-    ``UPDATE`` -- where there is no model instance for the pair writer to
-    take.
-
-    Resolved through ``ref_cache`` like every other ref value, so a fixture
-    names the BASIS and never an id.
-
-    Args:
-        basis: The :class:`app.enums.SettledDayBasisEnum` member to resolve.
-
-    Returns:
-        The ``ref.settled_day_bases.id``.
-    """
-    return ref_cache.settled_day_basis_id(basis)
 
 
 def an_entered_day(day):
@@ -240,85 +182,11 @@ def an_observed_day(day):
     return SettleDay(day=day, basis=SettledDayBasisEnum.OBSERVED)
 
 
-def settle_day_columns(settled_on, basis=None):
-    """Return the settle-day COLUMN PAIR a bare-built fixture row owes.
-
-    Plan step **X-az**: ``settled_on`` and ``settled_day_basis_id`` are one
-    fact in two columns, welded by
-    ``ck_transaction_entries_settle_day_basis_pairing``'s BICONDITIONAL, so a bare
-    ``TransactionEntry(settled_on=...)`` that names only the day is an
-    ``IntegrityError`` at flush rather than a row.  A row closed with no payment
-    says one day, ``closed_on``, and owes no basis (step#6236).
-
-    Every bare builder goes through this rather than spelling the pair, for the
-    reason the app has ONE writer for it (:mod:`app.services.money_writer`): a
-    fixture that states half of a pair builds a row no door could have written, and
-    every test over that row grades a state the app cannot reach.
-
-    **The default basis is ``entered``**, which is what a bare-built settled row
-    MEANS: nobody imported a statement and nobody reconciled a balance to make
-    it, so the day is the fixture's own assertion -- exactly what a manual Mark
-    Paid records.  A suite grading the matcher's window rule passes
-    ``SettledDayBasisEnum.ASSERTED`` or ``.OBSERVED`` explicitly, because there
-    the KIND of day is the subject.
-
-    Args:
-        settled_on: The civil day, or ``None`` for a row that carries none.
-        basis: The :class:`~app.enums.SettledDayBasisEnum` member, or ``None``
-            for the ``entered`` default.  Ignored when *settled_on* is ``None``,
-            where the pair is both-NULL.
-
-    Returns:
-        ``{"settled_on": ..., "settled_day_basis_id": ...}``, ready to splat
-        into a model constructor.
-    """
-    if settled_on is None:
-        return {"settled_on": None, "settled_day_basis_id": None}
-    member = SettledDayBasisEnum.ENTERED if basis is None else basis
-    return {
-        "settled_on": settled_on,
-        "settled_day_basis_id": ref_cache.settled_day_basis_id(member),
-    }
-
-
-def figure_source_columns(member=None):
-    """Return the FIGURE-SOURCE column a bare-built purchase owes.
-
-    The figure's twin of :func:`settle_day_columns` (plan step **X-bi-3a**,
-    ruling **R-BAL39**): ``transaction_entries.figure_source_id`` is NOT NULL
-    with no default, because both of the app's writers of a movement state who
-    wrote its figure and a stored guess is the shape ruling R-IY deletes.  A
-    bare ``TransactionEntry(...)`` that says nothing is therefore an
-    ``IntegrityError`` at flush rather than a row, and every bare builder goes
-    through this rather than spelling the id.
-
-    **The default is ``typed``**, which is what a bare-built purchase MEANS:
-    nobody imported a statement line and no settle resolved it, so a person
-    stated the figure -- exactly what the entry form records.  A suite grading
-    the source itself passes ``MovementFigureSourceEnum.OBSERVED`` or
-    ``.RESOLVED`` explicitly, because there the source is the subject.
-
-    Args:
-        member: The :class:`~app.enums.MovementFigureSourceEnum` member, or
-            ``None`` for the ``typed`` default.
-
-    Returns:
-        ``{"figure_source_id": ...}``, ready to splat into the constructor.
-    """
-    chosen = MovementFigureSourceEnum.TYPED if member is None else member
-    return {"figure_source_id": ref_cache.movement_figure_source_id(chosen)}
-
-
 def transfer_side_record(db_session, transfer_id, account_id):
-    """Return the record of a transfer's side on *account_id*, or ``None``.
+    """Return the stored side of a transfer's payment on *account_id*, or ``None``.
 
-    The movement filed under that side (plan step ``balance:X-bi-6-4d-2``,
-    ruling **R-BAL88**): it hangs off the TRANSFER by ``expense_transfer_id``
-    / ``income_transfer_id``, on its endpoint, at most one per side.  It hung
-    off the side's shadow row until then (``shadow.covering_movements``).
-    Independent SQL over the side links (ruling **R-BAL167** class 4): a test
-    reading a side's record through ``transfer_legs``, the producer it
-    grades, could not catch its fault.
+    Independent SQL over the sides (ruling **R-BAL167** class 4): a test reading a side's
+    record through ``transfer_legs``, the producer it grades, could not catch its fault.
 
     **For a test of how a side is STORED, or of code handed the stored row.**  A
     test of what moved asks ``tests/_events/`` (``side_on(event_of(xfer), account)``).
@@ -329,19 +197,12 @@ def transfer_side_record(db_session, transfer_id, account_id):
         account_id: The account the side is on.
 
     Returns:
-        The side's :class:`~app.models.transaction_entry.TransactionEntry`,
-        or ``None`` when the side holds none (an unsettled side never paid,
-        or a ``$0.00`` close, ruling **R-BAL141**).
+        The :class:`~app.models.financial_event.EventSide`, or ``None`` when the transfer
+        holds no payment (one never paid, or a ``$0.00`` close, ruling **R-BAL141**).
     """
     return (
-        db_session.query(TransactionEntry)
-        .filter(
-            db.or_(
-                TransactionEntry.expense_transfer_id == transfer_id,
-                TransactionEntry.income_transfer_id == transfer_id,
-            ),
-            TransactionEntry.account_id == account_id,
-        )
+        db_session.query(EventSide)
+        .filter_by(transfer_id=transfer_id, account_id=account_id)
         .one_or_none()
     )
 
@@ -349,12 +210,9 @@ def transfer_side_record(db_session, transfer_id, account_id):
 def side_records_by_key(xfer):
     """Return ``{(transfer id, account id): record}`` for each side of *xfer* holding one.
 
-    The map ``transfer_legs.covering_movements_by_leg`` answered until
-    **ruling#1984** deleted it, built from what replaced it: each side's leg
-    reads its record off the transfer's list for that side
-    (``TransferLeg.record``), both lists loaded in one statement
-    (``transfer_legs.transfer_sides``).  The cases that asserted that
-    map assert it unchanged through this, keyed by the side's ``cell_key``,
+    Each side's leg reads its record off the transfer's event
+    (``TransferLeg.record``, **ruling#1984**), loaded in one statement
+    (``transfer_legs.transfer_sides``).  Keyed by the side's ``cell_key``,
     which is the record's account (a record's account IS its side's
     endpoint, by the side keys).
 
@@ -450,12 +308,9 @@ def press_paid_on_transfer(transfer, *, settled_amount=None, settled_on=None):
         "opening_answers": tuple(question.answer(False) for question in asked),
     }
     if settled_amount is not None:
-        # The service's key is the VALUE -- the figure and who wrote it, a
-        # person's here as the popover's would be (plan step X-bi-3e-1) --
-        # under the name the door reads; ``update_transfer`` ignores a key it
-        # does not know, so the old column-named key would settle at the plan
-        # and say nothing.
-        update_kwargs["figure"] = typed(settled_amount)
+        # Under the name the door reads: ``update_transfer`` ignores a key it
+        # does not know, so another would settle at the plan and say nothing.
+        update_kwargs["figure"] = settled_amount
     if settled_on is None:
         transfer_service.update_transfer(
             transfer.id, transfer.user_id, **update_kwargs

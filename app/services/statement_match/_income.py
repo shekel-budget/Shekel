@@ -41,13 +41,12 @@ nothing.
 
 **That argument is about a deposit and NOT about every inflow, which the schema
 no longer decides for it** (ruling **bank_import:R-II**, plan step
-``bank_import:X-gj-2b``).  It used to end *-- ``ck_transaction_entries_positive_amount``
-says so in the schema*, and that citation is now false: the CHECK is
-``amount <> 0``, so a NEGATIVE purchase is writable and a merchant credit is one
--- a refund back into the container its merchant rule names.  What still holds
-is the case this door is for: a deposit that no spending rule claims reserves
-nothing, so there is no container to file it against and income is the honest
-record.
+``bank_import:X-gj-2b``).  It used to end *-- the schema says so*, and that
+is now false: it refuses only a purchase of nothing, so a NEGATIVE purchase is
+writable and a merchant credit is one -- a refund back into the container its
+merchant rule names.  What still holds is the case this door is for: a deposit
+that no spending rule claims reserves nothing, so there is no container to file
+it against and income is the honest record.
 So this door asks the owner for no destination at all: there is nothing to pick
 between, which is why its control is a tick rather than a select.
 
@@ -116,7 +115,7 @@ import logging
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
+from app.enums import SettledDayBasisEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.account import Account
@@ -127,7 +126,6 @@ from app.services.money_writer import Made
 from app.services.pay_calendar import DerivedPeriod
 from app.services.scenario_resolver import require_baseline_scenario
 from app.services.settle_day import SettleDay
-from app.services.stated_figure import StatedFigure
 from app.services.status_seam import reject_future_settle_day
 from app.utils.log_events import (
     BUSINESS,
@@ -147,7 +145,7 @@ from ._creations import (
 from ._offers import merchant_label
 from ._placement import inflow_placement_for
 from ._rules import LinePipeline, is_inflow
-from ._resolve import load_lines
+from ._resolve import load_line
 from ._scope import ReviewScope
 from ._subjects import CandidateRow
 from ._uncategorized import MovementToRecord, mint_uncategorized
@@ -183,7 +181,7 @@ def _load_line(
     """Return the submitted line, refusing one this door may not record.
 
     **The account scope and the already-matched refusal are
-    :func:`~._resolve.load_lines`'**, not restated here, for the reason
+    :func:`~._resolve.load_line`'s**, not restated here, for the reason
     :func:`~._create._load_line` gives: *is this line on this account, and has
     something already claimed it* has to be ONE answer, or it is two places for
     a refusal to stop firing.
@@ -238,9 +236,7 @@ def _load_line(
     Raises:
         ValidationError: On any of the three.
     """
-    line = load_lines(
-        scope.account_id, frozenset({creation.line_id}), for_write=True,
-    )[0]
+    line = load_line(scope.account_id, creation.line_id, for_write=True)
     if answers.pipeline_of(line) is LinePipeline.INCOME:
         return line
     if not is_inflow(line.amount):
@@ -321,9 +317,7 @@ def _redeemed(
         db.session.get(Account, scope.account_id), period,
         Redemption(
             on=line.posted_on,
-            paid_out=StatedFigure(
-                amount=amount, source=MovementFigureSourceEnum.OBSERVED,
-            ),
+            paid_out=amount,
             # The merchant's own name, for the reason a purchase takes it
             # (:func:`~._create.create_purchase_from_line`), and bounded as
             # that one is.
@@ -535,7 +529,7 @@ def record_income_from_line(
     accepted = record_match(
         scope,
         MatchContent(
-            lines=[line], rows=[wrote.candidate], created=wrote.created,
+            line=line, rows=[wrote.candidate], created=wrote.created,
         ),
         # **A rule CAN reach this door since plan step
         # ``bank_import:X-gj-2a``** (ruling **R-HT(a)**), where it was a

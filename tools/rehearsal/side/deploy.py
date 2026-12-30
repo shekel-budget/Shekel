@@ -18,9 +18,8 @@ environment carries from the side's image, its ``Dockerfile``, so local time rea
 ``time.monotonic()`` is not frozen, so a timeout still runs out.  What no pin here reaches is
 PostgreSQL's clock: every row stamp is the server's ``now()``, so a row a deploy writes carries
 the moment the deploy ran (``kit_design/design_corrections.md`` entry 1), and a column that
-defaults to ``CURRENT_DATE`` (``budget.transaction_entries.purchased_on``,
-``budget.escrow_components.effective_date``) takes the cluster's real day in UTC, not the pinned
-one, in a row a deploy inserts without setting it.
+defaulted to ``CURRENT_DATE`` would take the cluster's real day in UTC, not the pinned one, in a
+row a deploy inserts without setting it.  No column does since step#7254.
 
 THE STEP RUNS AS ``python -m scripts.init_database`` HAS IT, as ``scripts/deploy.sh`` starts it:
 as ``__main__``, with ``__file__`` its absolute path, the argument list naming only it, and

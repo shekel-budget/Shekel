@@ -58,7 +58,6 @@ from app.services.money_moved import (
 )
 from app.services.pay_calendar import calendar_for
 from app.services.settle_day import SettleDay
-from app.services.statement_match import accept_match
 from app.services.transfer_legs import TransferLeg, parent_of, transfer_sides
 from app.utils.dates import display_today
 from tests._cards import add_card
@@ -76,9 +75,7 @@ from tests._events import (
 )
 from tests._filed_lines import filed_by
 from tests._ledger_rows import an_assertion
-from tests._match_submission import a_submission
 from tests._plans import a_plan, day_of, savings_of
-from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     a_later_period,
@@ -483,9 +480,9 @@ class TestWhatAPlanHolds:
         assert _one(purchases_of(world.groceries), "Target run").version == 2
 
     def test_the_loads(self, world):
-        """``recorded_load`` brings every plan's record in one statement.
+        """``recorded_load`` brings every plan's record in one statement; a transfer reads its own.
 
-        A transfer needs none.
+        A page of transfers reads theirs together (``preload_side_records``).
         """
         ids = [world.groceries.id, world.electric.id, world.paycheck.id]
         transfer_id = world.transfer.id
@@ -506,7 +503,8 @@ class TestWhatAPlanHolds:
 
         transfer = db.session.get(Transfer, transfer_id)
         figure, statements = capture_sql_statements(lambda: spent_on(transfer))
-        assert (figure, statements) == (Decimal("500.00"), [])
+        # What moved, and the share of it that says how much.
+        assert (figure, len(statements)) == (Decimal("500.00"), 2)
 
 
 def test_the_balance_it_was_ticked_in(world, seed_user):
@@ -731,7 +729,7 @@ class TestWhatABankLineExplains:
 
 
 class TestTheMatchARecordIsIn:
-    """``matches_of``: the lines a page names an item by, and where their match is undone."""
+    """``matches_of``: the line a page names an item by, and where their match is undone."""
 
     def test_each_side_of_a_transfer_is_in_its_own_accounts(self, world, seed_user):
         """Checking's line on day 4 and Savings' on day 5, two matches of one transfer."""
@@ -743,14 +741,14 @@ class TestTheMatchARecordIsIn:
         assert {
             account_id: (
                 match.account_id, match.filed_at_import, match.others,
-                [(line.posted_on, line.amount) for line in match.lines],
+                (match.line.posted_on, match.line.amount),
             ) for account_id, match in found.items()
         } == {
             world.checking.id: (
-                world.checking.id, False, 0, [(day_of(seed_user, 4), Decimal("-500.00"))],
+                world.checking.id, False, 0, (day_of(seed_user, 4), Decimal("-500.00")),
             ),
             world.savings.id: (
-                world.savings.id, False, 0, [(day_of(seed_user, 5), Decimal("500.00"))],
+                world.savings.id, False, 0, (day_of(seed_user, 5), Decimal("500.00")),
             ),
         }
 
@@ -769,27 +767,9 @@ class TestTheMatchARecordIsIn:
         assert found[kroger] == found[electric]
         assert found[kroger].match_id == undone_by(match_on(line.id))
         assert found[kroger].others == 1
-        assert found[kroger].lines == (
-            NamedLine(line_id=line.id, posted_on=line.posted_on, amount=Decimal("-160.25")),
+        assert found[kroger].line == NamedLine(
+            line_id=line.id, posted_on=line.posted_on, amount=Decimal("-160.25"),
         )
-
-    def test_one_thing_that_is_two_lines(self, world, seed_user):
-        """Kroger's $40.25 taken as $30.25 and $10.00, the later imported first: by their day."""
-        later, earlier = (
-            _line(seed_user, world.checking, amount, day_of(seed_user, day))
-            for amount, day in (("-30.25", 5), ("-10.00", 3))
-        )
-        (kroger,) = [
-            one for one in events.purchases_of(world.groceries)
-            if one.amount == Decimal("40.25")
-        ]
-        scope = a_scope(seed_user)
-        accept_match(a_submission(scope, lines=[later, earlier], entries=[kroger]), scope)
-
-        match = matches_of((kroger.ref,))[kroger.ref]
-
-        assert [line.line_id for line in match.lines] == [earlier.id, later.id]
-        assert match.others == 0
 
     def test_one_an_import_filed_says_so(self, seed_user):
         """A rule's own match is listed on another tab than one the owner accepted."""

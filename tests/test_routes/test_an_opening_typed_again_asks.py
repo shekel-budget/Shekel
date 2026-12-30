@@ -35,6 +35,7 @@ from app.services.cash_anchor_service import apply_anchor_true_up
 from app.services.cash_ledger import account_opening_fact, governing_anchor
 from app.services.transfer_legs import transfer_sides
 from app.services.transfer_service import BalanceAnswer
+from tests._events import event_of, side_on
 from tests._held_clock import held_at
 from tests._settle_days import press_paid_on_transfer
 from tests._statement_forms import form_fields, reconcile_offerable
@@ -466,6 +467,7 @@ class TestWhatItSaysMayBeDatedByThatDay:
             payment, edit.seed_user["user"].id, balance_answer=BalanceAnswer(last, False),
         )
         db.session.commit()
-        assert db.session.get(Transfer, payment).after_balance_id == last
+        paid = db.session.get(Transfer, payment)
+        assert side_on(event_of(paid), edit.account).after_balance_id == last
 
         assert self._says(edit) == "today's"

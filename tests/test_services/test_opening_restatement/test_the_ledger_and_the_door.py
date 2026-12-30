@@ -23,7 +23,7 @@ from tests._ledger_reads import (
     trueup_lines,
     unbudgeted_lines,
 )
-from tests._test_helpers import account_never_asserted, match_two_lines
+from tests._test_helpers import account_never_asserted, match_a_line
 
 from ._helpers import _ONE_DAY, _cash_account, _opening_count, _linked_ledger_total
 
@@ -219,10 +219,7 @@ class TestTheDoorRefusesAMatchedLineItWouldSwallow:
             ))
             db.session.commit()
             early = opened + timedelta(days=10)
-            match_two_lines(
-                seed_user, account,
-                early, early + timedelta(days=10),
-            )
+            match_a_line(seed_user, account, early)
             assert earliest_recorded_movement_day(account.id) is None, (
                 "this case isolates the MATCHED-LINE bound; a movement would "
                 "make the bound beside it refuse first"
@@ -266,10 +263,7 @@ class TestTheDoorRefusesAMatchedLineItWouldSwallow:
             ))
             db.session.commit()
             early = opened + timedelta(days=10)
-            match_two_lines(
-                seed_user, account,
-                early, early + timedelta(days=10),
-            )
+            match_a_line(seed_user, account, early)
 
             outcome = apply_opening_restatement(
                 account=account,

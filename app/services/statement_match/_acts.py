@@ -1,11 +1,11 @@
 """How an accepted act is READ whole, and the two questions asked of one.
 
-An act is only readable with BOTH its relations and what each of them names, and
+An act is only readable with its bank line, what it names and what it made, and
 two readers need exactly that: the register's accepted list
 (:mod:`._accepted_view`) and the undo (:mod:`._undo_plan`).  What both share is
 here: the loader (:data:`_WHOLE_ACT`), which the undo asks for the acts it ends
-(:func:`acts_of`) and the register for the newest (:func:`newest_acts`), the invariant it
-narrows on (:data:`NAMES_A_BANK_LINE`), and what an act NAMES, first as the records
+(:func:`acts_of`) and the register for the newest (:func:`newest_acts`),
+and what an act NAMES, first as the records
 themselves (:func:`shares_named`, step#6233) and then as the plan items and
 purchases they are (:func:`named_rows`).  Nothing here writes.
 
@@ -15,29 +15,25 @@ rows out for the two folds that hold them, no Flask import.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Sequence
 
 from sqlalchemy.orm import Query, selectinload
 
 from app.extensions import db
-from app.models.statement_match import (
-    StatementMatch,
-    StatementMatchCreation,
-    StatementMatchMember,
-)
-from app.models.transaction_entry import TransactionEntry
+from app.models.financial_event import EventShare, FinancialEvent
+from app.models.statement_match import StatementMatch, StatementMatchCreation
 from app.services import transfer_legs
 from app.services.money_moved import Share, recorded_load, shares_in_hand
 
-#: How to load an act WHOLE -- its two relations and the row each of them
-#: names -- in one option list both of its readers share.
+#: How to load an act WHOLE -- its line, what it names and what it made -- in
+#: one option list both of its readers share.
 #:
 #: **The subjects are loaded through the act rather than fetched back by id**
 #: (finding **bank_import:N-358**, plan step ``bank_import:X-gf-2``).  Two
-#: readers used to collect the ids off the members and creations and SELECT
+#: readers used to collect the ids and SELECT
 #: them by primary key alone; the scope travels in these joins instead
-#: (:class:`~app.models.statement_match.StatementMatchMember`), so a scoped act
-#: can only ever hand back its own account's lines and movements, and its own
+#: (:class:`~app.models.statement_match.StatementMatch`), so a scoped act
+#: can only ever hand back its own account's line and money, and its own
 #: owner's created rows.
 #:
 #: **It is also what deleted the WARM.**  The undo reached each
@@ -53,63 +49,27 @@ from app.services.money_moved import Share, recorded_load, shares_in_hand
 #: loaded for no reader: a record is worth its own amount (step#6233), where each
 #: was priced until then by everything paid on its bill.
 _WHOLE_ACT = (
-    selectinload(StatementMatch.members).selectinload(
-        StatementMatchMember.line,
-    ),
+    selectinload(StatementMatch.line),
     # What ``shares_in_hand`` reads to say what a record was for, published by
     # ``transfer_legs`` because which links a record's plan is found by is that
     # package's to name.
-    selectinload(StatementMatch.members).selectinload(
-        StatementMatchMember.entry,
-    ).options(*transfer_legs.movement_parent_loads()),
+    selectinload(StatementMatch.sides).options(*transfer_legs.movement_parent_loads()),
     selectinload(StatementMatch.creations).selectinload(
         StatementMatchCreation.transaction,
     ).options(recorded_load()),
     # A purchase the act made, and what its envelope holds: whether the envelope
     # still lets a purchase go turns on it (``entry_service``'s refusal).
     selectinload(StatementMatch.creations).selectinload(
-        StatementMatchCreation.entry,
-    ).joinedload(TransactionEntry.transaction).options(recorded_load()),
+        StatementMatchCreation.event,
+    ).joinedload(FinancialEvent.shares).joinedload(
+        EventShare.transaction,
+    ).options(recorded_load()),
     # A transfer the act made (task#5267): the register keys it by its two
     # legs (``_accepted_view._made_by``), which read its endpoints.
     selectinload(StatementMatch.creations).selectinload(
         StatementMatchCreation.transfer,
     ),
 )
-
-#: An accepted act NAMES AT LEAST ONE BANK LINE, as a clause a query can carry.
-#:
-#: **The invariant, stated once where SQL can apply it** (plan step
-#: ``bank_import:X-gj-1c``, finding **bank_import:N-389**).  It was asked in
-#: two languages: the register's fold skipped a lineless act in
-#: Python, while :func:`~._accepted_view.accepted_counts` counted the table
-#: and skipped nothing.  A caption is derived from the second and a tab from
-#: the first, so one such act made the Reconcile screen's Explained caption
-#: one higher than the tab could draw -- measured on a planted act 2026-08-31:
-#: caption ``1``, rendered ``0``, withheld ``0``.
-#:
-#: **It narrows the LOADER rather than guarding the fold**, which is what
-#: deletes the Python guard instead of adding a second one beside it: an act
-#: with no line has no day (``max()`` over an empty side), no amount and no
-#: wording, so it is not a card and never was -- and a reader that cannot
-#: receive one needs no arm for it.  The three guarantees that make the state
-#: unreachable in the first place are ``record_match``'s refusal at the one
-#: writer, ``fk_statement_match_members_line_account`` no longer cascading,
-#: and migration ``e4a7c0f13b92`` having deleted the acts that already held
-#: none.  This is the fourth and the only one a reader can apply: a foreign
-#: key cannot see an absence.
-#:
-#: **Reaching one is still an ALARM rather than a silence**, and skipping
-#: silently was the original defect (two adversarial reviews, 2026-08-20): the
-#: act goes on explaining its records (``money_moved.explained``), so those
-#: can never be matched again and no release control exists to free them.
-#: :func:`~._accepted_view.accepted_counts` counts the acts this clause
-#: EXCLUDES in the same aggregate it counts the ones it admits, and logs them
-#: at ERROR -- one query, on the page that reads both numbers.
-NAMES_A_BANK_LINE = StatementMatch.members.any(
-    StatementMatchMember.bank_statement_line_id.isnot(None),
-)
-
 
 
 def shares_named(matches: Sequence[StatementMatch]) -> dict[int, list[Share]]:
@@ -122,38 +82,30 @@ def shares_named(matches: Sequence[StatementMatch]) -> dict[int, list[Share]]:
     asking it act by act would send one for each.
 
     Args:
-        matches: The acts, their members and the members' records loaded
-            (:data:`_WHOLE_ACT`).
+        matches: The acts, their records loaded (:data:`_WHOLE_ACT`).
 
     Returns:
-        ``{act id: its records' shares}``, each list in its act's own order and
-        empty for an act naming none.
+        ``{act id: its records' shares}``, each list in the order of the act's
+        ``sides``.
     """
-    named = [
-        (match.id, member.entry) for match in matches for member in match.members
-        if member.transaction_entry_id is not None
-    ]
-    of: dict[int, list[Share]] = {match.id: [] for match in matches}
-    for (match_id, _), share in zip(
-        named, shares_in_hand([entry for _, entry in named]), strict=True,
-    ):
-        of[match_id].append(share)
-    return of
+    shares = iter(shares_in_hand([side for match in matches for side in match.sides]))
+    return {match.id: [next(shares) for _ in match.sides] for match in matches}
 
 
 def named_rows(
-    shares: Iterable[Share],
+    match: StatementMatch, shares: Sequence[Share],
 ) -> "tuple[set[int | tuple[int, int]], set[int]]":
-    """Return the plan items and purchase ids an act NAMES by its records.
+    """Return the plan items an act NAMES by its records, and the events of its purchases.
 
     A row the act made that is in one of these sets is a SUBJECT, what the act is
-    about, and one in neither is a CONTAINER.  Derived from the act's members
+    about, and one in neither is a CONTAINER.  Derived from the act's records
     rather than stored, because they are the one statement of what it names.
 
     **A plan is named through its PAYMENT** (rulings **R-CC43**, **R-CC45**): the
     residual a group made and the bill the owner ticked are named by the payment
-    each holds, so the record of a residual's making meets its member.  A PURCHASE
-    names itself and not its envelope, which is a container (ruling **R-GG**).
+    each holds, so the record of a residual's making meets its payment.  A PURCHASE
+    names itself, by its event, and not its envelope, which is a container (ruling
+    **R-GG**).
 
     **A plan is named by** ``transfer_legs.cell_key`` (ruling **R-BAL87**): a
     row's ``id``, or for a transfer's side its LEG, the ``(transfer id, account
@@ -164,16 +116,17 @@ def named_rows(
     (``AcceptedGroup.verb``).
 
     Args:
-        shares: The act's records (:func:`shares_named`).
+        match: The act.
+        shares: Its records (:func:`shares_named`).
 
     Returns:
-        ``(items, purchase_ids)``.
+        ``(items, event ids)``.
     """
     items = set()
     purchases = set()
-    for share in shares:
+    for side, share in zip(match.sides, shares, strict=True):
         if share.is_purchase:
-            purchases.add(share.side.id)
+            purchases.add(side.event_id)
         else:
             items.add(transfer_legs.cell_key(share.plan))
     return items, purchases
@@ -190,7 +143,7 @@ def acts_of(
         match_ids: The acts.
 
     Returns:
-        Those of them that are this owner's on this account and name a bank line, loaded
+        Those of them that are this owner's on this account, loaded
         whole (:data:`_WHOLE_ACT`).  Fewer than were asked for where one is not, which the
         undo refuses.
     """
@@ -238,12 +191,6 @@ def _the_accounts(owner_id: int, account_id: int) -> Query:
     (``fk_statement_matches_owner``), so the second column can only ever be redundant.  Named by
     adversarial security review 2026-08-24.
 
-    **It returns only acts that NAME A BANK LINE** (:data:`NAMES_A_BANK_LINE`, plan step
-    ``bank_import:X-gj-1c``), which makes an act with no day, no amount and no wording
-    unreachable by every reader; :func:`~._accepted_view.accepted_counts` shares the clause, so
-    a tab's caption and the cards under it are one set.  Such an act is still an ALARM: see that
-    clause for where the ERROR is raised.
-
     Args:
         owner_id: The user the route proved owns the account.
         account_id: The account.
@@ -257,7 +204,6 @@ def _the_accounts(owner_id: int, account_id: int) -> Query:
         .filter(
             StatementMatch.account_id == account_id,
             StatementMatch.user_id == owner_id,
-            NAMES_A_BANK_LINE,
         )
         .order_by(StatementMatch.created_at.desc(), StatementMatch.id.desc())
     )

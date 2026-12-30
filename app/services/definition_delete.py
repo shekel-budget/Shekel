@@ -28,7 +28,7 @@ on, the account door's history arm archives on for its rule-less
 definitions' live rows (the database refusing a hidden one holding one,
 rulings **R-CC89**, **R-CC92**), and the row door removes through
 :func:`app.services.money_writer.remove` before it gets here -- and the database
-refuses the delete otherwise (``fk_transaction_entries_transaction_id``, NO
+refuses the delete otherwise (``fk_financial_event_shares_plan``, NO
 ACTION).  Until that step the movements CASCADED with their rows, and this act
 reversed each purchase's postings first so their legs would not strand; a row
 holds a posting only through a dated purchase, so with no movement in scope

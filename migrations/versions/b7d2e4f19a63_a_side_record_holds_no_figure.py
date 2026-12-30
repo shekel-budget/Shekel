@@ -33,7 +33,7 @@ revision deletes the copy, so the figure has ONE home (rulings **R-BAL365**,
      record's amount and source are EMPTY, every other movement's are
      filled.  ``ck_transaction_entries_positive_amount`` stays (a NULL
      passes it).
-  4. It installs the band's figure arm (:mod:`app.side_band_infrastructure`,
+  4. It installs the band's figure arm (:mod:`migrations._side_band_infrastructure`,
      literal arms ``(BAND_ARM, FIGURE_ARM)``): at commit, a figure above zero
      is recorded on both sides, no figure or ``0.00`` on neither; a settled
      transfer states its figure; a transfer not settled never holds ``0.00``
@@ -50,7 +50,7 @@ for it.
 from alembic import op
 import sqlalchemy as sa
 
-from app.side_band_infrastructure import (
+from migrations._side_band_infrastructure import (
     BAND_ARM,
     FIGURE_ARM,
     apply_side_band_infrastructure,

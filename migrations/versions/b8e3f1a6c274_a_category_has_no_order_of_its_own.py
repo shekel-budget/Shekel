@@ -19,6 +19,8 @@ nothing reads this.
 group and then item, as it listed every category added after sign-up.  The numbers a sign-up gave
 are not put back: they are the order of a list in the older app's code, and no owner chose one.
 
+Review: Josh, 2026-12-29 -- APPROVED (ruling#7667): it drops one column, and the Categories
+settings page reads A to Z.
 """
 
 import sqlalchemy as sa

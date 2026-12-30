@@ -74,6 +74,7 @@ from app.services.recurrence import (
     ResolvedRecurrence,
 )
 from app.services.scenario_resolver import get_baseline_scenario
+from app.services.tried_purchase import TriedPurchase
 
 from ._asset_contributions import ContributionInputs
 from ._asset_fold import ModelledFold
@@ -94,10 +95,10 @@ from ._unpaid import Unpaid
 class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=too-many-instance-attributes
     """One read pass's pinned as-of, scenario, and memoized derivations.
 
-    Pylint: ``too-many-instance-attributes`` (24/7) -- suppressed because the
-    twenty-four ARE one read pass's state and there is no smaller cohesive
-    object inside them: three PINS (``user_id`` / ``scenario`` / ``as_of``) and
-    twenty-one
+    Pylint: ``too-many-instance-attributes`` (25/7) -- suppressed because the
+    twenty-five ARE one read pass's state and there is no smaller cohesive
+    object inside them: four PINS (``user_id`` / ``scenario`` / ``as_of`` /
+    ``tried``) and twenty-one
     MEMOS, each keyed by the thing it is a derivation of.  Bundling the memos
     behind a nested record would put an access level in front of state the
     seam fills from five different modules while creating a second object with
@@ -118,7 +119,8 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
     loaded and walked once), balance:**step#4143** (each account's stored
     contribution feed, and each modelled fold per lever set) and
     recurrence:**R16-f** (each loan's record, parted by the pass's as-of), 24 at
-    step#5219 (what the owner has unpaid, :attr:`unpaid`);
+    step#5219 (what the owner has unpaid, :attr:`unpaid`), and 25 at step#7085 (the
+    purchase the owner is trying, :attr:`tried`);
     plan step **X-i1** raises it further, because that step's remaining inputs
     (the
     standing extra, the contractual schedule) are memos of exactly this kind.
@@ -129,13 +131,13 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
     ``_timelines``: each time a memo had joined without it being updated, which is the class
     of claim this file's own ``scenario_id`` docstring already warns about.*
 
-    Frozen: the pinned inputs (``user_id`` / ``scenario`` / ``as_of``) cannot be
-    reassigned mid-pass, which is the whole point -- a producer that could move
-    the as-of under its consumers would reintroduce the multi-clock problem this
-    object exists to kill.  The memo caches are mutable dicts held BY the frozen
-    object (excluded from ``eq`` / ``repr``): derived state, not identity, so two
-    contexts with the same pins are equal whether or not either has resolved a
-    loan yet.
+    Frozen: the pinned inputs (``user_id`` / ``scenario`` / ``as_of`` /
+    ``tried``) cannot be reassigned mid-pass, which is the whole point -- a
+    producer that could move the as-of under its consumers would reintroduce the
+    multi-clock problem this object exists to kill.  The memo caches are mutable
+    dicts held BY the frozen object (excluded from ``eq`` / ``repr``): derived
+    state, not identity, so two contexts with the same pins are equal whether or
+    not either has resolved a loan yet.
 
     **SEVEN derivations this class owns, seven it stores in PUBLIC caches, and
     THREE in PRIVATE ones.**  A loan's RECORD (:meth:`loan_record`), the WALK
@@ -258,6 +260,14 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
         as_of: The resolver's NOW for this pass -- the date each loan is
             RESOLVED at.  Not the date an account is VALUED at (see the module
             docstring).
+        tried: The purchase the owner is trying
+            (:class:`~app.services.tried_purchase.TriedPurchase`, step#7085), or
+            ``None``, which every pass but one answering "can I afford it?" holds.
+            Every balance this pass gives counts it, and nothing is written for it.
+            **A pass with one is always opened by** :meth:`build`, never by
+            ``dataclasses.replace`` on a pass without: that copies the memos below
+            into the new pass, already filled, so both would answer one fold and the
+            purchase would seem to cost nothing.
         loans: The read pass's per-loan resolution cache, keyed by ``account.id``
             and FILLED by the seam's
             :func:`~app.services.balance_at._resolution.resolved_loan` (this module
@@ -438,6 +448,7 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
     user_id: int
     scenario: Scenario | None
     as_of: date
+    tried: TriedPurchase | None = None
     _records: dict[int, LoanRecordAsOf] = field(
         default_factory=dict, repr=False, compare=False,
     )
@@ -504,7 +515,10 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
     )
 
     def __post_init__(self) -> None:
-        """Refuse a pass whose scenario belongs to a different owner.
+        """Refuse a pass whose pins do not belong together.
+
+        A scenario of a different owner, or a purchase being tried that this pass could
+        not count (:meth:`_require_countable`).
 
         **The other half of X-i4's binding, and finding N-354's own sentence one
         field over.**  That row says ``BalanceContext`` "pins a ``user_id`` and
@@ -528,8 +542,12 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
         :func:`~._memoize.require_scenario` names, not a foreign one.
 
         Raises:
-            ForeignAccountError: When ``scenario`` belongs to another owner.
+            ForeignAccountError: When ``scenario``, or the account of the purchase being
+                tried, belongs to another owner.
+            ValueError: The purchase is tried on a day before :attr:`as_of`.
         """
+        if self.tried is not None:
+            self._require_countable(self.tried)
         if self.scenario is not None and self.scenario.user_id != self.user_id:
             raise ForeignAccountError(
                 f"read pass for user {self.user_id} was built with scenario "
@@ -540,9 +558,38 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
                 f"baseline"
             )
 
+    def _require_countable(self, tried: TriedPurchase) -> None:
+        """Refuse a purchase being tried that is another owner's, or that is in the past.
+
+        The fold adds the purchase to the plan of the account it names, and no pass folds
+        another owner's account, so one of those would be counted nowhere and read as
+        affordable.  One dated before the pass's day is no longer a question: it was made,
+        and is written down as what it was, or it was not.
+
+        Args:
+            tried: The purchase.
+
+        Raises:
+            ForeignAccountError: Its account belongs to another owner.
+            ValueError: Its day is before :attr:`as_of`.
+        """
+        if tried.account.user_id != self.user_id:
+            raise ForeignAccountError(
+                f"read pass for user {self.user_id} was given a purchase to try from "
+                f"account {tried.account.id}, which belongs to user "
+                f"{tried.account.user_id}. This pass folds its own owner's accounts alone, "
+                f"so the purchase would be counted nowhere"
+            )
+        if tried.day < self.as_of:
+            raise ValueError(
+                f"a purchase tried on {tried.day} is before {self.as_of}, the day this read "
+                f"pass is held at. Try it on {self.as_of} or later"
+            )
+
     @classmethod
     def build(
         cls, user_id: int, as_of: date | None = None,
+        tried: TriedPurchase | None = None,
     ) -> "BalanceContext":
         """Build a context for *user_id*, resolving the baseline scenario once.
 
@@ -561,14 +608,20 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
                 a caller whose civil window is display-timezone-bound (the
                 analytics Taxes tab), which previously supplied a date that
                 ``generate_debt_schedules`` silently discarded.
+            tried: The purchase the owner is trying (:attr:`tried`), or ``None``.
 
         Returns:
             The :class:`BalanceContext` for this read pass.
+
+        Raises:
+            ForeignAccountError: As :meth:`_require_countable`.
+            ValueError: As :meth:`_require_countable`.
         """
         return cls(
             user_id=user_id,
             scenario=get_baseline_scenario(user_id),
             as_of=as_of if as_of is not None else date.today(),
+            tried=tried,
         )
 
     @property
@@ -781,6 +834,7 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
             self._amount_bases[scenario_id] = amount_basis(
                 self.paychecks(), scenario_id, self._loan_calendars,
                 card_payments=partial(card_payment_price, ctx=self),
+                tried=self.tried,
             )
         return self._amount_bases[scenario_id]
 

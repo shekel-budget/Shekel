@@ -62,6 +62,7 @@ from decimal import Decimal
 
 from app.services.money_moved import Share
 from app.services.transfer_legs import PlanItem, PlanParent, parent_of
+from app.services.tried_purchase import TriedPurchase
 from app.services.unpaid_item import UnpaidSide
 from app.utils.balance_predicates import is_projected
 
@@ -73,10 +74,13 @@ from ._inputs import _load_inputs
 #: What a parent no longer projected moves the plan by.
 _NOTHING = Decimal("0.00")
 
+#: What a plan can hold, saved or not.
+_Planned = UnpaidSide | PlanItem | Share | TriedPurchase
+
 
 def planned_deltas(
-    items: Iterable[UnpaidSide | PlanItem | Share], basis: AmountBasis,
-) -> "dict[UnpaidSide | PlanItem | Share, Decimal]":
+    items: Iterable[_Planned], basis: AmountBasis,
+) -> "dict[_Planned, Decimal]":
     """Return what each still-planned item moves its account by, keyed by the item.
 
     **The amount model's door onto a whole plan** (task#4541,
@@ -89,7 +93,7 @@ def planned_deltas(
     of one item and a plan of a thousand cost the same statements, a plan
     missing nothing costs none, and the pricing after it runs no query.
 
-    **The plan holds three kinds** (plan step ``balance:X-bi-4a``), each
+    **The plan holds four kinds** (plan step ``balance:X-bi-4a``), each
     with its own figure:
 
     * a :class:`~app.services.money_moved.Share` on its way -- a purchase
@@ -97,6 +101,9 @@ def planned_deltas(
       account by its own signed figure, whatever its parent's status, a
       Cancelled one's included (step#6230): its parent's status is not what
       puts it in the plan;
+    * the purchase the owner is trying
+      (:class:`~app.services.tried_purchase.TriedPurchase`, step#7085), which
+      has no parent, moves it DOWN by what it costs;
     * an account's side of something unpaid
       (:class:`~app.services.unpaid_item.UnpaidSide`), or the row or
       :class:`~app.services.transfer_legs.TransferLeg` saved for it, is
@@ -137,7 +144,8 @@ def planned_deltas(
 
     Args:
         items: The plan's items -- sides of unpaid items, still-Projected rows,
-            transfer legs and movements in flight, in any mixture, loaded in
+            transfer legs, movements in flight and a purchase being tried, in
+            any mixture, loaded in
             whatever shape the caller's own reads needed.  They may span
             accounts, but every one
             must belong to *basis*'s owner and scenario.
@@ -162,7 +170,7 @@ def planned_deltas(
     _load_inputs(
         [
             _parent_of(item) for item in items
-            if not isinstance(item, Share)
+            if not isinstance(item, Share | TriedPurchase)
         ],
         PROJECTION,
     )
@@ -174,13 +182,12 @@ def _parent_of(item: UnpaidSide | PlanItem) -> PlanParent:
     return parent_of(item.plan if isinstance(item, UnpaidSide) else item)
 
 
-def _planned_delta(
-    item: UnpaidSide | PlanItem | Share, basis: AmountBasis,
-) -> Decimal:
+def _planned_delta(item: _Planned, basis: AmountBasis) -> Decimal:
     """Return what one plan item moves its account by -- :func:`planned_deltas`' rule.
 
     Args:
-        item: A side of an unpaid item, a row, a transfer leg or a movement in flight.
+        item: A side of an unpaid item, a row, a transfer leg, a movement in flight or a
+            purchase being tried.
         basis: The read pass's amount basis.
 
     Returns:
@@ -190,6 +197,8 @@ def _planned_delta(
     if isinstance(item, Share):
         # Money that moved, signed already: ``-figure`` under an envelope.
         return item.amount
+    if isinstance(item, TriedPurchase):
+        return -item.amount
     parent = _parent_of(item)
     if not is_projected(parent):
         return _NOTHING

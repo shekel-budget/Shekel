@@ -10,16 +10,14 @@ than a claim two modules keep: :func:`_resolve_visible_window` is the ONE
 answer to "which paycheck is the owner in, and which columns from there",
 :func:`_build_grid_view` is the ONE seam call every surface reads its columns
 from (ruling R-K), :func:`_accrual_row_label` is the ONE word all three
-surfaces name the modelled-return row with (ruling R-AI / R-P),
-:func:`_resolve_low_balance_threshold` is the ONE cut-off the yellow balance
-cells test against, and :func:`_waiting_payments` is what the note under the
-balance says.
+surfaces name the modelled-return row with (ruling R-AI / R-P), and
+:func:`_waiting_payments` is what the note under the balance says.  The cut-off the
+yellow balance cells test against is :func:`app.routes._low_balance.low_balance_threshold`,
+the calendar's too.
 
 A helper used by exactly one half lives in that half instead; this module is
 the intersection, not a junk drawer.
 """
-
-from flask_login import current_user
 
 from app.models.account import Account
 from app.services import balance_at, cash_ledger
@@ -76,35 +74,6 @@ def _resolve_visible_window(
     return current_period, calendar.window(
         current_period.period_index + start_offset, num_periods,
     )
-
-
-# Whole-dollar threshold used to flag a projected balance as "low"
-# (the dashed line on the dashboard chart, the yellow balance cells on
-# the grid) when the requesting user has no ``UserSettings`` row at all.
-# Mirrors ``UserSettings.low_balance_threshold``'s NOT NULL server
-# default of 500: with a settings row the column always carries a
-# concrete value, so this constant only covers the row-absent edge
-# case (an owner whose registration-time settings row is somehow
-# missing) -- never the previous "value is NULL" branch, which the
-# column constraint now forbids.
-_DEFAULT_LOW_BALANCE_THRESHOLD = 500
-
-
-def _resolve_low_balance_threshold() -> int:
-    """Return the current user's low-balance threshold for grid rendering.
-
-    Reads ``current_user.settings.low_balance_threshold`` -- a NOT NULL
-    integer column, so it always carries a value when a settings row
-    exists.  Falls back to :data:`_DEFAULT_LOW_BALANCE_THRESHOLD` only
-    when the user has no settings row at all, so the grid's
-    ``bal < low_balance_threshold`` cell comparison always has a
-    concrete integer to test against.  Shared by the page and both of its
-    reads, which render the same threshold-aware balance cells.
-    """
-    settings = current_user.settings
-    if settings is None:
-        return _DEFAULT_LOW_BALANCE_THRESHOLD
-    return settings.low_balance_threshold
 
 
 def _build_grid_view(cash_flow: CashFlowSet | None, balance_ctx):

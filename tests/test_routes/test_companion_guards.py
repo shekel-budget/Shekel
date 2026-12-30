@@ -37,6 +37,8 @@ class TestCompanionGuardedRoutes:
     """
 
     @pytest.mark.parametrize("url", [
+        "/afford",
+        "/afford/unplanned",
         "/grid",
         "/templates",
         "/settings",

@@ -40,6 +40,7 @@ from app.services.pay_calendar import DerivedPeriod
 from app.utils.auth_helpers import require_owner
 from app.utils.digit_strings import integer_arg
 
+from app.routes._low_balance import low_balance_threshold
 from app.routes._render_helpers import render_cells_in
 from app.routes.grid._bp import grid_bp
 from app.routes.grid._figures import _phone_figures, _read_figures
@@ -47,7 +48,6 @@ from app.routes.grid._rows import _build_grid_row_data
 from app.routes.grid._shared import (
     _accrual_row_label,
     _build_grid_view,
-    _resolve_low_balance_threshold,
     _resolve_visible_window,
     _waiting_payments,
 )
@@ -176,7 +176,7 @@ def table_figures():
         columns=view.columns,
         row_flags=view.row_flags(periods),
         accrual_label=_accrual_row_label(base.account),
-        low_balance_threshold=_resolve_low_balance_threshold(),
+        low_balance_threshold=low_balance_threshold(),
     )
 
 

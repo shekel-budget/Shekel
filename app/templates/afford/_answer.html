@@ -1,0 +1,138 @@
+{# The answer to "Can I afford it?" (step#7085): the verdict, its reason in words, the lowest
+   checking gets with the purchase and without it, and each paycheck's end both ways.
+
+   Every figure and day is services.purchase_answer's; the words are drawn here.
+
+   Context:
+     asked -- the purchase, as routes/afford.py read it
+     answer -- services.purchase_answer.PurchaseAnswer
+     unplanned -- what the form says of Unplanned money, none where that says nothing
+     today -- the owner's day
+     low_balance -- the owner's Low Balance Threshold
+     a_year_on -- the first day that is said with its year
+     chart_json -- the chart's lines #}
+{% from "_money_macros.html" import money %}
+{# A day, held together on one line of the page. #}
+{% macro on(day) %}{{ day.strftime('%b %-d' if day < a_year_on else '%b %-d, %Y') | replace(' ', '\u00a0') }}{% endmacro %}
+{% macro figure(amount) %}<strong class="font-mono">{{ money(amount) }}</strong>{% endmacro %}
+
+{% set checking = answer.checking %}
+{% set name = checking.account.name %}
+{% set with_it = checking.with_it %}
+{% set without_it = checking.without_it %}
+{% set covers = answer.unplanned %}
+{% set on_a_card = asked.account.id != checking.account.id %}
+
+{#- What Unplanned money pays for, said before what checking comes to. -#}
+{% macro _cover() %}
+{% if covers and covers.is_all -%}
+{{ covers.name }} covers all of it, with {{ figure(covers.left) }} left
+{{ "this paycheck" if unplanned.money.payday <= today else "in that paycheck" }}.
+{%- elif covers and covers.covered > 0 -%}
+{{ covers.name }} covers {{ figure(covers.covered) }} of it.
+{%- endif %}
+{% endmacro %}
+
+{#- The most checking is short by with the purchase, where that is not a day already named.
+    It is the plan's own worst too only where both plans have the same one. -#}
+{% macro _worst(named) %}
+{% if with_it.is_short and with_it.lowest not in named -%}
+{{ "The" if with_it.lowest == without_it.lowest else "With this, the" }} most it's short by is
+{{ money(with_it.lowest.short_by) }}, on {{ on(with_it.lowest.day) }}.
+{%- endif %}
+{% endmacro %}
+
+{% macro _why() %}
+{% if without_it.is_short -%}
+Your plan is already short without this. {{ name }} goes under $0 on
+{{ on(without_it.first_short.day) }}, by {{ figure(without_it.first_short.short_by) }}.
+{%- elif with_it.is_short -%}
+{{ _cover() }}
+{{ name }} comes up short on {{ on(with_it.first_short.day) }}, by
+{{ figure(with_it.first_short.short_by) }}.
+{%- else -%}
+{{ _cover() }}
+{{ name }}'s lowest from today to {{ on(checking.last_day) }} is
+{{ figure(with_it.lowest.balance) }}, on {{ on(with_it.lowest.day) }}.
+{%- endif %}
+{% endmacro %}
+
+{% macro _more() %}
+{% if without_it.is_short and with_it.is_short %}
+{% if checking.is_short_sooner -%}
+With this it's short sooner, on {{ on(with_it.first_short.day) }}, by
+{{ money(with_it.first_short.short_by) }}.
+{{ _worst([with_it.first_short]) }}
+{%- else -%}
+{{ _worst([without_it.first_short]) }}
+{%- endif %}
+{% elif without_it.is_short -%}
+With this it stays at $0 or more, {{ money(with_it.lowest.balance) }} at its lowest.
+{%- elif with_it.is_short %}
+{{ _worst([with_it.first_short]) }}
+{% elif answer.verdict.value == 'low' -%}
+That's under your {{ money(low_balance, cents=false) }} low balance.
+{% if without_it.lowest.balance < low_balance -%}
+It gets low without this too, to {{ money(without_it.lowest.balance) }} on {{ on(without_it.lowest.day) }}.
+{%- endif %}
+{%- endif %}
+{% if without_it.is_short and covers and covers.is_all and not checking.is_worse_later -%}
+{{ covers.name }} covers this purchase, so it makes no later balance worse.
+{%- endif %}
+{% if on_a_card and answer.card_paid_on is none -%}
+No {{ asked.account.name }} payment by {{ on(checking.last_day) }} goes up because of it, so {{ name }} pays nothing for it by then.
+{%- elif on_a_card -%}
+It leaves {{ name }} on {{ on(answer.card_paid_on) }}, with that day's {{ asked.account.name }} payment.
+{%- endif %}
+{% endmacro %}
+
+{% macro _chip(label, amount, words, state='') %}
+<div class="pulse-chip {{ state }}">
+  <div class="pulse-chip__label">{{ label }}</div>
+  <div class="pulse-chip__value font-mono">{{ money(amount) }}</div>
+  <div class="cardp-chip__sub">{{ words }}</div>
+</div>
+{% endmacro %}
+
+{% macro _state(amount) -%}
+{{ 'pulse-chip--danger' if amount < 0 else ('pulse-chip--warning' if amount < low_balance else '') }}
+{%- endmacro %}
+
+{% set says = {
+  'yes': ('bi-check-circle-fill', 'Yes'),
+  'low': ('bi-exclamation-circle-fill', 'Yes, but it gets low'),
+  'no': ('bi-x-circle-fill', 'No'),
+}[answer.verdict.value] %}
+
+<section class="pulse-canvas mt-3" id="afford-answer" aria-labelledby="afford-verdict">
+  <div class="pulse-sky pb-3">
+    <div class="afford-words">
+      <div class="small text-body-secondary">
+        {{ asked.what or 'This purchase' }}, {{ money(asked.amount) }} on {{ on(asked.day) }}, from {{ asked.account.name }}
+      </div>
+      <h2 class="afford-verdict afford-verdict--{{ answer.verdict.value }}" id="afford-verdict">
+        <i class="bi {{ says[0] }}" aria-hidden="true"></i> {{ says[1] }}
+      </h2>
+      <p class="mb-1">{{ _why() }}</p>
+      <p class="small text-body-secondary mb-0">{{ _more() }}</p>
+    </div>
+    <div class="pulse-statrow afford-chips">
+      {{ _chip("Lowest with it", with_it.lowest.balance, on(with_it.lowest.day), _state(with_it.lowest.balance)) }}
+      {{ _chip("Lowest without it", without_it.lowest.balance, on(without_it.lowest.day)) }}
+      {% if answer.in_savings is not none %}
+      {{ _chip("In savings", answer.in_savings, "the least, to " ~ on(checking.last_day)) }}
+      {% endif %}
+    </div>
+  </div>
+  <div class="afford-key" aria-hidden="true">
+    <span class="afford-key__with">With it</span>
+    <span class="afford-key__without">Without it</span>
+  </div>
+  <div class="pulse-chart">
+    <canvas id="afford-chart" data-chart='{{ chart_json }}' role="img"
+            aria-label="What {{ name }} holds as each paycheck ends, with this purchase and without it"></canvas>
+  </div>
+  <div class="afford-foot">
+    <i class="bi bi-shield-check" aria-hidden="true"></i> Nothing is saved. Your plan is as it was.
+  </div>
+</section>

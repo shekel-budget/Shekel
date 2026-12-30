@@ -215,6 +215,33 @@ def test_a_card_says_what_its_balances_leave_unexplained(tmp_path):
     }
 
 
+def test_the_dashboard_asks_can_i_afford_it(tmp_path):
+    """One page is new and an empty box follows five figures, by step#7085's module.
+
+    The row says 610.00 at the paycheck's end, 40.00 and 90.00 still due, 55.00 the lowest and
+    900.00 the highest; the chart follows.  The balance drawn alone and the grid stay as they are.
+    """
+    kept = {
+        "balance/1/x": "610.00", "page/dashboard/balance": "610.00", "page/grid": "610.00, 40.00",
+    }
+    module = MODULES / "the_dashboard_asks_can_i_afford_it.py"
+
+    done, written = expect(tmp_path, module.read_text(encoding="utf-8"), {
+        **kept,
+        "page/dashboard": "610.00, 40.00, 90.00, 55.00, 900.00, 610.00, 55.00, 500.00, 40.00",
+        "page/dashboard/pulse": "610.00, 40.00, 90.00, 55.00, 900.00, 610.00, 55.00",
+    })
+
+    assert done.returncode == 0, done.stderr
+    assert json.loads(written.read_text(encoding="utf-8")) == {
+        **kept, "page/afford": "no amount",
+        "page/dashboard": (
+            "610.00, 40.00, 90.00, 55.00, 900.00, 0.00, 610.00, 55.00, 500.00, 40.00"
+        ),
+        "page/dashboard/pulse": "610.00, 40.00, 90.00, 55.00, 900.00, 0.00, 610.00, 55.00",
+    }
+
+
 _GOES_BACK = MODULES / "carry_forward_lets_money_go_back.py"
 
 

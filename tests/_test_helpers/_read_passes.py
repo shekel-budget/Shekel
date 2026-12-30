@@ -330,10 +330,10 @@ def counting_read_passes():
     counter = {"n": 0}
     real = vars(BalanceContext)["build"]
 
-    def counting(cls, user_id, as_of=None):
+    def counting(cls, user_id, as_of=None, tried=None):
         """Count the call, then build as the class does."""
         counter["n"] += 1
-        return real.__func__(cls, user_id, as_of)
+        return real.__func__(cls, user_id, as_of, tried)
 
     BalanceContext.build = classmethod(counting)
     try:

@@ -30,8 +30,8 @@ Start from the actual diff, not assumptions:
   whole review: `pylint app/` (the custom checkers and design-smell thresholds
   ride along via .pylintrc), and the targeted tests for the changed modules:
   the app's suite through `./scripts/test.sh <path>`, never bare `pytest`; a
-  tools package as CI's tools job runs it, `pytest tools/<package> -c /dev/null -q`
-  (`.github/workflows/ci.yml`).
+  tools package as CI's tools job does (`.github/workflows/ci.yml`), without its
+  `-n logical`: `pytest tools/<package> -c /dev/null -q`.
 
 ## Where to spend your attention
 

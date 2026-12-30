@@ -86,9 +86,8 @@ everything with a person or a judgment in it is here.
   exempt from the first-line rule: the start block and step 13's move, which source no `W`.
 - Read every exit status UNPIPED: `cmd > "$R/file.txt" 2>&1; echo "exit=$?"`. A pipe reports its
   last command's status, not yours.
-- The long waits (the pull request's checks and main's CI, whose test shards took 8-12 minutes on
-  10-13) outrun one Bash call's 10-minute limit: run each in the background and read its file when
-  it ends.
+- The long waits (a queue run, the image build) can outrun one Bash call's 10-minute limit: run
+  each in the background and read its file when it ends.
 - **A watch's exit is not its run's verdict** (finding#2950: on 11-05 `gh run watch
   --exit-status` exited 1 on a GitHub 504 while its run went on to pass). Each block that watches
   a run reads the run itself after the watch, as `<status> <conclusion>`: `completed success` is
@@ -547,12 +546,15 @@ Then, in the background (a long wait):
 gh pr checks "$PR" --watch > /dev/null 2>&1; gh pr checks "$PR" > "$R/checks_$PR.txt" 2>&1; echo "exit=$?"
 ```
 
-Read every check, by the exit step 0 says (8: run the block again). A shard that fails with
-nothing in the diff near it (trap l): read the failed
-job's log BEFORE any rerun, rerun only the failed jobs (`gh run rerun <run> --failed`), and record
-the first attempt. A failure near the diff is a STOP. Then put the pull request in `main`'s merge
+Read every check, by the exit step 0 says (8: run the block again). The slow jobs read `skipping`:
+a pull request into `main` or `dev` runs the quick checks alone and leaves the rest to the queue,
+which leaves out the suite and the lint where a queue has passed exactly those files before, as
+`dev`'s has a release's (`tools/ci/owed.py`; step#7592). A cut that is `dev`'s own commit lists
+each job twice, the run of `dev`'s queue beside this one. A job that fails with nothing in the diff
+near it (trap l): read the failed job's log BEFORE any rerun, rerun only the failed jobs
+(`gh run rerun <run> --failed`), and record the first attempt. A failure near the diff is a STOP. Then put the pull request in `main`'s merge
 queue, the only way into `main`: ruleset `main-queue`, whose bypass list is empty, so it binds
-everyone (R-BAL322); `--admin` is refused. The queue runs the checks again on the exact merge
+everyone (R-BAL322); `--admin` is refused. The queue runs what the merge owes on the exact
 commit it will land, and lands it as a MERGE COMMIT, never a squash or rebase (commits are cited by
 sha), one pull request at a time. `--match-head-commit "$H"` makes gh refuse any head but `$H`,
 the cut Josh approved, on an enqueue as on a merge (measured 10-20 on a pull request into `dev`: a
@@ -803,7 +805,7 @@ major and was rolled back, those pin the old one (`docs/runbook/2_deployment.md`
 says so, and the next `/release` stops at step 1 until this one resumes here at step 9, whose
 install runs again.
 
-## 11. Deploy, verify, read main's CI
+## 11. Deploy, verify
 
 **Host steps first.** `shekel-deploy` moves the image's pin, and the database where the installed
 files pin another PostgreSQL major (`docs/runbook/2_deployment.md` 2.7), and nothing else. Its
@@ -843,10 +845,7 @@ docker inspect "$C" --format '{{.Config.Image}} {{.State.Health.Status}} {{.Rest
   hand that waited for this release (`quill by-hand --after-release`) is now on the board's Direction
   page, under Needs you, and nothing told his phone: when the release carries one, say that it is
   there. `quill show step#N` of each card it carries prints them.
-- Main's CI (trap v): `gh run list --workflow ci.yml --branch main --json
-  databaseId,headSha,attempt`; watch the run for `$M` into `$R/main_ci_<run>.txt` as step 6
-  watches its queue run, its verdict the run's own line, read as step 0 says. `gh run list` hides
-  a failed first attempt: an `attempt` above 1 is read with `gh run view <run> --attempt 1`.
+- `main` starts no CI run of its own: the queue run step 6 read is `$M`'s.
 
 ## 12. Clean up
 
@@ -881,7 +880,7 @@ sha, the resync PR and its merge sha (`RS`, `RM`), the image digest old -> new, 
 stamp, the dump's path, the host steps run and their snapshot (`HS`), step 4's trace of each changed
 table and column and of each figure that moved, and each verdict with its exit (plan, the row
 comparison, each figure comparison, each kit, the checks, each queue run, the build, each host step,
-the install, the dry run, the deploy, verify, main's CI, the census);
+the install, the dry run, the deploy, verify, the census);
 a run that ended early says where and why, and names what it left open. Beside it:
 `answers.txt`, `main_beyond_production.txt` (when step 1 wrote it), `plan.txt`, `production.txt`,
 `dump.txt`, `dump_err.txt`, `rows.txt`, `rows_report.txt`, `figures_moves.txt`, `figures.txt` (or
@@ -891,7 +890,7 @@ each `figures_<n>.txt`), `rehearsal.txt` (when a kit ran), each
 `queue_<run>.txt`, `build_<run>.txt`, `build_log_<run>.txt`, each `build_steps_<run>_attempt<n>.txt`
 and `build_failed_<run>_attempt<n>.txt` (a build re-run), `install.txt`, `install_back.txt` (when
 step 10 wrote it), `dryrun.txt`, `deploy_since.txt`,
-`deploy.txt`, `verify.txt`, `main_ci_<run>.txt`, `cleanup.txt`, `dev_database.txt`.
+`deploy.txt`, `verify.txt`, `cleanup.txt`, `dev_database.txt`.
 
 The last act of every run, however it ended, moves `current.sh` into the record, so no later block
 reads this run's values: each sources a file that is gone and stops (`exit 1`). A resumed run

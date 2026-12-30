@@ -10,7 +10,13 @@ from app.services import dashboard_service
 from tests._cards import add_card
 from tests._carried_envelopes import spend_on_payday
 from tests._empty import EMPTY_DICT
-from tests._test_helpers import add_txn, dashboard_section, last_covered_day
+from tests._test_helpers import (
+    add_txn,
+    dashboard_section,
+    generate_row_of,
+    last_covered_day,
+    make_expense_template,
+)
 from tests._unplanned import bought_once, set_aside
 
 from ._helpers import _CURRENT_IDX, _undated_transfer_out
@@ -90,8 +96,7 @@ class TestTheStreet:
     ):
         """A late bill due Mar 2 beside one due Mar 13; one due Apr 1 in Mar 26's box.
 
-        Each due date is a group of its own, so the late bill's "overdue" and its date
-        are said of it alone.
+        Each due date is a group of its own, so the late bill's date is said of it alone.
         """
         for name, due in (
             ("Payday", date(2026, 3, 13)), ("Late", date(2026, 3, 2)),
@@ -105,6 +110,35 @@ class TestTheStreet:
         assert _held(_boxes(seed_user)) == {
             date(2026, 3, 13): [["Late"], ["Payday"]],
             date(2026, 3, 26): [["Early"]],
+        }
+
+    def test_the_bills_he_pays_stand_apart_from_the_others_of_their_day(
+        self, seed_user, seed_periods,
+    ):
+        """All seven due the payday, a week ago: his two late, his two with no day, the rest.
+
+        The cleaner repeats every paycheck and the jar was given no day, so both wait to be
+        paid and are never late (step#7066).  "Aunt", "Lunch" and "Zoo" are left alone.
+        """
+        period = seed_periods[_CURRENT_IDX]
+        rows = {
+            name: add_txn(
+                db.session, seed_user, period, name, "10.00", due_date=date(2026, 3, 13),
+            )
+            for name in ("Zoo", "Water", "Lunch", "Aunt", "Phone")
+        }
+        rows["Jar"] = add_txn(db.session, seed_user, period, "Jar", "10.00")
+        rows["Cleaner"] = generate_row_of(
+            make_expense_template(db.session, seed_user, name="Cleaner"), period,
+        )
+        for name in ("Water", "Phone", "Jar", "Cleaner"):
+            rows[name].template.paid_by_hand = True
+        db.session.commit()
+
+        assert _held(_boxes(seed_user)) == {
+            date(2026, 3, 13): [
+                ["Phone", "Water"], ["Cleaner", "Jar"], ["Aunt", "Lunch", "Zoo"],
+            ],
         }
 
     def test_a_transfer_with_no_due_date_is_in_no_box(self, seed_user, seed_periods):
@@ -157,7 +191,7 @@ class TestPulseDueSoon:
             assert names == ["Current bill"]
 
     def test_an_undated_row_sorts_after_the_dated(self, app, seed_user, seed_periods):
-        """A bill due Mar 22, two days from Mar 20, then an undated transfer out."""
+        """A bill due Mar 22, then an undated transfer out."""
         with app.app_context():
             add_txn(
                 db.session, seed_user, seed_periods[_CURRENT_IDX], "Dated bill", "100.00",
@@ -178,9 +212,7 @@ class TestPulseDueSoon:
                 "Dated bill", "Transfer to Undated jar",
             ]
 
-            assert [(b["due_date"], b["days_until_due"]) for b in due_soon] == [
-                (date(2026, 3, 22), 2), (None, None),
-            ]
+            assert [b["due_date"] for b in due_soon] == [date(2026, 3, 22), None]
 
     def test_due_soon_sorted_by_due_date(self, app, seed_user, seed_periods):
         """Dated due-soon rows sort by due_date ascending."""
@@ -202,14 +234,14 @@ class TestPulseDueSoon:
 
 
 class TestTheMoneySetAsideForOneTimeExpenses:
-    """What is left of it, in payday's box, apart from the bills due that day (step#6129)."""
+    """What is left of it, in payday's box with what is due that day (step#6129)."""
 
-    def test_it_stands_apart_at_what_is_left(self, seed_user, seed_periods):
-        """350 - 20 bought in it - 80 - 10 - 10 = $230.00, after the bills of the payday.
+    def test_it_is_listed_at_what_is_left(self, seed_user, seed_periods):
+        """350 - 20 bought in it - 80 - 10 - 10 = $230.00, among the payday's bills by name.
 
-        "Zoo" is due the same day and its name comes later: it is still with the others.  The
-        order is on a card.  Nothing listed is paid, so the four add up to the $330.00 still
-        held back: 10 + 80 + 10 + 230.
+        It stood after them until step#7066, when they could say "overdue" and it could not.
+        The order is on a card.  Nothing listed is paid, so the four add up to the $330.00
+        still held back: 10 + 80 + 230 + 10.
         """
         period = seed_periods[_CURRENT_IDX]
         _item, (row,) = set_aside(seed_user, period)
@@ -222,15 +254,12 @@ class TestTheMoneySetAsideForOneTimeExpenses:
         (box,) = [box for box in _boxes(seed_user) if box["due"]]
 
         assert _held([box]) == {
-            date(2026, 3, 13): [["Anniversary", "Order", "Zoo"], ["Unplanned"]],
+            date(2026, 3, 13): [["Anniversary", "Order", "Unplanned", "Zoo"]],
         }
-        (unplanned,) = box["due"][1]
+        ((_, _, unplanned, _),) = box["due"]
         assert unplanned["amount"] == Decimal("230.00")
         assert unplanned["entry_total"] is None
         assert not unplanned["entry_over_budget"]
-        assert [bill["can_be_late"] for bills in box["due"] for bill in bills] == [
-            True, True, True, False,
-        ]
 
     def test_with_nothing_left_it_is_not_listed(self, seed_user, seed_periods):
         """$350.00 of tires, then $25.00 more than was set aside: neither has any to list."""

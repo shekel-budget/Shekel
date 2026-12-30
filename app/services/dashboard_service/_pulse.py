@@ -17,15 +17,15 @@ from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 from itertools import groupby
-from operator import itemgetter
 from typing import TYPE_CHECKING
 
 from app.models.user import UserSettings
 from app.services import balance_at, cash_ledger
 from app.services.bank_check import bank_check, is_old
+from app.services.hand_paid_bills import mark_of
 from app.services.nothing_to_pay import has_nothing_to_pay
 from app.services.planned_and_spent import PlannedAndSpent
-from app.services.transfer_legs import PlanItem, cell_key
+from app.services.transfer_legs import PlanItem, cell_key, parent_of
 from app.utils.money import round_money
 from app.utils.period_projections import SIX_MONTHS
 
@@ -261,7 +261,7 @@ def compute_pulse_section(
 
     due_soon = _due_soon(
         _by_paycheck(unpaid, balance_ctx)[current_period.period_id],
-        contributions, money, current_period, balance_ctx.as_of,
+        contributions, money, current_period, balance_ctx,
     )
 
     return {
@@ -842,10 +842,9 @@ def _street(
     the period's first or last day when that date is outside the period, as a late bill
     carried into it is.  (The calendar draws a card's bill dated outside its period on
     its due date itself, a day the street has no box for.)  Bills in one box can then
-    have different due dates, so they are grouped by theirs: "overdue" is said once for
-    each, and the page says a date that is not the box's own.  The money set aside for
-    one-time expenses is due on payday and never late, so it stands apart from the bills due
-    that day (step#6129).
+    have different due dates, so they are grouped by theirs, and the page says a date that is
+    not the box's own.  Of those due one day, the ones their owner pays by hand stand apart
+    (:func:`_call_out_order`): "overdue" is said once, over the late ones alone (step#7066).
 
     An item with no due date is in no box: only an ad-hoc transfer's leg has none
     (:attr:`~app.models._due_date.DueDatedMixin.due_date`), and the page lists it on the
@@ -855,12 +854,12 @@ def _street(
         current_period: The period containing the pass's day.
         due_soon: The bills, :func:`_due_soon`'s list, in due-date order.
         as_of: The read pass's pinned day: the render's ONE clock, shared with the
-            bills' ``days_until_due`` and the hero's staleness count.
+            bills' marks and the hero's staleness count.
 
     Returns:
         One dict a day, first to last, with keys ``day`` (the date), ``is_today``, and
-        ``due``: the bills in the box, one list for each due date among them, earliest
-        first, what cannot be late in a list of its own; empty for a day with none.
+        ``due``: the bills in the box, one list for each due date among them and each way
+        they are called out, earliest first; empty for a day with none.
     """
     boxes: dict[date, list[dict]] = defaultdict(list)
     for bill in due_soon:
@@ -874,7 +873,7 @@ def _street(
             "is_today": day == as_of,
             "due": [
                 list(bills) for _, bills in groupby(
-                    boxes[day], key=itemgetter("due_date", "can_be_late"),
+                    boxes[day], key=lambda b: (b["due_date"], _call_out_order(b)),
                 )
             ],
         }
@@ -882,12 +881,24 @@ def _street(
     ]
 
 
+def _call_out_order(bill: dict) -> int:
+    """Return where *bill* comes among those due the same day: late, to pay, then the rest.
+
+    Args:
+        bill: One of :func:`_due_soon`'s, in a paycheck that has begun: one its owner pays by
+            hand is late or to pay, never further ahead.
+    """
+    if bill["mark"] is None:
+        return 2
+    return 0 if bill["mark"].is_late else 1
+
+
 def _due_soon(
     rows: list[PlanItem],
     contributions: dict,
     money: dict,
     current_period: "DerivedPeriod",
-    as_of: date,
+    balance_ctx: "BalanceContext",
 ) -> list[dict]:
     """Build the current period's due-soon rows (what the street draws).
 
@@ -924,33 +935,31 @@ def _due_soon(
             same way -- the E-21 base an entry-tracked bill's amount cell and
             its progress fields both answer on.
         current_period: The period containing the pass's day.
-        as_of: The read pass's pinned day, which each bill's
-            ``days_until_due`` counts from.  It was a ``date.today()`` of this
-            function's own until pay-calendar
-            plan step C2-f2e -- a third clock on one render, beside the street
-            marker's and the hero staleness count's -- so a bill could read
-            "due today" under a street band that had already moved to
-            tomorrow.
+        balance_ctx: The read pass, which says how each bill its owner pays by
+            hand stands (:func:`~app.services.hand_paid_bills.mark_of`) on its
+            pinned day: the render's one clock.
 
     Returns:
         A list of bill dicts (see :func:`txn_to_bill_dict`).
     """
-    due_soon: list[dict] = []
+    held, due_soon = balance_at.unpaid(balance_ctx), []
     for txn in rows:
         key = cell_key(txn)
-        if has_nothing_to_pay(txn, contributions[key]):
+        if has_nothing_to_pay(txn, contributions[key]) or (
+            parent_of(txn).takes_one_time_expenses and money[key].left == _ZERO
+        ):
             continue
-        bill = txn_to_bill_dict(txn, as_of, contributions[key], money[key])
-        if bill["can_be_late"] or bill["amount"] > _ZERO:
-            due_soon.append(bill)
+        due_soon.append(txn_to_bill_dict(
+            txn, mark_of(txn, held, balance_ctx.as_of), contributions[key], money[key],
+        ))
 
     # Dated rows first, sorted by due_date; undated rows last, by name.  Of one day's,
-    # what cannot be late comes last, so the street's lists are each one run.
+    # those called out come first, so the street's lists are each one run.
     due_soon.sort(
         key=lambda b: (
             b["due_date"] is None,
             b["due_date"] if b["due_date"] is not None else current_period.start_date,
-            not b["can_be_late"],
+            _call_out_order(b),
             b["name"],
         )
     )

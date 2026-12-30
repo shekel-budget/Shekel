@@ -50,6 +50,19 @@ def _street_boxes(client):
     ]
 
 
+def _called_out(client):
+    """How the street calls out each item in it: ``{name: (the colour's class, the word)}``."""
+    says = {}
+    for state, due in re.findall(
+        r'<div class="street__due(?: street__due--([\w-]+))?">(.*?)</div>',
+        client.get("/dashboard").data.decode(), flags=re.DOTALL,
+    ):
+        word = re.search(r'"(?:street__overdue|visually-hidden)">([\w ]+)<', due)
+        for name in re.findall(r'<span class="street__bill">(\w+)', due):
+            says[name] = (state, word.group(1) if word else "")
+    return says
+
+
 # ── Page rendering: the pulse region ────────────────────────────────
 
 
@@ -457,14 +470,16 @@ class TestDashboardPulseRendering:
     ):
         """Due twelve days before the paycheck, beside one due the day after payday.
 
-        In the first box, "overdue" and its own due date over it alone: the box's date
-        is not the bill's.  Drawn at the end of the line until ruling#7060, with nothing
-        saying when it was due.
+        Its owner pays it, so in the first box it has "overdue" and its own due date over it
+        alone: the box's date is not the bill's.  Drawn at the end of the line until
+        ruling#7060, with nothing saying when it was due.
         """
         with app.app_context():
             cur = current_pay_period(seed_user["user"].id)
             late = cur.start_date - timedelta(days=12)
-            _add_txn(db.session, seed_user, cur, "Late Bill", "80.00", due_date=late)
+            _add_txn(
+                db.session, seed_user, cur, "Late Bill", "80.00", due_date=late,
+            ).template.paid_by_hand = True
             _add_txn(
                 db.session, seed_user, cur, "Next Day", "20.00",
                 due_date=cur.start_date + timedelta(days=1),
@@ -497,40 +512,33 @@ class TestDashboardPulseRendering:
             assert page.count("street__day--today") == 1
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_each_bill_says_how_soon_it_is_due(self, app, auth_client, seed_user):
-        """Overdue from the day after its due date, soon for three days before, then later.
+    def test_only_the_bills_he_pays_are_called_out(self, app, auth_client, seed_user):
+        """Overdue from the day after its due date, and to pay until then; nothing else is.
 
-        Four $10.00 bills: due yesterday, today, in three days and in four.  A bill due
-        today is still on time, so "overdue" is said of yesterday's alone.
+        Six $10.00 bills, three of them his to pay: due yesterday, today and in four days, two
+        on each day (step#7066, ruling#7694).  One due today is still on time.
         """
         with app.app_context():
             cur, today = current_pay_period(seed_user["user"].id), _the_pages_day(seed_user)
-            for name, days in (("Late", -1), ("Now", 0), ("Third", 3), ("Fourth", 4)):
-                _add_txn(
-                    db.session, seed_user, cur, name, "10.00",
-                    due_date=today + timedelta(days=days),
-                )
+            for name, days in (("yesterday", -1), ("today", 0), ("fourth", 4)):
+                for who in ("Mine", "Auto"):
+                    _add_txn(
+                        db.session, seed_user, cur, f"{who}_{name}", "10.00",
+                        due_date=today + timedelta(days=days),
+                    ).template.paid_by_hand = who == "Mine"
             db.session.commit()
 
-            says = {
-                name: (state, "overdue</span>" in due)
-                for state, due in re.findall(
-                    r'<div class="street__due street__due--(\w+)">(.*?)</div>',
-                    auth_client.get("/dashboard").data.decode(), flags=re.DOTALL,
-                )
-                for name in re.findall(r'<span class="street__bill">(\w+)', due)
-            }
-
-            assert says == {
-                "Late": ("overdue", True), "Now": ("soon", False),
-                "Third": ("soon", False), "Fourth": ("later", False),
+            assert _called_out(auth_client) == {
+                "Mine_yesterday": ("late", "overdue"), "Auto_yesterday": ("", ""),
+                "Mine_today": ("to-pay", "to pay"), "Auto_today": ("", ""),
+                "Mine_fourth": ("to-pay", "to pay"), "Auto_fourth": ("", ""),
             }
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_the_money_set_aside_for_one_time_expenses_is_never_overdue(
         self, auth_client, seed_user,
     ):
-        """Due the same day as a late bill: "overdue" is over the bill alone (step#6129).
+        """Due the same day as a late bill he pays: "overdue" is over the bill alone (step#6129).
 
         The $10.00 bill and an $80.00 order came out of its $350.00, so it is listed at
         350 - 10 - 80 = $260.00 and that alone.
@@ -540,21 +548,15 @@ class TestDashboardPulseRendering:
         )
         _item, (row,) = set_aside(seed_user, cur)
         row.stated_due_date = yesterday
-        _add_txn(db.session, seed_user, cur, "Late", "10.00", due_date=yesterday)
+        _add_txn(
+            db.session, seed_user, cur, "Late", "10.00", due_date=yesterday,
+        ).template.paid_by_hand = True
         bought_once(seed_user, cur, "Order", "80.00", planned="80.00")
         paid(db.session.query(Transaction).filter_by(name="Order").one())
         db.session.commit()
 
-        drawn = re.findall(
-            r'<div class="street__due street__due--(\w+)">(.*?)</div>',
-            auth_client.get("/dashboard").data.decode(), flags=re.DOTALL,
-        )
-        says = [(state, " ".join(re.sub(r"<[^>]+>", " ", due).split())) for state, due in drawn]
-
-        late, unplanned = says
-        assert (late[0], unplanned[0]) == ("overdue", "later")
-        assert late[1].startswith("overdue") and late[1].endswith("Late $10.00")
-        assert "overdue" not in unplanned[1] and unplanned[1].endswith("Unplanned $260.00")
+        assert _called_out(auth_client) == {"Late": ("late", "overdue"), "Unplanned": ("", "")}
+        assert any(box.endswith("Unplanned $260.00") for box in _street_boxes(auth_client))
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_an_envelope_spent_past_its_budget_is_marked(self, app, auth_client, seed_user):

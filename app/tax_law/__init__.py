@@ -33,6 +33,9 @@ must cover every filing status, it states its child credit once for all of them
 (:mod:`app.tax_law._types`); the bracket ladders are checked for gaps and for
 rates that climb, a refundable child credit cap for staying within its credit,
 and the years for none skipped (``_types``' module docstring lists every check).
+A year added before its Pub 15-T and Form W-4 are final says so in its module
+and names the step that re-checks it against them: a withholding figure left
+unset says they print the return's, and no alarm asks again (step#3353).
 Which year's law prices a given year is the resolver's rule,
 :func:`app.services.tax_config_service.resolve_tax_year`, not this package's.
 

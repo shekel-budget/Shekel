@@ -3,8 +3,9 @@
 step#7072 (ruling#7655, ruling#7676).  The transfer form draws a box for each account that has
 more than one goal, and ``goal_box.js`` shows the chosen account's; "Split it between goals" opens
 an amount for each goal, on the form and in the popup.  What is out of view is turned off, so it
-posts nothing and holds up no save.  pytest reads every box as drawn, so only a browser shows
-which is in view, what it posts, and what the browser's Back leaves.
+posts nothing and holds up no save.  A repeat's form lists each change of its goals still to come,
+and there gives the goals a day of their own to start.  pytest reads every box as drawn, so only a
+browser shows which is in view, what it posts, and what the browser's Back leaves.
 
 Usage (a module pytest collects only when named)::
 
@@ -14,17 +15,22 @@ Preconditions: Playwright's Chromium for the pinned version (``playwright instal
 """
 
 from collections.abc import Iterator
+from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+from playwright.sync_api import Locator
 
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
+from app.utils.dates import display_today
 from tests._goal_splits import a_goal, a_named_goal, parts_by_name
+from tests._recurring_items import repeating_transfer
 from tests._test_helpers import create_savings_account
 from tests.manual._app_window import COMPUTER, AppWindow, chromium
+from tests.oracles.recurrence_baseline import MONTHLY
 
 #: A phone upright, the narrowest the app is drawn for.
 _PHONE = {"width": 360, "height": 740}
@@ -50,7 +56,15 @@ class TransferPage(AppWindow):
 
     def types(self, goal: str, amount: str) -> None:
         """Type *amount* for *goal*."""
-        self.page.locator(".goal-parts__goal:visible", has_text=goal).locator("input").fill(amount)
+        self._amount(goal).fill(amount)
+
+    def typed(self, goal: str) -> str:
+        """What *goal*'s amount in view holds."""
+        return self._amount(goal).input_value()
+
+    def _amount(self, goal: str) -> Locator:
+        """The amount in view for *goal*."""
+        return self.page.locator(".goal-parts__goal:visible", has_text=goal).locator("input")
 
     def sends_none_of_it_from_what_is_hidden(self) -> bool:
         """Whether every control of a box, or of its amounts, that is out of view is off."""
@@ -192,6 +206,43 @@ def test_back_shows_what_was_picked(form, made):
     assert parts_by_name(_created(form).to_goal_split_id) == {
         "Homeschool": Decimal("50.00"), "Emergency Fund": None,
     }
+
+
+def test_a_planned_change(form, seed_user, made):
+    """$50.00 for Homeschool now, $100.00 planned from 60 days on, then the plan taken back."""
+    later = display_today() + timedelta(days=60)
+    repeat = repeating_transfer(seed_user, made.savings, "250.00", MONTHLY, "Put by")
+
+    def _edits(homeschool=None, **typed):
+        """Open its form, split it with *homeschool* where given, type the rest, and save it."""
+        form.visit(f"/transfers/{repeat.id}/edit")
+        if homeschool is not None:
+            form.picks("Split it between goals")
+            form.types("Homeschool", homeschool)
+        for control, day in typed.items():
+            form.page.locator(f"[name^={control}]:visible").fill(day.isoformat())
+        form.page.click("button[type=submit]:has-text('Update')")
+        form.settle()
+
+    planned = form.page.locator("[data-goal-box]:visible li")
+    _edits("50.00")
+    _edits("100.00", effective_from=later)
+    form.visit(f"/transfers/{repeat.id}/edit")
+    assert planned.all_inner_texts() == [
+        f"Planned from {later:%b %-d, %Y}: $100.00 for Homeschool and what is left for "
+        "Emergency Fund."
+    ]
+    assert form.typed("Homeschool") == "50.00"
+    assert not form.spills()
+
+    # The account it does not go to has no plan to show, and what is hidden posts nothing.
+    _choose(form, "to", made.trips)
+    assert not planned.count() and form.sends_none_of_it_from_what_is_hidden()
+
+    _edits(to_goal_starts=later)
+    form.visit(f"/transfers/{repeat.id}/edit")
+    assert not planned.count()
+    assert form.typed("Homeschool") == "50.00"
 
 
 def test_the_popup(form, made):

@@ -13,7 +13,7 @@ from decimal import Decimal
 from app.models.account import Account
 from app.services.account_projection import pays_a_card
 from app.services.cash_ledger import is_card_payment_definition
-from app.services.obligations_aggregator import RecurringTemplate
+from app.services.definition_price import RecurringTemplate
 from app.services.recurrence import RecurrenceDescription
 
 
@@ -78,7 +78,7 @@ class RecurringRow:
             ``pays_a_card``) or the section total is zero.
         amount: What one occurrence commits on the read pass's day, for the
             Amount column and its sort key
-            (:func:`~app.services.obligations_aggregator.todays_price`,
+            (:func:`~app.services.definition_price.todays_price`,
             ruling#2693): a salary profile's definition shows TODAY's priced
             paycheck -- before the first saved payday, that first paycheck
             (**R-SAL79**) -- a loan payment amount rule 4's figure, its
@@ -143,7 +143,7 @@ class ArchivedRow:
             definition.
         amount: What one occurrence would commit on the read pass's day, by
             the rule that prices its rows
-            (:func:`~app.services.obligations_aggregator.todays_price`,
+            (:func:`~app.services.definition_price.todays_price`,
             ruling#2693) -- the same figure the active list's Amount
             column shows, so a definition reads one price on either side of
             an archive.  The drawer read the stored ``default_amount`` until

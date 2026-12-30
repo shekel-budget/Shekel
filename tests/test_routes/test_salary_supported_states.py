@@ -35,7 +35,7 @@ from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.models.transaction_template import TransactionTemplate
 from app.services.balance_at import BalanceContext
-from app.services.obligations_aggregator import todays_price
+from app.services.definition_price import todays_price
 from app.services.salary_paydays import paycheck_on
 from app.services.tax_report_service import compute_tax_report
 from app.tax_law import TaxLaw
@@ -138,7 +138,7 @@ def _today_is_a_seeded_paycheck(monkeypatch):
     """Today is 2026-03-20, inside the paycheck of 03-13: ``seed_periods`` holds it.
 
     The salary pages and today's paycheck
-    (``obligations_aggregator.todays_price``) price the paycheck holding
+    (``definition_price.todays_price``) price the paycheck holding
     TODAY, so a today past the ten seeded paydays prices nothing and every
     refusal below would pass by never being reached.
     """

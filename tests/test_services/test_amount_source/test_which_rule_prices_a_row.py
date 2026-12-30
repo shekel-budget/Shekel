@@ -29,7 +29,7 @@ from app.services.cash_ledger import transfer_amount_rule, transfer_definition_r
 from app.services.cash_ledger._amount_rule import _RELATION_RULES, _TRANSFER_RELATION_RULES
 from app.services.cash_ledger._rule_answers import _RULE_ANSWERS, _TRANSFER_RULE_ANSWERS
 from app.services.cash_ledger._definition_cash import _DEFINITION_RULE_ANSWERS
-from app.services.obligations_aggregator import _TODAYS_PRICE_BY_RULE
+from app.services.definition_price import _TODAYS_PRICE_BY_RULE
 from app.models.transfer_template import TransferTemplate
 from tests._card_payments import worked_out_payment
 from tests._card_terms import a_visa
@@ -229,7 +229,7 @@ class TestOneReadingOfATransferDefinition:
     def test_a_transaction_template_reads_rule_3(self, seed_user):
         """Kind-agnostic: a bill's definition carries neither settings row.
 
-        ``obligations_aggregator.todays_price`` asks the reading of a
+        ``definition_price.todays_price`` asks the reading of a
         definition of either kind once no paycheck prices it, so a bill reads
         rule 3 here rather than raising on a relationship it does not have.
         """

@@ -42,7 +42,7 @@ from app.services import (
 )
 from app.services import pay_schedule_service, pay_stub_service
 from app.services.balance_at import BalanceContext
-from app.services.obligations_aggregator import todays_price
+from app.services.definition_price import todays_price
 from app.services.pay_calendar import cadence_on, calendar_at_schedule
 from app.services.payroll_basis import PayrollBasis
 from app.services.recurrence import RecurrenceSpec, author_rule
@@ -656,7 +656,7 @@ def delete_profile(profile_id):
     # (plan step X-bp, an edge case decided under R-BAL207): the template's
     # price history opens at it below, because the Recurring and savings
     # pages already show it as the definition's figure
-    # (``obligations_aggregator.todays_price``), so the archive moves no
+    # (``definition_price.todays_price``), so the archive moves no
     # figure there.  It opened at the stored ``default_amount`` until X-bp,
     # the paycheck as of the last salary save, which a raise whose date has
     # passed since then is missing from.  Before the freeze and the flag,

@@ -364,7 +364,7 @@ def stated_prices(
     (what an edit stated, from the day it stated it), carry-forward's price
     for the row a rollover generates, and the Recurring and savings pages'
     price of a definition no paycheck, loan or card prices
-    (``obligations_aggregator.todays_price``, by the one reading of which
+    (``definition_price.todays_price``, by the one reading of which
     rule prices a definition, :func:`._amount_rule.transfer_definition_rule`,
     ruling#4548).  A different question from
     :func:`definition_cash_by_row` on exactly one kind: a MANUAL loan

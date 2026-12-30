@@ -35,7 +35,7 @@ rule 3 prices a definition's rows, and every reader that prices a transfer
 definition asks it.  The transfer classifier asks it of a row's template, the
 estimate's pricer (:func:`._definition_cash.definition_cash_by_row`) of an
 occurrence no row answers yet, and the Recurring and savings pages' pricer
-(``obligations_aggregator.todays_price``) of the definition on the read
+(``definition_price.todays_price``) of the definition on the read
 pass's day.  Until that ruling each of the three decided it its own way, and
 plan step ``credit_card:CC-6`` taught the card's rule to two of them.  The
 estimate's was the one left, so it sent a card's payment past the last saved
@@ -292,7 +292,7 @@ def transfer_definition_rule(template, to_account_id: int | None) -> AmountRule:
     pricer of an occurrence no row answers yet
     (:func:`._definition_cash.definition_cash_by_row`), and the Recurring and
     savings pages' pricer of the definition on the read pass's day
-    (``obligations_aggregator.todays_price``), so a definition's rows, its
+    (``definition_price.todays_price``), so a definition's rows, its
     estimate and its figure on those pages cannot be priced by two rules.
     Each pricer dispatches on the answer through a table keyed by the rule,
     and the suite grades each table against the rules this answers

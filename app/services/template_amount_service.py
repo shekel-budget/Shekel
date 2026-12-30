@@ -445,7 +445,7 @@ def _refuse_a_worked_out_amount(template, amount: Decimal) -> None:
     **REFUSED since plan step X-bp**: there is no price to state, because the
     definition's rows are priced by a computation -- the paycheck engine, the
     loan's contract or the card's balance -- and the Recurring and savings pages
-    read that computation live (``obligations_aggregator.todays_price``).  Both
+    read that computation live (``definition_price.todays_price``).  Both
     update doors refuse a typed amount for such a template before they reach a
     write door (``routes/_edit_form_amount.refuse_a_typed_worked_out_amount``),
     so a call for one is a caller's defect.

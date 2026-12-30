@@ -132,7 +132,7 @@ next payment's (task#3700 and task#3894, ``obligations_aggregator``).
 
 **Each entry prices its definitions as ONE set** (task#4236,
 ruling#4162): :func:`build_view` hands every section's definitions to
-``obligations_aggregator.todays_price`` at once, and :func:`build_archived_rows`
+``definition_price.todays_price`` at once, and :func:`build_archived_rows`
 its kind's, so the amount model's doors load what they price for the page in
 a handful of statements however many definitions it lists.  Each priced its
 definitions one at a time until then.
@@ -155,14 +155,9 @@ from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import is_card_payment_definition
 from app.services.definition_accounts import accounts_of
+from app.services.definition_price import RecurringTemplate, TodaysPrice, todays_price
 from app.services.job_pay import years_pay
-from app.services.obligations_aggregator import (
-    RecurringTemplate,
-    TodaysPrice,
-    monthly_or_none,
-    template_rule,
-    todays_price,
-)
+from app.services.obligations_aggregator import monthly_or_none, template_rule
 from app.services.own_day_bills import (
     due_on_their_own_day,
     without_the_ones_done,
@@ -331,7 +326,7 @@ def _next_date(item: "_PreparedRow", as_of: date) -> date | None:
     """The row's Next column, from the same answer as its Amount for a card's payment.
 
     A card's worked-out payment shows its next payment's day
-    (:attr:`~app.services.obligations_aggregator.TodaysPrice.next_row_on`), the
+    (:attr:`~app.services.definition_price.TodaysPrice.next_row_on`), the
     one answer its Amount comes from, so a cancelled, paid or moved row cannot
     leave the Next date on its own day beside the figure of the row after (
     task#3894: Jan 16's row cancelled read Next Jan 16 beside Jan 30's
@@ -548,7 +543,7 @@ def _build_section(
             cannot derive.
         AmountUnresolvable: When the rule that prices a definition's rows has
             no answer for the pass's day
-            (:func:`~app.services.obligations_aggregator.todays_price`): an
+            (:func:`~app.services.definition_price.todays_price`): an
             empty series on a definition that owns its price, a derive-mode
             payment whose loan will not resolve.  The same fail-closed
             disposition, for the same reason: a row the page cannot price is
@@ -558,7 +553,7 @@ def _build_section(
             scenario (ruling **R-R30**): the loan's stop is a fold over its
             forward plan, a loan payment is priced through the pass's amount
             basis and a card's off the card's fold, each built over that
-            scenario (:func:`~app.services.obligations_aggregator.
+            scenario (:func:`~app.services.definition_price.
             todays_price`), and a producer that needs a scenario REFUSES to
             the single application-level handler rather than rendering a
             figure nothing derived.  Every other definition still renders for
@@ -768,7 +763,7 @@ def build_archived_rows(
 
     Only the description is resolved and the price read: an archived
     definition generates nothing, so its occurrences are never walked.  The
-    price is :func:`~app.services.obligations_aggregator.todays_price`, the
+    price is :func:`~app.services.definition_price.todays_price`, the
     one the active list's Amount column reads (ruling#2693, plan step
     X-bp), so a definition shows one figure whichever side of an archive it
     is on; it converts nothing, so it reads no cadence.  It is the COMPOSED
@@ -799,7 +794,7 @@ def build_archived_rows(
             :func:`_build_section`.
         AmountUnresolvable: When the rule that prices a definition's rows has
             no answer for the pass's day
-            (:func:`~app.services.obligations_aggregator.todays_price`).
+            (:func:`~app.services.definition_price.todays_price`).
         BaselineMissingError: When an archived loan payment or card payment
             is read for an owner with no baseline scenario; see
             :func:`_build_section`.

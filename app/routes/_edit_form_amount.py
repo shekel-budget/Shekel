@@ -29,9 +29,9 @@ from app.routes._redirect_target import RedirectTarget
 from app.services import template_amount_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import is_card_payment_definition
+from app.services.definition_price import todays_price
 from app.services.generation_schedule import TakesEffect
 from app.services.line_start import price_those_taken_from
-from app.services.obligations_aggregator import todays_price
 from app.utils.dates import display_today
 
 
@@ -120,7 +120,7 @@ class EditFormAmount:
             ``None`` only for an empty history, which no door writes.  For a
             worked-out one, the figure its rows are priced at on the read
             pass's day, the Recurring page's
-            (``obligations_aggregator.todays_price``).
+            (``definition_price.todays_price``).
         worked_out_by: ``None`` for a definition that owns its price;
             otherwise the line naming what works the amount out, shown with
             *today* in place of the box.
@@ -161,7 +161,7 @@ def edit_form_amount(
 
     Raises:
         AmountUnresolvable: A worked-out definition its rows' rule cannot
-            price today, from :func:`~app.services.obligations_aggregator.todays_price`,
+            price today, from :func:`~app.services.definition_price.todays_price`,
             exactly where the Recurring page would refuse it too.
     """
     if template_amount_service.owns_its_amount(template):

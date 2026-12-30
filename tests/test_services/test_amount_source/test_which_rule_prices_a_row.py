@@ -23,7 +23,7 @@ from app.services.cash_ledger import (
     derived_amount_basis,
     amount_rule,
     amounts_by_key,
-    contributions_by_key,
+    remaining_by_key,
 )
 from app.services.cash_ledger import transfer_amount_rule, transfer_definition_rule
 from app.services.cash_ledger._amount_rule import _RELATION_RULES, _TRANSFER_RELATION_RULES
@@ -511,14 +511,14 @@ class TestPricingReadsNoSTATUS:
         priced it.  Those being different questions is the whole split, and it
         outlived the repair: plan step X-au-g-2c-2 deleted the producer, and
         what remains is that the row's BUDGET is its budget whatever its status
-        (ruling E-21), while its CONTRIBUTION is ``$0.00``.  Both are asserted,
+        (ruling E-21), while nothing of it is still TO COME.  Both are asserted,
         because either alone would pass on a rule that had started reading
         status.
 
         **Asked of the TRANSFER and its checking-side LEG since plan step
         balance:X-bi-6-4d-2** (ruling **R-BAL167** class 1): the status is the
-        transfer's, its price is ``_resolve_transfer_amount``'s and the leg's
-        contribution is ``_contribution_of``'s, where all three were the
+        transfer's, its price is ``_resolve_transfer_amount``'s and what is to come
+        of the leg is ``_remaining``'s, where all three were the
         checking-side shadow's.  The status is written directly, as on the
         shadow.  A Credit case stood beside Cancelled until step#1034: no door
         moves a transfer to Credit (the transfer workflow has no Credit edge),
@@ -527,22 +527,21 @@ class TestPricingReadsNoSTATUS:
         **Both are asked of a set door since step#4093**
         (ruling#4123: pricing one row is the amount model's own; a caller prices
         a set): the price of ``amounts_by_key`` with the transfer a set of
-        one, the contribution of ``contributions_by_key`` with the leg one.
+        one, what is to come of ``remaining_by_key`` with the leg one.
         """
         xfer = _loan_payment(seed_user, derive=True)
         xfer.status_id = ref_cache.status_id(status_enum)
         db.session.flush()
-        # The status RELATIONSHIP, not just the column: the leg's contribution
-        # reads the transfer's ``status`` and the assignment above moves only
-        # the id, so an unexpired row would answer the contribution of the
-        # status it had.
+        # The status RELATIONSHIP, not just the column: the assignment above moves
+        # only the id, so an unexpired row would answer for the status it had
+        # wherever the relationship is read.
         db.session.refresh(xfer)
         basis = _basis_for(seed_user)
         expense_leg, _income_leg = _legs_of(xfer)
 
         assert priced_alone(amounts_by_key, xfer, basis) == Decimal("1499.10")
-        contributions = contributions_by_key([expense_leg], basis)
-        assert contributions[expense_leg.cell_key] == Decimal("0")
+        to_come = remaining_by_key([expense_leg], basis)
+        assert to_come[expense_leg.cell_key] == Decimal("0")
 
 
 #: Every producer that answers "what day is it" without being told.  Matched by

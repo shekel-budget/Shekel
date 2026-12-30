@@ -161,7 +161,7 @@ def marks_by_part(
     marks = _sent_and_not_shown(his, today)
     for part in his:
         if part.unpaid_here and not has_nothing_to_pay(
-            part.item, money[cell_key(part.item)].planned,
+            part.item, money[cell_key(part.item)].left,
         ):
             marks[part.key] = mark_of(part.item, held, today)
     return marks
@@ -226,7 +226,7 @@ def _with_a_payment_to_make(
     money = money_by_key([side.plan for side in sides], ctx.amounts())
     return tuple(
         side for side in sides
-        if not has_nothing_to_pay(side.plan, money[cell_key(side.plan)].planned)
+        if not has_nothing_to_pay(side.plan, money[cell_key(side.plan)].left)
     )
 
 

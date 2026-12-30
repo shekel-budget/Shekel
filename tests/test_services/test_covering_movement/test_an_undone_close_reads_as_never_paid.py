@@ -17,9 +17,7 @@ from app.services import (
 )
 from app.services.movement_account import owner_accounts
 from app.services.balance_at import BalanceContext
-from app.services.cash_ledger._amounts import _entry_aware_amount
 from app.services.dashboard_service._bills import _entry_progress_fields
-from app.services.dashboard_service._pulse import _row_still_due
 from app.services.entry_service import (
     EntryDetails,
     build_entry_lists_dict,
@@ -74,8 +72,9 @@ class TestAnUndoneCloseReadsAsNeverPaid:
         """An undone row is worth its PLAN: ``$100.00``, never the ``$120.00``."""
         with app.app_context():
             envelope = _undone_manual_close(seed_user, seed_periods[0])
-            basis = planted_basis(envelope)
-            assert _entry_aware_amount(envelope, basis) == Decimal("100.00")
+            assert priced_alone(
+                cash_ledger.remaining_by_key, envelope, planted_basis(envelope),
+            ) == Decimal("100.00")
 
     def test_carry_forward_rolls_the_whole_budget(
         self, app, seed_user, seed_periods,
@@ -123,9 +122,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
         """The dashboard still counts the whole ``$100.00`` as due."""
         with app.app_context():
             envelope = _undone_manual_close(seed_user, seed_periods[0])
-            assert _row_still_due(
-                envelope, Decimal("100.00"), money_of(envelope),
-            ) == Decimal("100.00")
+            assert money_of(envelope).left == Decimal("100.00")
 
     def test_the_grids_sums_list_and_refresh_read_no_purchases(
         self, app, seed_user, seed_periods,

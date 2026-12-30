@@ -433,7 +433,7 @@ def _declare_loan_payment_derived(xfer):
     prices every shadow income row on the loan account through
     ``row_valuation.settled_contribution``, which REFUSES a row whose plan is
     derived.  Plan step **X-au-g-2c-1** routed that reader through
-    ``cash_ledger.contributions_by_key``, closing finding **N-266**(a) and making
+    ``cash_ledger``, closing finding **N-266**(a) and making
     the scope a CHOICE; **X-au-g-2c-2** then made it not a choice either, by
     declaring every transfer shadow derived on live rows.  A fixture that
     declared one leg would now be building a pair the application cannot

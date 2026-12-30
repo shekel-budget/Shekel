@@ -561,8 +561,7 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
         draw the side").  Every door refuses a purchase on a transfer, so what
         moved for one is its payment.  It is asked by the rules
         that price a parent whatever its table: whether a settle books a
-        parent's purchases (``transaction_service.settles_from_entries``) and
-        what the plan reserves for them (``cash_ledger._entry_aware_amount``);
+        parent's purchases (``transaction_service.settles_from_entries``);
         a side's ``purchases`` reads it off its transfer.
         """
         return ()

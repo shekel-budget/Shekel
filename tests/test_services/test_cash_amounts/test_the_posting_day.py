@@ -4,7 +4,6 @@ from datetime import date
 from decimal import Decimal
 
 from app.extensions import db
-from app.services.cash_ledger._amounts import _entry_aware_amount
 from app.models.account import Account
 from tests._events import bought, event_of
 from tests._test_helpers import (
@@ -17,10 +16,10 @@ from ._helpers import (
     _PURCHASED_ON,
     _POSTED_ON,
     _STATEMENT_DAY,
-    _basis,
     _POSTED_AFTER_THE_STATEMENT,
     _envelope,
     _held_back,
+    _to_come,
 )
 
 
@@ -69,7 +68,7 @@ class TestTheRecordedPostingDay:
                  ("105.77", False, _POSTED_ON)],
             )
 
-            assert _entry_aware_amount(txn, _basis(txn)) == Decimal("37.66")
+            assert _to_come(txn) == Decimal("37.66")
 
     def test_partial_settled_and_outstanding(self, app, seed_user, seed_periods):
         """A posted purchase reduces, an unobserved one floors, in one envelope.
@@ -100,7 +99,7 @@ class TestTheRecordedPostingDay:
                 [("600.00", False, _POSTED_ON)],
             )
 
-            assert _entry_aware_amount(txn, _basis(txn)) == Decimal("0.00")
+            assert _to_come(txn) == Decimal("0.00")
 
     def test_all_outstanding_reduces_to_the_legacy_formula(self, app, seed_user, seed_periods):
         """With nothing posted the three buckets collapse to the old two.
@@ -131,7 +130,7 @@ class TestTheRecordedPostingDay:
                 [("200.00", False, _POSTED_ON), ("100.00", True, None)],
             )
 
-            assert _entry_aware_amount(txn, _basis(txn)) == Decimal("200.00")
+            assert _to_come(txn) == Decimal("200.00")
 
     def test_a_new_purchase_has_no_posting_day_and_is_outstanding(
         self, app, seed_user, seed_periods,
@@ -193,7 +192,7 @@ class TestTheRecordedPostingDay:
                 [("200.00", False, _POSTED_AFTER_THE_STATEMENT)],
             )
 
-            assert _entry_aware_amount(txn, _basis(txn)) == Decimal("300.00")
+            assert _to_come(txn) == Decimal("300.00")
 
     def test_a_purchase_posted_on_the_statement_day_releases_too(
         self, app, seed_user, seed_periods,
@@ -218,7 +217,7 @@ class TestTheRecordedPostingDay:
                 [("200.00", False, _STATEMENT_DAY)],
             )
 
-            assert _entry_aware_amount(txn, _basis(txn)) == Decimal("300.00")
+            assert _to_come(txn) == Decimal("300.00")
 
     def test_the_accounts_assertion_history_is_not_an_input(self, app, seed_user, seed_periods):
         """ONE envelope, priced with its account's statement on either side.
@@ -258,9 +257,7 @@ class TestTheRecordedPostingDay:
                 )
                 db.session.flush()
 
-                assert _entry_aware_amount(
-                    txn, _basis(txn),
-                ) == Decimal("300.00"), (
+                assert _to_come(txn) == Decimal("300.00"), (
                     f"the account's statement day ({observed_on}) is not an "
                     f"input to what one purchase costs its envelope"
                 )

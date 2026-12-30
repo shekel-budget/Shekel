@@ -349,7 +349,7 @@ def _reject_future_posting_day(settled_on: "date | None") -> None:
     upper bound: a forward day was conservative while a purchase was not a cash
     movement, and now RELEASES the reservation today while booking the cash
     later.  The argument is stated once, at the rule it is about
-    (``cash_ledger._amounts._entry_aware_amount``), rather than a second time
+    (``cash_ledger._amount_source._remaining``), rather than a second time
     here.  A purchase the bank has not taken yet leaves ``settled_on`` NULL,
     which is what that state has always meant, so nothing expressible is lost;
     measured before the bound was added, ZERO of 91 production purchases carried

@@ -40,10 +40,10 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services.cash_ledger import (
     AmountBasis,
-    contributions_by_key,
-    contributions_by_key_or_none,
     derived_amount_basis,
     load_settlement_inputs,
+    remaining_by_key,
+    remaining_by_key_or_none,
 )
 from app.services.movement_account import admitted_payment_account_id
 from app.services.money_moved import payment_of, spent_on
@@ -125,7 +125,7 @@ def settle_amounts_by_key(
 
     **A transfer is priced here too, by the same three rules**
     (**ruling#1983**, "price the parent, draw the side"): refuse a deleted one,
-    sum its purchases where it settles from them, else what it is worth.
+    sum its purchases where it settles from them, else what is still to come of it.
     ``transfer_service._settle.settle`` books this for the pair, and the
     reconcile panel and the statement matcher offer each leg at its
     transfer's answer.  ``transfer_service.leg_settle_amount`` was its twin
@@ -161,8 +161,9 @@ def settle_amounts_by_key(
     second existed only because a salary row's ``estimated_amount`` was a cache
     of a derivation (finding **N-224**) and the settle was the one moment the
     arc reconciled it.  Such a row stores no figure now, so there is nothing to
-    supersede and nothing to reconcile; the branch is the valuation alone, and
-    ``contributions_by_key`` resolves that derivation directly.
+    supersede and nothing to reconcile; the branch is what is still to come alone
+    (``cash_ledger.remaining_by_key``), so a bill of ``$120.00`` with ``$70.00`` paid
+    books ``$50.00`` (step#6239).
 
     Args:
         items: The rows and transfer legs about to be offered or settled,
@@ -178,8 +179,7 @@ def settle_amounts_by_key(
     Returns:
         ``{cell_key: Decimal}`` covering every item; a row's key is its id.
         Each figure is ``sum(purchases)`` when its parent
-        :func:`settles_from_entries`, else what the parent is WORTH against the
-        amount model.
+        :func:`settles_from_entries`, else what is still to come of it.
 
     Raises:
         ValidationError: When any parent is one no door may settle
@@ -190,7 +190,7 @@ def settle_amounts_by_key(
             cannot price it.  A refusal is never a fallback, and the set is
             refused whole at its first one.
     """
-    return _settle_figures(items, basis, contributions_by_key)
+    return _settle_figures(items, basis, remaining_by_key)
 
 
 def settle_amounts_by_key_or_none(
@@ -199,7 +199,7 @@ def settle_amounts_by_key_or_none(
     """Return :func:`settle_amounts_by_key`'s map, ``None`` for an item it cannot price.
 
     **Its per-item form** (ruling#4557): the same composition over
-    ``cash_ledger.contributions_by_key_or_none``, so a parent the amount
+    ``cash_ledger.remaining_by_key_or_none``, so a parent the amount
     model cannot price answers ``None`` alone, for the statement matcher,
     which counts such an item unpriceable.  A parent no door may settle
     still refuses the set: a defect to surface, never an item's answer.
@@ -214,50 +214,50 @@ def settle_amounts_by_key_or_none(
     Raises:
         ValidationError: As :func:`settle_amounts_by_key` raises it.
     """
-    return _settle_figures(items, basis, contributions_by_key_or_none)
+    return _settle_figures(items, basis, remaining_by_key_or_none)
 
 
 def _settle_figures(
     items: Iterable[PlanItem],
     basis: AmountBasis,
-    worth_of: "Callable[[list[PlanItem], AmountBasis], Mapping]",
+    to_come_of: "Callable[[list[PlanItem], AmountBasis], Mapping]",
 ) -> "dict[int | tuple[int, int], Decimal | None]":
-    """Return what settling each item's parent would book, its worth asked of *worth_of*.
+    """Return what settling each item's parent would book, asked of *to_come_of*.
 
     The settle composition's ONE body (ruling#4557): its two forms
-    differ only in the amount model door asked for what a parent is WORTH.
+    differ only in the amount model door asked for what is still to come.
     ``cash_ledger.load_settlement_inputs`` refuses every parent no door may
     settle (:func:`reject_unsettleable`) before anything could flush, so a
     refused set writes none of a caller's staged state, then re-selects
     what the parents miss of what the settle reads, so nothing below runs a
     query.  Each parent is answered by its own records where they answer
-    (:func:`fixed_settle_amount`), and the rest are valued as one set by
-    *worth_of*: this composition lives above the amount model (it reads the
+    (:func:`fixed_settle_amount`), and the rest are priced as one set by
+    *to_come_of*: this composition lives above the amount model (it reads the
     status seam, which imports it), so it asks the door rather than being
     one, and the door finds everything it reads already loaded.
 
     Args:
         items: The rows and transfer legs about to be offered or settled.
         basis: The read pass's ``AmountBasis``.
-        worth_of: ``cash_ledger.contributions_by_key`` or its per-item form.
+        to_come_of: ``cash_ledger.remaining_by_key`` or its per-item form.
 
     Returns:
         ``{cell_key: figure}`` covering every item.
 
     Raises:
         ValidationError: When any parent is one no door may settle.
-        AmountUnresolvable: From *worth_of*, when it refuses the set.
+        AmountUnresolvable: From *to_come_of*, when it refuses the set.
     """
     items = list(items)
     load_settlement_inputs(items, refuse=reject_unsettleable)
     fixed = {
         cell_key(item): fixed_settle_amount(parent_of(item)) for item in items
     }
-    worth = worth_of(
+    to_come = to_come_of(
         [item for item in items if fixed[cell_key(item)] is None], basis,
     )
     return {
-        key: worth[key] if figure is None else figure
+        key: to_come[key] if figure is None else figure
         for key, figure in fixed.items()
     }
 
@@ -298,8 +298,7 @@ def is_correction(
 
     **It is asked BEFORE the settle**, because a settle verb mutates the very
     figures it compares: the seam writes the settlement record and flips the
-    status, and a parent's own valuation answers from that record once it has
-    settled (``row_valuation.fixed_contribution``).  The comparison is exact
+    status, and nothing is to come of a parent once it has settled.  The comparison is exact
     rather than approximate -- ``booked`` is :func:`settle_amounts_by_key`'s
     own answer, which is the same expression the panel prefilled from.
 

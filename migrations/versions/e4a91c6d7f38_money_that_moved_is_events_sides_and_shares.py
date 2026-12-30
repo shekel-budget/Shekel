@@ -63,7 +63,8 @@ version (``dev`` at ``766c06323`` against this branch at ``c34071935``):
   side's day, which held none and comes back as its bank line's, as every balance read it.
 * Forward a second time, all 8,304 rows and 2,284 rules equal the first time's.
 
-Review: PENDING, and the pull request waits on it: Josh approves the drops on their measurement.
+Review: Josh, 2026-12-30 -- APPROVED (ruling#7688): it drops four tables and two columns, on the
+measurement above.
 """
 from collections.abc import Callable
 

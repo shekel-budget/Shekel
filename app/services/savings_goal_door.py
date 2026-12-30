@@ -35,6 +35,10 @@ liability is a debt), never by a column of its own:
   records nothing; its start is re-read from the books.  A goal on a loan TYPE
   whose terms are not entered yet is refused (ruling R-CC93): the terms would
   later turn a recorded start into a loan's, read by the day.
+* **A goal put on a savings account takes the rest of it where no goal there
+  does** (step#7072, ruling#7654), so a goal alone on its account has all of
+  it; where one does, it starts with nothing of its own.  A debt's never does:
+  it holds no money.
 
 No Flask imports: the routes build the read pass and flash the refusal.
 """
@@ -115,10 +119,15 @@ class GoalVerdict:
             CREATE of a goal on a non-loan debt; ``None`` for every other save
             (a savings goal has no start, a loan goal re-reads its own, and an
             edit never moves a start -- a goal cannot change debts, R-CC87).
+        takes_the_rest: What the route writes to
+            :attr:`~app.models.savings_goal.SavingsGoal.takes_the_rest` where
+            the save puts the goal on an account, a create or a move; ``None``
+            for an edit that leaves it where it is.
     """
 
     refusal: str | None = None
     start_owed: Decimal | None = None
+    takes_the_rest: bool | None = None
 
 
 def judge_goal_save(
@@ -156,7 +165,17 @@ def judge_goal_save(
         return GoalVerdict(refusal=MOVE_REFUSED)
     if is_debt:
         return _judge_debt_goal(ctx, account, proposal, current)
-    return GoalVerdict(refusal=_refuse_savings_goal(proposal))
+    return GoalVerdict(
+        refusal=_refuse_savings_goal(proposal),
+        takes_the_rest=_no_goal_takes_the_rest(account) if chooses_account else None,
+    )
+
+
+def _no_goal_takes_the_rest(account: Account) -> bool:
+    """Whether no active goal of *account* has what its others leave."""
+    return db.session.query(SavingsGoal.id).filter_by(
+        account_id=account.id, is_active=True, takes_the_rest=True,
+    ).first() is None
 
 
 def _refuse_savings_goal(proposal: GoalProposal) -> str | None:
@@ -217,9 +236,9 @@ def _judge_debt_goal(
         ))
     owed_today = owed(tile_balance_on(account, ctx, ctx.as_of, is_loan=is_loan))
     refusal = _refuse_debt_target(account, proposal.target_amount, owed_today)
-    if refusal is not None or current is not None or is_loan:
+    if refusal is not None or current is not None:
         return GoalVerdict(refusal=refusal)
-    return GoalVerdict(start_owed=owed_today)
+    return GoalVerdict(start_owed=None if is_loan else owed_today, takes_the_rest=False)
 
 
 def _refuse_debt_goal_shape(proposal: GoalProposal) -> str | None:

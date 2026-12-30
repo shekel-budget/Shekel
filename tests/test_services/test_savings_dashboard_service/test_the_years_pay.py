@@ -50,7 +50,7 @@ def _job(seed_user, *, pay="2000.00", line=None, name="Main Job"):
     db.session.commit()
 
 
-def _goal(seed_user, unit, multiplier="3.00"):
+def _goal(seed_user, unit, multiplier="3.00", **said):
     """A goal of *multiplier* of *unit* of salary, on the seed owner's checking account."""
     db.session.add(SavingsGoal(
         user_id=seed_user["user"].id,
@@ -60,6 +60,7 @@ def _goal(seed_user, unit, multiplier="3.00"):
         income_unit_id=ref_cache.income_unit_id(unit),
         income_multiplier=Decimal(multiplier),
         is_active=True,
+        **said,
     ))
     db.session.commit()
 
@@ -100,7 +101,7 @@ class TestAGoalHoldsAcrossAThirdPaycheck:
         """
         _job(seed_user, line=PaycheckLineKindEnum.PRE_TAX_DEDUCTION)
         _goal(seed_user, IncomeUnitEnum.MONTHS)
-        _goal(seed_user, IncomeUnitEnum.PAYCHECKS)
+        _goal(seed_user, IncomeUnitEnum.PAYCHECKS, takes_the_rest=False)
 
         assert sorted(_targets(seed_user, day)) == [Decimal("5667.69"), Decimal("12280.00")]
 

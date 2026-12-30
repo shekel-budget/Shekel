@@ -279,6 +279,21 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
             ondelete="RESTRICT",
         ),
         db.Index("idx_transfers_paying_after_balance", "paying_after_balance_id"),
+        # **THE GOALS A SIDE'S MONEY IS FOR ARE GOALS OF THAT SIDE'S ACCOUNT** (step#7072), by
+        # the form of the two keys above: a transfer moved to another account lets go of its
+        # split first.
+        db.ForeignKeyConstraint(
+            ["from_goal_split_id", "from_account_id"],
+            ["budget.goal_splits.id", "budget.goal_splits.account_id"],
+            name="fk_transfers_from_goal_split", ondelete="RESTRICT",
+        ),
+        db.ForeignKeyConstraint(
+            ["to_goal_split_id", "to_account_id"],
+            ["budget.goal_splits.id", "budget.goal_splits.account_id"],
+            name="fk_transfers_to_goal_split", ondelete="RESTRICT",
+        ),
+        db.Index("ix_transfers_from_goal_split_id", "from_goal_split_id"),
+        db.Index("ix_transfers_to_goal_split_id", "to_goal_split_id"),
         # Ad-hoc duplicate prevention (F-050 / C-22).  Without this index
         # a double-submit of the ad-hoc transfer form -- network retry,
         # double-click, browser back-and-resubmit -- creates two parent
@@ -519,6 +534,12 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
     # (``TransactionEntry.after_balance_id``) and Undo moves it back (``money_writer``), so
     # one with a record holds none here.  NULL is also every transfer nobody said it of.
     paying_after_balance_id = db.Column(db.Integer, nullable=True)
+    # Which goals of the account the money leaves, and of the one it goes to, it is for
+    # (:mod:`app.models.goal_split`, step#7072).  NULL: whichever goal has the rest of the
+    # account.  An unpaid transfer of a repeat holds its definition's, a paid one what it was
+    # paid for, and one changed by hand its owner's.
+    from_goal_split_id = db.Column(db.Integer, nullable=True)
+    to_goal_split_id = db.Column(db.Integer, nullable=True)
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
     # Relationships

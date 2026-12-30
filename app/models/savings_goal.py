@@ -17,7 +17,15 @@ the account does.  ``start_owed`` is set only for a goal created on a card or
 other non-loan debt (ruling R-CC91), and it cannot come to disagree with the
 account: the account's type cannot change kind under an active goal (R-CC87,
 R-CC91), and no goal is set on a loan type before its terms exist (R-CC93).
+
+**Goals of one savings account divide its money** (step#7072, **ruling#7654**).  One of them
+``takes_the_rest``: what it has is the account's balance less what the others have, worked out
+and never stored, so the goals cannot fail to come to the account.  Every other has the money
+``put_in_by_hand`` and what the transfers naming it moved (:mod:`app.models.goal_split`,
+:mod:`app.services.goal_money`).
 """
+
+from decimal import Decimal
 
 from sqlalchemy.orm import Mapped
 
@@ -85,6 +93,18 @@ class SavingsGoal(OptimisticLockMixin, db.Model):
             "user_id", "account_id", "name",
             name="uq_savings_goals_user_acct_name",
         ),
+        # At most one goal of an account has what no other has.
+        db.Index(
+            "uq_savings_goals_account_takes_the_rest", "account_id", unique=True,
+            postgresql_where=db.text("takes_the_rest AND is_active"),
+        ),
+        # Its money is a subtraction: a figure of its own beside that would be a second one.
+        db.CheckConstraint(
+            "NOT takes_the_rest OR put_in_by_hand = 0",
+            name="ck_savings_goals_the_rest_holds_no_figure",
+        ),
+        # What a part of a split names to be held to the goal's account.
+        db.UniqueConstraint("id", "account_id", name="uq_savings_goals_id_account"),
         {"schema": "budget"},
     )
 
@@ -101,6 +121,17 @@ class SavingsGoal(OptimisticLockMixin, db.Model):
     # goal on a CONFIGURED loan, whose tile reads the day and whose start is
     # therefore re-read from the books.
     start_owed = db.Column(db.Numeric(12, 2), nullable=True)
+    # Whether it has everything in the account that no other goal has.  ``True`` for one made
+    # with nothing said, which is what every goal was before step#7072; False on a debt's.
+    takes_the_rest = db.Column(
+        db.Boolean, nullable=False, default=True, server_default=db.text("true"),
+    )
+    # What its owner gave it by hand, less what they took back, apart from any transfer.  Below
+    # zero once more is taken back than was given: $600.00 of transfers in and $250.00 moved out
+    # by hand is -250.00.  0.00 on the goal that takes the rest and on a debt's.
+    put_in_by_hand = db.Column(
+        db.Numeric(12, 2), nullable=False, default=Decimal("0.00"), server_default="0.00",
+    )
 
     # Income-relative goal columns (5.4-2).
     # goal_mode_id defaults to Fixed (ID 1) so existing goals are unaffected.

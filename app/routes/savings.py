@@ -559,7 +559,8 @@ def create_goal():
     # A new goal on a card or other non-loan debt records the start its
     # target was just judged against (ruling R-CC91); ``None`` otherwise.
     goal = SavingsGoal(
-        user_id=current_user.id, start_owed=verdict.start_owed, **data,
+        user_id=current_user.id, start_owed=verdict.start_owed,
+        takes_the_rest=verdict.takes_the_rest, **data,
     )
     db.session.add(goal)
 
@@ -669,6 +670,8 @@ def update_goal(goal_id):
     for field, value in data.items():
         if field in _GOAL_UPDATE_FIELDS:
             setattr(goal, field, value)
+    if verdict.takes_the_rest is not None:
+        goal.takes_the_rest = verdict.takes_the_rest
 
     conflict = commit_or_handle_stale(stale_ctx)
     if conflict is not None:

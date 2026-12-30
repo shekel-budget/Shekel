@@ -16,9 +16,10 @@ must-knows; a fact lives in one tier and the other tiers point at it.
   (`tests/_app_fixtures.py`) clones each test's database from the template and drops it when the
   test ends, so nothing is truncated.
 - **A template that prints a name nothing gave it fails the test that draws it**, and so does one
-  that loops over it, compares it or looks in it (step#7646). The app prints it as nothing. Asking
-  whether it is there (`{% if x %}`, `x or y`, `x | default(y)`) is allowed, since a page asks that
-  about what a route may leave out.
+  that compares it, looks in it or loops over it as it stands (step#7646). The app prints it as
+  nothing. Asking whether it is there (`{% if x %}`, `x or y`, `x | default(y)`) is allowed, since a
+  page asks that about what a route may leave out. What that lets by, and the `apps_own_jinja`
+  fixture for a test of what the app itself does without a name, are in `tests/_app_fixtures.py`.
 - Test categories: `test_routes/`, `test_services/`, `test_models/`, `test_integration/`,
   `test_adversarial/`, `test_scripts/`.
 - **Use existing fixtures** from `conftest.py` (`seed_user`, `seed_second_user`, `auth_client`,

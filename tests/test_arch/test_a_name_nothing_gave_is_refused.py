@@ -1,8 +1,9 @@
 """A page that uses a name nothing gave it fails the test that draws it (step#7646).
 
 The app prints such a name as nothing, with no error.  The credit card box in an item's popup
-lost its words that way, 31,495 tests passed, and it shipped.  So every app the suite builds
-refuses one (``tests/_app_fixtures.py``), but for asking whether it is there.
+lost its words that way, 31,495 tests passed, and it shipped.  So every app built in a test's
+own process refuses one (``tests/_app_fixtures.py``, which says what is let by), but for asking
+whether it is there.
 """
 
 import pytest
@@ -35,6 +36,12 @@ def test_using_one_is_refused_by_name(app, source):
 def test_asking_whether_one_is_there_is_answered(app, source):
     """Every page that asks about what its route may leave out goes on working."""
     assert app.jinja_env.from_string(source).render() == "not"
+
+
+def test_the_apps_own_rule_prints_one_as_nothing(apps_own_jinja):
+    """The app's own names are there, and the suite's rule is not."""
+    source = "{{ nobody_gave }}{{ 'the app' if STATUS_PROJECTED else 'bare' }}"
+    assert apps_own_jinja.from_string(source).render() == "the app"
 
 
 def test_an_app_a_test_builds_refuses_one_too():

@@ -207,7 +207,7 @@ class TestTheAmountFenceIsGone:
                     or not ("{{" in line or "{%" in line)
                 ), f"{name} still reads the amount column: {line!r}"
 
-    def test_a_render_without_the_map_fails_rather_than_falling_back(self, app):
+    def test_a_render_without_the_map_fails_rather_than_falling_back(self, app, apps_own_jinja):
         """The replacement for the fence: a missing map is an error, not a shrug.
 
         ``budgets[t.id]`` on an absent map raises ``UndefinedError`` where
@@ -223,7 +223,7 @@ class TestTheAmountFenceIsGone:
             status_id=99, transfer_id=None,
             is_expense=True, tracks_purchases=False, notes=None,
         )
-        template = app.jinja_env.get_template("grid/_transaction_cell.html")
+        template = apps_own_jinja.get_template("grid/_transaction_cell.html")
         with app.test_request_context("/"):
             with pytest.raises(
                 jinja2.exceptions.UndefinedError, match="budgets",
@@ -231,7 +231,7 @@ class TestTheAmountFenceIsGone:
                 template.render(part=still_unpaid(txn))
 
     def test_an_edit_form_without_the_map_fails_too(
-        self, app, seed_user, seed_periods_today,
+        self, app, apps_own_jinja, seed_user, seed_periods_today,
     ):
         """The door a figure is POSTED BACK from raises like the display ones.
 
@@ -254,7 +254,7 @@ class TestTheAmountFenceIsGone:
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
             db.session.commit()
-            template = app.jinja_env.get_template(
+            template = apps_own_jinja.get_template(
                 "grid/_transaction_quick_edit.html",
             )
             maps = {

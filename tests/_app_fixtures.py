@@ -87,12 +87,17 @@ def _app():
     **It refuses a name nothing gave a template**, by Jinja's own ``StrictUndefined``, where
     the app prints one as nothing: a page that lost its words passed every test, as the credit
     card box in an item's popup did (step#7646).  Only the suite does, since on the app a lost
-    word should cost the word and not the page.  A truth test (``{% if x %}``, ``x or y``)
-    answers as it does in the app: a page asks one about what its route may leave out.
+    word should cost the word and not the page (:func:`_apps_own_jinja`).
+
+    A truth test (``{% if x %}``, ``x or y``) answers as it does in the app: a page asks one
+    about what its route may leave out.  **So two uses of a missing name are not refused**:
+    ``x is none``, and the filters that ask ``if value:`` before they pick from a list
+    (``select``, ``selectattr``, ``reject``, ``rejectattr``, ``map``), which yield nothing.
 
     Set on the ``Flask`` CLASS, as :func:`each_request_has_its_own_g` sets the client, so an
-    app a test builds for itself refuses one too.  Every test runs under this fixture
-    (``own_database`` asks for it), so it stands before any test builds one.
+    app a test builds for itself in this process refuses one too.  Every test runs under this
+    fixture (``own_database`` asks for it), so it stands before any test builds one.  It does
+    not reach a process a test starts (``tests/figures/read.py``).
     """
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(StrictUndefined, "__bool__", Undefined.__bool__)
@@ -100,6 +105,17 @@ def _app():
             Flask, "jinja_options", {**Flask.jinja_options, "undefined": StrictUndefined},
         )
         yield create_app("testing")
+
+
+@pytest.fixture(name="apps_own_jinja")
+def _apps_own_jinja(app):
+    """The app's Jinja by the rule the app itself has: a name nothing gave prints as nothing.
+
+    For a test of what the APP does where a name is missing, such as raise and not draw a
+    figure blank.  Drawn with ``app.jinja_env`` that test would pass whatever the page did,
+    since the suite's own rule raises first (:func:`_app`).
+    """
+    return app.jinja_env.overlay(undefined=Undefined)
 
 
 @pytest.fixture(scope="session", autouse=True, name="setup_database")

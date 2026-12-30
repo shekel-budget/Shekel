@@ -109,16 +109,11 @@ mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/`
   skipped the runtime class's 11 tests on the old guard and errors all 11 on this one. Full
   rationale and the daemon-isolation plan: `docs/test-harness-isolation.md`.
 
-- **Full suite:** ~13,000 tests, roughly 5-8 min at 12 workers, the most a run starts by itself.
-  Measured 2026-08-30: 11,788 passed in 278-296 s over four runs, ~18 s run-to-run variance.
-  Measured 2026-09-04 on `chore/test-restart-default`, all three on the shared cluster under the
-  (now deleted) suite slot with `RESTART_TEST_DB=1`: 13,019 passed in 477 s, 13,019 in 370 s, and
-  13,020 in 325 s. Measured 2026-09-05 on `refactor/test-delete-fences`, the first figures from a
-  PRIVATE cluster and nothing else running: 13,238 passed in 349 s.
-  **Do not quote any of these without their date** -- eight runs across seven days spread from 278 s
-  to 477 s, so a bare number is not evidence, and the count moves with the branch (the 2026-09-04
-  third figure differs because the commit that produced it adds a test). None of them is a
-  contention measurement: each ran alone. The wrapper's own output is the current measurement.
+- **Full suite:** about 10 minutes for 31,500 tests at 12 workers, the most a run starts. Measured
+  2026-12-29 with nothing else testing (step#7589): 31,535 passed in 578 s, for 214 ms of processor
+  time a test. It was 13,238 in 349 s on 2026-09-05, and 11,788 in 278-296 s on 2026-08-30.
+  **Quote none of these without its date**: the count grows with every card. The wrapper's own
+  output is the current measurement.
 
 - **Runs at once share twelve slots, and need no coordination** (step#7589).
   - **Correctness is structural** since `balance:X-br-4`: each run has a cluster of its own, so none
@@ -130,8 +125,8 @@ mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/`
     test keeps about one hardware thread busy, its own or its PostgreSQL's, so tests take about half
     of this computer's 24, however many sessions run them.
   - **What it replaced:** every run started twelve workers as if it were alone. On 2026-12-24 and
-    12-25 the processor was over 80% busy for three quarters of the day, a full run that takes 6
-    minutes alone took up to 63, and healthy tests failed on their time limits.
+    12-25 the processor was over 80% busy for three quarters of the day, a full run that takes about
+    10 minutes alone took up to 63, and healthy tests failed on their time limits.
   - **Three full runs at once, measured 2026-12-29** with the slots: 31,098 passed in each, in 29:38
     to 29:41, no test failing. Never more than twelve slots were held, and over three minutes of it
     the processor was 58% busy at the median. Beside them a 71-test file took 20 s and 51 slow route
@@ -203,14 +198,13 @@ mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/`
   before anything is imported, a parametrized test once. So `-k` and `-m` change nothing, and a run
   that names nothing starts 12. Measured 2026-12-29 against 12 workers: a 71-test file of
   `tests/test_utils` took 16 s of processor time against 37, in the same 8 s; 51 of the slowest
-  route tests, a second each, took 36 s against 81 and ran 21 s against 12. On the 2,267 small runs
+  route tests, a second each, took 36 s against 81 and ran 21 s against 12. On 2,267 small runs that
   sessions made in the week before, by a model fitted to such runs, it costs half and takes as long.
 
-- **Override parallelism:** `-n 0` for single-process debugging, `-n logical` to match the host CPU
-  count, or any specific number. The CLI flag overrides `pytest.ini`'s default. Past `-n 12` the
-  marginal speedup falls off because PostgreSQL's cluster- wide `pg_database` catalog lock (formerly
-  the WAL/fsync pipeline pre-Phase-3) is the serialised resource; see
-  `docs/audits/test_improvements/test-performance-research.md` for the full profile.
+- **Override parallelism:** `-n 0` for single-process debugging, or any number up to 12. More starts
+  12 (`--maxprocesses` in `pytest.ini`): a thirteenth worker could only wait for one of the
+  computer's twelve slots. The limit holds for a tools package's tests run by hand too, whose `auto`
+  is pytest-xdist's own, a worker for each processor.
 
 - **CI: twelve shards, each through the wrapper at `-n logical`** (step#7592; six shards until then,
   plan step `bank_import:X-gy`, rulings R-BI38..R-BI41, 2026-09-22). Each set of files is graded in
@@ -430,9 +424,10 @@ under its name is refused at its create rather than overwriting the first.
 `monkeypatch` before `own_database`, so the setting is still in force when that fixture's teardown
 drops the test's database. Every clone, drop and catalog read of the harness goes over one admin
 connection per worker, opened as `tests/_worker_database.py` is imported, before any test runs.
-libpq reads the environment only when a connection opens, so the setting reaches the app's engine
-and any connection the test opens itself, never the harness. The connection is never reopened, since
-a reopen would read the environment of that moment.
+libpq reads the environment only when a connection opens, so the setting reaches any connection the
+test opens itself, and the app's engine **only when it is set before the test's first query**: the
+engine keeps its connection to the test's end (step#7589). It never reaches the harness. The
+connection is never reopened, since a reopen would read the environment of that moment.
 
 **State a test keeps in its PROCESS is the same.** A module global, a cache or a counter is seen
 only by the tests that happen to run on that worker, in whatever order they run, and any test can

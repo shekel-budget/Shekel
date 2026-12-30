@@ -60,7 +60,7 @@ def leave_cores_free(processes: Iterable[int]) -> None:
     one: a CI job may not be shown the processes of its own database server.
 
     Args:
-        processes: The process ids.  One that has ended is passed over, and so is one of
+        processes: The process ids.  A thread that has ended is passed over, and so is one of
             another user's, such as a server on a docker daemon that is not rootless
             (``SHEKEL_ALLOW_HOST_DOCKER``).
     """
@@ -69,8 +69,8 @@ def leave_cores_free(processes: Iterable[int]) -> None:
     if len(ours) == len(core_of):
         return
     for process in processes:
-        with contextlib.suppress(FileNotFoundError, ProcessLookupError, PermissionError):
-            for thread in Path(f"/proc/{process}/task").iterdir():
+        for thread in Path("/proc").glob(f"{process}/task/*"):
+            with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.sched_setaffinity(int(thread.name), ours)
 
 

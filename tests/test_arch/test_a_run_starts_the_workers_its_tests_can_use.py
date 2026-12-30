@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests import conftest
+from tests._machine_slots import SLOTS
 from tests._repo_root import REPO_ROOT
 from tests._worker_count import MOST_WORKERS, workers_for
 
@@ -89,12 +90,13 @@ class TestTheCount:
 class TestTheWiring:
     """``pytest.ini`` asks for ``auto``, and the suite's own hook answers it."""
 
-    def test_the_suites_default_is_auto(self) -> None:
-        """A number there would start that many workers for one test."""
+    def test_the_suites_default_is_auto_and_never_past_the_slots(self) -> None:
+        """A number there would start that many workers for one test, and with no limit a tools
+        package's run by hand, whose ``auto`` counts processors, would start 24."""
         ini = configparser.ConfigParser()
         ini.read(REPO_ROOT / "pytest.ini", encoding="utf-8")
 
-        assert ini["pytest"]["addopts"].endswith(" -n auto")
+        assert ini["pytest"]["addopts"].endswith(f" --maxprocesses {SLOTS} -n auto")
 
     @pytest.mark.parametrize(("asked", "answer"), [("auto", 2), ("logical", None)])
     def test_the_hook_answers_auto_and_leaves_logical(

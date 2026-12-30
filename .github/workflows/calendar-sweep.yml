@@ -123,8 +123,8 @@ jobs:
         uses: $/.github/actions/suite-tools
 
       # ``-n logical`` is the runner's logical CPU count, which measured faster
-      # there than ``pytest.ini``'s local ``-n 12`` (ci.yml step 7 carries
-      # the figures) -- and the per-test timeout DEPENDS on it: ``pytest.ini``'s
+      # there than twelve workers (docs/testing-standards.md, Test Run
+      # Guidelines) -- and the per-test timeout DEPENDS on it: ``pytest.ini``'s
       # 50 s is 3x the slowest test at this worker count (ruling
       # bank_import:R-BI41), and at ``-n 12`` the settled-bound family read
       # 24-27 s on the runner, under 2x of the cap.  ``CI`` is set on the

@@ -10,9 +10,10 @@ A slot is a file and holding it is the kernel's lock on it (``flock``), so a pro
 however it dies, has given its slot back.  Nothing is left to clean up or to go stale.
 
 **One process at a time looks for a free slot; the rest wait behind it.**  With every waiting
-process looking for itself, one of them can be passed over for seconds: up to 6.7 s in a
-trial of 36 processes on 12 slots, against 0.02 s behind this queue (2026-12-29).  pytest-xdist
-hands out no test until its last worker has collected, so one passed over holds up a whole run.
+process looking for itself, one of them can be passed over for seconds.  In a trial of 36
+processes on 12 slots, each holding one for 0.15 s at a time, the longest wait was 8 to 11 s
+without this queue and 0.9 s with it (2026-12-29).  pytest-xdist hands out no test until its last
+worker has collected, so one passed over holds up a whole run.
 
 A process that hands tests to workers takes no slot: it would hold one while its own workers
 waited.  Nor may a test start a run of this suite, which would wait for a slot while the test

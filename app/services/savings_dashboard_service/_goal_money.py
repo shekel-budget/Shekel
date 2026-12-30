@@ -1,0 +1,208 @@
+"""
+Shekel Budget App -- Savings Dashboard: what each goal has of its account's money.
+
+The goals of one savings account divide it (step#7072, **ruling#7654**).  One goal has the rest:
+the account's balance less what the others have.  Every other has what its owner put in it by
+hand (:attr:`~app.models.savings_goal.SavingsGoal.put_in_by_hand`) and its share of each transfer
+naming it (:mod:`app.services.goal_splits`).  An account of $2,150.00 with $600.00 put in Vacation
+by hand and $50.00 of a $250.00 transfer sent for it is 650.00 for Vacation and 1,500.00 for the
+goal with the rest.
+
+**The goals come to the account because one of them is worked out from it.**  Money nobody named
+a goal for, a dividend or a correction, is the rest's with nothing said.  Where the goal that had
+the rest was deleted, what no goal has is :attr:`AccountGoals.left`.
+
+**Both figures are the account's tile's**: the balance it shows, and the transfers inside that
+balance on the day it is as of (:func:`~.._tile.tile_reading_on`,
+:func:`app.services.balance_at.transfer_moves`).  So money is in no goal before it is in the
+account, and is in one from the day it is.
+
+**A month's money is divided the same way** (:func:`monthly_by_goal`): each repeating transfer
+into the account by its own split, and the rest by subtraction.
+
+No Flask imports.
+"""
+
+from collections import defaultdict
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from decimal import Decimal
+
+from app.extensions import db
+from app.models.goal_split import GoalSplit
+from app.models.savings_goal import SavingsGoal
+from app.models.transfer_template import TransferTemplate
+from app.services import balance_at, obligations_aggregator
+from app.services.balance_at import BalanceContext
+from app.services.definition_accounts import accounts_of, moves_money_in
+from app.services.goal_splits import shares, side_split_id, splits_of
+from app.services.savings_dashboard_service._tile import TileReading
+from app.utils.money import ZERO, round_money
+
+
+@dataclass(frozen=True)
+class AccountGoals:
+    """One savings account's money, divided between its active goals.
+
+    Attributes:
+        reading: The account's balance as its tile shows it, and the day it is as of.
+        has: What each active goal has, by its id.  Any can be below zero: the goal with the
+            rest, once the account holds less than the others have, and another once more has
+            left it than it had.
+        left: What no goal has: ``0.00`` where one takes the rest.
+    """
+
+    reading: TileReading
+    has: dict[int, Decimal]
+    left: Decimal
+
+    @property
+    def over(self) -> Decimal:
+        """What the goals above zero have between them past what the account holds.
+
+        ``0.00`` while nothing is below zero.  An account of $1,600.00 whose goals have 2,000.00
+        and -400.00 is 400.00 over.
+        """
+        return -sum((has for has in (*self.has.values(), self.left) if has < ZERO), ZERO)
+
+
+def divided(
+    goals: Iterable[SavingsGoal], readings: Mapping[int, TileReading], ctx: BalanceContext,
+) -> dict[int, AccountGoals]:
+    """Return each account's money divided between its goals, by the account's id.
+
+    Args:
+        goals: Every active goal of each account in *readings*, none on a debt.  One left out
+            would have its money counted as the rest's.
+        readings: Each account's balance as its tile shows it, and the day.
+        ctx: The read pass the readings were made in.
+
+    Raises:
+        AmountUnresolvable: As :func:`app.services.balance_at.transfer_moves`.
+    """
+    by_account: dict[int, list[SavingsGoal]] = {account_id: [] for account_id in readings}
+    for goal in goals:
+        by_account[goal.account_id].append(goal)
+    splits = splits_of(readings)
+    money: dict[int, AccountGoals] = {}
+    for account_id, reading in readings.items():
+        its_goals = by_account[account_id]
+        has, left = _divide(
+            reading.held, its_goals, _own_money(its_goals, reading, splits, ctx),
+        )
+        money[account_id] = AccountGoals(reading=reading, has=has, left=left)
+    return money
+
+
+def _own_money(
+    goals: list[SavingsGoal], reading: TileReading, splits: Mapping[int, GoalSplit],
+    ctx: BalanceContext,
+) -> dict[int, Decimal]:
+    """Return what each goal of one account was given, by hand and by the transfers naming it.
+
+    Args:
+        goals: The account's active goals.
+        reading: The account's balance and the day it is as of, which is the last day a
+            transfer counts from.
+        splits: The account's splits, by id.
+        ctx: The read pass.
+
+    Returns:
+        ``{goal id: money}``, UNROUNDED, with a goal that was deleted among them where a
+        transfer still names it.  Where the only goal takes the rest, nothing was asked: it has
+        the balance.
+    """
+    own = {goal.id: goal.put_in_by_hand for goal in goals}
+    if all(goal.takes_the_rest for goal in goals):
+        return own
+    for move in balance_at.transfer_moves(goals[0].account, reading.on, ctx):
+        for goal_id, share in shares(move.amount, splits.get(move.split_id)).items():
+            own[goal_id] = own.get(goal_id, ZERO) + share
+    return own
+
+
+def monthly_by_goal(goals: Iterable[SavingsGoal], ctx: BalanceContext) -> dict[int, Decimal]:
+    """Return what the repeating transfers into its account put in each goal a month.
+
+    Every definition priced and filtered as the Recurring page's totals are
+    (:func:`app.services.obligations_aggregator.committed_monthly_shares`), on the pass's one
+    day, which also says which account each goes to.  A transfer out of the account lowers no
+    goal's figure here, as it never lowered the account's.
+
+    Args:
+        goals: Every active goal of each of their accounts, none on a debt.
+        ctx: The read pass.
+
+    Returns:
+        ``{goal id: monthly}``, ``0.00`` where nothing repeats into it.
+
+    Raises:
+        AmountUnresolvable: A definition has no price on the pass's day.
+    """
+    by_account: dict[int, list[SavingsGoal]] = defaultdict(list)
+    for goal in goals:
+        by_account[goal.account_id].append(goal)
+    splits = splits_of(by_account)
+
+    def _into(template: TransferTemplate) -> int:
+        """The account *template* pays into on the pass's day."""
+        return accounts_of(template).on(ctx.as_of).to_account_id
+
+    def _share_out(template: TransferTemplate, amount: Decimal) -> dict[tuple, Decimal]:
+        """Key the whole of *amount* by the account, and each goal's share by the goal."""
+        account_id = _into(template)
+        split = splits.get(side_split_id(template, is_income=True))
+        return {(account_id, None): amount} | {
+            (account_id, goal_id): share for goal_id, share in shares(amount, split).items()
+        }
+
+    totals = obligations_aggregator.committed_monthly_shares(
+        _transfers_into(by_account, ctx), ctx, _share_out,
+    )
+    monthly: dict[int, Decimal] = {}
+    for account_id, its_goals in by_account.items():
+        own = {goal.id: totals.get((account_id, goal.id), ZERO) for goal in its_goals}
+        monthly |= _divide(totals.get((account_id, None), ZERO), its_goals, own)[0]
+    return monthly
+
+
+def _transfers_into(
+    account_ids: Iterable[int], ctx: BalanceContext,
+) -> list[TransferTemplate]:
+    """Return the owner's active transfer definitions paying into *account_ids* on the pass's day.
+
+    One statement for every account, so a page of goals costs one.
+    """
+    wanted = set(account_ids)
+    if not wanted:
+        return []
+    return [
+        template for template in db.session.query(TransferTemplate).filter(
+            TransferTemplate.user_id == ctx.user_id,
+            moves_money_in(TransferTemplate, *wanted),
+            TransferTemplate.is_active.is_(True),
+        )
+        if accounts_of(template).on(ctx.as_of).to_account_id in wanted
+    ]
+
+
+def _divide(
+    whole: Decimal, goals: Iterable[SavingsGoal], own: Mapping[int, Decimal],
+) -> tuple[dict[int, Decimal], Decimal]:
+    """Divide *whole* between *goals*: each its own, and the rest to the goal that takes it.
+
+    What *own* holds for a goal not in *goals*, one deleted, is the rest's, and so is what it
+    holds for the goal that takes the rest, which has that by the subtraction.
+
+    Returns:
+        What each goal has, by its id, in whole cents; and what is left where none takes the
+        rest.  The two come to *whole*, in whole cents, exactly.
+    """
+    has = {
+        goal.id: round_money(own[goal.id]) for goal in goals if not goal.takes_the_rest
+    }
+    left = round_money(whole) - sum(has.values(), ZERO)
+    for goal in goals:
+        if goal.takes_the_rest:
+            has[goal.id], left = left, round_money(ZERO)
+    return has, left

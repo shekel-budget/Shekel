@@ -22,7 +22,7 @@ R-CC91), and no goal is set on a loan type before its terms exist (R-CC93).
 ``takes_the_rest``: what it has is the account's balance less what the others have, worked out
 and never stored, so the goals cannot fail to come to the account.  Every other has the money
 ``put_in_by_hand`` and what the transfers naming it moved (:mod:`app.models.goal_split`,
-:mod:`app.services.goal_money`).
+:mod:`app.services.savings_dashboard_service._goal_money`).
 """
 
 from decimal import Decimal

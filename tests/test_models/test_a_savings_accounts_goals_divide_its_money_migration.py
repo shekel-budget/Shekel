@@ -11,10 +11,9 @@ import pytest
 from sqlalchemy import text
 
 from app.extensions import db
-from app.models.goal_split import GoalSplit, GoalSplitPart
-from app.models.savings_goal import SavingsGoal
 from app.models.transfer_template import TransferTemplate
 from tests._card_terms import a_visa
+from tests._goal_splits import a_goal, a_named_goal, a_split
 from tests._test_helpers import (
     create_savings_account,
     load_migration_module,
@@ -81,28 +80,14 @@ def _goals_of_every_kind(seed_user):
         for name in ("Shared", "Retired")
     )
     card = a_visa(seed_user)
-    for account, name, said in (
-        (shared, "Emergency", {}),
-        (shared, "Trip", {"takes_the_rest": False, "put_in_by_hand": Decimal("200.00")}),
-        (retired, "Old car", {"is_active": False}),
-        (retired, "Car", {}),
-        (card, "Pay down", {"takes_the_rest": False}),
-    ):
-        db.session.add(SavingsGoal(
-            user_id=account.user_id, account_id=account.id, name=name,
-            target_amount=Decimal("1000.00"), **said,
-        ))
-        db.session.flush()
-    trip = db.session.query(SavingsGoal).filter_by(name="Trip").one()
-    split = GoalSplit(user_id=shared.user_id, account_id=shared.id)
-    db.session.add(split)
-    db.session.flush()
-    db.session.add(GoalSplitPart(
-        goal_split_id=split.id, account_id=shared.id, goal_id=trip.id, amount=None,
-    ))
+    a_goal(shared, "Emergency")
+    trip = a_named_goal(shared, "Trip", "200.00")
+    a_goal(retired, "Old car", is_active=False)
+    a_goal(retired, "Car")
+    a_named_goal(card, "Pay down")
     db.session.add(TransferTemplate(
         user_id=shared.user_id, name="Put by", newest_from_account_id=retired.id,
-        newest_to_account_id=shared.id, to_goal_split_id=split.id,
+        newest_to_account_id=shared.id, to_goal_split_id=a_split(shared, (trip, None)).id,
     ))
     db.session.commit()
     return shared, retired, card

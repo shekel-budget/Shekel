@@ -10,36 +10,9 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models.goal_split import GoalSplit, GoalSplitPart
-from app.models.savings_goal import SavingsGoal
 from app.models.transfer_template import TransferTemplate
+from tests._goal_splits import a_goal, a_named_goal, a_split
 from tests._test_helpers import constraint_name_from, create_savings_account
-
-
-def _goal(account, name, **said):
-    """Add one goal of *account*, aiming at $1,000.00."""
-    goal = SavingsGoal(
-        user_id=account.user_id, account_id=account.id, name=name,
-        target_amount=Decimal("1000.00"), **said,
-    )
-    db.session.add(goal)
-    db.session.flush()
-    return goal
-
-
-def _split(account, *parts):
-    """Add a split of *account*, of (goal, amount or None) *parts*."""
-    split = GoalSplit(user_id=account.user_id, account_id=account.id)
-    db.session.add(split)
-    db.session.flush()
-    db.session.add_all(
-        GoalSplitPart(
-            goal_split_id=split.id, account_id=account.id, goal_id=goal.id, amount=amount,
-        )
-        for goal, amount in parts
-    )
-    db.session.flush()
-    return split
 
 
 def _refused(act):
@@ -71,15 +44,15 @@ def _other(seed_user):
 @pytest.fixture(name="goals")
 def _goals(savings):
     """The goal with the rest of the account, and one with money of its own."""
-    rest = _goal(savings, "Emergency")
-    trip = _goal(savings, "Trip", takes_the_rest=False, put_in_by_hand=Decimal("200.00"))
+    rest = a_goal(savings, "Emergency")
+    trip = a_named_goal(savings, "Trip", "200.00")
     db.session.commit()
     return rest, trip
 
 
 def test_a_goal_made_with_nothing_said_takes_the_rest(savings):
     """What every goal was before: the whole account, and no figure of its own."""
-    goal = _goal(savings, "Emergency")
+    goal = a_goal(savings, "Emergency")
 
     assert goal.takes_the_rest is True
     assert goal.put_in_by_hand == Decimal("0.00")
@@ -89,11 +62,11 @@ def test_a_goal_made_with_nothing_said_takes_the_rest(savings):
 def test_one_goal_of_an_account_takes_the_rest(savings, other):
     """A second is refused; one on another account, or one retired, is not."""
     assert _refused(
-        lambda: _goal(savings, "Car"),
+        lambda: a_goal(savings, "Car"),
     ) == "uq_savings_goals_account_takes_the_rest"
 
-    _goal(other, "Car")
-    _goal(savings, "Old", is_active=False)
+    a_goal(other, "Car")
+    a_goal(savings, "Old", is_active=False)
     db.session.commit()
 
 
@@ -111,15 +84,15 @@ def test_the_rest_holds_no_figure_of_its_own(goals):
 
 @pytest.mark.parametrize(("amounts", "refused_by"), [
     ((None, None), "uq_goal_split_parts_what_is_left"),
-    ((Decimal("0.00"), None), "ck_goal_split_parts_positive_amount"),
-    ((Decimal("-5.00"), None), "ck_goal_split_parts_positive_amount"),
+    (("0.00", None), "ck_goal_split_parts_positive_amount"),
+    (("-5.00", None), "ck_goal_split_parts_positive_amount"),
 ])
 def test_a_split_has_one_part_for_what_is_left(savings, goals, amounts, refused_by):
     """And every other part has an amount above zero."""
     rest, trip = goals
 
     assert _refused(
-        lambda: _split(savings, (rest, amounts[0]), (trip, amounts[1])),
+        lambda: a_split(savings, (rest, amounts[0]), (trip, amounts[1])),
     ) == refused_by
 
 
@@ -128,17 +101,17 @@ def test_a_split_names_a_goal_once(savings, goals):
     trip = goals[1]
 
     assert _refused(
-        lambda: _split(savings, (trip, Decimal("5.00")), (trip, Decimal("6.00"))),
+        lambda: a_split(savings, (trip, "5.00"), (trip, "6.00")),
     ) == "uq_goal_split_parts_split_goal"
 
 
 def test_a_part_names_a_goal_of_the_splits_account(savings, other):
     """A goal of another account has no part of this one's money."""
-    elsewhere = _goal(other, "Car")
+    elsewhere = a_goal(other, "Car")
     db.session.commit()
 
     assert _refused(
-        lambda: _split(savings, (elsewhere, None)),
+        lambda: a_split(savings, (elsewhere, None)),
     ) == "fk_goal_split_parts_goal"
 
 
@@ -147,7 +120,7 @@ def test_a_transfers_side_names_a_split_of_its_own_account(
     side, savings, other, goals, seed_user,
 ):
     """Money that never touches the account can go to none of its goals."""
-    split = _split(savings, (goals[1], None))
+    split = a_split(savings, (goals[1], None))
     db.session.commit()
 
     def _between(from_account, to_account):
@@ -170,7 +143,7 @@ def test_a_transfers_side_names_a_split_of_its_own_account(
 
 def test_a_split_a_transfer_names_cannot_go(savings, other, goals):
     """What a transfer was for is never lost under it."""
-    split = _split(savings, (goals[1], None))
+    split = a_split(savings, (goals[1], None))
     db.session.add(TransferTemplate(
         user_id=savings.user_id, name="Put by", newest_from_account_id=other.id,
         newest_to_account_id=savings.id, to_goal_split_id=split.id,

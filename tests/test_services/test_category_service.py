@@ -23,7 +23,7 @@ def test_the_active_list_leaves_out_the_archived(seed_user):
     user_id = seed_user["user"].id
     db.session.add(Category(
         user_id=user_id, group_name="Archived",
-        item_name="Gone", is_active=False, sort_order=200,
+        item_name="Gone", is_active=False,
     ))
     db.session.flush()
 
@@ -64,7 +64,7 @@ class TestListCategoriesForEdit:
         user_id = seed_user["user"].id
         db.session.add(Category(
             user_id=user_id, group_name="Archived",
-            item_name="Gone", is_active=False, sort_order=200,
+            item_name="Gone", is_active=False,
         ))
         db.session.flush()
 

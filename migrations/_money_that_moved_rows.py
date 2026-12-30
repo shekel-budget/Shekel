@@ -14,8 +14,9 @@ its sides and its share:
 * a tick alone is carried without the day it had stored beside it, and is refused where the new
   tables would read another (:data:`DAYS_LOST`, the fourth).
 
-**What the drop forgets for good**: who stated an amount, how a day is known, a transfer's two
-descriptions and its records' own version numbers, whose higher one is kept.
+**What the drop forgets for good**: who stated an amount, how a day is known, and of a transfer
+what its two records said apart: their descriptions, the arriving one's day where it was another,
+which nothing read, and their own version numbers and last changes, whose later one is kept.
 
 **Back.**  Each record is worked out from the three tables as the app reads them.  Who stated an
 amount is read out of ``system.audit_log``, whose rows are never dropped, where the record's last

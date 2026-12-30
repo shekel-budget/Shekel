@@ -190,6 +190,6 @@ class TestTheRoundTrip:
             assert _stored(stub_id) == (figures.get("line_ytd"), figures.get("one_off_ytd"))
 
     def test_the_revision_hangs_off_the_head_it_was_written_against(self):
-        """``3c7f0e5b91ad`` revises ``e4a91c6d7f38``, so the chain keeps one head."""
+        """``3c7f0e5b91ad`` revises ``d3b8f1a6c274``, so the chain keeps one head."""
         assert _DEDUCTIONS_YTD_MIGRATION.revision == "3c7f0e5b91ad"
-        assert _DEDUCTIONS_YTD_MIGRATION.down_revision == "e4a91c6d7f38"
+        assert _DEDUCTIONS_YTD_MIGRATION.down_revision == "d3b8f1a6c274"

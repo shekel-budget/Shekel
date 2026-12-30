@@ -1,7 +1,7 @@
 """a pay stub records its pre-tax deductions' year to date
 
 Revision ID: 3c7f0e5b91ad
-Revises: e4a91c6d7f38
+Revises: d3b8f1a6c274
 Create Date: 2026-12-30
 
 Step#7663's task#7708, ruling#7701 ("Each pre-tax deduction's year to date
@@ -47,7 +47,7 @@ import sqlalchemy as sa
 
 # Revision identifiers, used by Alembic.
 revision = "3c7f0e5b91ad"
-down_revision = "e4a91c6d7f38"
+down_revision = "d3b8f1a6c274"
 branch_labels = None
 depends_on = None
 

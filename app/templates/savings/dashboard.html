@@ -64,20 +64,25 @@
         a milestone to get UNDER, with no per-period figure (ruling R-CC73).
         The branch sits on the loop line and the endif on the savings block's
         closing tag so a savings goal renders byte-for-byte as before (this
-        project sets no trim_blocks). #}
+        project sets no trim_blocks).
+
+        Goals that share an account come together, under how they divide it
+        (step#7072, _account_goals.html), which names the account for them. #}
     {% for gd in goal_data %}{% if gd.is_debt %}{% include "savings/_debt_goal.html" %}{% else %}
+    {%- set shared = gd.account_goals if gd.account_goals.is_shared else none %}
+    {%- if shared is not none and loop.changed(gd.goal.account_id) %}{% with account = gd.goal.account %}{% include "savings/_account_goals.html" %}{% endwith %}{% endif %}
     <div class="savings-goal">
       <div class="d-flex justify-content-between align-items-start mb-2">
         <div>
           <h6 class="mb-0">{{ gd.goal.name }}</h6>
-          <small class="text-muted">{{ gd.goal.account.name if gd.goal.account else '' }}</small>
+          {% if shared is none %}<small class="text-muted">{{ gd.goal.account.name if gd.goal.account else '' }}</small>{% endif %}
         </div>
         <div class="d-flex gap-1">
           <a href="{{ url_for('savings.edit_goal', goal_id=gd.goal.id) }}"
              class="btn btn-sm btn-outline-secondary" aria-label="Edit {{ gd.goal.name }}">
             <i class="bi bi-pencil"></i>
           </a>
-          <a href="{{ url_for('transfers.new_transfer_template', to_account=gd.goal.account_id) }}"
+          <a href="{{ url_for('transfers.new_transfer_template', to_account=gd.goal.account_id, to_goal=gd.goal.id) }}"
              class="btn btn-sm btn-outline-primary" title="Create recurring transfer to this goal">
             <i class="bi bi-arrow-left-right"></i>
           </a>
@@ -93,7 +98,7 @@
 
       <div class="mb-2">
         <div class="d-flex justify-content-between small mb-1">
-          <span class="font-mono">{{ money(gd.current_balance, cents=false) }}</span>
+          <span class="font-mono{{ ' text-danger' if shared is not none and gd.current_balance < 0 else '' }}">{{ money(gd.current_balance, cents=false) }}</span>
           <span class="font-mono">
             {{ money(gd.resolved_target, cents=false) }}
             {% if gd.income_descriptor %}
@@ -132,9 +137,9 @@
         <span class="text-muted fw-semibold">Recommended per paycheck</span>
         <span class="fw-semibold font-mono text-accent">{{ money(gd.required_contribution) }}</span>
       </div>
-      {% elif gd.required_contribution is none and gd.progress_pct < 100 %}
+      {% elif gd.remaining_periods == 0 and gd.progress_pct < 100 %}
       <div class="small text-warning mt-1">
-        <i class="bi bi-exclamation-triangle"></i> Past target date
+        <i class="bi bi-exclamation-triangle"></i> No paydays left before the target date
       </div>
       {% endif %}
 

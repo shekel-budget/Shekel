@@ -1,9 +1,10 @@
 {% extends "base.html" %}
-{% from "_form_macros.html" import form_card %}
+{% from "_form_macros.html" import form_card, paid_by_hand_tick %}
 {% from "_amount_macros.html" import amount_field, amount_history with context %}
 {% from "_recurrence_fields.html" import recurrence_cadence_controls, recurrence_end_bound, recurrence_preview, recurrence_starts_on, start_period_field with context %}
 {% from "_recurrence_macros.html" import recurrence_cell %}
 {% from "_nav_macros.html" import back_link %}
+{% from "transfers/_goal_box_macros.html" import goal_boxes_on_the_form %}
 {% block title %}{{ 'Edit' if template else 'New' }} Transfer -- Shekel{% endblock title %}
 
 {% block content %}
@@ -119,6 +120,21 @@
         {% endif %}
       </div>
 
+      {# Which goal of each account it is for (step#7072).  A repeating one's goals change
+         from the day its amount does, which is said under the box of the account it is on:
+         one it is moved to has no goals of its own to keep. #}
+      {% set is_from = template.newest_from_account_id if template else none %}
+      {% set is_to = template.newest_to_account_id if template else none %}
+      {% if not template or not template.recurs %}
+      {% set starts = none %}
+      {% elif form_amount.worked_out_by %}
+      {% set starts = 'A change here is for transfers due from today on. Earlier ones keep their goals.' %}
+      {% else %}
+      {% set starts = 'A change here is for transfers due from the "Amount effective from" date on, or from today if you leave that blank. Earlier ones keep their goals.' %}
+      {% endif %}
+      {{ goal_boxes_on_the_form('from', goal_boxes['from'], form_accounts.opens_from, is_from, starts) }}
+      {{ goal_boxes_on_the_form('to', goal_boxes['to'], form_accounts.opens_to, is_to, starts) }}
+
       <div class="mb-3">
         <label for="category_id" class="form-label">Category</label>
         {# A transfer with NO category yet shows that, and may be saved so: see
@@ -136,6 +152,9 @@
         </select>
         <div class="form-text">Category for this transfer (used in charts and grid grouping).</div>
       </div>
+
+      {# --- Who sends it (step#7066): a card's worked-out payment included. --- #}
+      {{ paid_by_hand_tick(template) }}
 
       {# --- Recurrence (accent emphasis section) --- #}
       <div class="form-section--accent">

@@ -116,9 +116,9 @@ class TestTheDesktopCell:
     def test_a_cancelled_bill_draws_the_word_and_still_opens(self, app, auth_client, seed_user):
         """The word where $61 was, its label keeping the plan, and the opener.
 
-        Its due date is not its payday, so the live cell captions it, and it
-        carries the owner's own figure, so nothing it drew was missing before:
-        the caption, the tick and Mark Paid go with the figure.
+        Its due date is not its payday, so the live cell's label says it, and
+        it carries the owner's own figure, so nothing it drew was missing
+        before: the day, the tick and Mark Paid go with the figure.
         """
         with app.app_context():
             period = current_pay_period(seed_user["user"].id)
@@ -127,7 +127,7 @@ class TestTheDesktopCell:
             )
             live = _cell_of(_grid(auth_client), txn_id)
             assert '<span class="font-mono">$61</span>' in live
-            assert "Due:" in live and "paybtn" in live
+            assert " -- due " in live and "paybtn" in live
 
             _cancel(auth_client, txn_id)
             cell = _cell_of(_grid(auth_client), txn_id)
@@ -135,7 +135,7 @@ class TestTheDesktopCell:
         assert _THE_WORD in cell
         assert f'data-txn-id="{txn_id}"' in cell
         assert 'aria-label="Water: $61.00 -- Cancelled"' in cell
-        for gone in ("font-mono", "Due:", "paybtn", "badge-", "data-can-credit"):
+        for gone in ("font-mono", " -- due ", "paybtn", "badge-", "data-can-credit"):
             assert gone not in cell, gone
 
     @pytest.mark.usefixtures("seed_periods_today")
@@ -198,26 +198,26 @@ class TestTheDesktopCell:
         assert "</td>" not in between, "the two are not in one cell"
 
 
-class TestTheRowAndItsTotals:
-    """A row of nothing but cancelled items is drawn, and counts for nothing."""
+@pytest.mark.usefixtures("seed_periods_today")
+def test_the_row_is_drawn_and_the_money_leaves_the_total(app, auth_client, seed_user):
+    """A row of nothing but cancelled items is drawn, and counts for nothing.
 
-    @pytest.mark.usefixtures("seed_periods_today")
-    def test_the_row_is_drawn_and_the_money_leaves_the_total(self, app, auth_client, seed_user):
-        """Water at $61.00 and Phone at $40.00: 101.00 planned, then 40.00."""
-        with app.app_context():
-            period_id = current_pay_period(seed_user["user"].id).id
-            water = _bill(seed_user)
-            _bill(seed_user, name="Phone", amount="40.00")
-            [columns] = _of_the_page(app, auth_client, "", "columns")
-            before = columns[period_id].expense
-            _cancel(auth_client, water)
-            columns, keys, show_all = _of_the_page(
-                app, auth_client, "", "columns", "expense_row_keys", "show_all",
-            )
-            after = columns[period_id].expense
-        assert not show_all
-        assert [key.txn_name for key in keys] == ["Phone", "Water"]
-        assert (before, after) == (Decimal("101.00"), Decimal("40.00"))
+    Water at $61.00 and Phone at $40.00: 101.00 planned, then 40.00.
+    """
+    with app.app_context():
+        period_id = current_pay_period(seed_user["user"].id).id
+        water = _bill(seed_user)
+        _bill(seed_user, name="Phone", amount="40.00")
+        [columns] = _of_the_page(app, auth_client, "", "columns")
+        before = columns[period_id].expense
+        _cancel(auth_client, water)
+        columns, keys, show_all = _of_the_page(
+            app, auth_client, "", "columns", "expense_row_keys", "show_all",
+        )
+        after = columns[period_id].expense
+    assert not show_all
+    assert [key.txn_name for key in keys] == ["Phone", "Water"]
+    assert (before, after) == (Decimal("101.00"), Decimal("40.00"))
 
 
 class TestThePhone:

@@ -86,14 +86,18 @@ def make_full_year_periods(user, count=26, start=date(2026, 1, 2)):
     return periods
 
 
-def saved_paydays(user_id, year=2026):
-    """The owner's saved periods whose payday falls in *year*, as the paycheck engine takes them.
+def paychecks_of(user_id, first_payday=date(2026, 1, 2)):
+    """The owner's paychecks of *first_payday*'s year, 14 days apart, as the engine takes them.
 
-    The app's own rule for this is ``tax_withholding_service.year_paydays``.  It is written out
-    here so that a figure graded over these periods does not take the periods from the code it
-    grades.
+    The app's own rule for this is ``tax_withholding_service.year_paydays``.  The days are written
+    out here, a biweekly owner's from the year's first payday to its last whether they are saved or
+    not, so that a figure graded over these paychecks does not take them from the code it grades:
+    all of 2026 is 26 of them, 2026-01-02 to 2026-12-18.  A day the calendar pays nobody on is a
+    ``KeyError``.
     """
-    return tuple(
-        period for period in calendar_for(user_id).saved()
-        if period.start_date.year == year
-    )
+    days = [first_payday + timedelta(days=14 * step) for step in range(27)]
+    by_day = {
+        period.start_date: period
+        for period in calendar_for(user_id).axis(first_payday, days[-1])
+    }
+    return tuple(by_day[day] for day in days if day.year == first_payday.year)

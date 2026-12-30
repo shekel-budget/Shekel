@@ -136,7 +136,7 @@ class TestGridCells:
         }
 
     def test_what_a_cell_says(self, figures, world):
-        """The name, the amount to the cent and the status."""
+        """The name, the amount to the cent, the status and a due day that is not its payday."""
         cell = family(figures, "cell")
         checking, savings = world.checking, world.savings
         assert cell[f"{checking}/{world.paydays[1]}/row-{world.groceries}/says"] == (
@@ -146,22 +146,22 @@ class TestGridCells:
             "December rent: $250.00 -- Projected"
         )
         side = f"{world.paydays[6]}/transfer-{world.transfer}-on"
+        due = f"{world.moves_on.month}/{world.moves_on.day}"
         assert cell[f"{checking}/{side}-{checking}/says"] == (
-            "Transfer to Savings: $100.00 -- Projected"
+            f"Transfer to Savings: $100.00 -- Projected -- due {due}"
         )
         assert cell[f"{savings}/{side}-{savings}/says"] == (
-            "Transfer from Checking: $100.00 -- Projected"
+            f"Transfer from Checking: $100.00 -- Projected -- due {due}"
         )
 
     def test_what_a_cell_shows_and_where_it_is_filed(self, figures, world):
-        """The words in it, its due date among them, and its row's category and name."""
+        """The words in it, and its row's category and name."""
         cell = family(figures, "cell")
         rent = f"{world.checking}/{world.paydays[5]}/row-{world.rent}"
         assert cell[f"{rent}/filed"] == "Home: Rent / December rent"
         assert cell[f"{rent}/shows"].startswith("$250 ")
         moved = f"{world.paydays[6]}/transfer-{world.transfer}-on-{world.checking}"
-        due = f"{world.moves_on.month}/{world.moves_on.day}"
-        assert cell[f"{world.checking}/{moved}/shows"].endswith(f"Due: {due}")
+        assert cell[f"{world.checking}/{moved}/shows"].startswith("$100 ")
 
 
 class TestWhoIsRead:

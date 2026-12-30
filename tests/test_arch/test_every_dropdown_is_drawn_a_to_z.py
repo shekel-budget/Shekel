@@ -199,9 +199,11 @@ def _kind(line: Line, first_lines: "set[str]") -> str:
     """Return ``p`` for a "choose one" line, ``a`` for an action, ``n`` for a name.
 
     A "+" line is an action whatever it posts: "+ Add new group" posts a blank, the group it asks
-    for being typed in the box beside it (step#4991).  A blank "--" line is a "choose one" line.
+    for being typed in the box beside it (step#4991).  So is the line that divides a transfer
+    between the names, told by its mark, ``data-splits`` (ruling#7676).  A blank "--" line is a
+    "choose one" line.
     """
-    if line.text.startswith("+"):
+    if line.text.startswith("+") or "data-splits" in line.attributes:
         return "a"
     if line.attributes.get("value") == "" or line.text in first_lines:
         return "p"
@@ -371,6 +373,8 @@ class TestTheReader:
         (_ACCOUNTS + _ACCOUNTS, "two loops draw its names"),
         (_ACCOUNTS + "<option value=''>Pick one</option>", "stands among its names"),
         (_ACCOUNTS + "<option value=''>-- None --</option>", "stands among its names"),
+        ("<option>Boat</option><option data-splits>Split it</option><option>Car</option>",
+         "stands among its names"),
         ("<option>Boat</option><option>-- a new one --</option><option>Car</option>",
          "stands among its names"),
         ("<option>Name</option><option>Amount</option>", "are not A to Z"),
@@ -395,6 +399,7 @@ class TestTheReader:
         ),
         "<option value=''>Pick one</option>" + _ACCOUNTS + "<option>+ Add one</option>",
         _ACCOUNTS + "<option value=''>+ Add one</option>",
+        _ACCOUNTS + "<option value='split' data-splits>Split it</option>",
         "<option>amount</option><option>Name</option>",
         "{% for d in days %}<option>{{ d }}</option>{% endfor %}<option>No days</option>",
         "<optgroup label='Cash'>" + _ACCOUNTS + "</optgroup>"

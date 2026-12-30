@@ -347,6 +347,18 @@
   color: var(--shekel-danger);
 }
 
+/* A year the tab cannot work out (_taxes_uncovered.html): the hero's words in
+   place of a figure, and the sentence that says why at a readable width. */
+.tax-unknown {
+  font-size: clamp(1.6rem, 5vw, 2.4rem);
+  line-height: 1.15;
+}
+
+.tax-unknown__why {
+  max-width: 44rem;
+  margin: 0.5rem auto 1rem;
+}
+
 /* The page-level basis chip: one neutral chip stating each tab's data basis
    in the unified page-wide vocabulary (Calendar = "mixed", Spending =
    "measured", Statements = "confirmed", Taxes = "modeled estimate").  Slice 4

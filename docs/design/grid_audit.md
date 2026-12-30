@@ -298,3 +298,36 @@ other, the click opens the one it is level with.
 was clicked, and the second press then landed on its Paid or its Cancel. That press now does nothing
 there, on the phone's sheet too. A separate second click still reaches a card that covers its cell:
 where the card opens is a step of its own (step#7135), since it is Josh's to pick.
+
+## The bills he pays (step#7066, 2026-12-30): the audit and Loop A
+
+Nearly every unpaid item drew its due day under its amount, and none said who pays it. So the bills
+that wait for him looked like the ones that pay themselves, and nothing said one was not paid yet.
+
+| Surface | What it said | What it should say | Verdict |
+|---|---|---|---|
+| A bill he pays, unpaid (`_transaction_cell.html`) | Its amount, and "Due:" and a day | Amber once it is to pay, red with "2 days late" once late, a light tint further ahead; its bare day under it | Light it |
+| A bill he pays, marked Paid | A green tick, as if the bank had it | A dashed edge, an hourglass and "sent today", until the bank shows it | Add |
+| Every other item, unpaid | "Due:" and a day | Its amount alone; the day is in the window the amount opens, in the title and for a screen reader | Remove |
+| A phone's card | No day, and Paid only once opened | The same states, the words under the name, and Paid on the line while it is to pay | Light it |
+| A phone's Plan tab | No day | The same states and words, with no button | Light it |
+| A companion's page | Nothing | Nothing: they are his bills | Leave |
+| The table's corner cell | Nothing, and hidden from a screen reader | How many are to pay now, a link to the one due longest ago; with none, the day the next is due | Add |
+| Above a phone's tabs | Nothing | The same words | Add |
+| Budget in the menu, on every page | Its name | The same number on its corner, a link of its own; on a phone, at the end of its line and on the menu button | Add |
+| Who pays an item | Nowhere | One tick on its form under Recurring (`recurring_audit.md`) | Add |
+
+**Josh's picks (ruling#7687, ruling#7694, ruling#7700):** each bill he pays is lit where it stands;
+nothing moves, there is no list on top and no page for it. An auto-pay bill is left out completely.
+Groceries, spending money and anything with no real due day never ask to be paid and never say late.
+The two directions not picked put the bills in a strip above the table, or in a section of their
+own.
+
+**Which bill is which has one home**, `app/services/hand_paid_bills.py`; the class on a cell or a
+line is `bill-` and the state's value, drawn by `to_pay.css`.
+
+**The number arrives after the page, and moves nothing.** Every page asks for it once drawn and
+again after a change (`#to-pay-read` in `base.html`). In the menu it takes no room; the grid draws
+its own two places at once, since a line that came later would push a phone's bills down under a
+finger. A press on it scrolls to the bill and outlines it for two seconds (`to_pay.js`), opening the
+grid at that bill's paycheck where the page does not draw it.

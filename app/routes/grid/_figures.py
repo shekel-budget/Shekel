@@ -20,11 +20,13 @@ from app.services.card_payment_notes import payment_notes_by_key
 from app.services.cash_flow_set import CashFlowSet
 from app.services.cash_ledger import AnchorPoint, money_by_key
 from app.services.entry_service import build_entry_sums_dict
+from app.services.hand_paid_bills import marks_by_part
 from app.services.movement_account import OwnerAccounts, owner_accounts
 from app.services.pay_calendar import DerivedPeriod
 from app.services.plan_parts import PlanPart, plan_parts
 from app.services.planned_and_spent import PlannedAndSpent, planned_amounts
 from app.services.transfer_legs import PlanItem
+from app.utils.dates import display_today
 
 from app.routes.grid._items import load_grid_items
 from app.routes.grid._rows import _build_plan_view
@@ -135,9 +137,9 @@ def _phone_figures(
         period: The one paycheck This Period shows.
 
     Returns:
-        The template context: the price map, why a card's payment asks what it does, each
-        envelope's spending against its budget, the columns with the flags and label of their
-        conditional rows, and the ``plan_*`` names of
+        The template context: the price map, why a card's payment asks what it does, the mark of
+        each bill the owner pays by hand, each envelope's spending against its budget, the
+        columns with the flags and label of their conditional rows, and the ``plan_*`` names of
         :func:`~app.routes.grid._rows._build_plan_view`.
     """
     return {
@@ -148,6 +150,11 @@ def _phone_figures(
         # phone's cards and the Plan rows, whose window reaches further, all index it.  Only a
         # card's worked-out payment asks the pass anything.
         "payment_notes": payment_notes_by_key(figures.items, figures.balance_ctx),
+        # Over every item too, for the Plan rows (step#7066).  The owner's own day: a bill is
+        # late once THEIR day has passed, whatever day the read pass is held on.
+        "bill_marks": marks_by_part(
+            figures.parts, figures.money, figures.balance_ctx, display_today(),
+        ),
         # Each envelope's "spent / budget", over every item too: a transfer side tracks no
         # purchase, so the builder draws none for it (finding#2050).
         "entry_sums": build_entry_sums_dict(figures.parts, figures.money, figures.owner),

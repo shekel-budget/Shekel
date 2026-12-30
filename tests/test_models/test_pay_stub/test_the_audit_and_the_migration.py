@@ -14,6 +14,7 @@ from ._helpers import (
     _MIGRATION,
     _KIND_MIGRATION,
     _YTD_MIGRATION,
+    _DEDUCTIONS_YTD_MIGRATION,
     _STUB_TABLES,
     _profile,
     _line,
@@ -93,8 +94,10 @@ class TestTheMigrationRoundTrips:
         ``59ed0a8d3ea0`` (step#2637, the stub's year-to-date column) adds a
         column and a CHECK to two of the four tables, and the model writes
         both columns, so it is stepped too: down before the others and back
-        up after them.  The stub here records no year-to-date figure, so its
-        downgrade has nothing to refuse.
+        up after them.  ``3c7f0e5b91ad`` (step#7663, the pre-tax deductions'
+        year to date) does the same to the other two, and is stepped down
+        before it and up after it.  The stub here records no year-to-date
+        figure, so neither downgrade has anything to refuse.
         """
         with app.app_context():
             assert all(_schema_objects().values()), _schema_objects()
@@ -104,6 +107,7 @@ class TestTheMigrationRoundTrips:
                 "WHERE tgname = 'audit_paycheck_lines'"
             )
 
+            _run(_DEDUCTIONS_YTD_MIGRATION.downgrade)
             _run(_YTD_MIGRATION.downgrade)
             _run(_KIND_MIGRATION.downgrade)
             _run(_MIGRATION.downgrade)
@@ -113,6 +117,7 @@ class TestTheMigrationRoundTrips:
             _run(_MIGRATION.upgrade)
             _run(_KIND_MIGRATION.upgrade)
             _run(_YTD_MIGRATION.upgrade)
+            _run(_DEDUCTIONS_YTD_MIGRATION.upgrade)
             db.session.commit()
             assert all(_schema_objects().values()), _schema_objects()
             installed = _trigger_definitions()

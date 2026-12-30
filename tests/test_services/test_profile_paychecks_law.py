@@ -46,10 +46,10 @@ _RESOLVE = ("app.services.tax_config_service", "_configs_from_series")
 
 
 def _pricer_and_paydays(seed_user):
-    """Return an NC filer's pricer, $5,000.00 a paycheck, and its saved 2026 paydays.
+    """Return an NC filer's pricer, $5,000.00 a paycheck, and its 26 paydays of 2026.
 
     ``seed_periods`` saves ten paydays from 2026-01-02, the first of which
-    the pay list starts on.
+    the pay list starts on, and the year's other sixteen are projected.
     """
     profile = make_salary_profile(seed_user, db.session, pay=Decimal("5000.00"))
     db.session.commit()
@@ -97,7 +97,7 @@ class TestThePricersLaw:
         with counting_calls(_RESOLVE) as counts:
             breakdowns = paychecks.over(paydays)
 
-        assert len(breakdowns) == 10
+        assert len(breakdowns) == 26
         assert breakdowns[0].earnings.gross_biweekly == Decimal("5000.00")
         assert len(handed) == 1
         assert handed[0].law(2026) is law

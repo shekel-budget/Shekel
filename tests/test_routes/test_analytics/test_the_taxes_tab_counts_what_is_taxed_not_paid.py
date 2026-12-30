@@ -38,15 +38,17 @@ class TestTheTaxesTabCountsWhatIsTaxedNotPaid:
     """The ledger, the W-2 and the year-to-date card, on a job with a line of the kind."""
 
     def test_the_wages_line_and_box_1_hold_the_amount(self, app, auth_client, seed_user):
-        """5,000.00 a paycheck and a 5.00 "Group Life" line of the kind on each of 10 paydays.
+        """5,000.00 a paycheck and a 5.00 "Group Life" line of the kind on each of 26 paydays.
 
-        ``seed_periods`` saves 10 paydays of 2026 and no stub records its
-        year to date, so the year is fully modeled:
+        ``seed_periods`` saves 10 paydays of 2026, the other 16 are still to
+        come (step#7663), and no stub records its year to date, so the year is
+        fully modeled:
 
-            wages = 10 x (5,000.00 + 5.00) = 50,050.00 (50,000.00 by the gross)
-            federal taxable = 50,050.00 - 16,100.00 = 33,950.00
-            federal tax = 12,400.00 x 10% + (33,950.00 - 12,400.00) x 12%
-                        = 1,240.00 + 2,586.00 = 3,826.00
+            wages = 26 x (5,000.00 + 5.00) = 130,130.00 (130,000.00 by the gross)
+            federal taxable = 130,130.00 - 16,100.00 = 114,030.00
+            federal tax = 12,400.00 x 10% + 38,000.00 x 12% + 55,300.00 x 22%
+                          + (114,030.00 - 105,700.00) x 24%
+                        = 1,240.00 + 4,560.00 + 12,166.00 + 1,999.20 = 19,965.20
         """
         with app.app_context():
             profile = _seed_taxes_profile(seed_user)
@@ -59,22 +61,22 @@ class TestTheTaxesTabCountsWhatIsTaxedNotPaid:
 
             assert (
                 "Wages (measured + modeled, with any amount taxed but not paid to you) "
-                "$50,050.00"
+                "$130,130.00"
             ) in text
-            assert "Federal tax $3,826.00" in text
-            assert "Wages (Box 1) $50,050.00" in text
-            assert "Medicare wages (Box 5) $50,050.00" in text
-            assert "$50,000.00" not in text
+            assert "Federal tax $19,965.20" in text
+            assert "Wages (Box 1) $130,130.00" in text
+            assert "Medicare wages (Box 5) $130,130.00" in text
+            assert "$130,000.00" not in text
 
     def test_a_measured_stub_shows_its_gross_pay_and_the_wages_add_the_modeled_part(
         self, app, auth_client, seed_user,
     ):
-        """A stub dated 01-16 recording its year to date measures 2 paydays; 8 are modeled.
+        """A stub dated 01-16 recording its year to date measures 2 paydays; 24 are modeled.
 
         The stub's year-to-date Gross Pay counts the line: ``2 x 5,005.00 =
-        10,010.00``, which the card shows as its Gross Pay.  The modeled 8
-        add their taxed gross, ``8 x 5,005.00 = 40,040.00``, so the Wages
-        line reads ``10,010.00 + 40,040.00 = 50,050.00`` (``50,010.00`` had
+        10,010.00``, which the card shows as its Gross Pay.  The modeled 24
+        add their taxed gross, ``24 x 5,005.00 = 120,120.00``, so the Wages
+        line reads ``10,010.00 + 120,120.00 = 130,130.00`` (``130,010.00`` had
         the modeled part been summed by the gross).  The withholding figures,
         this paycheck's and the year's, are made up and none is read here.
         """
@@ -102,5 +104,5 @@ class TestTheTaxesTabCountsWhatIsTaxedNotPaid:
             assert "Gross Pay $10,010.00" in text
             assert (
                 "Wages (measured + modeled, with any amount taxed but not paid to you) "
-                "$50,050.00"
+                "$130,130.00"
             ) in text

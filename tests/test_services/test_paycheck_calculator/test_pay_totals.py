@@ -22,6 +22,7 @@ from app.services.paycheck_calculator import (
     DeductionBreakdown,
     Earnings,
     PricedLine,
+    added_pay,
     pay_totals,
     pay_totals_from_taxed_gross,
 )
@@ -334,3 +335,56 @@ class TestTheTaxesTabsYear:
         totals = pay_totals_from_taxed_gross(Decimal("3050.00"), _every_kind())
         assert totals.fica_wages == Decimal("2895.00")
         assert totals.taxable_wages == Decimal("2720.00")
+
+
+class TestSeveralPartsAddedUp:
+    """The pay of several spans or jobs is added as one paycheck's would be (step#7663)."""
+
+    def test_every_figure_is_the_parts_added(self):
+        """A stub's year to date and a later paycheck with one line of each kind.
+
+        The first part is a taxed gross of 10,000.00 with 300.00 "all payroll
+        taxes" and 400.00 "income tax only"; the second is
+        :meth:`TestPayTotals.test_each_figure_of_a_paycheck_with_every_kind`'s.
+
+            base pay       10,000.00 + 3,000.00              = 13,000.00
+            taxed gross    10,000.00 + 3,050.00              = 13,050.00
+            pre-tax        700.00 + 330.00                   =  1,030.00
+            pre-FICA       300.00 + 150.00                   =    450.00
+            fica wages     13,050.00 - 450.00                = 12,600.00
+            taxable wages  13,050.00 - 1,030.00              = 12,020.00
+        """
+        year = added_pay((
+            pay_totals_from_taxed_gross(Decimal("10000.00"), (
+                _line(PaycheckLineKindEnum.PRE_FICA_DEDUCTION, "300.00"),
+                _line(PaycheckLineKindEnum.PRE_TAX_DEDUCTION, "400.00"),
+            )),
+            pay_totals(Decimal("3000.00"), _every_kind()),
+        ))
+        assert year.base_pay == Decimal("13000.00")
+        assert year.taxed_gross == Decimal("13050.00")
+        assert year.pre_tax == Decimal("1030.00")
+        assert year.pre_fica == Decimal("450.00")
+        assert year.fica_wages == Decimal("12600.00")
+        assert year.taxable_wages == Decimal("12020.00")
+
+    def test_the_wages_floor_once_over_the_whole(self):
+        """A part whose deductions pass its pay takes the rest off the other part's.
+
+        100.00 less 150.00, and 1,000.00: 1,100.00 - 150.00 = 950.00 of wages.
+        Each floored by itself they would be 0.00 + 1,000.00 = 1,000.00.
+        """
+        year = added_pay((
+            pay_totals(Decimal("100.00"), (
+                _line(PaycheckLineKindEnum.PRE_FICA_DEDUCTION, "150.00"),
+            )),
+            pay_totals(Decimal("1000.00"), ()),
+        ))
+        assert (year.taxable_wages, year.fica_wages) == (Decimal("950.00"), Decimal("950.00"))
+
+    def test_no_part_at_all_is_no_pay(self):
+        """Nothing to add: every figure is 0.00, a year no stub measures."""
+        year = added_pay(())
+        assert (year.taxed_gross, year.pre_tax, year.taxable_wages) == (
+            Decimal("0"), Decimal("0"), Decimal("0"),
+        )

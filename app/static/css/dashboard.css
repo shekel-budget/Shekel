@@ -242,8 +242,9 @@
   color: var(--shekel-number-ink);
 }
 
-.street__due--overdue .street__amount { color: var(--shekel-danger); }
-.street__due--soon .street__amount { color: var(--shekel-warning); }
+/* Only a bill its owner pays by hand, in the grid's own states (to_pay.css). */
+.street__due--late .street__amount { color: var(--shekel-danger); }
+.street__due--to-pay .street__amount { color: var(--shekel-warning); }
 
 /* Over-budget envelope keeps the red dual-amount signal (color pairs with
    the dual amount, not color alone). */

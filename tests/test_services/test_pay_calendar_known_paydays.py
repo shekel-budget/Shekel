@@ -14,6 +14,7 @@ import pytest
 from app.enums import BusinessDayShiftEnum
 from app.services.pay_calendar import (
     PayCalendar,
+    paid_below_record,
     payday_covering,
     payday_on_or_after,
     paydays_from,
@@ -182,6 +183,53 @@ class TestTheSearches:
                 after = [payday for payday in known if payday >= day]
                 assert payday_covering(calendar, day) == (before[-1] if before else None)
                 assert payday_on_or_after(calendar, day) == after[0]
+
+
+class TestMayHaveBeenPaidBelowTheRecord:
+    """:func:`paid_below_record`: whether a span may hold a paycheck the record lacks (step#7663).
+
+    The payday just below the record is 2026-03-12.
+    """
+
+    @pytest.mark.parametrize("history, after, through, may", [
+        # Nobody said when the paychecks began: 2026 may hold 03-12 and the ones before it.
+        (None, date(2025, 12, 31), date(2026, 12, 31), True),
+        # The next year is wholly in the record and past it.
+        (None, date(2026, 12, 31), date(2027, 12, 31), False),
+        # A year wholly below the record, and what is left of it after its last payday, 12-18.
+        (None, date(2024, 12, 31), date(2025, 12, 31), True),
+        (None, date(2025, 12, 17), date(2025, 12, 31), True),
+        (None, date(2025, 12, 18), date(2025, 12, 31), False),
+        # Counted through 03-12 there is nothing between it and the record; through 03-11, it.
+        (None, date(2026, 3, 11), date(2026, 12, 31), True),
+        (None, date(2026, 3, 12), date(2026, 12, 31), False),
+        # A stated history that reaches 03-12, and one that starts the day after it.
+        (date(2026, 3, 12), date(2025, 12, 31), date(2026, 12, 31), True),
+        (date(2026, 3, 13), date(2025, 12, 31), date(2026, 12, 31), False),
+        (date(2020, 1, 1), date(2025, 12, 31), date(2026, 12, 31), True),
+    ])
+    def test_the_last_payday_below_the_record_decides(self, history, after, through, may):
+        """The rhythm's last payday of the span below 03-26, against *after* and the history."""
+        assert paid_below_record(_calendar(history), after, through) is may
+
+    @pytest.mark.parametrize("shift, may", [
+        # The paycheck due New Year's Day 2026 was paid 2025-12-31, so 2026 holds none of it.
+        (BusinessDayShiftEnum.PRIOR, False),
+        (BusinessDayShiftEnum.NONE, True),
+        (BusinessDayShiftEnum.NEXT, True),
+    ])
+    def test_a_moved_payday_counts_on_the_day_it_was_paid(self, shift, may):
+        """A record opening 2026-01-15: the payday below it is due 01-01, a closed day."""
+        opening = date(2026, 1, 15)
+        calendar = PayCalendar.from_paydays(
+            [(1, opening)], (era_of(opening, 14, shift),), 1, history_opens_on=None,
+        )
+        assert paid_below_record(calendar, date(2025, 12, 31), date(2026, 12, 31)) is may
+
+    def test_a_record_with_no_payday_may_lack_any(self):
+        """An empty record holds none of the owner's paychecks, so any span may lack one."""
+        empty = PayCalendar.from_paydays([], eras_of([], 14), 1, history_opens_on=None)
+        assert paid_below_record(empty, date(2025, 12, 31), date(2026, 12, 31)) is True
 
 
 def test_a_month_is_a_slice_of_the_sequence():

@@ -93,6 +93,8 @@ AUDITED_TABLES: tuple[tuple[str, str], ...] = (
     ("budget", "financial_event_shares"),
     ("budget", "financial_event_sides"),
     ("budget", "financial_events"),
+    ("budget", "goal_split_parts"),
+    ("budget", "goal_splits"),
     ("budget", "interest_params"),
     ("budget", "investment_params"),
     ("budget", "leftover_answer_changes"),

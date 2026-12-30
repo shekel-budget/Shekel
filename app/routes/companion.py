@@ -154,6 +154,8 @@ def _build_partial_context(
         # No marker to draw: only a transfer's side can carry one (a card's
         # payment), and the companion is shown no transfer.
         "payment_notes": {},
+        # The bills the OWNER has to pay are the owner's to see to (step#7066).
+        "bill_marks": {},
         "entry_sums": entry_sums,
         "entry_lists": entry_lists,
         # Which closed envelope is theirs to reopen, or why it is not

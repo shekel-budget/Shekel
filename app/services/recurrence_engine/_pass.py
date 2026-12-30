@@ -70,14 +70,17 @@ from app.services._template_rows import row_selector_for
 from app.services.amount_ownership import owns_its_amount
 from app.services.card_row_dates import RowDates, RowDating
 from app.services.definition_accounts import MoneyAccounts
+from app.services.goal_splits import SideGoals
 from app.services.recurrence_engine._plan import resolve_generation_plan
 from app.utils.due_days import day_before_its_card
 from app.utils.log_events import BUSINESS, log_event
 
 
-#: The fields a row takes with the account it is on: that account, or a transfer's two, and
-#: its dates there.
-_WHERE_A_ROW_IS = frozenset((*MoneyAccounts._fields, *RowDates._fields))
+#: The fields a row takes with the account it is on: that account, or a transfer's two and the
+#: goals of each it is for, and its dates there.
+_WHERE_A_ROW_IS = frozenset(
+    (*MoneyAccounts._fields, *SideGoals._fields, *RowDates._fields),
+)
 
 
 class PassReporting(NamedTuple):

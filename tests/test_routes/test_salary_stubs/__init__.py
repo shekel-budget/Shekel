@@ -36,7 +36,10 @@ refusal, driven through the test client:
 * the stub's year-to-date column (step#2637): each box beside the figure the
   stub prints it beside, required on every save (ruling#5249), refused under
   its own box, and filled from a saved stub, whose page says when it records
-  none.
+  none;
+* its pre-tax deductions' year to date (step#7663, ruling#7701): each beside
+  its deduction in a group of their own, on a payday that did not take it as
+  well, and a one-off's asked once its kind is a pre-tax one.
 
 The figures are the service suite's worked example
 (``tests/test_services/test_pay_stub/test_pay_stub_service.py``): the 03-27 stub prints a

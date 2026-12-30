@@ -15,6 +15,7 @@ from __future__ import annotations
 from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext
 from app.services.savings_dashboard_service import GoalProgress
+from app.utils.money import ZERO
 
 
 # ── Tracks producer (savings goals + debt position) ────────────────
@@ -118,14 +119,20 @@ def _track_goal_datum(goal_datum: GoalProgress) -> dict:
     what the debt owes, the same crossing its /savings tile speaks.  For a
     savings goal that is its balance, as it always was.
 
+    **Goals that share an account can have more than it holds** (step#7072,
+    ruling#7654): ``over`` is by how much, the same for each of them, and the
+    tier says it once, over the first.  ``0.00`` for a goal alone on its account
+    and for a debt's.
+
     Returns:
         A dict with keys ``name``, ``account_name``, ``account_id``,
         ``is_debt``, ``progress_pct``, ``current_balance``, ``target_amount``,
         ``target_date``, ``pace``, ``projected_completion_date``,
-        ``required_monthly``, ``monthly_contribution``.
+        ``required_monthly``, ``monthly_contribution``, ``over``.
     """
     goal = goal_datum.goal
     trajectory = goal_datum.trajectory
+    account_goals = goal_datum.account_goals
     return {
         "name": goal.name,
         "account_name": goal.account.name,
@@ -139,4 +146,7 @@ def _track_goal_datum(goal_datum: GoalProgress) -> dict:
         "projected_completion_date": trajectory.projected_completion_date,
         "required_monthly": trajectory.required_monthly,
         "monthly_contribution": goal_datum.monthly_contribution,
+        "over": (
+            account_goals.over if account_goals is not None and account_goals.is_shared else ZERO
+        ),
     }

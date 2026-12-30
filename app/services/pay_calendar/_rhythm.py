@@ -43,7 +43,10 @@ untouched while the rhythm widens.
 in the span they ask for, and the searches :func:`payday_covering` and
 :func:`payday_on_or_after` only in the side they read, so the paydays below the
 record, in it and past it are joined once (:func:`_known_paydays`) and no
-caller states a bound another could state differently.  That is the same argument
+caller states a bound another could state differently.  The one question that
+is no slice is :func:`paid_below_record` (step#7663): it asks whether the
+sequence could be SHORT, so it reads the rhythm where an unstated history
+leaves the sequence empty.  One home is the same argument
 :mod:`._searches` makes for its bisects: six copies of "which period contains
 this day" already disagreed at the edges that matter (ledger row **P6**).
 
@@ -328,6 +331,56 @@ def payday_covering(calendar: PayCalendar, day: date) -> "date | None":
     floor_day = calendar.history_opens_on
     if not calendar.periods or floor_day is None or day < floor_day:
         return None
+    payday = _rhythm_below_record(calendar, day)
+    return payday if payday >= floor_day else None
+
+
+def paid_below_record(calendar: PayCalendar, after: date, through: date) -> bool:
+    """Whether the owner may have been paid after *after*, through *through*, below the record.
+
+    What a total over a span asks before it adds the record's paychecks up
+    (step#7663): whether one of the span's may be missing from them.  The
+    owner's rhythm, continued below the first recorded payday, pays a day in
+    the span, and no stated history says their paychecks began later.
+
+    **An unstated history is not an answer, and here it counts as "may have
+    been".**  :func:`payday_covering` and the counts answer the paydays they
+    KNOW, so an unstated history gives them none (ruling ``balance:R-IA`` as
+    amended); this one asks whether they could be short, and an owner nobody
+    has asked could have been paid.  Nothing is counted from it.
+
+    Args:
+        calendar: The owner's schedule.
+        after: The day the span opens after: the last one accounted for.
+        through: The span's last day.  At or past the first recorded payday,
+            the paydays below it are what is asked about.
+
+    Returns:
+        ``True`` when a paycheck of the span may be missing from the record,
+        and for a calendar holding no payday, which records none.
+    """
+    if not calendar.periods:
+        return True
+    payday = _rhythm_below_record(calendar, through)
+    floor_day = calendar.history_opens_on
+    return payday > after and (floor_day is None or payday >= floor_day)
+
+
+def _rhythm_below_record(calendar: PayCalendar, day: date) -> date:
+    """Return the last day on or before *day* the owner's rhythm pays below the record.
+
+    The backward rhythm with NO floor, so each caller reads it against a
+    stated history in its own way (:func:`payday_covering`,
+    :func:`paid_below_record`).
+
+    Args:
+        calendar: The owner's schedule, holding at least one payday.
+        day: Any calendar day; at or past the first recorded payday the
+            answer is the last payday below it.
+
+    Returns:
+        The day that paycheck would have been PAID.
+    """
     era, top_step = grid_below_record(calendar.eras, calendar.periods[0].start_date)
     # The first grid day past *day* can be paid on or before it (a holiday
     # moves it earlier) and the last one at or before *day* can be paid after
@@ -338,7 +391,7 @@ def payday_covering(calendar: PayCalendar, day: date) -> "date | None":
     while payday > day:
         step -= 1
         payday = projected_payday(era.effective_from, era.rhythm, step)
-    return payday if payday >= floor_day else None
+    return payday
 
 
 def payday_on_or_after(calendar: PayCalendar, day: date) -> "date | None":
@@ -715,6 +768,7 @@ def rhythm_held_at(calendar: PayCalendar, payday: date) -> PayCalendar:
 __all__ = [
     "cadence_on",
     "first_paycheck_at",
+    "paid_below_record",
     "payday_covering",
     "payday_on_or_after",
     "paydays_from",

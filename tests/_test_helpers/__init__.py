@@ -235,7 +235,7 @@ from ._tax_law import (
     state_and_fica_law,
     made_up_law,
 )
-from ._tax_year import make_tax_profile, make_full_year_periods, saved_paydays
+from ._tax_year import make_tax_profile, make_full_year_periods, paychecks_of
 from ._logs import LogCapture
 from ._payloads_and_windows import (
     validated_cadence,
@@ -295,6 +295,7 @@ from ._amount_bases_and_stubs import (
     build_pay_stub_world,
     add_test_pay_stub,
     record_test_pay_stub_year_to_date,
+    empty_pay_stub_deductions_year_to_date,
     empty_pay_stub_year_to_date,
     _stub_line_amount,
 )

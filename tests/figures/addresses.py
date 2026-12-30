@@ -52,6 +52,7 @@ LEFT_OUT: "Mapping[str, str]" = {
     "/": "it is /dashboard",
     "/grid/phone": "it is /grid's own cards, totals and Plan tab, drawn by the same function",
     "/grid/table": "it is /grid's own totals and balances, drawn by the same function",
+    "/grid/to-pay": "it is how many bills are to pay, and a day, and holds no amount",
     "/grid/unplanned": "it is /grid's own cells, drawn by the same function",
     "/grid/waiting-payments": "it is /grid's own note, drawn by the same function",
     "/mfa/setup": "it starts a two-factor setup",

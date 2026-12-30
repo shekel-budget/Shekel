@@ -4,8 +4,10 @@ Shekel Budget App -- the pay stub door's year-to-date column (step#2637, task#52
 What :mod:`app.services.pay_stub_year_to_date` refuses through the door
 (:mod:`app.services.pay_stub_service`), and what the door writes:
 
-* all five figures are required on every save: a new stub's, and an edit of a
-  stub saved before the column existed (ruling#5249);
+* the gross's and the four taxes' are required on every save: a new stub's,
+  and an edit of a stub saved before the column existed (ruling#5249).  The
+  pre-tax deductions', required beside them since step#7663, are graded in
+  ``test_pay_stub_deductions_year_to_date.py``;
 * none is below the figure for this paycheck it includes -- the gross's
   against the printed gross, asked only once that passed its own check -- and
   no tax's is above the year-to-date gross; each bound itself is admitted;
@@ -115,8 +117,9 @@ class TestEachFigureIsRequired:
     def test_a_stub_saved_before_the_column_must_take_them_on_its_next_edit(self, world):
         """Its edit without them is refused by name, and with them saves all five.
 
-        The refusal lists the gross and the four taxes, each under its own
-        box.  The edit that supplies them writes them, read back afresh.
+        The refusal lists the gross, the four taxes and the three pre-tax
+        deductions (step#7663), each under its own box.  The edit that
+        supplies them writes them, read back afresh.
         """
         stub = db.session.get(PayStub, _saved_before_the_column(world))
         unchanged = pay_stub_service.figures_of(stub)
@@ -135,6 +138,13 @@ class TestEachFigureIsRequired:
             f"tax-ytd-{tax_id(WithholdingKindEnum.SOCIAL_SECURITY)}":
                 "Enter the stub's year-to-date Social Security.",
             f"tax-ytd-{tax_id(_MEDICARE)}": "Enter the stub's year-to-date Medicare.",
+            **{
+                f"line-ytd-{world['lines'][key].id}":
+                    f"Enter the stub's year-to-date {name} ($0.00 if none)."
+                for key, name in (
+                    ("health", "Health Insurance"), ("vision", "Vision"), ("dental", "Dental"),
+                )
+            },
         }
 
         stub = db.session.get(PayStub, stub.id)
@@ -263,14 +273,14 @@ class TestWhatTheDoorWrites:
         entered = record_example(world)
         assert pay_stub_service.stub_report(
             world["profile"], entered, fresh_ctx(world),
-        ).year_to_date_entered is True
+        ).year_to_date.everything is True
 
     def test_the_report_of_a_stub_saved_before_the_column_says_none(self, world):
         """The same stub, its five emptied past the door, reports none entered."""
         stub = db.session.get(PayStub, _saved_before_the_column(world))
         assert pay_stub_service.stub_report(
             world["profile"], stub, fresh_ctx(world),
-        ).year_to_date_entered is False
+        ).year_to_date.everything is False
 
     def test_the_report_counts_a_tax_s_figure_as_well_as_the_gross(self, world):
         """The gross recorded and Medicare's year to date not: not entered.
@@ -289,4 +299,4 @@ class TestWhatTheDoorWrites:
         assert stub.ytd_gross == YTD_GROSS
         assert pay_stub_service.stub_report(
             world["profile"], stub, fresh_ctx(world),
-        ).year_to_date_entered is False
+        ).year_to_date.everything is False

@@ -15,6 +15,10 @@ Every one of those figures is what the debt's /savings TILE shows on that day
 it cannot disagree.  A goal is a debt goal by its account's category, asked of
 the account; nothing on the goal row says so.
 
+**A SAVINGS goal reads its own part of its account** (step#7072, **ruling#7654**):
+what it has and what goes into it a month are :mod:`._goal_money`'s, which divides
+both between the account's goals.
+
 No Flask imports.
 """
 
@@ -26,18 +30,24 @@ from app import ref_cache
 from app.enums import GoalModeEnum
 from app.extensions import db
 from app.models.savings_goal import SavingsGoal
-from app.models.transfer_template import TransferTemplate
-from app.services import balance_at, obligations_aggregator, savings_goal_service
+from app.services import balance_at, savings_goal_service
 from app.services.account_category import is_liability_account
 from app.services.balance_at import BalanceContext
-from app.services.definition_accounts import accounts_of, moves_money_in
 from app.services.liability_sign import owed, shown_figure
 from app.services.pay_calendar import PeriodWindow
 from app.services.paycheck_calculator import PayLevel
+from app.services.savings_dashboard_service._goal_money import (
+    GOAL_ORDER,
+    AccountGoals,
+    divided,
+    monthly_by_goal,
+)
 from app.services.savings_dashboard_service._tile import (
+    TileReading,
     first_tile_day_owing_at_most,
     is_configured_loan,
     tile_balance_on,
+    tile_reading_on,
 )
 from app.services.savings_dashboard_service._types import AccountProjection
 from app.services.savings_goal_service import GoalTargetSpec, GoalTrajectory
@@ -140,7 +150,7 @@ class GoalProgress:  # pylint: disable=too-many-instance-attributes
     (a published key with no consumer) in a container being typed, so it went
     with the dict rather than being carried into the record.
 
-    Pylint: ``too-many-instance-attributes`` (11/7) -- suppressed because this
+    Pylint: ``too-many-instance-attributes`` (12/7) -- suppressed because this
     is a cohesive per-goal display record read flat by two templates, not an
     object accumulating state.  Every field has a named reader (each was
     counted before the record was written), and there is no cohesive sub-group
@@ -154,14 +164,17 @@ class GoalProgress:  # pylint: disable=too-many-instance-attributes
             field the cards read off the goal itself -- its name, account,
             target date, manual per-period contribution, and its mode -- is
             read HERE rather than copied onto this record.
-        current_balance: The backing account's balance today, taken from that
-            account's :class:`~.._types.AccountProjection` so the goal card and
-            the account tile cannot report different balances.  HELD, like the
-            projection's: a debt's is negative when it owes, and the cards
-            render :attr:`shown_balance`.  A debt goal whose account is ARCHIVED
-            has no projection and reads the tile's rule directly
-            (:func:`.._tile.tile_balance_on`), so it never reads ``$0.00`` owed
-            and "met" for a debt that still owes (plan step CC-5-5d).
+        current_balance: What the goal has.  A SAVINGS goal's is its part of
+            what its account holds (:func:`.._goal_money.divided`, step#7072):
+            all of it for a goal alone on its account.  A DEBT goal's is what
+            the debt holds, negative when it owes, and the cards render
+            :attr:`shown_balance`.  Both read the account's tile, so a card and
+            the tile above it cannot report different balances: off its
+            :class:`~.._types.AccountProjection`, or for an ARCHIVED account,
+            which has none, by the tile's rule directly
+            (:func:`.._tile.tile_reading_on`), so a debt that still owes never
+            reads "met" (plan step CC-5-5d) and savings that are there never
+            read ``$0.00`` (ledger row CC-372).
         progress_pct: Completion percent through the canonical
             :func:`app.utils.money.percent_complete` contract (ROUND_HALF_UP,
             clamped ``[0, 100]``), so this card, the budget-dashboard card and
@@ -172,9 +185,9 @@ class GoalProgress:  # pylint: disable=too-many-instance-attributes
         remaining_periods: Pay periods from today to the target date, or
             ``None`` when the goal has no target date.
         required_contribution: The per-period contribution needed to land on
-            the target date, or ``None`` when there is no actionable target or
-            the date has passed (the card renders "Past target date" for the
-            second).  ALWAYS ``None`` for a debt goal, which has no per-period
+            the target date, or ``None`` when there is no actionable target, no
+            target date, or no payday left before it (the card says so of the
+            last).  ALWAYS ``None`` for a debt goal, which has no per-period
             figure (ruling R-CC73); the debt card never renders that line.
         resolved_target: The dollar target -- ``target_amount`` for a FIXED
             goal, the income-relative computation for the other mode.
@@ -194,8 +207,8 @@ class GoalProgress:  # pylint: disable=too-many-instance-attributes
             test; both were unreachable, and plan step X-aa deleted them with
             the dict (ruling R-CO).  A nullable that cannot be null is ruling
             R-CA's defect; a guard that cannot be false is not a guard.
-        monthly_contribution: The committed monthly inflow discovered from the
-            recurring transfer templates targeting the goal's account, through
+        monthly_contribution: What the recurring transfers into the goal's account
+            put in it a month (:func:`.._goal_money.monthly_by_goal`), through
             the one canonical obligations aggregator.  ``None`` for a DEBT goal:
             its date reads the debt's own plan and its card renders no
             contribution (ruling R-CC73), so the figure would have no reader.
@@ -207,6 +220,10 @@ class GoalProgress:  # pylint: disable=too-many-instance-attributes
             on every build (ruling R-CC71), so a back-dated correction moves it.
             ``None`` for a savings goal, which has no start: its progress is
             its balance over its target.
+        account_goals: How the goal's account is divided between its goals
+            (step#7072), :attr:`current_balance` this one's part; the screens
+            draw it once over the account's goals where they share it.
+            ``None`` for a DEBT goal, which holds no money.
     """
 
     goal: SavingsGoal
@@ -220,6 +237,7 @@ class GoalProgress:  # pylint: disable=too-many-instance-attributes
     trajectory: GoalTrajectory
     monthly_contribution: Decimal | None
     start_owed: Decimal | None = None
+    account_goals: AccountGoals | None = None
 
     @property
     def is_debt(self) -> bool:
@@ -264,58 +282,15 @@ def _load_active_goals(user_id):
         user_id: Integer ID of the current user.
 
     Returns:
-        List of active :class:`SavingsGoal` instances.
+        List of active :class:`SavingsGoal` instances, in the order they are
+        drawn (:data:`.._goal_money.GOAL_ORDER`).
     """
     return (
         db.session.query(SavingsGoal)
         .filter_by(user_id=user_id, is_active=True)
+        .order_by(*GOAL_ORDER)
         .all()
     )
-
-
-def _load_goal_templates(
-    goals: list[SavingsGoal], ctx: BalanceContext,
-) -> dict[int, list[TransferTemplate]]:
-    """Batch-load active recurring transfer templates targeting goal accounts.
-
-    Avoids an N+1 query in the per-goal loop.  The aggregator that
-    consumes the result (``obligations_aggregator.committed_monthly_by_key``)
-    handles per-pattern normalization to monthly equivalents and the
-    shared skip-non-repeating / skip-expired filter, and prices every
-    template on the pass's day as one set
-    (``obligations_aggregator.todays_price``, ruling#2693), which loads
-    what pricing reads itself (task#4236); this query applied the pricing
-    options from task#2733 until then, while each goal's templates were
-    priced apart.
-
-    Args:
-        goals: List of active SavingsGoal instances.
-        ctx: The build's read pass: whose transfers, and the day their accounts are read on.
-
-    Returns:
-        Dict mapping account_id to a list of TransferTemplate targeting
-        that account today.
-    """
-    goal_account_ids = [goal.account_id for goal in goals]
-    if goal_account_ids:
-        to_account_templates = (
-            db.session.query(TransferTemplate)
-            .filter(
-                TransferTemplate.user_id == ctx.user_id,
-                moves_money_in(TransferTemplate, *goal_account_ids),
-                TransferTemplate.is_active.is_(True),
-            )
-            .all()
-        )
-    else:
-        to_account_templates = []
-
-    templates_by_account = {}
-    for tmpl in to_account_templates:
-        templates_by_account.setdefault(
-            accounts_of(tmpl).on(ctx.as_of).to_account_id, [],
-        ).append(tmpl)
-    return templates_by_account
 
 
 @dataclass(frozen=True)
@@ -386,7 +361,7 @@ def _goal_basics(goal, inputs: _GoalInputs) -> _GoalBasics:
 
 
 def _build_goal_datum(
-    goal, acct_balance, monthly_contribution, inputs: _GoalInputs,
+    goal, account_goals: AccountGoals, monthly_contribution, inputs: _GoalInputs,
 ) -> GoalProgress:
     """Build the per-goal progress record for one SAVINGS goal.
 
@@ -397,9 +372,10 @@ def _build_goal_datum(
 
     Args:
         goal: The SavingsGoal instance.
-        acct_balance: Current balance of the goal's backing account.
-        monthly_contribution: Committed monthly contribution into the
-            account, from the canonical obligations aggregator.
+        account_goals: What each goal of its account has, this one among them
+            (:func:`.._goal_money.divided`).
+        monthly_contribution: What repeats into it a month
+            (:func:`.._goal_money.monthly_by_goal`).
         inputs: The build's shared per-owner facts (:class:`_GoalInputs`) --
             the pay periods and what the owner's salary pays.
 
@@ -409,9 +385,10 @@ def _build_goal_datum(
     """
     basics = _goal_basics(goal, inputs)
     resolved_target = basics.resolved_target
+    has = account_goals.has[goal.id]
 
     required = savings_goal_service.calculate_required_contribution(
-        acct_balance, resolved_target, basics.remaining_periods,
+        has, resolved_target, basics.remaining_periods,
     ) if resolved_target and resolved_target > 0 else None
 
     # Progress percent via the canonical money.percent_complete contract
@@ -422,11 +399,11 @@ def _build_goal_datum(
     # (deep-quality-hunt #20).
     progress_pct = Decimal("0")
     if resolved_target and resolved_target > Decimal("0.00"):
-        progress_pct = percent_complete(acct_balance, resolved_target)
+        progress_pct = percent_complete(has, resolved_target)
 
     # Trajectory: projected completion date and pace indicator.
     trajectory = savings_goal_service.calculate_trajectory(
-        current_balance=acct_balance,
+        current_balance=has,
         target_amount=resolved_target,
         monthly_contribution=monthly_contribution,
         target_date=goal.target_date,
@@ -438,7 +415,7 @@ def _build_goal_datum(
     # published-key-with-no-consumer, inside the container this step typed.
     return GoalProgress(
         goal=goal,
-        current_balance=acct_balance,
+        current_balance=has,
         progress_pct=progress_pct,
         remaining_periods=basics.remaining_periods,
         required_contribution=required,
@@ -447,6 +424,7 @@ def _build_goal_datum(
         has_salary_data=basics.has_salary_data,
         trajectory=trajectory,
         monthly_contribution=monthly_contribution,
+        account_goals=account_goals,
     )
 
 
@@ -540,6 +518,31 @@ def _build_debt_goal_datum(
     )
 
 
+def _readings_of(
+    goals, projections: dict[int, AccountProjection], ctx: BalanceContext,
+) -> dict[int, TileReading]:
+    """Return what the tile of each account of *goals* shows today, and the day it is as of.
+
+    Args:
+        goals: Savings goals, whose accounts to read.
+        projections: The projected accounts, by id.  An ARCHIVED one is not among them.
+        ctx: The read pass.
+
+    Returns:
+        Each account's reading, by its id.
+    """
+    return {
+        account.id: tile_reading_on(
+            account, ctx, ctx.as_of,
+            is_loan=None if projection is None else projection.loan is not None,
+            balances=None if projection is None else projection.balances,
+        )
+        for account, projection in {
+            goal.account: projections.get(goal.account_id) for goal in goals
+        }.items()
+    }
+
+
 def _compute_goal_progress(
     account_data, inputs: _GoalInputs, goals,
 ) -> list[GoalProgress]:
@@ -549,10 +552,10 @@ def _compute_goal_progress(
     the user's net pay, their pay cadence and the goal's multiplier/unit.  For
     fixed goals, the stored target_amount is used directly.
 
-    Trajectory is computed for each SAVINGS goal by discovering the monthly
-    contribution from recurring transfer templates targeting the goal's
-    account, then projecting the completion date and pace.  A goal on a DEBT
-    reads its debt's own plan instead (:func:`_build_debt_goal_datum`).
+    A SAVINGS goal's date is worked out from what it has and what repeats into
+    it a month, each its part of its account's (:mod:`._goal_money`), both on the
+    PASS's day (pay-calendar plan step C2-f2d-3, ledger row **P55**).  A goal on
+    a DEBT reads its debt's own plan instead (:func:`_build_debt_goal_datum`).
 
     Args:
         account_data: The per-account projections from
@@ -568,53 +571,18 @@ def _compute_goal_progress(
     Returns:
         One :class:`GoalProgress` per active goal, in *goals* order.
     """
+    ctx = inputs.balance_ctx
+    projections = {ad.account.id: ad for ad in account_data}
     savings_goals = [
         goal for goal in goals if not is_liability_account(goal.account)
     ]
-    templates_by_account = _load_goal_templates(savings_goals, inputs.balance_ctx)
-    # Monthly contribution from recurring transfers into each savings goal's
-    # account, every goal's definitions priced in ONE ask (task#4236), where
-    # each goal priced its own until then.  Routed through the one canonical
-    # aggregator (E-24 / HIGH-05) so the same skip-non-repeating /
-    # skip-expired filter applies that the /obligations page applies;
-    # pre-Commit-23 this loop omitted the expired-rule guard and inflated
-    # per-goal floors indefinitely.  The PASS, whole (plan step R7d-e), where
-    # it was the pass's day and calendar as two scalars: whether a bounded
-    # template still commits anything is decided AS OF the pass's day and
-    # through the composed door, which needs the pass to fold a loan; reading
-    # ``date.today()`` here instead put this figure on a different day from
-    # the balances beside it on the same card across a midnight render -- and
-    # from the emergency-fund floor, which asks the same producer the same
-    # question (pay-calendar plan step C2-f2d-3, ledger row **P55**).  A goal
-    # whose account no template pays into totals ``$0.00``.
-    contributions = obligations_aggregator.committed_monthly_by_key(
-        {
-            goal.account_id: templates_by_account.get(goal.account_id, [])
-            for goal in savings_goals
-        },
-        inputs.balance_ctx,
-    )
-    projections = {ad.account.id: ad for ad in account_data}
-
-    goal_data = []
-    for goal in goals:
-        projection = projections.get(goal.account_id)
-        if is_liability_account(goal.account):
-            goal_data.append(
-                _build_debt_goal_datum(goal, projection, inputs),
-            )
-            continue
-
-        monthly_contribution = contributions[goal.account_id]
-        # A savings goal whose account is ARCHIVED has no projection and reads
-        # ``$0.00`` saved -- ledger row CC-372 (owner operator), a known
-        # defect this step does not fix; its debt twin is handled above.
-        acct_balance = (
-            projection.current_balance if projection is not None
-            else Decimal("0.00")
+    money = divided(savings_goals, _readings_of(savings_goals, projections, ctx), ctx)
+    contributions = monthly_by_goal(savings_goals, ctx)
+    return [
+        _build_debt_goal_datum(goal, projections.get(goal.account_id), inputs)
+        if is_liability_account(goal.account)
+        else _build_goal_datum(
+            goal, money[goal.account_id], contributions[goal.id], inputs,
         )
-        goal_data.append(_build_goal_datum(
-            goal, acct_balance, monthly_contribution, inputs,
-        ))
-
-    return goal_data
+        for goal in goals
+    ]

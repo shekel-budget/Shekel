@@ -20,18 +20,26 @@ from app.utils.digit_strings import parse_row_id
 from app import ref_cache
 from app.enums import GoalModeEnum
 from app.extensions import db
+from app.models.account import Account
 from app.models.ref import GoalMode, IncomeUnit
 from app.models.savings_goal import SavingsGoal
 from app.routes._commit_helpers import (
+    STALE_ACTION_MESSAGE,
     STALE_EDITING_MESSAGE,
     StaleConflictContext,
     commit_or_handle_stale,
     handle_stale_form_conflict,
+    regenerate_and_commit_or_stale,
 )
 from app.routes._redirect_target import RedirectTarget
-from app.schemas.validation import SavingsGoalCreateSchema, SavingsGoalUpdateSchema
+from app.schemas.validation import (
+    GoalMoneyMoveSchema,
+    SavingsGoalCreateSchema,
+    SavingsGoalUpdateSchema,
+)
 from app.services import (
     account_service,
+    goal_money_acts,
     savings_dashboard_service,
     savings_goal_door,
 )
@@ -39,6 +47,7 @@ from app.services.account_category import is_liability_account
 from app.services.balance_at import BalanceContext
 from app.services.savings_goal_door import GoalProposal
 from app.services.savings_dashboard_service import NetWorthRegion
+from app.utils.money import ZERO
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +59,7 @@ _NET_WORTH_LABEL_FORMAT = "%b %-d"
 
 _create_schema = SavingsGoalCreateSchema()
 _update_schema = SavingsGoalUpdateSchema()
+_move_schema = GoalMoneyMoveSchema()
 
 
 # Chart.js x-axis label format for the Horizon range: month + full year
@@ -264,14 +274,16 @@ def _serialize_sparklines(sparklines: dict) -> dict:
 # Fields allowed in goal updates.  Income-relative fields are included
 # so mode changes propagate correctly.  ``is_active`` is NOT one: deleting a
 # goal is its only writer (plan step credit_card:CC-5-5d), so no edit can bring
-# a deleted goal back past the goal door and the type door.
+# a deleted goal back past the goal door and the type door.  Nor is
+# ``takes_the_rest``: another goal may have it, so the save hands it over
+# (``goal_money_acts.hand_over_the_rest``).
 _GOAL_UPDATE_FIELDS = frozenset({
     "name", "target_amount", "target_date", "contribution_per_period",
     "account_id", "goal_mode_id", "income_unit_id", "income_multiplier",
 })
 
 
-def _goal_form_context(goal=None):
+def _goal_form_context(goal: SavingsGoal | None = None) -> dict[str, object]:
     """Build common template context for the goal create/edit form.
 
     Loads the account list, goal mode ref table, and income unit ref
@@ -291,12 +303,17 @@ def _goal_form_context(goal=None):
     its own account and the browser submitted the first one: a debt goal's
     rename was refused as a move, and a savings goal silently moved.
 
+    **What each savings account's goals have is said on the form** (step#7072):
+    what a new goal starts with comes out of one of them, and an edit says what
+    the goal has.  One read pass for all of them, opened here.
+
     Args:
         goal: An existing SavingsGoal for edit mode, or None for create.
 
     Returns:
         dict with keys: goal, accounts, debt_account_ids, goal_modes,
-        income_units.
+        income_units, goal_money (:func:`~app.services.savings_dashboard_service.goal_money_of`
+        of each savings account listed).
     """
     accounts = _goal_form_accounts(goal)
     goal_modes = GoalMode.query.all()
@@ -309,6 +326,10 @@ def _goal_form_context(goal=None):
         ),
         "goal_modes": goal_modes,
         "income_units": income_units,
+        "goal_money": savings_dashboard_service.goal_money_of(
+            [acct for acct in accounts if not is_liability_account(acct)],
+            BalanceContext.build(current_user.id),
+        ),
     }
 
 
@@ -540,6 +561,7 @@ def create_goal():
         return redirect(url_for("savings.new_goal"))
 
     data = _create_schema.load(cleaned)
+    starts_with = data.pop("starts_with")
 
     # The ONE goal door (plan step credit_card:CC-5-5d): the account, the
     # savings / debt rules and a debt goal's target against its tile.
@@ -550,16 +572,24 @@ def create_goal():
             goal_mode_id=data["goal_mode_id"],
             target_amount=data.get("target_amount"),
             contribution_per_period=data.get("contribution_per_period"),
+            starts_with=starts_with,
         ),
     )
     if verdict.refusal is not None:
         flash(verdict.refusal, "danger")
         return redirect(url_for("savings.new_goal"))
+    taken = savings_goal_door.refuse_name(data["account_id"], data["name"])
+    if taken is not None:
+        # The page that shows the goal, since a second press of Create lands here.
+        flash(taken, "warning")
+        return redirect(url_for("savings.dashboard"))
 
     # A new goal on a card or other non-loan debt records the start its
     # target was just judged against (ruling R-CC91); ``None`` otherwise.
     goal = SavingsGoal(
-        user_id=current_user.id, start_owed=verdict.start_owed, **data,
+        user_id=current_user.id, start_owed=verdict.start_owed,
+        takes_the_rest=verdict.takes_the_rest,
+        put_in_by_hand=ZERO if starts_with is None else starts_with, **data,
     )
     db.session.add(goal)
 
@@ -579,14 +609,23 @@ def create_goal():
     return redirect(url_for("savings.dashboard"))
 
 
+def _goal_or_404(goal_id: int) -> SavingsGoal:
+    """Return the owner's goal, or answer 404 where it is not theirs, not there or deleted.
+
+    A deleted goal has no part of its account's money, so its form has nothing true to say and a
+    save of it nothing to change.
+    """
+    goal = get_or_404(SavingsGoal, goal_id)
+    if goal is None or not goal.is_active:
+        abort(404)
+    return goal
+
+
 @savings_bp.route("/savings/goals/<int:goal_id>/edit", methods=["GET"])
 @require_owner
 def edit_goal(goal_id):
     """Display the savings goal edit form."""
-    goal = get_or_404(SavingsGoal, goal_id)
-    if goal is None:
-        abort(404)
-
+    goal = _goal_or_404(goal_id)
     return render_template(
         "savings/goal_form.html", **_goal_form_context(goal),
     )
@@ -605,9 +644,7 @@ def update_goal(goal_id):
     e.g. by a concurrent edit that races past the form-side check
     -- is caught and converted to the same flash + redirect.
     """
-    goal = get_or_404(SavingsGoal, goal_id)
-    if goal is None:
-        abort(404)
+    goal = _goal_or_404(goal_id)
 
     cleaned = _clean_goal_form_data(request.form)
     errors = _update_schema.validate(cleaned)
@@ -650,32 +687,87 @@ def update_goal(goal_id):
     # It is also where the account is checked -- this route checked ownership
     # alone, so an edit could move a goal onto an ARCHIVED account the create
     # refuses.
+    ctx = BalanceContext.build(current_user.id)
+    account_id = data.get("account_id", goal.account_id)
     verdict = savings_goal_door.judge_goal_save(
-        BalanceContext.build(current_user.id),
+        ctx,
         GoalProposal(
-            account_id=data.get("account_id", goal.account_id),
+            account_id=account_id,
             goal_mode_id=data.get("goal_mode_id", goal.goal_mode_id),
             target_amount=data.get("target_amount", goal.target_amount),
             contribution_per_period=data.get(
                 "contribution_per_period", goal.contribution_per_period,
             ),
+            takes_the_rest=data.get("takes_the_rest"),
         ),
         goal,
     )
-    if verdict.refusal is not None:
-        flash(verdict.refusal, "danger")
+    refusal = verdict.refusal or savings_goal_door.refuse_name(
+        account_id, data.get("name", goal.name), goal,
+    )
+    if refusal is not None:
+        flash(refusal, "danger")
         return redirect(url_for("savings.edit_goal", goal_id=goal_id))
 
-    for field, value in data.items():
-        if field in _GOAL_UPDATE_FIELDS:
-            setattr(goal, field, value)
+    def _write() -> None:
+        """Write what the form said, and hand over the rest of the account where it changes."""
+        moves = account_id != goal.account_id
+        if verdict.takes_the_rest is not None and not moves:
+            goal_money_acts.hand_over_the_rest(goal, verdict.takes_the_rest, ctx)
+        for field, value in data.items():
+            if field in _GOAL_UPDATE_FIELDS:
+                setattr(goal, field, value)
+        if moves:
+            goal.takes_the_rest = verdict.takes_the_rest
 
-    conflict = commit_or_handle_stale(stale_ctx)
+    conflict = regenerate_and_commit_or_stale(_write, ctx=stale_ctx)
     if conflict is not None:
         return conflict
     logger.info("user_id=%d updated savings goal %d", current_user.id, goal_id)
     flash(f"Savings goal '{goal.name}' updated.", "success")
     return redirect(url_for("savings.dashboard"))
+
+
+@savings_bp.route("/savings/accounts/<int:account_id>/goal-money", methods=["POST"])
+@require_owner
+def move_goal_money(account_id):
+    """Move money between two goals of one savings account; nothing moves at the bank.
+
+    What the goals have, and whether the form is older than they are, is
+    :func:`app.services.goal_money_acts.move`'s to judge.  Two saves at once are
+    held apart by the goals' own version counters.
+    """
+    account = get_or_404(Account, account_id)
+    if account is None:
+        abort(404)
+    back = RedirectTarget("savings.dashboard")
+    errors = _move_schema.validate(request.form)
+    if errors:
+        flash("Enter an amount above $0.00 to move between two goals.", "danger")
+        return back.to_response()
+
+    data = _move_schema.load(request.form)
+    refusal = goal_money_acts.move(
+        account, data["amount"], (data["from_goal_id"], data["to_goal_id"]),
+        drawn_at=data["goals_version"], ctx=BalanceContext.build(current_user.id),
+    )
+    if refusal is not None:
+        flash(refusal, "warning")
+        return back.to_response()
+    conflict = commit_or_handle_stale(StaleConflictContext(
+        logger=logger,
+        log_label="move_goal_money",
+        log_id=account_id,
+        flash_message=STALE_ACTION_MESSAGE.format(noun="savings goal"),
+        redirect=back,
+    ))
+    if conflict is not None:
+        return conflict
+    logger.info(
+        "user_id=%d moved money between goals of account %d", current_user.id, account_id,
+    )
+    flash(f"Moved ${data['amount']:,.2f} between the goals of {account.name}.", "success")
+    return back.to_response()
 
 
 @savings_bp.route("/savings/goals/<int:goal_id>/delete", methods=["POST"])
@@ -697,10 +789,7 @@ def delete_goal(goal_id):
         logger=logger,
         log_label="delete_goal",
         log_id=goal_id,
-        flash_message=(
-            "This savings goal was changed by another action.  "
-            "Please reload and try again."
-        ),
+        flash_message=STALE_ACTION_MESSAGE.format(noun="savings goal"),
         redirect=RedirectTarget("savings.dashboard"),
     ))
     if conflict is not None:

@@ -302,14 +302,17 @@ def add_test_pay_stub(profile, payday, base_pay, taxes, lines=()):
     return stub
 
 
-def record_test_pay_stub_year_to_date(stub, ytd_gross, taxes):
+def record_test_pay_stub_year_to_date(stub, ytd_gross, taxes, deductions=None):
     """Record a seeded stub's year-to-date column, and flush (step#2637).
 
     :func:`add_test_pay_stub` writes a stub around the entry door and
     records no year to date, as a stub saved before migration
-    ``59ed0a8d3ea0`` holds none; the door requires all five on every save
-    (ruling#5249), and a case seeding one it would accept records them with
-    this.  The column's CHECKs see them at the flush.
+    ``59ed0a8d3ea0`` holds none; the door requires the gross's, every tax's
+    (ruling#5249) and every pre-tax deduction's (ruling#7701) on each save,
+    and a case seeding one it would accept records them with this.  A
+    pre-tax line of the stub left out of *deductions* keeps none, as on a stub
+    saved between the two migrations: it starts no year's count.  The
+    column's CHECKs see them at the flush.
 
     Args:
         stub: A :class:`~app.models.pay_stub.PayStub` from
@@ -317,7 +320,12 @@ def record_test_pay_stub_year_to_date(stub, ytd_gross, taxes):
         ytd_gross: Its year-to-date gross, as a string.
         taxes: ``{WithholdingKindEnum member: year-to-date string}``, each a
             tax the stub records.
+        deductions: ``{paycheck_line: year-to-date string}``, each a pre-tax
+            line the stub records.
     """
+    lines = {row.paycheck_line_id: row for row in stub.line_amounts}
+    for line, amount in (deductions or {}).items():
+        lines[line.id].ytd_amount = Decimal(amount)
     rows = {row.withholding_kind_id: row for row in stub.withholdings}
     stub.ytd_gross = Decimal(ytd_gross)
     for member, amount in taxes.items():
@@ -326,22 +334,41 @@ def record_test_pay_stub_year_to_date(stub, ytd_gross, taxes):
 
 
 def empty_pay_stub_year_to_date(stub_id):
-    """Empty one saved stub's five year-to-date figures past the door, and commit.
+    """Empty every year-to-date figure of one saved stub past the door, and commit.
 
     A stub saved before migration ``59ed0a8d3ea0`` (step#2637) records none,
     and the entry door refuses to save one without them (ruling#5249), so
     this is how a case reaches that state: a stub recorded through the door,
-    then its year-to-date gross and each tax's year to date set to ``NULL``.
+    then its year-to-date gross and each tax's and deduction's year to date
+    set to ``NULL``.
 
     Args:
         stub_id: The saved :class:`~app.models.pay_stub.PayStub`'s id.
     """
+    empty_pay_stub_deductions_year_to_date(stub_id)
     db.session.execute(text(
         "UPDATE salary.pay_stubs SET ytd_gross = NULL WHERE id = :id"
     ), {"id": stub_id})
     db.session.execute(text(
         "UPDATE salary.pay_stub_withholdings SET ytd_amount = NULL WHERE pay_stub_id = :id"
     ), {"id": stub_id})
+    db.session.commit()
+
+
+def empty_pay_stub_deductions_year_to_date(stub_id):
+    """Empty one saved stub's deductions' year to date past the door, and commit.
+
+    A stub saved between migrations ``59ed0a8d3ea0`` (step#2637) and
+    ``3c7f0e5b91ad`` (step#7663) records its year-to-date gross and taxes and
+    none of these, which the entry door has refused since.
+
+    Args:
+        stub_id: The saved :class:`~app.models.pay_stub.PayStub`'s id.
+    """
+    for table in ("pay_stub_line_amounts", "pay_stub_one_offs"):
+        db.session.execute(text(
+            f"UPDATE salary.{table} SET ytd_amount = NULL WHERE pay_stub_id = :id"
+        ), {"id": stub_id})
     db.session.commit()
 
 

@@ -16,6 +16,10 @@ paid one's own row says where it was paid.
 **The newest account stays on the item** (another): the card's own item and the card payment
 are held to their card by a key onto that column.
 
+**A transfer keeps which goals it was for beside its two accounts** (step#7072, a Decision on
+that card), since a goal is one of an account: $50.00 of each $250.00 for Homeschool, and
+$100.00 from Mar 1, is $50.00 here until Feb 28.
+
 **A row belongs to the item, not to its schedule**, because a day means the same whatever the
 schedule is: a transfer set to "Does not repeat" and repeated again keeps a change still to
 come.
@@ -85,7 +89,8 @@ class TransferEndedAccounts(db.Model):
     """The two accounts a transfer moved money between, up to one day.
 
     Both are kept though only one of them changed: which two a transfer moves money between
-    is one fact.
+    is one fact.  Where the goals alone changed they are the two it was on before and is on
+    since (:func:`app.services.definition_accounts.accounts_of` reads the stretches as one).
 
     Columns:
 
@@ -93,6 +98,10 @@ class TransferEndedAccounts(db.Model):
       ``until_day``            -- the last day they held, at most one set a day.
       ``from_account_id``      -- the account the money left.
       ``to_account_id``        -- the account it went to.
+      ``from_goal_split_id``   -- which goals of the first it was for
+                                  (:mod:`app.models.goal_split`); NULL for the goal that has
+                                  the rest of the account.
+      ``to_goal_split_id``     -- which goals of the second, likewise.
     """
 
     created_at: Mapped[CreatedAt]
@@ -110,6 +119,19 @@ class TransferEndedAccounts(db.Model):
         ),
         db.Index("ix_transfer_ended_accounts_from_account_id", "from_account_id"),
         db.Index("ix_transfer_ended_accounts_to_account_id", "to_account_id"),
+        # A side's split is one of that side's account, as ``fk_transfers_to_goal_split`` holds.
+        db.ForeignKeyConstraint(
+            ["from_goal_split_id", "from_account_id"],
+            ["budget.goal_splits.id", "budget.goal_splits.account_id"],
+            name="fk_transfer_ended_accounts_from_goal_split", ondelete="RESTRICT",
+        ),
+        db.ForeignKeyConstraint(
+            ["to_goal_split_id", "to_account_id"],
+            ["budget.goal_splits.id", "budget.goal_splits.account_id"],
+            name="fk_transfer_ended_accounts_to_goal_split", ondelete="RESTRICT",
+        ),
+        db.Index("ix_transfer_ended_accounts_from_goal_split_id", "from_goal_split_id"),
+        db.Index("ix_transfer_ended_accounts_to_goal_split_id", "to_goal_split_id"),
         {"schema": "budget"},
     )
 
@@ -139,6 +161,8 @@ class TransferEndedAccounts(db.Model):
         ),
         nullable=False,
     )
+    from_goal_split_id = db.Column(db.Integer, nullable=True)
+    to_goal_split_id = db.Column(db.Integer, nullable=True)
 
     template = db.relationship("TransferTemplate", back_populates="ended_accounts")
 

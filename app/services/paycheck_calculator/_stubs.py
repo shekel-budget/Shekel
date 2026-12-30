@@ -73,8 +73,9 @@ and step#2637's limit on the whole charge a third, a stub's difference added
 past the limit (finding#2658).
 
 **What is left of it is a stub with no year-to-date.**  A stub saved before
-the column existed records none (:func:`~._stub_figures.records_year_to_date`),
-and the count passes over it to the latest stub of the year that does, else
+a column of it existed, its pre-tax deductions' (step#7663) among them, does
+not record it all (:func:`~._stub_figures.records_year_to_date`), and the
+count passes over it to the latest stub of the year that does, else
 to the app's own paychecks from the year's first, so a year whose stubs
 record none keeps the disagreement until their figures are typed; the stub
 page says so.  It moves ``$0.00`` for pay that never reaches the limit.

@@ -226,6 +226,7 @@ from ._breakdown import (
     PricedLine,
     TaxLines,
     pay_totals,
+    added_pay,
     pay_totals_from_taxed_gross,
 )
 from ._level import PayLevel, pay_level, year_at_terms_of
@@ -233,8 +234,11 @@ from ._lines import line_per_paycheck
 from ._pricing import calculate_paycheck, project_salary
 from ._stub_figures import (
     StubTotals,
+    latest_stub_of,
     one_offs_change_taxes,
+    printed_year_pay,
     printed_year_to_date,
+    records_gross_and_taxes,
     records_year_to_date,
     stub_totals,
     year_to_date_stubs,
@@ -255,11 +259,15 @@ __all__ = [
     "calculate_paycheck",
     "line_per_paycheck",
     "project_salary",
+    "latest_stub_of",
     "one_offs_change_taxes",
     "pay_level",
     "pay_totals",
+    "added_pay",
     "pay_totals_from_taxed_gross",
+    "printed_year_pay",
     "printed_year_to_date",
+    "records_gross_and_taxes",
     "records_year_to_date",
     "stub_totals",
     "year_at_terms_of",

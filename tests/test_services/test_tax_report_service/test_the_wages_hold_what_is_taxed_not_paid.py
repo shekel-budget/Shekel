@@ -241,13 +241,20 @@ class TestTheWageBoxesReadTheKindTable:
         assert report.w2_preview.withheld.box6_medicare_withheld == Decimal("1885.00")
 
     def test_a_year_with_a_measured_stub(self, seed_user, monkeypatch):
-        """The stub's measured 60.00 leaves box 5 too, by the year's modeled lines.
+        """The modeled 60.00 leaves box 5, and the stub's stays, inside the Gross Pay it prints.
 
         Wages = 65,060.00 measured + 65,060.00 modeled = 130,120.00 = box 1.
-        The year's lines are modeled over all 26 paydays, 24 carrying the
-        5.00, so its base is 130,120.00 - 120.00 = 130,000.00, and the Social
-        Security and Medicare column puts none of the 120.00 back:
-        box 5 = box 3 = 130,000.00.
+        The modeled part knows its lines: 12 of its 13 paydays carry the 5.00,
+        so its base is 65,060.00 - 60.00 = 65,000.00 and the Social Security
+        and Medicare column puts none of the 60.00 back.  The measured part is
+        the Gross Pay and the pre-tax deductions the stub prints for the year
+        (step#7663): it prints no year to date for this line, so its 60.00 is
+        wages like the rest of the 65,060.00.
+        Box 5 = box 3 = 65,060.00 + 65,000.00 = 130,060.00.
+
+        It was 130,000.00 until step#7663, which stopped modeling the elapsed
+        paychecks' lines.  As the table ships the two agree, 130,120.00: the
+        kind is wages in every column, so nothing is taken back out.
         """
         _out_of_the_fica_wages(monkeypatch)
         _measured_stub(_owner(seed_user, "5000.00"))
@@ -257,7 +264,7 @@ class TestTheWageBoxesReadTheKindTable:
         wages = report.w2_preview.wages
         assert wages.box1_wages == Decimal("130120.00")
         assert (wages.box3_ss_wages, wages.box5_medicare_wages) == (
-            Decimal("130000.00"), Decimal("130000.00"),
+            Decimal("130060.00"), Decimal("130060.00"),
         )
 
 

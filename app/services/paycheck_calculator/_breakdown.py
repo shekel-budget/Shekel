@@ -409,20 +409,19 @@ def pay_totals_from_taxed_gross(taxed_gross: Decimal, lines: Iterable) -> PayTot
     deductions of each column, the composition the paycheck's wages dropped
     in the same task.
 
-    Where the taxed gross is partly a stub's figure, the lines are still the
-    modeled paychecks' of the whole year, so the elapsed part of the pre-tax
-    deductions is modeled, as the Taxes tab already discloses, and so is
-    the elapsed part of any kind the Social Security and Medicare wages
-    count differently from the taxed gross.  The income-tax wage counts
-    every earning as the taxed gross does, being the taxed gross less the
-    pre-tax deductions; for a kind both columns add it cancels to the cent,
-    taken out of the base and put back by the column.
+    The Taxes tab asks it of each part of the year by itself (step#7663):
+    the part a pay stub measures, of the Gross Pay and the pre-tax deductions
+    its year-to-date column prints, and the paychecks modeled after it, of
+    their own taxed gross and lines; :func:`added_pay` puts the two together.
+    A stub states no year to date for a line of any other kind, so the
+    measured part holds none.  An earning the income-tax column adds is in
+    its Gross Pay all the same, and cancels to the cent where the lines are
+    held, taken out of the base and put back by the column.
 
     Args:
         taxed_gross: The span's taxed gross: base pay plus every earning the
             table's income-tax column adds.
-        lines: The lines the span's paychecks priced, as
-            :func:`totals_by_kind` takes them.
+        lines: The span's lines, as :func:`totals_by_kind` takes them.
 
     Returns:
         The :class:`PayTotals` whose :attr:`~PayTotals.taxed_gross` is
@@ -430,6 +429,30 @@ def pay_totals_from_taxed_gross(taxed_gross: Decimal, lines: Iterable) -> PayTot
     """
     by_kind = totals_by_kind(lines)
     return PayTotals(taxed_gross - PayTotals(ZERO, by_kind).taxed_gross, by_kind)
+
+
+def added_pay(parts: Iterable[PayTotals]) -> PayTotals:
+    """Add up the pay of several spans, or several jobs: base pay to base pay, kind to kind.
+
+    What one :func:`pay_totals` over every part's lines would give (step#7663),
+    so the sum's every figure is worked out by the one arithmetic: its taxed
+    gross and pre-tax deductions are the parts' added, and its two wages are
+    floored at ``$0.00`` once, over the whole, never part by part.
+
+    Args:
+        parts: The parts' :class:`PayTotals`; none at all make ``$0.00`` pay.
+
+    Returns:
+        Their :class:`PayTotals`.
+    """
+    parts = tuple(parts)
+    return PayTotals(
+        sum((part.base_pay for part in parts), ZERO),
+        {
+            kind: sum((part.by_kind[kind] for part in parts), ZERO)
+            for kind in PaycheckLineKindEnum
+        },
+    )
 
 
 def _lines_of(lines: Iterable, kinds: Iterable[PaycheckLineKindEnum]) -> list:

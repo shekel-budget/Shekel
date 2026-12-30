@@ -40,9 +40,15 @@ from types import SimpleNamespace
 
 import pytest
 
+from app import ref_cache
+from app.enums import PaycheckLineKindEnum
 from app.extensions import db
 from app.services.balance_at import BalanceContext
-from app.services.paycheck_calculator import records_year_to_date, year_to_date_stubs
+from app.services.paycheck_calculator import (
+    records_gross_and_taxes,
+    records_year_to_date,
+    year_to_date_stubs,
+)
 from app.services.salary_paydays import paycheck_on
 from app.tax_law import TaxLaw
 from tests._empty import EMPTY_DICT
@@ -291,46 +297,109 @@ class TestWhereTheCountStarts:
         assert _social_security(plain, _PAYDAYS_OF_2026) == _dollars((26, "186.00"))
 
 
+def _stand_in(*, gross="9000.00", taxes=("0.00", "450.00", "558.00", "130.50"),
+              lines=(), one_offs=()):
+    """A stand-in stub: its year-to-date gross and taxes, and its rows' kinds and years to date.
+
+    Args:
+        gross: Its year-to-date gross, or ``None``.
+        taxes: Its four taxes' year to date, ``None`` for one it has not.
+        lines: ``(kind member, year to date or None)`` for each line amount.
+        one_offs: The same for each one-off.
+    """
+    def rows(kinded):
+        """Stand-in rows of the two attributes the rule reads."""
+        return [
+            SimpleNamespace(
+                paycheck_line_kind_id=ref_cache.paycheck_line_kind_id(kind),
+                ytd_amount=ytd and Decimal(ytd),
+            )
+            for kind, ytd in kinded
+        ]
+
+    return SimpleNamespace(
+        ytd_gross=gross and Decimal(gross),
+        withholdings=[SimpleNamespace(ytd_amount=ytd and Decimal(ytd)) for ytd in taxes],
+        line_amounts=rows(lines), one_offs=rows(one_offs),
+    )
+
+
+@pytest.mark.usefixtures("app")
 class TestWhatCountsAsRecorded:
-    """:func:`records_year_to_date`: the gross's and every tax's, or none (ruling#5249)."""
+    """:func:`records_year_to_date`: gross, every tax, every pre-tax deduction, or none.
 
-    _TAXES = (Decimal("0.00"), Decimal("450.00"), Decimal("558.00"), Decimal("130.50"))
+    Rulings ruling#5249 and ruling#7701.  :func:`records_gross_and_taxes` is
+    its first half, which the stub page's note and the Taxes tab read.
+    """
 
-    def test_all_five_record_it(self):
-        """A gross and four taxes' year to date: recorded."""
-        assert records_year_to_date(Decimal("9000.00"), self._TAXES) is True
+    _PRE_TAX = PaycheckLineKindEnum.PRE_TAX_DEDUCTION
+    _PRE_FICA = PaycheckLineKindEnum.PRE_FICA_DEDUCTION
+    _POST_TAX = PaycheckLineKindEnum.POST_TAX_DEDUCTION
+
+    def test_a_gross_and_four_taxes_record_it_where_no_deduction_is_printed(self):
+        """No pre-tax row to state: the five are the whole of it."""
+        stub = _stand_in()
+        assert records_gross_and_taxes(stub) is True
+        assert records_year_to_date(stub) is True
 
     def test_a_missing_gross_or_any_missing_tax_records_none(self):
         """A mix is reachable only past the entry door and counts as none."""
-        taxes = self._TAXES
-        assert records_year_to_date(None, taxes) is False
-        assert records_year_to_date(Decimal("9000.00"), (*taxes[:3], None)) is False
+        for stub in (
+            _stand_in(gross=None), _stand_in(taxes=("0.00", "450.00", "558.00", None)),
+        ):
+            assert records_gross_and_taxes(stub) is False
+            assert records_year_to_date(stub) is False
+
+    @pytest.mark.parametrize("kind", [_PRE_TAX, _PRE_FICA])
+    @pytest.mark.parametrize("held_as", ["lines", "one_offs"])
+    def test_a_pre_tax_deduction_without_one_records_the_five_alone(self, kind, held_as):
+        """Either pre-tax kind, as a line or a one-off: the gross and taxes, and not the year.
+
+        The State Retirement beside it has its own, so it is the one row
+        without that decides.
+        """
+        lacking = _stand_in(**{held_as: [(self._PRE_TAX, "1307.40"), (kind, None)]})
+        assert records_gross_and_taxes(lacking) is True
+        assert records_year_to_date(lacking) is False
+        entered = _stand_in(**{held_as: [(self._PRE_TAX, "1307.40"), (kind, "0.00")]})
+        assert records_year_to_date(entered) is True
+
+    def test_a_row_of_no_pre_tax_kind_is_asked_for_none(self):
+        """A post-tax line and a taxable one-off without a year to date leave it recorded."""
+        stub = _stand_in(
+            lines=[(self._PRE_TAX, "1307.40"), (self._POST_TAX, None)],
+            one_offs=[(PaycheckLineKindEnum.TAXABLE_EARNING, None)],
+        )
+        assert records_year_to_date(stub) is True
 
 
+@pytest.mark.usefixtures("app")
 class TestWhichStubsTheCountStartsFrom:
     """:func:`year_to_date_stubs`: the one answer the count and the Taxes tab share (ruling#5247).
 
     A switched-on stub of the year asked that records its year-to-date
-    column, by payday.  Stand-ins carry the four attributes it reads.
+    column, by payday.  Stand-ins carry the attributes it reads.
     """
 
     @staticmethod
-    def _stub(payday, *, on=True, recorded=True):
-        """A stand-in stub: its payday, switch, year-to-date gross and four taxes' year to date."""
-        ytd = Decimal("100.00") if recorded else None
-        return SimpleNamespace(
-            payday=payday, use_for_pricing=on, ytd_gross=ytd,
-            withholdings=[SimpleNamespace(ytd_amount=ytd) for _ in range(4)],
+    def _stub(payday, *, on=True, recorded=True, deduction="0.00"):
+        """A stand-in stub dated *payday*, one pre-tax line's year to date being *deduction*."""
+        stub = _stand_in(
+            lines=[(PaycheckLineKindEnum.PRE_TAX_DEDUCTION, deduction)],
+            **({} if recorded else {"gross": None, "taxes": (None,) * 4}),
         )
+        stub.payday, stub.use_for_pricing = payday, on
+        return stub
 
     def test_only_switched_on_stubs_of_the_year_recording_it(self):
-        """A switched-off stub, one recording none and one of another year are passed over."""
+        """Passed over: one switched off, one recording none, one lacking a deduction's, 2027's."""
         kept = self._stub(date(2026, 3, 13))
         latest = self._stub(date(2026, 6, 19))
         stubs = [
             kept, latest,
             self._stub(date(2026, 7, 3), on=False),
             self._stub(date(2026, 7, 17), recorded=False),
+            self._stub(date(2026, 7, 31), deduction=None),
             self._stub(date(2027, 1, 1)),
         ]
         assert year_to_date_stubs(stubs, 2026) == {

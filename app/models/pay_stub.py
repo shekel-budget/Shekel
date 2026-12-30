@@ -12,7 +12,7 @@ the tables leaf of ``S11``; ruling **R-SAL42**, which amends **R-SAL41** and
     salary.pay_stub_withholdings   what the stub shows for one TAX
     salary.pay_stub_one_offs       a named amount the paycheck lines do not hold
 
-**Every column of the three child tables is required** but a tax's
+**Every column of the three child tables is required** but the
 year-to-date figure (below), so a row that is two things at once -- a paycheck
 line's amount that is also a tax, a one-off with no kind -- cannot exist, and
 neither can a duplicate WITHIN a table: one amount per
@@ -30,11 +30,15 @@ door as checks against the lines and never kept (rulings **R-SAL99** and
 **R-SAL42**).
 
 **The year-to-date column IS stored** (step#2637; rulings ruling#5247 and
-ruling#5249): the gross on the stub's row (``PayStub.ytd_gross``) and each
-tax's beside its amount (``PayStubWithholding.ytd_amount``).  Unlike this
+ruling#5249): the gross on the stub's row (``PayStub.ytd_gross``), each tax's
+beside its amount (``PayStubWithholding.ytd_amount``) and, since step#7663
+(ruling#7701), each PRE-TAX deduction's beside its amount
+(``PayStubLineAmount.ytd_amount``, ``PayStubOneOff.ytd_amount``).  Unlike this
 paycheck's gross, nothing on the stub derives it: it is the employer's count
-of the year's earlier paychecks, and the stub is its one home.  Both are
-nullable for the stubs saved before they existed, and for those alone.
+of the year's earlier paychecks, and the stub is its one home.  Every figure
+of it is nullable for the stubs saved before it existed; a line's and a
+one-off's also for the kinds no pre-tax figure is asked of, since only what
+leaves the year's taxable wages is counted by the year.
 
 **What a stub line records is its own** (ruling **R-SAL58**, "Stub records its
 kind", plan step ``S11-c-1``, which retired **R-SAL56**'s refusal before it was
@@ -244,6 +248,14 @@ class PayStubLineAmount(db.Model):
     one side (fork 2, "Taxes only"), and a later edit of the line moves nothing
     here.
 
+    ``ytd_amount`` is the year-to-date figure the stub prints beside a PRE-TAX
+    deduction (step#7663, ruling#7701), this paycheck's included, so never
+    below ``amount`` (``ck_pay_stub_line_amounts_ytd_covers_amount``).  A stub
+    prints it for a deduction this paycheck did not take as well, so such a
+    row holds ``$0.00`` and the year's figure.  ``NULL`` under any other kind,
+    and on a stub saved before the column existed: the entry door requires it
+    of each pre-tax deduction on every save.
+
     ``salary_profile_id`` is a co-located KEY, not a copy: two composite keys
     hold it equal to the stub's profile and to the paycheck line's, so the pair
     can only name a line of the stub's own profile (see the module docstring).
@@ -258,6 +270,11 @@ class PayStubLineAmount(db.Model):
         db.CheckConstraint(
             "amount >= 0",
             name="ck_pay_stub_line_amounts_nonneg_amount",
+        ),
+        # Never below this paycheck's own figure, as a tax's is not.
+        db.CheckConstraint(
+            "ytd_amount >= amount",
+            name="ck_pay_stub_line_amounts_ytd_covers_amount",
         ),
         # The amount is PART of its stub and goes with it.
         db.ForeignKeyConstraint(
@@ -294,6 +311,9 @@ class PayStubLineAmount(db.Model):
         nullable=False,
     )
     amount = db.Column(db.Numeric(12, 2), nullable=False)
+    # Nullable: only a pre-tax kind has one, and a stub saved before the
+    # column existed has none.
+    ytd_amount = db.Column(db.Numeric(12, 2))
 
     pay_stub = db.relationship("PayStub", back_populates="line_amounts")
 
@@ -394,6 +414,11 @@ class PayStubOneOff(db.Model):
     (``uq_pay_stub_one_offs_stub_name``) and never blank; a name that clashes
     with one of the profile's paycheck lines or a tax is the entry door's to
     refuse (ruling **R-SAL45**), not this table's.
+
+    ``ytd_amount`` is a PRE-TAX one-off's year to date, as a paycheck line's
+    is (:attr:`PayStubLineAmount.ytd_amount`, step#7663): required by the
+    door of the two pre-tax kinds, ``NULL`` under any other and on a stub
+    saved before the column existed.
     """
 
     __tablename__ = "pay_stub_one_offs"
@@ -405,6 +430,11 @@ class PayStubOneOff(db.Model):
         db.CheckConstraint(
             "amount >= 0",
             name="ck_pay_stub_one_offs_nonneg_amount",
+        ),
+        # Never below this paycheck's own figure, as a tax's is not.
+        db.CheckConstraint(
+            "ytd_amount >= amount",
+            name="ck_pay_stub_one_offs_ytd_covers_amount",
         ),
         # NOT NULL alone admits an empty string, which is a missing name by
         # another spelling; the ``ck_merchants_name_not_blank`` construction.
@@ -436,6 +466,8 @@ class PayStubOneOff(db.Model):
     )
     name = db.Column(db.String(200), nullable=False)
     amount = db.Column(db.Numeric(12, 2), nullable=False)
+    # Nullable as a line amount's is, and for the same two reasons.
+    ytd_amount = db.Column(db.Numeric(12, 2))
 
     pay_stub = db.relationship("PayStub", back_populates="one_offs")
 

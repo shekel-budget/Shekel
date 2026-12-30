@@ -56,12 +56,17 @@ class TestTheRulesYear:
         assert report.liability.state.flat_rate == Decimal("0.0399")
 
     def test_a_year_before_the_first_names_the_first(self, seed_user, tax_law):
-        """A typed 2019 is before the law's first year, 2025: every part is 2025's 4.25%."""
+        """2024 is before the law's first year, 2025: every part is 2025's 4.25%.
+
+        The seeded owner's first payday is 2024-01-05, so 2024 is a year the
+        report answers.  This typed 2019 until step#7663: the records hold
+        none of that year's paychecks, so it is not answered.
+        """
         tax_law(_TWO_YEARS)
 
-        report = _report(seed_user, 2019)
+        report = _report(seed_user, 2024)
 
-        assert report.liability.basis == TaxLawBasis(2019, 2025, 2025, 2025)
+        assert report.liability.basis == TaxLawBasis(2024, 2025, 2025, 2025)
         assert report.liability.basis.rules_year == 2025
         assert report.liability.state.flat_rate == Decimal("0.0425")
 

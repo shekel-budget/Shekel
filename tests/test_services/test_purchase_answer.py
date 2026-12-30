@@ -26,6 +26,7 @@ from app.services.purchase_answer import (
     PaycheckEnd,
     Verdict,
     WayItGoes,
+    accounts_to_try,
     purchase_answer,
 )
 from tests._card_payments import payment_due, type_over_payment, worked_out_payment
@@ -140,6 +141,7 @@ class TestTheLine:
         assert answer.verdict is Verdict.NO
         assert answer.checking.with_it == _goes((_MAR_3, "-100.00"), (_MAR_3, "-100.00"))
         assert answer.checking.without_it == _goes((_MAR_3, "200.00"))
+        assert not answer.checking.is_short_sooner
 
     def test_short_in_the_middle_of_a_paycheck_alone(self, owner):
         """$950.00 goes out on Feb 8 and $500.00 comes in on Feb 10, inside one paycheck.
@@ -180,7 +182,7 @@ class TestAPlanAlreadyShort:
         assert answer.checking.without_it == self._WITHOUT_IT
         assert not answer.checking.is_worse_later
         assert answer.unplanned == OutOfUnplanned(
-            "Unplanned", covered=Decimal("80.00"), left=Decimal("220.00"),
+            "Unplanned", covered=Decimal("80.00"), left=Decimal("220.00"), is_all=True,
         )
 
     def test_the_purchase_makes_it_worse(self, owner):
@@ -191,6 +193,7 @@ class TestAPlanAlreadyShort:
         assert answer.checking.with_it == _goes((_MAR_3, "-150.00"), (_MAR_3, "-150.00"))
         assert answer.checking.without_it == self._WITHOUT_IT
         assert answer.checking.is_worse_later
+        assert not answer.checking.is_short_sooner
 
     def test_the_purchase_makes_it_short_sooner(self, owner):
         """$450.00 on Feb 20, on top of that paycheck's $300.00: -$50.00 then, -$500.00 Mar 3."""
@@ -199,6 +202,7 @@ class TestAPlanAlreadyShort:
         assert answer.verdict is Verdict.NO
         assert answer.checking.with_it == _goes((_MAR_3, "-500.00"), (_FEB_20, "-50.00"))
         assert answer.checking.without_it == self._WITHOUT_IT
+        assert answer.checking.is_short_sooner
 
 
 class TestTheDaysLookedAt:
@@ -254,15 +258,15 @@ class TestWhatUnplannedCovers:
     """How much of the purchase that money pays for, and what is left of it."""
 
     @pytest.mark.usefixtures("unplanned")
-    @pytest.mark.parametrize("amount, covered, left", [
-        ("300.00", "300.00", "0.00"),
-        ("300.01", "300.00", "0.00"),
-        ("100.00", "100.00", "200.00"),
+    @pytest.mark.parametrize("amount, covered, left, is_all", [
+        ("300.00", "300.00", "0.00", True),
+        ("300.01", "300.00", "0.00", False),
+        ("100.00", "100.00", "200.00", True),
     ])
-    def test_all_of_it_or_part(self, owner, amount, covered, left):
+    def test_all_of_it_or_part(self, owner, amount, covered, left, is_all):
         """Of the $300.00 in the running paycheck."""
         assert owner.asks(amount).unplanned == OutOfUnplanned(
-            "Unplanned", Decimal(covered), Decimal(left),
+            "Unplanned", Decimal(covered), Decimal(left), is_all,
         )
 
     def test_none_of_it_where_the_rest_is_spent(self, owner, unplanned):
@@ -270,7 +274,7 @@ class TestWhatUnplannedCovers:
         spend_on_payday(unplanned[0], "300.00")
 
         assert owner.asks("20.00").unplanned == OutOfUnplanned(
-            "Unplanned", Decimal("0.00"), Decimal("0.00"),
+            "Unplanned", Decimal("0.00"), Decimal("0.00"), is_all=False,
         )
 
     @pytest.mark.usefixtures("unplanned")
@@ -296,7 +300,7 @@ class TestWhatUnplannedCovers:
         answer = owner.asks("80.00", _FEB_20, picked=OneTimeAnswerEnum.COMES_OUT)
 
         assert answer.unplanned == OutOfUnplanned(
-            "Unplanned", Decimal("80.00"), Decimal("220.00"),
+            "Unplanned", Decimal("80.00"), Decimal("220.00"), is_all=True,
         )
         assert answer.checking.with_it.lowest == _held(_FEB_20, "400.00")
         assert answer.checking.without_it.lowest == _held(_FEB_13, "400.00")
@@ -456,6 +460,29 @@ class TestWhatSavingsHold:
         owner.adds(savings, "40.00", _MAR_3)
 
         assert owner.asks("1050.00").in_savings == Decimal("150.00")
+
+
+class TestWhatHeCanBuyFrom:
+    """The accounts a purchase can be tried from (``accounts_to_try``)."""
+
+    def test_checking_first_and_then_his_cards(self, seed_user, owner):
+        """By his own order within each; no savings, no loan, none he archived."""
+        card = a_visa(seed_user)
+        card.sort_order = -1
+        other = create_account_of_type(seed_user, db.session, "Checking", "Bills")
+        add_savings(seed_user)
+        create_account_of_type(seed_user, db.session, "Mortgage", "House")
+        create_account_of_type(
+            seed_user, db.session, "Checking", "Closed",
+        ).is_active = False
+        db.session.commit()
+
+        assert accounts_to_try(seed_user["user"].id) == [owner.checking, other, card]
+
+    def test_nobody_elses(self, owner, seed_second_user):
+        """Each owner's own."""
+        assert accounts_to_try(seed_second_user["user"].id) == [seed_second_user["account"]]
+        assert owner.checking not in accounts_to_try(seed_second_user["user"].id)
 
 
 class TestWhatIsRefused:

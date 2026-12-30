@@ -25,6 +25,7 @@ from app.login_gate import register_login_gate
 from app.models.user import User
 from app.rate_limits import limiter
 from app.routes.accounts import accounts_bp
+from app.routes.afford import afford_bp
 from app.routes.analytics import analytics_bp
 from app.routes.auth import auth_bp
 from app.routes.card import card_bp
@@ -394,7 +395,7 @@ _BLUEPRINTS = (
     auth_bp, grid_bp, transactions_bp, templates_bp, pay_periods_bp, accounts_bp, categories_bp,
     settings_bp, salary_bp, transfers_bp, savings_bp, loan_bp, card_bp, investment_bp,
     retirement_bp, charts_bp, analytics_bp, dashboard_bp, debt_strategy_bp, obligations_bp,
-    health_bp, entries_bp, companion_bp, static_pass_bp,
+    health_bp, entries_bp, companion_bp, static_pass_bp, afford_bp,
 )
 
 

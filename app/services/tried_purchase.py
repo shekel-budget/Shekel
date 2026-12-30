@@ -75,12 +75,18 @@ class TriedPurchase:
         Raises:
             ValueError: The account is neither.
         """
-        checking = ref_cache.acct_type_id(AcctTypeEnum.CHECKING)
-        if self.account.account_type_id != checking and not is_revolving(self.account):
+        if not is_bought_from(self.account):
             raise ValueError(
                 f"A purchase can be tried from checking or on a card, and account "
                 f"{self.account.id} is neither."
             )
+
+
+def is_bought_from(account: Account) -> bool:
+    """Return whether a purchase can be tried from *account*: it is checking, or a card."""
+    return is_revolving(account) or (
+        account.account_type_id == ref_cache.acct_type_id(AcctTypeEnum.CHECKING)
+    )
 
 
 def tried_purchase(
@@ -122,4 +128,4 @@ def tried_purchase(
     return TriedPurchase(account, amount, day, period.period_id if comes_out else None)
 
 
-__all__ = ["TriedPurchase", "tried_purchase"]
+__all__ = ["TriedPurchase", "is_bought_from", "tried_purchase"]

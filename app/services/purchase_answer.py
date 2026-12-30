@@ -48,7 +48,7 @@ from app.services.balance_at import (
 )
 from app.services.card_payoff import card_payment_on, payer_account_id
 from app.services.pay_calendar import DerivedPeriod
-from app.services.tried_purchase import TriedPurchase
+from app.services.tried_purchase import TriedPurchase, is_bought_from
 from app.services.unplanned_answer import answer_to_add
 from app.utils.dates import days_in_range
 from app.utils.money import ZERO
@@ -144,6 +144,14 @@ class Compared:
     ends: tuple[PaycheckEnd, ...]
 
     @property
+    def is_short_sooner(self) -> bool:
+        """Whether a plan already short goes under $0.00 on an earlier day with it."""
+        return (
+            self.with_it.is_short and self.without_it.is_short
+            and self.with_it.first_short.day < self.without_it.first_short.day
+        )
+
+    @property
     def last_day(self) -> date:
         """The last day looked at, which is the last paycheck's own."""
         return self.ends[-1].day
@@ -157,11 +165,13 @@ class OutOfUnplanned:
         name: What its owner calls that money.
         covered: How much of the purchase it covers, zero where the others left none.
         left: What is left of it in that paycheck afterwards.
+        is_all: Whether that is the whole purchase.
     """
 
     name: str
     covered: Decimal
     left: Decimal
+    is_all: bool
 
 
 @dataclass(frozen=True)
@@ -185,6 +195,21 @@ class PurchaseAnswer:
     unplanned: OutOfUnplanned | None
     card_paid_on: date | None
     in_savings: Decimal | None
+
+
+def accounts_to_try(user_id: int) -> list[Account]:
+    """Return the owner's accounts a purchase can be tried from, his checking ones first.
+
+    Args:
+        user_id: The owner.
+    """
+    return sorted(
+        (
+            account for account in active_accounts_query(user_id, amortizing=False)
+            if is_bought_from(account)
+        ),
+        key=lambda account: (is_revolving(account), account.sort_order, account.id),
+    )
 
 
 def purchase_answer(
@@ -335,7 +360,9 @@ def _out_of_unplanned(tried: TriedPurchase, ctx: BalanceContext) -> OutOfUnplann
     if said is None or not said.money.is_open:
         return None
     covered = min(tried.amount, said.money.room)
-    return OutOfUnplanned(said.name, covered, said.money.room - covered)
+    return OutOfUnplanned(
+        said.name, covered, said.money.room - covered, is_all=covered == tried.amount,
+    )
 
 
 def _card_paid_on(
@@ -412,5 +439,6 @@ __all__ = [
     "PurchaseAnswer",
     "Verdict",
     "WayItGoes",
+    "accounts_to_try",
     "purchase_answer",
 ]

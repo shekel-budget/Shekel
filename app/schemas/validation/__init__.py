@@ -95,6 +95,7 @@ from app.schemas.validation.accounts import (
     InterestParamsCreateSchema,
     InterestParamsUpdateSchema,
 )
+from app.schemas.validation.afford import PurchaseToTrySchema
 from app.schemas.validation.auth import (
     ChangePasswordSchema,
     CompanionCreateSchema,
@@ -282,6 +283,7 @@ __all__ = [
     "PayoffCalculatorSchema",
     "PensionProfileCreateSchema",
     "PensionProfileUpdateSchema",
+    "PurchaseToTrySchema",
     "PopupAct",
     "RaiseCreateSchema",
     "RaiseUpdateSchema",

@@ -372,7 +372,7 @@ class TestTheKeysTheDoorReads:
 
             assert (page.names | _dots(auth_client, extra)) - {
                 "csrf_token", "version_id", "name", "amount", "effective_from",
-                "from_account_id", "to_account_id", "category_id",
+                "from_account_id", "to_account_id", "category_id", "paid_by_hand",
             } == RECURRENCE_FORM_KEYS
             assert RECURRENCE_FORM_KEYS == {
                 "recurrence_unit", "interval_n", "recurrence_placement",

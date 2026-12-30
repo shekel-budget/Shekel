@@ -125,6 +125,8 @@ class OneTimeTransferToPlace:
         amount: What it moves, the definition's first price.
         category_id: What the money is, or ``None``: the column is nullable,
             and the page's schema requires one.
+        paid_by_hand: Whether the owner said, on the page's form, that they send it
+            themselves.  The two doors with no such box leave it at no.
     """
 
     user_id: int
@@ -133,6 +135,7 @@ class OneTimeTransferToPlace:
     name: str
     amount: Decimal
     category_id: int | None
+    paid_by_hand: bool = False
 
 
 def _name_is_taken(user_id: int, name: str) -> bool:
@@ -253,6 +256,7 @@ def place_one_time_transfer(
         newest_to_account_id=spec.to_account_id,
         category_id=spec.category_id,
         name=spec.name,
+        paid_by_hand=spec.paid_by_hand,
     )
     db.session.add(definition)
     db.session.flush()

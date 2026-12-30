@@ -75,6 +75,10 @@ class TransferTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
     category_id = db.Column(
         db.Integer, db.ForeignKey("budget.categories.id", ondelete="SET NULL"),
     )
+    # Whether its owner sends it by hand: see ``TransactionTemplate.paid_by_hand`` (step#7066).
+    paid_by_hand = db.Column(
+        db.Boolean, nullable=False, default=False, server_default="false",
+    )
     # The live-derive flag + the standing overpayment live in the 1:1
     # ``loan_payment_settings`` row (decision B), reached via ``settings`` below;
     # a template with no settings row is not a loan payment.  The old

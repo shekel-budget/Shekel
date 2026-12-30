@@ -40,12 +40,9 @@ totals, and returns words.
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import TYPE_CHECKING
 
 from app.services import withholding_kinds
-
-if TYPE_CHECKING:
-    from app.services.pay_stub_service import PrintedTotals, StubFigures, TaxFigure
+from app.services.pay_stub_figures import PrintedTotals, StubFigures, TaxFigure
 
 #: The year-to-date gross's form field, which its refusal is filed under.
 GROSS_FIELD = "ytd_gross"

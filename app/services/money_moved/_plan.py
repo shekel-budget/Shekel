@@ -16,9 +16,10 @@ purchase the bank has not shown is spent though no balance at the bank counts it
 
 **What a plan holds, by its kind.**  An envelope open or closed from its purchases holds
 those.  A bill, and an envelope closed on one payment, holds that payment.  A transfer holds
-one figure, stored once on itself (rulings **R-BAL365**, **R-BAL366**), and a payment on each
-of its two accounts that says where and when.  No plan holds both a purchase and a payment
-(ruling **R-BAL78**), and a plan not paid holds no payment.
+one event, with one figure and a side on each of its two accounts that says when (rulings
+**R-BAL365**, **R-BAL366**).  No plan holds both a purchase and a payment
+(ruling **R-BAL78**), and a plan not paid holds no payment.  Which of the two a plan row holds
+its own state says (:attr:`app.models.transaction.Transaction.holds_payments`).
 """
 
 from __future__ import annotations
@@ -27,11 +28,11 @@ from collections.abc import Collection, Iterable
 from decimal import Decimal
 from itertools import islice
 
-from sqlalchemy import and_
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy.orm.interfaces import LoaderOption
 from sqlalchemy.sql.expression import ColumnElement
 
+from app.models.financial_event import EventShare, FinancialEvent
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.transfer_legs import (
@@ -41,28 +42,41 @@ from app.services.transfer_legs import (
     preload_side_records,
 )
 
-from ._figure import _moved_figure
-from ._read import shares_for
+from ._read import Recorded, shares_for
 from ._share import Share
 
 #: The relationship that holds what was recorded for a plan row, by its name on
-#: :class:`~app.models.transaction.Transaction`.  Named here alone for a loader: a query
+#: :class:`~app.models.transaction.Transaction`, and a transfer's, by its name on
+#: :class:`~app.models.transfer.Transfer`.  Named here alone for a loader: a query
 #: takes :func:`recorded_load`, and the amount model's graph, which names its relationships
-#: by table and name, takes this.
-RECORDED_KEY: str = Transaction.entries.key
+#: by table and name, takes these.
+RECORDED_KEY: str = Transaction.shares.key
+TRANSFER_RECORDED_KEY: str = Transfer.event.key
 
 
-def recorded_load() -> LoaderOption:
-    """Return the option that loads what was recorded for each plan row a query selects.
+def recorded_load(
+    plan: type[Transaction] | type[Transfer] = Transaction,
+) -> LoaderOption:
+    """Return the option that loads what was recorded for each plan a query selects.
 
-    One statement for the whole set.  Without it every function here fetches it row by row.
-    A transfer needs none for :func:`spent_on`, which reads the transfer's own column.
+    One statement for the whole set.  Without it every function here fetches it plan by plan.
+    A list of transfers still to be paid has nothing recorded, so its query takes none.
+
+    Args:
+        plan: The table the query selects, a plan row's or a transfer's.
 
     Returns:
-        A ``selectinload`` option for a query over
-        :class:`~app.models.transaction.Transaction`.
+        A ``selectinload`` option for a query over *plan*.
     """
-    return selectinload(Transaction.entries)
+    if plan is Transfer:
+        return selectinload(Transfer.event).options(
+            joinedload(FinancialEvent.sides), joinedload(FinancialEvent.shares),
+        )
+    return (
+        selectinload(Transaction.shares)
+        .joinedload(EventShare.event)
+        .joinedload(FinancialEvent.sides)
+    )
 
 
 def spent_on(plan: PlanParent) -> Decimal:
@@ -84,12 +98,8 @@ def spent_on(plan: PlanParent) -> Decimal:
         The figure, ``Decimal("0")`` where nothing is recorded.
     """
     if isinstance(plan, Transfer):
-        # Off the transfer's own column and never its two records: they hold no figure, and
-        # fetching them costs two queries a transfer on the pages that do not load them.
         return Decimal("0") if plan.settled_figure is None else plan.settled_figure
-    return sum(
-        (_moved_figure(plan, entry) for entry in plan.entries), Decimal("0"),
-    )
+    return sum((share.moved for share in plan.shares), Decimal("0"))
 
 
 def spent_from(plan: Transaction, account_ids: Collection[int]) -> Decimal:
@@ -108,8 +118,8 @@ def spent_from(plan: Transaction, account_ids: Collection[int]) -> Decimal:
     """
     return sum(
         (
-            _moved_figure(plan, entry) for entry in plan.entries
-            if entry.account_id in account_ids
+            share.moved for share in plan.shares
+            if share.event.sides[0].account_id in account_ids
         ),
         Decimal("0"),
     )
@@ -120,11 +130,8 @@ def holds_money(plan: type[Transaction] | type[Transfer]) -> ColumnElement[bool]
 
     A purchase or a payment, dated by the bank or not, whatever became of the plan.  One closed
     at ``$0.00`` holds none (ruling **R-BAL82**), and nor does a hidden one, which the database
-    refuses to let hold any (:mod:`app.deleted_row_infrastructure`).
-
-    **A transfer answers from its stored figure**, as :func:`spent_on` does: it holds its two
-    payments exactly while that figure is above zero.  Written so an open transfer, which
-    stores none, answers false and not unknown: a reader may negate this.
+    refuses to let hold any (``fk_financial_event_shares_plan_not_deleted`` and its twin for a
+    transfer).
 
     A function, because building a relationship's clause configures the mappers, which an
     import must not.
@@ -136,8 +143,8 @@ def holds_money(plan: type[Transaction] | type[Transfer]) -> ColumnElement[bool]
         A clause over *plan*, correlated to it.
     """
     if plan is Transfer:
-        return and_(Transfer.settled_figure.isnot(None), Transfer.settled_figure != 0)
-    return Transaction.entries.any()
+        return Transfer.event.has()
+    return Transaction.shares.any()
 
 
 def may_count_in(
@@ -188,15 +195,20 @@ def recorded_for_each(plans: Iterable[PlanItem]) -> list[list[Share]]:
     """
     plans = list(plans)
     preload_side_records(plan.transfer for plan in plans if isinstance(plan, TransferLeg))
-    held = [
-        plan.covering_movements if isinstance(plan, TransferLeg) else plan.entries
-        for plan in plans
-    ]
-    shares = iter(shares_for([
-        (entry, plan)
-        for plan, entries in zip(plans, held, strict=True) for entry in entries
-    ]))
-    return [_as_listed(list(islice(shares, len(entries)))) for entries in held]
+    held = [_stored(plan) for plan in plans]
+    shares = iter(shares_for([stored for each in held for stored in each]))
+    return [_as_listed(list(islice(shares, len(each)))) for each in held]
+
+
+def _stored(plan: PlanItem) -> list[Recorded]:
+    """Return what is stored for *plan*: a row's shares, or its own side of a transfer.
+
+    Args:
+        plan: As :func:`recorded_for_each`'s.
+    """
+    if isinstance(plan, TransferLeg):
+        return [] if plan.record is None else [Recorded.for_leg(plan)]
+    return [Recorded.for_row(share, plan) for share in plan.shares]
 
 
 def purchases_of(plan: PlanItem | PlanParent) -> list[Share]:
@@ -209,7 +221,9 @@ def purchases_of(plan: PlanItem | PlanParent) -> list[Share]:
         One :class:`~._share.Share` per purchase, in the order a list shows
         (:func:`_as_listed`).
     """
-    return _as_listed(shares_for([(entry, plan) for entry in plan.purchases]))
+    return _as_listed(
+        shares_for([Recorded.for_row(share, plan) for share in plan.purchases])
+    )
 
 
 def _as_listed(shares: list[Share]) -> list[Share]:
@@ -255,15 +269,16 @@ def payments_of(plans: Iterable[PlanItem]) -> list[Share | None]:
         purchases.
 
     Raises:
-        ValueError: When a plan holds more than one, which the database refuses to store
-            (``uq_transaction_entries_one_settlement_record`` and its two side twins).
+        ValueError: When a plan holds more than one, which no door records.
     """
     recorded = []
     for plan in plans:
-        payments = plan.covering_movements
-        if payments:
-            (payment,) = payments
-            recorded.append((payment, plan))
+        stored = (
+            _stored(plan) if isinstance(plan, TransferLeg) or plan.holds_payments else []
+        )
+        if stored:
+            (payment,) = stored
+            recorded.append(payment)
         else:
             recorded.append(None)
     shares = iter(shares_for([one for one in recorded if one is not None]))

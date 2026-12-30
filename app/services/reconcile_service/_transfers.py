@@ -29,8 +29,7 @@ shadows): a
 ``transfer_legs.cell_key`` -- ``(transfer id, account id)``, ruling
 **R-BAL87** -- priced at its transfer's answer from
 ``transaction_service.settle_amounts_by_key`` (**ruling#1983**: a leg
-is offered at its parent's answer) and cleared
-through the leg-shaped door ``transfer_service.record_leg_clearing``, and
+is offered at its parent's answer) and
 ticked under its own form fields (ruling **R-BAL145**, :class:`~._offers.TickForm`).
 Until then it offered the transfer's SHADOW row on this account, keyed by the
 shadow's id in one map with the transaction arm's rows, which only the
@@ -85,6 +84,7 @@ Architecture (``CLAUDE.md``):
 
 from collections.abc import Mapping
 from dataclasses import replace
+from decimal import Decimal
 from functools import partial
 
 from app.exceptions import PageOutOfDate
@@ -104,7 +104,6 @@ from app.services.reconcile_service._offers import (
     OutstandingGroup,
     OutstandingTransaction,
 )
-from app.services.stated_figure import StatedFigure
 from app.services.transfer_legs import TransferLeg
 from app.services.transfer_service import (
     AnswerRefused,
@@ -133,7 +132,7 @@ _ASKED_ABOUT = (
 
 def _settle_one(
     leg: TransferLeg,
-    submitted: StatedFigure | None,
+    submitted: Decimal | None,
     statement: _rows.Statement,
     answers: Mapping[int, transfer_service.BalanceAnswer] | None = None,
     openings: Mapping[int, tuple[BalanceAnswer, ...]] | None = None,
@@ -170,11 +169,12 @@ def _settle_one(
             before the tick.  Elsewhere it is the statement's
             day on the ``asserted`` basis -- the owner asserted a BALANCE for
             that day, so the day bounds the movement from above rather than
-            naming it (plan step **X-az**).  The leg on the other account
-            borrows it, or on a card keeps the payment's own date
+            naming it (plan step **X-az**).  The day names the balance ticked, which
+            is what the settle stores (step#7254).  The leg on the other account
+            follows it, or on a card keeps the payment's own date
             (**ruling#4906**), unless it holds evidence of its own (ruling
             **R-BAL142**; it was stated for both legs until plan step
-            ``balance:X-bi-6-4c-3``, like the link below never was), so a
+            ``balance:X-bi-6-4c-3``, like the balance never was), so a
             payment into a card is dated by its own date on checking too, and
             the settle refuses it, naming the day, where checking's books
             already hold that date (:meth:`~._rows.Statement.settle_day_of`).
@@ -237,16 +237,11 @@ def _settle_one(
     )
     if unanswered and (corrected or question.decides):
         raise AnswerRefused(question.unanswered)
-    # WHICH statement showed THIS LEG (ruling **R-FL**), through the transfer
-    # service, the one door onto a side's payment record (``CLAUDE.md``'s
-    # transfer invariant 4).  Only this leg takes it, even though the settle
-    # above moved both: the other leg is on another account, whose own
-    # statement nobody read in this act.  ``money_writer.in_balance``
-    # carries why that asymmetry is correct.
-    if is_dated_here:
-        transfer_service.record_leg_clearing(leg, statement.anchor.anchor_id)
-    # And the balance of the CARD's he says had it, where the tick is on the paying
-    # account's list: his own word about the other side, not this statement's.
+    # WHICH statement showed THIS LEG (ruling **R-FL**) went in with its day.  Only this
+    # leg takes it, even though the settle moved both: the other is on another account,
+    # whose own statement nobody read in this act.  But the balance of the CARD's he says
+    # had it, where the tick is on the paying account's list, is his own word about the
+    # other side.
     transfer_service.record_answer(leg.transfer, answer)
     return corrected
 
@@ -275,10 +270,10 @@ def _is_dated_here(
 
 
 def _what_it_books(
-    leg: TransferLeg, submitted: StatedFigure | None,
+    leg: TransferLeg, submitted: Decimal | None,
     question: BalanceQuestion | None, answer: BalanceAnswer, ctx: BalanceContext,
-) -> StatedFigure | None:
-    """Return the figure a tick states: how much he says he sent, where a Yes asks it.
+) -> Decimal | None:
+    """Return the amount a tick states: how much he says he sent, where a Yes asks it.
 
     Args:
         leg: The leg ticked.
@@ -289,7 +284,7 @@ def _what_it_books(
         ctx: The read pass *question* was asked in.
 
     Returns:
-        The figure said under the Yes, else *submitted*.
+        The amount said under the Yes, else *submitted*.
 
     Raises:
         AnswerRefused: As ``transfer_service.amount_sent``.
@@ -297,9 +292,10 @@ def _what_it_books(
     typed = None
     if submitted is not None and question is not None and question.drop is not None:
         asks = transaction_service.settle_amounts_by_key([leg], ctx.amounts())
-        if submitted.amount != asks[leg.cell_key]:
-            typed = submitted.amount
-    return transfer_service.amount_sent(question, answer, typed) or submitted
+        if submitted != asks[leg.cell_key]:
+            typed = submitted
+    sent = transfer_service.amount_sent(question, answer, typed)
+    return submitted if sent is None else sent
 
 
 def _days_of(
@@ -477,7 +473,7 @@ def outstanding_transfers(
     (:attr:`~app.services.transfer_legs.TransferLeg.tracks_purchases`) and
     there are no purchases for a figure to be derived from (measured on
     production 2026-09-15: 342 shadows, 0 entries; since plan step
-    ``balance:X-bi-3c`` a SETTLED leg holds the seam's covering movement, which
+    ``balance:X-bi-3c`` a SETTLED leg holds its payment, which
     is the settle's own record and never a purchase to derive from).  The box
     is PREFILLED with what the tick would book, so an untouched tick is an echo
     and writes nothing -- ``transfer_service.settle_transfer`` tells the two

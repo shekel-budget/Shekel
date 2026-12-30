@@ -357,11 +357,10 @@ def _bar_pct(amount, max_amount):
     **A NEGATIVE amount draws no bar, and it is this function that says so**
     (ruling **bank_import:R-II**, plan step ``bank_import:X-gj-2b``).  A
     category whose refunds exceeded its purchases has a negative total since
-    that step relaxed ``ck_transaction_entries_positive_amount`` to
-    ``amount <> 0``; before it, ``_totals_by_category`` took an ``abs()`` and
-    this argument was non-negative by construction, which is what this
-    docstring used to assert.  A bar answers *how much of the budget did this
-    consume*, and the answer for such a row is NONE -- it gave money back.
+    that step let a purchase be worth less than nothing; before it,
+    ``_totals_by_category`` took an ``abs()`` and this argument was non-negative by
+    construction, which is what this docstring used to assert.  A bar answers *how much of the
+    budget did this consume*, and the answer for such a row is NONE -- it gave money back.
 
     **Floored HERE rather than left to ``progress_bar.js``.**  That clamp is a
     defence against a malformed server value and says so in as many words; a

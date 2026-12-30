@@ -78,6 +78,15 @@ MATCHED_LINE_DAYS_SQL = """
          WHERE members.bank_statement_line_id IS NOT NULL
 """
 
+#: What either arm that bounds a matched line says of one it refuses: the message of a
+#: ``RAISE``, whose four ``%`` are the line, its day, its account and the day the books open.
+LINE_REFUSED_SQL = """\
+            'bank statement line % is dated % on account %, on or before the '
+            'day that account''s books open (%); the opening equity is the '
+            'closing balance for its own day, so a row explaining that line '
+            'would record money the opening already holds',
+"""
+
 _CREATE_MATCHED_LINE_PREDICATE_SQL = f"""
 CREATE OR REPLACE FUNCTION {_MATCHED_LINE_PREDICATE}(p_line_id INTEGER)
 RETURNS VOID AS $$
@@ -130,11 +139,7 @@ BEGIN
 
     IF NOT {_BOOKS_HOLD_FUNCTION}(v_opened_on, v_posted_on) THEN
         RAISE EXCEPTION
-            'bank statement line % is dated % on account %, on or before the '
-            'day that account''s books open (%); the opening equity is the '
-            'closing balance for its own day, so a row explaining that line '
-            'would record money the opening already holds',
-            p_line_id, v_posted_on, v_account_id, v_opened_on;
+{LINE_REFUSED_SQL}            p_line_id, v_posted_on, v_account_id, v_opened_on;
     END IF;
 END;
 $$ LANGUAGE plpgsql

@@ -480,8 +480,8 @@ class OutstandingPurchase:
     :func:`app.services.reconcile_service.outstanding_set`).
 
     Attributes:
-        entry_id: The ``budget.transaction_entries`` id, and the value the
-            tick posts back.
+        entry_id: The purchase's id on this account (``money_moved.Side.id``), and the
+            value the tick posts back.
             :func:`~app.services.reconcile_service.record_settled_days` looks for
             it in the list as it then stands rather than trusting it, so
             publishing it grants nothing.
@@ -491,8 +491,8 @@ class OutstandingPurchase:
             and a row put on a card records the day its owner bought it.
         description: The purchase's own description, as typed; a row's name.
         amount: The purchase's amount, SIGNED.  **It said POSITIVE until plan
-            step ``bank_import:X-gj-2b-3``**, which held only while
-            ``ck_transaction_entries_positive_amount`` said ``amount > 0``.
+            step ``bank_import:X-gj-2b-3``**, which held only while the database
+            said ``amount > 0``.
             Ruling **bank_import:R-II** made a merchant credit a NEGATIVE
             purchase and one REACHES this set: the scope selects debit
             purchases with no recorded posting day, and a refund has none

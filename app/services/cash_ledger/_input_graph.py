@@ -69,12 +69,13 @@ from sqlalchemy import inspect
 from sqlalchemy.orm import QueryableAttribute, joinedload, selectinload
 from sqlalchemy.orm.attributes import PASSIVE_NO_FETCH, get_history
 
+from app.models.financial_event import FinancialEvent
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import amount_ownership, template_amount_service
-from app.services.money_moved import RECORDED_KEY
+from app.services.money_moved import RECORDED_KEY, TRANSFER_RECORDED_KEY
 from app.utils.balance_predicates import is_projected, settled_status_ids
 
 
@@ -123,12 +124,13 @@ class PricingInput:
             (:func:`_beneath`).
         joined: Whether the relationship is loaded by a join on the select
             of the object holding it rather than by a statement of its own
-            (:func:`_load_option`).  For a one-to-one only, whose join adds
-            no row; the one such input is a card payment's settings row,
-            which a ``selectinload`` cannot fetch without a second statement
-            against the definition's own table, the relationship being keyed
-            on the definition's ``(id, to_account_id)`` superkey rather than
-            its primary key.
+            (:func:`_load_option`).  Only where the object holds one at
+            most, whose join adds no row.  A card payment's settings row is
+            one, which a ``selectinload`` cannot fetch without a second
+            statement against the definition's own table, the relationship
+            being keyed on the definition's ``(id, to_account_id)`` superkey
+            rather than its primary key; how much a transfer moved is the
+            other, one amount for one plan.
     """
 
     table: type
@@ -218,12 +220,13 @@ def _has_settled(row) -> bool:
 
     ``row_valuation.settled_figure``'s own first question, asked over the one
     producer of the band (:func:`~app.utils.balance_predicates
-    .settled_status_ids`): a settled row is worth what it RECORDED, the sum of
-    its entries, so a valuation reads them; any other row is worth its plan
-    or nothing, and reads none.
+    .settled_status_ids`): what has settled is worth what was RECORDED for it,
+    so a valuation reads that; anything else is worth its plan or nothing, and
+    reads none.
 
     Args:
-        row: A :class:`~app.models.transaction.Transaction`.
+        row: A :class:`~app.models.transaction.Transaction` or
+            :class:`~app.models.transfer.Transfer`.
 
     Returns:
         ``True`` when the row has settled.
@@ -297,9 +300,18 @@ _TRANSFER_DEFINITION_INPUTS = (
     ),
 )
 
-# A row's entries, the record a settled row is worth and the purchases and
-# covering movement a settle books from.
+# How much was recorded for a row, purchase by purchase or its payment: what a
+# settled row is worth, and what a settle books from.  The amounts alone: which
+# account each moved through, and when, prices nothing.
 _ENTRIES = PricingInput(Transaction, RECORDED_KEY)
+
+# What a paid transfer moved: one amount, on its event.  One still to be paid
+# has none, and is worth its plan.
+_MOVED = PricingInput(
+    Transfer, TRANSFER_RECORDED_KEY,
+    (PricingInput(FinancialEvent, "shares", joined=True),),
+    read_when=_has_settled,
+)
 
 # A row's item for what it says of the row whatever prices it: whether one-time
 # expenses come out of it (``Transaction.takes_one_time_expenses``, step#6129).
@@ -380,26 +392,25 @@ PRICING: Mapping[type, tuple[PricingInput, ...]] = {
 }
 
 #: What a VALUATION reads: what an item is WORTH
-#: (``cash_ledger.contributions_by_key``), the pricing graph plus a settled
-#: row's entries (``row_valuation.settled_figure`` sums them).  A transfer's
-#: record is its own column (``Transfer.settled_figure``), so it reads nothing
-#: more.
+#: (``cash_ledger.contributions_by_key``), the pricing graph plus what was
+#: recorded for a settled one (``row_valuation.settled_figure``).
 VALUATION: Mapping[type, tuple[PricingInput, ...]] = {
     Transaction: (
         PricingInput(Transaction, RECORDED_KEY, read_when=_has_settled),
         *PRICING[Transaction],
     ),
-    Transfer: PRICING[Transfer],
+    Transfer: (_MOVED, *PRICING[Transfer]),
 }
 
 #: What a SETTLE reads to say what it would book
 #: (``transaction_service.settle_amounts_by_key``), and what a row's three
-#: figures read (``cash_ledger.money_by_key``): every row's entries, whatever its
-#: status -- its purchases decide whether it settles from them, and are what was
-#: spent of it -- then the valuation's pricing graph and the row's item.
+#: figures read (``cash_ledger.money_by_key``): what was recorded for every row,
+#: whatever its status -- its purchases decide whether it settles from them, and are
+#: what was spent of it -- and for a paid transfer, then the valuation's pricing graph
+#: and the row's item.
 SETTLEMENT: Mapping[type, tuple[PricingInput, ...]] = {
     Transaction: (_ENTRIES, *PRICING[Transaction], _ITEM),
-    Transfer: PRICING[Transfer],
+    Transfer: (_MOVED, *PRICING[Transfer]),
 }
 
 #: What the PLAN reads: what each still-planned item moves its account by
@@ -435,8 +446,8 @@ def _load_options(inputs: Iterable[PricingInput]) -> tuple:
 
     ``selectinload`` rather than ``joinedload`` but for a node marked
     ``joined``: two of the chains end in a COLLECTION, and a joined load over
-    two collections multiplies the row count.  A ``joined`` node is a
-    one-to-one, whose join multiplies nothing.
+    two collections multiplies the row count.  The object a ``joined`` node is
+    read off holds one at most, so its join multiplies nothing.
 
     Args:
         inputs: Nodes of one table's graph.

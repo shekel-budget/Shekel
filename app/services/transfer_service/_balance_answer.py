@@ -25,11 +25,7 @@ from decimal import Decimal
 from typing import NamedTuple
 
 from app import ref_cache
-from app.enums import (
-    MovementFigureSourceEnum,
-    SettledDayBasisEnum,
-    StatusEnum,
-)
+from app.enums import SettledDayBasisEnum, StatusEnum
 from app.exceptions import PageOutOfDate
 from app.extensions import db
 from app.models.transfer import Transfer
@@ -41,9 +37,8 @@ from app.services.cash_ledger import (
     account_opening_fact,
     cash_anchor_facts,
 )
-from app.services.money_moved import Side
-from app.services.settle_day import SettleDay, recorded_settle_day
-from app.services.stated_figure import StatedFigure
+from app.services.money_moved import Side, day_given
+from app.services.settle_day import SettleDay
 from app.services.transfer_legs import TransferLeg, transfer_sides
 from app.services.transfer_service._balance_question import (
     AnswerRefused,
@@ -55,7 +50,7 @@ from app.services.transfer_service._balance_question import (
     on_the_card,
     said_as,
 )
-from app.services.transfer_service._card_dates import named_balance
+from app.services.transfer_service._card_dates import came_after_id, named_balance
 from app.services.transfer_service._could_hold import (
     CardReach,
     has_an_amount_of_its_own,
@@ -178,7 +173,7 @@ def _typed_amount(updates: "dict[str, object]") -> Decimal | None:
 
 def amount_sent(
     question: BalanceQuestion | None, answer: BalanceAnswer, typed: Decimal | None,
-) -> StatedFigure | None:
+) -> Decimal | None:
     """Return the amount a Yes records for a payment the card works out.
 
     Without it the payment would be recorded at what it asks since the balance was typed:
@@ -190,7 +185,7 @@ def amount_sent(
         typed: Another amount typed in the payment's own box in the same save, or ``None``.
 
     Returns:
-        The figure, one he typed.  ``None`` for a No, and where the payment has an amount of
+        The amount he typed.  ``None`` for a No, and where the payment has an amount of
         its own.
 
     Raises:
@@ -206,9 +201,7 @@ def amount_sent(
             f"Nothing was saved. The payment's amount says ${typed:,.2f} and the amount "
             f"you sent says ${answer.amount:,.2f}. Make them the same."
         )
-    return StatedFigure(
-        amount=answer.amount, source=MovementFigureSourceEnum.TYPED,
-    )
+    return answer.amount
 
 
 def days_it_was_sent(
@@ -289,8 +282,8 @@ class SaidOfTheCard(NamedTuple):
     """What a save leaves a payment saying of the balances typed for its card.
 
     Attributes:
-        after_balance_id: The last one it is not in, or ``None``: what the transfer's own
-            key is to hold.
+        after_balance_id: The last one it is not in, or ``None``: what is to be kept of it
+            (:func:`~._card_dates.came_after_id`).
         told: His answer where this save gives it, or changes to it the answer the page was
             drawn with, and each about what the card's balances are lower by: stored once
             the payment's records are written (:func:`record_answer`).  ``None`` where it
@@ -348,14 +341,14 @@ def said_of_the_card(
                     _refuse_sent_after(question.balance, typed)
                 elif typed is None:
                     _refuse_sent_before(question.balance, on_the_card(transfer))
-                if after_balance_id != transfer.after_balance_id:
+                if after_balance_id != came_after_id(transfer):
                     return SaidOfTheCard(after_balance_id, told)
     named = named_balance(transfer)
     if named is not None:
         typed = _typed_for_the_card(transfer, stated)
         if typed is not None and typed < named.observed_on.civil:
             return SaidOfTheCard(None, told)
-    return SaidOfTheCard(transfer.after_balance_id, told)
+    return SaidOfTheCard(came_after_id(transfer), told)
 
 
 def _typed_for_the_card(transfer: Transfer, stated: PairDays) -> date | None:
@@ -374,9 +367,7 @@ def _typed_for_the_card(transfer: Transfer, stated: PairDays) -> date | None:
     day = stated.income
     if day is None and not _has_a_day_of_its_own(transfer):
         day = stated.expense
-    if day is None or day.basis is not SettledDayBasisEnum.ENTERED:
-        return None
-    return day.day
+    return day.day if day is not None and day.is_his else None
 
 
 def record_balance_answer(
@@ -478,7 +469,9 @@ def days_a_statement_shows(
     the payment's own date does not put it in.  The card's side keeps that date
     (**ruling#4906**), so one planned after the balance would stand after the balance that
     holds it; and a payment with no due date has none and would take the statement's day:
-    a Yes about the card's Jan 17 balance, on checking's Jan 20 statement.  About one typed the
+    a Yes about the card's Jan 17 balance, on checking's Jan 20 statement.  **It is the
+    balance's day, as a tick on the card's own list states it**, so the balance is what is
+    stored and no day he never gave (step#7254).  About one typed the
     day the card was opened, that it had the payment is stated and no day.  **On the card's
     own statement the bank's day stands and the Yes goes beside it**: planned for Jan 30 and
     sent on the balance's Jan 28, it was put after the balance by its plan, over his word.
@@ -503,7 +496,10 @@ def days_a_statement_shows(
         return (shown,)
     return (shown, SideDay(
         transfer.to_account_id,
-        SettleDay(day=question.sent_on, basis=SettledDayBasisEnum.ENTERED),
+        SettleDay(
+            day=question.balance.observed_on.civil, basis=SettledDayBasisEnum.ASSERTED,
+            balance_id=question.balance.anchor_id,
+        ),
     ))
 
 
@@ -651,9 +647,8 @@ def key_after(
     if not answer.already_in:
         return answer.balance_id
     _refuse_sent_after(balance, answer.sent_on)
-    if transfer.after_balance_id == answer.balance_id:
-        return None
-    return transfer.after_balance_id
+    said_before = came_after_id(transfer)
+    return None if said_before == answer.balance_id else said_before
 
 
 def _refuse_sent_after(balance: CashAnchorFact, sent_on: date | None) -> None:
@@ -711,4 +706,4 @@ def _has_a_day_of_its_own(transfer: Transfer) -> bool:
         ``False`` where its day is worked out, and where it holds none.
     """
     record = transfer_sides(transfer)[1].record
-    return record is not None and recorded_settle_day(record) is not None
+    return record is not None and day_given(record) is not None

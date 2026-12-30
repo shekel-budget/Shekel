@@ -22,7 +22,6 @@ from app.models.transaction import Transaction
 from app.routes._mobile_card import render_mobile_card
 from app.routes._purchase_form import compose_the_amount, pair_the_posting_day
 from app.routes._refused_press import answer_a_vanished_row
-from app.routes._typed_figure import typed_figure
 from app.enums import CardItemKindEnum
 from app.routes._render_helpers import (
     fragment_pass,
@@ -589,18 +588,9 @@ def create_entry(txn_id):
     # step ``bank_import:X-gj-2b-3``).  The form posts a MAGNITUDE and a
     # direction; ``purchase_amount`` is the one place the pair becomes a stored
     # figure, the signed value the column holds.
-    #
-    # **The figure and WHO WROTE it travel as one value** (plan step
-    # X-bi-3e-1, ruling R-BAL61): this is the add-purchase form, so a PERSON
-    # wrote it, and the route says so with the figure rather than leaving the
-    # door to read it off a day.  The key is REPLACED, not overwritten, for
-    # the reason ``pair_the_posting_day`` gives for the day: the service
-    # takes ``figure`` and would silently ignore an ``amount`` kwarg.
-    data["figure"] = typed_figure(
-        entry_service.purchase_amount(
-            data.pop("amount"),
-            records_a_refund=data.pop("direction") == entry_service.REFUND,
-        ),
+    data["figure"] = entry_service.purchase_amount(
+        data.pop("amount"),
+        records_a_refund=data.pop("direction") == entry_service.REFUND,
     )
     try:
         # The list draws this sentence where its Add form would stand, so only

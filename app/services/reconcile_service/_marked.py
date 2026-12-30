@@ -17,8 +17,8 @@ developer 2026-12-21):
 the Jan 16 payoff is marked paid for it.  $800.00 is typed for Jan 17, the payment not
 in it: the card went on owing $800.00, Jan 30 asked $800.00 and checking read -$600.00.
 
-**The answer is the transfer's stored key**
-(:attr:`~app.models.transfer.Transfer.after_balance_id`): unticked, the payment came
+**The answer is kept on the card's side of the payment**
+(:attr:`~app.models.financial_event.EventSide.after_balance_id`): unticked, the payment came
 after this balance, and only a later one can hold it.  So a balance typed next shows
 it again, ticked.  Left ticked nothing is written, because the balance holds it by its
 date already.
@@ -146,8 +146,8 @@ def _not_shown_by_the_card(statement: Statement) -> list[Share]:
 
     What the one reader says reached the card by transfer (step#6233), less those the
     card has shown (:func:`_shown_already`).  A deleted payment and one set back to
-    Projected hold no record to be read (``app.deleted_row_infrastructure``,
-    ``app.side_band_infrastructure``), nor does one closed at ``$0.00``.
+    Projected hold no record to be read (``app.event_infrastructure``), nor does one
+    closed at ``$0.00``.
     """
     return [
         share for share in reached_by_transfer(

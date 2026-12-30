@@ -16,7 +16,7 @@ statement, the $200 was recorded after the true-up that held it, so the card
 read $400 owed and its Jan 27 payment asked $400.
 
 **Which balance a payment came after is stored, and read from then on**
-(task#5093; :attr:`~app.models.transfer.Transfer.after_balance_id`).  Two days
+(task#5093; :attr:`~app.services.transfer_legs.TransferLeg.after_balance_id`).  Two days
 cannot say it: a balance closes its own day, so $800 owed and typed Jan 17, and the
 Jan 16 payoff marked paid that same day, read as already in the $800, and Jan 30
 asked for the $800 a second time.  The plan knows the answer until the payment is
@@ -26,7 +26,8 @@ dates alone would put it inside.  That is a payment he sends at the figure the c
 worked out from the balance (ruling#4906's exception: "A payoff row you didn't type
 over, when you trued up after its date: it still comes off the card on the day you
 mark it"; one on the card's due dates that he moved is sent as a payoff is,
-:func:`taken_on_its_due_date`), and any payment dated after the balance and sent early,
+:func:`~app.services.rule_day.taken_on_its_due_date`), and any payment dated after the
+balance and sent early,
 on its day.  **The plan answers only where nobody was asked.**  A payment planned by the
 end of the paycheck after the balance's could be either (step#6682), so the person marking
 it paid is asked and the key keeps the answer (ruling#5127, ruling#6698,
@@ -45,11 +46,9 @@ from dataclasses import dataclass
 from datetime import date
 from itertools import takewhile
 
-from app.enums import SettledDayBasisEnum
 from app.models.transfer import Transfer
 from app.services import money_writer
 from app.services.balance_at import card_books_open_on
-from app.services.card_today import date_left_by_a_move
 from app.services.cash_ledger import (
     AmountRule,
     CashAnchorFact,
@@ -58,10 +57,9 @@ from app.services.cash_ledger import (
     transfer_amount_rule,
 )
 from app.services.money_moved import PairMoved, payment_of
-from app.services.pay_calendar import calendar_for
-from app.services.recurrence import cadence_at, follows_card_due_dates
+from app.services.rule_day import taken_on_its_due_date
 from app.services.status_seam import Settlement
-from app.services.transfer_legs import TransferLeg, transfer_sides
+from app.services.transfer_legs import TransferLeg, side_legs, transfer_sides
 from app.services.transfer_service._side_days import PairDays
 from app.utils.balance_predicates import settled_status_ids
 
@@ -94,6 +92,17 @@ def planned_day(due: date | None, payday: date) -> date:
     return payday if due is None else due
 
 
+def came_after_id(transfer: Transfer) -> int | None:
+    """Return the id of the last balance *transfer*'s money is said not to be in, or ``None``.
+
+    Kept on the plan until the payment is made, and on the money from then on (step#7254).
+
+    Args:
+        transfer: The transfer, paid or not.
+    """
+    return side_legs(transfer)[1].after_balance_id
+
+
 def named_balance(transfer: Transfer) -> CashAnchorFact | None:
     """Return the balance *transfer* says its money came after, or ``None``.
 
@@ -101,13 +110,15 @@ def named_balance(transfer: Transfer) -> CashAnchorFact | None:
         transfer: The transfer.
 
     Returns:
-        The assertion of the account it goes to that its ``after_balance_id`` names.
+        The assertion of the account it goes to that its arriving side's
+        ``after_balance_id`` names.
     """
-    if transfer.after_balance_id is None:
+    said = came_after_id(transfer)
+    if said is None:
         return None
     return next(
         fact for fact in cash_anchor_facts(transfer.to_account_id)
-        if fact.anchor_id == transfer.after_balance_id
+        if fact.anchor_id == said
     )
 
 
@@ -154,7 +165,6 @@ class DatedPayment:
         settlement: What the act records, or ``None`` when it records no figure.
         recorded: Whether the payment is recorded already.  ``False`` as it is marked paid,
             for the first time or again.
-        before: The day each side's record holds before the act.
         given: The day each side has been given once the act lands.
         by_date: The day each side moved by the payment's dates alone.
         said_on_card: Whether a person said in the act that its balance holds the
@@ -165,7 +175,6 @@ class DatedPayment:
     transfer: Transfer
     settlement: Settlement | None
     recorded: bool
-    before: PairDays
     given: PairDays
     by_date: PairMoved
     said_on_card: bool
@@ -179,13 +188,9 @@ class DatedPayment:
     def replaces_a_day(self) -> bool:
         """Return whether the card's line takes the place of a day the books had.
 
-        One he typed for the card, or one worked out for it.  ``False`` over a day an undone
-        match left behind, which was that line's and says nothing of the payment.
+        One he typed for the card, or one worked out for it.
         """
-        held = self.before.income
-        return self.by_its_line and self.recorded and (
-            held is None or held.basis is not SettledDayBasisEnum.OBSERVED
-        )
+        return self.by_its_line and self.recorded
 
     def came_after(self, balance: CashAnchorFact) -> bool:
         """Return whether the plan says the payment, now marked paid, is not in *balance*.
@@ -212,7 +217,7 @@ class DatedPayment:
 def balance_it_came_after(payment: DatedPayment) -> CashAnchorFact | None:
     """Return the last balance typed for its account that *payment* is not in, or ``None``.
 
-    What the act stores on the transfer (the module docstring).  **Off a card only a person
+    What the act stores (the module docstring).  **Off a card only a person
     says it**, of the balance the account was opened with (step#7251), so every save keeps
     what the transfer holds.  On one it is worked out twice in a
     payment's life, and at every other save the transfer keeps what it says, so a
@@ -243,10 +248,11 @@ def balance_it_came_after(payment: DatedPayment) -> CashAnchorFact | None:
         return _last_without_it(transfer)
     if payment.recorded or payment.said_on_card:
         return named_balance(transfer)
+    said = came_after_id(transfer)
     return next(
         (
             fact for fact in reversed(cash_anchor_facts(transfer.to_account.id))
-            if fact.anchor_id == transfer.after_balance_id or payment.came_after(fact)
+            if fact.anchor_id == said or payment.came_after(fact)
         ),
         None,
     )
@@ -282,9 +288,10 @@ def _planned_after(
     """Return whether the plan had *transfer*'s money still to leave after *balance*.
 
     True for one dated after it (:func:`dated_from`), and for one the owner sends himself
-    (not :func:`taken_on_its_due_date`: a payoff each payday, or one he moved) at the
-    figure the card worked out from its last balance: not typed over on the row, which
-    then owns its amount, and neither typed nor read off a bank line as it was marked
+    (not :func:`~app.services.rule_day.taken_on_its_due_date`: a payoff each payday, or
+    one he moved) at the figure the card worked out from its last balance: not typed over on
+    the row, which then owns its amount, and neither typed nor read off a bank line as it was
+    marked
     (:attr:`~app.services.status_seam.Settlement.stated`).
     """
     if dated_from(transfer) > balance.observed_on.civil:
@@ -295,36 +302,3 @@ def _planned_after(
         and not settlement.stated
         and not taken_on_its_due_date(transfer)
     )
-
-
-def taken_on_its_due_date(transfer: Transfer) -> bool:
-    """Return whether the card company takes *transfer* by itself, on its due date.
-
-    True for one repeating on each statement's due date (**ruling#2889**), left where its
-    repeat put it.  **One the owner moved is one he sends** (step#6885), like any other
-    payment into a card: $800.00 due Jan 27, moved on Jan 14 to pay early, is not taken on
-    either day.  Read as taken, it was recorded inside the $800.00 typed for the card that
-    day, and the next due date asked for it again.
-
-    Asked of the unit it was planned under, by its place (step#5218: one left from before
-    its repeat changed is what it was), through the one statement of which unit a card's
-    terms date (``recurrence.follows_card_due_dates``), and of the row through the one of
-    which was moved (:func:`~app.services.card_today.date_left_by_a_move`).
-
-    Args:
-        transfer: The transfer being written, holding the paycheck and the dates the act
-            leaves it with, its definition loaded or loadable.
-
-    Returns:
-        ``True`` for such a payment.  ``False`` for a transfer with no rule: a one-time
-        transfer, or a cleared cadence's survivor.
-
-    Raises:
-        RecurrenceResolutionError: When the stored rule names a unit this
-            application does not model (``recurrence.cadence_at``).
-    """
-    if not transfer.recurs:
-        return False
-    return follows_card_due_dates(
-        cadence_at(transfer.template.recurrence_rule, transfer.place_in_line).unit,
-    ) and not date_left_by_a_move(transfer, calendar_for(transfer.user_id))

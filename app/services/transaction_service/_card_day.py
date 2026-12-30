@@ -138,7 +138,7 @@ def settle_day_on_a_card(txn: Transaction, tender: int | None) -> SettleDay | No
 
     Raises:
         ValueError: From ``status_seam.booked_tender_id``, on a row holding
-            two covering movements.
+            two payments.
     """
     if txn.tracks_purchases:
         return None

@@ -20,7 +20,7 @@ what the import now writes.  A row moves when all of these hold:
 * it is an INCOME row on a credit card (its account type
   ``has_revolving_credit``), and live: the database refuses to hide a row
   that holds a movement (ruling **R-CC92**,
-  ``app.deleted_row_infrastructure``), and a matched row holds the movement
+  ``migrations._deleted_row_infrastructure``), and a matched row holds the movement
   its match names, so no deleted row is ever one;
 * it is a one-off: its definition has no repeat, and holds no other row,
   deleted rows counted;
@@ -123,7 +123,6 @@ import sqlalchemy as sa
 from app.enums import (
     AmountSourceEnum,
     CardItemKindEnum,
-    MovementFigureSourceEnum,
     StatusEnum,
     TxnTypeEnum,
 )
@@ -137,6 +136,12 @@ down_revision = 'b5c8e2d7f914'
 branch_labels = None
 depends_on = None
 
+
+#: The two ``ref.movement_figure_sources`` this revision writes: a figure the bank showed, and
+#: one worked out as the row was paid.  Spelled here since ``e4a91c6d7f38`` drops that table and
+#: the application holds no name for its rows.
+_OBSERVED = "observed"
+_RESOLVED = "resolved"
 
 #: The reference ids this revision writes, resolved by NAME in the statement
 #: that uses each (a migration cannot read ``app.ref_cache``), the construction
@@ -517,8 +522,8 @@ def _names(*wanted: str) -> dict:
         "paid": StatusEnum.DONE.value,
         "received": StatusEnum.RECEIVED.value,
         "template": AmountSourceEnum.TEMPLATE.value,
-        "observed": MovementFigureSourceEnum.OBSERVED.value,
-        "resolved": MovementFigureSourceEnum.RESOLVED.value,
+        "observed": _OBSERVED,
+        "resolved": _RESOLVED,
     }
     return {name: names[name] for name in wanted}
 

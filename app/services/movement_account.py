@@ -7,7 +7,7 @@ A movement's ``account_id`` is the account its money moved through (design
 row's: the purchase door (``entry_service._doors.create_entry``, plan step
 ``credit_card:CC-5-2``), the settle verb
 (``transaction_service._settle.settle_transaction``, plan step ``CC-5-3``,
-where the covering movement takes the TENDER the owner names) and the
+where the payment takes the TENDER the owner names) and the
 settled row's "Paid from" correction
 (``transaction_service._door._correction_for_status``, the identity arm
 that re-points the payment).  Which accounts each admits is spelled ONCE
@@ -61,7 +61,7 @@ ruling **R-CC11**): a companion reaches the row through the owner's
 accessible-transaction path and owns no account at all, so a gate on the
 caller's ``user_id`` would refuse every companion swipe and every companion
 Mark Paid.  ``txn.user_id`` is the owner, and
-``fk_transaction_entries_owner_account`` holds the written movement to the
+``fk_financial_event_sides_account`` holds the written movement to the
 same fact -- this gate is what turns the key's ``IntegrityError`` into the
 security response rule's 404, one answer for "no such account" and "not the
 owner's" alike, raised before the account's name is read.
@@ -145,7 +145,7 @@ class OwnerAccounts:
     Attributes:
         by_id: Every account of the owner's by its id, in account order
             (``sort_order``, then ``id``).  A movement's account is always one:
-            ``fk_transaction_entries_owner_account``.
+            ``fk_financial_event_sides_account``.
     """
 
     by_id: Mapping[int, Account]
@@ -547,7 +547,7 @@ def has_money_on_a_card(txn: Transaction, owner: OwnerAccounts) -> bool:
     hold of any row.
 
     Args:
-        txn: The row, with ``entries`` loaded or loadable.
+        txn: The row, with what moved for it loaded or loadable.
         owner: The row OWNER's :class:`OwnerAccounts`.
 
     Returns:

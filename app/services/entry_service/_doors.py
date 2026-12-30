@@ -16,7 +16,6 @@ Architecture:
 """
 
 import logging
-from datetime import date
 from uuid import UUID
 
 from app.extensions import db
@@ -35,6 +34,7 @@ from app.services.entry_service._details import (
     EntryDetails,
     charged_on,
     day_beneath_its_line,
+    posting_day_after,
     posting_day_update,
     purchase_account_id,
     tick_edit,
@@ -62,7 +62,7 @@ from app.utils.log_events import (
 logger = logging.getLogger(__name__)
 
 # Fields that can be updated on an entry via update_entry().  Four of them are
-# VALUES rather than columns -- ``figure`` (the amount and who wrote it),
+# VALUES rather than columns -- ``figure`` (the amount),
 # ``settle_day`` (the day and how it is known), and the CC tick with its pick
 # (:data:`_TICK_FIELDS`) -- and the door writes each through its one writer.
 _UPDATABLE_FIELDS = frozenset({
@@ -127,8 +127,8 @@ def create_entry(
     Args:
         transaction_id: Parent transaction ID.
         user_id: The creating user's ID (owner or companion).
-        details: :class:`EntryDetails` -- the purchase content (the figure
-            with who wrote it, description, purchased_on, the account or the
+        details: :class:`EntryDetails` -- the purchase content (the figure,
+            description, purchased_on, the account or the
             CC tick, and the posting day -- with the basis that says how it is
             known -- where the caller already has one; a card's own interest or
             fee has the day it is dated, :func:`~._details.charged_on`).
@@ -185,8 +185,8 @@ def create_entry(
     # and this one (both follow the request's owner lock), so a route that
     # passed them hands this line a live row; a service caller that skipped
     # them still could hand it a deleted one, and
-    # :mod:`app.deleted_row_infrastructure` refuses the write in the database
-    # for one that skips this line too.
+    # the database refuses the write for one that skips this line too
+    # (:mod:`app.models.financial_event`).
     if txn.is_deleted:
         # Named, never numbered (ruling **R-CC98**), and "was archived" where
         # its recurring item is (ruling **R-CC107**); the one sentence the
@@ -245,12 +245,12 @@ def create_entry(
     # non-owner still gets the 404 rather than a validation message that
     # confirms the row exists (ruling R-M; see
     # _reject_future_purchase_date).
-    _reject_zero_amount(details.figure.amount)
+    _reject_zero_amount(details.figure)
     _reject_future_purchase_date(details.purchased_on)
     # The posting day's two bounds, the SAME pair :func:`update_entry` applies
     # and for the same reasons -- a day the bank has not reached yet (ruling
     # **R-FM**), and a day before the purchase it belongs to
-    # (``ck_transaction_entries_settled_not_before_purchase``).  They arrived
+    # (:mod:`app.event_infrastructure`).  They arrived
     # here with ``EntryDetails``' posting day at plan step X-f6a-3b: a door that
     # accepts a field and leaves its rules to the OTHER door is a boundary that
     # holds on one and not the other, which is exactly what
@@ -265,9 +265,7 @@ def create_entry(
         # row's own (plan step ``credit_card:CC-5-2``).
         [money_writer.NewSide(account_id, settle_day)],
         money_writer.NewEvent(
-            # WHO WROTE the figure, stated by the caller with it (ruling **R-BAL61**):
-            # the form says a person did, a bank line's purchase says the bank did.
-            money_writer.Figure(details.figure.amount, details.figure.source),
+            details.figure,
             # The AUTHOR, a companion's own id when a companion records the purchase.
             by_user_id=user_id, name=details.description,
             own_day=details.purchased_on, form_key=form_key,
@@ -283,7 +281,7 @@ def create_entry(
         owner_id=owner_id,
         transaction_id=transaction_id,
         entry_id=entry_id,
-        amount=str(details.figure.amount),
+        amount=str(details.figure),
         # WHICH account the money moved through (plan step CC-5-2): a receipt
         # naming the row alone cannot tell a checking debit from a card
         # swipe, and the two move different balances.  A CC tick is logged
@@ -307,7 +305,7 @@ def create_entry(
 
     # The row's list is read again, in its own order: a purchase made on an earlier day
     # than one already in it is not its last.
-    db.session.expire(txn, ["entries"])
+    db.session.expire(txn, ["shares"])
     return shares_of([entry_id])[entry_id]
 
 
@@ -329,30 +327,6 @@ def _recorded_for(entry_id: int, owner_id: int) -> Share:
     return entry
 
 
-def _posting_day_after(
-    entry: Share, valid_updates: dict,
-) -> date | None:
-    """Return the posting day *entry* would carry once *valid_updates* is applied.
-
-    The RESULT the update door's two day rules are checked on: the submitted
-    pair's day where the submission carries ``settle_day``, else the stored
-    pair's, and ``None`` where the result carries no day at all -- the
-    outstanding state.
-
-    Args:
-        entry: The purchase being updated, as stored.
-        valid_updates: The submission, already narrowed to updatable fields.
-
-    Returns:
-        The civil day, or ``None``.
-    """
-    resulting = (
-        valid_updates["settle_day"] if "settle_day" in valid_updates
-        else settle_day_of(entry.side.bank_day)
-    )
-    return resulting.day if resulting is not None else None
-
-
 def update_entry(entry_id: int, user_id: int, **kwargs) -> None:
     """Update an existing entry.
 
@@ -369,15 +343,9 @@ def update_entry(entry_id: int, user_id: int, **kwargs) -> None:
     with the old account (``_details.settle_day_after_move``).  What the tick
     asks is ``_details.tick_edit``'s.
 
-    **``figure`` is the figure AND who wrote it** (plan step **X-bi-3e-1**,
-    ruling **R-BAL69**): a :class:`~app.services.stated_figure.StatedFigure`,
-    written to ``amount`` and ``figure_source_id`` together.  The entry PATCH
-    says a person did (``typed``): the source is the caller's word, never read
-    off the day beside it (ruling **R-BAL61**).
-
     **``settle_day`` is the PAIR, not the column** (plan step **X-az**): a
     :class:`app.services.settle_day.SettleDay` carrying the day AND how that day
-    is known, written together by :func:`app.services.money_writer.state_bank_day`.
+    is known, stated by :func:`app.services.money_writer.state_bank_day`.
     The key is not a column name because the value is not one column.  The entry
     PATCH states ``entered``.  Reconcile's ticks, ``asserted``, ask the writer
     themselves, and a matched line's day is read off the line and stated nowhere
@@ -455,6 +423,10 @@ def update_entry(entry_id: int, user_id: int, **kwargs) -> None:
     # and shown as its line's Jan 4, it is Jan 6 again once the match is undone.
     if valid_updates.get("purchased_on") == entry.happened.day:
         del valid_updates["purchased_on"]
+    # Nor is a posting day (``settle_day.submitted_settle_day``): read from a tick, it moves
+    # with the bought day corrected beside it, and restated it would be kept as his own.
+    if valid_updates.get("settle_day") == settle_day_of(entry.side.bank_day):
+        valid_updates.pop("settle_day", None)
     # The posting day the save's other changes leave, BEFORE the two day rules
     # below, so they are checked on the result.
     valid_updates |= posting_day_update(
@@ -468,13 +440,13 @@ def update_entry(entry_id: int, user_id: int, **kwargs) -> None:
     # the date rule below is: a partial update leaving ``figure`` alone must
     # not be refused for a value it is not writing.
     if "figure" in valid_updates:
-        _reject_zero_amount(valid_updates["figure"].amount)
+        _reject_zero_amount(valid_updates["figure"])
     if "purchased_on" in valid_updates:
         _reject_future_purchase_date(valid_updates["purchased_on"])
     # Both date rules are checked on the RESULT, not the submission: a
     # partial update moves one side against a stored other side, and both
     # directions can break the pair invariant.
-    resulting_posting_day = _posting_day_after(entry, valid_updates)
+    resulting_posting_day = posting_day_after(entry, valid_updates)
     _reject_settled_before_purchase(
         valid_updates.get("purchased_on", entry.happened.day),
         resulting_posting_day,
@@ -493,14 +465,10 @@ def update_entry(entry_id: int, user_id: int, **kwargs) -> None:
     # checked against the account the purchase is then on.
     if moves_to is not None:
         money_writer.move_account(entry_id, moves_to, day=resulting_posting_day)
-    figure = valid_updates.get("figure")
     made_on = valid_updates.get("purchased_on")
     money_writer.edit(
         entry_id,
-        # The source moves exactly when the figure is written, and it is the caller's
-        # statement: a day-only edit, on the owner's word or the bank's, says nothing
-        # about who wrote the figure (ruling **R-BAL61**).
-        figure=None if figure is None else money_writer.Figure(figure.amount, figure.source),
+        amount=valid_updates.get("figure"),
         name=valid_updates.get("description"),
         own_day=made_on,
         day_beneath=None if made_on is None else day_beneath_its_line(entry_id, made_on),
@@ -557,7 +525,7 @@ def delete_entry(entry_id: int, user_id: int) -> int:
     # Off the books through the ONE act every door that removes a movement
     # calls (plan step ``credit_card:CC-5-4a-3``, ruling **R-CC54**), which
     # refuses one a bank line is matched to (**ruling#563**), and deletes it out
-    # of its envelope's ``entries``.  Its PARENT is untouched: removing one
+    # of its envelope's ``shares``.  Its PARENT is untouched: removing one
     # purchase leaves the envelope and every other purchase in it asserting
     # exactly what they did.
     money_writer.remove([entry_id])

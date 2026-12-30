@@ -776,7 +776,7 @@ def apply_opening_restatement(
     # The owner's write lock is already held: the signed-in request's
     # transaction took it before reading any of the owner's data (plan step
     # ``balance:X-bn``, :mod:`app.db_transaction`), so the day rule below
-    # reads ``budget.transactions`` / ``budget.transaction_entries`` after any
+    # reads the money that moved after any
     # concurrent settle of this owner has committed: the loser sees the
     # committed movement and renders the 400 rather than meeting the DEFERRED
     # trigger's raw error at COMMIT.  *Until that step this door took the lock

@@ -42,7 +42,7 @@ def hide_transfer(transfer_id: int, user_id: int) -> Transfer:
     Args:
         transfer_id: The transfer, unpaid and of a repeating transfer being archived.  The
             database refuses to hide one that holds a payment
-            (:mod:`app.deleted_row_infrastructure`).
+            (:mod:`app.event_infrastructure`).
         user_id: The expected owner (defense-in-depth).
 
     Returns:

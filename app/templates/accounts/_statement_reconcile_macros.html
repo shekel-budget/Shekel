@@ -763,12 +763,9 @@ under <strong>{{ add.income_category }}</strong>.
            adversarial review as an unlabelled glyph carrying its meaning in a
            `title`, which assistive technology mostly does not announce. #}
       </div>
-      {# THE BANK'S OWN WORDS FOR EVERY LINE THIS ACT EXPLAINS.  A group names
-         several, and each is one line ellipsised by CSS -- the same treatment
-         the bank-line card gives its single description. #}
-      {% for description in card.act.descriptions %}
-      <div class="rec-raw font-mono">{{ description }}</div>
-      {% endfor %}
+      {# THE BANK'S OWN WORDS FOR THE LINE THIS ACT EXPLAINS, ellipsised by CSS:
+         the same treatment the bank-line card gives its description. #}
+      <div class="rec-raw font-mono">{{ card.act.description }}</div>
     </div>
     <div class="rec-amount font-mono{% if card.act.amount < 0 %} rec-out{% endif %}">
       {{ money(card.act.amount) }}

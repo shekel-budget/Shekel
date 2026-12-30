@@ -83,7 +83,7 @@ decide (measured by this leaf's second review, in both orders).
 the paycheck line's by ``fk_pay_stub_line_amounts_paycheck_line`` (onto
 ``uq_paycheck_lines_id_profile``).  So a stub cannot name another job's line, or
 another owner's, whatever a writer passes.  It is the construction
-``fk_transaction_entries_owner_transaction`` / ``_owner_account`` use (ruling
+``fk_financial_event_shares_plan`` and ``fk_financial_event_sides_account`` use (ruling
 **R-BAL76**): a key the database keeps true instead of a copy a writer keeps in
 step.
 

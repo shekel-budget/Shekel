@@ -45,7 +45,7 @@ def purchases_are_closed(txn: Transaction) -> bool:
     **What decides it is what the row RECORDS, never that it has settled.**  A
     settled row records what moved in one of two ways:
 
-    * **As its purchases**: ``Sigma(entries)``
+    * **As its purchases**: ``Sigma(purchases)``
       (:func:`app.services.row_valuation.settled_figure`).  Each purchase is a
       movement of its own and the row books nothing (ruling **R-BAL80**), so an
       add, a re-price or a delete moves exactly that purchase's money and the
@@ -54,7 +54,7 @@ def purchases_are_closed(txn: Transaction) -> bool:
       **ruling#3973**).  Worked: `$57.96` spent of a carried `$500.00` envelope
       leaves the next one worth `$942.04`; corrected to `$67.96` it is worth
       `$932.04`.  A close of nothing is such a row too (ruling **R-BAL82**).
-    * **As one fixed figure**: the covering movement the status seam wrote for
+    * **As one fixed figure**: the payment the status seam wrote for
       a row that held no purchase.  A purchase beside it would be counted
       twice.  Worked: a `$600.00` purchase under a `$500.00` close reads
       `-$1,100.00`.  **Nothing else refuses that**, no constraint and no
@@ -70,17 +70,13 @@ def purchases_are_closed(txn: Transaction) -> bool:
     it back undoes the carry (**ruling#3977**), and Mark Paid makes none.
 
     Args:
-        txn: The purchase's row.  Its ``status`` is read, and the ``entries``
+        txn: The purchase's row.  Its ``status`` is read, and the ``shares``
             of a settled one.
 
     Returns:
         ``True`` when no purchase of it may be added, changed or removed.
     """
-    return (
-        txn.status is not None
-        and txn.status.is_settled
-        and bool(txn.covering_movements)
-    )
+    return bool(txn.payments)
 
 
 def closed_purchases_refusal(txn: Transaction) -> "str | None":
@@ -96,7 +92,7 @@ def closed_purchases_refusal(txn: Transaction) -> "str | None":
     anything is written.
 
     Args:
-        txn: The purchase's row.  Its ``status`` is read, and the ``entries``
+        txn: The purchase's row.  Its ``status`` is read, and the ``shares``
             of a settled one.
 
     Returns:
@@ -238,8 +234,8 @@ def _reject_zero_amount(amount: Decimal | None) -> None:
     """Refuse a purchase worth nothing -- ruling **bank_import:R-II**.
 
     **The table's own invariant, stated where every caller meets it.**
-    ``ck_transaction_entries_positive_amount`` is ``amount <> 0`` since
-    migration ``b8e4c1f7a903``, and a constraint is a backstop rather than a
+    ``ck_financial_event_shares_amount_real_nonzero`` says ``amount <> 0``, and a
+    constraint is a backstop rather than a
     door: a zero reaching the database arrives as an ``IntegrityError``, which
     the route layer renders as *Something went wrong* over a traceback for what
     is an ordinary bad input.  Both write doors ask this instead, so the
@@ -386,8 +382,8 @@ def _reject_settled_before_purchase(
     """Refuse a posting day earlier than the purchase it belongs to.
 
     Money cannot leave the account before it was spent.  The database carries
-    the same rule as ``ck_transaction_entries_settled_not_before_purchase`` and
-    that constraint is the backstop; this is the door, so the user gets a
+    the same rule of the day he says (:mod:`app.event_infrastructure`) and
+    that is the backstop; this is the door, so the user gets a
     message naming both dates instead of a 500 from an ``IntegrityError``.
 
     It is checked against the RESULTING pair rather than the submitted one,
@@ -456,8 +452,8 @@ def _reject_settlement_record(entry: Share) -> None:
     """Refuse an entry-door write to a row's own SETTLEMENT RECORD.
 
     Plan step **X-bi-3a**, ruling **R-BAL39**: a bill (or an envelope closed
-    empty) settling on the MANUAL branch has its figure mirrored as ONE
-    covering movement, written and kept in step by the status seam alone --
+    empty) settling on the MANUAL branch records ONE
+    payment, written and kept in step by the status seam alone --
     the settle writes it, a day or figure correction on the row moves it, and
     an undo or a ``$0.00`` correction takes it off the books (step#6229).
     Since plan step **X-bi-3e-2** no purchase list renders it (every purchase-meaning reader

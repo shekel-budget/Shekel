@@ -425,5 +425,5 @@ def proposals_that_ask(
                 scope, asking, proposal.rows, proposal.days,
             )
         ):
-            needs_him.add(proposal.lines[0].line_id)
+            needs_him.add(proposal.line.line_id)
     return frozenset(needs_him)

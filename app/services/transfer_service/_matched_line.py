@@ -36,11 +36,11 @@ Flask-isolated; it neither flushes nor commits.
 
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from decimal import Decimal
 
 from app.exceptions import ValidationError
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext
-from app.services.stated_figure import StatedFigure
 from app.services.transfer_service._balance_answer import (
     days_a_statement_shows,
     record_answer,
@@ -186,7 +186,7 @@ def line_asks(
 
 def settle_as_said(
     asks: LineAsks, said: BalanceAnswer, line: SideDay,
-    *, submitted: StatedFigure | None,
+    *, submitted: Decimal | None,
     opening_answers: tuple[BalanceAnswer, ...] = (),
 ) -> None:
     """Mark a payment Paid by the bank line matched to it, as he answered.

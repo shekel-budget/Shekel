@@ -102,7 +102,7 @@ def match_summary(accepted) -> str:
         )
     what = " and ".join(did) if did else "confirmed what you already had"
     return (
-        f"Matched {accepted.line_count} statement line(s) worth "
+        "Matched 1 statement line(s) worth "
         f"{accepted.amount:+,.2f} on {accepted.posts_on}: {what}."
     )
 

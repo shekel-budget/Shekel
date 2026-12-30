@@ -42,12 +42,12 @@ and only the column that says what it is filed under changes.
      from-side, which is how the fold and the ledger have always read a twin --
      and its ``transaction_id`` goes NULL, in ONE statement.
   4. **The deleted-row rule gains its transfer arm**
-     (:mod:`app.deleted_row_infrastructure`, ``TRANSFER_ARM``): a payment may
+     (:mod:`migrations._deleted_row_infrastructure`, ``TRANSFER_ARM``): a payment may
      not arrive under a deleted transfer, read under the same row lock (ruling
      **R-CC96**), and a transfer may not be hidden while a side links one --
      and the row arm loses R-CC92's carve-out for a transfer's leg, which
      holds nothing now.
-  5. **The band rule** (:mod:`app.side_band_infrastructure`, design D8): a
+  5. **The band rule** (:mod:`migrations._side_band_infrastructure`, design D8): a
      side's record is dated exactly while its transfer is settled, and a
      settled transfer records both sides or, closed at zero, neither -- a
      deferred constraint trigger, installed LAST.
@@ -141,12 +141,12 @@ drives the shipped ``upgrade`` / ``downgrade`` and each refusal.
 from alembic import op
 import sqlalchemy as sa
 
-from app.deleted_row_infrastructure import (
+from migrations._deleted_row_infrastructure import (
     ROW_ARM,
     TRANSFER_ARM,
     apply_deleted_row_infrastructure,
 )
-from app.side_band_infrastructure import (
+from migrations._side_band_infrastructure import (
     BAND_ARM,
     apply_side_band_infrastructure,
     remove_side_band_infrastructure,
@@ -335,7 +335,7 @@ _NAMED_AT_MOST = 20
 
 #: The two side keys, as ``(name, link column, referenced endpoint column)``.
 #: Every transfer whose side records break the band rule
-#: (:mod:`app.side_band_infrastructure`): settled with an un-dated record or a
+#: (:mod:`migrations._side_band_infrastructure`): settled with an un-dated record or a
 #: record on one side only, or not settled with a dated record.  Read AFTER
 #: the backfill, over the side links; ``(transfer id, settled?, dated,
 #: un-dated)``.

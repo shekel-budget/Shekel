@@ -397,12 +397,9 @@ def transfer_settled_amount(
     side"; rule 14): :func:`~app.services.row_valuation.settled_figure`, the
     value :func:`~app.services.cash_ledger.settled_amounts_by_key` maps over
     the transfer's sides, keyed by ``cell_key``.  So what this popover
-    corrects and what the cell beside it shows are one walk.  What a settled
-    transfer's money moved is ONE figure on the transfer itself (plan step
-    ``balance:X-bi-6-4d-2``:
-    :attr:`~app.models.transfer.Transfer.settled_figure`), so this takes no
-    records and neither caller loads them for it.  (A DAY is per side since
-    plan step ``balance:X-bi-6-4c-3``; :func:`transfer_side_boxes` draws each.)
+    corrects and what the cell beside it shows are one walk.  A transfer moves
+    ONE figure (:attr:`~app.models.transfer.Transfer.settled_figure`), and each
+    of its sides has a day (:func:`transfer_side_boxes`).
 
     **Keyed by the TRANSFER's id, not a side's ``cell_key``**: the template's
     subject is the transfer.  **A map rather than a scalar for the reason
@@ -476,9 +473,8 @@ def transfer_side_boxes(
     """Return the popover's two date boxes, from-side then to-side.
 
     Each side's day is the one the reader of money that moved says it has
-    (``money_moved.Side.bank_day``), given or worked out, both asked at once.  Their
-    records are read off the transfer's list for each side (**ruling#1984**), which the
-    caller pre-loads in ONE statement for every reader of its request
+    (``money_moved.Side.bank_day``), given or worked out, both asked at once.  The caller
+    loads what moved in ONE statement for every reader of its request
     (``transfer_legs.preload_side_records``, ledger row **BAL-530**).  The ONE producer
     both the popover's render and the PATCH's grading read, so what a box was prefilled
     with and what its submission is graded against cannot part.

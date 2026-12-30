@@ -360,7 +360,7 @@ def proposed_submission(subject: "CardSubject") -> MatchSubmission:
     """
     proposal = subject.proposal
     return MatchSubmission(
-        lines=frozenset({as_reviewed_line(subject.line)}),
+        line=as_reviewed_line(subject.line),
         rows=frozenset(
             () if proposal is None
             else (as_reviewed(row) for row in proposal.rows)
@@ -537,7 +537,7 @@ def refused_match(review: "ReviewSet", subject: "CardSubject") -> OpenedMatch:
         # **Nothing named and nothing consented to**, because the body that
         # named them was refused whole: the pane draws no box checked.
         submitted=MatchSubmission(
-            lines=frozenset({as_reviewed_line(subject.line)}),
+            line=as_reviewed_line(subject.line),
             rows=frozenset(),
         ),
         query="",

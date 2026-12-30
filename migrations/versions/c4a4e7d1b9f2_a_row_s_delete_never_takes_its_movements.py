@@ -70,7 +70,7 @@ developer 2026-09-23: *"The database refuses any payment or purchase written
 under a deleted row, so no door, now or later, can do it."*, and **R-CC92**
 extending it the same day, "Refuse both ways": hiding a row that still holds
 one is refused too, a transfer's leg excepted as BAL-532's until X-bi-6-4).  The revision installs
-:mod:`app.deleted_row_infrastructure`'s two triggers after the keys: a
+:mod:`migrations._deleted_row_infrastructure`'s two triggers after the keys: a
 movement arriving under a deleted row is refused, and so is a commit that
 leaves a non-transfer row hidden while it holds one.  Each grades a write,
 never a stored row, so neither refuses anything already there -- and the
@@ -86,7 +86,7 @@ triggers' install and removal, and the round trip.
 from alembic import op
 import sqlalchemy as sa
 
-from app.deleted_row_infrastructure import (
+from migrations._deleted_row_infrastructure import (
     ROW_ARM,
     apply_deleted_row_infrastructure,
     remove_deleted_row_infrastructure,

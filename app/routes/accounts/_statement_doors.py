@@ -449,7 +449,7 @@ def submitted_match(submitted) -> MatchSubmission:
         The :class:`~app.services.statement_match.MatchSubmission`.
     """
     return MatchSubmission(
-        lines=frozenset(submitted["lines"]),
+        line=submitted["line"],
         rows=frozenset(submitted["rows"]),
         # The difference the owner agreed to AND the member it lands on, as
         # ONE value (plan step ``bank_import:X-gp``).  ``None`` where the body
@@ -740,7 +740,7 @@ def _messages(errors, path=()):
     """Yield every message in a Marshmallow error structure, WITH its path.
 
     **A LIST field's errors are keyed by INDEX, not flat**, so
-    ``{"matches": {0: {"lines": {0: ["That is not a bank line this page could
+    ``{"matches": {0: {"rows": {0: ["That is not a row this page could
     have shown you."]}}}}`` is the
     ordinary shape here rather than an exotic one -- and a flattener assuming
     ``{field: [str]}`` raises ``TypeError`` inside the handler that exists to

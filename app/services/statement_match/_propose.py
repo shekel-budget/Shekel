@@ -211,10 +211,7 @@ class ProposedMatches:
 
     def named_lines(self) -> "frozenset[int]":
         """Return the id of every bank line a proposal here is for."""
-        return frozenset(
-            line.line_id
-            for proposal in self.proposals for line in proposal.lines
-        )
+        return frozenset(proposal.line.line_id for proposal in self.proposals)
 
     def joined(self, later: "ProposedMatches") -> "ProposedMatches":
         """Return these proposals and *later*'s as one pass's, in its order.
@@ -509,7 +506,7 @@ def _one_to_one(
         ]
         for line, row in _assign(group_lines, group_rows):
             proposals.append(MatchProposal(
-                lines=(line,), rows=(row,),
+                line=line, rows=(row,),
                 # ``_day_distance`` answers None for a row carrying NO day, and
                 # ``or 0`` would read that as "the day already agrees" -- so the
                 # screen printed *confirms the day you already had* beside
@@ -709,15 +706,13 @@ def _groups(
     looks like: three rows that all settled the day the paycheck landed, or two
     that did and one the app has not marked as having happened at all.
 
-    **The other direction -- N bank lines summing to one app row -- is
-    deliberately NOT proposed automatically**, and that is measured rather than
-    cautious.  On the developer's own accounts no settled envelope's period
-    swipes sum to its close within `$25`, because the app holds only some of
-    what the bank shows; that gap is what plan step ``bank_import:X-f6a-3b``
-    closes by letting a bank line BECOME a purchase.  The owner builds such a
-    group on the review screen's own hand-build form, which posts to
-    :func:`~._accept.accept_match` like any other match -- the refusal here is
-    to GUESS one, not to record one.
+    **The other direction -- N bank lines summing to one app row -- is no
+    match at all** (step#7254): a match names one line, so money the bank took
+    in two parts is two records.  Measured before that, on the developer's own
+    accounts no settled envelope's period swipes summed to its close within
+    `$25`, because the app holds only some of what the bank shows; that gap is
+    what plan step ``bank_import:X-f6a-3b`` closes by letting a bank line
+    BECOME a purchase.
 
     Args:
         lines: The bank lines still unexplained by a one-to-one proposal.
@@ -768,7 +763,7 @@ def _groups(
             continue
         day, combo = next(iter(found.values()))
         proposals.append(MatchProposal(
-            lines=(line,), rows=combo,
+            line=line, rows=combo,
             # **``None`` when NO member carries a day**, exactly as
             # :func:`_one_to_one` answers it.  ``day`` is the bucket's key, and
             # a bucket key belongs to the rows that SETTLED on it -- so reading
@@ -828,9 +823,7 @@ def propose(
         count is the near tier's own bound.
     """
     one_to_one = _one_to_one(lines, rows)
-    spoken_for_lines = {
-        line.line_id for proposal in one_to_one for line in proposal.lines
-    }
+    spoken_for_lines = {proposal.line.line_id for proposal in one_to_one}
     spoken_for_rows = {
         (row.kind, row.row_id)
         for proposal in one_to_one for row in proposal.rows
@@ -840,9 +833,7 @@ def propose(
         [row for row in rows if (row.kind, row.row_id) not in spoken_for_rows],
     )
     exact = one_to_one + grouped
-    spoken_for_lines = {
-        line.line_id for proposal in exact for line in proposal.lines
-    }
+    spoken_for_lines = {proposal.line.line_id for proposal in exact}
     spoken_for_rows = {
         (row.kind, row.row_id) for proposal in exact for row in proposal.rows
     }

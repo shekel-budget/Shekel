@@ -235,7 +235,7 @@ def drawn_status(item: GridItem) -> DrawnStatus | None:
     status written earlier in the transaction leaves behind.
 
     Args:
-        item: A row or a leg, with a row's ``entries`` loaded or loadable.
+        item: A row or a leg, with a row's purchases loaded or loadable.
 
     Returns:
         The :class:`DrawnStatus`; ``None`` only for a status id no

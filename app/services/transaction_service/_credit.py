@@ -89,7 +89,7 @@ def mark_as_credit(
     (:func:`._settle.settle_onto_card`: the card is gated here, by
     ``movement_account.the_card``, and not by "Paid from"'s gate, which
     refuses a card, task#3232), on the day the owner typed, else
-    the day ``._card_day.credit_day`` gives it, so it records one covering movement
+    the day ``._card_day.credit_day`` gives it, so it records one payment
     on the card carrying the row's figure.
 
     Refused, before anything is written: an income row (nothing is bought

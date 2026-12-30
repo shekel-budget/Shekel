@@ -62,7 +62,7 @@ class CompanionPageRead(NamedTuple):
 
     Attributes:
         parts: What each companion-visible row has in :attr:`period`, the row
-            with its ``entries`` and ``template`` eager-loaded.
+            with its purchases and ``template`` eager-loaded.
         period: The paycheck on screen.  Its ``period_id`` is never ``None``
             -- both branches that produce it answer SAVED periods only.
         previous: The paycheck opening before :attr:`period`, or ``None`` at

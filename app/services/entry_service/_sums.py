@@ -127,9 +127,9 @@ def build_entry_sums_dict(
     row while a row's money counts in one paycheck.
 
     **Over the row's PURCHASES, never its whole family** (plan step
-    ``balance:X-bi-3e-2``, ruling **R-BAL68**): the status seam's covering
-    movement -- the payment row a manual-branch close writes -- is an entry
-    too, and it is not something the owner spent.  Read over ``entries``,
+    ``balance:X-bi-3e-2``, ruling **R-BAL68**): the payment the status seam
+    writes at a manual-branch close is recorded for the row
+    too, and it is not something the owner spent.  Read over both,
     a settled envelope closed at the door with no purchases showed its own
     close as one purchase (8 such rows on production, `$794.79`), and a
     reverted one would show the withdrawn close under a Projected row.

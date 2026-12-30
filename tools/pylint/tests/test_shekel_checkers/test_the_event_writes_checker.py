@@ -8,7 +8,6 @@ from pylint.testutils import CheckerTestCase
 
 from shekel_checkers import ShekelMoneyMovedWriteChecker
 from shekel_checkers.event_writes import (
-    _A_TRANSFERS_AMOUNT,
     _EVENT_MODELS,
     _PLAN_COLUMN_WRITERS,
     _THEIR_COLUMNS,
@@ -33,7 +32,7 @@ class TestShekelMoneyMovedWriteChecker(CheckerTestCase):
         return [message.args[0] for message in messages]
 
     @pytest.mark.parametrize(
-        "column", sorted({*_THEIR_COLUMNS, *_PLAN_COLUMN_WRITERS, _A_TRANSFERS_AMOUNT}),
+        "column", sorted({*_THEIR_COLUMNS, *_PLAN_COLUMN_WRITERS}),
     )
     @pytest.mark.parametrize("written", [
         "entry.{0} = said",
@@ -55,18 +54,18 @@ class TestShekelMoneyMovedWriteChecker(CheckerTestCase):
     @pytest.mark.parametrize("model", sorted(_EVENT_MODELS))
     @pytest.mark.parametrize("built", ["{0}(amount=said)", "models.{0}()"])
     def test_a_row_built(self, model, built):
-        """A row of any of the four tables, built outside the writer."""
+        """A row of any of the five tables, built outside the writer."""
         assert self._said(built.format(model)) == [model]
         assert not self._said(built.format(model), _THE_WRITER)
 
     @pytest.mark.parametrize("changed", [
-        "db.session.query(TransactionEntry).filter(this).update({'amount': said})",
-        "db.session.query(TransactionEntry).filter(this).delete(synchronize_session=False)",
-        "db.session.query(models.StatementMatchMember).delete()",
-        "db.session.execute(update(TransactionEntry).where(this).values(amount=said))",
-        "db.session.execute(delete(TransactionEntry.__table__))",
-        "db.session.execute(insert(TransactionEntry).values(rows))",
-        "pg_insert(TransactionEntry.__table__)",
+        "db.session.query(EventSide).filter(this).update({'amount': said})",
+        "db.session.query(EventSide).filter(this).delete(synchronize_session=False)",
+        "db.session.query(models.StatementMatch).delete()",
+        "db.session.execute(update(EventSide).where(this).values(amount=said))",
+        "db.session.execute(delete(EventSide.__table__))",
+        "db.session.execute(insert(EventSide).values(rows))",
+        "pg_insert(EventSide.__table__)",
     ])
     def test_a_statement_that_changes_rows(self, changed):
         """The table named is enough: a statement can change an amount, which no column says."""
@@ -75,19 +74,19 @@ class TestShekelMoneyMovedWriteChecker(CheckerTestCase):
 
     @pytest.mark.parametrize("left_alone", [
         # Read, compared and passed on.
-        "day = entry.settled_on",
-        "found = entry.reconciled_by_id == balance.id",
-        "made = Shown(settled_on=day, purchased_on=day)",
-        "db.session.query(TransactionEntry).filter(this).all()",
+        "day = side.stated_bank_day",
+        "found = side.in_balance_id == balance.id",
+        "made = Shown(stated_bank_day=day, occurred_on=day)",
+        "db.session.query(EventSide).filter(this).all()",
         # A dict filled from a query of the table: the query is what it is handed.
-        "held.update(db.session.query(TransactionEntry).filter(this))",
+        "held.update(db.session.query(EventSide).filter(this))",
         # Columns other tables have as well: a name alone cannot say whose is written.
-        "entry.amount = said",
+        "share.amount = said",
         "account.account_id = said",
         # Other tables' rows, and columns whose names only end alike.
         "db.session.query(Transaction).filter(this).update({'is_deleted': True})",
         "db.session.query(BankStatementLine).delete()",
-        "transfer.settled_figure_source_id = said",
+        "transfer.paying_after_balance_id = said",
         "setattr(entry, column, said)",
     ])
     def test_what_is_no_write_of_it(self, left_alone):
@@ -102,16 +101,8 @@ class TestShekelMoneyMovedWriteChecker(CheckerTestCase):
         for column, writers in _PLAN_COLUMN_WRITERS.items():
             for module in writers:
                 assert not self._said(f"plan.{column} = said", module), (column, module)
-                assert self._said("entry.purchased_on = said", module) == ["purchased_on"]
-                assert self._said("TransactionEntry()", module) == ["TransactionEntry"]
-
-    @pytest.mark.parametrize("column", ["settled_on", "settled_day_basis_id", "reconciled_by_id"])
-    def test_no_module_writes_a_bill_rows_day_or_balance(self, column):
-        """The bill row lost its own three at step#6236, so its status code writes none."""
-        for module in (
-            "app.services.status_seam._seam", "app.services.status_seam._covering",
-        ):
-            assert self._said(f"row.{column} = said", module) == [column], module
+                assert self._said("event.occurred_on = said", module) == ["occurred_on"]
+                assert self._said("EventSide()", module) == ["EventSide"]
 
     def test_a_neighbour_of_a_module_let_through_is_not(self):
         """The next file in the same package, and a package whose name begins alike."""
@@ -121,7 +112,7 @@ class TestShekelMoneyMovedWriteChecker(CheckerTestCase):
             "app.services.money_writer_helpers",
             "app.routes.money_writer",
         ):
-            assert self._said("row.settled_on = day", module) == ["settled_on"], module
+            assert self._said("side.stated_bank_day = day", module) == ["stated_bank_day"], module
 
 
 class TestTheNamesAreTheTablesOwn:
@@ -166,12 +157,3 @@ class TestTheNamesAreTheTablesOwn:
             for module in writers:
                 path = REPO_ROOT.joinpath(*module.split(".")).with_suffix(".py")
                 assert f".{column} = " in path.read_text(encoding="utf-8"), (column, module)
-
-    def test_a_transfers_amount_is_stored_under_that_name_on_it_alone(self):
-        """One model has it, so refusing the name refuses no one else's write."""
-        having = [
-            path.name for path in (REPO_ROOT / "app" / "models").rglob("*.py")
-            if f"\n    {_A_TRANSFERS_AMOUNT} = " in path.read_text(encoding="utf-8")
-        ]
-
-        assert having == ["transfer.py"]

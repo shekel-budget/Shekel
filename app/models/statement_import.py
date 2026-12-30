@@ -19,7 +19,7 @@ ruling **R-BI10**):
 **None of them moves a figure, and that is the leaf boundary rather than a
 coincidence.**  Recording what a statement said is separable from deciding
 which of the app's own rows it explains, so this leaf lands with no matcher, no
-``settled_on`` correction and no clearing link -- the same discipline that made
+correction of a settle day and no clearing link -- the same discipline that made
 ``X-au-c1`` and ``X-f3a-1`` provably balance-neutral.  What the recorded lines
 are FOR is the leaves after it: the match and its review (``X-f6a-2``), the
 purchase a bank line becomes (``X-f6a-3b``), the walked-statement silence that
@@ -441,7 +441,7 @@ class BankStatementLine(db.Model):
     unimportable.
     **What depends on that day being the earlier one is therefore a READER's
     guard, not the schema's** (plan step ``bank_import:X-f6a-3a``): a match
-    corrects a purchase's ``purchased_on`` to this day, and
+    corrects the day a purchase was made to this day, and
     ``entry_service.update_entry`` refuses the pair a later one would make --
     so the proposer declines the pairing rather than the table refusing the
     line.

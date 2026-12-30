@@ -40,7 +40,7 @@ class HiddenRow:
     ``entry_service.deleted_row_purchase_refusal`` and the Save door's
     ``routes/transactions/_helpers._deleted_row_change_refusal``.  Other
     sentences about a hidden row take none, among them: the database's own
-    refusal (``app/deleted_row_infrastructure``, which only a writer that
+    refusal (``app/event_infrastructure``, which only a writer that
     skips every door meets), which says "was deleted" whether or not the
     item is archived (finding **CC-377**); the transfer service's settle
     refusal of a deleted transfer (``transfer_service._settle``), which no

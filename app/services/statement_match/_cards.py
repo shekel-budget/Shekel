@@ -568,8 +568,7 @@ def proposal_card(
 
     Args:
         review: The pass.
-        proposal: The proposal, which names exactly one line -- every tier
-            constructs ``lines=(line,)``.
+        proposal: The proposal, which names one line.
         asks: Whether it waits for an answer about a payment into a card
             (:attr:`~._panel.VerbPanel.proposal_asks`).
 
@@ -577,10 +576,10 @@ def proposal_card(
         The :class:`LineCard`.
     """
     offers = card_offers(
-        review, proposal.lines[0], ADD_SHUT_BY_A_PROPOSAL, proposal,
+        review, proposal.line, ADD_SHUT_BY_A_PROPOSAL, proposal,
     )
     return LineCard(
-        line=proposal.lines[0],
+        line=proposal.line,
         section=Section.PROPOSED,
         suggested=Verb.MATCH,
         sentence=for_proposal(proposal),

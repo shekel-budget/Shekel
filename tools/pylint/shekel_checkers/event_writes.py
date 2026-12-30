@@ -5,8 +5,8 @@ recorded, changed and removed by ``app.services.money_writer`` alone (step#6235)
 what a bare write forgets: raise the version a page compares, free or keep the bank line, and
 move the balance the money was in.  So a write anywhere else is refused.
 
-**step#6237 deletes this module with the tables it names**: the new ones are
-written by the writer from the first.
+The keys of the event tables refuse a state that cannot be true (step#7254).  They cannot
+refuse one that is true and was written by the wrong door, which is what this does.
 """
 
 from astroid import nodes
@@ -24,31 +24,32 @@ _WRITER_MODULES = frozenset({"app.services.money_writer"})
 
 #: The models whose rows are money that moved, or what a bank line is matched to.
 _EVENT_MODELS = frozenset({
-    "TransactionEntry",
+    "FinancialEvent",
+    "EventSide",
+    "EventShare",
     "StatementMatch",
-    "StatementMatchMember",
     "StatementMatchCreation",
 })
 
-#: The columns no other model has.  ``amount``, ``description``, ``account_id``, ``match_id``
-#: and the owner are left out: other models have them, and a name alone cannot say whose is
-#: written.
+#: The columns no other model has.  ``amount``, ``description``, ``account_id``,
+#: ``transfer_id`` and the owner are left out: other models have them, and a name alone cannot
+#: say whose is written.
 _THEIR_COLUMNS = frozenset({
+    "amount_from_match_id",
+    "bank_line_id",
     "changed_by_hand_at",
-    "covers_settlement",
-    "expense_transfer_id",
-    "figure_source_id",
-    "income_transfer_id",
-    "purchased_on",
-    "reconciled_by_id",
-    "settled_day_basis_id",
-    "settled_on",
-    "transaction_entry_id",
+    "event_id",
+    "filed_at_import",
+    "from_transfer_id",
+    "in_balance_id",
+    "match_id",
+    "occurred_on",
+    "recorded_by_id",
+    "rest_event_id",
+    "rest_share_id",
+    "stated_bank_day",
+    "to_transfer_id",
 })
-
-#: How much a paid transfer moved and who said so: one attribute over two columns, stored on
-#: the transfer and on no other model until step#6237.
-_A_TRANSFERS_AMOUNT = "settled_figure_pair"
 
 #: The column a PLAN has too, with the modules that write the plan's own: a transfer's says
 #: which balance a payment still to be made comes after.
@@ -64,7 +65,7 @@ _PLAN_COLUMN_WRITERS = {
 #: The calls that name the table a statement is on, and the methods that then change it.
 _STATEMENT_ON = frozenset({"query"})
 _CHANGES_ROWS = frozenset({"update", "delete"})
-#: The statements that change rows by themselves: ``update(TransactionEntry)``.
+#: The statements that change rows by themselves: ``update(EventSide)``.
 _CHANGING_STATEMENTS = frozenset({"update", "delete", "insert", "pg_insert"})
 
 
@@ -74,7 +75,7 @@ def _refused_here(node: nodes.NodeNG, column: str) -> bool:
     ``False`` for a column that is none of these tables', and in a module that writes a
     plan's column of the same name.
     """
-    if column in _THEIR_COLUMNS or column == _A_TRANSFERS_AMOUNT:
+    if column in _THEIR_COLUMNS:
         return True
     writers = _PLAN_COLUMN_WRITERS.get(column)
     return writers is not None and not _module_in_allowlist(node, writers)
@@ -95,8 +96,8 @@ def _names_an_event_model(node: nodes.Call) -> bool:
 def _changes_event_rows(node: nodes.Call) -> bool:
     """Return whether *node* changes or deletes rows of these tables by a statement.
 
-    ``query(TransactionEntry).filter(...).update({...})``, read back along the chain it is
-    called on, and ``update(TransactionEntry)``.  ``held.update(query(TransactionEntry))``
+    ``query(EventSide).filter(...).update({...})``, read back along the chain it is
+    called on, and ``update(EventSide)``.  ``held.update(query(EventSide))``
     fills a dict, and is not one: the query is what it is handed.
     """
     if _called_name_in(node, _CHANGING_STATEMENTS) and _names_an_event_model(node):
@@ -127,12 +128,12 @@ class ShekelMoneyMovedWriteChecker(BaseChecker):
     * a column other models have too (:data:`_THEIR_COLUMNS` says which), a relationship set
       (``row.account = x``), a column deleted, and a name worked out as the code runs;
     * a row deleted (``db.session.delete(row)``), or put on or taken off a plan's or a match's
-      list (``plan.entries.remove(row)``);
+      list (``plan.shares.remove(row)``);
     * a statement that names the table another way: the model under another name, one of its
-      columns (``query(TransactionEntry.id)``), a method of its table, a bulk mapping, SQL text.
+      columns (``query(EventSide.id)``), a method of its table, a bulk mapping, SQL text.
 
-    A plan still hands out its live rows (``leg.record``, a bill's ``entries``), so each of these
-    can be written by mistake until step#6237 takes the table away.
+    A plan still hands out its live rows (``leg.record``, a bill's ``shares``), so each of these
+    can be written by mistake.
     """
 
     name = "shekel-money-moved-write"
@@ -151,7 +152,7 @@ class ShekelMoneyMovedWriteChecker(BaseChecker):
     }
 
     def visit_assignattr(self, node: nodes.AssignAttr) -> None:
-        """Flag ``<x>.settled_on = ...`` and the other columns, set on a row."""
+        """Flag ``<x>.stated_bank_day = ...`` and the other columns, set on a row."""
         self._report_columns(node, [node.attrname])
 
     def visit_call(self, node: nodes.Call) -> None:

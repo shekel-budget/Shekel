@@ -576,7 +576,7 @@ def for_accepted(group: "AcceptedGroup") -> "tuple[Span, ...]":
     Returns:
         The spans: the verb, then the one record it names, or how many there
         are and the first few.  A match names one at least
-        (:class:`~app.models.statement_match.StatementMatchMember`).
+        (:class:`~app.models.statement_match.StatementMatch`).
     """
     verb = Span.words(group.verb.past, Ink.VERB)
     if len(group.labels) == 1:

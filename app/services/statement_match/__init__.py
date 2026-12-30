@@ -179,12 +179,10 @@ The public surface, and what each piece is for:
 **Three rules this package is built on, each of them the developer's ruling of
 2026-08-17 rather than an implementation choice:**
 
-1. **A match is stored as IDENTITY and nothing else** (**R-FV**).  It does not
-   write ``reconciled_by_id``: that column names a balance the owner asserted
-   by hand, a bank line is not one, and what it records is derivable from the
-   match once a statement carries the line.  The settle doors RELEASE it as
-   they move a day, which is right -- the bank has just contradicted the day
-   that link was recorded against.
+1. **A match is stored as IDENTITY and nothing else** (**R-FV**).  It ticks
+   no record in a balance: a tick names a balance the owner asserted
+   by hand, a bank line is not one, and what a tick records is derivable from the
+   match once a statement carries the line.
 2. **An unbalanced group is REFUSED and the difference is NAMED**, never
    apportioned and never absorbed by a tolerance.  6 of 16 payroll deposits on
    the developer's own statement sit `$0.05`-`$0.06` from the app's rows

@@ -7,11 +7,12 @@ from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.orm.util import identity_key
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
+from app.models.financial_event import EventShare, EventSide
+from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 
 
-def records(side_ids: Collection[int]) -> list[TransactionEntry]:
+def records(side_ids: Collection[int]) -> list[EventSide]:
     """Return these records, in the order given.
 
     Asks the database once at most, and only for what the session does not hold: a save has
@@ -28,23 +29,38 @@ def records(side_ids: Collection[int]) -> list[TransactionEntry]:
     """
     held = {
         side_id: row for side_id in side_ids
-        if (row := db.session.identity_map.get(
-            identity_key(TransactionEntry, side_id),
-        )) is not None
+        if (row := db.session.identity_map.get(identity_key(EventSide, side_id))) is not None
     }
     absent = set(side_ids) - held.keys()
     if absent:
         held.update(
             (row.id, row) for row in
-            db.session.query(TransactionEntry)
-            .filter(TransactionEntry.id.in_(absent))
+            db.session.query(EventSide).filter(EventSide.id.in_(absent))
         )
     return [held[side_id] for side_id in side_ids]
 
 
-def transfer_of(record: TransactionEntry) -> Transfer | None:
-    """Return the transfer *record* is a side of; a purchase or a bill's payment has none."""
-    return record.expense_transfer or record.income_transfer
+def transfer_of(side: EventSide) -> Transfer | None:
+    """Return the transfer *side* is a side of; a purchase or a bill's payment has none."""
+    return side.event.transfer
+
+
+def share_on(side: EventSide) -> EventShare:
+    """Return the share the money on *side* is counted by: its event's one.
+
+    An event is for one plan until step#6237's splits: no act here records another share.
+    """
+    (share,) = side.event.shares
+    return share
+
+
+def is_purchase(side: EventSide) -> bool:
+    """Return whether *side* is a purchase's, and not a payment's or a transfer's.
+
+    Told by the plan's own state (:attr:`app.models.transaction.Transaction.holds_payments`).
+    """
+    plan = share_on(side).transaction
+    return plan is not None and not plan.holds_payments
 
 
 def which_payment(transfer: Transfer | None) -> str:
@@ -58,24 +74,32 @@ def which_payment(transfer: Transfer | None) -> str:
     return "" if transfer is None else f"The payment is {transfer.name}."
 
 
-def raise_plans_version(record: TransactionEntry) -> None:
-    """Raise the version of the bill or transfer whose popup shows *record*.
+def raise_versions(side: EventSide) -> None:
+    """Raise the version of what *side* belongs to, and of the plan whose popup shows it.
 
-    The popup posts its plan's version, so a save drawn before this change must find it
-    raised, whatever the plan's own columns did.  Never an envelope's for a purchase: the popup
-    saves its purchases one at a time, and its own Save after them would be refused as out of
-    date.
+    A form posts the version it was drawn at, so one drawn before this change must find it
+    raised, whatever columns the change wrote: a purchase's list posts its event's, and a
+    popup its plan's.
+
+    **Never an envelope's for a purchase**: the popup saves its purchases one at a time, and its
+    own Save after them would be refused as out of date.
+
+    Args:
+        side: A record this act changed.
+    """
+    side.event.bump_for_its_rows()
+    if not is_purchase(side):
+        raise_plans_version(transfer_of(side) or share_on(side).transaction)
+
+
+def raise_plans_version(plan: Transaction | Transfer) -> None:
+    """Raise the version of a bill or transfer whose payment was made, changed or taken away.
 
     ``status_id`` is written again at its own value.
 
     Args:
-        record: A record this act changed.
+        plan: The bill or transfer.
     """
-    plan = transfer_of(record)
-    if plan is None and record.covers_settlement:
-        plan = record.transaction
-    if plan is None:
-        return
     if "status_id" in inspect(plan).unloaded:
         # A commit let the plan's columns go, and only one that is held can be flagged.
         db.session.refresh(plan, ["status_id"])

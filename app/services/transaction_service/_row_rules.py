@@ -86,14 +86,12 @@ def settles_from_entries(parent: PlanParent) -> bool:
 
     **The row's own payment record is not a purchase** (plan step **X-bi-3a**,
     ruling **R-BAL39**).  ``Kayla's Spending Money`` closed EMPTY at the door
-    settles on the MANUAL branch, and the status seam then mirrors that
-    settlement as one covering movement -- an entry.  Counting it here would
+    settles on the MANUAL branch, and the status seam then records that
+    settlement as one payment.  Counting it here would
     flip the row onto the entries branch while it stands settled: the popover
-    would hide the correction box the case above exists to keep, the PATCH
-    door would refuse a typed figure as one the verb ignores, and a re-settle
-    would sum the mirror instead of re-pricing the plan.  So the entries this
-    predicate counts are the row's PURCHASES -- its entries less the seam's
-    covering movements
+    would hide the correction box the case above exists to keep, and the PATCH
+    door would refuse a typed figure as one the verb ignores.  So what this
+    predicate counts is the row's PURCHASES
     (:attr:`~app.models.transaction.Transaction.purchases`, ruling
     **R-BAL68**: the one reading, shared with every other purchase-meaning
     reader rather than hand-rolled here).  ``tracks_purchases`` is the ONE
@@ -108,13 +106,13 @@ def settles_from_entries(parent: PlanParent) -> bool:
     settle books is one question about a parent
     (:func:`~._settle.settle_amounts_by_key`), and a transfer answers it as a
     row does, through its ``purchases``, which
-    are none (``Transfer.purchases``: a side's movement is a record, never a
+    are none (``Transfer.purchases``: a side is a record, never a
     purchase).  So a transfer never takes this branch, and no caller tells the
     two tables apart to ask it.
 
     Args:
-        parent: The row or transfer.  A row reads its ``entries``
-            relationship through ``purchases``, and its definition where it
+        parent: The row or transfer.  A row reads what moved for it
+            through ``purchases``, and its definition where it
             holds none; a transfer reads nothing.
 
     Returns:

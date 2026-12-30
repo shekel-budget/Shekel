@@ -2,7 +2,7 @@
 Shekel Budget App -- Transfer Service: which goals of each account a transfer is for
 
 A transfer names a split of each of its two accounts, or none
-(:mod:`app.models.goal_split`, step#7072, **ruling#7654**).  Three acts write it:
+(:mod:`app.models.goal_split`, step#7072, **ruling#7654**).  Four acts write it:
 
 * **An update states one** (:func:`write_goals`), the owner's or his repeat's, after any change
   of account, which lets go of the split of a side it changes
@@ -12,6 +12,8 @@ A transfer names a split of each of its two accounts, or none
   keeps them (:func:`~app.services.definition_goals.goals_followed`, a Decision on the card).
 * **A goal picked on a one-time transfer is its definition's too**
   (:func:`restate_definition_goals`), as its category and its amount are.
+* **One planned again takes its repeat's** (:func:`take_its_repeats_goals`, two Decisions):
+  its payment undone, or cancelled until now.
 
 **A paid transfer keeps the goals it was paid for** (another), whatever its definition says
 next, but for the one transfer of a definition that never repeated: that is one item, paid or
@@ -54,6 +56,27 @@ def write_goals(xfer: Transfer, updates: Mapping[str, object]) -> None:
     for side in SideGoals._fields:
         if side in updates:
             setattr(xfer, side, updates[side])
+
+
+def take_its_repeats_goals(xfer: Transfer) -> None:
+    """Give *xfer*, about to be planned again, the goals its repeat has for its day.
+
+    A change of a repeat's goals passes over a paid transfer and a cancelled one.  Paid early
+    with $50.00 for Homeschool, its repeat made $100.00 since, and undone: $100.00.
+
+    One its owner changed by hand keeps what it has, since nothing stored says whether that was
+    its goals or its amount.  So does a side on an account the repeat has left, and one whose
+    item does not repeat, which nothing marks as changed by hand.
+
+    Args:
+        xfer: The transfer, on the accounts and the day the act leaves it.
+    """
+    if not xfer.recurs or xfer.is_override:
+        return
+    write_goals(xfer, goals_followed(
+        xfer, accounts_on(xfer), SideGoals.of(xfer),
+        DefinitionSays.on(xfer.template, xfer.day_off_a_card),
+    ))
 
 
 def _those_it_speaks_for(definition: TransferTemplate) -> list[Transfer]:

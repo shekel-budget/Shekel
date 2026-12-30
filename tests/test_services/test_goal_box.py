@@ -30,7 +30,13 @@ from tests._cards import add_card
 from tests._empty import EMPTY_DICT
 from tests._goal_splits import a_goal, a_named_goal, a_split
 from tests._recurring_items import recurring_item
-from tests._test_helpers import create_savings_account, freeze_today, rebuild_calendar
+from tests._test_helpers import (
+    create_loan_account,
+    create_savings_account,
+    freeze_today,
+    make_loan_payment_template,
+    rebuild_calendar,
+)
 from tests.oracles.recurrence_baseline import MONTHLY
 
 _JAN_8, _JAN_10 = date(2026, 1, 8), date(2026, 1, 10)
@@ -325,8 +331,15 @@ class TestPartsOverWhatItMoves:
         )):
             refuse_goals_over_its_price(put_by, _JAN_10)
 
-    def test_one_whose_amount_is_worked_out(self, put_by):
-        """It states no price, so nothing is asked of it."""
-        put_by.amount_versions.clear()
+    def test_one_whose_amount_is_worked_out(self, seed_user, put_by):
+        """Out of Savings into a loan, which works out what is due: nothing is asked of it.
 
-        assert refuse_goals_over_its_price(put_by, _JAN_10) is None
+        It was $40.00 a month before the loan did, and holds that price still.
+        """
+        loan = create_loan_account(seed_user, db.session)
+        payment = make_loan_payment_template(db.session, seed_user, loan, amount="40.00")
+        savings = put_by.newest_to_account
+        payment.newest_from_account_id = savings.id
+        payment.from_goal_split_id = put_by.to_goal_split_id
+
+        assert refuse_goals_over_its_price(payment, _JAN_10) is None

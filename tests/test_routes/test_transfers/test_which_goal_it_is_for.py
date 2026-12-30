@@ -582,6 +582,19 @@ class TestTheTransfersPopup:
         assert response.status_code == status
         assert (_for(february) is None) == (status == 400)
 
+    def test_an_undo_alone_gives_it_its_repeats(self, auth_client, world, february):
+        """Paid early naming none; the repeat is Homeschool's since, and February's is undone.
+
+        Its page posts the box as it is drawn with it, which picks nothing.
+        """
+        _pay(february)
+        save_edit(auth_client, world.repeat, **_for_homeschool(world))
+        assert _for(february) is None
+
+        assert _press(auth_client, february, act="undo", **_drawn(world)).status_code == 200
+
+        assert _for(february) == {"Homeschool": None}
+
     def test_an_undo_with_goals_picked_is_held_to_the_plan(self, auth_client, world, february):
         """Paid at $40.00 and undone in the save that splits it: $50.00 of $250.00 is allowed."""
         _pay(february)

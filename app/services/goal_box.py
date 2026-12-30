@@ -204,7 +204,7 @@ def refuse_goals_over_its_price(definition: TransferTemplate, since: date) -> No
     Every price and every set of goals from that day is asked, because either can change on a
     day of its own: $50.00 of each for Homeschool is too much of a transfer that is $40.00 from
     June 1, though it is $250.00 until then.  One whose amount is worked out states no price,
-    and is not asked.
+    and is not asked: any it holds is from before it was, and prices nothing.
 
     Args:
         definition: The definition as a save leaves it.
@@ -213,18 +213,18 @@ def refuse_goals_over_its_price(definition: TransferTemplate, since: date) -> No
     Raises:
         ValidationError: They come to more on some day.
     """
+    if not template_amount_service.owns_its_amount(definition):
+        return
     goals = goals_of(definition)
     later = {
         version.effective_date for version in template_amount_service.amount_versions(definition)
         if version.effective_date is not None
     } | {until_day + timedelta(days=1) for until_day, _ in goals.ended}
     for day in (since, *sorted(day for day in later if day > since)):
-        amount = template_amount_service.amount_as_of(definition, day)
-        if amount is None:
-            continue
         for split_id in goals.on(day):
             refuse_parts_over(
-                parts_named(split_id), amount, since=None if day == since else day,
+                parts_named(split_id), template_amount_service.amount_as_of(definition, day),
+                since=None if day == since else day,
             )
 
 

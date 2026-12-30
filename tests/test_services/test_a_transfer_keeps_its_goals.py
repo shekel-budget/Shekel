@@ -13,6 +13,8 @@ from typing import NamedTuple
 
 import pytest
 
+from app import ref_cache
+from app.enums import StatusEnum
 from app.exceptions import RecurrenceConflict
 from app.extensions import db
 from app.models.transfer import Transfer
@@ -223,6 +225,66 @@ class TestARepeatChanged:
         ]
 
 
+class TestOnePlannedAgain:
+    """Jan 8's leaves the plan, the repeat changes, and Jan 8's is planned again."""
+
+    @pytest.fixture(name="january", params=[StatusEnum.DONE, StatusEnum.CANCELLED])
+    def _january(self, request, put_by):
+        """What takes it out of the plan: paid early, or cancelled."""
+        xfer = row_answering(put_by, _JAN_8)
+
+        def _leaves():
+            if request.param is StatusEnum.DONE:
+                transfer_service.settle_transfer(xfer.id, xfer.user_id)
+            else:
+                self._set(xfer, request.param)
+            db.session.commit()
+            return xfer
+
+        return _leaves
+
+    @staticmethod
+    def _set(xfer, status):
+        """Set *xfer* to *status*, as a press of its page does."""
+        transfer_service.update_transfer(
+            xfer.id, xfer.user_id, status_id=ref_cache.status_id(status),
+        )
+        db.session.commit()
+
+    @pytest.mark.parametrize(("since", "expected"), [(_JAN_5, "hundred"), (_APR_1, "fifty")])
+    def test_it_takes_its_repeats_for_its_day(self, put_by, splits, january, since, expected):
+        """$100.00 for Homeschool from before it is for it too, and from Apr 1 is not."""
+        xfer = january()
+        _save(put_by, splits.hundred, since=since)
+        assert _named(put_by, _JAN_8) == [splits.fifty]
+
+        self._set(xfer, StatusEnum.PROJECTED)
+
+        assert _named(put_by, _JAN_8) == [getattr(splits, expected)]
+
+    @pytest.mark.parametrize("his", ["all_of_it", "fifty"])
+    def test_one_he_changed_keeps_what_it_has(self, put_by, splits, january, his):
+        """He picked its goal, or typed its amount and left its goals: nothing says which."""
+        xfer = row_answering(put_by, _JAN_8)
+        _by_hand(xfer, to_goal_split_id=getattr(splits, his))
+        january()
+        _save(put_by, splits.hundred, since=_JAN_5)
+
+        self._set(xfer, StatusEnum.PROJECTED)
+
+        assert _named(put_by, _JAN_8) == [getattr(splits, his)]
+
+    def test_one_on_an_account_the_repeat_has_left(self, put_by, splits, house, january):
+        """It is still into Savings, where the house fund's Deck is no goal."""
+        xfer = january()
+        _save(put_by, splits.houses, since=_JAN_5, to=house)
+
+        self._set(xfer, StatusEnum.PROJECTED)
+
+        assert xfer.to_account_id != house.id
+        assert _named(put_by, _JAN_8) == [splits.fifty]
+
+
 class TestSentToAnotherAccount:
     """The repeat goes to the house fund, whose goals are not Savings'."""
 
@@ -398,6 +460,11 @@ class TestARepeatHeStopped:
             splits.all_of_it, splits.fifty, splits.fifty,
         ]
         assert goals_of(stopped).newest.to_goal_split_id == splits.fifty
+
+        transfer_service.undo_transfer(january.id, january.user_id)
+        db.session.commit()
+
+        assert _named(stopped, _JAN_8) == [splits.all_of_it]
 
 
 def test_the_side_the_money_leaves(seed_user, put_by, splits):

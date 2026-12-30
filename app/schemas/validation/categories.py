@@ -1,4 +1,4 @@
-"""Category create / edit validation schemas."""
+"""What a new or an edited category's form is held to."""
 
 
 from marshmallow import (
@@ -10,8 +10,8 @@ from marshmallow import (
 from app.schemas.validation._helpers import BaseSchema
 
 
-class CategoryEditSchema(BaseSchema):
-    """Validates POST data for editing a category (rename / re-parent).
+class CategorySchema(BaseSchema):
+    """Validates POST data for adding a category and for editing one (rename / re-parent).
 
     The form asks for the group in two controls: a list of the owner's groups, whose last
     line, "+ Add new group", is blank, and a box for a new one's name.  They are one answer
@@ -33,9 +33,3 @@ class CategoryEditSchema(BaseSchema):
         if given.get("group_name") == "" and new_group != "":
             given["group_name"] = new_group
         return given
-
-
-class CategoryCreateSchema(CategoryEditSchema):
-    """Validates POST data for creating a category."""
-
-    sort_order = fields.Integer(load_default=0)

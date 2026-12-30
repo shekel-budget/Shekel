@@ -26,14 +26,16 @@ from tests._card_items import charged_under
 from tests._events import purchases_of
 from tests._ledger_rows import a_transaction
 from tests._statement_forms import (
+    choosing,
     form_fields,
+    pressing,
     reconcile_form_fields,
     reconcile_offerable,
     rule_form_controls,
 )
 from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
 from tests._test_helpers import create_account_of_type
-from tests.test_routes._reconcile_page import choosing, press_apply, reconcile_url
+from tests.test_routes._reconcile_page import press_apply, reconcile_url
 
 
 _INTEREST = CardItemKindEnum.INTEREST
@@ -91,7 +93,7 @@ def _added_as(page, line, kind):
     fields = choosing(
         reconcile_form_fields(page), f"destination-{line.id}", item_token(kind),
     )
-    return choosing(fields, f"verb-{line.id}", "add") + [("ok", str(line.id))]
+    return pressing(fields, line.id, "add")
 
 
 def _pressed(auth_client, seed_user, card, page, fields):

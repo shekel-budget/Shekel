@@ -443,7 +443,10 @@ def _reject_unaccepted_difference(
     of 2026-08-30 working, not a casualty of this step.  **The refusal is
     what states it** since plan step ``bank_import:X-gi-2a``: the page
     re-draws the pane from the submitted form, rows ticked and the acts
-    offered, so the next press can carry the consent this gate compares.
+    offered, so the next press can carry the consent this gate compares.  With
+    a script running it does the same for every match refused here (task#7669,
+    :func:`difference_refusal`), so no sentence of this gate says to reload the
+    page: that would shut the card and lose the ticks it came back with.
 
     Args:
         sides: What the two halves come to.
@@ -462,8 +465,8 @@ def _reject_unaccepted_difference(
         if accepted is not None and accepted != difference:
             raise ValidationError(
                 f"This match was reviewed against a difference of "
-                f"{accepted:+,.2f} and now adds up exactly.  Reload the page "
-                f"to review it against what your records hold now." + _NOTHING
+                f"{accepted:+,.2f} and now adds up exactly.  Press Match "
+                f"again to record it." + _NOTHING
             )
         return
     if accepted is None:
@@ -474,11 +477,11 @@ def _reject_unaccepted_difference(
             # the refusal does not mention teaches the owner that the app has
             # fewer answers than it has.  Since ``X-gp`` two of the three are
             # options of ONE control, and the sentence says so.
-            "correct the one you know is wrong, or choose what to do with "
-            "the difference: write it to the row it belongs to, or record it "
-            "as a row with no category that you can categorise later"
+            "Either correct the one you know is wrong, or choose what to do "
+            "with the difference: write it to the row it belongs to, or record "
+            "it as a row with no category that you can categorise later"
             if rows != 1
-            else "tick the box to write your bank's figure to it"
+            else "Tick the box to write your bank's figure to it"
         )
         subject = (
             f"the {rows} rows you picked come to" if rows != 1
@@ -487,15 +490,41 @@ def _reject_unaccepted_difference(
         raise ValidationError(
             f"These do not add up.  Your bank shows {sides.bank:+,.2f} and "
             f"{subject} {sides.app:+,.2f}, a difference of "
-            f"{difference:+,.2f}.  Either {remedy}." + _NOTHING
+            f"{difference:+,.2f}.  {remedy}." + _NOTHING
         )
     if accepted != difference:
         raise ValidationError(
             f"This match was reviewed against a difference of "
-            f"{accepted:+,.2f} and now comes to {difference:+,.2f}.  Reload "
-            f"the page to review it against what your records hold now."
-            + _NOTHING
+            f"{accepted:+,.2f} and now comes to {difference:+,.2f}.  Choose "
+            f"again what to do with the difference." + _NOTHING
         )
+
+
+def difference_refusal(
+    sides: MatchSides, rows: int, accepted: "Decimal | None",
+) -> "str | None":
+    """Return why the door would refuse this difference as it was agreed to, or ``None``.
+
+    :func:`_reject_unaccepted_difference` stays the ONE statement of the rule;
+    this is that refusal read as a sentence, as :func:`landing_refusal` reads
+    another.  A page drawn again after a press asks it of each match the press
+    refused, since a difference is the owner's to agree to and the card has to
+    come back showing it (task#7669).
+
+    Args:
+        sides: What the two halves come to.
+        rows: How many app rows the match names.
+        accepted: The figure the submission states it was reviewed against, or
+            ``None`` where it states none.
+
+    Returns:
+        The door's own sentence, or ``None`` where it would refuse nothing here.
+    """
+    try:
+        _reject_unaccepted_difference(sides, rows, accepted)
+    except ValidationError as exc:
+        return str(exc)
+    return None
 
 
 def _reject_unrepresentable_landing(

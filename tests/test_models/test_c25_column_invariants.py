@@ -54,7 +54,6 @@ F_068_LOCKED_COLUMNS = [
     ("budget", "accounts", "is_active", "true"),
     ("budget", "accounts", "sort_order", "0"),
     ("budget", "categories", "is_active", "true"),
-    ("budget", "categories", "sort_order", "0"),
     ("budget", "recurrence_stretches", "interval_n", "1"),
     ("budget", "savings_goals", "is_active", "true"),
     ("budget", "scenarios", "is_baseline", "false"),
@@ -230,18 +229,18 @@ def test_server_default_fills_omitted_sort_order_integer(seed_user):
     """A raw INSERT that omits ``sort_order`` receives the integer default 0.
 
     Mirrors the boolean case for the integer columns swept by F-068.
-    Uses ``budget.categories.sort_order`` because the parent row
-    needs only ``user_id`` plus group/item names.
+    Uses ``budget.accounts.sort_order`` because the row needs only an owner,
+    a type and a name.
     """
     user_id = seed_user["user"].id
     db.session.execute(db.text(
-        "INSERT INTO budget.categories (user_id, group_name, item_name) "
-        "VALUES (:user_id, 'C25 Group', 'C25 Item')"
-    ), {"user_id": user_id})
+        "INSERT INTO budget.accounts (user_id, account_type_id, name) "
+        "VALUES (:user_id, :type_id, 'C25 Account')"
+    ), {"user_id": user_id, "type_id": seed_user["account"].account_type_id})
     db.session.commit()
     row = db.session.execute(db.text(
-        "SELECT sort_order, is_active FROM budget.categories "
-        "WHERE user_id = :user_id AND group_name = 'C25 Group'"
+        "SELECT sort_order, is_active FROM budget.accounts "
+        "WHERE user_id = :user_id AND name = 'C25 Account'"
     ), {"user_id": user_id}).one()
     assert row.sort_order == 0
     assert row.is_active is True

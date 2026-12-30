@@ -189,7 +189,7 @@ def _group_row(
     # NOWHERE**: that bucket is synthesised by
     # ``spending_analysis.category_names`` for a null-category row and is not a
     # table row at all, so the constraint cannot see it -- and
-    # ``CategoryCreateSchema`` bounds ``group_name`` only by length, so an owner
+    # ``CategorySchema`` bounds ``group_name`` only by length, so an owner
     # may create a real ``Uncategorized: Uncategorized`` and sit two rows with
     # one key in one group. ``category_id`` is the identity and closes it
     # outright; ``item_name`` stays ahead of it so the visible order is still

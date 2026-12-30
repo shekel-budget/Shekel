@@ -411,12 +411,12 @@ def _load_categories_context():
 
     Returns ``grouped`` (group_name -> [category]), the distinct
     ``group_names`` for the add/edit dropdown (5A.4-2), and the
-    ``archived_categories`` list.
+    ``archived_categories`` list, each in no order: the page sorts what it
+    draws.
     """
     all_categories = (
         db.session.query(Category)
         .filter_by(user_id=current_user.id)
-        .order_by(Category.sort_order, Category.group_name, Category.item_name)
         .all()
     )
     active_categories = [c for c in all_categories if c.is_active]

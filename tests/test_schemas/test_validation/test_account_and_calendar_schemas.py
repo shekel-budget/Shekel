@@ -11,7 +11,7 @@ from marshmallow import ValidationError
 from app.services.pay_rhythm import FixedDays
 from app.schemas.validation import (
     AccountCreateSchema,
-    CategoryCreateSchema,
+    CategorySchema,
     LoanAnchorTrueupSchema,
     LoanParamsCreateSchema,
     PayHistorySchema,
@@ -165,40 +165,39 @@ class TestPayHistorySchema:
         assert "history_opens_on" in exc.value.messages
 
 
-# ── CategoryCreateSchema ─────────────────────────────────────────────
+# ── CategorySchema ───────────────────────────────────────────────────
 
 
-class TestCategoryCreateSchema:
-    """Tests for CategoryCreateSchema."""
+class TestCategorySchema:
+    """Tests for CategorySchema."""
 
     def test_valid_data(self):
-        """Valid category data loads with sort_order default."""
-        data = CategoryCreateSchema().load({
+        """A group and an item load as given."""
+        data = CategorySchema().load({
             "group_name": "Auto",
             "item_name": "Car Payment",
         })
-        assert data["group_name"] == "Auto"
-        assert data["sort_order"] == 0  # Default.
+        assert data == {"group_name": "Auto", "item_name": "Car Payment"}
 
     def test_missing_required_field(self):
         """Missing group_name raises ValidationError."""
         with pytest.raises(ValidationError) as exc:
-            CategoryCreateSchema().load({
+            CategorySchema().load({
                 "item_name": "Rent",
             })
         assert "group_name" in exc.value.messages
 
 
-# ── TestCategoryCreateSchemaBoundary ────────────────────────────────
+# ── TestCategorySchemaBoundary ──────────────────────────────────────
 
 
-class TestCategoryCreateSchemaBoundary:
-    """Boundary tests for CategoryCreateSchema field length limits."""
+class TestCategorySchemaBoundary:
+    """Boundary tests for CategorySchema field length limits."""
 
     def test_group_name_at_max_length(self):
         """group_name of exactly 100 characters passes Length(max=100) validation."""
         long_name = "G" * 100
-        data = CategoryCreateSchema().load({
+        data = CategorySchema().load({
             "group_name": long_name,
             "item_name": "Test",
         })
@@ -208,7 +207,7 @@ class TestCategoryCreateSchemaBoundary:
         """group_name of 101 characters fails Length(max=100) validation."""
         long_name = "G" * 101
         with pytest.raises(ValidationError) as exc:
-            CategoryCreateSchema().load({
+            CategorySchema().load({
                 "group_name": long_name,
                 "item_name": "Test",
             })
@@ -221,7 +220,7 @@ class TestCategoryCreateSchemaBoundary:
         # in templates ({{ name }} auto-escapes by default). Verify template
         # escaping separately.
         """
-        data = CategoryCreateSchema().load({
+        data = CategorySchema().load({
             "group_name": "<img src=x onerror=alert(1)>",
             "item_name": "Test",
         })

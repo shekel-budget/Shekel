@@ -535,6 +535,22 @@ round 4 of the mockup is the reference and this section wins where they differ.
   and R-HD, only where the class has members), the keyboard hints in mono (`j`/`k` move, Enter OK,
   `o` open, `z` undo), and the primary **Apply N OK'd**. Apply posts the OK'd cards through the
   existing reviewed-pass door and re-renders the tab with the receipt at its top.
+- **What OK'd means, since 2026-12-29** (ruling#7666, step#1928), where it differs from the items
+  above: an edit in the opened card states what Apply does with it, as a press of its tab's button
+  does; the control then reads that act (`✓ Add`), and the same mark is on its tab and its button;
+  looking at another tab changes nothing; pressing the button again changes nothing, and
+  **Leave out** takes the card back; Enter in a box applies nothing. The card's sentence says that
+  act and what was picked for it ("**Add** to a new envelope Snacks"), or what is still missing
+  ("**Add** with no envelope picked yet"). A card edited and then left out says what its OK would
+  now do; one with no OK says again the sentence it was drawn with. The sweeps leave alone any card
+  edited, pressed or left out by hand. A click on a button, a tab or an answer leaves the arrow keys
+  to scroll the page, and `j`, `k`, `o` and Enter go on from the card last worked in.
+- **A card Apply refuses, since 2026-12-30** (task#7669), comes back open on the tab it was left on
+  where it waits for something only its owner can say: a refused Add or Transfer, and a Match whose
+  difference nobody said what to do with, or whose payment may already be in a typed balance. It
+  holds what was picked, sends nothing until it is edited or its button is pressed again, and has no
+  OK, since its sentence is the app's suggestion. A Match refused for anything else is drawn as a
+  fresh page draws it.
 - **The receipt** is the existing pass receipt, unchanged in content: what landed, every refusal in
   the service's words, per-item undo.
 - **Amber** appears on a card only where money is at risk (a suggested Add whose envelope already

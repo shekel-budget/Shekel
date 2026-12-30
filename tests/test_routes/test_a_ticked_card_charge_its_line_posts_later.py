@@ -24,7 +24,7 @@ from tests._card_charges import (
 )
 from tests._card_terms import a_visa
 from tests._events import BankDay, HowKnown
-from tests._statement_forms import form_fields, reconcile_form_fields
+from tests._statement_forms import form_fields, pressing, reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests._typed_balances import true_up_card
 
@@ -72,10 +72,9 @@ def test_it_is_owed_once(auth_client, seed_user, seed_periods, charge, box):
     )
     db.session.commit()
     reconcile = f"/accounts/{card.id}/statements/reconcile"
-    matched = auth_client.post(reconcile, data=MultiDict([
-        *reconcile_form_fields(auth_client.get(reconcile).get_data(as_text=True)),
-        ("ok", str(line.id)),
-    ]))
+    matched = auth_client.post(reconcile, data=MultiDict(pressing(
+        reconcile_form_fields(auth_client.get(reconcile).get_data(as_text=True)), line.id,
+    )))
     assert matched.status_code == 200, matched.data[:400]
 
     db.session.expire_all()

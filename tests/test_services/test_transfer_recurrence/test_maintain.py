@@ -417,7 +417,7 @@ class TestTransferMaintain:
             )
             category = Category(
                 user_id=seed_user["user"].id,
-                group_name="Transfers", item_name="Rebalance", sort_order=95,
+                group_name="Transfers", item_name="Rebalance",
             )
             db.session.add(category)
             db.session.flush()

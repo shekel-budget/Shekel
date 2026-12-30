@@ -176,7 +176,6 @@ def _salary_category(user_id: int) -> Category:
         user_id=user_id,
         group_name="Income",
         item_name="Salary",
-        sort_order=0,
     )
     db.session.add(category)
     db.session.flush()

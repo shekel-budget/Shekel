@@ -28,6 +28,6 @@ and @validates_schema cross-field rules.
 | `PaycheckLineCreateSchema` (3)     | Required fields; the frequency count left with its column (salary:R15-b) |
 | `AccountCreateSchema` (3)       | Required fields; @pre_load strips empty optional         |
 | `PayPeriodGenerateSchema` (4)   | Defaults; Range num_periods/cadence; missing start_date  |
-| `CategoryCreateSchema` (2)      | Required fields; sort_order default                      |
+| `CategorySchema` (2)            | Required fields                                          |
 
 **Added: 51 new tests**

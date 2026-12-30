@@ -7,6 +7,7 @@ finds every fixture here by its own name, scope and autouse.
 import bcrypt
 import pytest
 from flask import Flask
+from jinja2 import StrictUndefined, Undefined
 
 from app import create_app, ref_cache, ref_loader, tax_law as app_tax_law
 from app.extensions import db
@@ -85,9 +86,24 @@ def each_request_has_its_own_g():
 
 @pytest.fixture(scope="session", name="app")
 def _app():
-    """Create the Flask application configured for testing."""
-    application = create_app("testing")
-    yield application
+    """Create the Flask application configured for testing.
+
+    **It refuses a name nothing gave a template**, by Jinja's own ``StrictUndefined``, where
+    the app prints one as nothing: a page that lost its words passed every test, as the credit
+    card box in an item's popup did (step#7646).  Only the suite does, since on the app a lost
+    word should cost the word and not the page.  A truth test (``{% if x %}``, ``x or y``)
+    answers as it does in the app: a page asks one about what its route may leave out.
+
+    Set on the ``Flask`` CLASS, as :func:`each_request_has_its_own_g` sets the client, so an
+    app a test builds for itself refuses one too.  Every test runs under this fixture
+    (``own_database`` asks for it), so it stands before any test builds one.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(StrictUndefined, "__bool__", Undefined.__bool__)
+        patch.setattr(
+            Flask, "jinja_options", {**Flask.jinja_options, "undefined": StrictUndefined},
+        )
+        yield create_app("testing")
 
 
 @pytest.fixture(scope="session", autouse=True, name="setup_database")

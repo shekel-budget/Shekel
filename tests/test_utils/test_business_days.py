@@ -22,6 +22,9 @@ every branch the module has:
   fall on a Saturday, Independence Day on a Sunday, and New Year's Day
   2028 falls on a Saturday so its observance lands on **2027**-12-31.
   That last one is why the year holds TWELVE.
+
+The banks' calendar is graded the same way, against the list the Federal
+Reserve publishes (:data:`BANK_CLOSED_DAYS`).
 """
 from datetime import date, timedelta
 
@@ -29,6 +32,8 @@ import pytest
 
 from app.enums import BusinessDayShiftEnum
 from app.utils.business_days import (
+    bank_day,
+    bank_holidays,
     federal_holidays,
     is_business_day,
     shift_to_business_day,
@@ -80,6 +85,110 @@ OBSERVED_HOLIDAYS = {
         date(2027, 11, 25), date(2027, 12, 24), date(2027, 12, 31),
     },
 }
+
+# Every weekday the Federal Reserve Banks close, transcribed 2026-12-30 from the
+# Fed's own list (K.8, federalreserve.gov/aboutthefed/k8.htm), which names each
+# holiday's date and marks the ones on a weekend: "*" a Saturday, when the Banks
+# stay open on the Friday, "**" a Sunday, when they close on the Monday.  So a
+# "*" date has no row here and a "**" one is written as its Monday.
+BANK_CLOSED_DAYS = {
+    2026: {                                      # Independence Day *
+        date(2026, 1, 1), date(2026, 1, 19), date(2026, 2, 16),
+        date(2026, 5, 25), date(2026, 6, 19), date(2026, 9, 7),
+        date(2026, 10, 12), date(2026, 11, 11), date(2026, 11, 26),
+        date(2026, 12, 25),
+    },
+    2027: {                                      # Juneteenth *, Christmas *
+        date(2027, 1, 1), date(2027, 1, 18), date(2027, 2, 15),
+        date(2027, 5, 31), date(2027, 7, 5), date(2027, 9, 6),
+        date(2027, 10, 11), date(2027, 11, 11), date(2027, 11, 25),
+    },
+    2028: {                                      # New Year's *, Veterans Day *
+        date(2028, 1, 17), date(2028, 2, 21), date(2028, 5, 29),
+        date(2028, 6, 19), date(2028, 7, 4), date(2028, 9, 4),
+        date(2028, 10, 9), date(2028, 11, 23), date(2028, 12, 25),
+    },
+    2029: {                                      # Veterans Day **
+        date(2029, 1, 1), date(2029, 1, 15), date(2029, 2, 19),
+        date(2029, 5, 28), date(2029, 6, 19), date(2029, 7, 4),
+        date(2029, 9, 3), date(2029, 10, 8), date(2029, 11, 12),
+        date(2029, 11, 22), date(2029, 12, 25),
+    },
+    2030: {
+        date(2030, 1, 1), date(2030, 1, 21), date(2030, 2, 18),
+        date(2030, 5, 27), date(2030, 6, 19), date(2030, 7, 4),
+        date(2030, 9, 2), date(2030, 10, 14), date(2030, 11, 11),
+        date(2030, 11, 28), date(2030, 12, 25),
+    },
+}
+
+
+class TestBankHolidays:
+    """Grade the banks' closed days against the Federal Reserve's own list."""
+
+    @pytest.mark.parametrize("year", sorted(BANK_CLOSED_DAYS))
+    def test_matches_the_transcribed_list_exactly(self, year):
+        """The computed year equals the published one, day for day."""
+        assert bank_holidays(year) == BANK_CLOSED_DAYS[year]
+
+    def test_offices_close_a_friday_more_and_nothing_else(self):
+        """The two calendars part on the Friday before a Saturday holiday alone.
+
+        Checked over every year the app's calendar admits: what offices close
+        and banks do not is a Friday whose next day is one of the fixed dates,
+        and there is no day banks close and offices do not.
+        """
+        fixed = {(1, 1), (6, 19), (7, 4), (11, 11), (12, 25)}
+        for year in CALENDAR_YEARS:
+            extra = federal_holidays(year) - bank_holidays(year)
+            assert not bank_holidays(year) - federal_holidays(year), year
+            for day in extra:
+                after = day + timedelta(days=1)
+                assert day.weekday() == 4, day
+                assert (after.month, after.day) in fixed, day
+
+
+class TestBankDay:
+    """The day the bank takes a bill, for each way a bill can go."""
+
+    @pytest.mark.parametrize("before", [True, False])
+    def test_a_day_the_bank_is_open_is_the_day_itself(self, before):
+        """Tuesday, December 1, 2026 is an ordinary day."""
+        assert bank_day(date(2026, 12, 1), before=before) == date(2026, 12, 1)
+
+    @pytest.mark.parametrize(("due", "taken_before", "taken_after"), [
+        # A Saturday and a Sunday.
+        (date(2026, 8, 1), date(2026, 7, 31), date(2026, 8, 3)),
+        (date(2026, 11, 1), date(2026, 10, 30), date(2026, 11, 2)),
+        # The Sunday before Labor Day, Monday September 7.
+        (date(2026, 9, 6), date(2026, 9, 4), date(2026, 9, 8)),
+        # A holiday on a Friday joins the weekend after it.
+        (date(2026, 12, 25), date(2026, 12, 24), date(2026, 12, 28)),
+        # July 4 on a Sunday, kept on the Monday.
+        (date(2027, 7, 4), date(2027, 7, 2), date(2027, 7, 6)),
+        # New Year's Day on a Friday: the year turns inside the closed run.
+        (date(2027, 1, 1), date(2026, 12, 31), date(2027, 1, 4)),
+    ])
+    def test_a_closed_day_goes_to_the_nearest_open_one(
+        self, due, taken_before, taken_after,
+    ):
+        """Each pair read off a calendar and the published holidays."""
+        assert bank_day(due, before=True) == taken_before
+        assert bank_day(due, before=False) == taken_after
+
+    @pytest.mark.parametrize("friday", [
+        date(2026, 7, 3), date(2027, 12, 24), date(2027, 12, 31),
+    ])
+    def test_the_friday_before_a_saturday_holiday_is_open(self, friday):
+        """The bank takes a bill that Friday, when a payday would have moved.
+
+        Also the answer for the holiday itself going before: the bill due on
+        the Saturday is taken on the Friday.
+        """
+        assert bank_day(friday, before=True) == friday
+        assert bank_day(friday, before=False) == friday
+        assert bank_day(friday + timedelta(days=1), before=True) == friday
+        assert not is_business_day(friday)
 
 
 class TestFederalHolidays:

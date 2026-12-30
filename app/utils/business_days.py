@@ -1,19 +1,20 @@
 """
 Shekel Budget App -- Business-Day Calendar
 
-The weekend rule, the computed US federal holiday set, and the ONE
-displacement that moves a date off a day no money moves on.  Pure date
-arithmetic: no Flask, no SQLAlchemy, no clock, so it imports cleanly into
-the pay-calendar package (which is pure by design) and into the recurrence
-engine alike.
+The weekend rule, the computed US holiday sets, and the ONE walk that moves
+a date off a day no money moves on.  Pure date arithmetic: no Flask, no
+SQLAlchemy, no clock, so it imports cleanly into the pay-calendar package
+(which is pure by design) and into the recurrence engine alike.
 
-**One module, two consumers, ruled that way** (``pay_calendar:R-PC47``).
-The pay calendar's projection asks it where a payday really lands when the
-rhythm names a holiday; ``recurrence:R8-d`` asks it the same question for a
-bill's CASH date.  Two copies of "which days is a bank open" would be two
-places for a holiday rule to drift, and the drift would be invisible: both
-copies answer the same thing for most of any year and part company on the
-handful of days the whole feature exists for.
+**Two questions, because two calendars close** (step#1253).  A bill waits
+for the BANK: :func:`bank_day` says which day it takes a bill whose due day
+it is closed on.  A payday is the EMPLOYER's:
+:func:`shift_to_business_day` says where one lands when the rhythm names a
+holiday (``pay_calendar:R-PC47``).  They part on the Friday before a
+holiday that falls on a Saturday, when offices close and banks do not, and
+on nothing else, so the payday's set is BUILT from the banks'
+(:func:`federal_holidays` from :func:`bank_holidays`) and a holiday rule
+has one place to be right.
 
 **The holiday set is what carries this module, and a weekend rule alone
 would be theatre.**  Measured 2026-09-04 against ``shekel-prod-db``, whose
@@ -37,31 +38,25 @@ number states it: N-398's own measurement is against a stated opening of
 year-to-date correctly reads nine; state an earlier opening and it reads
 ten.
 
-**Which calendar this is, said precisely, because two defensible ones
-differ.**  These are the ELEVEN federal holidays of ``5 U.S.C. 6103(a)``.
-The Saturday-to-preceding-Friday rule is ``5 U.S.C. 6103(b)``; the
-Sunday-to-following-Monday one is E.O. 11582 -- two sources, not one, and
-:func:`_observed` applies both.  Together they are the calendar
-``pay_calendar:R-PC47`` names in the words "computed federal holiday set".
+**Which calendars these are.**  Both hold the ELEVEN federal holidays of
+``5 U.S.C. 6103(a)``, and both keep one that falls on a Sunday on the
+Monday after (E.O. 11582).  Federal OFFICES keep one that falls on a
+Saturday on the Friday before (``5 U.S.C. 6103(b)``); the FEDERAL RESERVE,
+whose days are the days a bank can move money, stays open that Friday (its
+holiday list, K.8).  Over 2000-2100 that is **71** days, every one a
+Friday (measured 2026-09-04).
 
-The FEDERAL RESERVE's calendar is not identical to it: the Fed does not
-observe a Saturday holiday on the preceding Friday, so banks settle ACH on
-a day federal offices are closed.  Since a direct deposit rides ACH, that
-is arguably the more accurate calendar for a payday, and it is an open
-question for a later leaf rather than a settled one.  Measured 2026-09-04
-over 2000-2100: the two calendars differ on **71** days, every one of them
-a Friday, and **no** Thursday payday lands differently under either
-convention.  That second figure is an ENUMERATION and not a deduction -- a
-Friday divergence CAN in principle reach a Thursday payday, since ``NEXT``
-from a Thursday holiday lands on the Friday; it happens not to, and an
-earlier draft of this paragraph argued from the weekday alone and was a non
-sequitur.  Changing calendars is a change to :func:`_observed` and to
-nothing else, which is the whole argument for one module.
+A payday keeps the offices' set, the "computed federal holiday set" of
+``pay_calendar:R-PC47``.  Neither calendar is any one employer's: Josh's
+own closes on days of its own (ruling#7745), and no Thursday payday lands
+differently under one than under the other over those years (measured
+2026-09-04).
 
 Inauguration Day is deliberately absent.  It is a federal holiday for
 federal employees in the District of Columbia area only, banks do not
 close, and payroll does not move for it.
 """
+from collections.abc import Callable
 from datetime import date, timedelta
 from functools import cache
 
@@ -90,58 +85,18 @@ SUNDAY = 6
 JUNETEENTH_FIRST_YEAR = 2021
 
 
-def _observed(day: date) -> date:
-    """Return the day a FIXED-DATE federal holiday is observed on.
+def _fixed_date_holidays(year: int) -> "list[date]":
+    """Return the federal holidays *year* holds that are named by their date.
 
-    TWO rules from two sources, not one: a holiday falling on a Saturday is
-    observed the preceding Friday (``5 U.S.C. 6103(b)``), one falling on a
-    Sunday the following Monday (E.O. 11582).  Applied to the five
-    fixed-date holidays only -- the six weekday-anchored ones (Martin
-    Luther King, Jr. Day and the rest) can never land on a weekend, so
-    asking this of them would be a branch no input reaches.
-
-    **This function is the whole of the Federal Reserve divergence** the
-    module docstring names: the Fed applies the Sunday rule and not the
-    Saturday one, which is why the two calendars differ on 71 days over
-    2000-2100 and every one of them is a Friday.
-
-    Args:
-        day: The holiday's statutory date.
-
-    Returns:
-        The date it is observed on, which is *day* itself from Monday to
-        Friday.
-    """
-    if day.weekday() == SATURDAY:
-        return day - timedelta(days=1)
-    if day.weekday() == SUNDAY:
-        return day + timedelta(days=1)
-    return day
-
-
-@cache
-def federal_holidays(year: int) -> "frozenset[date]":
-    """Return every federal holiday OBSERVED within a calendar year.
-
-    Observed rather than statutory, and every returned date falls inside
-    *year*, which is what makes :func:`is_business_day` able to answer from
-    a single year's set.  The two statements are the same rule read from
-    both ends: 2028-01-01 is a Saturday, so New Year's Day 2028 is observed
-    on **2027**-12-31 and belongs to that year's answer and not to 2028's.
-
-    Cached because it is a pure function of one small integer and the
-    projection asks it once per candidate payday, over a horizon far wider
-    than any one screen: the production owner's forward walk to
-    ``CALENDAR_DATE_MAX`` asks 1,888 times and wants 73 distinct years, and
-    the backward one asks 684 more for 27.  The key is bounded by ``date``'s own
-    year domain, so the memo cannot grow without bound, and the value is a
-    frozenset, so no caller can corrupt another's answer.
+    The dates the statute names, before any rule for one that falls on a
+    weekend.  The other six name a weekday, so they never fall on one.
 
     Args:
         year: Calendar year.
 
     Returns:
-        The observed holidays, every one of them dated within *year*.
+        New Year's Day, Independence Day, Veterans Day and Christmas Day, with
+        Juneteenth from :data:`JUNETEENTH_FIRST_YEAR` on.
     """
     statutory = [
         date(year, 1, 1),                          # New Year's Day
@@ -151,28 +106,141 @@ def federal_holidays(year: int) -> "frozenset[date]":
     ]
     if year >= JUNETEENTH_FIRST_YEAR:
         statutory.append(date(year, 6, 19))        # Juneteenth
-    observed = {
-        day for day in map(_observed, statutory) if day.year == year
-    }
-    # New Year's Day of the FOLLOWING year, when the weekend rule pulls its
-    # observance back across the boundary into this one.  Without this the
-    # last working Friday of such a year reads as an ordinary business day.
-    spillover = _observed(date(year + 1, 1, 1))
-    if spillover.year == year:
-        observed.add(spillover)
-    observed.update({
+    return statutory
+
+
+@cache
+def bank_holidays(year: int) -> "frozenset[date]":
+    """Return the weekdays of *year* the banks are closed for a holiday.
+
+    The Federal Reserve's list (K.8): a holiday on a Sunday closes the Monday
+    after, and one on a Saturday closes no weekday at all, so the Friday before
+    it is a day like any other.  A Saturday holiday is therefore absent here:
+    its own day is closed as a weekend.
+
+    Cached because it is a pure function of one small integer, asked once for
+    each day a caller tries.  The key is bounded by ``date``'s own year domain,
+    so the memo cannot grow without bound, and the value is a frozenset, so no
+    caller can corrupt another's answer.
+
+    Args:
+        year: Calendar year.
+
+    Returns:
+        The closed weekdays, every one of them dated within *year*: the latest
+        fixed holiday is December 25, so a Monday after one is never January's.
+    """
+    closed = {
         nth_weekday(year, 1, MONDAY, 3),          # Martin Luther King, Jr.
         nth_weekday(year, 2, MONDAY, 3),          # Washington's Birthday
         last_weekday(year, 5, MONDAY),            # Memorial Day
         nth_weekday(year, 9, MONDAY, 1),          # Labor Day
         nth_weekday(year, 10, MONDAY, 2),         # Columbus Day
         nth_weekday(year, 11, THURSDAY, 4),       # Thanksgiving Day
-    })
-    return frozenset(observed)
+    }
+    for holiday in _fixed_date_holidays(year):
+        if holiday.weekday() == SUNDAY:
+            closed.add(holiday + timedelta(days=1))
+        elif holiday.weekday() < SATURDAY:
+            closed.add(holiday)
+    return frozenset(closed)
+
+
+@cache
+def federal_holidays(year: int) -> "frozenset[date]":
+    """Return every federal holiday OBSERVED by offices within a calendar year.
+
+    The banks' closed days (:func:`bank_holidays`) and the Friday before each
+    holiday that falls on a Saturday, which offices take and banks do not.
+
+    Observed rather than statutory, and every returned date falls inside
+    *year*, which is what makes :func:`is_business_day` able to answer from
+    a single year's set.  The two statements are the same rule read from
+    both ends: 2028-01-01 is a Saturday, so New Year's Day 2028 is observed
+    on **2027**-12-31 and belongs to that year's answer and not to 2028's.
+
+    Cached for :func:`bank_holidays`' reason, and because the projection asks it
+    once per candidate payday, over a horizon far wider than any one screen: the
+    production owner's forward walk to ``CALENDAR_DATE_MAX`` asks 1,888 times
+    and wants 73 distinct years, and the backward one asks 684 more for 27.
+
+    Args:
+        year: Calendar year.
+
+    Returns:
+        The observed holidays, every one of them dated within *year*.
+    """
+    # The FOLLOWING New Year's Day is asked too: kept on a Friday it falls in
+    # this year, and without it the last working Friday of such a year reads
+    # as an ordinary business day.
+    fridays_before = {
+        holiday - timedelta(days=1)
+        for holiday in (*_fixed_date_holidays(year), date(year + 1, 1, 1))
+        if holiday.weekday() == SATURDAY
+    }
+    return bank_holidays(year) | {day for day in fridays_before if day.year == year}
+
+
+def _is_open(day: date, holidays: "Callable[[int], frozenset[date]]") -> bool:
+    """Return whether *day* is a weekday *holidays* does not close.
+
+    Args:
+        day: The day asked about.
+        holidays: The calendar: :func:`bank_holidays` or
+            :func:`federal_holidays`.
+
+    Returns:
+        ``True`` for an open day.
+    """
+    return day.weekday() < SATURDAY and day not in holidays(day.year)
+
+
+def _nearest_open_day(
+    day: date, step: timedelta, holidays: "Callable[[int], frozenset[date]]",
+) -> date:
+    """Return *day*, or the first open day from it in *step*'s direction.
+
+    The one walk off a closed day, for a bill and for a payday alike.
+
+    Args:
+        day: Where to start.
+        step: One day forward or one day back.
+        holidays: The calendar to walk by.
+
+    Returns:
+        The first day at or beyond *day* that *holidays* leaves open.
+    """
+    while not _is_open(day, holidays):
+        day += step
+    return day
+
+
+def bank_day(day: date, *, before: bool) -> date:
+    """Return the day the bank takes money that is due on *day*.
+
+    *day* itself when the banks are open on it, else the nearest day they are
+    open on, before it or after it.
+
+    Args:
+        day: The due day.  The answer may leave the application's calendar by a
+            few days at either end, as :func:`shift_to_business_day`'s may.
+        before: Whether this bank takes this bill ahead of a closed day rather
+            than once it opens again.
+
+    Returns:
+        The day the money moves.
+    """
+    return _nearest_open_day(
+        day, timedelta(days=-1 if before else 1), bank_holidays,
+    )
 
 
 def is_business_day(day: date) -> bool:
-    """Return whether money moves on *day*.
+    """Return whether *day* is one an employer would pay on.
+
+    A PAYDAY's question, by :func:`federal_holidays`.  Which day a bill leaves
+    the bank is :func:`bank_day`'s, and the two calendars differ (the module
+    docstring).
 
     Args:
         day: A calendar day within
@@ -186,16 +254,16 @@ def is_business_day(day: date) -> bool:
     Returns:
         ``True`` for a weekday that is not an observed federal holiday.
     """
-    return day.weekday() < SATURDAY and day not in federal_holidays(day.year)
+    return _is_open(day, federal_holidays)
 
 
 def shift_to_business_day(day: date, shift: BusinessDayShiftEnum) -> date:
-    """Return where *day* really lands under a shift convention.
+    """Return where a PAYDAY on *day* really lands under a shift convention.
 
-    **The ONE displacement**, and the reason this module exists as a shared
-    one.  A rhythm names a nominal day; an employer's convention says what
-    happens when that day is not a business day, and a bill's cash date
-    asks the identical question (``pay_calendar:R-PC47``).
+    A rhythm names a nominal day; an employer's convention says what happens
+    when that day is not a business day (``pay_calendar:R-PC47``).  A bill's
+    question has a calendar and two answers of its own (:func:`bank_day`), and
+    both take :func:`_nearest_open_day`'s one walk.
 
     **It is a DISPLACEMENT of one day and knows nothing about a cadence.**
     The caller keeps its own progression running on NOMINAL days and asks
@@ -251,10 +319,7 @@ def shift_to_business_day(day: date, shift: BusinessDayShiftEnum) -> date:
             f"money dates, so an unrecognised convention is refused rather "
             f"than given the behaviour of whichever arm happens to be last."
         )
-    landing = day + step
-    while not is_business_day(landing):
-        landing += step
-    return landing
+    return _nearest_open_day(day, step, federal_holidays)
 
 
 def earliest_nominal_paid_after(day: date, shift: BusinessDayShiftEnum) -> date:

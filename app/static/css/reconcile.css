@@ -18,10 +18,12 @@
    wrong twice -- it said "exactly one signal" over three, and three over four
    -- so it is a LIST rather than a count.
 
-   THE FOUR VERB TABS ARE A RADIO GROUP, and the rules below are what make
-   them tabs.  That is not a styling preference: the checked member is
-   submitted as the verb the card was OK'd with, so the panel switches with no
-   JavaScript and the act is a fact on the wire rather than script state. */
+   EACH CARD HAS TWO RADIO GROUPS (step#1928, ruling#7666), so it works with no
+   JavaScript.  `.rec-verb` is its four tabs, and says only which pane is shown.
+   `data-rec-act` is what Apply does with it, blank for nothing, and every sign of
+   that on the card (its tint, the pressed control on the summary, the check on a
+   tab and a button, the panel's sentence) is a rule over that group, so none can
+   say another act than the one submitted. */
 
 .rec-hero {
   display: flex;
@@ -193,10 +195,10 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
 .rec-card:hover { border-color: var(--shekel-border-strong); }
 .rec-card.rec-current { border-color: var(--shekel-accent); }
 
-/* OK'd tints the card and takes the accent border.  `:has()` is what lets the
-   state live on the checkbox the door reads rather than on a class some
+/* An act tints the card and takes the accent border.  `:has()` is what lets the
+   state live on the control the door reads rather than on a class some
    script has to keep in step with it. */
-.rec-card:has([data-rec-ok]:checked) {
+.rec-card:has([data-rec-act]:checked:not([value=""])) {
   border-color: var(--shekel-accent);
   background: color-mix(in srgb, var(--shekel-accent) 5%, var(--shekel-surface));
 }
@@ -252,7 +254,8 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
 .rec-sentence { color: var(--shekel-text-secondary); }
 .rec-ink-verb { font-weight: 600; color: var(--shekel-text-primary); }
 .rec-ink-choose { font-weight: 600; color: var(--shekel-accent); }
-.rec-ink-strong { font-weight: 500; color: var(--shekel-text-primary); }
+.rec-ink-strong,
+.rec-ink-typed { font-weight: 500; color: var(--shekel-text-primary); }
 .rec-ink-plain { color: var(--shekel-text-secondary); }
 .rec-ink-muted { color: var(--shekel-text-muted); }
 
@@ -292,16 +295,64 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
 
 .rec-card[open] .rec-caret { transform: rotate(180deg); display: inline-block; }
 
-/* The pressed OK is money green, because it consents to a money act. */
-.rec-ok-btn { white-space: nowrap; }
-
-.btn-check:checked + .rec-ok-btn {
-  color: var(--shekel-done);
-  border-color: var(--shekel-done);
-  background: color-mix(in srgb, var(--shekel-done) 12%, transparent);
+/* THE CONTROL SLOT holds the OK, or once the card has an act the act itself, as
+   wide as the widest of them so the amounts stay in one column down the list
+   (ruling#7666). */
+.rec-ok {
+  min-width: 6.25rem;
+  text-align: right;
 }
 
-.btn-check:checked + .rec-ok-btn::before { content: "\2713\00a0"; }
+.rec-ok-btn,
+.rec-told { white-space: nowrap; }
+
+.rec-told { display: none; }
+
+[data-rec-act][value="match"]:checked ~ .rec-told[data-verb="match"],
+[data-rec-act][value="add"]:checked ~ .rec-told[data-verb="add"],
+[data-rec-act][value="transfer"]:checked ~ .rec-told[data-verb="transfer"],
+[data-rec-act][value="skip"]:checked ~ .rec-told[data-verb="skip"] {
+  display: inline-block;
+}
+
+[data-rec-act]:checked:not([value=""]) ~ .rec-ok-btn { display: none; }
+
+/* The radios are drawn nowhere, so the slot shows where the keyboard is. */
+.rec-ok:has([data-rec-act]:focus-visible) {
+  outline: 2px solid var(--shekel-accent);
+  outline-offset: 2px;
+}
+
+/* THE ACT'S CONTROL IS MONEY GREEN AND CHECKED, on the summary and in the panel,
+   because it consents to a money act.  Bootstrap's own button variables, so its
+   hover and pressed states stay the one colour. */
+.rec-told,
+.rec-card:has([data-rec-act][value="match"]:checked) .rec-cta[data-verb="match"],
+.rec-card:has([data-rec-act][value="add"]:checked) .rec-cta[data-verb="add"],
+.rec-card:has([data-rec-act][value="transfer"]:checked) .rec-cta[data-verb="transfer"],
+.rec-card:has([data-rec-act][value="skip"]:checked) .rec-cta[data-verb="skip"] {
+  /* THE WORDS TAKE THE GREEN MEANT FOR A GREEN TINT, as the grid's Income band
+     does.  In --shekel-done they came to 3.67:1 in an open card in the light
+     theme and 4.42:1 in the dark, under the design language's 4.5:1. */
+  --rec-told-bg: color-mix(in srgb, var(--shekel-done) 12%, transparent);
+  --bs-btn-color: var(--shekel-section-income-text);
+  --bs-btn-border-color: var(--shekel-done);
+  --bs-btn-bg: var(--rec-told-bg);
+  --bs-btn-hover-color: var(--shekel-section-income-text);
+  --bs-btn-hover-border-color: var(--shekel-done);
+  --bs-btn-hover-bg: var(--rec-told-bg);
+  --bs-btn-active-color: var(--shekel-section-income-text);
+  --bs-btn-active-border-color: var(--shekel-done);
+  --bs-btn-active-bg: var(--rec-told-bg);
+}
+
+.rec-told::before,
+.rec-card:has([data-rec-act][value="match"]:checked) .rec-cta[data-verb="match"]::before,
+.rec-card:has([data-rec-act][value="add"]:checked) .rec-cta[data-verb="add"]::before,
+.rec-card:has([data-rec-act][value="transfer"]:checked) .rec-cta[data-verb="transfer"]::before,
+.rec-card:has([data-rec-act][value="skip"]:checked) .rec-cta[data-verb="skip"]::before {
+  content: "\2713\00a0";
+}
 
 /* ── The opened card ────────────────────────────────────────────────── */
 
@@ -337,6 +388,15 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
 }
 
 .rec-verb-shut { color: var(--shekel-text-muted); opacity: 0.65; }
+
+/* The act's own tab, whichever is shown. */
+.rec-card:has([data-rec-act][value="match"]:checked) .rec-verb-tab[data-verb="match"]::after,
+.rec-card:has([data-rec-act][value="add"]:checked) .rec-verb-tab[data-verb="add"]::after,
+.rec-card:has([data-rec-act][value="transfer"]:checked) .rec-verb-tab[data-verb="transfer"]::after,
+.rec-card:has([data-rec-act][value="skip"]:checked) .rec-verb-tab[data-verb="skip"]::after {
+  content: "\00a0\2713";
+  color: var(--shekel-section-income-text);
+}
 
 .rec-pane { display: none; }
 
@@ -451,6 +511,27 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
   margin-left: auto;
 }
 
+.rec-panel-acts > .btn { white-space: nowrap; }
+
+/* What the band says, and Leave out, follow the ACT and not the tab shown. */
+.rec-will,
+.rec-leave { display: none; }
+
+.rec-will strong {
+  font-weight: 600;
+  color: var(--shekel-text-primary);
+}
+
+.rec-card:has([data-rec-act][value="match"]:checked) .rec-will[data-verb="match"],
+.rec-card:has([data-rec-act][value="add"]:checked) .rec-will[data-verb="add"],
+.rec-card:has([data-rec-act][value="transfer"]:checked) .rec-will[data-verb="transfer"],
+.rec-card:has([data-rec-act][value="skip"]:checked) .rec-will[data-verb="skip"] {
+  display: inline;
+}
+
+.rec-card:has([data-rec-act]:checked:not([value=""])) .rec-leave { display: inline-block; }
+.rec-card:has([data-rec-act]:checked:not([value=""])) .rec-untold { display: none; }
+
 /* THE PRIMARY BUTTON FOLLOWS THE CHECKED TAB, keyed by the verb's own value
    and not by position.  The panes above pair by `nth-child` because all four
    are always rendered; only OPEN verbs get a button here, so their positions
@@ -549,7 +630,7 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
   }
 
   .rec-sentence { grid-column: 1 / -1; }
-  .rec-ok { grid-column: 1 / -1; justify-self: end; }
+  .rec-ok { grid-column: 1 / -1; justify-self: end; min-width: 0; }
   .rec-hero { gap: 1.25rem; }
   .rec-provenance { margin-left: 0; text-align: left; }
   .rec-number { font-size: 1.25rem; }

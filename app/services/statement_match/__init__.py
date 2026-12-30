@@ -330,7 +330,7 @@ from ._skipping import (
     unskip_line,
 )
 from ._undisposed import awaiting_review_count
-from ._panel import AddAct, AddTab, MatchCandidates, VerbPanel
+from ._panel import AddAct, AddTab, MatchCandidates, MatchTab, VerbPanel
 from ._opened import (
     MatchAsk,
     MatchReach,
@@ -434,6 +434,7 @@ __all__ = [
     "AddAct",
     "AddTab",
     "MatchCandidates",
+    "MatchTab",
     "MatchAsk",
     "MatchReach",
     "OpenedAsk",

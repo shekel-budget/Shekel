@@ -39,6 +39,7 @@ from tests._statement_forms import (
     card_markup,
     consent_options,
     controls_inside_the_trigger,
+    pressing,
     reconcile_form_fields,
     reconcile_offerable,
 )
@@ -223,7 +224,7 @@ class TestUnanswered:
     def test_its_card_comes_back_open_and_the_next_press_records_it(
         self, client, seed_user, card, balance, payment, script,
     ):  # pylint: disable=too-many-arguments
-        """Open on MATCH, its row still ticked, the question under it, its OK off.
+        """Open on MATCH, its row still ticked, the question under it, nothing pressed.
 
         Pylint: ``too-many-arguments`` -- the fixtures, and whether script runs.
         """
@@ -234,9 +235,9 @@ class TestUnanswered:
         markup = card_markup(page.page, line.id)
         fields = reconcile_form_fields(markup)
         assert f'id="rec-card-{line.id}"\n         open' in markup
-        assert (f"verb-{line.id}", "match") in fields
+        assert (f"tab-{line.id}", "match") in fields
         assert len([name for name, _ in fields if name == f"rows-{line.id}"]) == 1
-        assert "ok" not in dict(fields)
+        assert (f"act-{line.id}", "") in fields
         assert _ASKS in page.pane(line)
         # A page that runs script can search for more rows; one that runs none lists them all.
         assert (f"q-{line.id}" in dict(fields)) is script
@@ -570,14 +571,18 @@ class TestAnAutomaticPayment:
         assert _holds(seed_user, card) == (Decimal("700.00"), Decimal(owes))
 
     def test_with_the_difference_left_open(self, client, seed_user, payoff):
-        """Refused for the $500.00 between them: its question was never asked, so it is shut."""
+        """Refused for the $500.00 between them: back open, its question waiting as it was.
+
+        It came back shut until step#1928's decision of 2026-12-30 on task#7669.
+        """
         line = _line(seed_user, "-300.00")
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-800.00")
         said = page.applies(line)
 
         assert "1 refused" in said
         assert _UNANSWERED not in said
-        assert f'id="rec-card-{line.id}"\n         open' not in page.page
+        assert f'id="rec-card-{line.id}"\n         open' in page.page
+        assert f'data-shown-by="consent-{line.id}-1" hidden disabled>' in page.pane(line)
         assert is_projected(payoff)
 
 
@@ -785,8 +790,8 @@ class TestACraftedAnswer:
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
         posted = BalanceAnswer(balance, True).posted if value == "yes" else value
         response = client.post(reconcile_url(seed_user["account"].id), data=MultiDict(
-            [("csrf_token", "x"), *reconcile_form_fields(page.page),
-             ("ok", str(line.id)),
+            [("csrf_token", "x"),
+             *pressing(reconcile_form_fields(page.page), line.id, "match"),
              (name.format(line=line.id, payment=payment.id), posted)],
         ))
 
@@ -803,7 +808,8 @@ class TestACraftedAnswer:
         line = _line(seed_user)
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
         response = client.post(reconcile_url(seed_user["account"].id), data=MultiDict(
-            [("csrf_token", "x"), *reconcile_form_fields(page.page), ("ok", str(line.id)),
+            [("csrf_token", "x"),
+             *pressing(reconcile_form_fields(page.page), line.id, "match"),
              (f"balance_answer-{line.id}-{other.id}", BalanceAnswer(balance, False).posted)],
         ))
 

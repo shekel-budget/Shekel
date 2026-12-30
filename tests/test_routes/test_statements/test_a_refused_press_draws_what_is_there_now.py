@@ -65,7 +65,7 @@ def test_a_bill_paid_meanwhile_is_not_offered_as_unpaid(
 
     response = auth_client.post(
         f"/accounts/{account_id}/statements/reconcile",
-        data={"ok": str(line.id), f"verb-{line.id}": Verb.SKIP.value},
+        data={f"act-{line.id}": Verb.SKIP.value},
     )
 
     assert response.status_code == 400

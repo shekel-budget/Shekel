@@ -277,6 +277,7 @@ class TestTheReceiptSaysWhichWayTheMoneyWENT:
             assert "$42.00" in item.summary
             assert "$-42.00" not in item.summary
             assert item.amount == Decimal("42.00")
+            assert item.summary.endswith(" as a refund in Amazon.")
 
     def test_an_ordinary_swipe_still_reads_as_money_the_bank_took(self, app, seed_user):
         """The control, so the verb is derived and not hard-coded."""
@@ -296,3 +297,4 @@ class TestTheReceiptSaysWhichWayTheMoneyWENT:
             assert "gave back" not in item.summary
             assert "$10.89" in item.summary
             assert item.amount == Decimal("-10.89")
+            assert item.summary.endswith(" as a purchase in Groceries.")

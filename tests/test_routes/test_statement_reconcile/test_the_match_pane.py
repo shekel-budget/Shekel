@@ -17,7 +17,12 @@ from app.services.row_valuation import settled_figure
 from tests._events import event, in_balance, matches
 from tests._filed_lines import an_envelope, an_unexplained_outflow
 from tests._ledger_rows import a_purchase, a_transaction, an_assertion
-from tests._statement_forms import card_markup, controls_inside_the_trigger, reconcile_form_fields
+from tests._statement_forms import (
+    card_markup,
+    controls_inside_the_trigger,
+    pressing,
+    reconcile_form_fields,
+)
 from tests._statement_rows import a_bank_line, a_sighting, an_import
 from tests._test_helpers import a_later_period
 from tests.test_routes._reconcile_page import (
@@ -174,11 +179,11 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         page = reconcile_page(auth_client, seed_user)
         fields = reconcile_form_fields(page)
 
-        assert (f"verb-{line.id}", "match") in fields, (
+        assert (f"tab-{line.id}", "match") in fields, (
             "the card did not open on MATCH, so this grades the wrong verb"
         )
         response = press_apply(
-            auth_client, seed_user, fields + [("ok", str(line.id))], page,
+            auth_client, seed_user, pressing(fields, line.id), page,
         )
 
         assert response.status_code == 200
@@ -235,7 +240,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         line, txn = self._near_miss(seed_user)
         page = reconcile_page(auth_client, seed_user)
         fields = reconcile_form_fields(page)
-        assert (f"verb-{line.id}", "match") in fields
+        assert (f"tab-{line.id}", "match") in fields
 
         a_sighting(
             seed_user, an_import(seed_user), line,
@@ -244,7 +249,7 @@ class TestAProposedCardAppliesFromThisPageAndItsPaneLoads:
         db.session.commit()
 
         response = press_apply(
-            auth_client, seed_user, fields + [("ok", str(line.id))], page,
+            auth_client, seed_user, pressing(fields, line.id), page,
         )
 
         assert response.status_code == 200

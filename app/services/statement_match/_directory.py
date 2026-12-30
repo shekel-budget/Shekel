@@ -296,6 +296,9 @@ class MerchantDirectory:
             sorts it, and the same set :func:`~._stating.state_rules` checks a
             submission against, so the control cannot offer what the door
             refuses.
+        categories: What the open row offers for a deposit from the merchant
+            and for a new envelope of its own, ``(id, name)``: the owner's
+            active categories, which each of its two lists sorts.
         item_choices: The card's own Interest and Fees items, as the open row
             offers them (:func:`~._item_lines.item_choices_on`), empty on an
             account that is no credit card, for the same reason.
@@ -305,6 +308,7 @@ class MerchantDirectory:
     counts: "tuple[FilterCount, ...]"
     matched_count: int
     templates: "tuple[tuple[int, str], ...]"
+    categories: "tuple[tuple[int, str], ...]"
     item_choices: "tuple[ItemChoice, ...]"
 
     @property
@@ -719,11 +723,9 @@ def merchant_directory(
         owner_id: The user the route proved owns the account.
         account_id: The account whose merchants to list.
         categories: What each of this owner's ACTIVE categories is called,
-            from the one read the route already performs for the open row's
-            picker.  **Passed in rather than read here** so the phrase a closed
-            row prints and the options its open row offers come from one list:
-            a service reading its own would make two statements of *which
-            categories are active* inside one render.
+            read once by the route.  The phrase a closed row prints and the
+            options its open row offers (:attr:`MerchantDirectory.categories`)
+            both come from it.
         asked: What this render was asked for -- the filter, the search, the
             open row and the ceiling (:class:`DirectoryAsk`).  Defaulted to the
             whole account so a caller wanting every merchant states nothing.
@@ -774,5 +776,6 @@ def merchant_directory(
         ),
         matched_count=len(matched),
         templates=offered_answers(view),
+        categories=tuple(categories.items()),
         item_choices=tuple(view.item_choices.values()),
     )

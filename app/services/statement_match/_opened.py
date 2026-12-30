@@ -108,9 +108,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ._dating import row_days
+from ._offers import Correspondence
 from ._panel import MatchCandidates
 from ._preview import preview_hand_build
+from ._sentence import for_proposal
 from ._submission import MatchSubmission, as_reviewed, as_reviewed_line
+from ._variance import difference_refusal
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._dating import RowDays
@@ -119,6 +122,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._preview import DifferenceOption, HandTotals
     from ._reads import CardSubject, ReviewSet
     from ._scope import ReviewScope
+    from ._sentence import Span
     from ._subjects import CandidateRow, RowKind
     from ._submission import ReviewedDifference
 
@@ -179,11 +183,8 @@ class OpenedMatch:
             one value with a maintenance contract.
 
             ``False`` is the scriptless page, and both consequences are
-            user-facing.  The SEARCH box would be inert, its label would offer
-            a widening that cannot happen, and -- because the pane sits inside
-            the Apply form whose only submit is the money button -- pressing
-            Enter in it would PRESS THAT DOOR, which is what ruling **R-BI1**
-            rejected a scriptless search submit to avoid.  The FIGURES would
+            user-facing.  The SEARCH box would be inert, and its label would
+            offer a widening that cannot happen.  The FIGURES would
             be computed once and stale from the first tick, so the consent
             copy has to say what the door will do at the press rather than
             promise a difference that "appears here".  Adversarial review
@@ -230,6 +231,26 @@ class OpenedMatch:
             them.
         """
         return frozenset(self.submitted.subjects)
+
+    @property
+    def says(self) -> "tuple[Span, ...] | None":
+        """Return what the card says once MATCH is its act: the rows drawn ticked.
+
+        By the sentence a tier's own proposal has (:func:`~._sentence.for_proposal`),
+        so a card says one match one way whoever paired it.
+
+        Returns:
+            The spans, or ``None`` where no row is ticked, which is a sentence every
+            card has in common (:func:`~._said.said_of_each_pick`).
+        """
+        offered = () if self.proposal is None else self.proposal.rows
+        ticked = tuple(
+            row for row in (*offered, *self.rows)
+            if (row.kind, row.row_id) in self.ticked
+        )
+        if not ticked:
+            return None
+        return for_proposal(Correspondence(lines=(self.line,), rows=ticked))
 
     def days_of(self, row: "CandidateRow") -> "RowDays":
         """Return what the pane prints about WHEN for *row*, against this line.
@@ -304,6 +325,20 @@ class OpenedMatch:
             ) is not None
             for ask in self._asks
         )
+
+    @property
+    def owes_an_agreement(self) -> bool:
+        """Return whether Apply would refuse this for what was agreed to about its difference.
+
+        By the door's own rule (:func:`~._variance.difference_refusal`): nothing was
+        agreed to, or a figure the ticked rows no longer come to was.
+        """
+        if self.totals is None or not self.totals.states_an_act:
+            return False
+        return difference_refusal(
+            self.totals.sides, len(self.submitted.rows),
+            None if self.consent is None else self.consent.figure,
+        ) is not None
 
     @property
     def openings_asked(self) -> "tuple[OpeningAsk, ...]":

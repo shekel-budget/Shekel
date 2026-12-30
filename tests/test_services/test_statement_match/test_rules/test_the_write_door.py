@@ -69,7 +69,7 @@ class TestStatingARuleMovesNoMoney:
         proved the rendered default separately, in the review queue's own
         ``TestTheCreateArm``; plan step ``bank_import:X-gi-2`` deleted that page
         and the case with it, and the Reconcile card has no *leave this line
-        alone* default to grade -- its OK checkbox is the consent, so the
+        alone* default to grade -- its act is the consent, so the
         rendered-default half is MOOT rather than lost.  What this pins is the
         service half: a placed line is still an offer, and nothing about it
         says the owner accepted anything.

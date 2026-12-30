@@ -15,14 +15,19 @@ from app.models.statement_line_skip import StatementLineSkip
 from tests._events import matches
 from tests._filed_lines import an_unexplained_outflow
 from tests._ledger_rows import a_transaction
-from tests._statement_forms import card_markup, consent_options, reconcile_form_fields
+from tests._statement_forms import (
+    card_markup,
+    choosing,
+    consent_options,
+    pressing,
+    reconcile_form_fields,
+)
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import open_owner_calendar
 from tests.test_routes._reconcile_page import (
     CARD_PAYMENT,
     line_token,
     a_payroll_deposit,
-    choosing,
     match_url,
     opened_page,
     press_apply,
@@ -367,12 +372,10 @@ class TestTheScriptlessPathRECORDSTheMatch:
     this package has shipped before -- a primary arm dead in a browser with
     the suite green.
 
-    **The verb is the trap.**  ``parked_card`` sets ``suggested=Verb.TRANSFER``,
-    so a card scraped and posted verbatim submits ``verb-<line>=transfer`` -- a
-    verb with no door -- and the pass records NOTHING while answering "you
-    pressed OK without choosing what to do with them".  The page now opens the
-    named card on MATCH for exactly that reason, and this case asserts the
-    recorded act rather than the markup.
+    **The verb is the trap.**  A parked payment's own sentence opens on TRANSFER,
+    so a card drawn on that tab offers TRANSFER's button and hides the rows the
+    link was followed for.  The page opens the named card on MATCH for exactly
+    that reason, and this case asserts the recorded act rather than the markup.
     """
 
     def test_open_tick_ok_apply_records_the_group(self, auth_client, seed_user):
@@ -386,15 +389,13 @@ class TestTheScriptlessPathRECORDSTheMatch:
         )
 
         # **THE PAGE'S OWN BYTES, not a hand-built body.**  Everything except
-        # the two ticks and the OK is scraped, so the verb this card submits
-        # is whichever one the PAGE checked -- which is the whole finding:
-        # hand-writing ``verb=match`` grades the door and not the screen, and
-        # a parked card's own suggestion is TRANSFER, a verb with no door.
+        # the two ticks and the press is scraped, and the button pressed is the
+        # one of the tab the PAGE is on -- which is the whole finding:
+        # hand-writing ``act=match`` grades the door and not the screen.
         applied = press_apply(
             auth_client, seed_user,
-            reconcile_form_fields(page)
-            + [(f"rows-{line.id}", token) for token in tokens]
-            + [("ok", str(line.id))],
+            pressing(reconcile_form_fields(page), line.id)
+            + [(f"rows-{line.id}", token) for token in tokens],
             page,
         )
 
@@ -402,20 +403,19 @@ class TestTheScriptlessPathRECORDSTheMatch:
             f"the pass was refused: {applied.status_code}"
         )
         recorded = matches()
-        unnamed = "without choosing what to do" in applied.get_data(as_text=True)
+        unnamed = "with nothing picked" in applied.get_data(as_text=True)
         assert len(recorded) == 1, (
             f"the scriptless pass recorded {len(recorded)} matches, not one; "
             f"the page says: {'no act named' if unnamed else 'nothing'}"
         )
 
     def test_the_named_card_opens_on_match_and_the_others_do_not(self, auth_client, seed_user):
-        """The verb the card is OK'd with IS the tab CSS shows.
+        """The tab the card is drawn on is the one whose button and pane CSS shows.
 
-        A parked payment's own suggestion is TRANSFER, which has no door, so
-        leaving the radio there rendered the rows and hid them -- and recorded
-        nothing when the owner pressed OK.  **The second assertion is the
+        A parked payment's own sentence opens on TRANSFER, and leaving the tab
+        there rendered the rows and hid them.  **The second assertion is the
         control**: without it this passes against a page that opens EVERY card
-        on MATCH, which would change what an untouched card submits.
+        on MATCH.
         """
         line, _ = _a_card_payment_and_a_payback_another_period_holds(seed_user)
 
@@ -423,10 +423,10 @@ class TestTheScriptlessPathRECORDSTheMatch:
         shut = reconcile_page(auth_client, seed_user, "transfers")
 
         assert re.search(
-            rf'id="verb-{line.id}-match"[^>]*\schecked', opened,
+            rf'id="tab-{line.id}-match"[^>]*\schecked', opened,
         ), "the card the link named did not open on its MATCH tab"
         assert re.search(
-            rf'id="verb-{line.id}-transfer"[^>]*\schecked', shut,
+            rf'id="tab-{line.id}-transfer"[^>]*\schecked', shut,
         ), (
             "an unopened parked card no longer opens on the verb its own "
             "suggestion names, so this case cannot tell the two apart"
@@ -506,8 +506,8 @@ class TestARefusedApplyKeepsTheOwnersTicks:
         )
         response = press_apply(
             auth_client, seed_user,
-            reconcile_form_fields(page)
-            + [(f"rows-{line.id}", token_93), ("ok", str(line.id))],
+            pressing(reconcile_form_fields(page), line.id)
+            + [(f"rows-{line.id}", token_93)],
             page, opened=line.id,
         )
         assert response.status_code == 200, (
@@ -569,8 +569,8 @@ class TestARefusedApplyKeepsTheOwnersTicks:
 
         applied = press_apply(
             auth_client, seed_user,
-            reconcile_form_fields(body)
-            + [(f"consent-{line.id}", "-700.00"), ("ok", str(line.id))],
+            pressing(reconcile_form_fields(body), line.id)
+            + [(f"consent-{line.id}", "-700.00")],
             body, opened=line.id,
         )
 
@@ -609,12 +609,10 @@ class TestARefusedApplyKeepsTheOwnersTicks:
             reconcile_url(seed_user["account"].id) + f"?open={line.id}",
             data=MultiDict(
                 [("csrf_token", "x")]
-                + reconcile_form_fields(body)
+                + pressing(reconcile_form_fields(body), line.id)
                 + [
                     (f"consent-{line.id}", "-700.00"),
-                    ("ok", str(line.id)),
-                    ("ok", str(another.id)),
-                    (f"verb-{another.id}", "match"),
+                    (f"act-{another.id}", "match"),
                     (f"rows-{another.id}", "not-a-token"),
                 ]
             ),
@@ -644,9 +642,9 @@ class TestARefusedApplyKeepsTheOwnersTicks:
 
         refused = press_apply(
             auth_client, seed_user,
-            choosing(
+            pressing(choosing(
                 reconcile_form_fields(body), f"rows-{line.id}", token_700,
-            ) + [(f"consent-{line.id}", "-700.00"), ("ok", str(line.id))],
+            ), line.id) + [(f"consent-{line.id}", "-700.00")],
             body, opened=line.id,
         )
 
@@ -721,9 +719,8 @@ class TestARefusedApplyKeepsTheOwnersTicks:
 
         applied = press_apply(
             auth_client, seed_user,
-            choosing(
-                reconcile_form_fields(page), f"verb-{other.id}", "skip",
-            ) + [(f"rows-{opened.id}", token), ("ok", str(other.id))],
+            pressing(reconcile_form_fields(page), other.id, "skip")
+            + [(f"rows-{opened.id}", token)],
             page, opened=opened.id,
         )
 
@@ -757,10 +754,8 @@ class TestARefusedApplyKeepsTheOwnersTicks:
             reconcile_url(seed_user["account"].id) + f"?open={opened.id}",
             data=MultiDict(
                 [("csrf_token", "x")]
-                + choosing(
-                    reconcile_form_fields(page), f"verb-{other.id}", "skip",
-                )
-                + [(f"rows-{opened.id}", "not-a-token"), ("ok", str(other.id))]
+                + pressing(reconcile_form_fields(page), other.id, "skip")
+                + [(f"rows-{opened.id}", "not-a-token")]
             ),
         )
 

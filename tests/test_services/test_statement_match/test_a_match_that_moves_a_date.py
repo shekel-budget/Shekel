@@ -358,7 +358,7 @@ class TestThePageAndTheDoorAgree:
         [card] = [
             card for card in cards_on(page) if card.line.line_id == line.id
         ]
-        [row] = card.panel.proposal.rows
+        [row] = card.panel.match.proposal.rows
         in_the_pane = row_days(row, card.line).moves
 
         accepted = self._accept(seed_user, [row], card.line)

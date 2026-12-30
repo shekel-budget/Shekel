@@ -787,3 +787,24 @@
   opacity: 1;
   cursor: not-allowed;
 }
+
+/* =============================================
+   GOALS WITH MORE THAN THEIR ACCOUNT HOLDS (step#7072)
+   One line over the goals, on /savings and in the dashboard's position
+   tier: the caution role, since no money is wrong and nothing is late.
+   ============================================= */
+.goals-over {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--shekel-warning);
+  border-radius: 0.25rem;
+  background: color-mix(in srgb, var(--shekel-warning) 12%, transparent);
+  font-size: 0.875rem;
+}
+
+.goals-over .bi {
+  color: var(--shekel-warning);
+}

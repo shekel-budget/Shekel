@@ -9,8 +9,10 @@
 
      tracks.goals: [{name, account_name, account_id, is_debt, progress_pct,
        current_balance, target_amount, target_date, pace,
-       projected_completion_date, required_monthly, monthly_contribution}]
-       (current_balance is the figure SHOWN: what a debt owes, CC-5-5d)
+       projected_completion_date, required_monthly, monthly_contribution, over}]
+       (current_balance is the figure SHOWN: what a debt owes, CC-5-5d;
+       over is by how much the goals of a shared account have more than it
+       holds, step#7072, the same on each and said over the first)
      tracks.debt: a route-layer _DebtTrackView | None -- .summary (the
        savings package's DebtSummary value object, passed through WHOLE) and
        .principal_paid_pct (that summary's principal_paid_fraction scaled to
@@ -51,6 +53,9 @@
   </div>
 
   {% for goal in tracks.goals %}
+  {% if goal.over > 0 and loop.changed(goal.account_id) %}
+  {% with over = goal.over, holder = goal.account_name %}{% include "savings/_goals_over.html" %}{% endwith %}
+  {% endif %}
   <div class="track"
        {% if goal.required_monthly is not none and goal.target_date %}
        title="needs {{ money(goal.required_monthly) }}/mo to hit {{ goal.target_date.strftime('%b %Y') }} -- contributing {{ money(goal.monthly_contribution) }}/mo now"

@@ -36,7 +36,12 @@ from app.services.balance_at import BalanceContext
 from app.services.liability_sign import owed, shown_figure
 from app.services.pay_calendar import PeriodWindow
 from app.services.paycheck_calculator import PayLevel
-from app.services.savings_dashboard_service._goal_money import divided, monthly_by_goal
+from app.services.savings_dashboard_service._goal_money import (
+    GOAL_ORDER,
+    AccountGoals,
+    divided,
+    monthly_by_goal,
+)
 from app.services.savings_dashboard_service._tile import (
     TileReading,
     first_tile_day_owing_at_most,
@@ -145,7 +150,7 @@ class GoalProgress:  # pylint: disable=too-many-instance-attributes
     (a published key with no consumer) in a container being typed, so it went
     with the dict rather than being carried into the record.
 
-    Pylint: ``too-many-instance-attributes`` (11/7) -- suppressed because this
+    Pylint: ``too-many-instance-attributes`` (12/7) -- suppressed because this
     is a cohesive per-goal display record read flat by two templates, not an
     object accumulating state.  Every field has a named reader (each was
     counted before the record was written), and there is no cohesive sub-group
@@ -215,6 +220,10 @@ class GoalProgress:  # pylint: disable=too-many-instance-attributes
             on every build (ruling R-CC71), so a back-dated correction moves it.
             ``None`` for a savings goal, which has no start: its progress is
             its balance over its target.
+        account_goals: How the goal's account is divided between its goals
+            (step#7072), :attr:`current_balance` this one's part; the screens
+            draw it once over the account's goals where they share it.
+            ``None`` for a DEBT goal, which holds no money.
     """
 
     goal: SavingsGoal
@@ -228,6 +237,7 @@ class GoalProgress:  # pylint: disable=too-many-instance-attributes
     trajectory: GoalTrajectory
     monthly_contribution: Decimal | None
     start_owed: Decimal | None = None
+    account_goals: AccountGoals | None = None
 
     @property
     def is_debt(self) -> bool:
@@ -272,11 +282,13 @@ def _load_active_goals(user_id):
         user_id: Integer ID of the current user.
 
     Returns:
-        List of active :class:`SavingsGoal` instances.
+        List of active :class:`SavingsGoal` instances, in the order they are
+        drawn (:data:`.._goal_money.GOAL_ORDER`).
     """
     return (
         db.session.query(SavingsGoal)
         .filter_by(user_id=user_id, is_active=True)
+        .order_by(*GOAL_ORDER)
         .all()
     )
 
@@ -349,7 +361,7 @@ def _goal_basics(goal, inputs: _GoalInputs) -> _GoalBasics:
 
 
 def _build_goal_datum(
-    goal, has: Decimal, monthly_contribution, inputs: _GoalInputs,
+    goal, account_goals: AccountGoals, monthly_contribution, inputs: _GoalInputs,
 ) -> GoalProgress:
     """Build the per-goal progress record for one SAVINGS goal.
 
@@ -360,7 +372,8 @@ def _build_goal_datum(
 
     Args:
         goal: The SavingsGoal instance.
-        has: What the goal has of its account (:func:`.._goal_money.divided`).
+        account_goals: What each goal of its account has, this one among them
+            (:func:`.._goal_money.divided`).
         monthly_contribution: What repeats into it a month
             (:func:`.._goal_money.monthly_by_goal`).
         inputs: The build's shared per-owner facts (:class:`_GoalInputs`) --
@@ -372,6 +385,7 @@ def _build_goal_datum(
     """
     basics = _goal_basics(goal, inputs)
     resolved_target = basics.resolved_target
+    has = account_goals.has[goal.id]
 
     required = savings_goal_service.calculate_required_contribution(
         has, resolved_target, basics.remaining_periods,
@@ -410,6 +424,7 @@ def _build_goal_datum(
         has_salary_data=basics.has_salary_data,
         trajectory=trajectory,
         monthly_contribution=monthly_contribution,
+        account_goals=account_goals,
     )
 
 
@@ -567,7 +582,7 @@ def _compute_goal_progress(
         _build_debt_goal_datum(goal, projections.get(goal.account_id), inputs)
         if is_liability_account(goal.account)
         else _build_goal_datum(
-            goal, money[goal.account_id].has[goal.id], contributions[goal.id], inputs,
+            goal, money[goal.account_id], contributions[goal.id], inputs,
         )
         for goal in goals
     ]

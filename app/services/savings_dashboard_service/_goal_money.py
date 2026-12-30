@@ -38,7 +38,29 @@ from app.services.balance_at import BalanceContext
 from app.services.definition_accounts import accounts_of, moves_money_in
 from app.services.goal_splits import shares, side_split_id, splits_of
 from app.services.savings_dashboard_service._tile import TileReading, tile_reading_on
-from app.utils.money import ZERO, round_money
+from app.utils.money import ZERO, percent_complete, round_money
+
+
+#: The order goals are drawn in: each account's together, the goal with the rest after those it
+#: is the rest of, and otherwise as they were made.  Said, because PostgreSQL hands back a row
+#: that was saved since after the others, so money moved between two goals would swap them.
+GOAL_ORDER = (SavingsGoal.account_id, SavingsGoal.takes_the_rest, SavingsGoal.id)
+
+
+@dataclass(frozen=True)
+class GoalPart:
+    """One stretch of an account's bar: a goal's part of its money, or the money no goal has.
+
+    Attributes:
+        goal: The goal, or ``None`` for the money no goal has.
+        has: What it has, which can be below zero.
+        width_pct: Its share of the bar, of 100: of what every part above zero has together, so
+            a part below zero has none and the bar is never longer than it is drawn.
+    """
+
+    goal: SavingsGoal | None
+    has: Decimal
+    width_pct: Decimal
 
 
 @dataclass(frozen=True)
@@ -47,7 +69,8 @@ class AccountGoals:
 
     Attributes:
         reading: The account's balance as its tile shows it, and the day it is as of.
-        goals: Its active goals.
+        goals: Its active goals, as they are drawn: the one with the rest is last
+            (:data:`GOAL_ORDER`).
         has: What each active goal has, by its id.  Any can be below zero: the goal with the
             rest, once the account holds less than the others have, and another once more has
             left it than it had.
@@ -58,6 +81,26 @@ class AccountGoals:
     goals: tuple[SavingsGoal, ...]
     has: dict[int, Decimal]
     left: Decimal
+
+    @property
+    def is_shared(self) -> bool:
+        """Whether the account's money is in more than one place: two goals, or a goal and none.
+
+        A goal alone that has all of its account needs nothing said of how they divide it.
+        """
+        return len(self.goals) > 1 or self.left != ZERO
+
+    @property
+    def parts(self) -> list[GoalPart]:
+        """What the account's bar draws, in order: each goal, then what no goal has, if any."""
+        held = [(goal, self.has[goal.id]) for goal in self.goals]
+        if self.left != ZERO:
+            held.append((None, self.left))
+        whole = sum((has for _, has in held if has > ZERO), ZERO)
+        return [
+            GoalPart(goal=goal, has=has, width_pct=percent_complete(has, whole))
+            for goal, has in held
+        ]
 
     @property
     def the_rest(self) -> SavingsGoal | None:
@@ -107,7 +150,7 @@ def goal_money_of(
             SavingsGoal.user_id == ctx.user_id,
             SavingsGoal.account_id.in_(readings),
             SavingsGoal.is_active.is_(True),
-        ).order_by(SavingsGoal.id),
+        ).order_by(*GOAL_ORDER),
         readings, ctx,
     )
 

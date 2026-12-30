@@ -481,6 +481,107 @@ a.acct-cell__link:focus-visible {
   padding: 0.875rem 1rem 1rem;
 }
 
+/* How the goals of one account divide it, over their cards (step#7072): the
+   balance, one bar in its parts, and the key that names each.  The shades are
+   steps of the accent, never a money state's colour, and no more than an aid:
+   the key names every part, in the bar's order.  The goal with everything else
+   keeps one shade however many others there are. */
+.goal-acct {
+  grid-column: 1 / -1;
+}
+
+.goal-acct__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+.goal-acct__name {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.goal-acct__num {
+  font-size: 1.1875rem;
+  font-weight: 700;
+  color: var(--shekel-number-ink);
+}
+
+.goal-acct__bar {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+  margin: 0.5rem 0 0.4rem;
+  border-radius: 99px;
+  overflow: hidden;
+  background: var(--shekel-surface-raised);
+}
+
+.goal-acct__key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.25rem;
+  font-size: 0.8125rem;
+  color: var(--shekel-text-secondary);
+}
+
+.goal-acct__dot {
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 0.375rem;
+  border-radius: 2px;
+}
+
+.goal-acct__shade--rest {
+  background: var(--shekel-accent-hover);
+}
+
+.goal-acct__shade--0 {
+  background: var(--shekel-accent-light);
+}
+
+.goal-acct__shade--1 {
+  background: color-mix(in srgb, var(--shekel-accent-light) 45%, var(--shekel-number-ink));
+}
+
+.goal-acct__shade--2 {
+  background: color-mix(in srgb, var(--shekel-accent-light) 50%, var(--shekel-surface));
+}
+
+.goal-acct__shade--none {
+  background: var(--shekel-text-muted);
+}
+
+.goal-acct__move {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.625rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.375rem;
+  background: var(--shekel-surface-raised);
+  font-size: 0.875rem;
+}
+
+.goal-acct__move .input-group {
+  width: 8.5rem;
+}
+
+.goal-acct__move .form-select {
+  width: auto;
+  max-width: 100%;
+}
+
+.savings-goals .goals-over {
+  grid-column: 1 / -1;
+}
+
 /* =============================================
    ACCOUNT DETAIL (accounts/cash_detail.html)
    Shares the band vocabulary above (.pulse-canvas / .nw-sky / .nw-hero*

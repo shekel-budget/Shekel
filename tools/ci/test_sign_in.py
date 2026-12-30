@@ -1,6 +1,6 @@
 """The sign-in each of CI's deploys ends with, against a stub of the pages it walks.
 
-CI walks the app's own pages on every pull request (``ci.yml``'s ``image`` job), so what is
+CI walks the app's own pages before every merge (``ci.yml``'s ``image`` job), so what is
 graded here is what a passing stack never shows: that each page leading elsewhere than it should
 is refused, by name.  The codes are checked against RFC 6238's own table.
 """

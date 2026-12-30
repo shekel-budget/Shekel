@@ -12,14 +12,14 @@ module makes about itself:
    another does not moves no OTHER item, which is what a position-based split
    gets wrong.
 2. **The same answer in every process.**  The node id is hashed with SHA-256,
-   not the per-process-salted ``hash()``, so six CI jobs compute one split.  The
+   not the per-process-salted ``hash()``, so every CI job computes one split.  The
    pinned table below was cross-checked with coreutils ``sha256sum`` for two
    of its keys (2026-09-22 and 2026-11-13), so it is not the implementation
    grading itself.
 
 A further class holds ``ci.yml`` and the calendar sweep to the wiring the claims
-depend on: each shard job is handed ITS OWN index (a constant would run one sixth
-of the suite six times, every job green), every index of its count (ruling#5708),
+depend on: each shard job is handed ITS OWN index (a constant would run one twelfth
+of the suite twelve times, every job green), every index of its count (ruling#5708),
 the container tests still run in ``ci.yml``, and no workflow brings back a second
 cluster configuration (ruling ``bank_import:R-BI40``).
 
@@ -235,8 +235,8 @@ class TestCIHandsEveryShardItsOwnShare:
     def test_each_shard_job_is_given_its_own_index_of_the_total(self):
         """``SHEKEL_TEST_SHARD`` is the job's index of the matrix's size.
 
-        A constant here would make every job run the SAME share -- one sixth
-        of the suite, six times, all green -- so the value must come from the
+        A constant here would make every job run the SAME share -- one twelfth
+        of the suite, twelve times, all green -- so the value must come from the
         job's own position.  ``fail-fast`` is off so one red shard cannot
         cancel the rest of the report.
         """
@@ -246,7 +246,7 @@ class TestCIHandsEveryShardItsOwnShare:
             SHARD_ENV: "${{ strategy.job-index }}/${{ strategy.job-total }}",
         }
         assert job["strategy"]["fail-fast"] is False
-        assert len(job["strategy"]["matrix"]["shard"]) == 6
+        assert len(job["strategy"]["matrix"]["shard"]) == 12
 
     def test_each_date_of_the_sweep_runs_every_shard_once(self):
         """Each sweep job runs its own shard of its date, and each date every shard.

@@ -91,30 +91,6 @@ def test_a_purchase_he_gave_a_bank_day(auth_client, seed_user):
     )]}
 
 
-def test_only_the_day_it_was_bought_differs(auth_client, seed_user):
-    """$20.00 he said he bought and saw post on day 5, on two lines, of days 3 and 5.
-
-    It cannot have been bought after the first of them, so its page says day 3.
-    """
-    purchase = bought(
-        a_plan(seed_user, "Groceries", "200.00", is_envelope=True), Decimal("20.00"),
-        day_of(seed_user, 5), bank_day=day_of(seed_user, 5), description="Kroger",
-    )
-    statement = an_import(seed_user)
-    lines = [
-        a_bank_line(seed_user, statement, amount=amount, posted_on=day_of(seed_user, on))
-        for amount, on in (("-12.00", 3), ("-8.00", 5))
-    ]
-    scope = a_scope(seed_user)
-    accept_match(a_submission(scope, lines=lines, entries=[purchase]), scope)
-
-    entered = said_day(seed_user, 5)
-    assert ask_to_undo(auth_client, match_on(lines[0].id)).groups == {BACK: [(
-        "Groceries: Kroger", f"$20.00, bought {entered}, posted {entered}",
-        f"The bank's lines say it was bought {said_day(seed_user, 3)}.",
-    )]}
-
-
 def test_one_side_of_a_transfer(auth_client, seed_user):
     """$50.00 he said moved on day 3, on checking's line of day 5."""
     transfer = create_transfer(
@@ -179,7 +155,7 @@ def test_its_share_of_a_line_two_bills_are_on(auth_client, seed_user):
     [_, water] = [paid(bill, on=day_of(seed_user, 0)) for bill in bills]
     scope = a_scope(seed_user)
     accept_match(a_submission(
-        scope, lines=[line], transactions=bills, residual=Decimal("-5.00"),
+        scope, line=line, transactions=bills, residual=Decimal("-5.00"),
         attributed=(RowKind.SETTLEMENT, water),
     ), scope)
 

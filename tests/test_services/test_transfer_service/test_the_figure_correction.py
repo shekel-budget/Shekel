@@ -14,8 +14,7 @@ from app.extensions import db
 from app.services import transfer_service
 from app.exceptions import ValidationError
 from app.models.amount_ownership import AmountOwnership
-from tests._events import WhoSaid, event_of, share_for
-from tests._test_helpers import typed
+from tests._events import event_of
 
 from ._helpers import _reread
 
@@ -85,14 +84,12 @@ class TestTheFigureCorrectionDoorOnAPair:
             day = event_of(xfer).sides[0].bank_day.day
 
             transfer_service.update_transfer(
-                xfer.id, td["user"].id, figure=typed(Decimal("263.11")),
+                xfer.id, td["user"].id, figure=Decimal("263.11"),
             )
 
             row = _reread(xfer.id)
             moved = event_of(row)
-            assert (moved.amount, share_for(moved, row).said_by) == (
-                Decimal("263.11"), WhoSaid.OWNER,
-            )
+            assert moved.amount == Decimal("263.11")
             for side in moved.sides:
                 assert side.bank_day.day == day, (
                     "a figure correction moved the pair's day"
@@ -160,7 +157,7 @@ class TestTheFigureCorrectionDoorOnAPair:
                     xfer.id, td["user"].id,
                     is_override=True,
                     amount_ownership=AmountOwnership.own(Decimal("999.00")),
-                    figure=typed(Decimal("50.00")),
+                    figure=Decimal("50.00"),
                 )
 
             assert "has nothing to record" in str(exc.value)
@@ -176,28 +173,23 @@ class TestTheFigureCorrectionDoorOnAPair:
                 "the refusal ran AFTER the amount write"
             )
 
-    def test_an_echo_leaves_the_resolved_source_standing(self, app, transfer_data):
+    def test_an_echo_records_nothing(self, app, transfer_data):
         """Re-posting the prefilled figure must not manufacture a correction.
 
-        The figure's source is the only stored signal that a human read a
-        number off a statement, and this form submits every input it renders
-        on every save.  It is the TRANSFER's, its one home since plan step
-        ``balance:X-bi-6-4d-2``'s 4d-4 half (ruling **R-BAL366**), where each
-        side's payment record, read off the transfer's side links since that
-        step (ruling R-BAL167 class 1, plan step balance:X-bi-6-4d-2), carried
-        a copy until then.
+        This form submits every input it renders on every save.
         """
         with app.app_context():
             td = transfer_data
             xfer = self._settled_transfer(td)
-            assert share_for(event_of(xfer), xfer).said_by is WhoSaid.PLAN
+            before, version = event_of(xfer), xfer.version_id
+            assert before.amount == Decimal("250.00")
 
             transfer_service.update_transfer(
-                xfer.id, td["user"].id, figure=typed(Decimal("250.00")),
+                xfer.id, td["user"].id, figure=Decimal("250.00"),
             )
             db.session.flush()
 
-            assert share_for(event_of(xfer), xfer).said_by is WhoSaid.PLAN
+            assert (event_of(xfer), xfer.version_id) == (before, version)
 
     def test_a_settle_still_owns_a_figure_arriving_with_it(self, app, transfer_data):
         """The correction door must not have stolen the SETTLE's figure.
@@ -207,12 +199,7 @@ class TestTheFigureCorrectionDoorOnAPair:
         writes the status, the pair's day and the record as ONE act.  If the
         correction arm had taken it instead, the figure would be written twice
         and the freeze would be resolved after the status flip, where it always
-        answers ``None``.  The record is each side's, read off the transfer's
-        side links since plan step ``balance:X-bi-6-4d-2`` (ruling R-BAL167
-        class 1, plan step balance:X-bi-6-4d-2), and holds the side's day;
-        the figure and who wrote it are the TRANSFER's since that step's 4d-4
-        half (rulings **R-BAL365**, **R-BAL366**), where each record carried
-        a copy until then.
+        answers ``None``.
         """
         with app.app_context():
             td = transfer_data
@@ -240,7 +227,7 @@ class TestTheFigureCorrectionDoorOnAPair:
             # False the moment the settle stops owning it (neutral review,
             # 2026-08-18).
             corrected = transfer_service.settle_transfer(
-                xfer.id, td["user"].id, submitted=typed(Decimal("241.00")),
+                xfer.id, td["user"].id, submitted=Decimal("241.00"),
             )
             db.session.flush()
 
@@ -249,8 +236,6 @@ class TestTheFigureCorrectionDoorOnAPair:
                 "it, so the freeze was resolved after the status flip"
             )
             moved = event_of(xfer)
-            assert (moved.amount, share_for(moved, xfer).said_by) == (
-                Decimal("241.00"), WhoSaid.OWNER,
-            ), "a figure that differs from the plan IS a correction"
+            assert moved.amount == Decimal("241.00")
             for side in moved.sides:
                 assert side.bank_day is not None

@@ -93,7 +93,7 @@ def a_match_that_may_not_be_undone(seed_user, seed_periods):
     )
     db.session.commit()
     scope = a_scope(seed_user, account)
-    act = accept_match(a_submission(scope, lines=[line], transactions=[bill]), scope)
+    act = accept_match(a_submission(scope, line=line, transactions=[bill]), scope)
     db.session.commit()
     restate_account_opening(db.session, account, bill.due_date)
     db.session.commit()

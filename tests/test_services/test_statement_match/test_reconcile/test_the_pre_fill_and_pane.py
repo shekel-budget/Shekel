@@ -156,7 +156,7 @@ class TestTheOpenedPaneIsPricedFromTheAsk:
         line, payback = self._a_card_payment_and_a_payback(seed_user)
         scope = a_scope(seed_user)
         submitted = a_submission(
-            scope, lines=(line,), transactions=(payback,),
+            scope, line=line, transactions=(payback,),
         )
 
         opened = self._opened(
@@ -182,7 +182,7 @@ class TestTheOpenedPaneIsPricedFromTheAsk:
         line, payback = self._a_card_payment_and_a_payback(seed_user)
         scope = a_scope(seed_user)
         stale = a_submission(
-            scope, lines=(line,), transactions=(payback,), residual="-50.00",
+            scope, line=line, transactions=(payback,), residual="-50.00",
         )
 
         opened = self._opened(

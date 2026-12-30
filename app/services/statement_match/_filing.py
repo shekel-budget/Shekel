@@ -331,7 +331,7 @@ def _fresh_line_ids(account_id: int, import_id: int) -> "frozenset[int]":
     Args:
         account_id: The account being imported into, which is the ONE statement
             of whose lines may be reached -- the same account clause
-            :func:`~._resolve.load_lines` applies at the write door, asked here
+            :func:`~._resolve.load_line` applies at the write door, asked here
             so a rule cannot even be offered another account's line.
         import_id: The import that just ran.
 

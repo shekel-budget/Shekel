@@ -74,14 +74,7 @@ from app.audit_infrastructure import (
     require_audit_triggers,
 )
 from app.card_only_infrastructure import CARD_ONLY_RULES, apply_card_only_rule
-from app.deleted_row_infrastructure import (
-    ALL_ARMS as DELETED_ROW_ARMS,
-    apply_deleted_row_infrastructure,
-)
-from app.side_band_infrastructure import (
-    ALL_ARMS as SIDE_BAND_ARMS,
-    apply_side_band_infrastructure,
-)
+from app.event_infrastructure import apply_event_infrastructure
 from app.extensions import db
 from app.level_infrastructure import apply_level_infrastructure
 from app.migration_runner import stamp_head, upgrade_to_head
@@ -117,8 +110,7 @@ def init_fresh_database(connection: Connection) -> None:
     """Create the schema, the integrity infrastructure, and stamp Alembic.
 
     The steps below run in order -- with the append-only, level-within-file,
-    last-sighting, pay-stub, pay-entry, deleted-row and side-record band
-    blocks between 3 and 4, each
+    last-sighting, pay-stub, pay-entry and event blocks between 3 and 4, each
     documented where it runs -- every one on the deploy's ONE connection
     and none of them committing (plan step balance:X-cv):
     :func:`initialise_database` commits them together.  A failure part-way
@@ -142,9 +134,9 @@ def init_fresh_database(connection: Connection) -> None:
        previous bypass-of-audit-triggers behaviour that audit
        finding F-028 documents.
     3. ``apply_opening_infrastructure`` -- materialise
-       ``budget.account_books_opened_on`` and the eight deferred
-       constraint triggers of every arm in ``ALL_ARMS`` that make a
-       settled movement (plan step X-f3c-2b) or a matched bank line dated
+       ``budget.account_books_opened_on`` and the deferred
+       constraint triggers of every arm in ``ALL_ARMS`` that make
+       money said to have moved, or a matched bank line dated,
        on or before its account's books open unstorable, graded from the
        row's side, from the opening's and from the writes that make an
        account a configured loan, whose books open on its origination
@@ -232,25 +224,14 @@ def init_fresh_database(connection: Connection) -> None:
     )
     print("Pay-entry rule ready.")
 
-    # A deleted row takes no money (plan step credit_card:CC-5-4a-4, ruling
-    # R-CC89): a payment or purchase arriving under a deleted row is refused.
-    # Same fresh-DB reason, and every arm for the opening rule's reason: the
-    # stamp below marks every revision that installs one applied without
-    # running it, so this materialises HEAD.
-    print("Applying deleted-row rule (payments and purchases)...")
-    apply_deleted_row_infrastructure(
-        lambda sql: db.session.execute(db.text(sql)), arms=DELETED_ROW_ARMS,
+    # Money that moved is for some plan and has some day, was not spent after its owner says
+    # the bank took it, and is one amount at both accounts of a transfer (step#7254): what no
+    # key of the three tables can hold.  Same fresh-DB reason, same three-caller contract.
+    print("Applying the rules of money that moved...")
+    apply_event_infrastructure(
+        lambda sql: db.session.execute(db.text(sql))
     )
-    print("Deleted-row rule ready.")
-
-    # A payment record stands only under a paid transfer or row (plan step
-    # balance:X-bi-6-4d-2, step#6229): every arm, for the deleted-row rule's
-    # reason above.
-    print("Applying side-record band rule...")
-    apply_side_band_infrastructure(
-        lambda sql: db.session.execute(db.text(sql)), arms=SIDE_BAND_ARMS,
-    )
-    print("Side-record band rule ready.")
+    print("Rules of money that moved ready.")
 
     # A card payment's card, and a Cash back item's, is a credit card (plan
     # step credit_card:CC-6, step#1038).  Same fresh-DB reason, same

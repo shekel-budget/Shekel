@@ -187,8 +187,9 @@ class TestTheGoverningRowIsWhatIsGraded:
             # 2026-09-23).
             db.session.execute(
                 sa.text(
-                    "DELETE FROM budget.transaction_entries "
-                    "WHERE transaction_id = :i"
+                    "DELETE FROM budget.financial_events WHERE id IN ("
+                    "SELECT event_id FROM budget.financial_event_shares "
+                    "WHERE transaction_id = :i)"
                 ),
                 {"i": movement_id},
             )
@@ -275,16 +276,8 @@ class TestTheGoverningRowIsWhatIsGraded:
             )
             db.session.rollback()
 
-    def test_the_purchase_table_carries_the_constraint_too(self, app, seed_user, seed_periods):
-        """The second movement table is attached, graded at the DATABASE tier.
-
-        ``apply_opening_infrastructure`` attaches the movement trigger to
-        ``budget.transaction_entries`` as well as ``budget.transactions``, and
-        every other case for the entries table goes through the Python
-        refusal -- which would still pass if the attachment were dropped from
-        ``_MOVEMENT_TABLES`` or silently failed to re-pin.  Purchases are
-        where the bulk ``query.update()`` writer lives, so the tier that
-        covers it is the one that has to be shown attached.
+    def test_a_purchases_bank_day_is_held_too(self, app, seed_user, seed_periods):
+        """The day a purchase left its account, graded at the DATABASE tier.
 
         Raw SQL on purpose: an ORM write would grade the service rule instead.
         """
@@ -295,11 +288,11 @@ class TestTheGoverningRowIsWhatIsGraded:
                 db.session, seed_user, seed_periods[0], "envelope", "40.00",
                 is_envelope=True,
             )
-            # The purchase is BEFORE the books, which is legal: a purchase DATE
-            # says when the card was swiped and only ``settled_on`` says when
-            # cash moved.  It also has to precede the settle day the
+            # The purchase is BEFORE the books, which is legal: the day it was made
+            # says when the card was swiped and only its bank day says when
+            # cash moved.  It also has to precede the bank day the
             # UPDATE below writes, or
-            # ``ck_transaction_entries_settled_not_before_purchase``
+            # ``ck_financial_events_spent_by_its_stated_day``
             # refuses first and this case would grade that instead.
             made = bought(
                 parent, Decimal("10.00"), opened_on - _ONE_DAY,
@@ -309,7 +302,7 @@ class TestTheGoverningRowIsWhatIsGraded:
 
             db.session.execute(
                 sa.text(
-                    "UPDATE budget.transaction_entries SET settled_on = :d "
+                    "UPDATE budget.financial_event_sides SET stated_bank_day = :d "
                     "WHERE id = :i"
                 ),
                 {"d": opened_on, "i": made.ref},

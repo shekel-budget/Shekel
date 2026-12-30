@@ -74,7 +74,6 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
-from app.enums import MovementFigureSourceEnum
 from app.exceptions import PageOutOfDate, ValidationError
 from app.extensions import db
 from app.models.account import Account
@@ -86,7 +85,6 @@ from app.services.cash_ledger import (
     cash_anchor_facts,
 )
 from app.services.money_moved import payment_of
-from app.services.stated_figure import StatedFigure
 from app.services.transfer_legs import TransferLeg, cell_key, leg_of
 from app.services.transfer_service._already_counted import (
     PaymentCounted,
@@ -104,7 +102,11 @@ from app.services.transfer_service._balance_question import (
     AnswerRefused,
     BalanceAnswer,
 )
-from app.services.transfer_service._card_dates import dated_from, say_it_is_not_in
+from app.services.transfer_service._card_dates import (
+    came_after_id,
+    dated_from,
+    say_it_is_not_in,
+)
 from app.services.transfer_service._could_hold import (
     filled_in_day,
     has_an_amount_of_its_own,
@@ -591,7 +593,7 @@ def _already_recorded(
     ):
         return False
     if not answer.already_in:
-        return transfer.after_balance_id == balance.anchor_id
+        return came_after_id(transfer) == balance.anchor_id
     payment = payment_of(leg_of(transfer, card.id))
     if payment is None or payment.side.balance_id != balance.anchor_id:
         return False
@@ -658,10 +660,7 @@ def _record(
     transfer.after_balance_id = after_balance_id
     settle_transfer(
         transfer.id, transfer.user_id, side_days=sent,
-        submitted=(
-            StatedFigure(amount=amount, source=MovementFigureSourceEnum.TYPED)
-            if payment.asks_amount else None
-        ),
+        submitted=amount if payment.asks_amount else None,
         # The settle's to hear: that account has no day by then to be given.
         opening_answers=openings,
     )

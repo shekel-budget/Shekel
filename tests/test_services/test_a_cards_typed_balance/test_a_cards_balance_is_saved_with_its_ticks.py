@@ -357,7 +357,7 @@ class TestAllOfItOrNone:
         report = _save(card, "850.00", ticked=_ticked(*bought, left_out=[extra.id]))
 
         assert report.outcome is AnchorTrueUpOutcome.COMMITTED
-        assert db.session.get(Transfer, extra.id).after_balance_id == _last_balance(card)
+        assert side_on(event_of(extra), card).after_balance_id == _last_balance(card)
         assert ends_at() == Decimal("150.00")
 
 

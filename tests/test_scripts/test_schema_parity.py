@@ -156,8 +156,8 @@ class TestWhatIsNotCompared:
     def test_a_not_null_constraint_s_name(self):
         """A NOT NULL's name is PostgreSQL's, not the model's: renaming one is no drift."""
         db.session.execute(text(
-            "ALTER TABLE budget.transaction_entries RENAME CONSTRAINT "
-            "transaction_entries_entry_date_not_null TO any_name_at_all"
+            "ALTER TABLE budget.financial_event_shares RENAME CONSTRAINT "
+            "financial_event_shares_owner_id_not_null TO any_name_at_all"
         ))
         assert not _drift()
 

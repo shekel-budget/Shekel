@@ -279,7 +279,8 @@ class TestTheQuestionInThePopup:
     ):
         """Status left Projected and Jan 15 typed: Paid, on both accounts, Jan 15.
 
-        The card's side is in the balance he said had it (a Decision on step#6768).
+        The card's side is in the balance he said had it (a Decision on step#6768), on the day
+        he gave.
         """
         response = _pressed(
             client, extra, "Save", balance_answer=_said(balance, True),
@@ -291,7 +292,7 @@ class TestTheQuestionInThePopup:
         paying, on_the_card = event_of(extra).sides
         assert on_the_card.after_balance_id is None
         assert paying.bank_day == BankDay(_JAN_15, HowKnown.OWNER)
-        assert on_the_card.bank_day == BankDay(_JAN_15, HowKnown.BALANCE)
+        assert on_the_card.bank_day == BankDay(_JAN_15, HowKnown.OWNER)
         assert on_the_card.in_balance_id == balance
         assert _ends_at(seed_user, card) == _IN_IT
 
@@ -480,7 +481,8 @@ class TestThePayingAccountsList:
         """Ticked on checking's Jan 17 statement and in Jan 10's $800.00: it stays in it.
 
         With no date of its own it took checking's day, Jan 17, after the balance: $600.00.
-        The card counts it from its paycheck's first day instead.
+        Two balances had it and nothing else says when it moved, so it had moved by the earlier
+        of the two, on both accounts (step#7254's Decision).
         """
         row = one_off_payment(seed_user, card, seed_periods[0], "200.00", None)
         balance = _typed(card, "800.00", _JAN_10)
@@ -490,7 +492,7 @@ class TestThePayingAccountsList:
         )
 
         assert response.status_code == 200, response.data[:400]
-        assert [day for day, _basis in _days(row)] == [_JAN_17, _JAN_2]
+        assert [day for day, _basis in _days(row)] == [_JAN_10, _JAN_10]
         assert _ends_at(seed_user, card) == _IN_IT
 
 

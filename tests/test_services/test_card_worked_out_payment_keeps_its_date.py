@@ -181,7 +181,7 @@ class TestAWorkedOutPaymentIntoTheCard:
             (_JAN_15, _JAN_16, _JAN_19, _JAN_20),
         ) == (
             {
-                card.id: (_JAN_16, HowKnown.BALANCE),
+                card.id: (_JAN_16, HowKnown.OWNER),
                 seed_user["account"].id: (_JAN_16, HowKnown.OWNER),
             },
             [
@@ -250,7 +250,7 @@ class TestAWorkedOutPaymentIntoTheCard:
             seed_user, card, row, (_JAN_29, _JAN_30, _FEB_1), _FEB_2,
         ) == (
             {
-                card.id: (_JAN_30, HowKnown.BALANCE),
+                card.id: (_JAN_30, HowKnown.OWNER),
                 seed_user["account"].id: (_JAN_30, HowKnown.OWNER),
             },
             [Decimal("-800.00"), Decimal("-300.00"), Decimal("-300.00")],

@@ -63,7 +63,7 @@ _ACT_PREFIX = "act-"
 _ROWS_PREFIX = "rows-"
 
 #: What a card carries its BANK LINE in, AS THE SCREEN SHOWED IT, which its
-#: MATCH and ADD tabs submit: one token per line carrying its id and the day the bank
+#: MATCH and ADD tabs submit: one token carrying its id and the day the bank
 #: said it was made
 #: (:class:`~app.schemas.validation.statements.ReviewedLineField`), since
 #: plan step ``bank_import:X-f6b-2`` (ruling **bank_import:R-BI14**).  The
@@ -73,20 +73,6 @@ _ROWS_PREFIX = "rows-"
 #: ``rows-``' terms.  A page drawn before this step posts no such field, and
 #: the item then names no line: fail-closed, refused by the door as an empty
 #: side rather than read off the key as a line nobody reviewed.
-#:
-#: **Read as a LIST, and that is a declared widening of what the wire
-#: admits.**  Until this step the item's line WAS the key -- one line per
-#: card, structurally -- and plan step ``bank_import:X-gn`` (a match naming a
-#: second bank line) recorded that single-line key as the one thing in its
-#: way.  The token is a list here for ``rows-``' reason (a match names N
-#: lines in the service's own shape, ruling **R-FS**), so a crafted body
-#: carrying two tokens under one key reaches the accept door as a two-line
-#: group: an act the door validates whole (sums, sides, days, the owner's own
-#: lines only, through ``load_lines``' account scope) and the screen does not
-#: yet draw.  Nothing is bounded here, because the bound would be a fence
-#: X-gn (card step#1110) deletes.  A token naming a line OTHER than the key's
-#: is the same act as ticking that line's own card, and is not refused for the
-#: same reason ``rows-`` tokens the pane did not draw are not.
 _LINE_PREFIX = "line-"
 
 #: What a card's MATCH tab carries the owner's CONSENT in, keyed by its BANK
@@ -309,7 +295,8 @@ def reconcile_match_payload(form, key: str) -> dict:
         key: The bank line's id, as submitted.
 
     Returns:
-        The item, carrying ``"answers"`` only where a payment was answered,
+        The item, carrying ``"line"`` only where the body names the line,
+        ``"answers"`` only where a payment was answered,
         ``"openings"`` only where an account's opening balance was, and
         ``"consent"`` only where the consent control submitted a value.
         **Omitted rather than sent as ``None``**, so the schema's own
@@ -318,10 +305,10 @@ def reconcile_match_payload(form, key: str) -> dict:
         empty control must not 400 the act over a field nobody filled in.
 
     """
-    item = {
-        "lines": form.getlist(f"{_LINE_PREFIX}{key}"),
-        "rows": form.getlist(f"{_ROWS_PREFIX}{key}"),
-    }
+    item = {"rows": form.getlist(f"{_ROWS_PREFIX}{key}")}
+    line = form.get(f"{_LINE_PREFIX}{key}")
+    if line:
+        item["line"] = line
     answers = _balance_answers(form, key)
     if answers:
         item["answers"] = answers

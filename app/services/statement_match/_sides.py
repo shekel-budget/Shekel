@@ -53,7 +53,7 @@ class MatchSides:
     subtraction between them, which is the whole of what this value is for.
 
     Attributes:
-        bank: What the statement lines come to, signed, positive INTO the
+        bank: What the statement line comes to, signed, positive INTO the
             account -- the convention ``bank_statement_lines.amount`` uses.
         app: What the owner's own rows come to, on the same convention
             (:attr:`~._subjects.CandidateRow.cash_amount`).
@@ -63,11 +63,12 @@ class MatchSides:
     app: Decimal
 
     @classmethod
-    def of(cls, lines, rows) -> "MatchSides":
-        """Return what *lines* and *rows* come to.
+    def of(cls, line, rows) -> "MatchSides":
+        """Return what *line* and *rows* come to.
 
         Args:
-            lines: The match's bank lines.  **Structurally typed** over
+            line: The match's bank line, or ``None`` where the owner has ticked rows
+                alone.  **Structurally typed** over
                 :class:`~app.models.statement_import.BankStatementLine` and
                 :class:`~._offers.BankLine` alike, both of which expose
                 ``amount``.
@@ -77,9 +78,7 @@ class MatchSides:
             Its :class:`MatchSides`.
         """
         return cls(
-            bank=round_money(
-                sum((line.amount for line in lines), Decimal("0.00")),
-            ),
+            bank=round_money(Decimal("0.00") if line is None else line.amount),
             app=round_money(
                 sum((row.cash_amount for row in rows), Decimal("0.00")),
             ),

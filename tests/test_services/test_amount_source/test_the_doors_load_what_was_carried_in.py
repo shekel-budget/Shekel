@@ -56,7 +56,7 @@ def _source(db_session, row, spent, day):
     if spent is not None:
         bought(row, Decimal(spent), day)
     db_session.flush()
-    db_session.expire(row, ["entries"])
+    db_session.expire(row, ["shares"])
     transaction_service.settle_from_entries(row)
     db_session.flush()
     return row
@@ -66,7 +66,7 @@ def _loaded_but_for_the_purchases(db_session, ids):
     """Return rows *ids*, ascending, holding every input of their price but their purchases.
 
     Each row's definition and its inputs, and the envelopes carried into it, in
-    an emptied session; no row's ``entries``, which a row's own price does not
+    an emptied session; no row's ``shares``, which a row's own price does not
     read and a SOURCE's carry does.
     """
     db_session.expunge_all()
@@ -206,7 +206,7 @@ class TestASourcesDefinitionIsItsOwnInput:
             Transaction, target_id,
             options=[
                 selectinload(Transaction.carried_from, recursion_depth=-1)
-                .options(selectinload(Transaction.entries)),
+                .options(selectinload(Transaction.shares)),
             ],
         )
         _price, load = _DOORS["amounts"]
@@ -248,7 +248,7 @@ class TestASourceInTheSetIsJudgedAsASourceToo:
         )
 
         assert _tables(statements) == [
-            "budget.transactions", "budget.transaction_entries",
+            "budget.transactions", "budget.financial_event_shares",
         ]
         assert priced == {
             ids[0]: Decimal("100.00"), ids[1]: Decimal("160.00"),

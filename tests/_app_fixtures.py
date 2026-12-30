@@ -23,11 +23,7 @@ from tests._seeded_start_states import (
     built_worlds,
     declared_seeded_state,
 )
-from tests._test_helpers import (
-    bind_db_clock_rewriter,
-    step_down_through_the_old_credit_drop,
-    step_down_through_the_transfer_column_drop,
-)
+from tests._test_helpers import bind_db_clock_rewriter
 from tests._worker_database import (
     WORKER_DB_NAME,
     clone_worker_database,
@@ -326,30 +322,6 @@ def own_database(app, request, setup_database):
                 finally:
                     drop_worker_database(WORKER_DB_NAME)
             _profile_write_row(nodeid, timings)
-
-
-@pytest.fixture()
-def below_the_old_credit_drop():
-    """The case's database, stepped down below step#1034's column drop.
-
-    For a case of a revision below ``b7bf7238c785`` that plants or reads the
-    old Credit shape, requested as ``pytest.mark.usefixtures``;
-    :func:`tests._test_helpers.step_down_through_the_old_credit_drop` says what
-    it restores and why it does not come back up.
-    """
-    step_down_through_the_old_credit_drop(db.session)
-
-
-@pytest.fixture()
-def below_the_transfer_column_drop():
-    """The case's database, stepped down below plan step ``balance:X-bi-6-5``'s column drop.
-
-    For a migration case of a lower revision, requested as
-    ``pytest.mark.usefixtures``;
-    :func:`tests._test_helpers.step_down_through_the_transfer_column_drop`
-    says what it restores and why it does not come back up.
-    """
-    step_down_through_the_transfer_column_drop(db.session)
 
 
 @pytest.fixture()

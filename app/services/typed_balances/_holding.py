@@ -307,14 +307,12 @@ class StatementCoverage:
         """Return where the first assertion that may hold money not in *after_balance_id* stands.
 
         The rule of money known NOT to be in one assertion: a payment into
-        a card marked paid after the card's balance was typed (task#5093;
-        :attr:`~app.models.transfer.Transfer.after_balance_id`), or one the paying
-        account's bank had yet to take when that account's was (step#6528;
-        :attr:`~app.models.transaction_entry.TransactionEntry.after_balance_id`).  An
-        assertion closes
-        its own day, so the date rule alone puts a payment made on that day inside
-        it: $800.00 typed Jan 17 and the $800.00 payment marked paid that day, and
-        the card went on owing $800.00.  Past the named assertion it is the date
+        a card marked paid after the card's balance was typed (task#5093), or one
+        the paying account's bank had yet to take when that account's was (step#6528;
+        :attr:`~app.models.financial_event.EventSide.after_balance_id` on either side).
+        An assertion closes its own day, so the date rule alone puts a payment made on
+        that day inside it: $800.00 typed Jan 17 and the $800.00 payment marked paid that
+        day, and the card went on owing $800.00.  Past the named assertion it is the date
         rule, unchanged, so a second balance typed for Jan 17 holds the payment.
 
         Args:
@@ -387,7 +385,7 @@ class StatementCoverage:
             raise RuntimeError(
                 f"clearing link {side.balance_id} names an assertion "
                 f"this account has not made.  The composite foreign key "
-                f"fk_transaction_entries_reconciled_by makes a cross-account "
+                f"fk_financial_event_sides_in_balance makes a cross-account "
                 f"link unwritable, so this is a coverage built for a DIFFERENT "
                 f"account than the line it was asked about."
             )

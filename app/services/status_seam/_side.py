@@ -1,50 +1,30 @@
 """
-Shekel Budget App -- Status seam: a TRANSFER SIDE'S payment record (the Transfer arm).
+Shekel Budget App -- Status seam: what moved for a TRANSFER (the Transfer arm).
 
-Plan step ``balance:X-bi-6-4d-2`` (rulings **R-BAL88**, **R-BAL142**).  A
-transfer's money moves on its two SIDES, and each side's payment record hangs
-off the TRANSFER by a side link (``transaction_entries.expense_transfer_id`` /
-``income_transfer_id``), keyed with the record's account onto that side's
-endpoint.  Until this step each side's record hung off a hidden twin row and
-this seam wrote it through the row's arm (:mod:`._covering`), one call per
-twin, with the twin's own status, day and clearing link copied onto it.  The
-twins carried nothing a side needs: a transfer's status is ONE column on the
-transfer, and a side's day is its record's.  So this arm asks
-``money_writer`` for both sides' records at once, and the transfer writer
-(``transfer_service._status.apply_status_to_all_three``) calls it once per act
-for both sides.
+A paid transfer is one event with a side on each of its two accounts and one amount
+(step#7254), so this arm is told of both sides at once, and the transfer writer
+(``transfer_service._status.apply_status_to_all_three``) calls it once per act.
 
 **What it writes, and the row arm's rule it follows for each fact:**
 
-* the FIGURE and who wrote it, ONCE, on the TRANSFER (plan step
-  ``balance:X-bi-6-4d-2``, rulings **R-BAL365**, **R-BAL366**:
-  :attr:`~app.models.transfer.Transfer.settled_figure_pair`), ``0.00`` for a
-  close of nothing; released when the transfer leaves the band.  A side's record
-  states NO figure (ruling **R-BAL366**,
-  ``ck_transaction_entries_side_record_states_no_figure``): it carries the
-  side's leg label as its name, and the band's figure arm
-  (``app.side_band_infrastructure.FIGURE_ARM``) holds the figure to the
-  records at commit;
-* the DAY and how it is known, for a side its bank or its owner gave one, through
+* **HOW MUCH**, once, on the event;
+* **the DAY each account's bank took it**, for a side its bank or its owner gave one, through
   ``money_writer.state_bank_day``, which decides what a changed day does to the balance the
   side was found in.  A side nobody gave a day stores none, and ``money_moved`` works one
   out as it is read (step#7250);
-* NO RECORD on either side where nothing moved: a payment UNDONE, the transfer
-  leaving the settled band (step#6229, ruling#2030; a revert un-dated both
-  records and kept them until then, ruling **R-BAL61**), and a close at
-  ``$0.00`` (rulings **R-BAL82**, **R-BAL141**).  Both sides' records are taken
-  off the books through the one removal act
-  (:func:`app.services.money_writer.remove`) in ONE call, which refuses where a bank
-  line is matched to either (**ruling#563**).
+* **NOTHING where nothing moved**: a payment UNDONE, the transfer leaving the settled band
+  (step#6229, ruling#2030), and a close at ``$0.00`` (rulings **R-BAL82**, **R-BAL141**).  A
+  transfer that is Paid and has no event is the close at nothing, so no figure is stored to
+  say so.  Both sides go through the one removal act (:func:`app.services.money_writer.remove`)
+  in ONE call, which refuses where a bank line is matched to either (**ruling#563**).
 
-**The transfer's version rises whenever its figure, or a side's record or day,
-nets a change** (developer ruling 2026-08-18, the ``$214.37`` two-tab lost
+**The transfer's version rises whenever its amount or a side's day nets a change**
+(developer ruling 2026-08-18, the ``$214.37`` two-tab lost
 update), since both popups post the transfer's: the writer raises it, whichever
 of those it changed (``money_writer``).
 
-**The tender is the side's endpoint**: a record's account is held to its
-side's endpoint by the side key, so a transfer settle names no tender and a
-new record books on the endpoint.
+**The tender is the side's endpoint**: a side's account is its end of the transfer, so a
+transfer settle names no tender.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask imports;
 mutates in place and never commits; the caller owns the session boundary.
@@ -57,7 +37,6 @@ from datetime import date
 from typing import TYPE_CHECKING, Optional
 
 from app.extensions import db
-from app.models.transfer import Transfer
 from app.services import money_writer
 from app.services.settle_day import SettleDay
 from app.services.status_seam._record import Settlement
@@ -85,11 +64,12 @@ class SideDays:
     Attributes:
         given: The day given for each side, ``(expense, income)``, by its bank or its owner;
             ``None`` for one nobody gave.
-        paid_on: The day it was paid, kept to place such a side; ``None`` out of the band.
+        sent_on: The day a transfer being paid was sent, kept to place a side nobody gave a
+            day.  ``None`` where another day says it, and out of the band.
     """
 
     given: "tuple[SettleDay | None, SettleDay | None]" = (None, None)
-    paid_on: date | None = None
+    sent_on: date | None = None
 
 
 def sync_side_records(
@@ -99,7 +79,7 @@ def sync_side_records(
     days: SideDays,
     settlement: Optional[Settlement],
 ) -> None:
-    """Keep a transfer's two side records in step with the act its writer is applying.
+    """Keep what moved for a transfer in step with the act its writer is applying.
 
     Called by the transfer writer BEFORE it writes the transfer's own status
     (``status_seam.apply_status_change``), so the transfer's ``status_id`` is
@@ -110,38 +90,35 @@ def sync_side_records(
 
     * **neither before nor after in the settled band** -- a cancel of a
       Projected transfer: nothing moves;
-    * **out of the band** -- the payment is undone: both sides' records are
-      taken off the books and the transfer's figure goes with them;
-    * **in the band with a record** -- a settle or a figure correction: the
-      transfer carries the figure and each side's record its own day (a new
-      record when the side holds none), or, for a ``$0.00`` figure, neither
-      side keeps one;
-    * **in the band with none** -- each side's record follows its day: a day
+    * **out of the band** -- the payment is undone: both sides are taken off the books;
+    * **in the band with a record** -- a settle or a correction: the event carries the
+      amount and each side its own day (a new event when the transfer holds none), or, for a
+      ``$0.00`` amount, the transfer keeps none;
+    * **in the band with none** -- each side follows its day: a day
       correction re-dates it, an identity re-submit moves nothing.
 
     Every refusal runs before the first write, for the seam's reason: a
-    refused act leaves both records untouched.  That includes the books
+    refused act leaves both sides untouched.  That includes the books
     boundary: a day the second side's books do not reach is refused before
     the first side is written (the cp2a review's L1, measured: a settle naming
     the from-side's day onto a to-side whose books open later left the new
     from-side record staged when the to-side was refused).  What a matched bank
     line refuses is the writer's own to say (``money_writer``), so it comes from
-    the act itself: before either record is taken off, and before the figure or
+    the act itself: before either side is taken off, and before the amount or
     that side's day is written.
 
     Args:
         legs: The transfer's ``(expense, income)`` legs
-            (``transfer_legs.transfer_side_leg``), each reading its side's
-            record LIVE off the transfer's list for that side
-            (**ruling#1984**), ``None`` when the side holds none -- so a record
-            this act appends or takes out is what a later read sees.
+            (``transfer_legs.transfer_side_leg``), each reading its side LIVE off the
+            transfer's event (**ruling#1984**), ``None`` when there is none -- so what
+            this act records or takes out is what a later read sees.
         new_status_id: The ``ref.statuses.id`` the transfer is moving to --
             its current one for a correction.
-        days: What the act leaves each side saying of its day, and the day the
-            transfer was paid; no day out of the band.
+        days: What the act leaves each side saying of its day, and the day a transfer being
+            paid was sent; no day out of the band.
         settlement: WHAT moved, when the act records a settle; ``None``
-            states no figure, so a transfer staying in the band keeps the one
-            it stores and one leaving it holds none.
+            states no amount, so a transfer staying in the band keeps its own
+            and one leaving it holds none.
 
     Raises:
         ValidationError: When a day is stated beside a status that settles
@@ -150,7 +127,7 @@ def sync_side_records(
             beside a status that settles nothing, or a record would be written
             under a deleted transfer (ruling **R-CC89**).
         MatchedToABankLine: When a bank line is matched to either side and the act
-            would change what it says: the figure, that side's day, or that the
+            would change what it says: the amount, that side's day, or that the
             money moved.
         ValueError: When the transfer ENTERS the settled band with no
             *settlement* -- a programming error, as for a row.
@@ -168,8 +145,8 @@ def sync_side_records(
             "settlement record. A settle states what moved as well as when: "
             "pass settlement=Settlement(...)."
         )
-    # Neither end in the band: no record moves, so none is read (the writer
-    # asks the same predicate before it loads the sides' records).
+    # Neither end in the band: nothing moves, so nothing is read (the writer
+    # asks the same predicate before it loads the sides).
     if not touches_settled_band(transfer, new_status_id):
         return
     held = _held_ids(legs)
@@ -177,10 +154,11 @@ def sync_side_records(
         # A ``$0.00`` close holds none to date.
         _state_days(held, days.given)
     elif settlement is None or settlement.amount == 0:
-        _take_sides_off(transfer, held, settlement)
+        if held:
+            money_writer.remove(held)
     elif held:
         _state_days(held, days.given)
-        money_writer.edit(held[0], figure=_figure_of(settlement))
+        money_writer.edit(held[0], amount=settlement.amount)
     else:
         money_writer.record(
             transfer,
@@ -194,26 +172,21 @@ def sync_side_records(
             ],
             # By the owner: the seam records it on their behalf.
             money_writer.NewEvent(
-                _figure_of(settlement), by_user_id=transfer.user_id, own_day=days.paid_on,
+                settlement.amount, by_user_id=transfer.user_id, own_day=days.sent_on,
             ),
         )
 
 
 def _held_ids(legs: "tuple[TransferLeg, TransferLeg]") -> list[int]:
-    """Return the ids of the records the sides hold, by which the writer is told of them.
+    """Return the ids of the transfer's two sides, by which the writer is told of them.
 
-    A record this same save made has none until it is flushed.  Only then is there a flush: a
+    A side this same save made has none until it is flushed.  Only then is there a flush: a
     save that corrects a payment writes its transfer once.
     """
     held = held_records(legs)
     if any(record.id is None for record in held):
         db.session.flush()
     return [record.id for record in held]
-
-
-def _figure_of(settlement: Settlement) -> money_writer.Figure:
-    """Return what *settlement* says moved, and who said so."""
-    return money_writer.Figure(settlement.amount, settlement.source)
 
 
 def _state_days(
@@ -226,25 +199,3 @@ def _state_days(
     """
     if held:
         money_writer.state_bank_day(dict(zip(held, days, strict=True)))
-
-
-def _take_sides_off(
-    transfer: Transfer, held: list[int], settlement: Settlement | None,
-) -> None:
-    """Take both sides' records off the books: the payment is undone, or moved nothing.
-
-    A payment undone keeps none (step#6229), and nor does a ``$0.00`` close
-    (rulings **R-BAL82**, **R-BAL141**: no day and no link either).  Both in ONE
-    call of the one removal act, and then what the transfer says of a close at
-    nothing: who said so, or that it is unpaid again.
-
-    Args:
-        transfer: The transfer.
-        held: Its sides' records: none where it was closed at ``$0.00``.
-        settlement: The ``$0.00`` close, or ``None`` where the payment is undone.
-    """
-    if held:
-        money_writer.remove(held)
-    money_writer.close_at_nothing(
-        transfer, None if settlement is None else settlement.source,
-    )

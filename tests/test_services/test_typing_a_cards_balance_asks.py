@@ -320,7 +320,7 @@ class TestWhatIsRecorded:
         balance = _balance_for(card, _JAN_10)
         assert event_of(extra).sides == (
             Side(seed_user["account"].id, None, BankDay(_JAN_6, HowKnown.OWNER)),
-            Side(card.id, balance, BankDay(_JAN_6, HowKnown.BALANCE)),
+            Side(card.id, balance, BankDay(_JAN_6, HowKnown.OWNER)),
         )
         paid = db.session.get(Transfer, extra.id)
         assert (paid.status_id, balance_it_is_not_in(paid, card)) == (
@@ -424,7 +424,7 @@ class TestABalanceForAnEarlierDay:
         assert asked_of != _balance_for(card, _JAN_17)
         if answer[0]:
             assert side_on(event_of(late), card) == Side(
-                card.id, asked_of, BankDay(_JAN_5, HowKnown.BALANCE),
+                card.id, asked_of, BankDay(_JAN_5, HowKnown.OWNER),
             )
         else:
             assert (is_projected(late), late.after_balance_id) == (True, asked_of)

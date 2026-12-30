@@ -4,10 +4,9 @@ Shekel Budget App -- Transfer Service: the DELETE verb
 Removing a transfer for good.  Hiding one with its archived item is another act, which
 takes nothing off the books (:func:`~app.services.transfer_service.hide_transfer`).
 
-The ORDER inside is the whole of the module: every record the pair holds
-goes off the books through the one removal act and is flushed before the
-transfer goes, because the side keys are NO ACTION and a transfer still holding
-a record refuses its own delete.
+The ORDER inside is the whole of the module: its payment goes off the books through the
+one removal act and is flushed before the transfer goes, because the key between them is
+NO ACTION and a transfer still holding a payment refuses its own delete.
 
 Flask-isolated like the rest of the package: plain data in, ORM rows out, no
 ``request`` / ``session`` imports.  Flushes; does NOT commit.
@@ -16,12 +15,7 @@ Flask-isolated like the rest of the package: plain data in, ORM rows out, no
 import logging
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
-from app.models.transfer import Transfer
-from app.services import (
-    money_writer,
-    transfer_legs,
-)
+from app.services import money_writer
 from app.services.deleted_occurrences import remember
 from app.services.transfer_service._validation import _get_transfer_or_raise
 from app.utils.log_events import (
@@ -73,26 +67,15 @@ def delete_transfer(transfer_id: int, user_id: int) -> None:
     """
     xfer = _get_transfer_or_raise(transfer_id, user_id, allow_deleted=True)
 
-    # Both sides' records go through the ONE act that takes a movement off the
-    # books (plan step ``credit_card:CC-5-4a-3``, ruling **R-CC54**), which refuses
-    # a matched one (**ruling#563**), and are FLUSHED before the
-    # transfer goes.  Since plan step ``balance:X-bi-6-4d-2`` the records hang
-    # off the TRANSFER by side keys that are NO ACTION (ruling **R-CC64**), so
-    # a transfer still holding one REFUSES its own delete, and an order that
-    # went wrong here would fail loud rather than cascade.
-    #
-    # **Which movements go is asked of ``transfer_legs``** (leaf
-    # ``balance:X-bi-6-4d-1``): every record either side of the transfer
-    # holds by its side key -- the scope the side keys, NO ACTION on delete,
-    # would refuse the delete for -- through the one join.  In movement-id
-    # order, so the act walks them deterministically.
-    held = (
-        transfer_legs.held_transfer_entries(Transfer.id == transfer_id)
-        .order_by(TransactionEntry.id)
-        .all()
-    )
-    money_writer.remove([record.id for record in held], plans_leaving=[xfer])
-    db.session.flush()
+    # Its payment goes through the ONE act that takes money off the books (plan step
+    # ``credit_card:CC-5-4a-3``, ruling **R-CC54**), which refuses a matched one
+    # (**ruling#563**), and is FLUSHED before the transfer goes: the key from the event
+    # to its transfer is NO ACTION (ruling **R-CC64**), so a transfer still holding one
+    # REFUSES its own delete, and an order that went wrong here would fail loud rather
+    # than cascade.
+    if xfer.event is not None:
+        money_writer.remove([side.id for side in xfer.event.sides], plans_leaving=[xfer])
+        db.session.flush()
 
     # The loan a deleted payment leaves owes it nothing: the loan's walk reads
     # its payment set as the transfers INTO it, as they stand, so the later

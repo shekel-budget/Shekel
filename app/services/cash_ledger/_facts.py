@@ -51,7 +51,7 @@ class AnchorPoint:
 
     Attributes:
         anchor_id: The ``budget.account_anchor_history`` row's own id -- the
-            value a cleared line NAMES (``reconciled_by_id``, ruling **R-FL**,
+            value a cleared line NAMES (``in_balance_id``, ruling **R-FL**,
             plan step X-f3a-1).  The reconcile panel needs the STATEMENT it is
             reconciling against, not merely the day it was true for: two
             assertions can share a day (production carries 3 such days on

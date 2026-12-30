@@ -12,12 +12,12 @@ from sqlalchemy.orm.exc import StaleDataError
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
+from app.models.financial_event import EventSide, FinancialEvent
 from app.models.paycheck_line import PaycheckLine
 from app.models.salary_profile import SalaryProfile
 from app.models.salary_raise import SalaryRaise
 from app.models.savings_goal import SavingsGoal
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
@@ -60,8 +60,8 @@ _VERSIONED_ROWS = [
     ),
     ("budget", "savings_goals", SavingsGoal, "ck_savings_goals_version_id_positive"),
     (
-        "budget", "transaction_entries", TransactionEntry,
-        "ck_transaction_entries_version_id_positive",
+        "budget", "financial_events", FinancialEvent,
+        "ck_financial_events_version_id_positive",
     ),
     ("salary", "salary_profiles", SalaryProfile, "ck_salary_profiles_version_id_positive"),
     ("salary", "salary_raises", SalaryRaise, "ck_salary_raises_version_id_positive"),
@@ -243,9 +243,9 @@ def _a_paycheck_line(seed_user, period):
 
 
 def _a_purchase(seed_user, period):
-    """A purchase under an envelope's row."""
+    """The event of a purchase under an envelope's row."""
     _template, row = _make_envelope_template_and_txn(seed_user, period)
-    return db.session.get(TransactionEntry, _make_entry(row.id).ref)
+    return db.session.get(EventSide, _make_entry(row.id).ref).event
 
 
 def _setting(column, value):
@@ -274,7 +274,9 @@ def _setting(column, value):
     ),
     pytest.param(_a_salary_raise, _setting("percentage", Decimal("0.05")), id="SalaryRaise"),
     pytest.param(_a_paycheck_line, _setting("amount", Decimal("999.99")), id="PaycheckLine"),
-    pytest.param(_a_purchase, _setting("amount", Decimal("99.99")), id="TransactionEntry"),
+    pytest.param(
+        _a_purchase, _setting("description", "Concurrently Renamed"), id="FinancialEvent",
+    ),
 ])
 def test_concurrent_update_raises_stale_data_error(
     app, seed_user, seed_periods, make, change,

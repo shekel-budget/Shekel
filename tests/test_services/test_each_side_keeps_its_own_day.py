@@ -40,7 +40,6 @@ from tests._test_helpers import (
     create_savings_account,
     create_transfer,
     open_books_before_the_first_assertion,
-    typed,
 )
 
 
@@ -219,7 +218,8 @@ class TestAFigureCorrection:
         """Two sides on two days, Checking cleared by a statement; the Actual box re-typed.
 
         The bank's line gives the amount while it is matched (ruling#563), so its match is
-        undone first, which gives back the day of the balance it was ticked in (step#7252).
+        undone first.  The tick is left, which says that Checking's money had moved by that
+        balance's day, though Savings' is typed for two days later (step#7254's Decision).
 
         Until plan step ``balance:X-bi-6-4c-3`` a figure correction ran the
         pair-day repair, re-dating a leg whose day differed from its sibling's
@@ -248,11 +248,11 @@ class TestAFigureCorrection:
             unmatched(line)
 
             transfer_service.update_transfer(
-                xfer.id, owner, figure=typed(Decimal("310.00")),
+                xfer.id, owner, figure=Decimal("310.00"),
             )
             db.session.commit()
 
-            assert _days(xfer) == (BankDay(left, HowKnown.BALANCE), _typed(arrived))
+            assert _days(xfer) == (_borrowed(left), _typed(arrived))
             assert event_of(xfer).sides[0].in_balance_id == anchor.id
 
 

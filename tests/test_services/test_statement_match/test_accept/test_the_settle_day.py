@@ -96,7 +96,7 @@ class TestARedatedSettleLeavesNoMovementBehind:
         line = a_bank_line(
             seed_user, statement, amount="-180.00", posted_on=bank_day,
         )
-        _submit(seed_user, lines=[line], transactions=[txn])
+        _submit(seed_user, line=line, transactions=[txn])
         db.session.flush()
 
         db.session.refresh(txn)
@@ -133,7 +133,7 @@ class TestARedatedSettleLeavesNoMovementBehind:
         line = a_bank_line(
             seed_user, statement, amount="-180.00", posted_on=bank_day,
         )
-        _submit(seed_user, lines=[line], transactions=[txn])
+        _submit(seed_user, line=line, transactions=[txn])
         db.session.flush()
 
         assert _posted_cash_by_day(txn, account) == {
@@ -184,7 +184,7 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
             )
             db.session.flush()
 
-            accepted = _submit(seed_user, lines=[line], entries=[purchase])
+            accepted = _submit(seed_user, line=line, entries=[purchase])
             db.session.flush()
 
             assert event(purchase.ref).side.bank_day == BankDay(
@@ -197,10 +197,9 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
     def test_the_confirmation_keeps_the_clearing_link(self, app, seed_user):
         """A statement that AGREES does not withdraw the one already seen.
 
-        Every settle door releases ``reconciled_by_id`` when the day MOVES, and
-        the predicate is about the day rather than the pair for exactly this
-        case: an observation the bank confirms strengthens the record the link
-        holds instead of contradicting it.
+        The bank says when it posted, never that a typed balance lacked it
+        (``test_what_is_recorded.py`` moves the day both ways): here it confirms the day,
+        which strengthens the record the link holds instead of contradicting it.
         """
         with app.app_context():
             made_on = seed_user["bootstrap_period"].start_date
@@ -215,17 +214,18 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
             )
             db.session.flush()
 
-            _submit(seed_user, lines=[line], entries=[purchase])
+            _submit(seed_user, line=line, entries=[purchase])
             db.session.flush()
 
             assert event(purchase.ref).side.in_balance_id == linked_to
 
-    def test_a_purchase_is_left_entirely_alone(self, app, seed_user):
-        """Matched, undone and matched again, it is written by none of the three.
+    def test_each_act_raises_a_purchases_version_once(self, app, seed_user):
+        """Matched, undone and matched again: three writes of its side, so three of its version.
 
-        A write raises its version, which refuses an edit form drawn before it for
-        nothing.  Between the two matches the bank's day is gone, since nobody gave the
-        purchase one (step#7252's Decision, comment 6444).
+        An edit form drawn before any of them shows another day than it has now, and is
+        refused as out of date (``docs/design/event_model.md`` 6.3).  Between the two matches
+        the bank's day is gone, since nobody gave the purchase one (step#7252's Decision,
+        comment 6444).
         """
         with app.app_context():
             made_on = seed_user["bootstrap_period"].start_date
@@ -244,7 +244,7 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
             before = event(purchase.ref).record.version
             shown = BankDay(bank_day, HowKnown.BANK)
 
-            first = _submit(seed_user, lines=[line], entries=[purchase])
+            first = _submit(seed_user, line=line, entries=[purchase])
             db.session.flush()
             assert event(purchase.ref).side.bank_day == shown
 
@@ -254,9 +254,7 @@ class TestTheBankCanCONFIRMADayThePanelOnlyBOUNDED:
             db.session.flush()
             assert event(purchase.ref).side.bank_day is None
 
-            _submit(seed_user, lines=[line], entries=[purchase])
+            _submit(seed_user, line=line, entries=[purchase])
             db.session.flush()
             assert event(purchase.ref).side.bank_day == shown
-            assert event(purchase.ref).record.version == before, (
-                "a purchase that was there already was written by a match"
-            )
+            assert event(purchase.ref).record.version == before + 3

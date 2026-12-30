@@ -49,11 +49,8 @@ from app.services.statement_match import Afterwards, UndoPlan
 from tests import _csv_builder as build
 from tests._empty import EMPTY_DICT, EMPTY_TUPLE
 from tests._events import event, match_on, matches, payment_of
-from tests._explained import lines_explained_on
 from tests._filed_lines import a_purchase_in_a_minted_envelope
 from tests._ledger_rows import a_transaction
-from tests._match_submission import a_submission
-from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_line_id, an_import
 from tests._test_helpers import capture_sql_statements, create_second_checking
 from tests._undo_outcomes import a_match_that_may_not_be_undone, outcomes
@@ -195,7 +192,7 @@ class TestTheOwnersSkipGoesWithIt:
 
 
 class TestTheMatchIsReleasedWhole:
-    """``fk_statement_match_members_line_account`` refuses the delete otherwise."""
+    """``fk_statement_matches_bank_line`` refuses the delete otherwise."""
 
     def test_the_match_goes_and_its_bill_waits_to_be_paid(self, seed_user):
         """Only the match said it was paid, so it is a plan again."""
@@ -207,41 +204,9 @@ class TestTheMatchIsReleasedWhole:
         removal = _remove(seed_user, line.id)
 
         assert removal.match_released is True
-        assert removal.freed_lines == 0
         assert not matches()
         assert payment_of(txn) is None
         assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-
-    def test_a_match_naming_two_lines_frees_the_other_and_says_so(self, seed_user):
-        """The other line goes back to unexplained and stays recorded.
-
-        A match is one movement; releasing half of it is not a smaller match,
-        so it is released whole, and the act says one other line is
-        unexplained again.
-        """
-        statement = an_import(seed_user)
-        posted = seed_user["bootstrap_period"].start_date
-        kept = a_bank_line(
-            seed_user, statement, amount="-80.00", posted_on=posted,
-            description="ONE",
-        )
-        going = a_bank_line(
-            seed_user, statement, amount="-100.00", posted_on=posted,
-            description="TWO",
-        )
-        txn = a_transaction(seed_user, amount="180.00")
-        scope = a_scope(seed_user)
-        statement_match.accept_match(
-            a_submission(scope, lines=[kept, going], transactions=[txn]),
-            scope,
-        )
-
-        removal = _remove(seed_user, going.id)
-
-        assert removal.freed_lines == 1
-        assert not matches()
-        assert _rows("budget.bank_statement_lines", "id", kept.id) == 1
-        assert lines_explained_on(seed_user["account"].id) == frozenset()
 
     def test_a_row_the_review_created_goes_with_it(self, seed_user):
         """MONEY: the purchase the line became goes, and the figure says so.
@@ -442,10 +407,10 @@ def test_every_figure_of_one_removal(seed_user):
     removal = _remove(seed_user, doomed.id)
 
     assert (
-        removal.imports, removal.match_released, removal.freed_lines,
+        removal.imports, removal.match_released,
         removal.undone, removal.skip_forgotten, removal.anchors_released,
         removal.merchants_forgotten,
-    ) == (2, False, 0, UndoPlan(), True, 2, 1)
+    ) == (2, False, UndoPlan(), True, 2, 1)
 
 
 class TestTheDaysPageReadsEveryLineOfItsDay:

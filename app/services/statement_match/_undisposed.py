@@ -76,7 +76,7 @@ def matched_among(
 
     :func:`skipped_among`'s twin for the other act that answers a line, asked by
     each door before it answers one: a match, an ADD or a TRANSFER through
-    :func:`~._resolve.load_lines`, and a SKIP in :mod:`._skipping`.  The same
+    :func:`~._resolve.load_line`, and a SKIP in :mod:`._skipping`.  The same
     clause narrows the list the page draws (:func:`undisposed`), so a door cannot
     refuse what the page offered.
 
@@ -131,7 +131,7 @@ def skipped_among(
     Plan step ``bank_import:X-gj-4a``.  **The OTHER direction of ruling
     R-HP's "exactly one of the four"**, and it is asked at the one place the
     match doors resolve a submitted line
-    (:func:`~._resolve.load_lines`) rather than in each of them:
+    (:func:`~._resolve.load_line`) rather than in each of them:
     :func:`~._skipping.skip_line` refuses a line a live match answers, and
     without this the same line could be matched AFTER it was skipped and end
     up carrying both answers -- a card on the Explained tab and a card on the

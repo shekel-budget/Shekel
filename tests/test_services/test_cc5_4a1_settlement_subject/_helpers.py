@@ -112,11 +112,11 @@ def _per_day(account_id, scenario_id):
     return sums
 
 
-def _accept(seed_user, account, lines, transactions):
+def _accept(seed_user, account, line, transactions):
     """Accept a match on *account*'s screen naming *transactions* as offered."""
     scope = a_scope(seed_user, account)
     accepted = accept_match(
-        a_submission(scope, lines=lines, transactions=transactions), scope,
+        a_submission(scope, line=line, transactions=transactions), scope,
     )
     db.session.commit()
     return accepted

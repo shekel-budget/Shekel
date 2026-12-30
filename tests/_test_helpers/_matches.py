@@ -15,97 +15,91 @@ from tests._events import bought
 from ._calendar import rows_hydrated
 from ._templates import create_envelope_txn
 
-#: One import, two bank lines it sighted (plan step ``bank_import:X-f6b-1``:
-#: a line is held by its sightings, and the wording is the sighting's) and
-#: one match naming BOTH, in the shape ``statement_match._accept.record_match``
-#: leaves: the group's EARLIEST line posts before the row that explains it
-#: settles.
+#: One import and the bank line it sighted, on account ``:a``.
 #:
-#: **Raw SQL, and ONE copy of it.**  It lived in three test modules
-#: byte-identically until an adversarial test-quality review counted them --
-#: and the query has to agree with
-#: :data:`app.opening_infrastructure.MATCHED_LINE_DAYS_SQL`'s row set, so
-#: three copies were three places for that to drift silently.  That is this
-#: arc's own stated root cause, in its own test suite.
-#:
-#: It is raw because what the cases using it grade IS a database trigger and a
-#: raw-SQL reader; a case grading a DOOR should build its match through
-#: ``accept_match`` instead -- what the DOOR leaves is not what this
-#: builds, and a case grading a door has never seen the row shape a
-#: door produces if it uses this.
-_A_MATCHED_GROUP = """
+#: Raw because what the cases using it grade IS a table, a database trigger or a raw-SQL reader.
+#: A case grading a DOOR builds its match through ``accept_match`` instead
+#: (:func:`tests._events.matched`), and has never seen the state a door leaves if it uses this.
+_A_LINE = """
     WITH import_row AS (
         INSERT INTO budget.statement_imports
                (account_id, user_id, source_id, file_name, file_digest,
                 declared_start, declared_end)
         SELECT :a, :u,
                (SELECT id FROM ref.statement_sources ORDER BY id LIMIT 1),
-               'books-boundary-probe.csv', :digest, :early, :late
+               'matched-line-probe.csv', md5(random()::text || clock_timestamp()::text),
+               :on, :on
         RETURNING id
-    ), line_rows AS (
+    ), line_row AS (
         INSERT INTO budget.bank_statement_lines
                (account_id, posted_on, amount, sequence_in_group)
-        SELECT :a, day.posted_on, -15.96, 0
-          FROM (VALUES (:early), (:late)) AS day(posted_on)
+        SELECT :a, :on, :amount, count(*)
+          FROM budget.bank_statement_lines
+         WHERE account_id = :a AND posted_on = :on AND amount = :amount
         RETURNING id
-    ), sighting_rows AS (
-        INSERT INTO budget.statement_line_sightings
-               (account_id, line_id, import_id, description)
-        SELECT :a, line_rows.id, import_row.id, 'PROBE'
-          FROM import_row, line_rows
     )
-    INSERT INTO budget.statement_match_members
-           (match_id, account_id, bank_statement_line_id)
-    SELECT :match, :a, line_rows.id FROM line_rows
+    INSERT INTO budget.statement_line_sightings (account_id, line_id, import_id, description)
+    SELECT :a, line_row.id, import_row.id, 'PROBE' FROM import_row, line_row
+    RETURNING line_id
 """
 
-#: A match, and the one record it names as taking the rest of its line.
-_A_MATCH_OF_ONE_RECORD = """
-    WITH match_row AS (
-        INSERT INTO budget.statement_matches
-               (account_id, user_id, filed_at_import, rest_entry_id)
-        SELECT account_id, owner_id, :filed, id
-          FROM budget.transaction_entries WHERE id = :record
-        RETURNING id, account_id, rest_entry_id
-    )
-    INSERT INTO budget.statement_match_members
-           (match_id, account_id, transaction_entry_id)
-    SELECT id, account_id, rest_entry_id FROM match_row
-    RETURNING match_id
+#: A match of line ``:line``, whose amount goes to the one share of the record ``:record``.
+_A_MATCH = """
+    INSERT INTO budget.statement_matches
+           (account_id, user_id, filed_at_import, bank_line_id, rest_share_id, rest_event_id)
+    SELECT side.account_id, side.owner_id, :filed, :line, share.id, share.event_id
+      FROM budget.financial_event_sides side
+      JOIN budget.financial_event_shares share ON share.event_id = side.event_id
+     WHERE side.id = :record
+    RETURNING id
 """
 
 #: The plan every purchase of :func:`a_match_of_one_purchase` is for.
 _MATCHED_SPENDING = "Matched spending"
 
 
-def a_match_of(record_id, *, filed_at_import=False):
-    """A match holding one record, and no bank line yet (not committed).
+def a_match_of(record_id, *, on, filed_at_import=False):
+    """A new bank line for exactly what one record moved, matched to it (not committed).
 
-    Straight into the tables, for the tests of those tables: a match must name one of its own
-    records as the one that takes the rest of its line (step#7250), so none is stored empty.
+    Straight into the tables, for the tests of those tables.
 
     Args:
         record_id: The purchase's or payment's id, on the match's own account.
+        on: The day the line posted.
         filed_at_import: Whether an import made the match with no press.
 
     Returns:
         The :class:`~app.models.statement_match.StatementMatch`.
     """
-    return db.session.get(StatementMatch, db.session.execute(
-        text(_A_MATCH_OF_ONE_RECORD), {"record": record_id, "filed": filed_at_import},
-    ).scalar_one())
+    db.session.flush()
+    side = db.session.execute(text(
+        "SELECT account_id, owner_id, (SELECT coalesce(sum(amount), 0) "
+        "FROM budget.financial_event_shares h WHERE h.event_id = side.event_id) AS moved "
+        "FROM budget.financial_event_sides side WHERE id = :record"
+    ), {"record": record_id}).one()
+    line_id = db.session.execute(text(_A_LINE), {
+        "a": side.account_id, "u": side.owner_id, "on": on, "amount": -side.moved,
+    }).scalar_one()
+    match_id = db.session.execute(
+        text(_A_MATCH), {"record": record_id, "line": line_id, "filed": filed_at_import},
+    ).scalar_one()
+    db.session.execute(text(
+        "UPDATE budget.financial_event_sides SET match_id = :match WHERE id = :record"
+    ), {"match": match_id, "record": record_id})
+    db.session.expire_all()
+    return db.session.get(StatementMatch, match_id)
 
 
-def a_match_of_one_purchase(seed_user, account=None, *, filed_at_import=False):
+def a_match_of_one_purchase(seed_user, account=None, *, on=None, filed_at_import=False):
     """A match of a new $25.00 purchase (:func:`a_match_of`), for a test that needs no more of it.
 
-    **The purchase has no bank day**, which no door leaves on a matched one, so that no rule
-    about the day money moved has anything to say of it.
+    **Nobody said when the bank took the purchase**: its line alone says it.
 
     Args:
         seed_user: The seeded user bundle.
         account: The account the match and its purchase are on; the seeded checking one by
             default.  The plan the purchase is for is on Checking whichever it is.
+        on: The day the line posted; the day of the purchase by default.
         filed_at_import: As :func:`a_match_of` takes it.
 
     Returns:
@@ -125,10 +119,13 @@ def a_match_of_one_purchase(seed_user, account=None, *, filed_at_import=False):
     if account is not None:
         # In the table: the door takes no purchase on a loan, whose books a case may be about.
         db.session.execute(text(
-            "UPDATE budget.transaction_entries SET account_id = :account WHERE id = :id"
+            "UPDATE budget.financial_event_sides SET account_id = :account WHERE id = :id"
         ), {"account": account.id, "id": purchase.ref})
         db.session.expire_all()
-    return a_match_of(purchase.ref, filed_at_import=filed_at_import)
+    return a_match_of(
+        purchase.ref, on=period.start_date if on is None else on,
+        filed_at_import=filed_at_import,
+    )
 
 
 def matches_hydrated():
@@ -136,30 +133,17 @@ def matches_hydrated():
     return rows_hydrated(StatementMatch)
 
 
-def match_two_lines(seed_user, account, early, late):
-    """Match two bank lines on *account*, posted *early* and *late*.
+def match_a_line(seed_user, account, on):
+    """Match a bank line on *account*, posted *on*, to a purchase he gave no bank day; commit.
 
-    The state plan step **balance:X-f3c-2b-2b**'s matched-line bound is about:
-    a group whose earliest line posts strictly before the row explaining it
-    settles, which is every multi-day match.
-
-    **What it matches them to is a purchase with no bank day**
-    (:func:`a_match_of_one_purchase`), which no door leaves.  With a dated
-    payment in it, the older bound, on the payment's own day, would refuse
-    first, and each case here would pass with the line's bound deleted.
+    The state the matched-line bound is about: money whose day only a bank line gives, so no
+    day anybody said can refuse first and each case here would fail with the line's bound
+    deleted.
 
     Args:
         seed_user: The seeded user bundle, whose account *account* is.
         account: The :class:`~app.models.account.Account` to match on.
-        early: The earlier line's posting day.
-        late: The later one's.
+        on: The line's posting day.
     """
-    db.session.execute(text(_A_MATCHED_GROUP), {
-        "a": account.id,
-        "u": seed_user["user"].id,
-        "match": a_match_of_one_purchase(seed_user, account).id,
-        "digest": f"probe-{account.id}-{early}",
-        "early": early,
-        "late": late,
-    })
+    a_match_of_one_purchase(seed_user, account, on=on)
     db.session.commit()

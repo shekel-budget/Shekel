@@ -1,15 +1,12 @@
 """Ledger row BAL-530: the transfer popover loads its legs' records ONCE.
 
 Plan step ``balance:X-bi-6-4c-3``.  ``GET /transfers/<id>/full-edit`` reads the
-legs' records -- each side's covering movement -- for both day boxes and the
-withdrawal caption, and read them for the figures too until plan step
-``balance:X-bi-6-4d-2`` made both figures the transfer's own.  Until
-``X-bi-6-4c-3`` the figures and the caption each called
-``transfer_legs.covering_movements_by_leg``, so one render ran the join twice;
-the route now loads the records once for every reader
-(``routes/transfers/forms.get_full_edit``) -- since **ruling#1984** into
-the transfer's own side lists (``transfer_legs.preload_side_records``), which
-each side's record is read off, where it built a map beside them.
+transfer's event -- what moved, and each side of it -- for both day boxes and the
+withdrawal caption.  Until ``X-bi-6-4c-3`` the figures and the caption each loaded
+it for themselves, so one render ran the join twice;
+the route now loads it once for every reader
+(``routes/transfers/forms.get_full_edit``), onto the transfer
+(``transfer_legs.preload_side_records``, **ruling#1984**).
 
 The loader is reached through two names -- the package attribute the route
 calls and ``_records``' internal calls (the grid's leg builders) -- so the spy

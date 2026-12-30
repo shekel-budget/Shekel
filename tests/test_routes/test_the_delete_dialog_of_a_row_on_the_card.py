@@ -20,7 +20,7 @@ from app.extensions import db
 from app.services import entry_service, transaction_service
 from app.utils.dates import display_today
 from tests._cards import add_card
-from tests._test_helpers import add_txn, generate_row_of, make_expense_template, typed
+from tests._test_helpers import add_txn, generate_row_of, make_expense_template
 from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
     _TODAY_PERIOD,
     _popover,
@@ -109,7 +109,7 @@ def test_an_envelope_holding_a_purchase_ticked_cc(
     row = generate_row_of(template, seed_periods_today[_TODAY_PERIOD])
     db.session.commit()
     entry_service.create_entry(row.id, seed_user["user"].id, entry_service.EntryDetails(
-        figure=typed(Decimal("60.00")), description="Kroger",
+        figure=Decimal("60.00"), description="Kroger",
         purchased_on=display_today(), on_card=True,
     ))
     db.session.commit()

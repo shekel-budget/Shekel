@@ -424,7 +424,7 @@ def _could_be_in(transfer: Transfer, balance: CashAnchorFact) -> bool:
         first_day <= balance.observed_on.civil
         or a_balance_has(side)
         or (
-            transfer.after_balance_id == balance.anchor_id
+            legs[1].after_balance_id == balance.anchor_id
             and not records_reach(transfer.to_account, balance.observed_on.civil)
         )
     )

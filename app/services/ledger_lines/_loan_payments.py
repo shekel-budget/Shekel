@@ -3,7 +3,7 @@
 The REAL principal / interest / escrow / refund split of a confirmed loan
 payment, as the balanced CORRECTION the ledger layers on top of the payment's
 cash movement (:mod:`._movements`, plan step ``balance:X-bi-6-3``: the
-loan-side covering movement's own legs ``Loan +cash / Transit -cash``).  Those
+loan side's own legs ``Loan +cash / Transit -cash``).  Those
 legs put the ENTIRE cash onto the loan, when only the PRINCIPAL portion pays
 the debt down, so the ledger books a second balanced set of legs that moves
 the non-principal off the loan::
@@ -28,8 +28,8 @@ re-ruled **R-BAL100**).  The split is re-computed from scratch by every walk,
 exactly as the loan's opening and true-ups are, so it is worked out in the
 SAME pass as they are (:func:`._loan_corrections.loan_correction_lines`).  Its
 lines carry the paycheck the payment counts in and its visible day, and nothing names
-the payment: not its covering movement, which a ``$0.00`` payment does not
-have (the seam writes no movement for a figure of nothing, and the walk still
+the payment: not its event, which a ``$0.00`` payment does not
+have (the seam writes none for a figure of nothing, and the walk still
 charges the installment).  WHICH payment paid what is the walk's answer
 (``loan_walk_reads``), never the ledger's.  Two payments on one day in one
 paycheck book a split each (ruling#4779, :mod:`._line`).

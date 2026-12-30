@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import status_seam, transaction_service, transfer_service
@@ -16,7 +16,6 @@ from app.services.transfer_legs import parent_of
 from tests._events import event_of, events_of, side_on
 from tests._test_helpers import (
     on_both_sides,
-    typed,
     amount_basis_for,
     an_entered_day,
 )
@@ -63,26 +62,21 @@ class TestTheNamedVerbItself:
                 nothing_typed.id, owner,
             ) is False
             assert transfer_service.settle_transfer(
-                echoed.id, owner, submitted=typed(Decimal("120.00")),
+                echoed.id, owner, submitted=Decimal("120.00"),
             ) is False
             assert transfer_service.settle_transfer(
-                corrected.id, owner, submitted=typed(Decimal("95.50")),
+                corrected.id, owner, submitted=Decimal("95.50"),
             ) is True
 
             db.session.commit()
             db.session.expire_all()
-            # And the RECORD follows the same three-way decision: the two
-            # uncorrected settles book what they resolved on the ``resolved``
-            # source, the corrected one books the human's figure and says so.
+            # And the RECORD follows: the two uncorrected settles book what
+            # they resolved, the corrected one the human's figure.
             def _record(transfer):
                 return _side_settlement(transfer.id, transfer.from_account_id)
-            assert _record(nothing_typed).source is MovementFigureSourceEnum.RESOLVED
-            assert _record(echoed) == status_seam.Settlement(
-                Decimal("120.00"), MovementFigureSourceEnum.RESOLVED,
-            )
-            assert _record(corrected) == status_seam.Settlement(
-                Decimal("95.50"), MovementFigureSourceEnum.TYPED,
-            )
+            assert _record(nothing_typed) == status_seam.Settlement(Decimal("250.00"))
+            assert _record(echoed) == status_seam.Settlement(Decimal("120.00"))
+            assert _record(corrected) == status_seam.Settlement(Decimal("95.50"))
 
     def test_settling_an_already_settled_transfer_writes_nothing(
         self, app, seed_user, seed_periods,
@@ -124,7 +118,7 @@ class TestTheNamedVerbItself:
             # A stale tab replays the settle, carrying a figure and a later day.
             assert transfer_service.settle_transfer(
                 xfer.id, owner,
-                submitted=typed(Decimal("999.99")),
+                submitted=Decimal("999.99"),
                 side_days=on_both_sides(
                     xfer.from_account_id, xfer.to_account_id,
                     an_entered_day(display_today()),
@@ -135,11 +129,8 @@ class TestTheNamedVerbItself:
             db.session.expire_all()
             for account_id in _sides(xfer.id):
                 # The echoed-past-the-rule write did not happen: the record
-                # still says ``resolved`` at what the FIRST settle booked, not
-                # ``typed`` at the replayed $999.99.
-                assert _side_settlement(xfer.id, account_id).source is (
-                    MovementFigureSourceEnum.RESOLVED
-                )
+                # still says what the FIRST settle booked, not the replayed
+                # $999.99.
                 assert settled_contribution(
                     parent_of(side_leg(xfer.id, account_id)),
                 ) == Decimal("250.00")
@@ -158,10 +149,7 @@ class TestTheNamedVerbItself:
     # the comparison is an identity.  An event that cannot fire is a fence the
     # design made unnecessary, so it went with its predicate, its ``log_events``
     # registration and this case rather than being kept as a green check that
-    # measures nothing.  What it recorded is on the record instead: the
-    # covering movement's ``figure_source_id`` says whether a booked figure
-    # was the app's own resolution or a human's correction, for EVERY settle
-    # rather than for the subset a predicate happened to select.
+    # measures nothing.
 
     def test_a_manual_payment_with_no_extra_books_its_series_price(
         self, app, seed_user, seed_periods,
@@ -208,7 +196,7 @@ class TestTheNamedVerbItself:
             corrected = Decimal("1512.44")
 
             transfer_service.settle_transfer(
-                xfer.id, user_id, submitted=typed(corrected),
+                xfer.id, user_id, submitted=corrected,
             )
             db.session.commit()
             transfer_service.update_transfer(
@@ -238,7 +226,7 @@ class TestTheNamedVerbItself:
             xfer = first_loan_payment(seed_user, seed_periods)
             transfer_service.settle_transfer(
                 xfer.id, seed_user["user"].id,
-                submitted=typed(Decimal("1512.44")),
+                submitted=Decimal("1512.44"),
             )
             db.session.commit()
 
@@ -292,7 +280,7 @@ class TestATransfersOfferIsWhatItsReSettleBOOKS:
             # Settle at a HUMAN's figure, then revert -- the round trip the
             # full-edit card instructs.
             assert transfer_service.settle_transfer(
-                xfer_id, owner, submitted=typed(Decimal("95.50")),
+                xfer_id, owner, submitted=Decimal("95.50"),
             ) is True
             db.session.commit()
             transfer_service.update_transfer(

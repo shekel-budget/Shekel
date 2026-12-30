@@ -438,7 +438,7 @@ def near_misses(
         if by_row[(row.kind, row.row_id)] != [line.line_id]:
             continue
         proposals.append(MatchProposal(
-            lines=(line,), rows=(row,),
+            line=line, rows=(row,),
             # ``None`` for a row carrying no day at all, exactly as the exact
             # tier answers it: the distance is genuinely unknown, and reading
             # it as zero captions a row nobody has settled as *confirms the day
@@ -446,7 +446,7 @@ def near_misses(
             day_gap=day_distance(row, line.posted_on),
         ))
     decided = {
-        proposal.lines[0].line_id for proposal in proposals
+        proposal.line.line_id for proposal in proposals
     }
     declined = {
         line_id: _DECLINED_SENTENCES[refusal]

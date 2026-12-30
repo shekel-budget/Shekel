@@ -22,7 +22,7 @@ from app.services.statement_match import (
 )
 
 from tests._empty import EMPTY_TUPLE
-from tests._events import events_of, payment_of
+from tests._events import events_of
 from tests._filed_lines import add_income, add_purchase
 from tests._ledger_rows import a_transaction
 from tests._match_submission import a_submission
@@ -315,28 +315,11 @@ class TestTheThreeDoorsRefuseIt:
             Transaction.name.like("ACH DEPOSIT TOWN OF CLAYTON%"),
         ).count() == 0
 
-    def test_a_group_whose_earliest_line_predates_the_books_is_refused(self, seed_user):
-        """THE MONEY CASE, and the one no settle verb would have caught.
-
-        Every member settles on the LATEST of the match's bank days, so this
-        group settles thirty days after the books open and
-        ``reject_movement_before_books_open`` passes -- while the earlier
-        line's `$15.96` is already inside the opening equity.
-
-        Reproduced on a production clone before the fix: lines of 2026-03-26
-        (`-$15.96`) and 2026-08-17 (`-$64.04`) against one `$80.00` envelope
-        were ACCEPTED and settled it on 2026-08-17, booking `$15.96` twice.
-        """
+    def test_a_line_that_predates_the_books_is_refused(self, seed_user):
+        """THE MONEY CASE: its $80.00 is already inside the opening equity."""
         day = _the_calendars_first_day(seed_user)
         statement = an_import(seed_user)
-        early = a_bank_line(
-            seed_user, statement, amount="-15.96", posted_on=day,
-            sequence_in_group=0,
-        )
-        later = a_bank_line(
-            seed_user, statement, amount="-64.04",
-            posted_on=day + timedelta(days=30), sequence_in_group=1,
-        )
+        line = a_bank_line(seed_user, statement, amount="-80.00", posted_on=day)
         # RE-EXPRESSED at plan step pay_calendar:C18-a under CLAUDE.md rule 5,
         # developer-confirmed 2026-09-22 ("Yes: open books before rows"; this
         # module's option: the row in the SECOND paycheck).  The books open ON
@@ -353,54 +336,9 @@ class TestTheThreeDoorsRefuseIt:
         with pytest.raises(
             ValidationError, match="Your bank posted this line on",
         ):
-            accept_match(
-                a_submission(
-                    scope, lines=[early, later], transactions=[row],
-                ),
-                scope,
-            )
+            accept_match(a_submission(scope, line=line, transactions=[row]), scope)
 
         assert not row.status.is_settled
-
-    def test_a_group_entirely_after_the_books_is_still_accepted(self, seed_user):
-        """The refusal is a BOUND and not a blanket.
-
-        Without this the case above passes against a match door that refuses
-        every group, which is the mutation a single refusal case cannot see.
-        The assertion on ``posts_on`` also states the mechanism the case above
-        turns on: the members settle on the LATEST bank day.
-        """
-        day = _the_calendars_first_day(seed_user)
-        statement = an_import(seed_user)
-        first = a_bank_line(
-            seed_user, statement, amount="-15.96",
-            posted_on=day + timedelta(days=1), sequence_in_group=0,
-        )
-        second = a_bank_line(
-            seed_user, statement, amount="-64.04",
-            posted_on=day + timedelta(days=30), sequence_in_group=1,
-        )
-        # RE-EXPRESSED at plan step pay_calendar:C18-a under CLAUDE.md rule 5,
-        # developer-confirmed 2026-09-22 ("Yes: open books before rows"; this
-        # module's option: the row in the SECOND paycheck).  The books open ON
-        # the calendar's first day -- this module's subject -- and since ruling
-        # R-PC85 a recurring row dated on that day is inside them and never
-        # generated, so the row the lines match against is filed a paycheck on.
-        row = a_transaction(
-            seed_user, name="Gas", amount="80.00",
-            period=a_later_period(seed_user),
-        )
-        db.session.flush()
-        scope = a_scope(seed_user)
-
-        accepted = accept_match(
-            a_submission(scope, lines=[first, second], transactions=[row]),
-            scope,
-        )
-        db.session.flush()
-
-        assert accepted.posts_on == day + timedelta(days=30)
-        assert payment_of(row).side.bank_day.day == day + timedelta(days=30)
 
 
 class TestTheBoundAgainstAMatchADOORMade:
@@ -416,28 +354,18 @@ class TestTheBoundAgainstAMatchADOORMade:
     Named by adversarial test-quality review 2026-08-31.
     """
 
-    def test_the_books_cannot_be_restated_into_a_real_matches_gap(self, seed_user):
+    def test_the_books_cannot_be_restated_past_a_real_matches_line(self, seed_user):
         """The mechanism and the bound, joined in ONE case.
 
-        Two lines a month apart, matched through the real door against one
-        row: the members settle on the LATER day, so the account's earliest
-        recorded MOVEMENT is that later day while its earliest matched LINE is
-        the earlier one.  Every day between them passes the movement bound and
-        is refused by this one -- which is the whole claim of the arm,
-        measured end to end rather than in two halves that never meet.
+        A bill the line alone says was paid stores no day, so nothing anybody
+        GAVE bounds the books and the line's own day does -- which is the
+        whole claim of the arm, measured end to end rather than in two halves
+        that never meet.
         """
         day = _the_calendars_first_day(seed_user)
         statement = an_import(seed_user)
-        early = day + timedelta(days=1)
-        late = early + timedelta(days=30)
-        first = a_bank_line(
-            seed_user, statement, amount="-15.96", posted_on=early,
-            sequence_in_group=0,
-        )
-        second = a_bank_line(
-            seed_user, statement, amount="-64.04", posted_on=late,
-            sequence_in_group=1,
-        )
+        posted = day + timedelta(days=1)
+        line = a_bank_line(seed_user, statement, amount="-80.00", posted_on=posted)
         # RE-EXPRESSED at plan step pay_calendar:C18-a under CLAUDE.md rule 5,
         # developer-confirmed 2026-09-22 ("Yes: open books before rows"; this
         # module's option: the row in the SECOND paycheck).  The books open ON
@@ -451,24 +379,19 @@ class TestTheBoundAgainstAMatchADOORMade:
         db.session.flush()
         scope = a_scope(seed_user)
 
-        accept_match(
-            a_submission(scope, lines=[first, second], transactions=[row]),
-            scope,
-        )
+        accept_match(a_submission(scope, line=line, transactions=[row]), scope)
         db.session.commit()
 
-        # The MECHANISM: settled on the LATER day, so the movement bound sees
-        # nothing before it and calls the whole gap legal.
-        assert earliest_recorded_movement_day(
-            seed_user["account"].id,
-        ) == late
-        assert earliest_matched_line_day(seed_user["account"].id) == early
+        # The MECHANISM: nobody gave its day, so the bound on the days given
+        # sees nothing and would call any later opening legal.
+        assert earliest_recorded_movement_day(seed_user["account"].id) is None
+        assert earliest_matched_line_day(seed_user["account"].id) == posted
 
         with pytest.raises(ValidationError, match="matched a bank line"):
             apply_opening_restatement(
                 account=seed_user["account"],
                 opening=BooksOpening(
-                    early + timedelta(days=5), Decimal("10.00"),
+                    posted + timedelta(days=5), Decimal("10.00"),
                     rewards=None,
                 ),
             )

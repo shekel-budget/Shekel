@@ -24,9 +24,10 @@ the engine's chooser asks it, and ``one_off`` imports the engine.
 
 **ruling#4836 and ruling#4837**: a repeating row saves the day it came onto its card
 (``on_card_from``) and is due the later of that day and the one its rule gives it.
-:func:`~app.utils.due_days.day_on_a_card` is that rule and :func:`rule_day_of_row` is
-it read off a stored row, for every reader that asks what day a row's repeat gives it;
-which day a row came onto its card is :mod:`app.services.card_row_dates`'s.
+:func:`~app.utils.due_days.day_on_a_card` is that rule and
+:func:`~app.services.rule_day.rule_day_of_row` is it read off a stored row, for every
+reader that asks what day a row's repeat gives it; which day a row came onto its card is
+:mod:`app.services.card_row_dates`'s.
 """
 
 from datetime import date
@@ -35,9 +36,9 @@ from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.account_projection import is_revolving
-from app.services.pay_calendar import DerivedPeriod, PayCalendar, calendar_for
+from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.payoff_row import is_payoff_row
-from app.services.recurrence import compute_due_date, period_of_occurrence
+from app.services.rule_day import sits_off_its_rule_day
 from app.utils.dates import display_today
 from app.utils.due_days import day_on_a_card
 
@@ -61,30 +62,6 @@ def today_on_a_card(account: Account, *, is_envelope: bool = False) -> date | No
         ``None`` for any other.
     """
     return display_today() if is_revolving(account) and not is_envelope else None
-
-
-def rule_day_of_row(row: Transaction | Transfer, period: DerivedPeriod) -> date:
-    """Return the day repeating *row*'s rule dates it, sitting in *period*.
-
-    What the passes wrote, read back: the rule's day for the occurrence the row answers,
-    no earlier than the day the row came onto its card
-    (:func:`~app.utils.due_days.day_on_a_card`).  A reader asking the rule alone
-    would call a row the card dated a moved one.
-
-    Args:
-        row: A row answering an occurrence, its ``template`` and rule loaded or loadable.
-        period: The paycheck to date it in: its own, or one it is moving to.
-
-    Returns:
-        The day.
-    """
-    return day_on_a_card(
-        compute_due_date(
-            row.template.recurrence_rule, row.occurs_on, period,
-            place_in_line=row.place_in_line,
-        ),
-        row.on_card_from,
-    )
 
 
 def card_today_of_repeating_row(
@@ -139,8 +116,8 @@ def date_left_by_a_move(row: Transaction | Transfer, calendar: PayCalendar) -> b
     * **It sits outside the paycheck its occurrence falls in.**  Its date may be the
       rule's, as a bought bill carried forward keeps it.
     * **It sits in that paycheck on another date than its repeat gives it**
-      (:func:`rule_day_of_row`): moved away and back with a date that had passed, which
-      stays.
+      (:func:`~app.services.rule_day.rule_day_of_row`): moved away and back with a date that
+      had passed, which stays.
 
     **What it cannot tell.**  A row typed over and never moved reads ``True`` once its
     rule's funding is edited, because the paycheck the rule names moved out from under
@@ -165,32 +142,6 @@ def date_left_by_a_move(row: Transaction | Transfer, calendar: PayCalendar) -> b
         and card_today_of_repeating_row(row) is not None
         and sits_off_its_rule_day(row, calendar)
     )
-
-
-def sits_off_its_rule_day(row: Transaction | Transfer, calendar: PayCalendar) -> bool:
-    """Whether repeating *row* sits outside its date's paycheck, or is due another day.
-
-    The comparison :func:`date_left_by_a_move` makes of a row on a card, asked too of a
-    held row on any account when its schedule's dates move
-    (:meth:`~app.services._line_dates.LineDates.moves`): the owner put this one where it
-    is, so the move is not the schedule's to make.  Its rule's funding is read as it
-    stands, with what that cannot tell (:func:`date_left_by_a_move`).
-
-    Args:
-        row: A row answering an occurrence, its ``template`` and rule loaded or loadable.
-        calendar: The owner's calendar.
-
-    Returns:
-        ``True`` when the row's paycheck is not the one its ``occurs_on`` falls in, or
-        its due date is not the one its rule gives it there (:func:`rule_day_of_row`).
-    """
-    own = period_of_occurrence(
-        row.template.recurrence_rule, row.occurs_on, calendar,
-        place_in_line=row.place_in_line,
-    )
-    if own is None or row.pay_period_id != own.period_id:
-        return True
-    return row.due_date != rule_day_of_row(row, own)
 
 
 def date_its_owner_gave(

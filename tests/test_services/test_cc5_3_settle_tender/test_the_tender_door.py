@@ -26,7 +26,6 @@ from tests._test_helpers import (
     create_account_of_type,
     create_loan_account,
     LoanSpec,
-    typed,
 )
 
 from tests._cards import add_savings
@@ -471,13 +470,13 @@ class TestATenderCorrectionOnASettledRow:
             entry_service.create_entry(
                 txn.id, seed_user["user"].id,
                 entry_service.EntryDetails(
-                    figure=typed(Decimal("40.00")), description="Deposit",
+                    figure=Decimal("40.00"), description="Deposit",
                     purchased_on=seed_periods[0].start_date,
                 ),
             )
             settle_transaction(txn)
             db.session.commit()
-            assert txn.covering_movements == EMPTY_LIST
+            assert txn.payments == EMPTY_LIST
             with pytest.raises(
                 ValidationError, match=r"no single account its money moved through",
             ):
@@ -493,7 +492,7 @@ class TestATenderCorrectionOnASettledRow:
         with app.app_context():
             savings = add_savings(seed_user)
             txn = _hotel_bill(seed_user, seed_periods[0])
-            settle_transaction(txn, submitted=typed(Decimal("0.00")))
+            settle_transaction(txn, submitted=Decimal("0.00"))
             db.session.commit()
             assert payment_of(txn) is None
             with pytest.raises(ValidationError, match=re.escape(
@@ -521,12 +520,12 @@ class TestATenderCorrectionOnASettledRow:
             entry_service.create_entry(
                 txn.id, seed_user["user"].id,
                 entry_service.EntryDetails(
-                    figure=typed(Decimal("40.00")), description="Deposit",
+                    figure=Decimal("40.00"), description="Deposit",
                     purchased_on=seed_periods[0].start_date,
                 ),
             )
             settle_transaction(txn, tender_account_id=savings.id)
             db.session.commit()
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
-            assert txn.covering_movements == EMPTY_LIST
+            assert txn.payments == EMPTY_LIST
             assert [one.side.account_id for one in purchases_of(txn)] == [txn.account_id]

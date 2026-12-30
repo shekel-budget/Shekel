@@ -48,7 +48,6 @@ from app.services.cash_ledger import (
 from app.services.movement_account import admitted_payment_account_id
 from app.services.money_moved import payment_of, spent_on
 from app.services.settle_day import SettleDay
-from app.services.stated_figure import StatedFigure
 from app.services.status_seam import (
     Settlement,
     apply_status_change,
@@ -264,7 +263,7 @@ def _settle_figures(
 
 
 def is_correction(
-    parent: PlanParent, submitted: "StatedFigure | None", booked: Decimal,
+    parent: PlanParent, submitted: Decimal | None, booked: Decimal,
 ) -> bool:
     """Return whether *submitted* is a STATED figure this settle would BOOK.
 
@@ -284,7 +283,7 @@ def is_correction(
     ``transfer_service._settle.settle`` already had -- so no writer asks it.
     It is published again, for a different caller, by **ruling#1983**'s
     settle fold: ``transfer_service._settle.settle`` asked the same echo rule
-    in its own words (``submitted.amount != booked``), one rule spelled once
+    in its own words (``submitted != booked``), one rule spelled once
     per table, and asks this now with the figure it already resolved.
 
     **What it replaced was a reading of the COLUMN, and that over-reported by
@@ -314,27 +313,26 @@ def is_correction(
         parent: The row or transfer about to settle, still in its pre-settle
             status.  A transfer holds no purchase, so for one this is the echo
             rule alone.
-        submitted: The figure a caller stated and who wrote it, or ``None``
+        submitted: The figure a caller stated, or ``None``
             when nobody stated one.
         booked: What this settle would book absent a correction, resolved once
             by :func:`settle_amounts_by_key` and threaded here rather than
             re-derived.
 
     Returns:
-        True when the verb will RECORD *submitted* as a ``corrected``
-        settlement.
+        True when the verb will RECORD *submitted*.
     """
     return (
         submitted is not None
         and not settles_from_entries(parent)
-        and submitted.amount != booked
+        and submitted != booked
     )
 
 
 def settle_transaction(
     txn: Transaction,
     *,
-    submitted: StatedFigure | None = None,
+    submitted: Decimal | None = None,
     settle_day: SettleDay | None = None,
     tender_account_id: int | None = None,
 ) -> bool:
@@ -377,21 +375,12 @@ def settle_transaction(
        rule is HERE and not at each door**: it decides money, three doors
        settle a row, and a door that picks its own
        figure is how one row comes to book two amounts depending on which
-       control the user pressed.  **And why the plan and the record are two
-       columns**: a machine's recompute and a human's correction are different
-       facts, and until plan step X-au-c3 three subsystems read one column's
-       NULL-ness to tell them apart; the record's SOURCE says it now (the
-       covering movement's ``figure_source_id``, read through
-       ``status_seam.recorded_settlement`` since plan step
-       ``balance:X-bi-4b-1``).
+       control the user pressed.
     2. **The status**, through the single seam, so the transition is verified
-       and the settle day stamped by the one door that owns both -- and, since
-       plan step **X-bi-3a** (ruling **R-BAL39**), the COVERING MOVEMENT
-       written: the seam mirrors a ``derived`` / ``corrected`` record as one
-       ``transaction_entries`` row carrying the figure, who wrote it, the day
-       and the link, so a bill's money is recorded the way an envelope's
-       purchases already are (``status_seam._covering``).  Balance-neutral by
-       ruling **R-FM**'s identity.
+       and the settle day stamped by the one door that owns both -- and
+       (ruling **R-BAL39**) the PAYMENT written: the seam records
+       the figure and its day as one payment, so a bill's money is recorded the way an
+       envelope's purchases already are (``status_seam._payment``).
 
     **A third act reconciled the stored ledger until task#3097**,
     LAST, so it read the final amount: the task deleted it with the stored
@@ -427,24 +416,18 @@ def settle_transaction(
     Args:
         txn: The transaction to settle.  A transfer is not one: it is one
             row of its own and settles through ``transfer_service``.
-        submitted: What the row actually cost and WHO SAID SO, when the CALLER
-            knows (:class:`~app.services.stated_figure.StatedFigure`; plan step
-            **X-bi-3e-1**, ruling **R-BAL61**): ``typed`` from the reconcile
+        submitted: What the row actually cost, when the CALLER
+            knows: from the reconcile
             panel's tick, the grid's Mark Paid and the popover (through
-            :func:`._door.apply_requested_status`), ``observed`` from the
+            :func:`._door.apply_requested_status`), and from the
             statement matcher's transaction arm through the same door.
             ``None`` does NOT mean "keep the stored amount": it means "nobody
-            stated one", and the settle then RECORDS what it resolved, on the
-            ``derived`` basis with the ``resolved`` source.  Ruling **R-FB** is
+            stated one", and the settle then RECORDS what it resolved.  Ruling **R-FB** is
             what gives the parameter its real callers: a BILL's tick may
             correct its amount, prefilled, and an envelope's close may not --
             the envelope branch ignores a stated figure outright, and the
             full-edit door refuses one on such a row rather than dropping it
-            silently.  **It is named for what it IS rather than for a column**
-            since plan step X-au-c3: it was ``actual_amount``, and the column
-            of that name is gone -- a settled row records what moved on its
-            covering movement, beside a ``figure_source_id`` that says whether
-            this figure is why.
+            silently.
         settle_day: The civil day the money moved and HOW that day is known
             (:class:`app.services.settle_day.SettleDay`), when the CALLER knows
             it -- the reconcile tick's statement date on the ``asserted``
@@ -459,7 +442,7 @@ def settle_transaction(
             ``anchor_service``.
         tender_account_id: The account the money MOVED THROUGH -- the
             TENDER (plan step ``credit_card:CC-5-3``, ruling **R-CC15**: a
-            bill charged to the card is settled with its covering movement
+            bill charged to the card is settled with its payment
             on the card) -- when the CALLER names one: the
             popover's "Paid from" picker, the ONE door that
             moves a bill's payment between accounts (ruling **R-CC137**,
@@ -620,7 +603,7 @@ def settle_onto_card(
     on, gated by ``movement_account.the_card`` -- the one gate of the two
     acts that put money on a card, asked by the press before its day so its
     refusals come first.  Both entries share :func:`_settle`, so a Credit
-    press records what Paid records, with its movement on the card, and
+    press records what Paid records, with its payment on the card, and
     nothing else.  The tender is read as that verb reads one (the echo rule):
     a bill that lives on the card names nothing new.
 
@@ -646,7 +629,7 @@ def settle_onto_card(
 
 
 def _settle(
-    txn: Transaction, *, submitted: StatedFigure | None,
+    txn: Transaction, *, submitted: Decimal | None,
     settle_day: SettleDay | None, tender: int | None,
 ) -> bool:
     """Settle *txn* on a tender its entry has read and gated: the verb's two acts.
@@ -664,16 +647,10 @@ def _settle(
     # idempotent no-op**, which is the rule
     # ``transfer_service._update.settle_transfer`` has always stated one table
     # over and this verb did not.  Without it a replayed mark-done -- a double
-    # click, a stale tab, a re-POST of an empty body -- re-derived the row and
-    # OVERWROTE its record: measured, a settle booking a human's ``$90.00``
-    # against a ``$500.00`` plan came back ``$90.00`` on the ``derived`` basis,
-    # so the figure survived and the stored answer to "did a human correct this"
-    # was destroyed.  That answer is the entire reason the record names its
-    # writer (finding **N-241**, ruling **R-FH**; the covering movement's
-    # ``figure_source_id`` now, the row's ``settled_basis_id`` through
-    # ``X-bi-4a``), and the reconcile writer's correction count is read from
-    # this verb's return, so the replay also un-counted a correction that had
-    # really been made.
+    # click, a stale tab, a re-POST of an empty body -- would price the row again and
+    # OVERWRITE its record, and the reconcile writer's correction count, read from
+    # this verb's return, would un-count a correction that had
+    # really been made (finding **N-241**, ruling **R-FH**).
     #
     # It protects the ENVELOPE replay too: ``settle_from_entries`` refuses an immutable row by
     # precondition, so a double-clicked Mark Paid on an already-Paid envelope
@@ -720,8 +697,7 @@ def _settle(
         # threaded through ``apply_requested_status`` (2026-08-17) and the
         # matcher's transaction arm through the same door: the reconcile
         # panel's tick, the grid's Mark Paid, the full-edit popover and the
-        # matcher.  Every one states who wrote the figure with it (plan step
-        # X-bi-3e-1).  A justification naming a caller that does not exist is
+        # matcher.  A justification naming a caller that does not exist is
         # the defect ruling R-EC deleted a whole parameter for; it is corrected
         # here rather than left to read as coverage.
         #
@@ -744,7 +720,7 @@ def _settle(
         # callers price a set).
         booked = settle_amounts_by_key([txn], basis)[txn.id]
         correction = submitted if is_correction(txn, submitted, booked) else None
-        # Acts 1 and 2 in ONE call: what moved, who wrote it, and the day.
+        # Acts 1 and 2 in ONE call: what moved and the day.
         # The record is written by the seam rather than here so that what moved
         # and its day have ONE writer (finding **N-185**) -- two writers of one
         # money fact in one request is the shape this arc removes.

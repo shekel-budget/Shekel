@@ -33,7 +33,7 @@ unstorable:
   3. ``ck_transaction_entries_payment_record_is_dated``: a payment record
      states the day its money moved.  A purchase may still have none, which is
      how an envelope holds money the bank has not taken yet.
-  4. The band rule's row arm (:mod:`app.side_band_infrastructure`, literal arms
+  4. The band rule's row arm (:mod:`migrations._side_band_infrastructure`, literal arms
      ``(BAND_ARM, FIGURE_ARM, ROW_ARM)``): at commit, a row that is not settled
      holds no payment record.  A transfer needs no arm of its own: with 3 its
      two arms refuse every record and every figure under one that is not
@@ -47,7 +47,7 @@ deleted record stays in ``system.audit_log`` as it was.
 from alembic import op
 import sqlalchemy as sa
 
-from app.side_band_infrastructure import (
+from migrations._side_band_infrastructure import (
     BAND_ARM,
     FIGURE_ARM,
     ROW_ARM,

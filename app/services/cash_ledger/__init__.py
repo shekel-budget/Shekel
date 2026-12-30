@@ -103,15 +103,12 @@ that parent (:func:`._amount_source._resolve_transfer_amount`) -- the same
 figure the TRANSFER rule answered for the shadow row a leg replaced, with the
 shadow taken out of the walk.
 The split: the PLAN half of a transfer derives from ``budget.transfers``, and
-since plan step ``X-bi-4a`` a SETTLED side is its DATED covering movement
-(ruling **R-BAL80**) -- which hung off the side's shadow row in
-``budget.transactions`` until plan step ``balance:X-bi-6-4d-2`` and hangs off
-the transfer by its side link since.  The movement says where and when the
-money moved; how much is the figure the transfer stores once (rulings
-**R-BAL365**, **R-BAL366**: :attr:`~app.models.transfer.Transfer.settled_figure`,
-read by ``money_moved._figure``; the transfer paragraph at the end of
-``CLAUDE.md``'s Architecture), so the fold reads no PLANNED amount for a side
-that has settled.
+since plan step ``X-bi-4a`` a SETTLED side is the side of its payment (ruling
+**R-BAL80**), which says where and when the money moved.  How much is stored
+once, on the payment's event (rulings **R-BAL365**, **R-BAL366**:
+:attr:`~app.models.transfer.Transfer.settled_figure`; the transfer paragraph at
+the end of ``CLAUDE.md``'s Architecture), so the fold reads no PLANNED amount for
+a side that has settled.
 **What the two halves could and could not double count, measured rather than
 claimed.**  A PROJECTED shadow could not be counted beside its leg: the plan
 excluded it by the same ``transfer_id`` test that identified it, until no shadow

@@ -433,10 +433,10 @@ def test_two_sides_that_store_the_same_rows_exit_0_saying_what_was_not_compared(
     assert "noise gate: " in out and ", 0 rows differ\n" in out
     assert _CONTROLS_LINE in out
     assert rows.NOT_COMPARED + "\n" in out
-    assert ("compared, though the server's clock fills them: the days "
-            "budget.transaction_entries.purchased_on, each the server's real day where a "
-            "deploy inserts a row without one, so deploys either side of midnight in the "
-            "server's zone differ by it (a false difference, never a false pass)\n") in out
+    assert ("compared, though the server's clock fills them: the days none, each the "
+            "server's real day where a deploy inserts a row without one, so deploys either side "
+            "of midnight in the server's zone differ by it (a false difference, never a false "
+            "pass)\n") in out
     assert "compared as multisets: system.audit_log\n" in out
     assert "base against cut: " in out and "teardown: " in out
     assert re.search(r"^rollback: base's image knows the migration version cut's copy is "

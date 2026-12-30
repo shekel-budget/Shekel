@@ -165,9 +165,9 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             :func:`~._bars.line_pipeline`'s answer rather than the sign's**
             (ruling **bank_import:R-II**, plan step
             ``bank_import:X-gj-2b-2``).  This held only outflows while
-            ``ck_transaction_entries_positive_amount`` said ``amount > 0`` and
-            the create door refused every inflow by sign; that CHECK is
-            ``amount <> 0`` now, so a merchant credit IS a purchase the table
+            the database refused a negative purchase and
+            the create door refused every inflow by sign; it refuses only one of
+            nothing now, so a merchant credit IS a purchase the table
             can hold -- a NEGATIVE one, against the container that merchant's
             rule names -- and the inflows here are exactly the ones a container
             answer claims, and on a credit card one no answer does
@@ -375,9 +375,8 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             if line.line_id == line_id:
                 return CardSubject(line=line, proposal=None)
         for proposal in self.proposals:
-            for line in proposal.lines:
-                if line.line_id == line_id:
-                    return CardSubject(line=line, proposal=proposal)
+            if proposal.line.line_id == line_id:
+                return CardSubject(line=proposal.line, proposal=proposal)
         return None
 
     def creatable_line(self, line_id: int) -> "CreatableLine | None":
@@ -598,7 +597,7 @@ def _held_rows(
     """
     covered = scope.covered_paychecks
     suggested_for = {
-        (row.kind, row.row_id): proposal.lines[0]
+        (row.kind, row.row_id): proposal.line
         for proposal in page.matches.proposals for row in proposal.rows
     }
     return HeldRows(
@@ -633,9 +632,7 @@ def _unexplained(
     Returns:
         The leftovers, in the order given.
     """
-    explained = {
-        line.line_id for proposal in proposals for line in proposal.lines
-    }
+    explained = {proposal.line.line_id for proposal in proposals}
     return [line for line in bank_lines if line.line_id not in explained]
 
 
@@ -855,7 +852,7 @@ def review_set(
         # proposal (``InboxPartition.asking`` leaves it out).
         transfer_ends=TransferEnds.of(scope, (
             *unmatched,
-            *(line for proposal in proposals for line in proposal.lines),
+            *(proposal.line for proposal in proposals),
         )),
         # **The near tier's own bound, published by the pass that applied it**,
         # for the reason the crowded days beside it are: a reader re-deriving

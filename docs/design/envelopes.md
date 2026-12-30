@@ -527,13 +527,14 @@ to come would change, the owner sees it first.
 ## 11. What it changes in the event model
 
 `docs/design/event_model.md` says these otherwise today. The step named writes each one there.
+step#7254 built the tables with none of it, since it moved no figure.
 
 | section | the change | step |
 |---|---|---|
-| 2 and 7 | money counts in the paycheck section 5 gives, not always in the plan's | step#6237 |
+| 2 and 7 | money counts in the paycheck section 5 gives, not always in the plan's | step#6537 |
 | 2 | a transfer made from a bank line has no planned paycheck and no due date | step#6537 |
-| 3 | a share gains `counts_in` and `left_in`, at most one of them set | step#6237 |
-| 4.1, and rule 4 of 6.2 | the day a payment happened is the earliest of the day the owner gave and the days its line states or posted, and the owner's day is never cleared; a transfer's is its paying side's | step#6237 |
+| 3 | a share gains `counts_in` and `left_in`, at most one of them set | step#6537 |
+| 4.1 | the day a payment happened is the earliest of the day the owner gave and the days its line states or posted, and the owner's day is never cleared; a transfer's is its paying side's | step#6238 |
 | 5 | a refund does not raise what an unpaid item still owes | step#6239 |
 | 8 | a match closes the bill it pays, unless it is part of it, and undoing the match reopens it | step#6239 |
 | 8 | "close or reopen an envelope" is Finish, stored for the item in its paycheck, not the plan's state | step#6534 |

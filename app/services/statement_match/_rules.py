@@ -104,7 +104,7 @@ class RuleAnswer(enum.Enum):
     ``bank_import:X-gj-2b-2``'s correction to this paragraph.**  It used to read
     *the three that suggest are told apart by DIRECTION as well as by
     container, and no answer resolves in both directions* -- true only while
-    ``ck_transaction_entries_positive_amount`` forbade a negative purchase.
+    the database refused a negative purchase.
     :attr:`TEMPLATE` and :attr:`NEW_ENVELOPE` name a container for that
     merchant's money in EITHER direction: money leaving is a purchase, and money
     arriving is a REFUND -- a negative purchase back into the same container

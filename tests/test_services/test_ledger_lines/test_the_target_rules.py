@@ -48,7 +48,7 @@ from app.services.ledger_lines import (
     worked_out_lines,
 )
 from app.services.loan_ledger import walk_loan_ledger
-from app.services.money_moved import share_of
+from app.services.money_moved import payment_of, share_of
 from app.services.transfer_legs import transfer_sides
 from app.utils.dates import display_today
 # The framing of an account's walk into its corrections, which the read calls
@@ -134,9 +134,7 @@ class TestTheMovementRuleNamesKeys:
                 seed_user, seed_periods[0], Decimal("40.00"),
                 category=groceries,
             )
-            (movement,) = txn.entries
-
-            target = purchase_target(share_of(movement))
+            target = purchase_target(payment_of(txn))
 
             assert target == {
                 linked_key(seed_user["account"]): Decimal("-40.00"),

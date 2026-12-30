@@ -71,7 +71,7 @@ from app.models.statement_import import (
     StatementImport,
     StatementLineSighting,
 )
-from app.models.statement_match import StatementMatch, StatementMatchMember
+from app.models.statement_match import StatementMatch
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from datetime import datetime
@@ -112,13 +112,13 @@ class LastImport:
 def _filed_at_import(owner_id: int, account_id: int, import_id: int) -> int:
     """Return how many of *import_id*'s lines the import filed with no press.
 
-    **Joined on the COMPOSITE keys the model states**, so the account equality
+    **Joined on the COMPOSITE key the model states**, so the account equality
     travels IN the join as well as in this reader's own ``WHERE`` -- the
-    reason :class:`~app.models.statement_match.StatementMatchMember`'s own
-    relationships are composite (finding **bank_import:N-358**, closed at plan
+    reason :attr:`~app.models.statement_match.StatementMatch.line` is
+    composite (finding **bank_import:N-358**, closed at plan
     step ``bank_import:X-gf-2``).  The filter below bounds the LINES to one
-    account; the joins carry that same equality down to the member and the
-    act, so no subject reached here can belong to another account whatever a
+    account; the join carries that same equality to the
+    act, so none reached here can belong to another account whatever a
     future caller passes.
 
     Args:
@@ -134,9 +134,8 @@ def _filed_at_import(owner_id: int, account_id: int, import_id: int) -> int:
         ``0`` for an account no import has filed anything on.
 
         **One row per line, with no ``DISTINCT`` to make it so.**
-        ``uq_statement_match_members_line`` is a UNIQUE partial index on
-        ``bank_statement_line_id`` alone, so a line belongs to at most one
-        match and this join can emit it at most once.  A de-duplication here
+        ``uq_statement_matches_bank_line`` holds a line to at most one
+        match, so this join can emit it at most once.  A de-duplication here
         would be a fence over a guarantee the database already holds.
     """
     first = StatementLineSighting.first_import_of_each_line(account_id)
@@ -144,18 +143,10 @@ def _filed_at_import(owner_id: int, account_id: int, import_id: int) -> int:
         db.session.query(db.func.count(BankStatementLine.id))
         .join(first, first.c.line_id == BankStatementLine.id)
         .join(
-            StatementMatchMember,
-            db.and_(
-                StatementMatchMember.bank_statement_line_id
-                == BankStatementLine.id,
-                StatementMatchMember.account_id == BankStatementLine.account_id,
-            ),
-        )
-        .join(
             StatementMatch,
             db.and_(
-                StatementMatch.id == StatementMatchMember.match_id,
-                StatementMatch.account_id == StatementMatchMember.account_id,
+                StatementMatch.bank_line_id == BankStatementLine.id,
+                StatementMatch.account_id == BankStatementLine.account_id,
             ),
         )
         .filter(

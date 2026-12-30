@@ -11,8 +11,7 @@ this project has twice measured the absence of.
 * a group's two sides SUM, or nothing is written and the difference is named;
 * every member row takes the bank's day -- settling a Projected row and
   correcting a settled one;
-* it does NOT write ``reconciled_by_id`` (ruling **R-FV**) and it RELEASES any
-  link it moves a day out from under;
+* it does NOT write ``in_balance_id`` (ruling **R-FV**), and leaves one that stands;
 * an id outside the owner's own candidate set is refused, not skipped;
 * a release restores the QUESTION and leaves the days alone.
 """

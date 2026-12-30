@@ -138,7 +138,7 @@ class TestEnvelopeRefundDominatesBooksAnInflow:
     **It also pins WHY the figure can be negative at all**: a settle's record
     (``status_seam.Settlement``) refuses a negative figure, so no record could
     hold ``-49.00``.  An envelope settling from its purchases records NO figure
-    of its own (``Settlement(None, None)``, no covering movement) and derives
+    of its own (``Settlement(None)``, no covering movement) and derives
     it from the entries at read time, which is exactly what lets a
     refund-dominated row be priced at all.  A future change that made such a
     row record a figure of its own would fail here rather than at a
@@ -168,7 +168,7 @@ class TestEnvelopeRefundDominatesBooksAnInflow:
             db.session.commit()
 
             # The figure is DERIVED, never recorded -- see the class docstring.
-            assert txn.covering_movements == EMPTY_LIST
+            assert txn.payments == EMPTY_LIST
 
             assert budgeted_nets_by_period(db.session, _scenario_id(seed_user)) == EMPTY_DICT
             for purchase in (one, refund):

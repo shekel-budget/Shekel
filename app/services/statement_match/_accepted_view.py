@@ -19,7 +19,7 @@ calendar and no candidate derivation of its own.
 
 **Nothing here asks whether a match still agrees with the bank**
 (:mod:`app.models.statement_match`): the day and the amount of each record it
-names are read from its bank lines.
+names are read from its bank line.
 
 Services-boundary discipline: reads only, plain data in, frozen dataclasses
 out, no Flask import.
@@ -27,7 +27,6 @@ out, no Flask import.
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -37,16 +36,9 @@ from app.extensions import db
 from app.models.statement_match import StatementMatch
 from app.services import transfer_legs
 from app.services.money_moved import Share
-from app.utils.log_events import (
-    ERROR,
-    EVT_STATEMENT_MATCH_LINELESS,
-    log_event,
-)
 
-from ._acts import NAMES_A_BANK_LINE, named_rows, newest_acts, shares_named
+from ._acts import named_rows, newest_acts, shares_named
 from ._verbs import Verb
-
-_logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -68,11 +60,9 @@ class AcceptedGroup:
 
     Attributes:
         match_id: The act, so the screen can offer to release it.
-        posts_on: The day the match asserted -- the latest of its bank days,
-            derived here rather than stored (see
-            :mod:`app.models.statement_match`).
-        amount: The signed total its bank lines state.
-        descriptions: What the bank called each line.
+        posts_on: The day its bank line posted.
+        amount: The signed amount the line states.
+        description: What the bank called the line.
         labels: What each record it names is called now (:func:`_label`).
         filed_at_import: Whether an IMPORT performed this act with no press
             rather than a person ticking it (ruling **R-GT**, plan step
@@ -122,7 +112,7 @@ class AcceptedGroup:
     match_id: int
     posts_on: date
     amount: Decimal
-    descriptions: "tuple[str, ...]"
+    description: str
     labels: "tuple[str, ...]"
     verb: Verb
     filed_at_import: bool
@@ -156,65 +146,30 @@ def _as_listed(matches: Sequence[StatementMatch]) -> list[AcceptedGroup]:
     named = shares_named(matches)
     groups = []
     for match in matches:
-        # **Every act reaching this fold names a bank line, and that is now the
-        # LOADER's clause rather than a guard here** (plan step
-        # ``bank_import:X-gj-1c``, finding **N-389**).  A Python skip sitting
-        # here was the same invariant spelled a second time, in a language
-        # :func:`accepted_counts` could not share -- so the caption came from
-        # the table and the cards from this loop, and one lineless act made the
-        # Explained tab promise a card it could not draw.
-        # :data:`~._acts.NAMES_A_BANK_LINE` is that invariant stated once;
-        # the loader narrows on it and the counts read narrows and ALARMS on
-        # it, so there is nothing left for this loop to defend against.
-        #
-        # The three guarantees that make the state unreachable at all are still
-        # ``record_match``'s refusal at the one writer,
-        # ``fk_statement_match_members_line_account`` no longer cascading, and
-        # migration ``e4a7c0f13b92``'s deletion of the acts that already held
-        # none (plan step ``bank_import:X-f6a-4``).
-        #
-        # **The clause and this loop read two different things, and the gap is
-        # the SESSION** -- named by adversarial review 2026-08-31.  The WHERE
-        # runs in the database; ``match.members`` is a loaded collection, and
-        # SQLAlchemy does not overwrite one already populated without
-        # ``populate_existing()``.  So an act whose members were emptied
-        # IN-SESSION while the rows still stand would satisfy the clause and
-        # reach ``max()`` empty.  Nothing in ``app/`` produces that: the one
-        # writer that empties a membership is ``release_match``, which deletes
-        # the ACT in the same flush, so there is no state in which this fold
-        # can be handed one.  It is recorded rather than guarded because a
-        # guard here would be the second spelling finding **N-389** is about.
-        match_lines = [
-            member.line for member in match.members
-            if member.bank_statement_line_id is not None
-        ]
         shares = named[match.id]
         # **Asked where both relations are loaded**, which is only here: what
         # an act NAMES and what it MADE are two tables
         # (:class:`~app.models.statement_match.StatementMatchCreation`), and
         # every reader downstream has the labels rather than the ids.  What
         # it names is read through :func:`~._acts.named_rows` (plan steps
-        # ``credit_card:CC-5-4a-1`` / ``CC-5-4a-2``): a member naming a row's
-        # covering movement names THAT ROW and not a purchase, so a residual the act
+        # ``credit_card:CC-5-4a-1`` / ``CC-5-4a-2``): naming a row's
+        # payment names THAT ROW and not a purchase, so a residual the act
         # minted -- created as a row, named as its payment -- still meets
-        # its creation here, and a payment member is never mistaken for a
+        # its creation here, and a payment is never mistaken for a
         # purchase the act would have had to create.  A transfer side's
         # payment names its LEG (a ``(transfer id, account id)`` pair, plan
         # step ``balance:X-bi-6-4d-2``), which only a transfer this act made
         # can equal (:func:`_made_by`).
-        named_items, named_purchases = named_rows(shares)
+        named_items, named_purchases = named_rows(match, shares)
         member_keys = (
             {(item, None) for item in named_items}
-            | {(None, entry_id) for entry_id in named_purchases}
+            | {(None, event_id) for event_id in named_purchases}
         )
         groups.append(AcceptedGroup(
             match_id=match.id,
-            posts_on=max(line.posted_on for line in match_lines),
-            amount=sum(
-                (Decimal(str(line.amount)) for line in match_lines),
-                Decimal("0.00"),
-            ),
-            descriptions=tuple(line.description for line in match_lines),
+            posts_on=match.line.posted_on,
+            amount=match.line.amount,
+            description=match.line.description,
             labels=tuple(_label(share) for share in shares),
             verb=_verb(member_keys, _made_by(match), named_items),
             filed_at_import=match.filed_at_import,
@@ -226,7 +181,7 @@ def _made_by(match: StatementMatch) -> "set[tuple]":
     """Return what *match* CREATED, keyed as its named members are.
 
     The keys :func:`_as_listed` builds from :func:`~._acts.named_rows`:
-    a row as ``(row id, None)``, a purchase as ``(None, entry id)``.  **A
+    a row as ``(row id, None)``, a purchase as ``(None, event id)``.  **A
     transfer the act made is BOTH its legs**, ``(leg key, None)`` for each,
     the leg key being ``transfer_legs.cell_key``'s ``(transfer id, account
     id)`` pair (task#5267): making a transfer made both its sides, the act
@@ -243,7 +198,7 @@ def _made_by(match: StatementMatch) -> "set[tuple]":
     made: "set[tuple]" = set()
     for creation in match.creations:
         if creation.transfer_id is None:
-            made.add((creation.transaction_id, creation.transaction_entry_id))
+            made.add((creation.transaction_id, creation.event_id))
             continue
         made.update(
             (transfer_legs.cell_key(leg), None)
@@ -310,9 +265,7 @@ class AcceptedCounts:
     subtraction in Jinja would be computing in a template.
 
     Attributes:
-        total: Every accepted act on this account that a tab can render --
-            which is every act it holds, the state these exclude being one the
-            app's writers cannot produce (:data:`~._acts.NAMES_A_BANK_LINE`).
+        total: Every accepted act on this account.
         at_import: Those an import performed with no press (**R-GT**).
     """
 
@@ -332,7 +285,7 @@ class AcceptedCounts:
 def accepted_counts(owner_id: int, account_id: int) -> AcceptedCounts:
     """Return how many acts this account has accepted, and how many at import.
 
-    **ONE read of three aggregates**, rather than three queries or one list
+    **ONE read of two aggregates**, rather than two queries or one list
     valued for its length.
 
     **It filters on the OWNER as well as the account**, which is the narrowing
@@ -340,66 +293,20 @@ def accepted_counts(owner_id: int, account_id: int) -> AcceptedCounts:
     the account implies the owner, and a reader feeding a screen narrows by
     the same columns the write door does.
 
-    **It counts what a TAB CAN DRAW, through the loader's own clause**
-    (:data:`~._acts.NAMES_A_BANK_LINE`, plan step ``bank_import:X-gj-1c``,
-    finding **N-389**).  It counted the table until then, while
-    the register skipped an act naming no bank line in Python -- so
-    a caption derived here and cards derived there disagreed by one for every
-    such act.  Measured on a planted act 2026-08-31: caption ``1``, rendered
-    ``0``, withheld ``0``.  One clause now narrows both.
-
-    **The excluded acts are counted in the SAME aggregate and logged at
-    ERROR, NAMING each one**, which is where the alarm the Python skip used to
-    raise went.  It belongs here rather than in the fold for two reasons: this
-    is the read the Reconcile page performs on EVERY render whichever tab is
-    open, so the operator is told whenever anyone looks; and it is the only
-    reader that sees the whole set, the fold now being unable to receive one.
-    Skipping SILENTLY was the original defect (two adversarial reviews,
-    2026-08-20) -- such an act goes on explaining its records
-    (``money_moved.explained``), so those can never be matched again and no
-    release control exists to free them -- and RAISING would take the screen
-    down for the account with no in-app repair, which is finding **N-302**'s
-    shape.
-
-    **The IDS are what the alarm is FOR, and a first version dropped them.**
-    The Python skip it replaced logged ``match_id``, and its own comment called
-    that "naming the row to delete"; carrying only a count told an operator how
-    many rows they could not find.  Adversarial review measured the loss
-    2026-08-31.  The second read runs ONLY when the count is non-zero -- which
-    is never, on any account the app's own writers built -- so the ordinary
-    render still pays one query.
-
     Args:
         owner_id: The user the route proved owns the account.
         account_id: The account to count for.
 
     Returns:
-        The :class:`AcceptedCounts`, over the acts a tab can render.
+        The :class:`AcceptedCounts`.
     """
-    total, at_import, lineless = db.session.query(
-        db.func.count(StatementMatch.id).filter(NAMES_A_BANK_LINE),
-        db.func.count(StatementMatch.id).filter(
-            NAMES_A_BANK_LINE,
-            StatementMatch.filed_at_import.is_(True),
-        ),
-        db.func.count(StatementMatch.id).filter(~NAMES_A_BANK_LINE),
+    total, at_import = db.session.query(
+        db.func.count(StatementMatch.id),
+        db.func.count(StatementMatch.id).filter(StatementMatch.filed_at_import.is_(True)),
     ).filter(
         StatementMatch.account_id == account_id,
         StatementMatch.user_id == owner_id,
     ).one()
-    if lineless:
-        log_event(
-            _logger, logging.ERROR, EVT_STATEMENT_MATCH_LINELESS, ERROR,
-            "Accepted match(es) on this account name no bank line.",
-            account_id=account_id, lineless_count=lineless,
-            match_ids=sorted(
-                row[0] for row in db.session.query(StatementMatch.id).filter(
-                    StatementMatch.account_id == account_id,
-                    StatementMatch.user_id == owner_id,
-                    ~NAMES_A_BANK_LINE,
-                ).all()
-            ),
-        )
     return AcceptedCounts(total=total, at_import=at_import)
 
 

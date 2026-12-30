@@ -250,7 +250,7 @@ class OpenedMatch:
         )
         if not ticked:
             return None
-        return for_proposal(Correspondence(lines=(self.line,), rows=ticked))
+        return for_proposal(Correspondence(line=self.line, rows=ticked))
 
     def days_of(self, row: "CandidateRow") -> "RowDays":
         """Return what the pane prints about WHEN for *row*, against this line.
@@ -395,7 +395,7 @@ def proposed_submission(subject: "CardSubject") -> MatchSubmission:
     """
     proposal = subject.proposal
     return MatchSubmission(
-        lines=frozenset({as_reviewed_line(subject.line)}),
+        line=as_reviewed_line(subject.line),
         rows=frozenset(
             () if proposal is None
             else (as_reviewed(row) for row in proposal.rows)
@@ -572,7 +572,7 @@ def refused_match(review: "ReviewSet", subject: "CardSubject") -> OpenedMatch:
         # **Nothing named and nothing consented to**, because the body that
         # named them was refused whole: the pane draws no box checked.
         submitted=MatchSubmission(
-            lines=frozenset({as_reviewed_line(subject.line)}),
+            line=as_reviewed_line(subject.line),
             rows=frozenset(),
         ),
         query="",

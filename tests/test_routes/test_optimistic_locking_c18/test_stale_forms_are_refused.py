@@ -8,6 +8,7 @@ from decimal import Decimal
 from sqlalchemy import event
 
 from app.extensions import db
+from app.models.financial_event import EventSide
 from app.models.paycheck_line import PaycheckLine
 from app.models.ref import TransactionType
 from app.models.salary_profile import SalaryProfile
@@ -197,7 +198,7 @@ class TestTransactionStaleFormPrevention:
         evaluated after ``apply_status_change`` has both dirtied the row and
         expired its ``status`` relationship -- so the refresh autoflushes.  In
         both topologies that expression sits inside the net.  Everything
-        earlier reads columns or already-loaded relationships: ``txn.entries``
+        earlier reads columns or already-loaded relationships: ``txn.shares``
         loads while the row is still clean, and ``settle_from_entries``' owner
         read is ``txn.user_id`` -- a COLUMN on the row already in the session,
         which loads nothing at all.  It walked ``txn.pay_period.user_id`` until
@@ -634,11 +635,11 @@ class TestPaycheckLineStaleFormPrevention:
 
 
 # ═════════════════════════════════════════════════════════════════════
-# Stale-form prevention -- TransactionEntry
+# Stale-form prevention -- a purchase
 # ═════════════════════════════════════════════════════════════════════
 
 
-class TestTransactionEntryStaleFormPrevention:
+class TestPurchaseStaleFormPrevention:
     """``update_entry`` (PATCH /transactions/<id>/entries/<id>) optimistic locking."""
 
     def test_succeeds_with_matching_version(
@@ -691,7 +692,7 @@ class TestTransactionEntryStaleFormPrevention:
             stale = entry.record.version
 
             _bump_version_outside_session(
-                "budget", "transaction_entries", entry_id,
+                "budget", "financial_events", db.session.get(EventSide, entry_id).event_id,
             )
             db.session.expire_all()
             amount_before = moved_event(entry_id).amount

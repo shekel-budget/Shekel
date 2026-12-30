@@ -4,17 +4,18 @@ Shekel Budget App -- Money that moved: the one reader of what moved, where, when
 Account balances, the worked-out ledger and the loan replay all start from one
 question: how much money moved, on which account, on which day, and for which
 plan.  This package is the one answer (step#6231).  It speaks the words of
-``docs/design/event_model.md`` over today's tables, so a caller cannot tell
-which table answered and step#6237 changes the tables behind it alone.
+``docs/design/event_model.md`` over the event tables, so a caller cannot tell
+which table answered.
 
 * :mod:`._share` -- the values: a :class:`Share` is how much of an event was for
   one plan, holding the :class:`Side` it moved through, and says which paycheck it
   counts in (:meth:`Share.counted_in`, step#6533).
 * :mod:`._days` -- the two days, each with one function: the day the bank took
   a side's money, and the day the event happened.
+* :mod:`._given` -- the day somebody gave: a bank line, its owner or a tick
+  (:func:`day_given`, :func:`days_given`).
 * :mod:`._worked_out` -- the day of a transfer's side nobody gave one: as it is recorded,
   and as a save would leave it (:class:`WorkingOut`, asked of a :class:`SaidOfATransfer`).
-* :mod:`._made` -- the day a payment into a card was sent, off its bank line.
 * :mod:`._figure` -- how much, and which way.
 * :mod:`._read` -- the loads: :func:`moved_on` one account, :func:`moved_for_owner`
   over every account of one owner, :func:`reached_by_transfer` the payments
@@ -22,7 +23,8 @@ which table answered and step#6237 changes the tables behind it alone.
   :func:`first_day_worked_out_on` the first day worked out on an account,
   :func:`recorded_on` both of those, :func:`transferred_on` its transfers' part
   of them, :func:`shares_of` a few read again by id, :func:`share_owned_by` one by
-  its id and its owner, and :func:`shares_in_hand` movements already in hand, :func:`share_of` one.
+  its id and its owner, and :func:`shares_in_hand` stored sides already in hand,
+  :func:`share_of` one.
 * :mod:`._plan` -- the same money asked of a PLAN already in hand:
   :func:`spent_on` how much, :func:`spent_from` how much of it left the accounts asked
   about, :func:`purchases_of`, :func:`payment_of` and
@@ -34,7 +36,7 @@ which table answered and step#6237 changes the tables behind it alone.
 * :mod:`._explained` -- whether a bank line already explains it: :func:`explained`
   asks it of sides, :func:`other_sides_explained` of the other side of a transfer,
   and :func:`lines_explaining_money_on` which lines are taken.
-* :mod:`._matches` -- which match, and the lines it names: :func:`matches_of`, a
+* :mod:`._matches` -- which match, and the line it explains: :func:`matches_of`, a
   :class:`NamedMatch` for each record in one.
 * :mod:`._beneath` -- what is stored beneath a bank line's word: :func:`only_a_line_says_so`,
   whether anybody else said the money moved, and :func:`put_down`, a purchase as he entered it.
@@ -63,9 +65,11 @@ from ._explained import (
     other_sides_explained,
 )
 from ._figure import movement_cash_leg, movement_figure_for, signed_by_type
+from ._given import day_given, days_given, own_date_on_a_card
 from ._matches import NamedLine, NamedMatch, matches_of
 from ._plan import (
     RECORDED_KEY,
+    TRANSFER_RECORDED_KEY,
     holds_money,
     may_count_in,
     payment_of,
@@ -98,7 +102,6 @@ from ._worked_out import (
     PairMoved,
     SaidOfATransfer,
     WorkingOut,
-    own_date_on_a_card,
 )
 
 __all__ = [
@@ -111,8 +114,11 @@ __all__ = [
     "SaidOfATransfer",
     "Share",
     "Side",
+    "TRANSFER_RECORDED_KEY",
     "WorkingOut",
     "by_account",
+    "day_given",
+    "days_given",
     "every_transfer_on",
     "explained",
     "first_day_worked_out_on",

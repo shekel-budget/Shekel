@@ -49,7 +49,7 @@ class TestTheBanksDays:
         )
 
         with pytest.raises(ValidationError) as refused:
-            _submit(seed_user, lines=[line], entries=[purchase])
+            _submit(seed_user, line=line, entries=[purchase])
 
         assert tomorrow.isoformat() in str(refused.value)
         assert "has not happened yet" in str(refused.value)
@@ -71,14 +71,14 @@ class TestTheBanksDays:
         purchase = _kroger(seed_user, day + timedelta(days=5))
 
         with pytest.raises(ValidationError) as refused:
-            _submit(seed_user, lines=[line], entries=[purchase])
+            _submit(seed_user, line=line, entries=[purchase])
 
         way_on = (day + timedelta(days=2)).isoformat()
         assert f"Change the day you bought it to {way_on} or earlier" in str(refused.value)
         assert (event(purchase.ref), matches()) == (purchase, ())
 
         put_right = _kroger(seed_user, day + timedelta(days=2))
-        _submit(seed_user, lines=[line], entries=[put_right])
+        _submit(seed_user, line=line, entries=[put_right])
 
         assert event(put_right.ref).happened_on == day + timedelta(days=2)
 
@@ -102,9 +102,9 @@ def test_a_transfer_reading_two_ways_on_two_shared_lines_is_refused(seed_user, d
     scope = a_scope(seed_user)
     agreed = a_submission(
         scope, transfers=[transfer], transactions=[water], residual="-1.50",
-        lines=[a_bank_line(
+        line=a_bank_line(
             seed_user, an_import(seed_user), amount="-76.50", posted_on=day,
-        )],
+        ),
     )
     [the_transfer] = [row for row in agreed.rows if row.cash_amount == Decimal("-50.00")]
     accept_match(
@@ -126,7 +126,7 @@ def test_a_transfer_reading_two_ways_on_two_shared_lines_is_refused(seed_user, d
 
     with pytest.raises(ValidationError) as refused:
         accept_match(
-            a_submission(scope, transfers=[transfer], transactions=[gift], lines=[line]),
+            a_submission(scope, transfers=[transfer], transactions=[gift], line=line),
             scope,
         )
     db.session.rollback()

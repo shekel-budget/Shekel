@@ -174,8 +174,8 @@ class TransactionUpdateSchema(BaseSchema):
     # BUDGET DECISIONS the user made (amount, period, category, due date) from
     # being rewritten after the fact, and this is not one -- it is an OBSERVED
     # FACT about their bank, which gets corrected when the statement disagrees.
-    # The same line ``TransactionEntry`` draws one table over, where
-    # ``purchased_on`` is guarded and ``settled_on`` is freely editable.
+    # A purchase's own form draws the same line: the day it was made is
+    # guarded, and the bank's day is freely editable.
     #
     # Deliberately NOT ``allow_none``: an empty input loads as ABSENT (see
     # ``_normalize_empty_inputs``), i.e. "leave the day alone", never as a
@@ -188,7 +188,7 @@ class TransactionUpdateSchema(BaseSchema):
     # picker, posted on every Save beside ``settled_amount`` and ``settled_on``
     # and read the same way -- an echo of what the row records is dropped, a
     # different account beside a settling or settled status re-points the
-    # payment's covering movement, and one beside a status that settles
+    # payment, and one beside a status that settles
     # nothing is refused (``status_seam.tender_for_status``).  It reaches the
     # record only through ``transaction_service.apply_requested_status``,
     # never the ``setattr`` loop (``_SEAM_OWNED_FIELDS``).  The row's OWNER
@@ -350,11 +350,11 @@ class MarkDoneSchema(BaseSchema):
     CHECK ``ck_transactions_settled_amount`` on the row's own
     ``settled_amount`` said the same through plan step
     ``balance:X-bi-4b-1``; that column, ``actual_amount`` until X-au-c3,
-    went at X-bi-4b-2 and the record is the covering movement).
+    went at X-bi-4b-2 and the record is the payment).
 
     **Its UPPER bound is what plan step X-f2-c3 added, and the lower
     half alone was a 500.**  The record's figure
-    (``budget.transaction_entries.amount``) is ``numeric(12, 2)``, so a
+    (``budget.financial_event_shares.amount``) is ``numeric(12, 2)``, so a
     figure at or above ``10 ** 10`` cannot be stored: it passed the
     ``>= 0`` validator, reached the settle verb and raised
     ``NumericValueOutOfRange`` (SQLSTATE 22003) at flush -- unhandled,

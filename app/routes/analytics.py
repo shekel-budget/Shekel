@@ -24,6 +24,7 @@ from flask import (
 from flask_login import current_user
 
 from app.routes import analytics_view
+from app.routes._low_balance import low_balance_threshold
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today, to_display_date
 from app.utils.digit_strings import integer_arg
@@ -201,7 +202,6 @@ def calendar_tab():
         user_id=current_user.id,
     ).first()
     threshold = settings.large_transaction_threshold if settings else 500
-    low_balance = settings.low_balance_threshold if settings else 500
 
     # The settings row this route already holds is the saved-default layer
     # the set's primary reads (plan step CC-4-3): passed down rather than
@@ -214,7 +214,7 @@ def calendar_tab():
             account_id=account_id, large_threshold=threshold, today=today,
             user_settings=settings,
         )
-        return _render_month_view(data, year, month, low_balance, today)
+        return _render_month_view(data, year, month, low_balance_threshold(), today)
     except CalendarAccountNotResolvableError:
         # F-2: 404 matches the project security rule ("404 for both 'not
         # found' and 'not yours'", app/utils/auth_helpers.py).  It named a

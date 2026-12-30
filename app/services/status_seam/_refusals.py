@@ -442,10 +442,8 @@ def spent_carry_refusal(row: Transaction) -> Optional[str]:
     )
 
 
-def reject_cancelling_held_purchases(
-    row: Transaction, new_status_id: int,
-) -> None:
-    """Refuse cancelling a plan that holds a purchase, naming what it holds.
+def cancel_refusal(row: Transaction) -> str | None:
+    """Return why *row* may not be cancelled now, or ``None`` when it may.
 
     **ruling#2033**, step#6230.  Cancelling says that nothing will be spent on
     a plan, and a purchase under it says that something was.  Worked: Groceries
@@ -453,20 +451,46 @@ def reject_cancelling_held_purchases(
     checking of `$1,000.00`.  Cancelled, the `$40.00` would sit under a plan
     the grid says counts for nothing (ruling#6683).
 
-    **The words name only what the owner can do today** (**ruling#6721**, in
-    place of ruling#2033's own): remove the purchase, where
-    it was never real, or mark the plan paid, which closes it at the `$40.00`
-    spent and gives the other `$60.00` back.  Moving it to another plan, which
-    ruling#2033's words offered, joins them once a screen does it (step#6660).
-
-    **No trigger stands behind it, and no balance rests on it**: money that
-    moved counts whatever became of its plan
-    (``money_moved.moved_on``), so checking stays at
-    `$960.00` if this is ever passed.
+    **The words name only what the owner can do today**, by the names the item's
+    window gives each act (**ruling#6721**, its words made the new buttons' by
+    step#7758's decision): remove the purchase, where it was never real, or close the
+    plan, which leaves it at the `$40.00` spent and gives the other `$60.00`
+    back.  Moving it to another plan joins them once a screen does it (step#6660).
 
     **It asks whether there is a purchase, never what they come to**: a
     `$40.00` purchase and its `$40.00` refund come to `$0.00` and are still two
-    records.  Only ENTERING Cancelled is refused, so saving a row that is
+    records.
+
+    Args:
+        row: The planned row.
+
+    Returns:
+        The refusal, naming what the row holds, dated or not and on any account.
+    """
+    held = purchases_of(row)
+    if not held:
+        return None
+    noun, them = ("purchase", "it") if len(held) == 1 else ("purchases", "them")
+    return (
+        f"{row.name} holds {len(held)} {noun} "
+        f"({money_text(spent_on(row))}). Remove {them} to skip {row.name}, "
+        f"or close {row.name} at what was spent."
+    )
+
+
+def reject_cancelling_held_purchases(
+    row: Transaction, new_status_id: int,
+) -> None:
+    """Refuse cancelling a plan that holds a purchase, naming what it holds.
+
+    The door of :func:`cancel_refusal`, which its window shows before the press.
+
+    **No trigger stands behind it, and no balance rests on it**: money that
+    moved counts whatever became of its plan
+    (``money_moved.moved_on``), so checking stays where it was if this is ever
+    passed.
+
+    Only ENTERING Cancelled is refused, so saving a row that is
     cancelled already is never stopped.  A transfer holds no purchase, and is
     not asked.
 
@@ -475,20 +499,13 @@ def reject_cancelling_held_purchases(
         new_status_id: The ``ref.statuses.id`` it is moving to.
 
     Raises:
-        ValidationError: When *row* enters Cancelled holding a purchase, dated
-            or not, on any account.  A 400.
+        ValidationError: When *row* enters Cancelled holding a purchase.  A 400.
     """
     if not enters_cancelled(row, new_status_id):
         return
-    held = purchases_of(row)
-    if not held:
-        return
-    noun, them = ("purchase", "it") if len(held) == 1 else ("purchases", "them")
-    raise ValidationError(
-        f"{row.name} holds {len(held)} {noun} "
-        f"({money_text(spent_on(row))}). Remove {them}, then cancel, "
-        f"or mark {row.name} paid to close it at what was spent."
-    )
+    refusal = cancel_refusal(row)
+    if refusal is not None:
+        raise ValidationError(refusal)
 
 
 def deleted_row_payment_refusal(gone: HiddenRow) -> str:

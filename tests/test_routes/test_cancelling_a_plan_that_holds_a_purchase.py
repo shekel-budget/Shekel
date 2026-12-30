@@ -32,8 +32,8 @@ from tests._test_helpers import (
 _NOW = 4
 
 _HOLDS_ONE = (
-    "Groceries holds 1 purchase ($40.00). Remove it, then cancel, "
-    "or mark Groceries paid to close it at what was spent."
+    "Groceries holds 1 purchase ($40.00). Remove it to skip Groceries, "
+    "or close Groceries at what was spent."
 )
 
 
@@ -118,8 +118,8 @@ class TestTheCancelIsRefused:
 
         assert response.status_code == 400
         assert (
-            f"Groceries holds 2 purchases ({come_to}). Remove them, then cancel, "
-            "or mark Groceries paid to close it at what was spent."
+            f"Groceries holds 2 purchases ({come_to}). Remove them to skip Groceries, "
+            "or close Groceries at what was spent."
         ) in response.get_data(as_text=True)
         assert _is(groceries, StatusEnum.PROJECTED)
 

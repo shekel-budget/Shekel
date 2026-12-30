@@ -154,6 +154,14 @@ class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
     paid_by_hand = db.Column(
         db.Boolean, nullable=False, default=False, server_default="false",
     )
+    # WHETHER THE BANK TAKES IT THE BUSINESS DAY BEFORE where its due day is one the bank is
+    # closed (step#1253, ruling#7743); no says the business day after, which is where every
+    # item starts.  A fact about who takes the money, so it is not dated: it is read for every
+    # row still unpaid, and one answer that was wrong is put right for all of them at once.
+    # :mod:`app.utils.money_day` says which items it is asked of, and gives the day.
+    business_day_before = db.Column(
+        db.Boolean, nullable=False, default=False, server_default="false",
+    )
     # WHETHER THE PAYCHECK'S ONE-TIME EXPENSES COME OUT OF THIS ITEM (step#6129): the
     # owner's Unplanned money, set aside each paycheck for spending nobody has planned.
     # Said when the item is made and never changed: archiving the item ends it.

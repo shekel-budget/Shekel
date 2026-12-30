@@ -152,7 +152,7 @@ env:
   # breaks the moment any environment differs.  The fix is always to use the
   # app's clock in the test -- see docs/testing-standards.md, "The ambient
   # clock and the ambient calendar".  Reproduce locally with:
-  #     TZ=Pacific/Kiritimati ./scripts/test.sh
+  #     TZ=Pacific/Kiritimati ./scripts/test.sh tests/path/test_file.py
   TZ: Pacific/Kiritimati
 
 # ── Jobs ──────────────────────────────────────────────────────────

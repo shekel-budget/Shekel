@@ -116,7 +116,10 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
 - **The weekly calendar sweep runs the suite a local run does on five other days**, and the day is
   the whole run's: PostgreSQL and each program a test starts read it too (`SHEKEL_FAKE_TODAY`,
   `scripts/moved_clock.c`). A failure there is a fault to put right, never a test to leave out.
-- **Check both:** `TZ=Pacific/Kiritimati ./scripts/test.sh` must pass unchanged.
+- **One full run here, on this computer's clock; the other is the merge queue's.** CI runs every test
+  on Kiritimati's before anything lands, so the whole suite is never run a second time here for it.
+  A test that builds or compares a date is run both ways by its own file:
+  `TZ=Pacific/Kiritimati ./scripts/test.sh tests/path/test_file.py` must pass unchanged.
   Full rationale and worked cases: `docs/testing-standards.md`; the gates, what keeps the real
   day in the sweep and the debugging pitfalls: `docs/test-suite-clocks.md`.
 

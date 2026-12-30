@@ -533,11 +533,13 @@ derived. The examples below all failed CI on 2026-08-01 and none was reproducibl
 **Do not "fix" this class by setting CI's timezone to `America/New_York`.** That hides the coupling
 instead of removing it, and the coupling is what breaks the moment any environment differs.
 
-**How to check your work:** run the suite with the process clock shifted off the display clock. The
-whole suite must pass unchanged.
+**How to check your work:** run the files whose tests build or compare a date with the process clock
+shifted off the display clock. They must pass unchanged. The merge queue runs the whole suite that
+way before anything lands in `dev`, so a second full run here would repeat it: sessions started 86
+of them in the week to 2026-12-29 (step#7589).
 
 ```bash
-TZ=Pacific/Kiritimati ./scripts/test.sh     # process date one day AHEAD of the app's
+TZ=Pacific/Kiritimati ./scripts/test.sh tests/path/test_file.py  # process date a day AHEAD
 ```
 
 **This is a gate, not a suggestion.** `ci.yml` sets `TZ: Pacific/Kiritimati` for every job

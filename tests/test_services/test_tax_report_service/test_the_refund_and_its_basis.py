@@ -15,7 +15,7 @@ from tests._test_helpers import (
     make_full_year_periods,
     make_tax_profile,
     record_test_pay_stub_year_to_date,
-    saved_paydays,
+    paychecks_of,
 )
 
 from ._helpers import ZERO, _project_sum
@@ -178,7 +178,7 @@ class TestSingleProfileFullyModeled:
         """
         profile = make_tax_profile(seed_user)
         make_full_year_periods(seed_user["user"])
-        periods = saved_paydays(seed_user["user"].id)
+        periods = paychecks_of(seed_user["user"].id)
         db.session.commit()
 
         report = compute_tax_report(
@@ -408,7 +408,7 @@ class TestAStubsYearToDateMovesRefundByDelta:
         # Independent oracle over the elapsed subset (i=0..12) and the stub's
         # own paycheck (i=12).
         elapsed = [
-            p for p in saved_paydays(seed_user["user"].id)
+            p for p in paychecks_of(seed_user["user"].id)
             if p.start_date <= date(2026, 6, 19)
         ]
         assert len(elapsed) == 13  # 06-19 is the last elapsed payday

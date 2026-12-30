@@ -235,7 +235,7 @@ from ._tax_law import (
     state_and_fica_law,
     made_up_law,
 )
-from ._tax_year import make_tax_profile, make_full_year_periods, saved_paydays
+from ._tax_year import make_tax_profile, make_full_year_periods, paychecks_of
 from ._logs import LogCapture
 from ._payloads_and_windows import (
     validated_cadence,

@@ -137,13 +137,22 @@ class WithholdingToDate:
 
 
 def year_paydays(calendar, year: int) -> tuple:
-    """Return the owner's SAVED periods whose payday falls in *year*.
+    """Return the owner's paychecks whose payday falls in *year*, saved or still to come.
 
-    **The single "which paychecks does this tax year hold" rule.**  It lived
-    in ``tax_report_service`` and was passed IN here beside the calendar it
-    was derived from until plan step **balance:X-bh-1**, so three arguments --
-    ``periods``, ``year`` and ``calendar`` -- encoded one fact with nothing
-    reconciling them.  An adversarial review of that step named it as the same
+    **The single "which paychecks does this tax year hold" rule**, and by the
+    decision on step#7663 it is the calendar's own answer to which paychecks
+    a projection runs on (:meth:`~app.services.pay_calendar.PayCalendar
+    .projection_axis`): the saved ones, then the ones the owner's rhythm
+    reaches past them.  It was the saved ones alone until then, so a year the
+    saved schedule stopped inside was short at its end, in its wages, its
+    taxes and its deductions alike.  It never runs backward: a year the record
+    opens inside is short at its START, and what its earlier paychecks paid is
+    on the pay stub.
+
+    It lived in ``tax_report_service`` and was passed IN here beside the
+    calendar it was derived from until plan step **balance:X-bh-1**, so three
+    arguments -- ``periods``, ``year`` and ``calendar`` -- encoded one fact
+    with nothing reconciling them.  An adversarial review of that step named it as the same
     shape the step had just deleted from the paycheck engine one layer down,
     and worse for being newly LOUD: ``_month_ordinal`` now refuses a paycheck
     its calendar cannot place, so a mismatched pair became a 500 on
@@ -159,13 +168,14 @@ def year_paydays(calendar, year: int) -> tuple:
 
     Returns:
         The year's :class:`~app.services.pay_calendar.DerivedPeriod` values as
-        a tuple, possibly empty.  A tuple rather than a
-        :class:`~app.services.pay_calendar.PeriodWindow`: a year slice is a
-        FILTER of the calendar, and the window type is produced only by the
-        calendar's own view methods.
+        a tuple; empty for a year that ends before the first payday.  A tuple
+        rather than a :class:`~app.services.pay_calendar.PeriodWindow`: the
+        window holds the paychecks whose SPAN meets the year, and one paid the
+        December before is not the year's.
     """
     return tuple(
-        period for period in calendar.saved()
+        period
+        for period in calendar.projection_axis(date(year, 1, 1), date(year, 12, 31))
         if period.start_date.year == year
     )
 

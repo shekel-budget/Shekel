@@ -5,6 +5,8 @@ and the Schedule A mortgage interest term that reuses the year-end hybrid.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app.enums import AcctTypeEnum
 from app.extensions import db
 from app.services import balance_at
@@ -37,8 +39,13 @@ class TestDegradeCases:
             seed_user["user"].id, 2026, date(2026, 3, 1),
         ) is None
 
+    @pytest.mark.usefixtures("seed_periods")
     def test_zero_period_year_degrades_to_zero(self, seed_user):
-        """Profile but no 2026 periods -> zeros, no crash, effective None.
+        """Profile but no 2025 paycheck -> zeros, no crash, effective None.
+
+        The owner's first payday is 2026-01-02, so 2025 ended before it and no
+        paycheck of it is counted; a year after it holds the paychecks still
+        to come (step#7663).
 
         Withholding is all zero (empty periods, no checkpoint); the
         liability is computed on wage 0 (taxable clamps to 0 -> 0), so both
@@ -49,7 +56,7 @@ class TestDegradeCases:
         db.session.commit()
 
         report = compute_tax_report(
-            seed_user["user"].id, 2026, date(2026, 3, 1),
+            seed_user["user"].id, 2025, date(2026, 3, 1),
         )
 
         assert report is not None

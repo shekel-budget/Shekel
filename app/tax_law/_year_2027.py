@@ -9,11 +9,16 @@ corrected from the single filer's $201,775 at plan step salary:X-at-7, finding
 **salary:SAL-577**).
 
 **2027 states no withholding figure** (ruling#3213: a year states one only
-where its withholding documents print other figures than the return's).  On
-2026-11-10 neither prints one: the Pub 15-T draft irs.gov posts is still 2026's,
-and the draft Form W-4 (2027), created 2026-06-10, shows placeholders for its
-Step 3 child credit and its standard deductions.  step#3353 re-checks
-against both when the IRS posts them final.
+where its withholding documents print other figures than the return's).  The
+year was added before the IRS had posted either document final, and was graded
+against both on 2026-12-30 (step#3353).  Pub 15-T (2027) withholds on the
+return's standard deduction: Worksheet 1A line 1g's $8,600 ($12,900 jointly)
+plus the annual table's zero-rate row, $8,000 ($20,300 jointly, $16,325 head of
+household).  Form W-4 (2027) Step 3 claims the return's $2,300 a qualifying
+child.  So the app withholds a 2027 paycheck on the figures below, the credit as
+if every employee had filed a 2027 W-4: an employer keeps to the W-4 it holds
+(finding#3253).  (Pub 15-T's ladder for married filing separately is the single
+filer's, which the law does not state: finding#3243.)
 
 **North Carolina's 2027 rate is fixed by statute, not by a revenue trigger.**
 S.L. 2026-41 sec. 44.1(a) (approved 2026-07-07) rewrote N.C.G.S.
@@ -36,6 +41,11 @@ SOURCES = (
     "IRS Rev. Proc. 2026-35 (the advance copy irs.gov posted 2026-11-05), "
     "sec. 3.01 (tax rate tables), sec. 3.05 (child tax credit $2,300; "
     "refundable $1,800 per child) and sec. 3.15 (standard deduction)",
+    "IRS Pub 15-T (2027), Worksheet 1A line 1g and the Annual Percentage "
+    "Method tables' STANDARD Withholding Rate Schedules (the withholding "
+    "standard deduction, the return's)",
+    "Form W-4 (2027), Step 3 (the withholding child credit, the return's "
+    "$2,300)",
     "SSA notice, Cost-of-Living Increase and Other Determinations for 2027, "
     "Docket No. SSA-2026-1024, Federal Register document 2026-21796, "
     "2026-10-26 (Social Security wage base $192,300)",

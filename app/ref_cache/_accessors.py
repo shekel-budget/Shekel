@@ -72,8 +72,8 @@ def settled_status_ids() -> frozenset[int]:
     **The one home of "is this plan settled" by id.**  The rows with ``is_settled=True`` in
     ``app/ref_seeds.py``, which ``TestSettledStatusIds`` holds this set to; a reader holding
     the status row itself reads ``status.is_settled``.  Here and not in
-    :mod:`app.utils.balance_predicates`, which gives it out too, because the models ask it
-    (``Transaction.payments``) and that module reads the models.
+    :mod:`app.utils.balance_predicates`, which gives it out too, because a model asks it
+    (``Transfer.settled_figure``) and that module reads the models.
 
     Exactly the two type-specific settle targets since plan step X-am (ruling
     **balance:R-HA**), so ``transaction_service.settled_status_member`` is total over it.

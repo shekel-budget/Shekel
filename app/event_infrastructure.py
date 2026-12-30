@@ -7,8 +7,8 @@ several rows at once, so they are here:
 * money that moved is for some plan;
 * it has some day: one its owner said, or one a bank line or a typed balance gives;
 * a transfer that holds money is marked Paid.  One that is not is still planned, and its money
-  would count twice.  Nothing holds a plan row to this: its money under an open plan is a
-  purchase, which its budget is counted less;
+  would count twice.  Nothing holds a plan row to this: an open one can hold money, and what
+  remains of it is counted less by that much;
 * money of one account was not spent after a day its owner says that account paid it by.  A
   transfer is not held to it, since its owner may know one account's day better than the
   other's, and neither is a bank line's day: a line can post before the day he typed, and the

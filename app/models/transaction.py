@@ -598,16 +598,6 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
         order_by="EventShare.id",
     )
 
-    @property
-    def holds_payments(self) -> bool:
-        """Return whether what is recorded for this row is payment, and not purchases.
-
-        A settled row says it was closed without one by naming the day (:attr:`closed_on`), so
-        one that names none holds its payment (the sixth Decision on step#6237).  An open row
-        holds purchases alone: an undo removes the payment (step#6229).
-        """
-        return self.closed_on is None and self.status_id in ref_cache.settled_status_ids()
-
     @DerivedFlag
     def purchases(self) -> list["EventShare"]:
         """Return what a person recorded against this row, but for its payment (**R-BAL68**).
@@ -619,12 +609,12 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
         :class:`~app.models._derived_flag.DerivedFlag`, so a query keyed on the class-level name
         refuses to build rather than matching nothing.
         """
-        return [] if self.holds_payments else list(self.shares)
+        return [share for share in self.shares if share.is_purchase]
 
     @DerivedFlag
     def payments(self) -> list["EventShare"]:
         """Return the shares this row was paid by: :attr:`purchases`' complement."""
-        return list(self.shares) if self.holds_payments else []
+        return [share for share in self.shares if not share.is_purchase]
 
     @validates("closed_on")
     def _refuse_an_instant(self, _key, value):

@@ -55,7 +55,7 @@ section 7).
 | who recorded it | the event |
 | what it is called | the event; a transfer is called by its two accounts, and stores no name |
 | whether the plan is open, closed or cancelled | the plan |
-| whether it is a payment or a purchase | the plan: money under a plan that is paid and has no closing day of its own (`closed_on`) is its payment, and any other is a purchase |
+| whether it is a payment or a purchase | the share, said by the act that recorded it and never changed (Decision on step#6239) |
 | which paycheck the money counts in | the plan's pay period (R-BAL381), whatever the event's days are, until step#6537 |
 | who explained a line, when, and whether an import did it | the line's match |
 | what a match created, which undoing it takes back | a table of its own, tied to the match |
@@ -105,6 +105,7 @@ budget.financial_event_shares     how much of it was for one plan
     transaction_id                empty: the plan is the event's own transfer
     amount                        or else
     amount_from_match_id          the match whose line says how much; never both, never neither
+    is_purchase                   it was bought; else it is a payment of the plan, or a transfer
 
 budget.statement_matches          one bank line explained
     account_id, user_id, created_at, filed_at_import
@@ -307,6 +308,11 @@ refund raises what remains. Paying more than planned is allowed and shows as ove
 
 A plan closed for nothing is a closed plan with no event. There is no $0.00 share.
 
+**Whether money is a payment or a purchase is said by its share**, by the act that recorded it, and
+nothing that becomes of the plan changes it (step#6239). It was worked out before, from the plan
+being paid. So a $70.00 part of an open $120.00 bill would have read as a purchase, and a bill made
+an envelope after it was paid would have turned its payment into one.
+
 **Three plan facts could hide real money, and none of them may.** The reader of money that moved
 (`app/services/money_moved/`) asks about neither of the first two since step#6230, and a loan and an
 investment take their payments from it since step#6231. One thing they still ask of the plan: which
@@ -369,8 +375,8 @@ five are in `app/event_infrastructure.py`, the last in `app/opening_infrastructu
 2. **An event knows at least one day**: its own, or a side's by a line, a stated day or a balance.
 3. **A transfer's event stands only while the transfer is marked Paid.** One that is not is still
    planned, and its money would count twice, once as planned and once as moved. A bill, a paycheck
-   and an envelope are held to nothing like it, because money under one that is open is a purchase
-   and its budget is counted less by that much.
+   and an envelope are held to nothing like it: one that is open can hold money, and what remains of
+   its plan is counted less by that much.
 4. **Money of one account is not said to have reached the bank before the day it was spent.** It is
    asked of a day somebody gave, and never of a bank line's: a line can post before the day he
    typed, and the app then reads the earlier of the two (4.1). A transfer is not held to it: he may
@@ -444,8 +450,8 @@ stays on the plan, as its due date.
 | close or reopen an envelope | the plan's state | every event |
 | cancel a plan | the plan's state, refused while a share names it | |
 
-No act asks how an event came to exist. That would bring back today's split between a purchase and a
-payment under another name.
+No act asks how an event came to exist. An act may ask whether a share is a payment, since taking a
+payment back opens its plan and taking a purchase back does not.
 
 ## 9. What it replaced
 
@@ -454,9 +460,10 @@ Migration `e4a91c6d7f38` (step#7254) carried every row here and dropped what hel
 - `budget.transaction_entries`: the whole table. One row of it was three things at once: what
   happened, the account the money moved through, and the plan it was for. So a second part of a bill
   needed a second "the payment", a second paycheck on one deposit needed a second deposit, and a
-  transfer was already two rows. `covers_settlement` went with it: whether money is a payment or a
-  purchase follows from its plan (section 2). So did `settled_day_basis_id`: how a day is known is
-  which column holds it.
+  transfer was already two rows. `covers_settlement` went with it. For a time whether money was a
+  payment or a purchase followed from its plan, until migration `dc7a2556c5de` (step#6239) gave each
+  share the answer (section 2). So did `settled_day_basis_id`: how a day is known is which column
+  holds it.
 - `budget.transfers.settled_figure` and its source, which became the share, one for one (R-BAL383).
 - `budget.statement_match_members`. A match names its line, and a side names its match.
 - `ref.settled_day_bases` and `ref.movement_figure_sources`.
@@ -508,5 +515,5 @@ tables and forward again, with every row compared. The migration's own docstring
 measured on.
 
 **One question was settled as it was built.** An envelope closed with no purchases can hold a
-payment of its own, and production has one. It never holds one beside purchases, and it is told from
-a purchase by its plan's state, as any other payment is (section 2).
+payment of its own, and production has one. It never holds one beside purchases, and it says itself
+that it is a payment, as any other does (section 2).

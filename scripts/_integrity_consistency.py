@@ -236,8 +236,7 @@ def check_data_consistency(session: scoped_session[Session]) -> list[CheckResult
     # DC-11: A settled row whose money no reader can see (critical).
     #
     # A settled row says its day ONCE (step#6236): its payment's, or ``closed_on`` where it was
-    # closed without one.  What is recorded for a row that names no such day IS its payment
-    # (``Transaction.holds_payments``), so one that names none and holds nothing was paid on a
+    # closed without one.  So one that names no such day and holds no payment was paid on a
     # day no page can show, with money the balance leaves out; and one that holds two has a
     # page that cannot say which paid it.  It is no door's: the status seam writes the status,
     # the day and the payment in one act.  The database cannot hold it, since it spans two
@@ -252,7 +251,8 @@ def check_data_consistency(session: scoped_session[Session]) -> list[CheckResult
                t.account_id, s.name AS status, COUNT(share.id) AS payments
         FROM budget.transactions t
         JOIN ref.statuses s ON s.id = t.status_id
-        LEFT JOIN budget.financial_event_shares share ON share.transaction_id = t.id
+        LEFT JOIN budget.financial_event_shares share
+          ON share.transaction_id = t.id AND NOT share.is_purchase
         WHERE s.is_settled AND t.closed_on IS NULL
         GROUP BY t.id, s.id
         HAVING COUNT(share.id) <> 1

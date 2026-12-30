@@ -122,6 +122,27 @@ def paid(
     return _closed_as_asked(plan, on, amount, account)
 
 
+def paid_in_part(plan: Transaction, amount: Decimal, *, on: date) -> Event:
+    """Record *amount* as a payment of *plan*, which stays as it was.
+
+    By the writer, since no page takes a part payment yet (task#7738 gives it a door).
+
+    Args:
+        plan: The bill or deposit.
+        amount: What was paid.
+        on: The day the owner says the bank took it.
+
+    Returns:
+        The payment.
+    """
+    recorded = money_writer.record(
+        plan, (money_writer.NewSide(plan.account_id, an_entered_day(on)),),
+        money_writer.NewEvent(amount, plan.user_id, is_purchase=False, name=plan.name),
+    )
+    db.session.flush()
+    return event(recorded.side_ids[0])
+
+
 def transferred(
     transfer: Transfer, *, on: date | None = None, amount: Decimal | None = None,
 ) -> Event | None:
@@ -377,7 +398,7 @@ def planted(  # pylint: disable=too-many-arguments
                 None if bank_day is None else an_entered_day(bank_day),
             ),),
             money_writer.NewEvent(
-                amount, plan.user_id, name=description, own_day=happened_on,
+                amount, plan.user_id, is_purchase=True, name=description, own_day=happened_on,
             ),
         )
         db.session.flush()

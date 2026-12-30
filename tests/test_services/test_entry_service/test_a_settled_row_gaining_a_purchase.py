@@ -261,7 +261,8 @@ class TestASettledRowMayStillGAINAPurchase:
         spending the close never held.  Every reader of the family -- the fold
         (``money_moved.moved_on``) and the worked-out ledger -- sees the double
         count.  The reader of the row's own payment, which every screen of the row asks,
-        finds two and answers neither.
+        still answers the `$500.00`: each share says which of the two it is (a Decision on
+        step#6239, comment 6929), where a paid row's money was all its payment before.
 
         Through plan step ``balance:X-bi-4a``'s first cut the composition
         under test was the row's OWN leg, which read the whole illegal
@@ -305,9 +306,8 @@ class TestASettledRowMayStillGAINAPurchase:
                 (fact.amount for fact in money_moved.moved_on(account_id, scenario_id)),
                 Decimal("0.00"),
             ) == facts_before - Decimal("600.00")
-            # ...while what the row was paid is no longer one payment.
-            with pytest.raises(ValueError, match="expected 1, got 2"):
-                money_moved.payment_of(txn)
+            # ...while what the row was paid is the one payment it was.
+            assert money_moved.payment_of(txn).amount == Decimal("-500.00")
 
     def test_an_undated_purchase_is_admitted_on_a_closed_row_and_is_in_flight(
         self, app, seed_user, seed_entry_template,

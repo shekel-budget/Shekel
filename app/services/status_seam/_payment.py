@@ -13,11 +13,9 @@ settle verb (``transaction_service._settle.settle_transaction``).  A second call
 verb would be the maintenance contract rule 14 deletes, and a verb added later would inherit
 the write with none of the seam's refusals.
 
-**What is recorded for a settled row is its payment unless the row says when it was closed**
-(:attr:`app.models.transaction.Transaction.holds_payments`, the sixth Decision on
-step#6237).  So the day a row was closed is written by the act that knows whether it paid
-(:func:`sync_payment`), and the payment a row holds is asked for BEFORE its status is written:
-afterwards an undone row would seem to hold none.
+**The payment says that it is one** (:attr:`app.models.financial_event.EventShare.is_purchase`,
+a Decision on step#6239), and a row paid with none says the day it was closed.  That day is
+written by the act that knows whether it paid (:func:`sync_payment`).
 
 **A payment is stored only while its row is paid** (step#6229, its first Decision, under
 ruling#2030: "Undo payment" removes that payment and its figure and reopens the bill).  Leaving
@@ -113,7 +111,9 @@ def _pay(
         money_writer.record(
             row, [money_writer.NewSide(account_id, day)],
             # By the owner, whose row it is: the seam records it on their behalf.
-            money_writer.NewEvent(settlement.amount, by_user_id=row.user_id, name=row.name),
+            money_writer.NewEvent(
+                settlement.amount, by_user_id=row.user_id, is_purchase=False, name=row.name,
+            ),
         )
         return True
     (payment_id,) = held
@@ -173,9 +173,6 @@ def _undo_payment(
 def payment_ids(row: Transaction) -> list[int]:
     """Return the id of *row*'s payment, by which the writer is told of it, or nothing.
 
-    Asked before an act writes the row's status, since the row's own state is what tells a
-    payment from a purchase.
-
     A payment this same save made has none until it is flushed.  Only then is there a flush:
     a save that corrects a payment writes its row once.
 
@@ -232,8 +229,8 @@ def sync_payment(
       and moves nothing (``money_writer.state_bank_day``).
 
     **In the band, a row holding no payment says the day it was closed, and one holding a
-    payment says none** (step#6236): that is what tells the two apart, so it is written by the
-    act that has just decided it.
+    payment says none** (step#6236): the payment's own day is that day, so it is written by
+    the act that has just decided which of the two it is.
 
     **The day is the act's, never a copy the row holds** (step#6236, finding#1554):
     what a door stated, else what the payment already says.

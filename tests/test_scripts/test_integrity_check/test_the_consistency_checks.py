@@ -720,8 +720,8 @@ class TestDataConsistency:
             " SELECT event.id, event.owner_id, plan.account_id"
             " FROM event, budget.transactions plan WHERE plan.id = :id)"
             " INSERT INTO budget.financial_event_shares"
-            " (event_id, owner_id, transaction_id, amount)"
-            " SELECT id, owner_id, :id, 1.00 FROM event"
+            " (event_id, owner_id, transaction_id, amount, is_purchase)"
+            " SELECT id, owner_id, :id, 1.00, FALSE FROM event"
         )
         assert twice.details == [{**its_row, "payments": 2}]
 

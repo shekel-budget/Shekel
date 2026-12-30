@@ -98,8 +98,8 @@ class TestATransferHoldingMoneyIsPaid:
                                      (:savings, NULL, :waiting))
                              AS side (account, leaves, reaches)
             )
-            INSERT INTO budget.financial_event_shares (event_id, owner_id, amount)
-            SELECT id, :owner, 70 FROM made
+            INSERT INTO budget.financial_event_shares (event_id, owner_id, amount, is_purchase)
+            SELECT id, :owner, 70, FALSE FROM made
         """)
 
     def test_its_money_taken_off_and_the_transfer_planned_again_in_one_save(self, world):
@@ -110,7 +110,7 @@ class TestATransferHoldingMoneyIsPaid:
         )
 
     def test_nothing_holds_a_plan_row_to_it(self, world):
-        """CONTROL: money under an open plan is a purchase, which its budget is counted less."""
+        """CONTROL: an open plan can hold money, and what remains of it is counted less."""
         write(world, "UPDATE budget.transactions SET status_id = :projected WHERE id = :rent")
 
 

@@ -90,7 +90,7 @@ def _take_off_its_plan(
     """
     for share in event.shares:
         plan = share.transaction
-        if plan.holds_payments and plan not in plans_leaving:
+        if not share.is_purchase and plan not in plans_leaving:
             raise_plans_version(plan)
         plan.shares.remove(share)
 

@@ -18,8 +18,8 @@ purchase the bank has not shown is spent though no balance at the bank counts it
 those.  A bill, and an envelope closed on one payment, holds that payment.  A transfer holds
 one event, with one figure and a side on each of its two accounts that says when (rulings
 **R-BAL365**, **R-BAL366**).  No plan holds both a purchase and a payment
-(ruling **R-BAL78**), and a plan not paid holds no payment.  Which of the two a plan row holds
-its own state says (:attr:`app.models.transaction.Transaction.holds_payments`).
+(ruling **R-BAL78**), and no page records a payment on a plan not paid.  Which of the two each
+share is, it says itself (:attr:`app.models.financial_event.EventShare.is_purchase`).
 """
 
 from __future__ import annotations
@@ -274,7 +274,8 @@ def payments_of(plans: Iterable[PlanItem]) -> list[Share | None]:
     recorded = []
     for plan in plans:
         stored = (
-            _stored(plan) if isinstance(plan, TransferLeg) or plan.holds_payments else []
+            _stored(plan) if isinstance(plan, TransferLeg)
+            else [Recorded.for_row(share, plan) for share in plan.payments]
         )
         if stored:
             (payment,) = stored

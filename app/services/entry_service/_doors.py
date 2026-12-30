@@ -267,7 +267,7 @@ def create_entry(
         money_writer.NewEvent(
             details.figure,
             # The AUTHOR, a companion's own id when a companion records the purchase.
-            by_user_id=user_id, name=details.description,
+            by_user_id=user_id, is_purchase=True, name=details.description,
             own_day=details.purchased_on, form_key=form_key,
         ),
     )

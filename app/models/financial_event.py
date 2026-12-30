@@ -8,8 +8,8 @@ Three tables, one subject (``docs/design/event_model.md``, step#7254):
   have one side, and a transfer has the one the money left and the one it reached.
 * :class:`EventShare` -- how much of it was for one plan.
 
-**Nothing here says whether a plan is paid.**  A plan's own state says that, and tells its payment
-from a purchase: :attr:`app.models.transaction.Transaction.payments`.
+**Nothing here says whether a plan is paid.**  A plan's own state says that, and a share says
+whether it is a payment or a purchase: neither is worked out from the other (step#6239).
 
 **Each fact is stored where somebody said it, and nowhere is one worked out and kept.**  A day the
 owner gave is stored; a day or an amount only a bank line gives is read from the line each time
@@ -407,6 +407,10 @@ class EventShare(db.Model):
             a refund, a purchase that came back (ruling **bank_import:R-II**).
         amount_from_match_id -- the match whose bank line says how much, where nobody but the
             line ever did (Decision on step#7254).  Exactly one of the two is set.
+        is_purchase -- whether it is something bought, and not a payment of the plan or a
+            transfer.  Said by the act that records it, with no default, and never changed: a
+            bill made an envelope later still holds the payment it was paid by (Decision on
+            step#6239).
 
     A match may give an amount that IS put down here too: the line is then read, and what is here
     is read again once the match is undone (:attr:`moved`).
@@ -435,6 +439,10 @@ class EventShare(db.Model):
         db.CheckConstraint(
             "transaction_id IS NOT NULL OR amount > 0",
             name="ck_financial_event_shares_transfer_amount_positive",
+        ),
+        db.CheckConstraint(
+            "transaction_id IS NOT NULL OR NOT is_purchase",
+            name="ck_financial_event_shares_transfer_is_no_purchase",
         ),
         db.ForeignKeyConstraint(
             ["event_id", "owner_id"],
@@ -489,6 +497,7 @@ class EventShare(db.Model):
     transaction_id = db.Column(db.Integer, nullable=True)
     amount = db.Column(db.Numeric(12, 2), nullable=True)
     amount_from_match_id = db.Column(db.Integer, nullable=True)
+    is_purchase = db.Column(db.Boolean, nullable=False)
     is_transfer = db.Column(
         db.Boolean, db.Computed("transaction_id IS NULL", persisted=True), nullable=False,
     )

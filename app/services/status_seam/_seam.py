@@ -654,8 +654,8 @@ def apply_status_change(
     touches_band = isinstance(row, Transaction) and touches_settled_band(row, new_status_id)
     day, held, off_card_id = None, [], None
     if touches_band:
-        # Read BEFORE the assignment too: the row's own state is what tells its payment from a
-        # purchase, so an undone one would seem to hold none (:mod:`._payment`).
+        # Read BEFORE the assignment too: reading what moved saves what the session holds, and
+        # a row half written then would be saved twice.
         held = payment_ids(row)
         # And whether this revert takes a row OFF THE CARD is a question about the status it
         # is leaving (task#3055).  A row put on the card is stored Paid

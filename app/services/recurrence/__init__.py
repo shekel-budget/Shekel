@@ -326,7 +326,11 @@ from app.services.recurrence._spec import (
     RecurrenceSpec,
 )
 from app.services.recurrence._stretch import ResolvedStretch
-from app.services.recurrence._row_date import compute_due_date, period_of_occurrence
+from app.services.recurrence._row_date import (
+    compute_due_date,
+    dated_by_a_payday,
+    period_of_occurrence,
+)
 from app.services.recurrence._stored import (
     authored_line,
     cadence_at,
@@ -442,6 +446,7 @@ __all__ = [
     "cadences_without_a_card",
     "canonical_cadence",
     "compute_due_date",
+    "dated_by_a_payday",
     "period_of_occurrence",
     "definition_recurs",
     "describe",

@@ -35,7 +35,7 @@ from app.services.recurrence._month_coordinate import (
     month_coordinate,
 )
 from app.services.recurrence._nominal_day import _require_nominal_day_pair
-from app.services.recurrence._row_day import date_row
+from app.services.recurrence._row_day import date_row, is_dated_by_a_payday
 from app.services.recurrence._spec import (
     FIRST_PLACE_IN_LINE,
     _require_month_ceiling_pair,
@@ -267,6 +267,14 @@ class ResolvedStretch:  # pylint: disable=too-many-instance-attributes
         return date_row(
             occurrence, period, unit=self.unit, placement=self.placement,
         )
+
+    @property
+    def dated_by_a_payday(self) -> bool:
+        """Whether these terms date a row by the paycheck it is in.
+
+        :func:`~._row_day.is_dated_by_a_payday`'s answer.
+        """
+        return is_dated_by_a_payday(self.unit, self.placement)
 
     def as_envelopes_in(
         self, envelopes: EnvelopePaychecks, calendar: PayCalendar,

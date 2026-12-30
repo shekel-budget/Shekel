@@ -33,11 +33,13 @@ from app.services.recurrence import (
 )
 
 from ._definition_books import (
+    DefinitionFacts,
     definition_books,
     read_books_opened_on,
     resolved_with_books,
 )
 from ._definition_card_days import definition_card_days
+from ._definition_closed_days import definition_closed_days
 from ._definition_due_dates import definition_due_dates
 
 
@@ -162,12 +164,13 @@ class RecurrenceMemosMixin:
         its card's terms decide on this pass, each card's terms read once.
         **And with the days its rows came onto their card** (task#4849;
         the argument is :mod:`._definition_card_days`'), so every reader asks
-        the books about the day the card's row is due.
+        the books about the day the card's row is due.  **And with which way its money
+        goes when its bank is closed** (step#1253; :mod:`._definition_closed_days`).
 
-        Memoised by ``(line, books, due_dates, card_days)``: two definitions
-        stating one line over accounts that open on one day, both envelopes or
-        neither, paying one card or none, share one value (so repeated reads
-        are the SAME object, which the walk memo keys by); over different
+        Memoised by the line and its :class:`~._definition_books.DefinitionFacts`: two
+        definitions stating one line over accounts that open on one day, both envelopes or
+        neither, paying one card or none, and going one way on a closed day, share one value
+        (so repeated reads are the SAME object, which the walk memo keys by); over different
         openings, an envelope beside a bill (ruling **R-PC89**), two cards
         whose terms differ, or rows that came onto the card on different days,
         they mean different occurrences and walk apart.
@@ -197,8 +200,8 @@ class RecurrenceMemosMixin:
 
         Returns:
             The resolved value with ``books_opened``, ``envelopes``,
-            ``due_dates`` and ``card_days`` set, or ``None`` when the owner has
-            no pay periods.
+            ``due_dates``, ``card_days`` and ``closed_days`` set, or ``None`` when the owner
+            has no pay periods.
 
         Raises:
             RecurrenceResolutionError: See
@@ -208,15 +211,17 @@ class RecurrenceMemosMixin:
                 .definition_due_dates`).
         """
         books = definition_books(definition, self._books_opened_on)
-        due_dates = definition_due_dates(line, definition, self._card_due_dates)
-        card_days = definition_card_days(
-            definition, books.opened, self._card_rows, comes_on,
+        facts = DefinitionFacts(
+            books=books,
+            due_dates=definition_due_dates(line, definition, self._card_due_dates),
+            card_days=definition_card_days(
+                definition, books.opened, self._card_rows, comes_on,
+            ),
+            closed_days=definition_closed_days(definition, self._card_rows),
         )
-        key = (line, books, due_dates, card_days)
+        key = (line, facts)
         if key not in self._recurrences:
-            self._recurrences[key] = resolved_with_books(
-                line, self.calendar(), books, due_dates, card_days,
-            )
+            self._recurrences[key] = resolved_with_books(line, self.calendar(), facts)
         return self._recurrences[key]
 
     def read_books_of(self, definitions: Iterable[object]) -> None:

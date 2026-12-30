@@ -44,6 +44,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.definition_accounts import MoneyAccounts, accounts_on
 from app.services.pay_calendar import DerivedPeriod
+from app.services.saved_money_day import money_day_of
 from app.services.transfer_legs import PlanItem, transfer_side_leg
 
 #: What an item is one of: a repeating one, or a one-time item's own.
@@ -75,7 +76,7 @@ class ItemKey(NamedTuple):
 
 
 class ItemDays(NamedTuple):
-    """The three days an item has, which a card or an owner can set apart.
+    """The four days an item has, which a card, a closed bank or an owner can set apart.
 
     Attributes:
         occurrence: The date its definition's repeat names it by, a row's ``occurs_on``;
@@ -87,11 +88,14 @@ class ItemDays(NamedTuple):
         priced_on: The day its price is read on: the day it is due, but for one a card dated
             later, which keeps the price of its own day
             (:attr:`~app.models._due_date.DueDatedMixin.priced_on`).
+        money_day: The day its money moves: the day it is due, but for one its bank is closed
+            on (:mod:`app.utils.money_day`).  ``None`` where :attr:`due_date` is.
     """
 
     occurrence: date | None
     due_date: date | None
     priced_on: date | None
+    money_day: date | None
 
 
 class ItemPaychecks(NamedTuple):
@@ -116,7 +120,8 @@ class UnpaidItem:
     Attributes:
         key: Which one it is.
         definition: What it is one of; ``None`` for a transfer that has none.
-        days: The date it is named by, the day it is due and the day it is priced on.
+        days: The date it is named by, the day it is due, the day it is priced on and the day
+            its money moves.
         paychecks: The one it was planned for and the one it is in.
         accounts: The account or accounts it moves money in.
         series_number: The price series it is priced from
@@ -280,7 +285,9 @@ def unpaid_on(record: Record, planned_for: DerivedPeriod) -> UnpaidItem:
     return UnpaidItem(
         key=key_of(record),
         definition=record.template,
-        days=ItemDays(record.occurs_on, record.due_date, record.priced_on),
+        days=ItemDays(
+            record.occurs_on, record.due_date, record.priced_on, money_day_of(record),
+        ),
         paychecks=paychecks_planned_for(planned_for),
         accounts=accounts_on(record),
         series_number=record.series_number,

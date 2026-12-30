@@ -66,6 +66,7 @@ from app.services.recurrence import (
 from app.services.deleted_occurrences import places_deleted
 from app.utils.by_day import ByDay
 from app.utils.leftover import EnvelopePaychecks, leftover_setting_of
+from app.utils.money_day import ClosedDays
 
 
 @dataclass(frozen=True)
@@ -98,9 +99,34 @@ class DefinitionBooks:
     deleted: frozenset[int] = frozenset()
 
 
+@dataclass(frozen=True)
+class DefinitionFacts:
+    """Everything a definition itself decides about what its line's occurrences mean.
+
+    What :func:`resolved_with_books` lays on a resolved line, held as one hashable value
+    because the pass memoises by it, and with no default, so no caller can leave one out.
+
+    Attributes:
+        books: The definition's :class:`DefinitionBooks`.
+        due_dates: The due dates of the card it pays, by the day, for a repeat on each
+            statement's due date
+            (:func:`~._definition_due_dates.definition_due_dates`'s answer).
+        card_days: The days its rows came onto the card they are on, ``None``
+            for those off a card
+            (:func:`~._definition_card_days.definition_card_days`'s answer
+            over *books*).
+        closed_days: What it says of a due day its bank is closed
+            (:func:`~._definition_closed_days.definition_closed_days`'s answer, step#1253).
+    """
+
+    books: DefinitionBooks
+    due_dates: ByDay[DueDateSchedule | None]
+    card_days: ByDay[CardDays | None]
+    closed_days: ClosedDays
+
+
 def resolved_with_books(
-    line: AuthoredLine, calendar: PayCalendar, books: DefinitionBooks,
-    due_dates: ByDay[DueDateSchedule | None], card_days: ByDay[CardDays | None],
+    line: AuthoredLine, calendar: PayCalendar, facts: DefinitionFacts,
 ) -> ResolvedRecurrence | None:
     """Return what *line* MEANS on *calendar*, with what its definition decides attached.
 
@@ -112,7 +138,9 @@ def resolved_with_books(
     statement's due date
     walks (:func:`~._definition_due_dates.definition_due_dates`), and since
     its task#4849 the days its rows came onto their card, which the
-    books compare (:func:`~._definition_card_days.definition_card_days`).  Two
+    books compare (:func:`~._definition_card_days.definition_card_days`), and which way its
+    money goes when its bank is closed
+    (:func:`~._definition_closed_days.definition_closed_days`).  Two
     callers, one body:
     :meth:`~app.services.balance_at.BalanceContext.resolved_for` memoises it
     for every reader of a definition's occurrences, keyed by exactly these
@@ -130,19 +158,12 @@ def resolved_with_books(
     Args:
         line: The authored line.
         calendar: The owner's pay calendar.
-        books: The definition's :class:`DefinitionBooks`.
-        due_dates: The due dates of the card it pays, by the day, for a repeat on each
-            statement's due date
-            (:func:`~._definition_due_dates.definition_due_dates`'s answer).
-        card_days: The days its rows came onto the card they are on, ``None``
-            for those off a card
-            (:func:`~._definition_card_days.definition_card_days`'s answer
-            over *books*).
+        facts: The definition's :class:`DefinitionFacts`.
 
     Returns:
         The resolved value with ``books_opened``, ``envelopes``, ``deleted``,
-        ``due_dates`` and ``card_days`` set, or ``None`` when the owner has no
-        pay periods.
+        ``due_dates``, ``card_days`` and ``closed_days`` set, or ``None`` when the owner has
+        no pay periods.
 
     Raises:
         RecurrenceResolutionError: See
@@ -152,9 +173,9 @@ def resolved_with_books(
     if resolved is None:
         return None
     return replace(
-        resolved.as_envelopes_in(books.envelopes, calendar),
-        books_opened=books.opened, deleted=books.deleted, due_dates=due_dates,
-        card_days=card_days,
+        resolved.as_envelopes_in(facts.books.envelopes, calendar),
+        books_opened=facts.books.opened, deleted=facts.books.deleted,
+        due_dates=facts.due_dates, card_days=facts.card_days, closed_days=facts.closed_days,
     )
 
 

@@ -113,6 +113,24 @@ def cadence_scheduled_day(
     return coordinate.day_of_month
 
 
+def is_dated_by_a_payday(
+    unit: RecurrenceUnitEnum, placement: PeriodPlacementEnum,
+) -> bool:
+    """Return whether a cadence's rows are dated by the paycheck they are in.
+
+    A paycheck cadence, and a calendar one funded from a later paycheck: their rows are due on
+    a payday (:func:`date_row`), so they move when it does.  Any other is due on a day of its
+    own, which a closed bank can move (:func:`~app.utils.money_day.money_day`).  **Asked of the
+    cadence and never of the date**: a monthly bill whose day happens to be a payday is a
+    monthly bill still.
+
+    Args:
+        unit: The cadence unit.
+        placement: Which pay period funds an occurrence.
+    """
+    return emits_period_starts(unit) or placement is not PeriodPlacementEnum.CONTAINING_DATE
+
+
 def date_row(
     occurrence: date,
     period: DerivedPeriod,
@@ -155,9 +173,9 @@ def date_row(
     Returns:
         The due day.
     """
-    if emits_period_starts(unit):
-        covers = period.start_date <= occurrence <= period.end_date
-        return occurrence if covers else period.start_date
-    if placement is not PeriodPlacementEnum.CONTAINING_DATE:
-        return period.start_date
-    return occurrence
+    if not is_dated_by_a_payday(unit, placement):
+        return occurrence
+    typed_here = (
+        emits_period_starts(unit) and period.start_date <= occurrence <= period.end_date
+    )
+    return occurrence if typed_here else period.start_date

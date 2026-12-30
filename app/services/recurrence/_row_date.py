@@ -44,7 +44,7 @@ from app.models.recurrence_rule import RecurrenceRule
 from app.services.pay_calendar import DerivedPeriod, PayCalendar
 from app.services.recurrence._frequency import placement_member, unit_member
 from app.services.recurrence._placement import place
-from app.services.recurrence._row_day import date_row
+from app.services.recurrence._row_day import date_row, is_dated_by_a_payday
 from app.services.recurrence._stored import terms_at
 
 
@@ -108,6 +108,25 @@ def compute_due_date(
     )
 
 
+def dated_by_a_payday(rule: RecurrenceRule, place_in_line: int | None) -> bool:
+    """Return whether *rule*'s row at *place_in_line* is dated by the paycheck it is in.
+
+    :func:`~app.services.recurrence._row_day.is_dated_by_a_payday` of the terms it was planned
+    under: rent made "every paycheck" from Mar 6 has Feb 25's still on a day of its own.
+
+    Args:
+        rule: The RecurrenceRule the row is of.
+        place_in_line: As :func:`compute_due_date` takes it.
+
+    Raises:
+        RecurrenceResolutionError: See :func:`compute_due_date`.
+    """
+    terms = terms_at(rule, place_in_line)
+    return is_dated_by_a_payday(
+        unit_member(terms.unit_id), placement_member(terms.placement_id),
+    )
+
+
 def period_of_occurrence(
     rule: RecurrenceRule, occurrence: date, calendar: PayCalendar,
     *, place_in_line: int | None,
@@ -132,4 +151,4 @@ def period_of_occurrence(
     return place(occurrence, calendar, placement_member(terms.placement_id))
 
 
-__all__ = ["compute_due_date", "period_of_occurrence"]
+__all__ = ["compute_due_date", "dated_by_a_payday", "period_of_occurrence"]

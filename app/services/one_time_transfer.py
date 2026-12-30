@@ -103,15 +103,18 @@ class SaidOnItsForm(NamedTuple):
     """What the Transfers page's form asks of a one-time transfer, and no other door does.
 
     The Transfer button on a bank line and the card page's payment toward a statement have
-    neither question, so what they make holds the answers of a form nobody touched.
+    none of these questions, so what they make holds the answers of a form nobody touched.
 
     Attributes:
         paid_by_hand: Whether the owner said that they send it themselves.
+        business_day_before: Whether it goes the business day before, where its due day is one
+            the bank is closed (:mod:`app.utils.money_day`).
         goals: Which goals of each account it is for, each side a split of that account
             (:func:`app.services.goal_splits.split_for`); none where nobody said.
     """
 
     paid_by_hand: bool = False
+    business_day_before: bool = False
     goals: SideGoals = SideGoals()
 
 
@@ -274,6 +277,7 @@ def place_one_time_transfer(
         category_id=spec.category_id,
         name=spec.name,
         paid_by_hand=spec.said.paid_by_hand,
+        business_day_before=spec.said.business_day_before,
         **spec.said.goals._asdict(),
     )
     db.session.add(definition)

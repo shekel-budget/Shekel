@@ -127,6 +127,7 @@ from app.utils.by_day import ByDay
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 from app.utils.due_days import day_on_a_card
 from app.utils.leftover import EnvelopePaychecks
+from app.utils.money_day import ClosedDays, money_day
 
 if TYPE_CHECKING:  # pragma: no cover -- typing only: _placement imports this module
     from app.services.recurrence._placement import OccurrencePlacement
@@ -150,7 +151,7 @@ _STARTS_ON_MAX = CALENDAR_DATE_MAX
 class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     """What a recurrence MEANS, on the two axes, against one schedule: the whole line.
 
-    Pylint: ``too-many-instance-attributes`` (8/7) -- each is one thing a walk of the line
+    Pylint: ``too-many-instance-attributes`` (9/7) -- each is one thing a walk of the line
     asks, read from a home of its own: the rule, its accounts, its card, its rows and the
     months deleted from it.  No two are asked together, so a value grouping some would be
     opened wherever one is read.
@@ -275,6 +276,11 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
             those around it move, and "after 12 times" ends with the 12th whether or not that
             one is deleted.  **:func:`resolve` leaves it empty**: they are the definition's,
             attached by the same composition as the books.
+        closed_days: What the definition says of a due day its bank is closed
+            (:class:`~app.utils.money_day.ClosedDays`, step#1253), which :meth:`money_day`
+            asks.  **:func:`resolve` leaves it at a bank account's "after"**: which way an
+            item goes and what accounts it is on are the definition's, attached by the same
+            composition as the books.
     """
 
     stretches: tuple[ResolvedStretch, ...]
@@ -285,6 +291,7 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
     card_days: ByDay[CardDays | None] = ByDay(None)
     earlier_stops: ByDay[DerivedStop | None] = ByDay(None)
     deleted: frozenset[int] = frozenset()
+    closed_days: ClosedDays = ClosedDays()
 
     def __post_init__(self) -> None:
         """Refuse a line its walk could not follow.
@@ -384,6 +391,28 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         """
         return self.terms_at(placement.place_in_line).day_off_a_card(
             placement.occurrence, placement.period,
+        )
+
+    def money_day(self, placement: OccurrencePlacement) -> date:
+        """Return the day the money of the row for *placement* moves.
+
+        :func:`~app.utils.money_day.money_day`'s answer for a row nothing has saved, whose
+        definition says which way it goes (:attr:`closed_days`).
+
+        Args:
+            placement: The occurrence and the pay period it is seated in, as
+                :meth:`day_off_a_card` takes it.
+
+        Returns:
+            The day.
+        """
+        due = self.day_off_a_card(placement)
+        return money_day(
+            due,
+            before=self.closed_days.before,
+            on_a_card=self.closed_days.on_a_card.on(due),
+            is_envelope=self.envelopes.on(placement.period.start_date),
+            dated_by_a_payday=self.terms_at(placement.place_in_line).dated_by_a_payday,
         )
 
     def row_date(self, placement: OccurrencePlacement) -> date:

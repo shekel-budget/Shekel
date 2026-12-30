@@ -70,7 +70,6 @@ from app.services.pay_calendar import PayCalendar, PeriodWindow, calendar_for
 from app.services.recurrence import (
     AuthoredLine,
     BooksWalk,
-    CardDays,
     ResolvedRecurrence,
 )
 from app.services.scenario_resolver import get_baseline_scenario
@@ -81,7 +80,7 @@ from ._asset_fold import ModelledFold
 from ._card_payment_doors import card_payment_price
 from ._cash_estimate import PricedWalk
 from ._cash_fold import AssembledCashFold
-from ._definition_books import DefinitionBooks
+from ._definition_books import DefinitionFacts
 from ._definition_card_days import CardRowMemo
 from ._loan_memos import LoanMemosMixin
 from ._memoize import require_scenario
@@ -495,8 +494,7 @@ class BalanceContext(RecurrenceMemosMixin, LoanMemosMixin):  # pylint: disable=t
         default_factory=LoanCalendars, repr=False, compare=False,
     )
     _recurrences: (
-        "dict[tuple[AuthoredLine, DefinitionBooks, DueDateSchedule | None, "
-        "CardDays | None], ResolvedRecurrence | None]"
+        "dict[tuple[AuthoredLine, DefinitionFacts], ResolvedRecurrence | None]"
     ) = field(default_factory=dict, repr=False, compare=False)
     _placements: "dict[ResolvedRecurrence, BooksWalk]" = field(
         default_factory=dict, repr=False, compare=False,

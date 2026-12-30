@@ -133,8 +133,10 @@ from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import (
     BalanceContext,
     CardRowMemo,
+    DefinitionFacts,
     definition_books,
     definition_card_days,
+    definition_closed_days,
     definition_due_dates,
     resolved_with_books,
 )
@@ -672,11 +674,12 @@ def _resolved_over(
     """
     line = authored_line(definition.recurrence_rule)
     books = definition_books(definition, books_memo)
-    return resolved_with_books(
-        line, calendar, books,
-        definition_due_dates(line, definition, due_dates),
-        definition_card_days(definition, books.opened, card_rows),
-    )
+    return resolved_with_books(line, calendar, DefinitionFacts(
+        books=books,
+        due_dates=definition_due_dates(line, definition, due_dates),
+        card_days=definition_card_days(definition, books.opened, card_rows),
+        closed_days=definition_closed_days(definition, card_rows),
+    ))
 
 
 def _recurring_definitions_bounding(account_id: int) -> list:

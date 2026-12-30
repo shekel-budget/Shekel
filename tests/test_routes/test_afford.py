@@ -18,14 +18,15 @@ import sqlalchemy as sa
 from app import ref_cache
 from app.enums import CardPaymentModeEnum, OneTimeAnswerEnum
 from app.extensions import db
+from app.models.account import Account
 from app.services.pay_period_admin import extend_pay_periods
-from tests._card_payments import worked_out_payment
-from tests._card_terms import a_visa
+from tests._card_payments import payment_due, type_over_payment, worked_out_payment
+from tests._card_terms import a_visa, at_29_percent, visa_earning_cash_back
 from tests._cards import add_savings
 from tests._carried_envelopes import spend_on_payday
 from tests._form_controls import rendered_form_controls
 from tests._owner_trying import TODAY, OwnerTrying
-from tests._test_helpers import freeze_today
+from tests._test_helpers import create_account_of_type, freeze_today
 from tests._unplanned import set_aside
 from tests.test_routes._afford_page import AffordPage, shown
 
@@ -33,6 +34,7 @@ _FEB_6 = date(2026, 2, 6)
 _FEB_10 = date(2026, 2, 10)
 _FEB_20 = date(2026, 2, 20)
 _MAR_3 = date(2026, 3, 3)
+_MAR_10 = date(2026, 3, 10)
 _NOTHING_SAVED = "Nothing is saved. Your plan is as it was."
 
 
@@ -136,15 +138,36 @@ class TestTheAnswer:
         assert "In savings $100.00 the least, to May 21" in asks(amount="1050.00").answer
         assert "savings" not in asks(amount="100.00").answer
 
-    def test_a_day_a_year_off_carries_its_year(self, seed_user, asks):
-        """Bought on Feb 10 2027, the running paycheck being the 28th after it."""
+    @pytest.mark.parametrize("day, said", [
+        ("2027-02-04", "Feb 4"), ("2027-02-05", "Feb 5, 2027"),
+    ])
+    def test_a_day_a_year_off_carries_its_year(self, seed_user, asks, day, said):
+        """Today is Feb 5 2026, so "Feb 5" alone would be read as this year's."""
         extend_pay_periods(seed_user["user"].id, 40)
         db.session.commit()
 
-        answer = asks(amount="400.00", day="2027-02-10").answer
+        answer = asks(amount="400.00", day=day).answer
 
-        assert "This purchase, $400.00 on Feb 10, 2027, from Checking" in answer
-        assert "is $600.00, on Feb 10, 2027." in answer
+        assert f"This purchase, $400.00 on {said}, from Checking" in answer
+        assert f"is $600.00, on {said}." in answer
+
+    @pytest.mark.parametrize("amount, colour", [
+        ("400.00", ""), ("600.00", "pulse-chip--warning"), ("1000.01", "pulse-chip--danger"),
+    ])
+    def test_the_lowest_with_it_is_coloured_by_the_answer(self, asks, amount, colour):
+        """Plain at $600.00, yellow at $400.00, red at -$0.01, and the plan's own never."""
+        assert asks(amount=amount).chips == {"Lowest with it": colour, "Lowest without it": ""}
+
+    def test_low_is_what_his_settings_say(self, seed_user, asks):
+        """$600.00 left is under a threshold of $700."""
+        seed_user["user"].settings.low_balance_threshold = 700
+        db.session.commit()
+
+        assert (
+            "Yes, but it gets low "
+            "Checking's lowest from today to May 21 is $600.00, on Feb 5. "
+            "That's under your $700 low balance. "
+        ) in asks(amount="400.00").answer
 
     def test_the_chart_is_each_paychecks_end(self, asks):
         """$300.00 on Feb 20: $1,000.00 as this paycheck ends, $700.00 as each later one."""
@@ -193,6 +216,34 @@ class TestAPlanAlreadyShort:
             f"{self._SHORT}With this it's short sooner, on Feb 20, by $50.00. "
             "With this, the most it's short by is $500.00, on Mar 3. Lowest with it "
         ) in asks(amount="450.00", day="2026-02-20").answer
+
+    def test_a_worst_day_the_purchase_has_no_part_in(self, owner, asks):
+        """$40.00 more on Mar 10 makes it -$90.00, with $80.00 bought out of Unplanned or not."""
+        owner.adds(owner.checking, "40.00", _MAR_10)
+
+        assert (
+            f"{self._SHORT}The most it's short by is $90.00, on Mar 10. "
+            "Unplanned covers this purchase, so it makes no later balance worse. "
+        ) in asks(amount="80.00").answer
+
+
+def test_a_shortage_unplanned_moves_is_told_as_the_purchases(seed_user, owner, asks):
+    """$1,050.00 set aside in this paycheck and $45.00 coming in on Feb 9.
+
+    As the plan is: 1000 - 1050 = -$50.00 on Feb 6, and -$5.00 from Feb 9.  With $80.00 of it
+    spent on Feb 10, $970.00 is set aside until then: $30.00 on Feb 6, $75.00 on Feb 9, and
+    75 - 80 = -$5.00 on Feb 10.  So the $5.00 is the most with the purchase, never the plan's.
+    """
+    set_aside(seed_user, owner.periods[2], amount="1050.00")
+    owner.adds(owner.checking, "45.00", date(2026, 2, 9), is_income=True)
+
+    assert (
+        "No Your plan is already short without this. "
+        "Checking goes under $0 on Feb 6, by $50.00. "
+        "With this, the most it's short by is $5.00, on Feb 10. "
+        "Unplanned covers this purchase, so it makes no later balance worse. "
+        "Lowest with it -$5.00 Feb 10 Lowest without it -$50.00 Feb 6 "
+    ) in asks(amount="80.00", day="2026-02-10").answer
 
 
 class TestUnplanned:
@@ -250,6 +301,18 @@ class TestUnplanned:
             "Unplanned covers all of it, with $220.00 left in that paycheck. "
         ) in page.switch().answer
 
+    @pytest.mark.usefixtures("unplanned")
+    def test_his_button_works_before_an_amount_is_typed(self, asks):
+        """The browser asks for no amount, the line changes and nothing is answered."""
+        page = asks()
+        assert "formnovalidate" in page.form.button
+
+        page.switch()
+
+        assert page.status == 200
+        assert "It's on top of this paycheck's Unplanned money." in page.says
+        assert page.answer is None
+
     def test_none_of_it_is_left(self, unplanned, asks):
         """All $300.00 is spent, so there is nothing to switch."""
         spend_on_payday(unplanned[0], "300.00")
@@ -270,7 +333,9 @@ class TestUnplanned:
     @pytest.mark.usefixtures("unplanned")
     def test_the_line_is_asked_for_again_by_day_and_account(self, auth_client, asks):
         """What htmx draws when he picks another day: that paycheck's line, his answer kept."""
-        assert 'hx-get="/afford/unplanned"' in asks().html
+        door = re.search(r'<div hx-get="/afford/unplanned"[^>]*>', asks().html).group()
+        assert 'hx-trigger="change from:#day, change from:#account_id"' in door
+        assert 'hx-params="day,account_id,one_time_answer_id"' in door
         on_top = ref_cache.one_time_answer_id(OneTimeAnswerEnum.ON_TOP)
 
         def line(**said):
@@ -316,8 +381,58 @@ class TestOnACard:
 
         assert (
             "Yes Checking's lowest from today to May 21 is $1,000.00, on Feb 5. "
-            "The Visa payment that pays for it comes after May 21, so no balance here has it in. "
+            "No Visa payment by May 21 goes up because of it, so Checking pays nothing for it by "
+            "then. "
         ) in asks(amount="300.00", day="2026-04-06", account_id=card.id).answer
+
+    def test_one_its_cash_back_pays_for(self, seed_user, owner, asks):
+        """$20.00 brings the card's cash back to $25.00, which pays the card.
+
+        $22.80 of it stands, and the $100.00 bought today earns $2.00: $24.80.  The $20.00
+        earns $0.40, so $25.00 is taken off what the card owes, and Feb 13's payment goes from
+        $100.00 down to 120 - 25 = $95.00.  No payment is ever higher for it.
+        """
+        card = visa_earning_cash_back(seed_user, opening="22.80")
+        worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+        owner.swipes(card, "100.00")
+
+        answer = asks(amount="20.00", account_id=card.id).answer
+
+        assert "Checking's lowest from today to May 21 is $905.00, on Feb 13. " in answer
+        assert "Lowest without it $900.00 Feb 13" in answer
+        assert (
+            "No Visa payment by May 21 goes up because of it, so Checking pays nothing for it by "
+            "then. "
+        ) in answer
+
+    @pytest.mark.parametrize("carries_interest", [False, True])
+    def test_one_unplanned_covers_can_cost_interest(
+        self, seed_user, owner, asks, carries_interest,
+    ):
+        """$80.00 out of Unplanned, on a card whose $500.00 is not all paid when it falls due.
+
+        He pays $25.00 of it on Feb 27.  At 29% that costs him interest on the $80.00 too, so
+        checking is worse off by the interest once the card is paid.  At no rate it is not.  A
+        $900.00 bill on Mar 3 has the plan short either way.
+        """
+        card = a_visa(seed_user)
+        if carries_interest:
+            at_29_percent(card)
+        payment = worked_out_payment(
+            seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE, on_due_dates=True,
+        )
+        owner.swipes(card, "500.00")
+        type_over_payment(payment_due(payment, date(2026, 2, 27)), "25.00")
+        set_aside(seed_user, owner.periods[2], amount="600.00")
+        owner.adds(owner.checking, "900.00", _MAR_3)
+
+        answer = asks(amount="80.00", account_id=card.id).answer
+
+        assert "No Your plan is already short without this. " in answer
+        assert ("With this, the most it's short by is" in answer) is carries_interest
+        assert (
+            "Unplanned covers this purchase, so it makes no later balance worse." in answer
+        ) is not carries_interest
 
     def test_part_covered_and_paid_past_the_last_day(self, seed_user, owner, asks):
         """$350.00 on Apr 6, $300.00 of it out of Unplanned, on a plan already $250.00 short.
@@ -338,7 +453,7 @@ class TestOnACard:
         assert "It comes out of the Mar 27 paycheck's Unplanned money, $300.00 left." in page.says
         assert "No Your plan is already short without this. " in answer
         assert "Unplanned covers" not in answer
-        assert "The Visa payment that pays for it comes after May 21" in answer
+        assert "No Visa payment by May 21 goes up because of it" in answer
 
     def test_a_shortage_it_puts_off_is_still_a_no(self, seed_user, owner, asks, card):
         """1000 - 1050 = -$50.00 on Feb 6 as the plan is, and $30.00 with $80.00 of it on the card.
@@ -362,7 +477,7 @@ class TestTheForm:
     """What it opens on, what it sends, and what it says of a box that is wrong."""
 
     def test_it_opens_on_today_and_checking_with_no_answer(self, asks, card):
-        """Checking first and then the card, and nothing asked yet."""
+        """Checking and the card to pick from, and nothing asked yet."""
         page = asks()
 
         assert page.status == 200
@@ -372,6 +487,24 @@ class TestTheForm:
         }
         assert page.answer is None
         assert "Checking" in page.says and card.name in page.says
+
+    @pytest.mark.parametrize("dashboard, opens_on", [("Bills", "Bills"), ("Savings", "Checking")])
+    def test_it_opens_on_the_account_his_dashboard_is_about(
+        self, seed_user, asks, dashboard, opens_on,
+    ):
+        """A second checking account, or the first of the two where savings is what he looks at."""
+        opened = {"observed_on": date(2026, 1, 2)}
+        create_account_of_type(seed_user, db.session, "Checking", "Bills", **opened)
+        add_savings(seed_user, **opened)
+        db.session.flush()
+        ids = {
+            account.name: account.id
+            for account in db.session.query(Account).filter_by(user_id=seed_user["user"].id)
+        }
+        seed_user["user"].settings.default_grid_account_id = ids[dashboard]
+        db.session.commit()
+
+        assert asks().boxes["account_id"] == str(ids[opens_on])
 
     def test_check_sends_it_as_it_is_drawn(self, owner, asks, card):
         """Typed, checked, and drawn again holding what was typed."""

@@ -2,8 +2,10 @@
 Shekel Budget App -- the amount under which the signed-in owner calls a balance low
 
 His Low Balance Threshold, from Settings.  The Budget grid and the calendar draw a balance
-under it in yellow, and "Can I afford it?" says a purchase gets low by it.  One function, so
-no two screens call one balance low and not low.
+under it in yellow, and "Can I afford it?" says a purchase gets low by it: one function for
+all three, so none calls a balance low that another does not.  The dashboard's chart draws a
+line at the setting itself, and no line for an owner with no settings
+(:mod:`app.services.dashboard_service`).
 """
 
 from flask_login import current_user

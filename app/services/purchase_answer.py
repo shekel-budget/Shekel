@@ -184,8 +184,9 @@ class PurchaseAnswer:
         unplanned: What Unplanned money covers of it; ``None`` where it is on top of that
             money, or its paycheck holds none to come out of.
         card_paid_on: For a purchase on a card, the day of the card payment that pays it,
-            when it leaves checking; ``None`` where that is past the last day looked at, and
-            for a purchase from checking, which leaves on its own day.
+            when it leaves checking; ``None`` where no payment by the last day looked at goes
+            up because of it (:func:`_card_paid_on`), and for a purchase from checking, which
+            leaves on its own day.
         in_savings: On a no, the least his savings accounts hold together on any day looked
             at; ``None`` on any other answer, and where he has no savings account.
     """
@@ -199,6 +200,9 @@ class PurchaseAnswer:
 
 def accounts_to_try(user_id: int) -> list[Account]:
     """Return the owner's accounts a purchase can be tried from, his checking ones first.
+
+    So the first is one he most likely means, where nothing says which.  The page's list is
+    drawn A to Z, as every list is.
 
     Args:
         user_id: The owner.
@@ -240,7 +244,7 @@ def purchase_answer(
     return PurchaseAnswer(
         verdict=verdict,
         checking=checking,
-        unplanned=_out_of_unplanned(tried, ctx),
+        unplanned=_out_of_unplanned(tried, ctx, trying),
         card_paid_on=_card_paid_on(tried.account, ctx, trying, checking.last_day),
         in_savings=(
             _least_in_savings(judged, ctx, checking.last_day)
@@ -339,12 +343,18 @@ def _verdict(checking: Compared, low_balance: Decimal) -> Verdict:
     return Verdict.YES
 
 
-def _out_of_unplanned(tried: TriedPurchase, ctx: BalanceContext) -> OutOfUnplanned | None:
+def _out_of_unplanned(
+    tried: TriedPurchase, ctx: BalanceContext, trying: BalanceContext,
+) -> OutOfUnplanned | None:
     """Return what the money set aside covers of the purchase, everything else counted first.
+
+    What each pass says is left there: what the purchase takes is how much less that is with
+    it in the plan.
 
     Args:
         tried: The purchase, on the side it is tried on.
         ctx: The read pass without it, which has what the others left.
+        trying: The read pass with it, which has what it leaves.
 
     Returns:
         The :class:`OutOfUnplanned`, or ``None`` where the purchase is on top of that money
@@ -353,15 +363,19 @@ def _out_of_unplanned(tried: TriedPurchase, ctx: BalanceContext) -> OutOfUnplann
     """
     if tried.comes_out_of is None:
         return None
-    said = answer_to_add(
-        tried.account, ctx.calendar().period_containing(tried.day), ctx,
-        is_income=False, picked=OneTimeAnswerEnum.COMES_OUT,
+    paycheck = ctx.calendar().period_containing(tried.day)
+    before, after = (
+        answer_to_add(
+            tried.account, paycheck, read,
+            is_income=False, picked=OneTimeAnswerEnum.COMES_OUT,
+        )
+        for read in (ctx, trying)
     )
-    if said is None or not said.money.is_open:
+    if before is None or not before.money.is_open:
         return None
-    covered = min(tried.amount, said.money.room)
+    covered = before.money.room - after.money.room
     return OutOfUnplanned(
-        said.name, covered, said.money.room - covered, is_all=covered == tried.amount,
+        before.name, covered, after.money.room, is_all=covered == tried.amount,
     )
 
 
@@ -382,8 +396,9 @@ def _card_paid_on(
         last: The last day looked at.
 
     Returns:
-        The day, or ``None`` for a purchase from checking, and for one no payment the card
-        takes in by *last* pays.
+        The day, or ``None`` for a purchase from checking, and for one no payment by *last*
+        goes up for: the one that pays it comes later, or a credit on the card or the cash
+        back it brings in pays for it and none ever will.
     """
     if not is_revolving(paid_with):
         return None

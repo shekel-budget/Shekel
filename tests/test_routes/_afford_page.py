@@ -15,23 +15,28 @@ _ACTION = "/afford#afford-answer"
 
 
 class _AskForm(FormControls):
-    """The page's form, and its named button, which posts only when it is pressed.
+    """The page's form, and its two buttons.
 
     Attributes:
-        button: The name and value of the button on the Unplanned line, or ``None`` where that
-            line has none.
+        sends: Whether it has Check, a button that sends the form and adds nothing to it.
+        button: What the button on the Unplanned line is drawn with, which posts its name and
+            value only when it is pressed; ``None`` where that line has none.
     """
 
     def __init__(self):
         """Read the form the page sends to itself."""
         super().__init__(_ACTION)
+        self.sends = False
         self.button = None
 
     def handle_starttag(self, tag, attrs):
-        """Keep a named button apart from what every press sends."""
+        """Keep each button that sends the form apart from what every press sends."""
         attributes = dict(attrs)
-        if self._inside and tag == "button" and "name" in attributes:
-            self.button = (attributes["name"], attributes["value"])
+        if self._inside and tag == "button" and attributes.get("type", "submit") == "submit":
+            if "name" in attributes:
+                self.button = attributes
+            else:
+                self.sends = True
             return
         super().handle_starttag(tag, attrs)
 
@@ -80,7 +85,17 @@ class AffordPage:
         return json.loads(unescape(re.search(r"data-chart='([^']*)'", self.html).group(1)))
 
     @property
-    def _form(self):
+    def chips(self):
+        """The figures beside the answer: how each is coloured, by what it is called."""
+        return dict(
+            (label, colour) for colour, label in re.findall(
+                r'<div class="pulse-chip ?([^"]*)">\s*<div class="pulse-chip__label">([^<]*)<',
+                self.html,
+            )
+        )
+
+    @property
+    def form(self):
         """The form as it is drawn now."""
         reader = _AskForm()
         reader.feed(self.html)
@@ -89,15 +104,16 @@ class AffordPage:
     @property
     def boxes(self):
         """What the form sends with nothing typed: each box's value by its name."""
-        return {name: value for name, (value,) in self._form.controls.items()}
+        return {name: value for name, (value,) in self.form.controls.items()}
 
     def check(self, **typed):
         """Type *typed* over what the form was drawn with and press Check."""
+        assert self.form.sends, "the form has no button that sends it"
         self._get({**self.boxes, **typed})
         return self
 
     def switch(self, **typed):
         """Type *typed* and press the button on the Unplanned line."""
-        name, value = self._form.button
-        self._get({**self.boxes, **typed, name: value})
+        button = self.form.button
+        self._get({**self.boxes, **typed, button["name"]: button["value"]})
         return self

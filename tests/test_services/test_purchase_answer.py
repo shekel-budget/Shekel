@@ -366,6 +366,23 @@ class TestOnACard:
         assert answer.checking.with_it == _goes((_FEB_6, "30.00"))
         assert answer.checking.without_it == _goes((_FEB_6, "-50.00"), (_FEB_6, "-50.00"))
 
+    def test_a_low_balance_it_puts_off_is_a_yes(self, seed_user, owner, card):
+        """$550.00 set aside in this paycheck, and $500.00 coming in on Feb 10.
+
+        Without it: 1000 - 550 = $450.00 on Feb 6, under the $500.00, and $950.00 from Feb 10.
+        With $80.00 of that put on the card, 1000 - 470 = $530.00 on Feb 6 and $950.00 once the
+        card is paid: where the purchase leaves checking is never low.
+        """
+        set_aside(seed_user, owner.periods[2], amount="550.00")
+        owner.adds(owner.checking, "500.00", _FEB_10, is_income=True)
+        worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
+
+        answer = owner.asks("80.00", on=card)
+
+        assert answer.verdict is Verdict.YES
+        assert answer.checking.with_it == _goes((_FEB_6, "530.00"))
+        assert answer.checking.without_it == _goes((_FEB_6, "450.00"))
+
     @pytest.mark.usefixtures("unplanned")
     def test_paid_the_day_after_it_is_covered(self, seed_user, owner):
         """A card due on the 6th, $80.00 on it today, all of it out of Unplanned.

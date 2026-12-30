@@ -33,10 +33,11 @@
 {%- endif %}
 {% endmacro %}
 
-{#- The most checking is short by, where that is not a day already named. -#}
+{#- The most checking is short by with the purchase, where that is not a day already named.
+    It is the plan's own worst too only where both plans have the same one. -#}
 {% macro _worst(named) %}
 {% if with_it.is_short and with_it.lowest not in named -%}
-{{ "With this, the" if checking.is_worse_later else "The" }} most it's short by is
+{{ "The" if with_it.lowest == without_it.lowest else "With this, the" }} most it's short by is
 {{ money(with_it.lowest.short_by) }}, on {{ on(with_it.lowest.day) }}.
 {%- endif %}
 {% endmacro %}
@@ -79,7 +80,7 @@ It gets low without this too, to {{ money(without_it.lowest.balance) }} on {{ on
 {{ covers.name }} covers this purchase, so it makes no later balance worse.
 {%- endif %}
 {% if on_a_card and answer.card_paid_on is none -%}
-The {{ asked.account.name }} payment that pays for it comes after {{ on(checking.last_day) }}, so no balance here has it in.
+No {{ asked.account.name }} payment by {{ on(checking.last_day) }} goes up because of it, so {{ name }} pays nothing for it by then.
 {%- elif on_a_card -%}
 It leaves {{ name }} on {{ on(answer.card_paid_on) }}, with that day's {{ asked.account.name }} payment.
 {%- endif %}

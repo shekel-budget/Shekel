@@ -15,8 +15,11 @@ told what it is (:data:`app.services.balance_at._cash_plan._PlanItem`).
 taken to hold (ruling#5060).
 
 **It is not filed anywhere.**  It has no category, no due date and no row the books could
-name, so a reader that files money by its row (the Budget grid's columns, the ledger) has no
-answer for it and fails on it, rather than give one that leaves it out.
+name.  So what adds up recorded money alone
+(:func:`app.services.balance_at.expenses_paid_from`) leaves it out, since nobody has spent it,
+and what files each amount under its row (the Budget grid's columns) fails on it.  A pass that
+holds one is asked for balances, card payments and what is set aside, which is all
+:mod:`app.services.purchase_answer` asks it.
 
 Boundary discipline (``CLAUDE.md`` Architecture): no Flask import, no write and no clock: what
 day it is comes from the read pass.

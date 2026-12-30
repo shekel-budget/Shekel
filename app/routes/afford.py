@@ -212,8 +212,8 @@ def _answer(asked: _Asked, ctx: BalanceContext) -> PurchaseAnswer:
 def _unplanned_line(asked: _Asked, ctx: BalanceContext) -> UnplannedAnswer | None:
     """Return what the form says of Unplanned money, or ``None`` where there is none to use.
 
-    There is none where he sets none aside, where that paycheck has none, and where it is
-    closed: the purchase then counts in full whichever side it is on.
+    There is none where he sets none aside, where that paycheck has none, and where what it
+    had is closed, which holds nothing now for a purchase to come out of.
     """
     said = answer_to_add(
         asked.account, ctx.calendar().period_containing(asked.day), ctx,

@@ -2,6 +2,7 @@
 card shows.
 """
 
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -13,6 +14,7 @@ from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from app.models.savings_goal import SavingsGoal
 from app.models.transfer_template import TransferTemplate
+from app.utils.dates import display_today
 
 from tests._test_helpers import (
     make_cadence_rule,
@@ -543,3 +545,29 @@ class TestTrajectoryDisplay:
             html = resp.data.decode()
             # Must not show "None" where target should be.
             assert "None" not in html or "none" in html.lower()
+
+
+@pytest.mark.parametrize("days_from_today, no_paydays_left, recommends", [
+    (None, False, False), (-1, True, False), (27, False, True),
+])
+@pytest.mark.usefixtures("seed_periods_today")
+def test_the_card_says_no_paydays_are_left_only_where_none_is(
+    auth_client, seed_user, days_from_today, no_paydays_left, recommends,
+):
+    """A goal saved with no target date is not said to have run out of time.
+
+    The form calls the date optional.  Paydays come every 14 days, so the 28 days from today to 27
+    days on hold two of them on every day this runs.
+    """
+    account = _create_savings_account(seed_user)
+    on = "" if days_from_today is None else display_today() + timedelta(days=days_from_today)
+    auth_client.post("/savings/goals", data={
+        "account_id": account.id, "name": "Trip", "target_amount": "6000.00", "target_date": on,
+    })
+
+    page = auth_client.get("/savings").text
+
+    assert '<h6 class="mb-0">Trip</h6>' in page
+    assert ("No paydays left before the target date" in page) is no_paydays_left
+    # 6,000.00 less the 5,000.00 the account holds, over the two paydays.
+    assert ("Recommended per paycheck" in page and "$500.00" in page) is recommends

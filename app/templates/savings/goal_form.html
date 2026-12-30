@@ -47,6 +47,8 @@
                placeholder="e.g. Emergency Fund, Vacation">
       </div>
 
+      {% if goal %}{% include "savings/_goal_money_fields.html" %}{% endif %}
+
       <div class="mb-3" id="goal-mode-group">
         <label for="goal_mode_id" class="form-label">Goal Type</label>
         <select id="goal_mode_id" name="goal_mode_id" class="form-select"
@@ -113,6 +115,8 @@
         </div>
       </div>
 
+      {% if not goal %}{% include "savings/_goal_money_fields.html" %}{% endif %}
+
       <div class="mb-3">
         <label for="target_date" class="form-label">Target Date <small class="text-muted">(optional)</small></label>
         <input type="date" id="target_date" name="target_date" class="form-control"
@@ -147,10 +151,12 @@
        first", "create a new goal instead"), and deleting is the only way a
        goal stops (plan step credit_card:CC-5-5d, ruling R-CC94).  Its own form,
        outside the edit form, posting to the existing route; ``data-confirm``
-       is the project's destructive-action prompt (static/js/confirm.js). #}
+       is the project's destructive-action prompt (static/js/confirm.js).  Where
+       the account has other goals it says where this one's money goes
+       (step#7072, _goal_deleted.html). #}
     <form method="POST" action="{{ url_for('savings.delete_goal', goal_id=goal.id) }}"
           class="mt-3"
-          data-confirm="Delete the goal &quot;{{ goal.name }}&quot;? It stops showing on your pages.">
+          data-confirm="Delete the goal &quot;{{ goal.name }}&quot;? It stops showing on your pages.{% include 'savings/_goal_deleted.html' %}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button type="submit" class="btn btn-outline-danger btn-sm">
         <i class="bi bi-trash"></i> Delete goal

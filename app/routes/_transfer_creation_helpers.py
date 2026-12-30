@@ -9,7 +9,7 @@ TransferTemplate and seed its Transfer instances:
   account.
 * :func:`app.routes.loan.payment_transfer.create_payment_transfer` -- a monthly P&I +
   escrow payment transfer into a debt account.
-* :func:`app.routes.transfers.templates.create_transfer_template` -- the
+* :func:`app.routes.transfers.new.create_transfer_template` -- the
   generic transfer-template create path (the restore path,
   ``lifecycle.unarchive_transfer_template``, ran it to fill forward until
   plan step R7d-g-2 and runs the MAINTAIN pass since).

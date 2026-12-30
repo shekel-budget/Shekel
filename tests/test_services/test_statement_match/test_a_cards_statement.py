@@ -31,7 +31,13 @@ from app.models.transaction_template import TransactionTemplate
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
 from app.services.card_payoff import card_payment_on
-from app.services.definition_accounts import MoneyAccounts, accounts_of, moved, write_accounts
+from app.services.definition_accounts import (
+    NO_GOALS,
+    MoneyAccounts,
+    accounts_of,
+    moved,
+    write_accounts,
+)
 from app.services.statement_match import (
     NewEnvelope,
     PlacementKind,
@@ -395,7 +401,7 @@ class TestANewEnvelopeGoesOnTheAccountThatPaysTheCard:
                 account_id=None, from_account_id=savings.id, to_account_id=card.id,
             ),
             None if from_day is None else _day(seed_user, from_day),
-        ))
+        ), NO_GOALS)
         line = _charge(seed_user, card)
 
         created = _file(seed_user, card, line, **_a_new_envelope(seed_user))
@@ -843,7 +849,7 @@ class TestACardsMerchantNamesAnEnvelopeElsewhere:
                 account_id=seed_user["account"].id, from_account_id=None, to_account_id=None,
             ),
             None,
-        ))
+        ), NO_GOALS)
         _charge(seed_user, hsa, posted_on=a_later_period(seed_user).start_date)
 
         (drawn,) = cards_on(a_tab(seed_user, Tab.TO_EXPLAIN, account=hsa))

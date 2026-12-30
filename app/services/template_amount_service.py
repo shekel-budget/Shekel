@@ -544,6 +544,24 @@ def open_next_series(template) -> int:
         return current_series(template)
 
 
+def an_edit_starts(template, effective_on: date, *, series_before: int) -> date:
+    """Return the first day due an edit of *template* is for: its amount, and a transfer's goals.
+
+    The day typed, or today where it was blank.  Beside a change of how often it repeats, or a
+    schedule added, that is the new schedule's first date where it comes before today, which can
+    be the payday just gone, so no date of the new schedule reads the old one's amount.
+
+    Args:
+        template: The transaction or transfer template being edited, its rule rewritten.
+        effective_on: The form's "Amount effective from", or today where it was blank.
+        series_before: The definition's :func:`current_series` before the edit.
+    """
+    today = display_today()
+    if effective_on > today or current_series(template) == series_before:
+        return effective_on
+    return min(today, template.recurrence_rule.newest.starts_on)
+
+
 def state_an_edits_amount(
     template, amount: Decimal, effective_on: date, *, series_before: int,
     adds_a_schedule: bool,
@@ -560,9 +578,7 @@ def state_an_edits_amount(
     unpaid, made $600.00 every paycheck on Dec 10, still owes $1,200.00 on Dec 15 and
     $600.00 from Jan 9.  In that series:
 
-    * the amount starts on *effective_on* where that is after today, as typed; else on
-      the earlier of today and the new schedule's first date, which can be the payday
-      just gone, so no date of the new schedule reads the old one's amount;
+    * the amount starts on the day :func:`an_edit_starts` says;
     * every change the old schedule had stated for later is dropped: a rise to $1,300.00 a
       month from June is not a rise to $1,300.00 a paycheck.
 
@@ -592,10 +608,7 @@ def state_an_edits_amount(
             set_amount(template, amount, effective_on=effective_on)
             return effective_on
         _refuse_a_worked_out_amount(template, amount)
-        today = display_today()
-        starts = effective_on if effective_on > today else min(
-            today, template.recurrence_rule.newest.starts_on,
-        )
+        starts = an_edit_starts(template, effective_on, series_before=series_before)
         standing = _version_in_effect(template, effective_on, series_before)
         if (
             adds_a_schedule and standing.effective_date is None
@@ -827,6 +840,7 @@ __all__ = [
     "AmountVersionRow",
     "amount_as_of",
     "amount_versions",
+    "an_edit_starts",
     "build_amount_history",
     "current_series",
     "is_salary_linked_template",

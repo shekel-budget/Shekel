@@ -374,13 +374,31 @@ def test_a_page_of_bills_asks_what_one_bill_asks(seed_user, seed_periods):
         """How many statements drawing *plans* takes, and the marks."""
         ctx = BalanceContext.build(seed_user["user"].id)
         parts, money = plan_parts(plans, ctx), money_by_key(plans, ctx.amounts())
-        held = []
-        statements = capture_sql_statements(
-            lambda: held.append(marks_by_part(parts, money, ctx, _JAN_22)),
+        marks, statements = capture_sql_statements(
+            lambda: marks_by_part(parts, money, ctx, _JAN_22),
         )
-        return len(statements), sorted(mark.state.value for mark in held[0].values())
+        return len(statements), sorted(mark.state.value for mark in marks.values())
 
     one, more = bills("A"), bills("BCD")
 
     assert asked(one)[1] == ["late", "sent"]
     assert asked(more) == (asked(one)[0], ["late"] * 3 + ["sent"] * 3)
+
+
+def test_counting_many_asks_what_counting_one_asks(seed_user, seed_periods):
+    """Three bills to pay are priced together, so the count takes the statements one does."""
+    def asked():
+        """How many statements the count takes, and what it says."""
+        db.session.expire_all()
+        said, statements = capture_sql_statements(lambda: _count(seed_user, _JAN_22))
+        return len(statements), said
+
+    monthly_bill(seed_user, seed_periods[_FROM_JAN_16], 18, name="A")
+    db.session.commit()
+    one = asked()
+    for day, name in ((19, "B"), (20, "C")):
+        monthly_bill(seed_user, seed_periods[_FROM_JAN_16], day, name=name)
+    db.session.commit()
+
+    assert one[1] == (["A"], None)
+    assert asked() == (one[0], (["A", "B", "C"], None))

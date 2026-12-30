@@ -187,14 +187,14 @@ def to_pay_now(ctx: BalanceContext, today: date) -> ToPayNow:
         key=lambda side: side.item.days.due_date,
     )
     now = [side for side in his if mark_of(side.plan, held, today).is_to_pay_now]
-    bills = tuple(side for side in now if _has_a_payment_to_make(side, ctx))
+    bills = _with_a_payment_to_make(now, ctx)
     if bills:
         return ToPayNow(bills, None)
     # One at a time: the first of two years of bills nearly always has something to pay.
     return ToPayNow((), next(
         (
             side.item.days.due_date for side in his
-            if side not in now and _has_a_payment_to_make(side, ctx)
+            if side not in now and _with_a_payment_to_make([side], ctx)
         ),
         None,
     ))
@@ -224,10 +224,15 @@ def _day_of_its_own(item: UnpaidItem) -> date | None:
     return item.days.due_date
 
 
-def _has_a_payment_to_make(side: UnpaidSide, ctx: BalanceContext) -> bool:
-    """Return whether *side* comes to anything: a card owed nothing has a payment of ``$0.00``."""
-    (money,) = money_by_key([side.plan], ctx.amounts()).values()
-    return not has_nothing_to_pay(side.plan, money.planned)
+def _with_a_payment_to_make(
+    sides: list[UnpaidSide], ctx: BalanceContext,
+) -> tuple[UnpaidSide, ...]:
+    """Return those of *sides* that come to anything: a card owed nothing has ``$0.00`` to pay."""
+    money = money_by_key([side.plan for side in sides], ctx.amounts())
+    return tuple(
+        side for side in sides
+        if not has_nothing_to_pay(side.plan, money[cell_key(side.plan)].planned)
+    )
 
 
 def _sent_and_not_shown(

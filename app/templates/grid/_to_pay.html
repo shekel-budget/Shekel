@@ -1,0 +1,16 @@
+{% from "grid/_to_pay_macros.html" import to_pay_line, to_pay_number %}
+{#- The number of bills to pay, for every place on the page that says it (step#7066).
+    `#to-pay-read` (base.html) asks for it, and each piece goes inside the element of its
+    id: the menu's and the menu button's on every page, the table's corner and a phone's
+    line on the grid alone.
+
+    Expected context (`app/routes/grid/to_pay.py`):
+      to_pay  -- the answer (`_to_pay_macros.html`)
+      on_grid -- whether the grid's own two places are on the page
+-#}
+<span id="to-pay-menu" hx-swap-oob="innerHTML">{{ to_pay_number(to_pay) }}</span>
+<span id="to-pay-button" hx-swap-oob="innerHTML">{% if to_pay.bill %}<span class="to-pay-count" aria-hidden="true">{{ to_pay.count }}</span>{% endif %}</span>
+{% if on_grid %}
+<div id="to-pay-corner" hx-swap-oob="innerHTML">{{ to_pay_line(to_pay) }}</div>
+<div id="to-pay-phone" hx-swap-oob="innerHTML">{{ to_pay_line(to_pay) }}</div>
+{% endif %}

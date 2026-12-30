@@ -79,3 +79,105 @@
 .list-group-item.bill-ahead .bill-words {
   color: var(--shekel-text-secondary);
 }
+
+/* ── How many are to pay now ───────────────────────────────────────── */
+
+/* The number itself: beside Budget in the menu, on a phone's menu button,
+   and on the grid. */
+.to-pay-count {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 0.4em;
+  border-radius: 1em;
+  background-color: var(--shekel-warning);
+  color: var(--shekel-page-bg);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
+  text-decoration: none;
+}
+
+/* On the corner of Budget in the menu and of a phone's menu button.  It
+   comes after the page is drawn, so it takes no room: the links beside it
+   stay where they are. */
+.to-pay-nav,
+.navbar-toggler {
+  position: relative;
+}
+
+.to-pay-nav .to-pay-count,
+.navbar-toggler .to-pay-count {
+  position: absolute;
+  top: -0.35rem;
+  right: -0.35rem;
+}
+
+/* In a phone's menu it stands at the end of Budget's line, and a press within
+   a finger's width of it is a press on it. */
+@media (max-width: 767.98px) {
+  .to-pay-nav .to-pay-count {
+    top: 50%;
+    right: 0.75rem;
+    transform: translateY(-50%);
+  }
+
+  .to-pay-nav .to-pay-count::before {
+    content: "";
+    position: absolute;
+    inset: -0.8rem -0.75rem;
+  }
+}
+
+/* The grid's own words for it: in the table's corner, on the header's ink
+   band, and above a phone's tabs. */
+.to-pay-line {
+  display: inline-block;
+  padding: 0 0.4rem;
+  border: 1px solid var(--shekel-warning);
+  border-radius: 0.5rem;
+  color: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.to-pay-line .to-pay-count {
+  line-height: inherit;
+}
+
+.to-pay-line--clear {
+  border-color: transparent;
+  font-weight: 400;
+}
+
+/* No taller than the months beside it, over the item names' own edge, and in
+   plain letters where the months' are spread and dimmed. */
+.grid-table .month-band-corner {
+  padding: 0 0.25rem;
+  text-align: left;
+  color: var(--shekel-header-text);
+  letter-spacing: normal;
+}
+
+#to-pay-phone .to-pay-line {
+  display: block;
+  margin-bottom: 0.75rem;
+  padding: 0.6rem 0.75rem;
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+#to-pay-phone .to-pay-line--clear {
+  border-color: var(--shekel-border-subtle);
+  color: var(--shekel-text-secondary);
+}
+
+/* The bill a press on the number went to, for the moment it takes to see. */
+.to-pay-found {
+  outline: 2px solid var(--shekel-accent);
+  outline-offset: 1px;
+  border-radius: 0.4rem;
+}

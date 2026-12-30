@@ -312,6 +312,9 @@ that wait for him looked like the ones that pay themselves, and nothing said one
 | A phone's card | No day, and Paid only once opened | The same states, the words under the name, and Paid on the line while it is to pay | Light it |
 | A phone's Plan tab | No day | The same states and words, with no button | Light it |
 | A companion's page | Nothing | Nothing: they are his bills | Leave |
+| The table's corner cell | Nothing, and hidden from a screen reader | How many are to pay now, a link to the one due longest ago; with none, the day the next is due | Add |
+| Above a phone's tabs | Nothing | The same words | Add |
+| Budget in the menu, on every page | Its name | The same number on its corner, a link of its own; on a phone, at the end of its line and on the menu button | Add |
 | Who pays an item | Nowhere | One tick on its form under Recurring (`recurring_audit.md`) | Add |
 
 **Josh's picks (ruling#7687, ruling#7694, ruling#7700):** each bill he pays is lit where it stands;
@@ -322,3 +325,9 @@ own.
 
 **Which bill is which has one home**, `app/services/hand_paid_bills.py`; the class on a cell or a
 line is `bill-` and the state's value, drawn by `to_pay.css`.
+
+**The number arrives after the page, and moves nothing.** Every page asks for it once drawn and
+again after a change (`#to-pay-read` in `base.html`). In the menu it takes no room; the grid draws
+its own two places at once, since a line that came later would push a phone's bills down under a
+finger. A press on it scrolls to the bill and outlines it for two seconds (`to_pay.js`), opening the
+grid at that bill's paycheck where the page does not draw it.

@@ -1,0 +1,22 @@
+{#- How many bills their owner has to pay by hand now, in words and in a number
+    (step#7066, ruling#7687).
+
+    `to_pay` is `app/routes/grid/to_pay.py`'s answer: `count`; `bill`, where the one
+    due longest ago stands, none with none to pay; and `next_day`, the day the next is
+    due, none where nothing is.  A link goes to that bill: `to_pay.js` finds it on this
+    page by the two ids the link carries, and else opens the grid at its paycheck.
+-#}
+{% macro to_the_bill(bill) -%}
+href="{{ bill.address }}" data-to-pay data-cell="{{ bill.cell_id }}" data-card="{{ bill.card_id }}"
+{%- endmacro %}
+
+{#- The number in the menu, a link beside Budget's. -#}
+{% macro to_pay_number(to_pay) -%}
+{% if to_pay.bill %}<a class="to-pay-count" {{ to_the_bill(to_pay.bill) }} title="{{ to_pay.count }} to pay" aria-label="{{ to_pay.count }} bill{{ 's' if to_pay.count != 1 }} to pay">{{ to_pay.count }}</a>{% endif %}
+{%- endmacro %}
+
+{#- What the grid says in the table's corner and above a phone's tabs. -#}
+{% macro to_pay_line(to_pay) -%}
+{% if to_pay.bill %}<a class="to-pay-line" {{ to_the_bill(to_pay.bill) }}><span class="to-pay-count">{{ to_pay.count }}</span> to pay</a>
+{%- elif to_pay.next_day %}<span class="to-pay-line to-pay-line--clear"><i class="bi bi-check-circle" aria-hidden="true"></i> Nothing to pay until {{ to_pay.next_day.strftime('%-m/%-d') }}</span>{% endif %}
+{%- endmacro %}

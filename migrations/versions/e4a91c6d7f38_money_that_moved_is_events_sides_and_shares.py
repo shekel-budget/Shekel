@@ -31,16 +31,16 @@ six triggers to keep the three saying one thing.
      no key can hold (:mod:`app.event_infrastructure`), so every row carried is graded by both.
   3. Every record is carried (:mod:`migrations._money_that_moved_rows`, which says what each
      becomes and what the drop forgets), a side under its record's own id.
-  4. **It refuses again** where a day the old table stored would not be read back.
+  4. **It refuses again** where a bank day the old table stored would not be read back.
   5. The two older rules, of a deleted plan's money and of a payment under a paid one, go with
      their triggers, the new keys and rules holding both; then the old columns and the four
      tables.
 
 **No figure of production's moves**: each is read from the bank's line where one is matched, as
-it was, else from what somebody put down.  One thing reads otherwise than it did, by three
-Decisions on the card: a transfer ticked in a typed balance, where a bank line or a typed day
-dates its other account.  The tick was a day; now it is the latest one the money can have moved.
-Production has no transfer ticked.
+it was, else from what somebody put down.  Only a transfer said to be in a typed balance can
+read otherwise than it did, by Decisions on the card, whose last lists every case: the tick was a
+day of its own, and beside a line or a typed day of the other account it is now the latest the
+money can have moved.  Production has no transfer ticked.
 
 **The downgrade works every record back** under its own id.  It refuses while an event is of a
 shape the old table cannot hold.
@@ -199,10 +199,12 @@ def upgrade():
     _refuse(
         bind, DAYS_LOST,
         lambda row: (
-            f"record {row.id} is dated {row.settled_on} ({row.known_by}) and would read "
-            f"{row.would_read}"
+            f"record {row.id} ({row.description}) is dated {row.settled_on} on {row.account} "
+            f"({row.known_by}) and would read {row.would_read or 'no day of its own'}"
         ),
-        "In the app, give the item its bank day by hand.",
+        "A transfer ticked in a typed balance is one, once its other account has a bank line or a "
+        "typed day.  In the app, open the item and type its bank day for the account named.  The "
+        "day the page shows already changes nothing, so save an earlier day first, then that one.",
     )
     _fire_deferred()
     side_band.remove_side_band_infrastructure(op.execute)

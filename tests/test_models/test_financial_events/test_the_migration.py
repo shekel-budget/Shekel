@@ -469,8 +469,8 @@ class TestUpRefuses:
         ), books.named("ticked"))
         _is_refused(
             _up,
-            f"record {books.records['ticked']} is dated {day_of(books.owner, 4)} (asserted) and "
-            f"would read {day_of(books.owner, 5)}",
+            f") is dated {day_of(books.owner, 4)} on {books.owner['account'].name} (asserted) "
+            f"and would read {day_of(books.owner, 5)}",
         )
 
 

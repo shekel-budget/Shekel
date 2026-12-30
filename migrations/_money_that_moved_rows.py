@@ -47,13 +47,14 @@ SELECT entries.id, plans.id AS plan_id, plans.name, entries.covers_settlement
  ORDER BY entries.id
 """
 
-#: Each record whose stored day the new tables would not read back: one a bank line gave that is
+#: Each record whose stored bank day the new tables would not read back: one a line gave that is
 #: no longer matched to it, or one a tick would now date otherwise.  Asked once the rows are
 #: carried and ``budget.side_stated_day`` is there.
 DAYS_LOST = """
-SELECT entries.id, entries.settled_on, bases.name AS known_by,
-       budget.side_stated_day(sides.id) AS would_read
+SELECT entries.id, entries.description, accounts.name AS account, entries.settled_on,
+       bases.name AS known_by, budget.side_stated_day(sides.id) AS would_read
   FROM budget.transaction_entries AS entries
+  JOIN budget.accounts AS accounts ON accounts.id = entries.account_id
   JOIN ref.settled_day_bases AS bases ON bases.id = entries.settled_day_basis_id
   JOIN budget.financial_event_sides AS sides ON sides.id = entries.id
  WHERE CASE WHEN bases.name = 'observed' THEN sides.match_id IS NULL

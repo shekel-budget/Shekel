@@ -617,7 +617,10 @@ left     = the larger of $0.00 and (planned - what was bought in it - came out)
   bought, more is left than was set aside, and the forecast waits for that money until the paycheck
   closes. "On top of it" on the refund lets it through at once.
 - **It is worked out on every read and never stored**, by the function that answers what is left of
-  any plan (`cash_ledger.money_by_key`). An owner who sets nothing aside pays for no part of it.
+  any plan (`cash_ledger.money_by_key`). For an owner who sets nothing aside, no balance reads
+  anything more. The pages that say something of this money (the Spending report, a one-time
+  expense's popup, the grid's form that adds one, and the Recurring page) ask whether there is any,
+  and no more.
 - **It is not spending of the envelope's own.** Each expense records its own, under its own
   category. So closing the money set aside records only what was bought straight in it, often
   nothing, and never its amount.

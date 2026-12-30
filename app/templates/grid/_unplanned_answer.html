@@ -13,14 +13,15 @@
      unplanned_answer -- `services.unplanned_answer.UnplannedAnswer`, or `none`
 #}
 {% from "_money_macros.html" import money %}
-{% macro _whole(there) %}{{ there.payday.strftime('%b %-d') }}'s {{ money(there.amount) }}{% endmacro %}
+{% macro _payday(there) %}{{ there.payday.strftime('%b %-d') }}'s{% endmacro %}
+{% macro _whole(there) %}{{ _payday(there) }} {{ money(there.amount) }}{% endmacro %}
 {#- What the expense finds there: all of it, or what the others left. -#}
 {% macro _found(there) %}{% if not there.is_whole %}the {{ money(there.room) }} left of {% endif %}{{ _whole(there) }}{% endmacro %}
 
 {% macro _comes_out(said) %}
 {% set there = said.money %}
-{% if there is none -%}
-There is no {{ said.name }} money in its paycheck for it to come out of.
+{% if not there.is_there -%}
+There is no {{ said.name }} money in {{ _payday(there) }} paycheck for it to come out of.
 {%- elif said.comes_to is none and not there.is_open -%}
 It counts against {{ _whole(there) }}, which is closed.
 {%- elif said.comes_to is none and there.room == 0 -%}
@@ -46,8 +47,8 @@ Later balances {{ _fall(said) }} by {{ money(said.past) }}, the part {{ _found(t
 
 {% macro _on_top(said) %}
 {% set there = said.money %}
-{% if there is none -%}
-There is no {{ said.name }} money in its paycheck for it to be on top of.
+{% if not there.is_there -%}
+There is no {{ said.name }} money in {{ _payday(there) }} paycheck for it to be on top of.
 {%- elif not there.is_open -%}
 {{ _whole(there) }} {{ 'is' if said.comes_to is none else 'was' }} left for everything else.
 {%- elif said.comes_to is none -%}

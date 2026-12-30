@@ -81,8 +81,9 @@ def terms_when_counted(
     """Return what an expense saying *terms* says once its owner's average counts it, or not.
 
     Left out, it is on top of the money set aside and out of the average.  Counted again, it
-    says what it said when it was added (:func:`terms_when_added`): the answer it gave up is
-    kept nowhere.  Neither changes which paycheck's it is.
+    says what one typed that day into the paycheck whose it is now would
+    (:func:`terms_when_added`).  The answer it gave up is kept nowhere, so one he had picked
+    himself does not come back.  Neither changes which paycheck's it is.
 
     Args:
         terms: What the row says now.

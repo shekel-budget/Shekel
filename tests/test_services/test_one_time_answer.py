@@ -143,6 +143,17 @@ class TestAfterAMove:
             OneTimeAnswerEnum.COMES_OUT, seed_periods[3].id,
         )
 
+    @pytest.mark.parametrize("move, the_day_before", [
+        pytest.param(_Move("on top", 5, 4, "out"), "on top", id="brought forward into it"),
+        pytest.param(_Move("out", 4, 5, "on top"), "out", id="put off out of it"),
+    ])
+    def test_a_paycheck_has_begun_on_its_payday(self, seed_periods, move, the_day_before):
+        """Paycheck 4's payday is Feb 27.  On Feb 26 neither paycheck has begun."""
+        assert _after(move, seed_periods, date(2026, 2, 27)) == _terms(move.then, seed_periods)
+        assert _after(move, seed_periods, date(2026, 2, 26)) == _terms(
+            the_day_before, seed_periods,
+        )
+
 
 def _after(move, periods, today=_TODAY):
     """What a row says once *move* is made between two of *periods*."""

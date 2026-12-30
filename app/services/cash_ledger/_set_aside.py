@@ -75,12 +75,13 @@ class TakenOut:
     """What one read pass has read of the money its owner sets aside, filled as it is asked.
 
     Held by the pass's :class:`~._amount_basis.AmountBasis`, as the paychecks and the loans
-    it prices from are, and read and written by :func:`_taken_from` and
-    :func:`_set_aside_in` alone.
+    it prices from are.  :func:`_set_aside_in` fills the first two and :func:`_taken_from`
+    the third.  An expense written after they are filled is not in them, so what is asked
+    after the write needs a pass opened after it.
 
     Attributes:
         standing: Every row the owner sets aside, first made first, by its paycheck;
-            ``None`` until one is priced.
+            ``None`` until one is priced, or somebody asks what an expense comes out of.
         expenses: The one-time expenses that come out of them, by the paycheck they come
             out of.
         taken: What each expense took from each row of a paycheck, by the row's id, for the

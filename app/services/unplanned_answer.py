@@ -60,15 +60,20 @@ class MoneyThere:
     Attributes:
         payday: The first day of the paycheck, which it is named by.
         amount: What was set aside, money carried into it included, and what refunds added
-            to it past everything else that came out of it.
+            to it past everything else that came out of it; ``None`` where nothing is.
         room: What is left of it by everything else, never below zero.
         is_open: Whether it still holds what is left of it: it is not closed.
     """
 
     payday: date
-    amount: Decimal
+    amount: Decimal | None
     room: Decimal
     is_open: bool
+
+    @property
+    def is_there(self) -> bool:
+        """Whether anything is set aside in that paycheck."""
+        return self.amount is not None
 
     @property
     def is_whole(self) -> bool:
@@ -86,7 +91,7 @@ class UnplannedAnswer:
         drawn: What it says while nobody picks another: what it is stored with, or what it
             would be added with.
         is_ahead: Whether it was added before its paycheck began, or is being.
-        money: What is set aside in its paycheck; ``None`` where nothing is.
+        money: What is set aside in the paycheck it is spent from.
         comes_to: What the expense comes to in all; ``None`` on a form that adds one, whose
             amount is not typed yet.
         is_paid: Whether it is paid.
@@ -96,7 +101,7 @@ class UnplannedAnswer:
     answer: OneTimeAnswerEnum
     drawn: OneTimeAnswerEnum
     is_ahead: bool
-    money: MoneyThere | None
+    money: MoneyThere
     comes_to: Decimal | None = None
     is_paid: bool = False
 
@@ -216,7 +221,7 @@ def _asked(
 def _money_there(
     standing: Sequence[Transaction], paycheck: DerivedPeriod, ctx: BalanceContext, *,
     but: Transaction | None = None,
-) -> MoneyThere | None:
+) -> MoneyThere:
     """Return what *standing* sets aside in *paycheck*, what *but* took given back.
 
     Args:
@@ -226,7 +231,7 @@ def _money_there(
         but: The expense whose words these are; ``None`` before it is added.
     """
     if not standing:
-        return None
+        return MoneyThere(paycheck.start_date, amount=None, room=ZERO, is_open=False)
     basis = ctx.amounts()
     money = money_by_key(standing, basis)
     room = ZERO

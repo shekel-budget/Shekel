@@ -120,9 +120,10 @@ def another_is_live(owner_id: int) -> str | None:
 
 
 def _repeats_every_paycheck(definition: TransactionTemplate) -> bool:
-    """Whether *definition*'s schedule names every paycheck from its start on.
+    """Whether *definition*'s schedule leaves out no paycheck between its start and its end.
 
-    A ceiling on a month's occurrences leaves out the third paycheck of a long month.
+    An end is no part of the question: giving it one is how its owner stops setting money
+    aside.  A ceiling on a month's occurrences leaves out the third paycheck of a long month.
     """
     if not definition.recurs:
         return False

@@ -50,6 +50,11 @@ def _said_of(row):
     return answer_on(row, BalanceContext.build(row.user_id))
 
 
+def _none_in(period):
+    """The money of a paycheck with none set aside, which is named all the same."""
+    return MoneyThere(period.start_date, amount=None, room=Decimal("0"), is_open=False)
+
+
 def _found(said):
     """``(room, past)`` of what an expense's page says."""
     return said.money.room, said.past
@@ -215,11 +220,13 @@ class TestWhoseMoneyItIs:
     @pytest.mark.parametrize("paycheck", [3, 5])
     def test_a_paycheck_with_none(self, seed_user, seed_periods_today, unplanned, paycheck):
         """He sets money aside now, and this paycheck has none: he is told so."""
-        said = _said_of(
-            bought_once(seed_user, seed_periods_today[paycheck], "Tires", planned="80.00"),
-        )
+        period = seed_periods_today[paycheck]
+        said = _said_of(bought_once(seed_user, period, "Tires", planned="80.00"))
 
-        assert (said.name, said.money) == (unplanned.template.name, None)
+        assert (said.name, said.money) == (
+            unplanned.template.name, _none_in(period),
+        )
+        assert not said.money.is_there
 
     def test_one_on_a_card(self, seed_user, unplanned):
         """The card's payment pays it from checking, so it is asked like any other."""
@@ -348,7 +355,9 @@ class TestAFormThatAddsOne:
         """The next one has nothing set aside."""
         said = _Form(seed_user["account"], seed_periods_today[5]).says()
 
-        assert (said.name, said.money) == (unplanned.template.name, None)
+        assert (said.name, said.money) == (
+            unplanned.template.name, _none_in(seed_periods_today[5]),
+        )
 
     def test_what_is_not_asked(self, seed_user, unplanned):
         """Income, whatever was picked before the type was changed, and an expense of savings."""

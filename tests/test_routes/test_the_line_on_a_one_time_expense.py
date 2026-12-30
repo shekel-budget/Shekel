@@ -96,10 +96,14 @@ def _line(html):
     )
 
 
+def _named(paycheck):
+    """*paycheck* as the words name it: "Dec 17"."""
+    return f"{paycheck.start_date:%b} {paycheck.start_date.day}"
+
+
 def _day(row):
-    """*row*'s paycheck as the words name it: "Dec 17"."""
-    first = row.pay_period.start_date
-    return f"{first:%b} {first.day}"
+    """*row*'s paycheck, as :func:`_named` has it."""
+    return _named(row.pay_period)
 
 
 def _stored(row):
@@ -299,12 +303,29 @@ class TestItsPopup:
         line = _line(bills_popup(auth_client, row))
 
         assert line.in_view == (
-            "Comes out of Unplanned There is no Unplanned money in its paycheck for it to "
-            "come out of."
+            f"Comes out of Unplanned There is no Unplanned money in {_day(row)}'s paycheck for "
+            "it to come out of."
         )
         assert line.offers[OneTimeAnswerEnum.ON_TOP] == (
-            "On top of Unplanned There is no Unplanned money in its paycheck for it to be on "
-            "top of."
+            f"On top of Unplanned There is no Unplanned money in {_day(row)}'s paycheck for it "
+            "to be on top of."
+        )
+
+    def test_one_that_moved_on_from_before_there_was_any(
+        self, auth_client, seed_user, seed_periods_today, unplanned,
+    ):
+        """Last paycheck's repair waits in this one, whose $350.00 it takes nothing from.
+
+        So the paycheck with none is named, and is not the one the repair is in.
+        """
+        before = seed_periods_today[_RUNNING - 1]
+        repair = bought_once(seed_user, unplanned.pay_period, "Repair", planned="200.00")
+        repair.comes_out_of_period_id = before.id
+        db.session.commit()
+
+        assert _line(bills_popup(auth_client, repair)).in_view == (
+            "Comes out of Unplanned There is no Unplanned money in "
+            f"{_named(before)}'s paycheck for it to come out of."
         )
 
     def test_it_says_what_he_calls_the_money(self, auth_client, seed_user, seed_periods_today):
@@ -523,8 +544,8 @@ class TestTheAddTransactionWindow:
             f"{_day(unplanned)}'s $350.00 doesn't cover."
         )
         assert _line(window.asks(pay_period_id=str(ahead.id))).in_view == (
-            "On top of Unplanned Its paycheck hasn't begun. There is no Unplanned money in its "
-            "paycheck for it to be on top of."
+            "On top of Unplanned Its paycheck hasn't begun. There is no Unplanned money in "
+            f"{_named(ahead)}'s paycheck for it to be on top of."
         )
 
     def test_it_says_when_none_is_left_or_it_is_closed(self, seed_user, window, unplanned):

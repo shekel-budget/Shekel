@@ -21,10 +21,15 @@ fifth rule but a composition over them.
 (**ruling#4052**).  The sources carried into a row are a relation of that row
 (``Transaction.carried_from``), an input of the amount model's declared graph
 (:data:`._input_graph.PRICING`) loaded by each set door with the row's
-definition and price history, so the carried amount needs no per-request cache
-and no cache can disagree with a link or purchase written in the same request.
+definition and price history, so no per-request cache holds a link or a
+purchase, and one written in the same request reaches the next price.
 A first build held the owner's links in a per-request snapshot on the
 :class:`~._amount_basis.AmountBasis`; the developer ruled it a fence.
+
+**One input is the pass's**: what one-time expenses took from an envelope set
+aside for them (step#6129), which is a fact of other rows and is kept once read
+(:class:`~._set_aside.TakenOut`).  A price asked after one of those expenses is
+written needs a pass opened after the write.
 
 Boundary discipline (``CLAUDE.md`` Architecture / B6-01): plain data and ORM
 rows in, ``Decimal`` out; no Flask import, no writes.

@@ -220,8 +220,10 @@ def _resolve_transaction_amount(txn, basis: AmountBasis) -> Decimal:
     not spend.  The
     sources are the row's own relation (``Transaction.carried_from``, **ruling#4052**), an
     input of :data:`~._input_graph.PRICING` like its definition, so each set
-    door loads the whole chain before this runs, nothing here is cached, and a
-    link or purchase written in memory reaches the next price.  A deleted
+    door loads the whole chain before this runs, and a link or purchase written
+    in memory reaches the next price.  What one-time expenses took from a source
+    set aside for them does not: the pass keeps it once read
+    (:class:`~._set_aside.TakenOut`).  A deleted
     source is none of them (its link went with it).  The recursion ends
     because a link needs a settled source
     (``fk_transactions_closed_is_settled``) and a carry only lands in a

@@ -26,14 +26,14 @@ def _posted_cash_by_day(txn, account):
 
 
 def _submit(
-    seed_user, lines=(), transactions=(), entries=(), residual=None,
+    seed_user, line=None, transactions=(), entries=(), residual=None,
     transfers=(),
 ):
     """Accept a match naming exactly these subjects.
 
     Args:
         seed_user: The seeded user bundle.
-        lines: Bank line rows.
+        line: The bank line row, or ``None`` for a submission that names none.
         transactions: Transaction rows.
         entries: Purchases, each the :class:`~tests._events.Event` it is.
         residual: The difference the screen showed and the owner agreed to
@@ -52,7 +52,7 @@ def _submit(
     scope = a_scope(seed_user)
     return statement_match.accept_match(
         a_submission(
-            scope, lines=lines, transactions=transactions, entries=entries,
+            scope, line=line, transactions=transactions, entries=entries,
             residual=residual, transfers=transfers,
         ),
         scope,

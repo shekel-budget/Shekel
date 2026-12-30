@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+import pytest
+from sqlalchemy.exc import IntegrityError
+
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
@@ -12,8 +15,7 @@ from tests._events import event_of
 from tests._ledger_reads import account_net
 from tests._records_oracle import settled_transfer_effect
 from tests._test_helpers import (
-    create_settled_transfer,
-    refused_by_database_rule,
+    constraint_name_from, create_settled_transfer, refused_by_database_rule,
 )
 
 from ._helpers import _scenario_id
@@ -56,8 +58,8 @@ class TestATransferMovementIsReadUnderItsLeg:
         and this asked the writer about it: the pair's door reversed both
         legs (Checking back on its ``$1,000.00`` opening, Savings on its
         ``$100.00``) and the cash fold named no fact, both gating on the
-        transfer.  Since that step the payments hang off the transfer and the
-        deleted-row rule's transfer arm refuses a transfer hidden holding one,
+        transfer.  Since that step the payments hang off the transfer, and the
+        key from what moved to a transfer that is not deleted refuses one hidden holding it,
         so the drift cannot be stored (ruling **R-BAL167** class 2; the
         readers' Transfer-level live filters went with it, finding
         **BAL-534**).  Nothing is hidden and both payments stay.
@@ -77,13 +79,13 @@ class TestATransferMovementIsReadUnderItsLeg:
                 {"id": transfer.id},
             )
 
-            with refused_by_database_rule(
-                "was deleted while it still holds a recorded payment",
-            ) as caught:
+            with pytest.raises(IntegrityError) as caught:
                 db.session.commit()
             db.session.rollback()
 
-            assert f"transfer {transfer.id} " in str(caught.value)
+            assert constraint_name_from(caught.value) == (
+                "fk_financial_events_transfer_not_deleted"
+            )
             db.session.expire_all()
             assert transfer.is_deleted is False
             assert [side.account_id for side in event_of(transfer).sides] == [
@@ -109,10 +111,10 @@ class TestATransferMovementIsReadUnderItsLeg:
         **The drift is STAGED inside the save since plan step
         ``balance:X-bi-6-4d-2``** (ruling **R-BAL167** class 2, the shape of
         :meth:`test_a_transfer_deleted_around_the_service_holds_nothing`): a
-        record is dated only while its transfer is settled (the band rule),
-        so the status rewrite is refused at COMMIT.  The read and the
-        oracle are asked inside the save, the commit is then refused, and
-        the transfer stays Paid with both records dated.
+        transfer holds money that moved only while it is marked Paid
+        (``app.event_infrastructure``), so the status rewrite is refused at COMMIT.  The read
+        and the oracle are asked inside the save, the commit is then refused, and
+        the transfer stays Paid with both sides dated.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -143,7 +145,7 @@ class TestATransferMovementIsReadUnderItsLeg:
                 ) == opening + effect
 
             with refused_by_database_rule(
-                "is not settled but holds 2 payment record",
+                "is not marked Paid but holds money that moved",
             ) as caught:
                 db.session.commit()
             db.session.rollback()

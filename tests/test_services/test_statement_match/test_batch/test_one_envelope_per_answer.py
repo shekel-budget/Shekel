@@ -359,9 +359,7 @@ class TestAConvergedEnvelopeClosesOnTheLatestDayItHolds:
             envelope, settle_day=an_entered_day(closed_on),
         )
         db.session.flush()
-        assert status_seam.recorded_settlement(envelope) == status_seam.Settlement(
-            None, None,
-        )
+        assert status_seam.recorded_settlement(envelope) == status_seam.Settlement(None)
         assert payment_of(envelope) is None
         statement = an_import(seed_user)
         line = a_bank_line(

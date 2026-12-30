@@ -383,9 +383,7 @@
           <td class="text-nowrap font-mono small">{{ group.posts_on }}</td>
           <td class="text-end fw-semibold text-nowrap">{{ money(group.amount) }}</td>
           <td class="small">
-            {% for description in group.descriptions %}
-            <div class="text-body-secondary">{{ description }}</div>
-            {% endfor %}
+            <div class="text-body-secondary">{{ group.description }}</div>
             {% for label in group.labels %}
             <div>{{ label }}</div>
             {% endfor %}

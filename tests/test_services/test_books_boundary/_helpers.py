@@ -13,7 +13,7 @@ from app.extensions import db
 from app.models.account_opening import AccountOpening
 from app import ref_cache
 from app.services.cash_ledger import account_opening_fact
-from tests._test_helpers import account_never_asserted, match_two_lines
+from tests._test_helpers import account_never_asserted
 
 
 _ONE_DAY = timedelta(days=1)
@@ -108,21 +108,3 @@ def _an_account_with_no_movement(seed_user, name, opened_on):
     ))
     db.session.commit()
     return account
-
-
-def _match_a_group(seed_user, account, early, late):
-    """Match two bank lines on *account*, posted *early* and *late*.
-
-    **The SQL lives in ``tests/_test_helpers/_amount_bases_and_stubs.py``,
-    once.**  It was copied byte-identically into three test modules until
-    an adversarial test-quality review counted them -- and the query must
-    agree with :data:`app.opening_infrastructure.MATCHED_LINE_DAYS_SQL`'s
-    row set, so three copies were three places for that to drift silently.
-
-    Args:
-        seed_user: The seeded user bundle.
-        account: The :class:`~app.models.account.Account` to match on.
-        early: The earlier line's posting day.
-        late: The later one's.
-    """
-    match_two_lines(seed_user, account, early, late)

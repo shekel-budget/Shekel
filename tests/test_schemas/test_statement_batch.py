@@ -23,13 +23,7 @@ deleted both pages, which left those two readers with no caller in ``app/``
 (finding **bank_import:BI-479**); ``bank_import:X-gi-3`` deleted them.  Every
 case here now drives the LIVE readers,
 :func:`~app.schemas.validation.statement_reconcile.reconcile_payload` and
-:func:`~app.schemas.validation.statement_reconcile.reconcile_match_payload`
--- with ONE declared exception, ``TestAMatchMayNameAsManyRowsAsThePassOFFERS
-.test_a_match_naming_more_than_a_hundred_lines_loads_too``, which hand-builds
-its payload because no reader can produce it: ``reconcile_match_payload``
-emits exactly one ``line_ids`` member on every path there is.  It grades the
-shape ``bank_import:X-gn`` will make submittable, and it is named here rather
-than left to contradict this paragraph silently.
+:func:`~app.schemas.validation.statement_reconcile.reconcile_match_payload`.
 
 **The split was not the deletion BI-479 prescribed, and the difference is
 measured.**  That row said the classes reaching the schemas THROUGH the two
@@ -578,8 +572,15 @@ class TestThePassIsBounded:
         assert "600 things to apply" in str(raised.value)
 
 
-class TestAMatchMayNameAsManyRowsAsThePassOFFERS:
-    """Plan step ``bank_import:X-go``: the schema stopped capping members.
+#: Comfortably past the deleted ceiling, and past any real group: ruling
+#: **R-FS**'s largest measured shape is a payroll deposit against three.
+_PAST_THE_OLD_CAP = 150
+
+
+def test_a_match_naming_more_than_a_hundred_rows_loads():
+    """The ceiling is gone, asserted where it used to fire.
+
+    Plan step ``bank_import:X-go``: the schema stopped capping members.
 
     **The FIRING CONTROL for that deletion.**  ``_MAX_MATCH_MEMBERS = 100``
     stood on both of :class:`~app.schemas.validation.statements
@@ -617,40 +618,14 @@ class TestAMatchMayNameAsManyRowsAsThePassOFFERS:
     controls this schema would refuse -- ruling **R-HW**'s *a control that
     cannot succeed*.
     """
+    form = _form([
+        (f"rows-{_LINE}", f"transaction:{index}:-1.00:1")
+        for index in range(1, _PAST_THE_OLD_CAP + 1)
+    ])
 
-    #: Comfortably past the deleted ceiling, and past any real group: ruling
-    #: **R-FS**'s largest measured shape is a payroll deposit against three.
-    _PAST_THE_OLD_CAP = 150
+    loaded = _load_one_card(form)
 
-    def test_a_match_naming_more_than_a_hundred_rows_loads(self):
-        """The ceiling is gone, asserted where it used to fire."""
-        form = _form([
-            (f"rows-{_LINE}", f"transaction:{index}:-1.00:1")
-            for index in range(1, self._PAST_THE_OLD_CAP + 1)
-        ])
-
-        loaded = _load_one_card(form)
-
-        assert len(loaded["rows"]) == self._PAST_THE_OLD_CAP
-
-    def test_a_match_naming_more_than_a_hundred_lines_loads_too(self):
-        """Both lists carried the cap, so both are asserted.
-
-        ``lines`` is one member per card today (each a reviewed-line token
-        since plan step ``bank_import:X-f6b-2``), and ``bank_import:X-gn``
-        is the step that lets a match name a second bank line -- so a cap
-        here would bound that step's own shape rather than anything the wire
-        carries now.
-        """
-        loaded = StatementBatchSchema().load({
-            "matches": [{
-                "lines": [f"{index}:2026-06-10" for index in
-                          range(1, self._PAST_THE_OLD_CAP + 1)],
-                "rows": ["transaction:1:-1.00:1"],
-            }],
-        })
-
-        assert len(loaded["matches"][0]["lines"]) == self._PAST_THE_OLD_CAP
+    assert len(loaded["rows"]) == _PAST_THE_OLD_CAP
 
 
 class TestTheBatchSchemaRefusesWhatItDoesNotDeclare:

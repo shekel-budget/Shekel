@@ -4,8 +4,9 @@ from datetime import date
 
 from app.services.cash_ledger import reject_movement_before_books_open
 
+from ._balance_link import untick
 from ._matched import BanksWord, reject_unsaying_the_bank
-from ._records import raise_plans_version, records, transfer_of
+from ._records import raise_versions, records, transfer_of
 
 
 def move_account(side_id: int, account_id: int, *, day: date | None) -> bool:
@@ -19,8 +20,8 @@ def move_account(side_id: int, account_id: int, *, day: date | None) -> bool:
     * the balance it was found in is forgotten: that balance was the old account's;
     * the account is written.
 
-    A side of a transfer never moves here.  Its account is also the transfer's until
-    step#6237, and a paid transfer's is refused a change (``transfer_service._endpoints``).
+    A side of a transfer never moves here: it is on that end of its transfer, by key, and a
+    paid transfer's accounts are refused a change (``transfer_service._endpoints``).
 
     Args:
         side_id: The record (``money_moved.Side.id``), already proven the caller's.
@@ -38,10 +39,10 @@ def move_account(side_id: int, account_id: int, *, day: date | None) -> bool:
         ValidationError: When *day* is on or before the new account's opening.
         ValueError: For a side of a transfer: a programming error.
     """
-    (record,) = records([side_id])
-    if record.account_id == account_id:
+    (side,) = records([side_id])
+    if side.account_id == account_id:
         return False
-    if transfer_of(record) is not None:
+    if transfer_of(side) is not None:
         raise ValueError(
             f"Record {side_id} is one side of a transfer, whose account is the "
             "transfer's: it does not move alone."
@@ -49,7 +50,8 @@ def move_account(side_id: int, account_id: int, *, day: date | None) -> bool:
     reject_unsaying_the_bank([side_id], BanksWord.PLACE)
     if day is not None:
         reject_movement_before_books_open(account_id, day)
-    record.reconciled_by_id = None
-    record.account_id = account_id
-    raise_plans_version(record)
+    if side.in_balance_id is not None:
+        untick(side)
+    side.account_id = account_id
+    raise_versions(side)
     return True

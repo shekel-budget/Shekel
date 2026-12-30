@@ -90,12 +90,10 @@ for arm over a leg's parent.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture / B6-01): ORM rows in,
 ``Decimal`` out; no Flask import, no writes, and no query this module ISSUES.
-:func:`settled_figure` reads the ``entries`` relationship for EVERY settled
-row since plan step ``balance:X-bi-4b-1``, which lazy-loads if a caller did
-not eager-load it -- the same access ``money_moved.payment_of`` makes
-for a settled row, and the fold's own loader, the grid's and the companion's
-load them (``money_moved.recorded_load``) so no routed caller pays for it
-per row.
+:func:`settled_figure` reads what moved for EVERY settled row, which
+lazy-loads if a caller did not eager-load it (``money_moved.recorded_load``):
+the fold's own loader, the grid's and the companion's do, so no routed caller
+pays for it per row.
 """
 
 from collections.abc import Iterable
@@ -122,25 +120,22 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
     series records what a price WAS -- without moving a figure the bank
     already took.
 
-    **THE RECORD IS THE ROW'S ENTRIES, and the figure is their sum** (plan
-    step ``balance:X-bi-4b-1``, ruling **R-BAL80**; the readers move here,
-    the columns go at ``X-bi-4b-2``).  A bill's or a paycheck's money is its
-    one covering movement (``status_seam._covering``, ruling **R-BAL39**; a
-    transfer's figure is the transfer's own); an envelope's is its purchases; a
-    close of nothing holds no entry and records ``$0.00`` (ruling **R-BAL82**: a
-    movement of nothing is not one, so a ``$0.00`` close is a close with no
-    entries).  One kind-blind reduction (:func:`app.services.money_moved.spent_on`),
-    the same one the close that books it reads, over the same rows the fold books
-    one by one on their own days (``money_moved.moved_on`` reads the movements and
-    nothing of the row, ruling **R-BAL80**; a card purchase is in the record and
-    moves no cash on the row's own account) -- so the figure a screen shows and the
+    **THE RECORD IS THE MONEY THAT MOVED FOR THE ROW, and the figure is its sum**
+    (plan step ``balance:X-bi-4b-1``, ruling **R-BAL80**).  A bill's, a
+    paycheck's or a transfer's money is its one payment (ruling **R-BAL39**); an
+    envelope's is its purchases; a close of nothing holds neither and records
+    ``$0.00`` (ruling **R-BAL82**: a movement of nothing is not one).  One kind-blind reduction
+    (:func:`app.services.money_moved.spent_on`), the same one the close that books it reads,
+    over the same rows the fold books one by one on their own days (``money_moved.moved_on``
+    reads the movements and nothing of the row, ruling **R-BAL80**; a card purchase is in the
+    record and moves no cash on the row's own account) -- so the figure a screen shows and the
     money the balance counts are read off ONE home.  Through ``X-bi-4a`` this read the
-    row's own ``settled_amount`` / ``settled_basis_id`` -- a ``derived`` or
+    row's own stored amount and how it was known -- a ``derived`` or
     ``corrected`` record's stored figure, a ``purchases`` record's entry sum
     -- and REFUSED a settled row recording nothing; the columns were the
-    covering movement's stale cache (rule 14), and the refusal guarded a
-    state that has no spelling here: a settled row with no entries IS the
-    ``$0.00`` record.
+    payment's stale cache (rule 14), and the refusal guarded a
+    state that has no spelling here: a settled row for which nothing moved IS
+    the ``$0.00`` record.
 
     **THE STATUS DECIDES, NOT THE RECORD** (plan step X-au-c3, developer
     2026-08-17).  A row that is not settled is worth its PLAN, whatever its
@@ -154,9 +149,9 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
         parent: The row or transfer being asked (a leg asks its
             :func:`~app.services.transfer_legs.parent_of`).  ``status_id`` is
             read first, so a parent that has not settled costs one frozenset
-            membership test; a row's ``entries`` relationship is read for
+            membership test; what moved for a row is read for
             every SETTLED row.  Callers that value many rows eager-load it
-            with ``selectinload(Transaction.entries)`` -- the grid, the
+            with ``money_moved.recorded_load(Transaction)`` -- the grid, the
             dashboard's bills, the companion, the reconcile panel, the
             matcher and ``spending_analysis`` -- and the amount model's set
             doors load it for a settled row they value
@@ -300,7 +295,7 @@ def settled_contribution(parent: PlanParent) -> Decimal:
     statement matcher's pricing of a settled row, which issued no query of its
     own and branched on ``txn.status.is_settled`` at its one caller -- is
     deleted at plan step ``balance:X-bi-4a`` (ruling **R-BAL81**: a settled
-    row is worth what its covering movement moves, a stored figure).
+    row is worth what its payment moves, a stored figure).
 
     **Three readers once admitted a row of ANY status and CAUGHT this
     refusal**, and they are gone with the seventh.  ``statement_match``'s

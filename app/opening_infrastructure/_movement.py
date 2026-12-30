@@ -1,9 +1,12 @@
 """The arm over recorded money: none of it may predate its account's opening.
 
-Two arms, one of which a database installs: ``RECORDED_MONEY_ARM`` at head, over the payments
-and purchases, and ``MOVEMENT_ARM`` below revision ``f0efafc440bd``, over those and the day each
-bill's own row then carried.  They share the trigger's function, which names no table, and
-part in which tables it is attached to and which days :mod:`._openings`' predicate reads.
+**Older revisions' alone.**  Head installs :mod:`._stated_day` in its place (step#7254), over the
+sides of ``budget.financial_event_sides``.  Two arms, one of which an older database installs:
+``RECORDED_MONEY_ARM`` from revision ``f0efafc440bd``, over ``budget.transaction_entries``, the
+table of payments and purchases until ``e4a91c6d7f38``, and ``MOVEMENT_ARM`` below it, over
+those and the day each bill's own row then carried.  They share the trigger's function, which
+names no table, and part in which tables it is attached to and which days :mod:`._openings`'
+predicate reads.
 The package docstring (:mod:`app.opening_infrastructure`) carries the argument.
 """
 
@@ -24,11 +27,9 @@ _MOVEMENT_TRIGGER = "ck_movement_after_books_open"
 #: back what its arms name.
 _MOVEMENT_TABLES = ("budget.transactions", "budget.transaction_entries")
 
-#: Every day money is recorded on, of every payment and purchase, as ONE SQL expression: what
-#: head's predicate reads and ``cash_ledger.earliest_recorded_movement_day`` asks, so the
-#: sentence and the constraint refuse the same day.  It asks nothing of the plan the money was
-#: for: the balance counts money recorded under a Cancelled one (step#6230), and a deleted one
-#: holds none (``transaction_service.delete_transaction`` takes it off).
+#: Every day money was recorded on, of every payment and purchase, as ONE SQL expression, for
+#: ``RECORDED_MONEY_ARM``.  It asks nothing of the plan the money was for: the balance counts
+#: money recorded under a Cancelled one (step#6230), and a deleted one holds none.
 RECORDED_DAYS_SQL = """
         SELECT account_id, settled_on
           FROM budget.transaction_entries

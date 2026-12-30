@@ -89,7 +89,7 @@ def _query_unpaid_expense_rows(
     transfers alike.  An empty period list loads nothing and
     issues no statement.
 
-    selectinload(entries) + joinedload(template) avoid N+1 lookups when a
+    Loading the purchases and joining the template avoid N+1 lookups when a
     consumer checks ``tracks_purchases`` or iterates purchases for the
     entries-aware still-due / progress computation.  Nothing is loaded beside a
     transfer: what its price reads the amount model's door loads (task#4569).
@@ -102,7 +102,7 @@ def _query_unpaid_expense_rows(
 
     Returns:
         The unpaid items: the matching :class:`Transaction` rows by id, with
-        ``category``, ``template`` and ``entries`` eager-loaded, then the expense
+        ``category``, ``template`` and its purchases eager-loaded, then the expense
         legs of the matching transfers.
     """
     return load_plan_items(
@@ -155,7 +155,7 @@ def txn_to_bill_dict(
     ``balance:X-bi-6-5``'s fourth leaf deleted it (finding#2016,
     **ruling#2094**).
 
-    Expects txn.template and txn.entries to be accessible -- callers
+    Expects txn.template and txn.purchases to be accessible -- callers
     dealing with collections should eager-load them via selectinload
     /joinedload to avoid N+1 queries.
 

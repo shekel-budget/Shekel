@@ -29,7 +29,7 @@ def bills_on_one_line(seed_user, amount, count, *, difference=None, lands_on=Non
         BalanceContext.build(seed_user["user"].id), seed_user["account"].id,
     )
     accept_match(a_submission(
-        scope, lines=[line], transactions=bills,
+        scope, line=line, transactions=bills,
         residual=difference,
         attributed=None if lands_on is None else (RowKind.TRANSACTION, bills[lands_on]),
     ), scope)

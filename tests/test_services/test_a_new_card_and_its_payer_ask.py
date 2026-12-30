@@ -44,7 +44,7 @@ from app.services.transfer_service import (
 )
 from app.utils.balance_predicates import is_projected
 from tests._empty import EMPTY_DICT
-from tests._events import HowKnown, event_of, side_on
+from tests._events import event_of, HowKnown, shown, side_on
 from tests._test_helpers import (
     an_observed_day,
     create_transfer,
@@ -229,12 +229,11 @@ class TestTheCardOpened:
         """Checking's bank took it the day the card opened, and the $800.00 had it."""
         card = paying.card()
         paying.plan(card, -1, amount=_THREE_HUNDRED)
-        line = SideDay(paying.checking.id, an_observed_day(paying.day(0)))
         with paying.held(1):
-            asks = line_asks(
-                paying.transfer, BalanceContext.build(paying.transfer.user_id), line,
+            shown(
+                paying.transfer, -_THREE_HUNDRED, paying.day(0), account=paying.checking,
+                already_in=True,
             )
-            settle_as_said(asks, asks.about.answer(True), line, submitted=None)
         db.session.commit()
 
         assert paying.reads(card, 0, 3, 9) == [_OWES_800] * 3
@@ -245,11 +244,11 @@ class TestTheCardOpened:
         paying.plan(card, amount=_THREE_HUNDRED)
         line = SideDay(paying.checking.id, an_observed_day(paying.day(1)))
 
-        shown, on_the_card = days_a_statement_shows(
+        on_checking, on_the_card = days_a_statement_shows(
             paying.transfer, line, paying.question(1), paying.says(1, True, 0),
         )
 
-        assert (shown, on_the_card) == (line, SideDay(card.id, None, in_a_balance=True))
+        assert (on_checking, on_the_card) == (line, SideDay(card.id, None, in_a_balance=True))
 
 
 class TestOnePlannedAfterTheCardOpened:

@@ -18,6 +18,9 @@ Last evaluated: 2026-09-04, against `origin/dev` at `029c36ed`.
 match to its payments and purchases stopped cascading (migration `c4a4e7d1b9f2`), which deleted
 `act_still_names_a_row`, and a record a match names is not removed until that match is undone
 (step#7253), which deleted `match_withdrawal`. Each place below that rested on either says so.
+**And `budget.statement_match_members` is gone** (step#7254): a match is of one bank line and names
+it, by a key that lets no line be in two, and each record it explains names the match. Where a
+section below speaks of a match's member rows, read those two links.
 
 ## Method
 

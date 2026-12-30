@@ -13,9 +13,8 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
-from app.models.settled_figure import SettledFigure
 from app.models.transfer import Transfer
 from app.services.balance_at import ProjectionLevers, unpaid
 from app.services.balance_at._asset_contributions import _recorded_contributions
@@ -414,10 +413,8 @@ class TestATransferClosedAtZeroIsCountedByNeitherHalf:
     **R-BAL313**): a transfer came with two shadow rows until that step made
     it one row (ruling **R-BAL258**), so no shadow's status can drift.  Drift
     B, the parent settled alone, is the one case left, and it is no drift
-    any more: a settled transfer whose sides hold no record is the shape the
-    status-band rule admits for a transfer closed at zero
-    (``side_band_infrastructure``).  The
-    loan walk counts the same state once, as a ``$0.00`` payment (ruling
+    any more: a settled transfer that holds no money that moved is one closed
+    at zero.  The loan walk counts the same state once, as a ``$0.00`` payment (ruling
     **R-BAL140**), in ``test_loan_settled_legs/test_the_two_halves.py``.
     """
 
@@ -466,12 +463,6 @@ class TestATransferClosedAtZeroIsCountedByNeitherHalf:
             db.session.commit()
             parent = db.session.get(Transfer, transfer.id)
             parent.status_id = ref_cache.status_id(StatusEnum.DONE)
-            parent.settled_figure_pair = SettledFigure(
-                Decimal("0.00"),
-                ref_cache.movement_figure_source_id(
-                    MovementFigureSourceEnum.TYPED,
-                ),
-            )
             db.session.commit()
             db.session.expire_all()
 

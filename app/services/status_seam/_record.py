@@ -12,46 +12,37 @@ module reached the 1000-line ceiling, and the split is BY RESPONSIBILITY rather
 than by line count.  The record is a different subject from the status: a status
 says where a row IS and a record says what its money DID.
 
-**The record carries WHO WROTE the figure since plan step X-bi-3e-1** (rulings
-**R-BAL61**, **R-BAL69**), and whether somebody STATED it -- the one reading
-of "a correction" -- is derived from that rather than stated beside it
-(:attr:`Settlement.stated`).  Two stated fields for one fact would be rule
-14's two homes with a fence between them; one field and a property is the
-value type holding the invariant by construction.  The row's own
-``settled_basis_id`` (``derived`` / ``corrected`` / ``purchases``) was the
-second home, written by the seam from this value until plan step
-``balance:X-bi-4b-2`` deleted it (ruling **R-BAL80**).
+**The act that records a settle knows whether somebody STATED its figure**
+(:attr:`Settlement.stated`), and nothing stores it (step#7254): the one thing that asks is
+that act itself.
 
 **The record's third fact is the TENDER since plan step ``credit_card:CC-5-3``**
-(rulings **R-CC15**, **R-CC42**): the account the covering movement books on,
-a write-side field of :class:`Settlement` and, on a read, the movement's own
-``account_id`` (:func:`tender_account_id_of`, the seam's one default).
+(rulings **R-CC15**, **R-CC42**): the account the payment books on,
+a write-side field of :class:`Settlement` and, on a read, the payment's own
+account (:func:`tender_account_id_of`, the seam's one default).
 
 **Its fourth is the CARRY since plan step ``balance:X-ax``**
 (**ruling#3973**): the row an envelope's unspent budget rolled into, a write-side
 field the seam puts on the row as its link (``Transaction.rolled_into``).
 
 **The record is read off a PARENT** (**ruling#1983**, "price the
-parent, draw the side"): a plan row's off its covering movement, a
-transfer's off its own stored figure, both through :func:`recorded_settlement`,
+parent, draw the side"): a plan row's off its payment, a
+transfer's off what moved for it, both through :func:`recorded_settlement`,
 the one branch on the parent's table.  A transfer leg asks its
 ``transfer_legs.parent_of``.
 
-Pure: reads a row's ``entries`` relationship (its covering movement), a
-transfer's settled-figure columns and the ref cache, constructs values.  No
-query of its own, no session, no mutation, no Flask.
+Pure: reads what is recorded for a row or a transfer, through the one reader of money that
+moved, and constructs values.  No query of its own, no session, no mutation, no Flask.
 """
 
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import TYPE_CHECKING, Optional
 
-from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
+from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services.account_projection import is_revolving
 from app.services.money_moved import payment_of, spent_on
@@ -59,7 +50,6 @@ from app.services.settle_day import (
     SettleDay,
     settle_day_of,
 )
-from app.services.stated_figure import StatedFigure
 from app.utils.balance_predicates import is_done, settled_status_ids
 
 if TYPE_CHECKING:
@@ -68,56 +58,35 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Settlement:
-    """WHAT a settle records: the figure that moved, who wrote it, the tender, the carry.
+    """WHAT a settle records: the figure that moved, whether it was told, the tender, the carry.
 
     The value a settle door hands the seam (:func:`apply_status_change` for a
     row, the Transfer arm's ``_side.sync_side_records`` for a transfer) so the
-    whole record -- the day, the figure and its source -- is written in ONE act
-    (plan step **X-au-c3**).  Handing the seam one value is what keeps the
-    figure and its provenance from being written apart -- ``Settlement.__post_init__``
-    refuses a malformed pair, so a door cannot build one to hand over.
+    whole record -- the day and the figure -- is written in ONE act
+    (plan step **X-au-c3**).
 
     **The constructor is where the record's invariants are enforced**, and
     that placement is the point: a rule that cannot be a constraint should be
     a CONSTRUCTOR invariant rather than prose -- a settle door cannot build a
-    malformed record to hand over, so no door can write one.  Four rules
-    live here.  A figure names its writer and a writer names a figure (the
-    pairing ``ck_transactions_settled_amount_needs_basis`` backstopped while
-    the row carried the columns).  A record with no figure is the one whose
-    entries state it, an envelope's purchases or a close of nothing.  And
-    **the figure is never negative** -- a settle verb takes a MAGNITUDE
-    (:class:`~app.services.stated_figure.StatedFigure`), every form field
-    that feeds one validates it non-negative, and for a row this is the one
-    home of that rule since plan step ``balance:X-bi-4b-2`` deleted
-    ``ck_transactions_settled_amount`` with its column: the movement's own
-    CHECK is ``amount <> 0``, because a merchant credit is a negative
-    PURCHASE (ruling ``bank_import:R-II``), so the storage tier cannot say
-    it for a covering movement.  A transfer's stored figure says it again
-    (:class:`~app.models.settled_figure.SettledFigure`,
-    ``ck_transfers_settled_figure_non_negative``).
-
-    **The SOURCE is the stated field** (plan step **X-bi-3e-1**, ruling
-    **R-BAL69**): ``figure_source_id`` on the covering movement (a
-    transfer's own ``settled_figure_source_id`` since plan step
-    ``balance:X-bi-6-4d-2``) records who wrote the figure -- the settle's
-    own pricing (``resolved``), a person (``typed``) or the bank's line
-    (``observed``) -- and :attr:`stated` is
-    the one reading derived from it.  The row's ``settled_basis_id``
-    (``derived`` / ``corrected`` / ``purchases``) was a function of the same
-    field, answered by a ``basis`` property here for the seam's column write
-    alone through plan step ``balance:X-bi-4b-1``; column, property and
-    catalogue went together at ``X-bi-4b-2`` (ruling **R-BAL80**).
+    malformed record to hand over, so no door can write one.  Three rules
+    live here.  A record with no figure is the one whose purchases state it, an
+    envelope's or a close of nothing, so nobody stated one for it and it names no
+    account.  **The figure is never negative** -- a settle verb takes a MAGNITUDE,
+    and every form field that feeds one validates it non-negative.  For a row this is
+    the one home of that rule: the share's own CHECK is ``amount <> 0``, because a
+    merchant credit is a negative PURCHASE (ruling ``bank_import:R-II``).  And only a
+    record whose purchases state the figure may carry one on.
 
     **The TENDER is the record's third fact** (plan step ``credit_card:CC-5-3``,
     rulings **R-CC15** and **R-CC42**): the account the money moved through,
-    written as the covering movement's own ``account_id`` -- the card, for a
+    written as the payment's own account -- the card, for a
     bill the owner charged; the row's own account for every settle through
     ``CC-5-2``.  It is a WRITE-side field: ``None`` means the door named no
     tender and the seam books on its one default
     (:func:`tender_account_id_of`: a settled row's payment's account, else the
     row's own).  A record READ back (:func:`recorded_settlement`) leaves it
     ``None``, because a read carries no instruction.  No transfer
-    door names a tender: each side's record books on its side's endpoint
+    door names a tender: each side books on its end of the transfer
     (:mod:`._side`).
 
     **The CARRY is the record's fourth fact** (plan step ``balance:X-ax``,
@@ -125,52 +94,53 @@ class Settlement:
     rolled this envelope's unspent budget into.  It is stated in the act that
     closes the envelope because that act is what divides the budget, and the
     seam writes it beside the settle day it depends on
-    (``fk_transactions_closed_is_settled``).  Only a record whose entries
-    state the figure may carry one, which is the fourth rule the constructor
-    holds.  Like the tender it is a WRITE-side field: ``None`` writes no link
+    (``fk_transactions_closed_is_settled``).  Like the tender it is a WRITE-side
+    field: ``None`` writes no link
     and clears none, and a record READ back leaves it ``None``.  What clears
     the link is the REVERT, which carries no record: the seam drops it with
     the settle day (**ruling#3977**).
 
     Attributes:
-        amount: What moved.  ``None`` exactly when the row's own entries
-            state the figure -- an envelope closed from its purchases, or a
+        amount: What moved.  ``None`` exactly when the row's own purchases
+            state the figure -- an envelope closed from them, or a
             close of nothing (ruling **R-BAL82**) -- where a stored copy
             would need a reconciler.  Never negative.
-        source: Who wrote it (:class:`app.enums.MovementFigureSourceEnum`).
-            ``None`` exactly when *amount* is: a purchases record has no
-            figure of its own to have been written.
-        account_id: The TENDER -- the ``budget.accounts.id`` the covering
-            movement books on -- when the door named one, already gated
+        stated: Whether somebody told the act this figure, a person or the bank's line,
+            rather than the settle pricing the plan itself.  A card asks it of the payment
+            the act records (``transfer_service._card_dates``: an amount somebody stated is
+            the real payment, never the app's payoff figure).  Not stored, so a record read
+            back does not say it.
+        account_id: The TENDER -- the ``budget.accounts.id`` the
+            payment books on -- when the door named one, already gated
             against the row's owner: "Paid from"'s list for Paid
             (``movement_account.admitted_payment_account_id``), the card for
             Credit (``movement_account.the_card``); ``None``
-            for the seam's default.  Never set on a ``purchases`` record,
-            which writes no movement to book anywhere.
+            for the seam's default.  Never set on a record with no figure,
+            which books no payment anywhere.
         rolled_into: The ROW this envelope's unspent budget rolled into, or
             ``None`` when the settle carried nothing.  The row rather than its
             id, because a carry may have created it moments ago and not
             flushed it, and because only the relationship puts the link on
             the target's loaded ``carried_from``.  Set only on a
-            ``purchases`` record.
+            record with no figure.
     """
 
     amount: Optional[Decimal]
-    source: Optional[MovementFigureSourceEnum]
+    stated: bool = False
     account_id: Optional[int] = None
     rolled_into: Optional[Transaction] = None
 
     def __post_init__(self) -> None:
-        """Refuse a record whose figure, source, tender and carry contradict each other.
+        """Refuse a record whose figure, tender and carry contradict each other.
 
         Raises:
-            ValueError: When a figure arrives with no source, a source with
-                no figure, a figure below zero, a tender on a record that
-                writes no movement, or a carry on a record that states a
+            ValueError: When a figure is below zero, somebody is said to have stated a
+                figure there is none of, a tender is on a record that
+                books no payment, or a carry is on a record that states a
                 figure.  A programming error at the call site
                 rather than a user error, so it is not a ``ValidationError``:
-                no form can express any of the five (every ``settled_amount``
-                field validates non-negative; the settle verb's entries
+                no form can express any of them (every ``settled_amount``
+                field validates non-negative; the settle verb's purchases
                 branch ignores a tender as it ignores a figure, and the
                 edit door refuses one on such a row; only carry-forward
                 names a row to roll into).
@@ -182,24 +152,14 @@ class Settlement:
                 "row's own (its transaction type).  A refund is a negative "
                 "PURCHASE against the row, never a negative close."
             )
-        if self.amount is not None and self.source is None:
+        if self.amount is None and self.stated:
             raise ValueError(
-                f"A settlement stating the figure {self.amount} must say who "
-                "wrote it: the settle's own pricing ('resolved'), a person "
-                "('typed') or the bank's line ('observed'). Only a "
-                "'purchases' record leaves both out, because there the row's "
-                "own entries state the figure."
-            )
-        if self.amount is None and self.source is not None:
-            raise ValueError(
-                "A 'purchases' settlement stores no figure, so it names no "
-                f"writer: {self.source.value!r} here would credit someone "
-                "with a figure the row's own children state. Pass source=None "
-                "with amount=None."
+                "A settlement with no figure is stated by the row's own purchases, "
+                "so nobody told the settle one. Pass stated=False with amount=None."
             )
         if self.amount is None and self.account_id is not None:
             raise ValueError(
-                "A 'purchases' settlement writes no covering movement, so it "
+                "A settlement with no figure books no payment, so it "
                 f"names no tender: account {self.account_id} here would have "
                 "nothing to book on. Each purchase carries its own account."
             )
@@ -207,36 +167,15 @@ class Settlement:
             raise ValueError(
                 f"A settlement stating the figure {self.amount} carries "
                 "nothing forward: a carry divides an envelope's budget at what "
-                "its purchases came to, so only a 'purchases' record (amount "
-                "and source both None) names a row its unspent budget rolled "
-                "into."
+                "its purchases came to, so only a record with no figure "
+                "names a row its unspent budget rolled into."
             )
-
-    @property
-    def stated(self) -> bool:
-        """Return whether somebody STATED this figure: a person or the bank.
-
-        **The one reading of "a correction"** (plan step ``balance:X-bi-4b-1``):
-        a figure the settle priced itself (``resolved``) is the app's
-        inference, and one a person typed or the bank's line stated is a FACT.
-        A card asks it of the figure a payment records
-        (``transfer_service._card_dates``: an amount somebody stated is the
-        real payment, never the app's payoff figure).  A record with no figure
-        states nothing (its entries do).  It was read as ``basis is CORRECTED`` off the row's own
-        ``settled_basis_id`` through ``X-bi-4a``; that catalogue had no
-        member for the bank, and the movement's has.
-
-        Returns:
-            ``True`` for a ``typed`` or ``observed`` source; ``False`` for
-            ``resolved`` or none.
-        """
-        return self.source not in (None, MovementFigureSourceEnum.RESOLVED)
 
     @classmethod
     def from_settle(
         cls,
         booked: Decimal,
-        correction: "StatedFigure | None",
+        correction: Optional[Decimal],
         tender: Optional[int] = None,
     ) -> "Settlement":
         """Return the record a settle makes: the figure somebody stated, else the app's own.
@@ -245,14 +184,8 @@ class Settlement:
         because both settle verbs make the same choice -- the transaction's
         (``transaction_service._settle.settle_transaction``) and the transfer's
         (``transfer_service._settle.settle``).  Two spellings of one money rule
-        is this arc's own root cause 1.
-
-        A figure somebody read off a statement is a FACT; what the app resolved
-        is an inference, however good.  So a correction wins, and the record says
-        WHO stated it -- the person who typed it or the bank line the matcher
-        matched (ruling **R-BAL61**) -- which is what makes "did somebody
-        correct this, and who" a stored answer rather than one re-derived by
-        comparing the figure against a recomputation that may since have moved.
+        is this arc's own root cause 1.  A figure somebody read off a statement is a
+        FACT; what the app resolved is an inference, however good.
 
         *correction* is already the ECHO rule's answer: a submitted figure equal
         to what the row would book anyway is not a correction, and both callers
@@ -268,67 +201,18 @@ class Settlement:
         Args:
             booked: What the app resolved this row to be worth at the moment of
                 the settle.
-            correction: The figure a door stated and who wrote it
-                (:class:`~app.services.stated_figure.StatedFigure`), when it
+            correction: The figure a door stated, when it
                 differs from *booked*; ``None`` otherwise.
-            tender: The account the door named for the covering movement,
+            tender: The account the door named for the payment,
                 already gated (plan step ``credit_card:CC-5-3``), or ``None``
                 for the seam's default.
 
         Returns:
-            A record of the stated figure on its own source, else of *booked*
-            on the ``resolved`` source; each carrying *tender*.
+            A record of the stated figure, else of *booked*; each carrying *tender*.
         """
         if correction is not None:
-            return cls(
-                amount=correction.amount, source=correction.source,
-                account_id=tender,
-            )
-        return cls(
-            amount=booked, source=MovementFigureSourceEnum.RESOLVED,
-            account_id=tender,
-        )
-
-
-def _source_named(figure_source_id: int) -> MovementFigureSourceEnum:
-    """Return WHO wrote a figure, decoded from its ``ref.movement_figure_sources`` id.
-
-    The one decoding, read by :func:`recorded_settlement` for a row's covering
-    movement and for a transfer's settled figure.
-
-    Raises:
-        KeyError: When *figure_source_id* names no
-            :class:`~app.enums.MovementFigureSourceEnum` member.  Unreachable
-            through the FK, which admits only the seeded rows; it is how a
-            member ADDED without this map being extended fails loudly.
-    """
-    return {
-        ref_cache.movement_figure_source_id(member): member
-        for member in MovementFigureSourceEnum
-    }[figure_source_id]
-
-
-def _who_said(
-    amount: Decimal, *, put_down: Decimal, by: int,
-) -> MovementFigureSourceEnum:
-    """Return whose *amount* is, of a record a bank line may be matched to.
-
-    The bank's where its line says another than was put down, which is kept underneath
-    (step#7252); else whoever put it down.  The two are answered together because "Paid
-    from" records what this answers again whole: $40.00 a person typed, on a line of
-    $41.50, is $41.50 by the bank and never $41.50 by the person.
-
-    Args:
-        amount: The amount the record is read at.
-        put_down: The one stored on it.
-        by: The ``ref.movement_figure_sources`` id of who put that one down.
-
-    Raises:
-        KeyError: From :func:`_source_named`.
-    """
-    if amount != put_down:
-        return MovementFigureSourceEnum.OBSERVED
-    return _source_named(by)
+            return cls(amount=correction, stated=True, account_id=tender)
+        return cls(amount=booked, account_id=tender)
 
 
 def recorded_settlement(parent: "PlanParent") -> Optional[Settlement]:
@@ -339,100 +223,36 @@ def recorded_settlement(parent: "PlanParent") -> Optional[Settlement]:
     Both settle verbs and the offers read it too, to honour a figure a revert
     had kept, until step#6229: a revert keeps none.
 
-    **A plan row's record is read off its COVERING MOVEMENT** (plan step
-    ``balance:X-bi-4b-1``, ruling **R-BAL80**): the row stores no writer --
-    it never did -- and the movement the seam wrote for the record is where
-    the figure and its source live (the row's own ``settled_amount`` /
-    ``settled_basis_id`` were a stale cache of it, read by nothing here since
-    4b-1 and deleted at ``X-bi-4b-2``).
-    Three answers, total over what a row can hold:
+    Three answers for a plan row, total over what one can hold:
 
-    * a covering movement -- what was spent on the row, which is that one payment
-      (ruling **R-BAL78**), by its bank line where one is matched, and who wrote it;
-    * none, and the row is SETTLED -- ``Settlement(None, None)``: the row's
-      entries ARE its record (an envelope's purchases; a close of nothing,
-      ruling **R-BAL82**);
+    * a payment -- what was spent on the row, which is that one payment
+      (ruling **R-BAL78**), by its bank line where one is matched;
+    * none, and the row is SETTLED -- ``Settlement(None)``: the row's
+      purchases ARE its record (or a close of nothing, ruling **R-BAL82**);
     * none, and the row is not settled -- ``None``: nothing has moved.
 
-    Ruling **R-BAL70**'s cutover mapping -- a record with no movement read
-    ``derived`` -> ``resolved``, ``corrected`` -> ``typed`` off the row's
-    basis column -- answered the two states a movement could not carry
-    through ``X-bi-4a``: the ``$0.00`` record and a row reverted on the
-    3d-only tree before 3e-2 deployed.  Both are R-BAL82's now (0 of either
-    on the 2026-09-19 production restore); the mapping retired at 4b-1 and
-    the column at 4b-2.
-
-    **A transfer's record is its own stored figure** (plan step
-    ``balance:X-bi-6-4d-2``, rulings **R-BAL365**, **R-BAL366**:
-    :attr:`~app.models.transfer.Transfer.settled_figure_pair`).  Two
-    answers, total over what a transfer can store:
-
-    * a stored figure -- it and who wrote it; ``0.00`` for a close of nothing
-      (ruling **R-BAL365**);
-    * none -- ``None``: the transfer is not settled, and nothing has moved.
+    And two for a transfer: what moved for it, ``0.00`` for a close of nothing (ruling
+    **R-BAL365**), and ``None`` for one not settled.
 
     Args:
-        parent: The plan row (with ``entries`` loaded or loadable) or the
-            transfer to read.
+        parent: The plan row or the transfer to read, what moved for it loaded or
+            loadable.
 
     Returns:
         The recorded :class:`Settlement`, or ``None``.
 
     Raises:
-        KeyError: When the movement's ``figure_source_id``, or the
-            transfer's stored source, names no member of its enum
-            (:func:`_source_named`).
-        ValueError: When a row holds more than one covering movement
-            (:func:`_payment_row`).
+        ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
+            holding two payments.
     """
     if isinstance(parent, Transfer):
-        stored = parent.settled_figure_pair
-        if stored is None:
-            return None
-        return Settlement(amount=parent.settled_figure, source=_who_said(
-            parent.settled_figure, put_down=stored.figure, by=stored.source_id,
-        ))
-    movement = _payment_row(parent)
-    if movement is not None:
-        return Settlement(amount=spent_on(parent), source=_who_said(
-            movement.moved, put_down=movement.amount, by=movement.figure_source_id,
-        ))
+        moved = parent.settled_figure
+        return None if moved is None else Settlement(moved)
+    if payment_of(parent) is not None:
+        return Settlement(spent_on(parent))
     if parent.status_id in settled_status_ids():
-        return Settlement(amount=None, source=None)
+        return Settlement(None)
     return None
-
-
-def _payment_row(row: Transaction) -> Optional[TransactionEntry]:
-    """Return *row*'s payment as it is stored, or ``None``.
-
-    For :func:`recorded_settlement` alone, which says WHO WROTE the figure, a fact
-    the reader's value does not carry.  Everything else about a payment is asked of
-    :func:`~app.services.money_moved.payment_of`.
-
-    Args:
-        row: The transaction to read, with ``entries`` loaded or loadable.
-
-    Returns:
-        The movement marked ``covers_settlement``, or ``None`` when the row
-        holds none.
-
-    Raises:
-        ValueError: When the row holds more than one covering movement --
-            unstorable under ``uq_transaction_entries_one_settlement_record``,
-            so reaching it means a second was written around the index and
-            the seam.
-    """
-    movements = row.covering_movements
-    if not movements:
-        return None
-    movement, *extra = movements
-    if extra:
-        raise ValueError(
-            f"Transaction {row.id} holds {len(movements)} covering "
-            "movements; a settle writes exactly one, so a second can only "
-            "have reached the table around the status seam."
-        )
-    return movement
 
 
 def day_on_record(row: Transaction) -> Optional[SettleDay]:
@@ -447,7 +267,7 @@ def day_on_record(row: Transaction) -> Optional[SettleDay]:
     shows a plan being closed (step#6236).
 
     Args:
-        row: The transaction, with ``entries`` loaded or loadable.
+        row: The transaction, what moved for it loaded or loadable.
 
     Returns:
         The payment's own day, else the day the row was closed, else ``None``.
@@ -468,7 +288,7 @@ def tender_account_id_of(row: Transaction) -> int:
     """Return the account a settle of *row* books on when no tender is named.
 
     **The ONE default for the tender**, read by the seam's writer
-    (``_covering._cover``, for a :class:`Settlement` whose ``account_id`` is
+    (``_payment._pay``, for a :class:`Settlement` whose ``account_id`` is
     ``None``) and by the full-edit popover to preselect its "Paid from"
     picker -- so what the screen shows selected and what an untouched Save
     books cannot differ, and an untouched picker posts an ECHO the door
@@ -486,7 +306,7 @@ def tender_account_id_of(row: Transaction) -> int:
         row: The transaction about to settle, be corrected or be drawn.
 
     Returns:
-        A ``budget.accounts.id``: the covering movement's, else the row's own.
+        A ``budget.accounts.id``: its payment's, else the row's own.
 
     Raises:
         ValueError: From :func:`~app.services.money_moved.payment_of`, on a row
@@ -500,7 +320,7 @@ def booked_tender_id(row: Transaction, named: Optional[int]) -> int:
     """Return the account a settle of *row* books its payment on: the one named, else the default.
 
     **The one spelling of "where does this settle's money land"** (
-    task#3234), asked by the seam's writer (``_covering._cover``, with
+    task#3234), asked by the seam's writer (``_payment._pay``, with
     its :class:`Settlement`'s ``account_id``) and by the settle verb's card
     day (``transaction_service._card_day.settle_day_on_a_card``, with the
     tender its door named), so the day a payment is dated by and the account
@@ -545,7 +365,7 @@ def card_paid_on(row: Transaction) -> Optional[Account]:
     settle and a revert in one transaction once raised here for reading it.
 
     Args:
-        row: The transaction, with ``entries`` loaded or loadable.
+        row: The transaction, what moved for it loaded or loadable.
 
     Returns:
         The revolving :class:`~app.models.account.Account` its payment is on
@@ -573,7 +393,7 @@ def settled_on_a_card(row: Transaction) -> bool:
     .verify_requested_status``).
 
     Args:
-        row: The transaction, with ``entries`` loaded or loadable.
+        row: The transaction, what moved for it loaded or loadable.
 
     Returns:
         ``True`` when *row* is Paid and its payment is on a revolving account.
@@ -600,7 +420,7 @@ def is_put_on_a_card(row: Transaction) -> bool:
     place (ruling#6496), and the row is then no longer one.
 
     Args:
-        row: The transaction, with ``entries`` loaded or loadable, before
+        row: The transaction, what moved for it loaded or loadable, before
             its status moves.
 
     Returns:
@@ -616,7 +436,7 @@ def is_put_on_a_card(row: Transaction) -> bool:
 
 
 def correction_record(
-    recorded: Optional[Decimal], submitted: StatedFigure,
+    recorded: Optional[Decimal], submitted: Decimal,
 ) -> Optional[Settlement]:
     """Return the record a stated CORRECTION makes, or ``None`` for an echo.
 
@@ -624,38 +444,25 @@ def correction_record(
     2026-08-17): the estimate and the actual are two different facts about a
     row, so they get two boxes, and editing the actual states what the bank
     really took.  ``transaction_service._door`` asks it with a plain row's
-    record and ``transfer_service._update`` with the figure a transfer
-    stores; a second spelling of the echo
-    comparison is how the two tables would come to disagree about what counts
-    as a correction.  It takes the RECORDED FIGURE rather than the row since
+    record and ``transfer_service._update`` with what moved for a transfer; a second
+    spelling of the echo comparison is how the two tables would come to disagree about
+    what counts as a correction.  It takes the RECORDED FIGURE rather than the row since
     leaf ``balance:X-bi-6-4d-1``, so each table reads its own record its own
-    way -- a row off its entries, a transfer off its own stored figure
-    (:func:`~app.services.row_valuation.settled_figure` asks each its own,
+    way (:func:`~app.services.row_valuation.settled_figure` asks each its own,
     **ruling#1983**) -- and the rule stays one.
 
     **An ECHO writes nothing.**  Both popovers PREFILL the box with what the row
-    already records, so an untouched Save posts the same figure back; recording
-    it would restamp a ``derived`` record as ``corrected`` and manufacture a
-    correction nobody made -- destroying the only stored signal that says a
-    human read a number off a statement, which ruling **R-FB**'s production
-    measurement ("11 of 93 settled bills carry a hand-typed correction") is made
-    of.  A real correction records WHO stated it (``typed`` from either
-    popover; the source is the door's word, ruling **R-BAL61**), which is
-    what tells a figure somebody stated from one the app resolved
-    (:attr:`Settlement.stated`).
+    already records, so an untouched Save posts the same figure back, and nobody
+    corrected anything.
 
     **The comparison is against what the row RECORDS, not its plan**
-    (:func:`app.services.row_valuation.settled_figure`: a row's entry sum, a
-    transfer's stored figure -- the same map the box was PREFILLED from).  The two differ
+    (:func:`app.services.row_valuation.settled_figure`: what its money came to
+    -- the same map the box was PREFILLED from).  The two differ
     whenever a correction stands, so comparing against the plan would read
     every re-save of a corrected row as a fresh correction of the same
-    figure.  It read a TOTAL twin, ``recorded_figure``, through ``X-bi-4a``,
-    whose one clause was ``None`` for a settled row that RECORDS NOTHING
-    (finding **N-181**'s legacy shape, which the box existed to repair) where
-    the counting read raised; a settled row with no entries is the ``$0.00``
-    record since plan step ``balance:X-bi-4b-1`` (ruling **R-BAL82**), so the
-    box shows ``0.00`` for it and any other figure typed there is a
-    correction, which is the repair.
+    figure.  A settled row holding nothing is the ``$0.00`` record (ruling **R-BAL82**), so
+    the box shows ``0.00`` for it and any other figure typed there is a
+    correction.
 
     Args:
         recorded: What the settled row or leg being corrected already records
@@ -663,13 +470,12 @@ def correction_record(
             :func:`~app.services.row_valuation.settled_figure`).  The
             CALLER establishes that it is settled;
             :func:`reject_figure_without_settled_status` is that check.
-        submitted: The figure the door stated and who wrote it
-            (:class:`~app.services.stated_figure.StatedFigure`).
+        submitted: The figure the door stated.
 
     Returns:
-        A stated :class:`Settlement`, or ``None`` when *submitted*'s figure
+        A stated :class:`Settlement`, or ``None`` when *submitted*
         equals what the row already records.
     """
-    if recorded == submitted.amount:
+    if recorded == submitted:
         return None
-    return Settlement(amount=submitted.amount, source=submitted.source)
+    return Settlement(submitted, stated=True)

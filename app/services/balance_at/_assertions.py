@@ -85,7 +85,7 @@ class CardLine(NamedTuple):
         net: What it moves the card by, signed into the account.
         counts_on_top: Whether no balance typed for the card holds it: a purchase
             or refund the bank has not been seen to take (ruling#5060).
-        movement_id: The ``budget.transaction_entries`` row it is, for a purchase
+        movement_id: The side (``budget.financial_event_sides``) it is, for a purchase
             in flight; ``None`` for one with no movement yet.
         name: What it is called.
     """
@@ -385,7 +385,7 @@ class _Line:  # pylint: disable=too-many-instance-attributes
         came_after: Whether it is a payment known not to be in a balance typed for
             the account: into a card, made after it, or out of the account that paid
             one, whose bank had yet to take it.
-        movement_id: The ``budget.transaction_entries`` row it is, recorded or in
+        movement_id: The side (``budget.financial_event_sides``) it is, recorded or in
             flight; ``None`` for a planned row or payment, for a redemption the
             card makes by itself and for its worked-out interest, which have none
             yet.
@@ -538,7 +538,7 @@ class BooksLine(NamedTuple):
     """One line of the books on its day, as a reader listing what made up the day takes it.
 
     Attributes:
-        movement_id: The ``budget.transaction_entries`` row it is, recorded or in
+        movement_id: The side (``budget.financial_event_sides``) it is, recorded or in
             flight, or ``None`` for a card's row or payment counted from its date
             (ruling#2926), a redemption the card makes by itself (task#6167) and
             its worked-out interest (step#1247), which no movement records yet.

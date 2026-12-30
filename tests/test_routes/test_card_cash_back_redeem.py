@@ -37,7 +37,7 @@ from app.services.statement_match import RowKind, file_new_swipes, review_set
 from app.utils.dates import display_today
 from tests._card_items import held_cash_back_item
 from tests._empty import EMPTY_LIST
-from tests._events import Plan, WhoSaid, all_events, bought, event, share_for
+from tests._events import Plan, all_events, bought, event
 from tests._request_race import race_two_requests, signed_in_clients
 from tests._review_pass import a_scope
 from tests._seed_owner_fixtures import build_periods_today
@@ -194,9 +194,8 @@ class TestARedemptionIsRecorded:
         assert redemption.side.account_id == card.id
         assert redemption.amount == Decimal("-10.00")
         assert redemption.happened_on == today
-        # On no statement yet, and the owner's own figure.
+        # On no statement yet.
         assert redemption.side.bank_day is None
-        assert share_for(redemption, row).said_by is WhoSaid.OWNER
         assert row.transaction_type_id == ref_cache.txn_type_id(TxnTypeEnum.EXPENSE)
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
         # The redemption is a record of its own and no payment of the row's, so the row says
@@ -752,7 +751,7 @@ class TestTheImportOffersItAsTheLinesMatch:
         assert filing.says_nothing is True
         assert _redemptions(card) == [redeemed]
         (proposal,) = review_set(a_scope(seed_user, card)).proposals
-        assert [one.line_id for one in proposal.lines] == [line.id]
+        assert proposal.line.line_id == line.id
         assert [(row.kind, row.row_id) for row in proposal.rows] == [
             (RowKind.PURCHASE, redeemed.ref),
         ]

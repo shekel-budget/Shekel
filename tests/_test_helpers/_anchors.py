@@ -315,7 +315,7 @@ def append_only_guard_lifted(db_session, table):
     controls it sits on top of.  Two of those still matter and would
     otherwise go ungraded:
 
-    * ``fk_transaction_entries_reconciled_by``'s ``ON DELETE RESTRICT``, which refuses
+    * ``fk_financial_event_sides_in_balance``'s ``ON DELETE RESTRICT``, which refuses
       to un-clear a line by removing the statement it names (ruling **R-FL**);
     * ``ck_books_open_before_movements``' UPDATE and DELETE arms, which exist
       precisely for "a raw ``UPDATE`` moving the governing row's ``opened_on``

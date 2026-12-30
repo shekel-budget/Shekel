@@ -6,12 +6,12 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
-from app.services import status_seam, transaction_service
+from app.services import transaction_service
 from app.services.transaction_service import _settle
 from app.services.row_valuation import settled_contribution, settled_figure
 from app.utils.dates import display_today
@@ -24,7 +24,6 @@ from tests._test_helpers import (
     priced_alone,
     repriced_by_the_owner,
     start_test_pay_list,
-    typed,
 )
 
 from ._helpers import _make_entry, _make_template, _plan_of
@@ -129,7 +128,7 @@ class TestSettleTransactionTheVerb:
             db.session.flush()
 
             transaction_service.settle_transaction(
-                txn, submitted=typed(Decimal("999.99")),
+                txn, submitted=Decimal("999.99"),
             )
 
             assert settled_figure(txn) == Decimal("90.00")
@@ -151,7 +150,7 @@ class TestSettleTransactionTheVerb:
             db.session.flush()
 
             transaction_service.settle_transaction(
-                txn, submitted=typed(Decimal("250.00")),
+                txn, submitted=Decimal("250.00"),
             )
 
             assert settled_figure(txn) == Decimal("250.00")
@@ -165,9 +164,8 @@ class TestSettleTransactionTheVerb:
         **This asserted the opposite until plan step X-au-c3**: the figure
         column was left NULL, because it doubled as the "a human typed this"
         signal and writing the estimate into it would have manufactured a
-        correction nobody made.  The two questions have two columns now, so a
-        one-click settle records the figure it booked and says the basis is
-        ``derived``.  The row's PLAN is untouched -- no settle writes a plan
+        correction nobody made.  A one-click settle records the figure it
+        booked.  The row's PLAN is untouched -- no settle writes a plan
         column -- and the figure it books is the same ``$500.00`` the old
         fall-back answered, so no balance moves.
         """
@@ -178,18 +176,7 @@ class TestSettleTransactionTheVerb:
 
             transaction_service.settle_transaction(txn)
 
-            # **The settle RECORDS what it booked, and says HOW that figure is
-            # known** (plan step X-au-c3).  This asserted ``actual_amount is
-            # None`` until that step, because a NULL there was the only signal
-            # that no human had typed a figure -- so a settle with nothing to
-            # correct recorded nothing at all, and every reader fell back to
-            # the row's PLAN.  The signal is the movement's ``figure_source_id``
-            # now (a column of the row's own from X-au-c3 to X-bi-4b-2), so the
-            # record can state the figure AND stay distinguishable from a
-            # correction.
-            assert status_seam.recorded_settlement(txn).source is (
-                MovementFigureSourceEnum.RESOLVED
-            )
+            # The settle RECORDS what it booked (plan step X-au-c3).
             assert settled_figure(txn) == Decimal("500.00")
             assert txn.estimated_amount is None
             assert _plan_of(txn) == Decimal("500.00")
@@ -336,9 +323,7 @@ class TestASettleBooksTheFreshestFigure:
 
         **The settle writes NO plan column**, which is what the deleted
         reconciler used to do here.  A derived row has no cache to reconcile,
-        so the only figure this act writes is the RECORD -- and the record says
-        WHO wrote it (the movement's ``figure_source_id``), which is what keeps
-        a machine's resolution distinguishable from a human's correction.
+        so the only figure this act writes is the RECORD.
         """
         tax_law(NO_TAX_LAW)
         with app.app_context():
@@ -352,18 +337,7 @@ class TestASettleBooksTheFreshestFigure:
                 "the settle must not hand a derived row back to its owner: "
                 "that is finding N-437, and the plan stays the definition's"
             )
-            # **The settle RECORDS what it booked, and says HOW that figure is
-            # known** (plan step X-au-c3).  This asserted ``actual_amount is
-            # None`` until that step, because a NULL there was the only signal
-            # that no human had typed a figure -- so a settle with nothing to
-            # correct recorded nothing at all, and every reader fell back to
-            # the row's PLAN.  The signal is the movement's ``figure_source_id``
-            # now (a column of the row's own from X-au-c3 to X-bi-4b-2), so the
-            # record can state the figure AND stay distinguishable from a
-            # correction.
-            assert status_seam.recorded_settlement(txn).source is (
-                MovementFigureSourceEnum.RESOLVED
-            )
+            # The settle RECORDS what it booked (plan step X-au-c3).
             assert settled_figure(txn) == Decimal("4000.00")
             assert settled_contribution(txn) == Decimal("4000.00")
             assert txn.status_id == ref_cache.status_id(StatusEnum.RECEIVED)
@@ -391,7 +365,7 @@ class TestASettleBooksTheFreshestFigure:
             db.session.commit()
 
             transaction_service.settle_transaction(
-                txn, submitted=typed(Decimal("3912.44")),
+                txn, submitted=Decimal("3912.44"),
             )
 
             assert settled_figure(txn) == Decimal("3912.44")
@@ -425,32 +399,9 @@ class TestASettleBooksTheFreshestFigure:
 
             transaction_service.settle_transaction(txn)
 
-            # **The settle RECORDS what it booked, and says HOW that figure is
-            # known** (plan step X-au-c3).  This asserted ``actual_amount is
-            # None`` until that step, because a NULL there was the only signal
-            # that no human had typed a figure -- so a settle with nothing to
-            # correct recorded nothing at all, and every reader fell back to
-            # the row's PLAN.  The signal is the movement's ``figure_source_id``
-            # now (a column of the row's own from X-au-c3 to X-bi-4b-2), so the
-            # record can state the figure AND stay distinguishable from a
-            # correction.
-            assert status_seam.recorded_settlement(txn).source is (
-                MovementFigureSourceEnum.RESOLVED
-            )
+            # The settle RECORDS what it booked (plan step X-au-c3).
             assert settled_figure(txn) == Decimal("1234.56")
             assert settled_contribution(txn) == Decimal("1234.56")
-
-    # ``test_an_agreeing_live_figure_leaves_the_column_null`` lived here until
-    # plan step X-au-d, and its SUBJECT is deleted rather than the case being
-    # weakened.  It graded the cache reconciler's own suppression rule -- that
-    # a refresh writes nothing when the live figure already equals the stored
-    # one -- so that ``actual_amount``'s NULL-ness stayed readable as "a human
-    # typed this".  There is no reconciler and no cache: a derived row's plan
-    # column is empty before and after every settle, which
-    # ``test_a_declared_paycheck_settles_at_what_its_profile_pays`` asserts
-    # directly.  The signal that survived is the movement's
-    # ``figure_source_id``, and the ``resolved``-versus-``typed`` pair above
-    # is its control.
 
     def test_a_row_with_no_live_seam_is_untouched(self, app, seed_user, seed_periods):
         """An ordinary bill is not a candidate, so X-aq writes nothing.
@@ -467,18 +418,7 @@ class TestASettleBooksTheFreshestFigure:
 
             transaction_service.settle_transaction(txn)
 
-            # **The settle RECORDS what it booked, and says HOW that figure is
-            # known** (plan step X-au-c3).  This asserted ``actual_amount is
-            # None`` until that step, because a NULL there was the only signal
-            # that no human had typed a figure -- so a settle with nothing to
-            # correct recorded nothing at all, and every reader fell back to
-            # the row's PLAN.  The signal is the movement's ``figure_source_id``
-            # now (a column of the row's own from X-au-c3 to X-bi-4b-2), so the
-            # record can state the figure AND stay distinguishable from a
-            # correction.
-            assert status_seam.recorded_settlement(txn).source is (
-                MovementFigureSourceEnum.RESOLVED
-            )
+            # The settle RECORDS what it booked (plan step X-au-c3).
             assert settled_figure(txn) == Decimal("500.00")
             assert settled_contribution(txn) == Decimal("500.00")
 
@@ -540,21 +480,10 @@ class TestASettleBooksTheFreshestFigure:
             db.session.commit()
 
             transaction_service.settle_transaction(
-                txn, submitted=typed(Decimal("500.00")),
+                txn, submitted=Decimal("500.00"),
             )
 
-            # **The settle RECORDS what it booked, and says HOW that figure is
-            # known** (plan step X-au-c3).  This asserted ``actual_amount is
-            # None`` until that step, because a NULL there was the only signal
-            # that no human had typed a figure -- so a settle with nothing to
-            # correct recorded nothing at all, and every reader fell back to
-            # the row's PLAN.  The signal is the movement's ``figure_source_id``
-            # now (a column of the row's own from X-au-c3 to X-bi-4b-2), so the
-            # record can state the figure AND stay distinguishable from a
-            # correction.
-            assert status_seam.recorded_settlement(txn).source is (
-                MovementFigureSourceEnum.RESOLVED
-            )
+            # The settle RECORDS what it booked (plan step X-au-c3).
             assert settled_figure(txn) == Decimal("500.00")
             assert settled_contribution(txn) == Decimal("500.00")
 
@@ -615,16 +544,5 @@ class TestASettleBooksTheFreshestFigure:
                 ref_cache.status_id(StatusEnum.PROJECTED),
             ]
             assert txn.estimated_amount is None
-            # **The settle RECORDS what it booked, and says HOW that figure is
-            # known** (plan step X-au-c3).  This asserted ``actual_amount is
-            # None`` until that step, because a NULL there was the only signal
-            # that no human had typed a figure -- so a settle with nothing to
-            # correct recorded nothing at all, and every reader fell back to
-            # the row's PLAN.  The signal is the movement's ``figure_source_id``
-            # now (a column of the row's own from X-au-c3 to X-bi-4b-2), so the
-            # record can state the figure AND stay distinguishable from a
-            # correction.
-            assert status_seam.recorded_settlement(txn).source is (
-                MovementFigureSourceEnum.RESOLVED
-            )
+            # The settle RECORDS what it booked (plan step X-au-c3).
             assert settled_figure(txn) == Decimal("4000.00")

@@ -25,7 +25,7 @@ from app.models.transfer import Transfer
 from app.services import transfer_service
 from tests._events import events_of
 from tests._statement_forms import form_fields
-from tests._test_helpers import create_account_of_type, create_transfer, typed
+from tests._test_helpers import create_account_of_type, create_transfer
 
 _SENTENCE = (
     "A $0.00 close moved no money, so it has no day. Type the amount the "
@@ -46,7 +46,7 @@ def _closed_at_zero(seed_user):
     )
     db.session.commit()
     transfer_service.settle_transfer(
-        xfer.id, seed_user["user"].id, submitted=typed(Decimal("0.00")),
+        xfer.id, seed_user["user"].id, submitted=Decimal("0.00"),
     )
     db.session.commit()
     return xfer

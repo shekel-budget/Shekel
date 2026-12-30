@@ -228,8 +228,8 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
         It asserted the opposite -- ``len(new_created) == 10`` and ``txn.id not
         in old_ids``, that is, that a regeneration DESTROYS every row and
         builds replacements.  That contract is what took the purchases recorded
-        against a part-spent envelope with it, since ``transaction_entries``
-        CASCADE from their parent, so the developer ruled it out: a row the
+        against a part-spent envelope with it, since they were deleted with
+        their row then, so the developer ruled it out: a row the
         rule still names is now maintained, keeping its id and everything
         hanging off it.
 

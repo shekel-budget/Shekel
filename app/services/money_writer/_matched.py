@@ -42,8 +42,7 @@ def reject_unsaying_the_bank(side_ids: Collection[int], word: BanksWord) -> None
         MatchedToABankLine: When a match names one of them.  It names no line, since a
             companion may read it (ruling **R-CC130**).
     """
-    # Not saved by asking: a purchase's two days, and a payment's account and day, are each
-    # written one after the other, and the database refuses one without the other.
+    # Not saved by asking: it is asked part way through a save.
     with db.session.no_autoflush:
         matched = explained(side_ids)
     if matched:

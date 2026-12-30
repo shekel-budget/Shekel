@@ -186,7 +186,10 @@ def _every_arm(seed_user):
             line_id=to_transfer.id, other_account_id=savings.id,
         ),),
         consent=Consent.TICKED,
-        matches=(a_submission(a_scope(seed_user), lines=matched, transactions=rows),),
+        matches=tuple(
+            a_submission(a_scope(seed_user), line=line, transactions=[row])
+            for line, row in zip(matched, rows, strict=True)
+        ),
         creations=answered(a_scope(seed_user), PurchaseCreation(
             line_id=to_record.id, transaction_id=None,
             new_envelope=NewEnvelope(name="Home Improvement", category_id=category.id),
@@ -223,8 +226,8 @@ class TestTheFirstLockNamesEveryLineInOneOrder:
         """The first lock is the pass's own, names all six, and is ordered.
 
         FIRING CONTROL: delete the ``lock_lines`` call from ``apply_reviewed``
-        and the first locking statement is the match arm's ``load_lines``,
-        naming two lines, not six.
+        and the first locking statement is the match arm's ``load_line``,
+        naming one line, not six.
         """
         with app.app_context():
             batch, lines = _every_arm(seed_user)
@@ -235,7 +238,7 @@ class TestTheFirstLockNamesEveryLineInOneOrder:
                 lambda: _pass(seed_user, batch),
             )
 
-            assert outcome.applied_count == 5, outcome.refused
+            assert outcome.applied_count == 6, outcome.refused
             locking = [
                 (index, statement, parameters)
                 for index, (statement, parameters) in enumerate(statements)
@@ -381,7 +384,7 @@ class TestTheReadReallyBlocksBeforeTheFirstItem:
 
             outcome = statement_match.apply_reviewed(batch, scope)
 
-            assert outcome.applied_count == 5, outcome.refused
+            assert outcome.applied_count == 6, outcome.refused
             assert outcome.refused_count == 0
             db.session.rollback()
 

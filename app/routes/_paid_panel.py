@@ -159,7 +159,7 @@ def row_undo(txn: Transaction, money: PlannedAndSpent) -> RowUndo | None:
     """Return what *txn*'s page says of undoing it, or ``None`` when it is not paid.
 
     Args:
-        txn: The row the page is drawn for, with ``entries`` loaded or
+        txn: The row the page is drawn for, with what moved for it loaded or
             loadable.
         money: What it was to cost, carried money included, and what was used of
             it, as the page's own pass priced it (``RenderAmounts.money``).

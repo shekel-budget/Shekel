@@ -43,7 +43,7 @@ from app.services.statement_match import RowKind
 from tests._card_charges import plan_charge, post_charge
 from tests._card_payments import payment_due, settle_payment, worked_out_payment
 from tests._card_terms import a_visa
-from tests._events import WhoSaid, event_of, events_of, share_for
+from tests._events import event_of, events_of
 from tests._match_submission import a_submission
 from tests._reconcile_ticks import panel_typed_for
 from tests._review_pass import a_scope
@@ -177,16 +177,14 @@ class TestTheTransferDoors:
         assert _price(template, _JAN_30) == Decimal("500.00")
 
     def test_mark_paid_books_the_price(self, auth_client, template):
-        """POST mark-done books $500.00 as the app's own figure, not a typed one."""
+        """POST mark-done books $500.00, and Jan 30 owes nothing more."""
         row = payment_due(template, _JAN_16)
 
         _body(auth_client.post(f"/transfers/instance/{row.id}/mark-done"))
 
         db.session.expire_all()
         paid = payment_due(template, _JAN_16)
-        moved = event_of(paid)
-        assert moved.amount == Decimal("500.00")
-        assert share_for(moved, paid).said_by is not WhoSaid.OWNER
+        assert event_of(paid).amount == Decimal("500.00")
         assert _price(template, _JAN_30) == Decimal("0.00")
 
     def test_a_grid_side_draws_the_price_through_the_row_helper(
@@ -487,7 +485,7 @@ class TestTheStatementReview:
         scope = a_scope(seed_user)
 
         statement_match.accept_match(
-            a_submission(scope, lines=[line], transfers=[row]), scope,
+            a_submission(scope, line=line, transfers=[row]), scope,
         )
         db.session.commit()
 
@@ -529,10 +527,10 @@ class TestTheStatementReview:
         ).cash_amount == Decimal("500.00")
         matches = (
             a_submission(
-                review, lines=[lines[0]], transactions=[bill], residual="-10.00",
+                review, line=lines[0], transactions=[bill], residual="-10.00",
                 attributed=(RowKind.TRANSACTION, bill),
             ),
-            a_submission(review, lines=[lines[1]], transfers=[payment]),
+            a_submission(review, line=lines[1], transfers=[payment]),
         )
 
         outcome = statement_match.apply_reviewed(

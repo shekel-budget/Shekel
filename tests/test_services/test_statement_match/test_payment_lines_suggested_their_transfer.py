@@ -100,7 +100,7 @@ def _proposed_for(review, line):
     return [
         (row.kind, row.row_id)
         for proposal in review.proposals
-        if line.id in {one.line_id for one in proposal.lines}
+        if proposal.line.line_id == line.id
         for row in proposal.rows
     ]
 
@@ -164,7 +164,7 @@ class TestAPaymentLineWithItsTransfer:
 
         scope = a_scope(seed_user)
         statement_match.accept_match(
-            a_submission(scope, lines=[line], transfers=[transfer]), scope,
+            a_submission(scope, line=line, transfers=[transfer]), scope,
         )
         db.session.commit()
 

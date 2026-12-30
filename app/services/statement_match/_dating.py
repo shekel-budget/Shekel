@@ -2,7 +2,7 @@
 
 Plan step ``bank_import:X-gz``, ruling **bank_import:R-BI9**, finding
 **BI-498**.  **The pane printed ONE date per row, unlabelled, and it was the
-wrong one.**  ``settled_on`` is the day the app records the money as having
+wrong one.**  The settle day is the day the app records the money as having
 left, and a balance true-up stamps the day the balance was asserted FOR onto
 every open purchase it settles -- so on the developer's own Checking 66 of 110
 envelope purchases read "2026-08-18" whatever day they were bought (April 12
@@ -186,7 +186,7 @@ def _moves(row: CandidateRow, line: BankLine) -> "str | None":
     """
     if line.states_impossible_days:
         return None
-    moved_to = corrected_purchase_day(row, MatchDays.of((line.days,)))
+    moved_to = corrected_purchase_day(row, MatchDays.of(line.days))
     if moved_to is None:
         return None
     before, after = day_pair_labels(row.purchased_on, moved_to)

@@ -161,7 +161,7 @@ class TestMadeFromABankLine:
         scope = a_scope(seed_user)
 
         statement_match.accept_match(a_submission(
-            scope, lines=[line], transactions=bills, residual="-7.96",
+            scope, line=line, transactions=bills, residual="-7.96",
         ), scope)
 
         db.session.flush()

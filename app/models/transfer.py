@@ -7,15 +7,17 @@ definition with no rule places, and ad-hoc transfers that name no definition.
 """
 
 
-from sqlalchemy import ScalarSelect, func
+from decimal import Decimal
+
 from sqlalchemy.ext.hybrid import hybrid_property
-from sqlalchemy.orm import Mapped, column_property
+from sqlalchemy.orm import Mapped
+
+from app import ref_cache
 
 from app.extensions import db
 from app.models._derived_flag import DerivedFlag
 from app.models._due_date import DueDatedMixin
 from app.models.amount_ownership import from_columns
-from app.models.settled_figure import settled_figure_from_columns
 from app.models.columns import (
     CreatedAt,
     DeletedFlag,
@@ -102,25 +104,6 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
         db.CheckConstraint(
             "amount_source_id IS NULL OR transfer_template_id IS NOT NULL",
             name="ck_transfers_adhoc_owns_amount",
-        ),
-        # THE SETTLED FIGURE'S TWO STORAGE RULES (plan step
-        # ``balance:X-bi-6-4d-2``, rulings **R-BAL365** and **R-BAL366**).
-        # The figure is a MAGNITUDE -- a settle verb takes one, and each
-        # side's direction is its own -- and ``$0.00`` is storable: a close
-        # of nothing stores ``0.00`` and who typed it until plan step
-        # ``balance:X-db`` refuses a new one at every door and tightens this
-        # to ``> 0``.  The pair is stored whole or not at all, written as an
-        # equality of two NULL tests (``ck_transfers_amount_ownership``'s
-        # form); :class:`~app.models.settled_figure.SettledFigure` makes the
-        # half pair unconstructible, and this is its backstop for a writer
-        # that is not this application.
-        db.CheckConstraint(
-            "settled_figure >= 0",
-            name="ck_transfers_settled_figure_non_negative",
-        ),
-        db.CheckConstraint(
-            "(settled_figure IS NULL) = (settled_figure_source_id IS NULL)",
-            name="ck_transfers_settled_figure_source_pairing",
         ),
         # WHAT A GENERATED ROW IS, stated as storage (plan step **R17**).  A
         # row answers ONE occurrence of its template's cadence; the pay period
@@ -216,10 +199,9 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
                 "AND (is_override = FALSE OR due_date IS NULL)"
             ),
         ),
-        # The SUPERKEYS a transfer side's payment names to prove its account is
-        # that side's endpoint (``fk_transaction_entries_expense_side`` /
-        # ``fk_transaction_entries_income_side``, plan step
-        # ``balance:X-bi-6-4d-2``, ruling **R-BAL88**).  They constrain nothing
+        # The SUPERKEYS a side of this transfer names to prove its account is
+        # that end of it (``fk_financial_event_sides_from`` /
+        # ``fk_financial_event_sides_to``, ruling **R-BAL88**).  They constrain nothing
         # -- ``id`` is already the primary key -- and exist only because
         # PostgreSQL requires a UNIQUE over exactly the referenced columns
         # before a composite foreign key may target them: the construction
@@ -235,6 +217,9 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
         # (``fk_statement_match_creations_transfer_owner``, task#5267 under
         # step#5047), as ``uq_transactions_id_user`` serves a created row.
         db.UniqueConstraint("id", "user_id", name="uq_transfers_id_user"),
+        # What the money that moved for this transfer names to prove it is not deleted
+        # (``fk_financial_events_transfer_not_deleted``).
+        db.UniqueConstraint("id", "is_deleted", name="uq_transfers_id_deleted"),
         # **A TRANSFER'S ACCOUNTS ARE ITS OWNER'S** (plan step
         # ``balance:X-bi-6-4d-2``, ruling **R-BAL107**): each endpoint keys,
         # with ``user_id``, onto ``uq_accounts_id_user``, exactly as
@@ -258,7 +243,7 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
         ),
         # **THE BALANCE A PAYMENT CAME AFTER IS ONE TYPED FOR THE ACCOUNT IT
         # GOES INTO** (task#5093), in the form
-        # ``fk_transaction_entries_reconciled_by`` has: keyed with
+        # ``fk_financial_event_sides_in_balance`` has: keyed with
         # ``to_account_id``, so another account's balance is unstorable, and a
         # transfer moved to another account must let go of its own first
         # (``transfer_service._endpoints``).
@@ -396,44 +381,6 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
     # COLUMN does not, which is what let the write seam stop dispatching on the
     # model to find out which column a table stores a figure in.
     amount_ownership = db.composite(from_columns, __amount, __amount_source_id)
-    # WHAT THIS TRANSFER'S MONEY MOVED once it settled, and who wrote the
-    # figure (plan step ``balance:X-bi-6-4d-2``, rulings **R-BAL365**,
-    # **R-BAL366**): ONE figure for the transfer, where until this step each
-    # side's payment record carried a copy.  NULLABLE: NULL is "not paid",
-    # and a transfer that is not settled always holds it (step#6229: an undo
-    # clears the figure with the two records, and the band rule refuses one,
-    # :mod:`app.side_band_infrastructure`).  Written by the status seam's
-    # Transfer arm alone (:mod:`app.services.status_seam._side`).
-    #
-    # PRIVATE and double-underscored, for the seal ``__amount`` states: read
-    # through :attr:`settled_figure`, which a matched bank line answers first,
-    # write through :attr:`settled_figure_pair`.
-    __settled_figure = db.Column("settled_figure", db.Numeric(12, 2))
-    # WHO WROTE the settled figure: the ``ref.movement_figure_sources`` row
-    # (``resolved`` / ``typed`` / ``observed``), RESTRICT for the reason
-    # ``transaction_entries.figure_source_id`` states -- a vanishing
-    # catalogue row would leave a figure with no source.  NULL exactly when
-    # the figure is (``ck_transfers_settled_figure_source_pairing``).
-    __settled_figure_source_id = db.Column(
-        "settled_figure_source_id",
-        db.Integer,
-        db.ForeignKey(
-            "ref.movement_figure_sources.id",
-            name="fk_transfers_settled_figure_source_id",
-            ondelete="RESTRICT",
-        ),
-    )
-    # THE PAIR ABOVE, AS ONE ATTRIBUTE (the X-au-k seal
-    # :attr:`amount_ownership` uses): a writer assigns a
-    # :class:`~app.models.settled_figure.SettledFigure` or ``None``, never one
-    # column.
-    settled_figure_pair = db.composite(
-        settled_figure_from_columns,
-        __settled_figure, __settled_figure_source_id,
-    )
-    #: What a loaded transfer reads off the bank line matched to either side.  The two acts
-    #: that join and free a line expire it (``money_writer._bank_line``).
-    READS_OFF_ITS_LINE = ("_Transfer__line_amount",)
     category_id = db.Column(
         db.Integer, db.ForeignKey("budget.categories.id", ondelete="SET NULL"),
     )
@@ -502,22 +449,14 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
     # (**ruling#5109**).  NULL on a transfer no repeat wrote, took in or kept.
     first_due_on = db.Column(db.Date, nullable=True)
     # The last balance typed for the card that this payment is NOT in
-    # (task#5093): the mirror of a record's ``reconciled_by_id``, which names one
-    # that showed it.  A balance closes its own day, so a day cannot say that a
-    # payment was made after the balance typed that same day; this does, and only
-    # a later balance can then hold the payment (``StatementCoverage.anchor_holding``).
-    # Written as a payment into a card is marked paid
-    # (``transfer_service._card_dates``), as the card's own line is matched to one
-    # already paid, or as its owner says so (``transfer_service._balance_question``),
-    # and kept across a correction, a revert and an undone match.  NULL is every other
-    # transfer, a payment whose dates say which balance holds it, and one nobody has
-    # been asked about: unpaid, it is in none.
+    # (task#5093), while the payment is unpaid: he can say so before it is Paid, when no
+    # side exists to hold it.  Paid moves it onto the side (``EventSide.after_balance_id``,
+    # which says what it means) and Undo moves it back (``money_writer``), so a transfer
+    # whose money moved holds none here.  NULL is also every transfer nobody said it of.
     after_balance_id = db.Column(db.Integer, nullable=True)
     # The balance the account the money LEAVES was opened with, where the owner says it was
-    # not yet out of it, while the transfer is unpaid (step#7251): he can say so before it is
-    # Paid, when no record exists to hold it.  Paid moves it onto the record
-    # (``TransactionEntry.after_balance_id``) and Undo moves it back (``money_writer``), so
-    # one with a record holds none here.  NULL is also every transfer nobody said it of.
+    # not yet out of it, while the transfer is unpaid (step#7251): :attr:`after_balance_id`,
+    # for the other account.
     paying_after_balance_id = db.Column(db.Integer, nullable=True)
     # version_id + its version_id_col mapper config: from OptimisticLockMixin.
 
@@ -533,41 +472,19 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
     pay_period = db.relationship("PayPeriod")
     scenario = db.relationship("Scenario")
     category = db.relationship("Category", lazy="joined")
-    # **EACH SIDE'S PAYMENT RECORD, and a delete never takes one** (plan step
-    # ``balance:X-bi-6-4d-2``, ruling **R-BAL88**; ``Transaction.entries``'
-    # shape, rulings **R-CC54** and **R-CC64**).  At most one per side
-    # (``uq_transaction_entries_one_expense_side_record`` /
-    # ``..._one_income_side_record``): where and when the from-side's money
-    # left and the to-side's arrived -- never how much, which the transfer
-    # stores once (:attr:`settled_figure`) -- always dated, and held only while
-    # the transfer is settled (step#6229: an undo removes both).  No
-    # ``delete`` cascade and ``passive_deletes="all"``: the side keys are
-    # ``NO ACTION``, so deleting a
-    # transfer still holding a record is REFUSED at flush, and the one act that
-    # takes a movement off the books (:func:`app.services.money_writer.remove`)
-    # deletes each record itself and takes it out of THIS list
-    # (``transfer_legs.parent_entries``).  Written by the status seam's
-    # Transfer arm (:mod:`app.services.status_seam._side`); read through
+    # **WHAT MOVED for this transfer, and a delete never takes it** (rulings **R-CC54** and
+    # **R-CC64**): one event with a side on each account and one share, held only while the
+    # transfer is settled.  A settled transfer with none moved nothing: a close at $0.00
+    # (ruling **R-BAL365**).  No ``delete`` cascade, as ``Transaction.shares`` has none and
+    # for its reason.  Written by :mod:`app.services.money_writer`; read through
     # :mod:`app.services.transfer_legs`.
-    expense_movements = db.relationship(
-        "TransactionEntry",
-        primaryjoin="Transfer.id == TransactionEntry.expense_transfer_id",
-        foreign_keys="TransactionEntry.expense_transfer_id",
-        back_populates="expense_transfer",
-        lazy="select",
+    event = db.relationship(
+        "FinancialEvent", back_populates="transfer",
+        primaryjoin="Transfer.id == FinancialEvent.transfer_id",
+        foreign_keys="FinancialEvent.transfer_id",
+        uselist=False,
         cascade="save-update, merge, refresh-expire, expunge",
         passive_deletes="all",
-        order_by="TransactionEntry.id",
-    )
-    income_movements = db.relationship(
-        "TransactionEntry",
-        primaryjoin="Transfer.id == TransactionEntry.income_transfer_id",
-        foreign_keys="TransactionEntry.income_transfer_id",
-        back_populates="income_transfer",
-        lazy="select",
-        cascade="save-update, merge, refresh-expire, expunge",
-        passive_deletes="all",
-        order_by="TransactionEntry.id",
     )
 
     @hybrid_property
@@ -600,67 +517,28 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
         """
         return self.__amount_source_id
 
-    @classmethod
-    def map_its_line(cls, amount: ScalarSelect) -> None:
-        """Map what the bank line matched to either side says moved, read with the transfer.
+    @property
+    def settled_figure(self) -> Decimal | None:
+        """Return what this transfer's money moved once it settled, or ``None`` before.
 
-        Called once, by :mod:`app.models._line_word`, which writes the SQL when every table
-        it reads exists.  Private to this class: :attr:`settled_figure` reads it and refuses
-        an assignment, which a ``column_property`` takes in silence.
-
-        ``expire_on_flush=False``: a save of the transfer never changes what its line says,
-        and with the default every one saved would be read again.
-
-        Args:
-            amount: The SQL of what the line leaves for the transfer.
+        Its event's one share (:attr:`~app.models.financial_event.EventShare.moved`), and
+        ``0.00`` for one closed with nothing moved (ruling **R-BAL365**).
         """
-        cls.__line_amount = column_property(amount, expire_on_flush=False)
-
-    @hybrid_property
-    def settled_figure(self):
-        """Return what this transfer's money moved once it settled, or ``None``.
-
-        What the bank line matched to either of its sides says (step#7250,
-        :mod:`app.models._line_word`), else the figure stored
-        (:attr:`settled_figure_pair`).  A hybrid for the reason :attr:`amount`
-        is one: a query filters by it by the class name
-        (``money_moved.holds_money``).
-
-        Returns:
-            The figure (``0.00`` for a close of nothing, ruling
-            **R-BAL365**), or ``None`` when no figure is stored.
-        """
-        if self.__line_amount is not None:
-            return self.__line_amount
-        return self.__settled_figure
-
-    @settled_figure.inplace.expression
-    @classmethod
-    def _settled_figure_in_sql(cls):
-        """:attr:`settled_figure` for a query: the same two answers, in the same order."""
-        return func.coalesce(cls.__line_amount, cls.__settled_figure)
-
-    @hybrid_property
-    def settled_figure_source_id(self):
-        """Return the ``ref.movement_figure_sources`` id of who wrote the figure.
-
-        The read-only twin of :attr:`settled_figure`.
-
-        Returns:
-            The source id, or ``None`` exactly when no figure is stored.
-        """
-        return self.__settled_figure_source_id
+        if self.status_id not in ref_cache.settled_status_ids():
+            return None
+        if self.event is None:
+            return Decimal("0.00")
+        return self.event.shares[0].moved
 
     @property
     def purchases(self) -> tuple[()]:
         """``()``: a transfer holds no purchase.
 
         What ``Transaction.purchases`` answers for a plan row -- what a person
-        recorded against it, less the status seam's covering movement --
+        recorded against it, but for its payment --
         asked of the other parent (**ruling#1983**, "price the parent,
-        draw the side").  A movement filed under a transfer is a side's
-        RECORD (``ck_transaction_entries_side_link_is_a_record``), never a
-        purchase, so the answer is the schema's.  It is asked by the rules
+        draw the side").  Every door refuses a purchase on a transfer, so what
+        moved for one is its payment.  It is asked by the rules
         that price a parent whatever its table: whether a settle books a
         parent's purchases (``transaction_service.settles_from_entries``) and
         what the plan reserves for them (``cash_ledger._entry_aware_amount``);

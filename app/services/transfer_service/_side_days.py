@@ -18,7 +18,7 @@ before any write (:func:`stated_by_side`), and says what a side holds once an ac
 (:func:`given_days`).  It is PURE: values in, values out, no session, no clock.  The writer
 of every STATED day is
 :func:`app.services.transfer_service._status.apply_status_to_all_three`, which reads each
-side's current day off its payment RECORD; a ``$0.00`` close holds no record and so no day.
+side's current day off its payment's RECORD; a ``$0.00`` close holds none and so no day.
 """
 
 from dataclasses import dataclass
@@ -96,6 +96,33 @@ class PairDays(NamedTuple):
         """Return whether either side has one."""
         return self.expense is not None or self.income is not None
 
+    @property
+    def dating(self) -> "PairDays":
+        """Return the days the transfer is dated by: a tick's only where nothing else does.
+
+        Beside a bank line, or a day he gave, a tick says only which balance had the money
+        (``money_moved``).
+        """
+        return self.without_ticks if self.says_one_outright else self
+
+    @property
+    def says_one_outright(self) -> bool:
+        """Return whether either side's day is a bank line's, or one its owner gave."""
+        return self.without_ticks.states_a_day
+
+    @property
+    def without_ticks(self) -> "PairDays":
+        """Return the same with no day that is read from a balance the money was ticked in."""
+        return self._replace(
+            expense=None if _is_a_ticks(self.expense) else self.expense,
+            income=None if _is_a_ticks(self.income) else self.income,
+        )
+
+
+def _is_a_ticks(day: SettleDay | None) -> bool:
+    """Return whether *day* is read from a balance the money was ticked in."""
+    return day is not None and day.balance_id is not None
+
 
 #: A pair stating nothing for either side.
 NO_DAYS = PairDays(expense=None, income=None)
@@ -160,6 +187,10 @@ def given_days(held: PairDays, stated: PairDays) -> PairDays:
     side dates that side alone, and nothing orders the two sides' days against each other (a
     lender may pull a payment before the borrower's account shows it).
 
+    **A day a tick gave is not held on to where the act says one outright**, on either side:
+    a tick dates a transfer only where nothing else does.  The tick itself stands until the
+    day denies it (``money_writer.state_bank_day``).
+
     Args:
         held: What each side's record holds before the act.
         stated: What the act states, already admitted by its verb.
@@ -167,6 +198,8 @@ def given_days(held: PairDays, stated: PairDays) -> PairDays:
     Returns:
         Each side's day; ``None`` for one nobody has given.
     """
+    if stated.says_one_outright:
+        held = held.without_ticks
     return PairDays(
         expense=held.expense if stated.expense is None else stated.expense,
         income=held.income if stated.income is None else stated.income,

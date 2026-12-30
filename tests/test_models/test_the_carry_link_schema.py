@@ -29,9 +29,7 @@ What each refusal would cost if it were writable:
   Not graded here since step#1034 deleted the CC payback, the last row naming
   none: no row exists to carry the link, and its migration ``b7bf7238c785``
   made ``template_id`` NOT NULL and dropped the CHECK, which then bound
-  nothing.  The round trips step down below that drop
-  (``step_down_through_the_old_credit_drop``), where this revision's six
-  constraints are all still standing;
+  nothing;
 * **on a row that is not settled**: a carry is the settle's own act, and a link
   left on a reverted row would keep carrying money its row no longer settled.
   The key ``fk_transactions_closed_is_settled`` asks the row's status since
@@ -60,58 +58,10 @@ from tests._events import paid
 from tests._test_helpers import (
     constraint_name_from,
     generate_row_of,
-    load_migration_module,
     make_expense_template,
-    run_migration_callable as _run,
-    step_down_through_the_old_credit_drop,
-)
-
-#: This task's own revision, loaded so its SHIPPED callables are what runs.
-_MIGRATION = load_migration_module(
-    "0ec92ce1634b_a_carry_names_the_row_it_rolled_into.py",
 )
 
 _KEY = "fk_transactions_rolled_into"
-_CONSTRAINTS = (
-    "uq_transactions_id_user_template_scenario",
-    _KEY,
-    "ck_transactions_carry_names_a_definition",
-    "ck_transactions_carry_needs_settle_day",
-    "ck_transactions_carry_not_into_itself",
-    "ck_transactions_carry_not_from_a_deleted_row",
-)
-_INDEX = "idx_transactions_rolled_into"
-
-
-def _installed(session) -> dict:
-    """Return the subset of this revision's objects the database holds."""
-    return {
-        "column": session.execute(text(
-            "SELECT count(*) FROM information_schema.columns "
-            " WHERE table_schema = 'budget' AND table_name = 'transactions' "
-            "   AND column_name = 'rolled_into_id'"
-        )).scalar(),
-        "constraints": session.execute(text(
-            "SELECT count(*) FROM pg_constraint "
-            " WHERE conrelid = 'budget.transactions'::regclass "
-            "   AND conname = ANY(:names)"
-        ), {"names": list(_CONSTRAINTS)}).scalar(),
-        "index": session.execute(text(
-            "SELECT indexdef FROM pg_indexes "
-            " WHERE schemaname = 'budget' AND indexname = :name"
-        ), {"name": _INDEX}).scalar(),
-    }
-
-
-_UPGRADED = {
-    "column": 1,
-    "constraints": len(_CONSTRAINTS),
-    "index": (
-        "CREATE INDEX idx_transactions_rolled_into ON budget.transactions "
-        "USING btree (rolled_into_id) WHERE (rolled_into_id IS NOT NULL)"
-    ),
-}
-_DOWNGRADED = {"column": 0, "constraints": 0, "index": None}
 
 
 def _envelope(db_session, seed, name="Groceries"):
@@ -390,76 +340,3 @@ class TestWhatTheSourceMustBe:
 
         source.is_deleted = True
         _refused_by(db.session, "ck_transactions_carry_not_from_a_deleted_row")
-
-
-class TestTheRevisionRoundTrips:
-    """``downgrade`` then ``upgrade``, and the downgrade's one refusal, below step#1034's drop.
-
-    Each case settles and links at head and steps down after: a row settled through the app
-    down there would have no ``settled_on``, which head's code does not write.
-    """
-
-    def test_downgrade_removes_exactly_what_upgrade_added(self, seed_user, seed_periods):
-        """The column, the six constraints and the index go, and come back.
-
-        Over a database holding a settled envelope and the next paycheck's
-        row, unlinked: the rows survive both directions.
-        """
-        template = _envelope(db.session, seed_user)
-        _settled_source(db.session, seed_user, seed_periods, template)
-        generate_row_of(template, seed_periods[1])
-        db.session.commit()
-        step_down_through_the_old_credit_drop(db.session)
-        before = db.session.execute(
-            text("SELECT count(*) FROM budget.transactions"),
-        ).scalar()
-
-        assert _installed(db.session) == _UPGRADED
-        _run(_MIGRATION.downgrade, db.session)
-        assert _installed(db.session) == _DOWNGRADED
-        _run(_MIGRATION.upgrade, db.session)
-        assert _installed(db.session) == _UPGRADED
-        assert db.session.execute(
-            text("SELECT count(*) FROM budget.transactions"),
-        ).scalar() == before
-
-    def test_a_recorded_carry_refuses_the_downgrade_by_count(self, seed_user, seed_periods):
-        """A link is reported, never dropped: it is the carry's only record.
-
-        The count in the message is what makes this a test of the explicit
-        refusal, and the schema reading UPGRADED after the rollback is what
-        says nothing was dropped.
-        """
-        template = _envelope(db.session, seed_user)
-        source = _settled_source(db.session, seed_user, seed_periods, template)
-        source.rolled_into = generate_row_of(template, seed_periods[1])
-        db.session.commit()
-        step_down_through_the_old_credit_drop(db.session)
-
-        with pytest.raises(RuntimeError) as excinfo:
-            _run(_MIGRATION.downgrade, db.session)
-        assert str(excinfo.value).startswith(
-            "1 budget.transactions row(s) record the row their carry-forward "
-            "rolled into (rolled_into_id)."
-        )
-        db.session.rollback()
-        assert _installed(db.session) == _UPGRADED
-
-    def test_the_same_downgrade_succeeds_once_the_link_is_cleared(self, seed_user, seed_periods):
-        """THE CONTROL for the refusal above: same rows, the link cleared.
-
-        Without it the refusal would pass just as well against a downgrade that
-        could never run at all.
-        """
-        template = _envelope(db.session, seed_user)
-        source = _settled_source(db.session, seed_user, seed_periods, template)
-        source.rolled_into = generate_row_of(template, seed_periods[1])
-        db.session.commit()
-        source.rolled_into = None
-        db.session.commit()
-        step_down_through_the_old_credit_drop(db.session)
-
-        _run(_MIGRATION.downgrade, db.session)
-        assert _installed(db.session) == _DOWNGRADED
-        _run(_MIGRATION.upgrade, db.session)
-        assert _installed(db.session) == _UPGRADED

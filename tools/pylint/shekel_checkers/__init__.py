@@ -76,8 +76,8 @@ Rules implemented:
   ``app.services.money_writer``: a column set on a row, a literal ``setattr``, a row
   built, or a statement that changes rows.  Each of the writer's acts raises the version
   an open page compares, frees or keeps the bank line and moves the balance the money
-  was in, and a bare write forgets all three (step#6235).  Structure will hold it once
-  step#6237 replaces the tables; until then this name fence does.
+  was in, and a bare write forgets all three (step#6235).  The tables' keys refuse a state
+  that cannot be true (step#7254), and not a true one written by the wrong door.
 * ``shekel-private-module-import`` (W9910, :mod:`.package_privacy`): the
   balance arc's Phase D gate (step D-gate) -- what a package keeps private is
   private. A module outside package ``P`` may not import ``P._x``, nor any

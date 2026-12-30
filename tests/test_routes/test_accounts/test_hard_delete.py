@@ -259,7 +259,7 @@ class TestHardDeleteAndTheMovementsOnAnAccount:
     so since ``CC-5-1`` dropped the parent-account key a card can hold swipes
     recorded in checking envelopes.  The row arm sees none of them -- the rows
     are checking's -- and the cleanup disposes of none, so the RESTRICT key
-    ``fk_transaction_entries_account_id`` (ruling **R-CC32**) met the door's
+    ``fk_financial_event_sides_account`` (ruling **R-CC32**) met the door's
     DELETE as a 500.  **A stated behaviour change**: such an account archives,
     as every other kind of history does.  The arm counts exactly the movements
     the cleanup cannot reach -- under a row neither on the account nor under

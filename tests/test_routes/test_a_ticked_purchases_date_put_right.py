@@ -182,13 +182,13 @@ def test_an_earlier_balance_does_not_take_it_in(auth_client, seed_user, card):
 
 
 def test_a_date_after_the_balance_it_is_ticked_on_is_refused(auth_client, card):
-    """Bought Jan 21 it cannot be in the balance of Jan 20, so the two dates are named."""
+    """Bought Jan 21 it cannot be in the balance of Jan 20, so those two dates are named."""
     _ticked(card)
 
     response = _put_right(auth_client, card, purchased_on=_JAN_21.isoformat())
 
     assert response.status_code == 400
-    assert "2026-01-06 is earlier than the purchase date (2026-01-21)" in html.unescape(
+    assert "2026-01-20 is earlier than the purchase date (2026-01-21)" in html.unescape(
         response.data.decode(),
     )
     assert _days(card) == (_JAN_6, _JAN_6)

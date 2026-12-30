@@ -45,9 +45,15 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     "share_of",
     "shares_in_hand",
     "shares_for",
-    # The day each payment into a card was sent, off its matched bank line
-    # (step#6768): days, and no figure.
-    "days_payments_were_made",
+    # One share as it is stored, on one account, with the plan it is for: what
+    # ``shares_for`` takes.
+    "for_leg",
+    "for_row",
+    # The day somebody gave a side: a bank line, its owner or a tick (step#7254).
+    "day_given",
+    "days_given",
+    # The account and the day each of some balances was typed for, by id: no figure of theirs.
+    "what_typed_for",
     # The day of a transfer's side nobody gave one (step#7250), as the transfer is recorded
     # and as a save would leave it: a day off what the two sides and a card's typed
     # balances say, and no figure.  ``first_day_worked_out_on`` is the first such day on one
@@ -63,6 +69,7 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     "keeps",
     "moved_by",
     "over",
+    "paid_on",
     "own_date_on_a_card",
     "sides",
     "worked_out_day",
@@ -98,7 +105,7 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     "explained",
     "other_sides_explained",
     "lines_explaining_money_on",
-    # Which match, and the lines it names (step#7253): the bank's own figures, for the page
+    # Which match, and the line it explains (step#7253): the bank's own figures, for the page
     # that says why a matched record is locked.  Nothing sums them.
     "matches_of",
     # What is stored beneath the line (step#7253): one purchase as it was entered, and

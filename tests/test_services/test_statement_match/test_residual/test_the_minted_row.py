@@ -4,7 +4,6 @@ match.
 """
 
 from collections import Counter
-from datetime import timedelta
 from decimal import Decimal
 
 from app import ref_cache
@@ -42,7 +41,7 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
         line, salary, allowance = _payroll(seed_user)
 
         accepted = _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
         )
 
@@ -58,7 +57,7 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
         line, salary, allowance = _payroll(seed_user)
 
         _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
         )
 
@@ -102,7 +101,7 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
         two = a_transaction(seed_user, name="Water", amount="80.00")
 
         accepted = _submit(
-            seed_user, lines=[line], transactions=[one, two],
+            seed_user, line=line, transactions=[one, two],
             residual="-0.06",
         )
 
@@ -135,46 +134,13 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
         )
 
         _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
         )
 
         assert _minted(seed_user)[0].name == (
             "Statement difference: TOWN OF CLAYTON PAYROLL"
         )
-
-    def test_a_multi_line_group_is_named_for_the_line_it_posts_on(self, seed_user):
-        """One rule for the day and the name, so they describe one movement.
-
-        A match's day is ``max(posted_on)`` over its lines, and the row is
-        named for that same line -- so a row dated 06-10 is never captioned
-        with a merchant that paid on 06-08.  A mutation sweep found this
-        ungraded: every other case here stages ONE line, and with one line
-        ``min`` and ``max`` are the same answer.
-        """
-        statement = an_import(seed_user)
-        first = seed_user["bootstrap_period"].start_date
-        earlier = a_bank_line(
-            seed_user, statement, amount="-100.00", posted_on=first,
-            description="POINT OF SALE DEBIT LOWES", merchant="Lowe's",
-        )
-        later = a_bank_line(
-            seed_user, statement, amount="-80.06",
-            posted_on=first + timedelta(days=2),
-            description="POINT OF SALE DEBIT WAL-MART", merchant="Walmart",
-        )
-        one = a_transaction(seed_user, name="Power", amount="100.00")
-        two = a_transaction(seed_user, name="Water", amount="80.00")
-
-        accepted = _submit(
-            seed_user, lines=[earlier, later], transactions=[one, two],
-            residual="-0.06",
-        )
-
-        row = _minted(seed_user)[0]
-        assert accepted.posts_on == later.posted_on
-        assert payment_of(row).side.bank_day.day == later.posted_on
-        assert row.name == "Statement difference: Walmart"
 
     def test_it_lands_in_the_period_holding_the_banks_day(self, seed_user):
         """The money moved on the bank's day, so that paycheck holds it.
@@ -199,7 +165,7 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
         )
 
         _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
         )
 
@@ -227,7 +193,7 @@ class TestTheTwoSidesAreRoundedBeforeTheyAreCompared:
     def test_each_side_is_rounded_half_up_away_from_zero(self):
         """Half a cent up on the magnitude, which is ``round_money``'s rule."""
         sides = MatchSides.of(
-            [_ALine(Decimal("100.005"))],
+            _ALine(Decimal("100.005")),
             [_ARow(Decimal("-100.005"))],
         )
 
@@ -238,7 +204,7 @@ class TestTheTwoSidesAreRoundedBeforeTheyAreCompared:
     def test_the_difference_is_always_a_whole_number_of_cents(self):
         """Which is what makes it storable, and what the browser mirrors."""
         sides = MatchSides.of(
-            [_ALine(Decimal("2573.43"))],
+            _ALine(Decimal("2573.43")),
             [_ARow(Decimal("2473.384")), _ARow(Decimal("100.00"))],
         )
 
@@ -262,7 +228,7 @@ class TestTheLedgerBooksItToUncategorized:
         ) == Decimal("0.00")
 
         _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
         )
 
@@ -281,7 +247,7 @@ class TestTheLedgerBooksItToUncategorized:
         two = a_transaction(seed_user, name="Water", amount="80.00")
 
         _submit(
-            seed_user, lines=[line], transactions=[one, two],
+            seed_user, line=line, transactions=[one, two],
             residual="-0.06",
         )
 
@@ -298,7 +264,7 @@ class TestTheLedgerBooksItToUncategorized:
         line, salary, allowance = _payroll(seed_user)
 
         _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
         )
 
@@ -339,7 +305,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
         line, salary, allowance = _payroll(seed_user)
 
         _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
         )
 
@@ -356,7 +322,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
         line, salary, allowance = _payroll(seed_user)
 
         _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
         )
 
@@ -370,7 +336,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
         line, salary, allowance = _payroll(seed_user)
 
         _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
         )
 
@@ -393,7 +359,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
         """
         line, salary, allowance = _payroll(seed_user)
         accepted = _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
         )
         minted_row = _minted(seed_user)[0]
@@ -427,7 +393,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
         """
         line, salary, allowance = _payroll(seed_user)
         first = _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
         )
         statement_match.release_match(
@@ -436,7 +402,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
         db.session.flush()
 
         _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
         )
 
@@ -453,7 +419,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
         """
         line, salary, allowance = _payroll(seed_user)
         accepted = _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
         )
         row = _minted(seed_user)[0]
@@ -481,7 +447,7 @@ class TestTheMintedRowIsAMemberOfTheMatch:
         """
         line, salary, allowance = _payroll(seed_user)
         accepted = _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
             residual="0.05",
         )
 

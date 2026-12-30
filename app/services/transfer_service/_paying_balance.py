@@ -18,7 +18,7 @@ An account its typed balance SETS takes the answer into its balance: $2,000.00, 
 **A day cannot hold the answer**: a balance closes its own day, and with both typed on the
 day he sent it, the next day is in the future, which Paid refuses.  So No names the balance on
 the payment's own record of that account
-(:attr:`~app.models.transaction_entry.TransactionEntry.after_balance_id`), and only a balance
+(:attr:`~app.models.financial_event.EventSide.after_balance_id`), and only a balance
 typed later holds the money.  **Yes links the record to the balance** (step#6768), which then
 holds it whatever day the account's own line posts: $2,000.00 typed for checking for Jan 17,
 the $200.00 already out of it, and checking's line of Jan 18 matched, is still compared with

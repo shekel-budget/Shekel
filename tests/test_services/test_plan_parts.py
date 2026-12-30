@@ -13,12 +13,13 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
+from app.models.transaction import Transaction
 from app.services import transaction_service
 from app.services.balance_at import BalanceContext
-from app.services.money_moved import Share
+from app.services.money_moved import Share, recorded_load
 from app.services.plan_parts import PartKey, plan_parts
 from app.services.planned_and_spent import PlannedAndSpent
-from app.services.transfer_legs import side_legs
+from app.services.transfer_legs import preload_side_records, side_legs
 from app.utils.dates import display_today
 from tests._another_paycheck import (
     recorded_money_counts_one_paycheck_on,
@@ -265,8 +266,16 @@ def test_a_longer_list_asks_the_database_no_more(seed_user, seed_periods_today):
     db.session.commit()
 
     def statements(paychecks):
-        """Return how many statements the parts of the first *paychecks* paychecks' plans take."""
+        """Return how many statements the parts of the first *paychecks* paychecks' plans take.
+
+        What was recorded for each comes with it, as every page that lists plans loads it.
+        """
         db.session.expire_all()
+        ids = [row.id for pair in rows for row in pair]
+        db.session.query(Transaction).options(recorded_load()).filter(
+            Transaction.id.in_(ids),
+        ).populate_existing().all()
+        preload_side_records([moved for pair in transfers for moved in pair])
         plans = [row for pair in rows[:paychecks] for row in pair] + [
             side for pair in transfers[:paychecks] for moved in pair for side in side_legs(moved)
         ]
@@ -276,6 +285,4 @@ def test_a_longer_list_asks_the_database_no_more(seed_user, seed_periods_today):
         assert len(parts) == len(plans) == 6 * paychecks
         return len(asked)
 
-    # A row's own purchases and payment are loaded by the page that lists it
-    # (``recorded_load``), so here each of the two rows a paycheck adds fetches its own.
-    assert statements(4) - statements(1) == 2 * 3
+    assert statements(4) == statements(1)

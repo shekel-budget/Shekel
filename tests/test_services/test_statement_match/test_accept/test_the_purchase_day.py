@@ -69,7 +69,7 @@ class TestItCorrectsThePurchaseDayTheBankContradicts:
             seed_user, statement, amount="-25.00", posted_on=bank_day,
         )
 
-        _submit(seed_user, lines=[line], entries=[purchase])
+        _submit(seed_user, line=line, entries=[purchase])
 
         assert event(purchase.ref).happened_on == bank_day
         assert event(purchase.ref).side.bank_day.day == bank_day
@@ -93,7 +93,7 @@ class TestItCorrectsThePurchaseDayTheBankContradicts:
             transaction_on=swipe_day,
         )
 
-        _submit(seed_user, lines=[line], entries=[purchase])
+        _submit(seed_user, line=line, entries=[purchase])
 
         assert event(purchase.ref).happened_on == swipe_day
         assert event(purchase.ref).side.bank_day.day == bank_day
@@ -117,7 +117,7 @@ class TestItCorrectsThePurchaseDayTheBankContradicts:
             transaction_on=bank_day - timedelta(days=1),
         )
 
-        _submit(seed_user, lines=[line], entries=[purchase])
+        _submit(seed_user, line=line, entries=[purchase])
 
         assert event(purchase.ref).happened_on == made_on
         assert event(purchase.ref).side.bank_day.day == bank_day
@@ -138,40 +138,10 @@ class TestItCorrectsThePurchaseDayTheBankContradicts:
             transaction_on=bank_day - timedelta(days=3),
         )
 
-        accepted = _submit(seed_user, lines=[line], transactions=[row])
+        accepted = _submit(seed_user, line=line, transactions=[row])
 
         assert payment_of(row).side.bank_day.day == bank_day
         assert accepted.settled_count == 1
-
-    def test_a_group_re_dates_to_its_earliest_stated_day(self, seed_user):
-        """Earliest for the purchase day, latest for the posting day.
-
-        A purchase the bank split across several lines was made no later than
-        the first of them, while the row is not wholly moved until the last one
-        posts -- so the two ends of :class:`MatchDays` are opposite ends on
-        purpose, and a single ``max`` for both would date the purchase after
-        the swipe that started it.
-        """
-        statement = an_import(seed_user)
-        first_day = seed_user["bootstrap_period"].start_date
-        last_day = first_day + timedelta(days=3)
-        _, purchase = self._envelope_and_purchase(
-            seed_user, last_day + timedelta(days=5),
-        )
-        early = a_bank_line(
-            seed_user, statement, amount="-10.00", posted_on=first_day,
-            transaction_on=first_day - timedelta(days=1),
-        )
-        late = a_bank_line(
-            seed_user, statement, amount="-15.00", posted_on=last_day,
-            transaction_on=last_day - timedelta(days=1),
-        )
-
-        accepted = _submit(seed_user, lines=[early, late], entries=[purchase])
-
-        assert event(purchase.ref).happened_on == first_day - timedelta(days=1)
-        assert event(purchase.ref).side.bank_day.day == last_day
-        assert accepted.posts_on == last_day
 
     def test_a_re_dated_purchase_already_settled_counts_as_corrected(self, seed_user):
         """A day moved is work done, whichever of the two columns moved.
@@ -194,7 +164,7 @@ class TestItCorrectsThePurchaseDayTheBankContradicts:
             seed_user, statement, amount="-25.00", posted_on=bank_day,
         )
 
-        accepted = _submit(seed_user, lines=[line], entries=[purchase])
+        accepted = _submit(seed_user, line=line, entries=[purchase])
 
         assert event(purchase.ref).happened_on == bank_day
         assert event(purchase.ref).side.bank_day.day == bank_day
@@ -213,9 +183,9 @@ class TestCorrectingAPurchaseDayMovesNoMoney:
 
     **A purchase-day-ONLY correction cannot be built, which is why this is a
     differential.**  ``corrected_purchase_day`` fires only when the recorded
-    day is after the bank's, and ``ck_transaction_entries_settled_not_before_
-    purchase`` then forces the settle day to move too -- so every correction
-    is accompanied by a cash write, and a first draft of this class asserted a
+    day is after the bank's, and money cannot leave before it was spent
+    (``ck_financial_events_spent_by_its_stated_day``), so the settle day moves too: every
+    correction is accompanied by a cash write, and a first draft of this class asserted a
     hand-computed allow-set around it that passed vacuously.  Found by
     adversarial test-quality review 2026-08-18, which proposed this shape.
 
@@ -252,7 +222,7 @@ class TestCorrectingAPurchaseDayMovesNoMoney:
         line = a_bank_line(
             seed_user, statement, amount="-25.00", posted_on=bank_day,
         )
-        return purchase, _submit(seed_user, lines=[line], entries=[purchase])
+        return purchase, _submit(seed_user, line=line, entries=[purchase])
 
     def test_a_re_dated_purchase_books_what_an_un_re_dated_one_books(self, seed_user):
         """The difference between the two runs is the purchase day and nothing.
@@ -323,46 +293,6 @@ class TestCorrectingAPurchaseDayMovesNoMoney:
         assert {after[d] - before[d] for d in moved} == {Decimal("25.00")}
 
 
-class TestWhatRefutesAPurchaseDayIsTheEARLIESTLine:
-    """A group's two ends are opposite, and so are the days they answer.
-
-    ``posts_on`` is the LATEST bank day, because a row is not wholly moved
-    until its last line posts.  But what REFUTES a recorded purchase day is the
-    EARLIEST: money cannot leave before it is spent, so a purchase explained by
-    lines posted 06-01 and 06-10 was made on or before 06-01.
-
-    Testing the purchase day against ``posts_on`` let an impossibility stand --
-    a purchase recorded 06-05 is impossible against the 06-01 line, and
-    ``update_entry``'s own check compares it against the LATEST day, so nothing
-    else would catch it either.  Found by adversarial design review 2026-08-18.
-    """
-
-    def test_a_purchase_after_the_earliest_line_is_corrected(self, seed_user):
-        """It is refuted by the first line even though the last one covers it."""
-        statement = an_import(seed_user)
-        first_day = seed_user["bootstrap_period"].start_date
-        last_day = first_day + timedelta(days=9)
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="100.00", is_envelope=True,
-        )
-        purchase = a_purchase(
-            seed_user, envelope, amount="25.00",
-            purchased_on=first_day + timedelta(days=4),
-        )
-        early = a_bank_line(
-            seed_user, statement, amount="-10.00", posted_on=first_day,
-        )
-        late = a_bank_line(
-            seed_user, statement, amount="-15.00", posted_on=last_day,
-        )
-
-        accepted = _submit(seed_user, lines=[early, late], entries=[purchase])
-
-        assert event(purchase.ref).happened_on == first_day
-        assert event(purchase.ref).side.bank_day.day == last_day
-        assert accepted.redated_count == 1
-
-
 class TestTheReceiptNamesAPurchaseDayCorrection:
     """A re-dated purchase that was still Projected reported only "settled".
 
@@ -390,7 +320,7 @@ class TestTheReceiptNamesAPurchaseDayCorrection:
             seed_user, statement, amount="-25.00", posted_on=bank_day,
         )
 
-        accepted = _submit(seed_user, lines=[line], entries=[purchase])
+        accepted = _submit(seed_user, line=line, entries=[purchase])
 
         assert accepted.settled_count == 1
         assert accepted.redated_count == 1, (
@@ -412,7 +342,7 @@ class TestTheReceiptNamesAPurchaseDayCorrection:
             seed_user, statement, amount="-25.00", posted_on=bank_day,
         )
 
-        accepted = _submit(seed_user, lines=[line], entries=[purchase])
+        accepted = _submit(seed_user, line=line, entries=[purchase])
 
         assert accepted.settled_count == 1
         assert accepted.redated_count == 0
@@ -497,10 +427,7 @@ class TestTheStoredTransactionDayReachesTheScreen:
         for proposal in review.proposals:
             statement_match.accept_match(
                 MatchSubmission(
-                    lines=frozenset(
-                        statement_match.as_reviewed_line(l)
-                        for l in proposal.lines
-                    ),
+                    line=statement_match.as_reviewed_line(proposal.line),
                     rows=frozenset(
                         statement_match.as_reviewed(r) for r in proposal.rows
                     ),
@@ -534,7 +461,7 @@ class TestTheNarrownessBoundary:
             transaction_on=bank_day - timedelta(days=2),
         )
 
-        accepted = _submit(seed_user, lines=[line], entries=[purchase])
+        accepted = _submit(seed_user, line=line, entries=[purchase])
 
         assert event(purchase.ref).happened_on == bank_day
         assert accepted.redated_count == 0
@@ -555,88 +482,7 @@ class TestTheNarrownessBoundary:
             transaction_on=bank_day - timedelta(days=2),
         )
 
-        accepted = _submit(seed_user, lines=[line], entries=[purchase])
+        accepted = _submit(seed_user, line=line, entries=[purchase])
 
         assert event(purchase.ref).happened_on == bank_day - timedelta(days=2)
-        assert accepted.redated_count == 1
-
-    def test_a_group_whose_lines_mix_stated_and_unstated_days(self, seed_user):
-        """``happened_on`` falls back per LINE, not per match.
-
-        Both lines in the existing group test state a day, so nothing graded
-        the mix -- which is the ordinary case, since the source states one on
-        182 of 361 lines.
-        """
-        statement = an_import(seed_user)
-        first_day = seed_user["bootstrap_period"].start_date
-        last_day = first_day + timedelta(days=6)
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="100.00", is_envelope=True,
-        )
-        purchase = a_purchase(
-            seed_user, envelope, amount="25.00",
-            purchased_on=last_day + timedelta(days=2),
-        )
-        a_bank_line(
-            seed_user, statement, amount="-10.00", posted_on=first_day,
-        )
-        stated = a_bank_line(
-            seed_user, statement, amount="-15.00", posted_on=last_day,
-            transaction_on=last_day - timedelta(days=1),
-        )
-        early = db.session.query(type(stated)).filter_by(
-            amount=Decimal("-10.00"),
-        ).one()
-
-        _submit(seed_user, lines=[early, stated], entries=[purchase])
-
-        # The earlier line states nothing, so it falls back to its posting day
-        # -- and that is earlier than the later line's stated day.
-        assert event(purchase.ref).happened_on == first_day
-
-
-class TestARowCarryingTheBanksDayIsStillWrittenIfItsPurchaseDayMoves:
-    """"Unchanged" asks about BOTH clocks, and only a group can prove it.
-
-    :func:`_apply_day` returns early on ``unchanged`` without writing, so a row
-    already settled on the bank's day and needing a purchase-day correction
-    must not take that arm.
-
-    **The conjunct that says so was DEAD when it was written, and the fix to
-    another finding made it live.**  For a single line, ``settled_on ==
-    posts_on`` plus ``ck_transaction_entries_settled_not_before_purchase``
-    forces ``purchased_on <= posts_on``, so no correction was possible and the
-    test could not be built.  Once what REFUTES a purchase day became the
-    EARLIEST posted day rather than the latest, a group separates them: settled
-    on the LAST line's day, made after the FIRST line's.  Found by adversarial
-    test-quality review 2026-08-18, which measured the conjunct as unreachable
-    and predicted this case.
-    """
-
-    def test_it_is_written_and_reported_as_corrected(self, seed_user):
-        """Delete ``and purchase_day is None`` and the purchase day stops moving."""
-        statement = an_import(seed_user)
-        first_day = seed_user["bootstrap_period"].start_date
-        last_day = first_day + timedelta(days=9)
-        envelope = a_transaction(
-            seed_user, name="Groceries", amount="100.00", is_envelope=True,
-        )
-        purchase = a_purchase(
-            seed_user, envelope, amount="25.00",
-            purchased_on=first_day + timedelta(days=4),
-            settled_on=last_day,
-        )
-        early = a_bank_line(
-            seed_user, statement, amount="-10.00", posted_on=first_day,
-        )
-        late = a_bank_line(
-            seed_user, statement, amount="-15.00", posted_on=last_day,
-        )
-
-        accepted = _submit(seed_user, lines=[early, late], entries=[purchase])
-
-        assert event(purchase.ref).side.bank_day.day == last_day, "the cash clock must not move"
-        assert event(purchase.ref).happened_on == first_day, "the budget clock did not move"
-        assert accepted.corrected_count == 1
-        assert accepted.settled_count == 0
         assert accepted.redated_count == 1

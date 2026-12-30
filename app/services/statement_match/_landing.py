@@ -359,7 +359,7 @@ def corrected_figure(
 
     **The bank constrains the CASH LEG, and a transaction's figure IS its
     cash leg unsigned** (ruling **R-BAL81**, plan step ``balance:X-bi-4a``):
-    a settled row is worth what its covering movement moves and a projected
+    a settled row is worth what its payment moves and a projected
     one what settling it would book, signed by the transaction TYPE
     (:func:`~app.services.cash_ledger.cash_leg_of`), and no row this arm
     prices holds a purchase -- a row settling from its purchases is worth
@@ -367,8 +367,8 @@ def corrected_figure(
     purchases is unrepresentable (ruling **R-BAL78**).  So the inversion is
     ``|bank|``.  Through ``X-bi-4a``'s first cut it was ``|bank| +
     off_statement_sum``, the inverse of a row leg that subtracted card and
-    posted purchases, and that term met a settled row's own covering
-    movement -- summed as a posted purchase by a reader that walked the
+    posted purchases, and that term met a settled row's own
+    payment -- summed as a posted purchase by a reader that walked the
     family -- and booked ``bank + figure`` onto it: a `$178.32` bill matched
     to the bank's `-178.29` re-recorded its movement at `356.61` and the
     post-apply check refused the act (finding **BAL-523**, measured on

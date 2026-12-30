@@ -79,5 +79,5 @@ def _a_swipe(seed_user, *, amount="-57.96", offset=5, sequence=0):
 def _a_submission(seed_user, line, txn):
     """Return a one-to-one submission naming *line* and *txn*."""
     return a_submission(
-        a_scope(seed_user), lines=[line], transactions=[txn],
+        a_scope(seed_user), line=line, transactions=[txn],
     )

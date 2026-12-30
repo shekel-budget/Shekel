@@ -155,10 +155,7 @@ def _pane(
             # header, so it keeps the form's day (task#5055).
             submitted=(
                 proposed_submission(subject) if submitted is None
-                else replace(
-                    submitted,
-                    lines=frozenset({as_reviewed_line(subject.line)}),
-                )
+                else replace(submitted, line=as_reviewed_line(subject.line))
             ),
             query="",
             reach=reach,

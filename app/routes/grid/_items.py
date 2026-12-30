@@ -84,7 +84,7 @@ def load_grid_items(cash_flow, balance_ctx, all_periods) -> list[PlanItem]:
     (task#4569, ruling#4121 and ruling#4123): a row's ``template``,
     joined (the row keys read its name and whether it recurs,
     ``grid_view_service.build_row_keys``, and its rule rides the template's
-    own joined load), and its ``entries`` (what a row has in each paycheck is
+    own joined load), and what moved for it (what a row has in each paycheck is
     read off them, ``plan_parts.plan_parts``: its record, its purchases and the
     phone card's list of them).  A transfer's reads are its
     own columns and its ``lazy="joined"`` endpoints, status and category, so

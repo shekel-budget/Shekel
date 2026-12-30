@@ -7,12 +7,12 @@ import pytest
 
 from app.utils.dates import display_today
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum, TxnTypeEnum
+from app.enums import StatusEnum, TxnTypeEnum
 from app.exceptions import NotFoundError, ValidationError
 from app.extensions import db
 from app.models.merchant import Merchant
 from app.models.merchant_rule import MerchantRule
-from app.services import status_seam, transaction_service
+from app.services import transaction_service
 from app.services.row_valuation import settled_figure
 from tests._events import payment_of
 from tests._ledger_reads import (
@@ -21,7 +21,7 @@ from tests._ledger_reads import (
     owner_worked_out_lines,
 )
 from tests._records_oracle import posted_purchase_effect
-from tests._test_helpers import an_entered_day, generate_row_of, one_off_row_of, typed
+from tests._test_helpers import an_entered_day, generate_row_of, one_off_row_of
 
 from ._helpers import _make_template
 
@@ -230,14 +230,11 @@ class TestTheDoorAppliesTheStatusANDTheCorrection:
 
             transaction_service.apply_requested_status(
                 txn, txn.status_id,
-                stated=transaction_service.StatedRecord(figure=typed(Decimal("87.10"))),
+                stated=transaction_service.StatedRecord(figure=Decimal("87.10")),
             )
 
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert settled_figure(txn) == Decimal("87.10")
-            assert status_seam.recorded_settlement(txn).source is (
-                MovementFigureSourceEnum.TYPED
-            )
             assert payment_of(txn).happened_on == day, (
                 "a figure correction moved the settle day"
             )
@@ -272,7 +269,7 @@ class TestTheDoorAppliesTheStatusANDTheCorrection:
             with pytest.raises(ValidationError) as exc:
                 transaction_service.apply_requested_status(
                     txn, ref_cache.status_id(StatusEnum.PROJECTED),
-                    stated=transaction_service.StatedRecord(figure=typed(Decimal("123.45"))),
+                    stated=transaction_service.StatedRecord(figure=Decimal("123.45")),
                 )
 
             assert "has nothing to record" in str(exc.value)
@@ -282,24 +279,20 @@ class TestTheDoorAppliesTheStatusANDTheCorrection:
                 "a refused request posted to the ledger anyway"
             )
 
-    def test_an_echo_leaves_the_derived_basis_standing(self, app, seed_user, seed_periods):
-        """Re-posting the prefilled figure must not manufacture a correction.
-
-        The echo rule's firing control at this tier: the movement's source is
-        the only stored signal that a human read a number off a statement,
-        and an untouched Save posts the box's contents back on every edit.
-        """
+    def test_the_figure_shown_said_again_changes_nothing(self, app, seed_user, seed_periods):
+        """An untouched Save posts the box's contents back, and the payment stays as it was."""
         with app.app_context():
             txn = self._settled_row(seed_user, seed_periods[0])
-            resolved = MovementFigureSourceEnum.RESOLVED
-            assert status_seam.recorded_settlement(txn).source is resolved
+            db.session.flush()
+            before = payment_of(txn)
 
             transaction_service.apply_requested_status(
                 txn, txn.status_id,
-                stated=transaction_service.StatedRecord(figure=typed(Decimal("100.00"))),
+                stated=transaction_service.StatedRecord(figure=Decimal("100.00")),
             )
+            db.session.flush()
 
-            assert status_seam.recorded_settlement(txn).source is resolved
+            assert payment_of(txn) == before
 
 
 class TestTheDeleteDoorReconcilesItsOwnerArgument:

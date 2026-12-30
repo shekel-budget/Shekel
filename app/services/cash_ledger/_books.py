@@ -59,8 +59,8 @@ event stream.
 
 **The DATABASE is the structural half, and none of these is.**
 :mod:`app.opening_infrastructure` installs deferrable constraint triggers over
-``budget.transaction_entries``,
-``budget.statement_match_members``, ``budget.bank_statement_lines`` and
+``budget.financial_event_sides`` and ``budget.financial_events``,
+``budget.statement_matches``, ``budget.bank_statement_lines`` and
 ``budget.account_openings``, AND, for its loan-origination arm, over the three
 writes that decide whether an account is a configured loan
 (``budget.loan_params``, ``budget.accounts.account_type_id`` and
@@ -68,7 +68,7 @@ writes that decide whether an account is a configured loan
 single transaction from any client -- a bulk ``UPDATE``, a raw statement, a psql
 session, a writer nobody enumerated.  These functions exist so an ordinary
 date box gets a sentence instead of a database driver's exception at COMMIT: the
-same pairing ``ck_transaction_entries_positive_amount`` has with
+same pairing ``ck_financial_event_shares_amount_real_nonzero`` has with
 ``entry_service``'s refusal of a purchase worth nothing (ruling
 ``bank_import:R-II``).
 
@@ -76,7 +76,7 @@ same pairing ``ck_transaction_entries_positive_amount`` has with
 Each opening-side predicate has to refuse exactly what its trigger refuses, or a
 submission passes here and aborts at COMMIT with a message no surface can
 render.  Interpolating the one SQL statement each side reads
-(:data:`app.opening_infrastructure.RECORDED_DAYS_SQL` and its matched-line twin) is what
+(:data:`app.opening_infrastructure.STATED_DAYS_SQL` and its matched-line twin) is what
 makes "the service refuses what the database refuses" true by construction
 rather than by two authors agreeing.
 
@@ -106,7 +106,7 @@ from app.utils.balance_predicates import owner_declared_clause
 from app.utils.books_boundary import books_hold, first_movement_day
 from app.utils.money import money_text
 from app.opening_infrastructure import (
-    MATCHED_LINE_DAYS_SQL, RECORDED_DAYS_SQL,
+    LINE_OF_A_MATCH_DAYS_SQL, STATED_DAYS_SQL,
 )
 
 from ._books_start import BooksStart, BooksStartKind, required_books_start
@@ -374,7 +374,7 @@ def reject_line_before_books_open(
         posted_on: The day the bank posted the line.  **The posting day and
             never the transaction day**: a swipe MADE before the books opened
             and TAKEN after is money that left the account after the opening,
-            so it is recordable, and its purchase's ``purchased_on`` is a
+            so it is recordable, and the day its purchase was made is a
             budget clock rather than a movement.
         subject: What is being recorded, named as the owner would name it --
             "this purchase", "this deposit", "this match".  Taken rather than
@@ -405,9 +405,9 @@ def reject_line_before_books_open(
 def earliest_stated_movement_day(account_id: int) -> date | None:
     """Return the first day somebody said cash moved on *account_id*, or ``None``.
 
-    ``MIN(settled_on)`` over every payment
+    The first day over every payment
     and purchase, the SAME row set the database constraint counts -- one SQL statement
-    (:data:`app.opening_infrastructure.RECORDED_DAYS_SQL`), interpolated
+    (:data:`app.opening_infrastructure.STATED_DAYS_SQL`), interpolated
     here and into ``budget.assert_account_books_hold_its_movements`` rather
     than written twice.  That is what makes
     :func:`reject_books_open_on_or_after_movements` refuse all that the
@@ -430,7 +430,7 @@ def earliest_stated_movement_day(account_id: int) -> date | None:
     of money that moved** (:mod:`app.services.money_moved`).  The point is to ask the
     constraint's own question, and the constraint's
     question exists as a SQL string; rebuilding it out of
-    :class:`~app.models.transaction_entry.TransactionEntry` would be a second
+    :class:`~app.models.financial_event.EventSide` would be a second
     spelling that no gate could grade against the first -- ``duplicate-code``
     does not see SQL inside a string literal.
 
@@ -442,7 +442,7 @@ def earliest_stated_movement_day(account_id: int) -> date | None:
     """
     return db.session.execute(
         text(
-            f"SELECT MIN(settled_on) FROM ({RECORDED_DAYS_SQL}) "
+            f"SELECT MIN(stated_on) FROM ({STATED_DAYS_SQL}) "
             "AS movements WHERE account_id = :account_id"
         ),
         {"account_id": account_id},
@@ -484,7 +484,7 @@ def reject_books_open_on_or_after_movements(
     the opening being judged, which does not exist yet.  Letting a half-written
     unrelated row flush against the constraints that describe the finished one
     is the defect measured one door over, and suppressing it costs nothing:
-    this function reads only the two movement tables, and no writer of those
+    this function reads only the tables of money that moved, and no writer of those
     reaches a restatement.
 
     Args:
@@ -525,19 +525,16 @@ def earliest_matched_line_day(account_id: int) -> "date | None":
 
     ``MIN(posted_on)`` over the bank lines this account's matches name, and it
     is the SAME row set the database constraint counts -- one SQL statement
-    (:data:`app.opening_infrastructure.MATCHED_LINE_DAYS_SQL`), interpolated
+    (:data:`app.opening_infrastructure.LINE_OF_A_MATCH_DAYS_SQL`), interpolated
     here and into ``budget.assert_account_books_hold_its_matched_lines``
     rather than written twice, exactly as
     :func:`earliest_recorded_movement_day` is.
 
     **It is a SECOND bound and not a tightening of the movement one**, and the
-    gap between them is a money defect rather than a margin.  A match settles
-    every member on the LATEST of its bank days, so the earliest line of a
-    multi-day group posts strictly BEFORE the row explaining it settles --
-    which means ``MIN(settled_on)`` can be days or months after
-    ``MIN(posted_on)``, and every day in between is one the movement bound
-    calls legal.  Restating the books into that window puts the earlier line's
-    money inside the opening equity and inside a settled row at once.
+    gap between them is a money defect rather than a margin.  The day a line
+    posted is read off the line and no record holds it, so the movement bound
+    cannot see it: restating the books past it would put the line's money inside
+    the opening equity and inside the record that explains it at once.
 
     **Raw SQL rather than a two-model join, deliberately**, for the reason its
     twin gives: the point is to ask the constraint's own question, and the
@@ -554,7 +551,7 @@ def earliest_matched_line_day(account_id: int) -> "date | None":
     """
     return db.session.execute(
         text(
-            f"SELECT MIN(posted_on) FROM ({MATCHED_LINE_DAYS_SQL}) "
+            f"SELECT MIN(posted_on) FROM ({LINE_OF_A_MATCH_DAYS_SQL}) "
             "AS matched WHERE account_id = :account_id"
         ),
         {"account_id": account_id},
@@ -569,22 +566,10 @@ def reject_books_open_on_or_after_matched_lines(
     The fourth refusal of the boundary (plan step **balance:X-f3c-2b-2b**), and
     the one the other three could not make.
     :func:`reject_books_open_on_or_after_movements` bounds a restatement by the
-    account's earliest settled MOVEMENT; a matched bank line can post well
-    before the row that explains it settles, because a match settles every
-    member on the LATEST of its bank days.  The window between the two is
-    accepted by every other bound, and restating into it counts the earlier
-    line's money twice -- once inside the new opening equity and once in the
-    settled row that explains it.
-
-    **It is reachable rather than instantiated, and saying which matters.**
-    Measured 2026-08-31 on a clone of the developer's dev database: account 1's
-    earliest matched line is 2026-03-26 and its earliest movement is the same
-    day, so the window is EMPTY on all nine accounts and production carries no
-    match at all.  What makes it reachable is arithmetic rather than data --
-    a group of lines posted 04-10 and 04-20 on an account with no other
-    activity settles its member on 04-20 and leaves 04-10..04-19 open -- and
-    the planning conventions' rule 8 was explicit that a finding costing ``$0.00`` on
-    today's data is a defect waiting for the data to change.
+    first day somebody GAVE; the day of a record a bank line dates is the line's
+    and stored nowhere else, so that bound does not see it.  Restating past it
+    counts the line's money twice -- once inside the new opening equity and once
+    in the record that explains it.
 
     **The message names UNMATCHING and not re-dating**, which is why this is a
     separate function from its movement twin rather than a widened row set: a

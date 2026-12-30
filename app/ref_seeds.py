@@ -248,31 +248,6 @@ _REF_TABLE_SEEDS = (
         {"name": "capital_one_card_ofx",
          "display_name": "Capital One card -- OFX download"},
     ]),
-    # The settle DAY's discriminator (balance arc, plan step X-az).  HOW a
-    # settled row's ``settled_on`` is known: ``observed`` is a day a bank
-    # statement showed the money posting on, ``asserted`` is the day the owner
-    # asserted a BALANCE for -- an UPPER BOUND on the true posting day, not a
-    # point -- and ``entered`` is the owner's own word with no bank document behind
-    # it.  A transfer's side nobody gave a day stores none and is worked out as it is read
-    # (step#7250), whose migration deletes the fourth row ``d3b8f5a1c7e2`` seeded for it.
-    # A row that carries no settle day carries no basis, so there is
-    # deliberately no ``not_settled`` row here; each table's pairing CHECK is a
-    # BICONDITIONAL over the two NULL-nesses -- see
-    # :class:`app.enums.SettledDayBasisEnum`.  The migration ``c7d31f9a45e8``
-    # inline-seeds the identical rows so a freshly upgraded DB resolves the enum
-    # before this idempotent reseed runs -- the same dual-seed pattern the
-    # settlement-record, amount-model, posting and recurrence refs use.  Names
-    # match the enum ``.value`` strings in ``app/enums/`` exactly.
-    ("SettledDayBasis", ["observed", "asserted", "entered"]),
-    # WHO WROTE a movement's FIGURE (balance arc, plan step X-bi-3a, ruling
-    # R-BAL39): ``resolved`` is the settle pricing it from the plan, ``typed``
-    # a person stating it, ``observed`` the bank's own line stating it.  The
-    # figure's twin of the settle-day basis above, on the one table that holds
-    # movements.  Every movement carries one (NOT NULL, no default), so there is
-    # no absent state to leave unseeded.  The migration ``b5c7e9a1d2f4``
-    # inline-seeds the identical rows for the same reason its siblings do.
-    # Names match the enum ``.value`` strings in ``app/enums/`` exactly.
-    ("MovementFigureSource", ["resolved", "typed", "observed"]),
     # WHICH TAX a transcribed pay stub's withholding figure is (salary arc,
     # plan step S11-a, ruling R-SAL42): the four the paycheck engine computes.
     # A tax a stub prints and this list lacks (a city income tax) is a new row

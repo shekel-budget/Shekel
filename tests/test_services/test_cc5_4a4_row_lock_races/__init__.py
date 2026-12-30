@@ -24,7 +24,7 @@ answered the owner's Delete with a 500.
 
 **Two layers, graded apart.**  :class:`TestTheDatabaseLocksTheRow` races raw
 statements, the writer nobody enumerated, where only
-:mod:`app.deleted_row_infrastructure`'s arrival arm stands.  Every other class
+the key of the money onto its row stands (step#7254).  Every other class
 races the app's own doors as two REAL REQUESTS, because since plan step
 ``balance:X-bn`` (rulings **R-CC106**, **R-CC114**) the serialisation the doors
 rely on is the REQUEST's: every command transaction a signed-in request opens

@@ -30,7 +30,6 @@ from app.models.columns import (
 )
 from app.models.mixins import OptimisticLockMixin, reject_settle_instant
 from app.models.paycheck_leftover_choice import PaycheckLeftoverChoice
-from app.models.transaction_entry import TransactionEntry
 
 
 class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
@@ -76,8 +75,8 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
 
     **It is the OWNER, never the AUTHOR**, and the child table next door uses
     the same column name for the other fact:
-    :attr:`app.models.transaction_entry.TransactionEntry.user_id` is *the user
-    who created the entry (owner or companion)*.  A companion acting on this
+    :attr:`app.models.financial_event.FinancialEvent.recorded_by_id` is *who
+    recorded it (owner or companion)*.  A companion acting on this
     row does not become its owner, so when a door asks
     ``txn.user_id == current_user.id`` it gets *is this the owner*, which is
     what ``routes/entries.py`` asks.
@@ -97,20 +96,17 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     clone, and that difference IS the grid's timing row: a row settled outside
     its own pay period moves the balance in one column while its income /
     expense subtotal sits in another.  The same split is stated on
-    ``TransactionEntry`` (``purchased_on`` beside its own ``settled_on``), on
     ``money_moved.Share``, and on a loan payment (``due_date`` beside
     its pay period).
 
-    **The row states the PLAN, and what became of it is its ENTRIES'**
-    (``budget.transaction_entries``), but for one fact:
+    **The row states the PLAN, and what became of it is the money that moved for it**
+    (:mod:`app.models.financial_event`), but for one fact:
 
     * the **PLAN** is what the row is forecast to cost (``estimated_amount``,
       ``amount_source_id``).  It exists from creation and no settle path writes it;
-    * **WHAT MOVED** is a person's purchases, or the settle's own COVERING MOVEMENT
-      (ruling **R-BAL39**): the payment row that records a bill's or a paycheck's money
-      the way a purchase records an envelope's.  Each carries its figure and who wrote
-      it, the day the money moved and how that day is known, and the typed balance it
-      was found in.  A settled row is worth the sum of its entries
+    * **WHAT MOVED** is a person's purchases, or the PAYMENT marking the row paid
+      recorded (ruling **R-BAL39**).  Each is a share of an event, which carries its
+      figure, its day and its side.  A settled row is worth the sum of its shares
       (``row_valuation.settled_figure``), and one with none is the ``$0.00`` record;
     * **WHEN IT WAS CLOSED** is the row's own (:attr:`closed_on`) only where it holds no
       payment to say so (step#6236).
@@ -126,7 +122,7 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     **``status_seam.apply_status_change`` is the ONE door that writes ``status_id``**, and it
     writes what moved, or the day the row was closed, in the same call.  The database holds
     half of that tie: ``fk_transactions_closed_is_settled`` refuses a closed day on a row that
-    is not settled, and ``app.side_band_infrastructure`` a payment under one.  A settled row
+    is not settled.  A settled row
     saying neither spans two tables, so ``integrity_check`` DC-11 lists it.
 
     **No day is bounded by the row's paycheck, and that is deliberate.**  A settle
@@ -212,8 +208,8 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     # ``fk_transactions_owner_account``, ``idx_transactions_period_scenario``
     # serves ``fk_transactions_owner_period``.  What is left is this key's own
     # check on a user delete, which is refused rather than performed.
-    # ``budget.transaction_entries`` and ``budget.statement_matches`` carry the
-    # same column with no index of its own.  *The QUERY half was left for
+    # ``budget.statement_matches`` carries the same column with no index of its
+    # own.  *The QUERY half was left for
     # ``C13-b`` to re-decide with its reads in hand; it did, and the answer is
     # STILL NO INDEX* (2026-09-03) -- all nineteen reads it moved are ATTRIBUTE
     # reads on a row already loaded by primary key, and it added no
@@ -452,7 +448,8 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     # which no money's day is: an envelope whose last purchase cleared on Oct 6 and that was
     # marked paid on Oct 9 was closed on Oct 9, and nothing moved that day.
     #
-    # NULL on an open row, and on one holding a payment, whose own day says when.
+    # NULL on an open row, and on one holding a payment, whose own day says when: a settled
+    # row's money is its payment exactly where this is NULL (:attr:`payments`).
     # ``status_seam.day_on_record`` answers whichever a row has, and a page shows that.
     # Written by ``status_seam`` alone, never on a row with a payment.  No bounds: it may
     # fall outside the row's paycheck and before its account opened, since no money moved.
@@ -513,8 +510,8 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     # the owner (plan step ``pay_calendar:C13-a``).  Without it SQLAlchemy
     # cannot choose a join path and raises ``AmbiguousForeignKeysError`` at
     # mapper configuration.  The SINGLE-column key is the declared path, which
-    # is the same choice ``TransactionEntry.transaction`` makes over
-    # ``fk_transaction_entries_owner_transaction``: the join loads a parent, and
+    # is the same choice ``EventShare.transaction`` makes over
+    # ``fk_financial_event_shares_plan``: the join loads a parent, and
     # adding ``AND parent.user_id = t.user_id`` to every load would re-check in
     # SQL what the database has already refused to store -- while making
     # ``user_id`` a column TWO relationships wanted to write on flush.
@@ -586,82 +583,48 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
         ),
         uselist=False, viewonly=True,
     )
-    # **A ROW'S DELETE NEVER TAKES ITS MOVEMENTS, at this layer or the
-    # database's** (plan step ``credit_card:CC-5-4a-4``, rulings **R-CC54**
-    # and **R-CC64**).  A payment or a purchase is money that moved, and a
-    # row holding one is history: the ONE act that takes a movement off the
-    # books (:func:`app.services.money_writer.remove`) deletes each movement
-    # itself, and nothing else may.  So this relationship carries no
-    # ``delete`` cascade and no ``delete-orphan``, and ``passive_deletes="all"``
-    # tells the unit of work to leave the children to the database, whose
-    # ``transaction_id`` keys are ``NO ACTION``: deleting a row object still
-    # holding a movement is REFUSED at flush rather than silently emitting the
-    # movement's ``DELETE`` first, which is what ``cascade="all,
-    # delete-orphan"`` did until this step -- a second copy of the database's
-    # own cascade one tier up, so flipping the key alone would have protected
-    # only the bulk statements (measured on SQLAlchemy 2.0.54: with this shape
-    # the parent's ``DELETE`` meets the key; ``passive_deletes="all"`` cannot
-    # sit beside either delete cascade).  ``refresh-expire`` and ``expunge``
-    # are kept from ``all``: they move session state, never a row.
-    entries = db.relationship(
-        "TransactionEntry", back_populates="transaction",
-        foreign_keys="TransactionEntry.transaction_id",
-        lazy="select",
+    # **A ROW'S DELETE NEVER TAKES THE MONEY RECORDED FOR IT, at this layer or the
+    # database's** (rulings **R-CC54** and **R-CC64**).  The one act that takes money off the
+    # books is :func:`app.services.money_writer.remove`.  So there is no ``delete`` cascade,
+    # and ``passive_deletes="all"`` leaves the shares to the database, whose key is ``NO
+    # ACTION``: deleting a row object still holding one is refused at flush.
+    # ``refresh-expire`` and ``expunge`` move session state, never a row.
+    shares = db.relationship(
+        "EventShare", back_populates="transaction",
+        primaryjoin="Transaction.id == EventShare.transaction_id",
+        foreign_keys="EventShare.transaction_id",
         cascade="save-update, merge, refresh-expire, expunge",
         passive_deletes="all",
-        order_by=TransactionEntry.listed_order,
+        order_by="EventShare.id",
     )
 
-    @DerivedFlag
-    def purchases(self):
-        """Return the row's PURCHASES: its entries less the seam's covering mark.
+    @property
+    def holds_payments(self) -> bool:
+        """Return whether what is recorded for this row is payment, and not purchases.
 
-        **The ONE reading of "what did a person record against this row"**
-        (plan step ``balance:X-bi-3e-2``, ruling **R-BAL68**).  ``entries``
-        is the row's whole FAMILY of movements, and since plan step
-        ``X-bi-3a`` a settle writes one of them itself -- the covering
-        movement, the payment row that records a bill's, a paycheck's, a
-        transfer leg's or an empty envelope's money the way a purchase
-        records an envelope's (``status_seam._covering``).  A settled row's
-        ``entries`` hold that movement, so every reader that means the
-        purchases -- the fold's reservation, the reconcile panel's offer,
-        carry-forward's leftover, the grid's sums and the settle's own
-        booking -- reads THIS and never the family.  Live before ``X-bi-3e-2``
-        on 8 settled production envelopes whose purchase list showed the
-        movement as a purchase.  (Until step#6229 a row set back to Projected
-        held one too, un-dated; an undo removes it now.)
-
-        A derivation over the loaded collection, never a second relationship
-        on the same foreign key (a second write-capable path to one table was
-        rejected in the loop) -- so it costs no query where ``entries`` is
-        loaded.  A :class:`DerivedFlag` so the
-        class-level name refuses to key a query rather than silently
-        matching nothing.  Order is ``entries``' own
-        (``TransactionEntry.listed_order``); a page's is ``money_moved.purchases_of``'s.
-
-        Returns:
-            The purchases as a list, in ``entries`` order; empty when none.
+        A settled row says it was closed without one by naming the day (:attr:`closed_on`), so
+        one that names none holds its payment (the sixth Decision on step#6237).  An open row
+        holds purchases alone: an undo removes the payment (step#6229).
         """
-        return [entry for entry in self.entries if not entry.covers_settlement]
+        return self.closed_on is None and self.status_id in ref_cache.settled_status_ids()
 
     @DerivedFlag
-    def covering_movements(self):
-        """Return the row's covering movements: the seam's, not a person's.
+    def purchases(self) -> list["EventShare"]:
+        """Return what a person recorded against this row, but for its payment (**R-BAL68**).
 
-        :attr:`purchases`' complement, by the mark the seam leaves
-        (``transaction_entries.covers_settlement``); at most one, by the
-        partial unique index ``uq_transaction_entries_one_settlement_record``,
-        and a list rather than an optional so a caller that walks the family
-        needs no branch.  It lived in ``status_seam._record`` until plan step
-        ``balance:X-bi-3e-2`` moved both readings of the mark onto the model
-        (ruling **R-BAL68**), where every service and the model's own readers
-        reach it without an import.
+        Every reader that means the purchases asks this and never :attr:`shares`, which hold a
+        paid bill's payment too: the fold's reservation, the reconcile panel's offer, the close.
 
-        Returns:
-            The covering movements as a list, in ``entries`` order; empty
-            when none.
+        In the order they were recorded; a page's order is ``money_moved.purchases_of``'s.  A
+        :class:`~app.models._derived_flag.DerivedFlag`, so a query keyed on the class-level name
+        refuses to build rather than matching nothing.
         """
-        return [entry for entry in self.entries if entry.covers_settlement]
+        return [] if self.holds_payments else list(self.shares)
+
+    @DerivedFlag
+    def payments(self) -> list["EventShare"]:
+        """Return the shares this row was paid by: :attr:`purchases`' complement."""
+        return list(self.shares) if self.holds_payments else []
 
     @validates("closed_on")
     def _refuse_an_instant(self, _key, value):

@@ -395,7 +395,7 @@ def _history_refusal(account, definitions) -> "str | None":
       moved through this account from rows that are NOT its own: a card
       holding swipes recorded in checking envelopes (ruling **R-CC15**).
       The arm above does not see them (the rows are checking's) and the
-      door's cleanup disposes of none, so ``fk_transaction_entries_account_id``'s
+      door's cleanup disposes of none, so ``fk_financial_event_sides_account``'s
       RESTRICT (ruling **R-CC32**) met the DELETE as a 500.  **A stated
       behaviour change**: such an account ARCHIVES, as every other kind of
       history does (``archive_helpers.account_holds_other_rows_movements``).
@@ -405,7 +405,7 @@ def _history_refusal(account, definitions) -> "str | None":
       transfer the cleanup would remove.  That arm went at plan step
       ``balance:X-bi-6-4d-2``, because the database refuses a hidden row or
       transfer holding one (rulings **R-CC89**, **R-CC92**;
-      :mod:`app.deleted_row_infrastructure`): a row the cleanup removes holds
+      ``fk_financial_event_shares_plan_not_deleted``): a row the cleanup removes holds
       no movement.*
 
     Args:
@@ -471,8 +471,8 @@ def hard_delete_account(account_id):
          (``account_holds_other_rows_movements``, plan step
          ``credit_card:CC-5-2``): a card holding swipes recorded in
          checking envelopes is history the row arm cannot see, and the
-         cleanup below cannot dispose of, so ``fk_transaction_entries_
-         account_id``'s RESTRICT (ruling **R-CC32**) would refuse step 4
+         cleanup below cannot dispose of, so ``fk_financial_event_sides_
+         account``'s RESTRICT (ruling **R-CC32**) would refuse step 4
          as a 500.  A row or transfer the cleanup below removes holds no
          payment or purchase: a live one is history above, and the
          database refuses a hidden one holding one (rulings **R-CC89**,
@@ -611,11 +611,7 @@ def hard_delete_account(account_id):
     # payment or purchase: guard 4 archived the account on a live one, and
     # the database refuses a hidden one holding one (rulings R-CC89,
     # R-CC92), so step 1's removal act and these deletes take no movement.
-    # Only a state written past the database's triggers holds one, and the
-    # two halves meet it differently: step 1 deletes a hidden transfer for
-    # good through ``delete_transfer``, whose removal act takes its record
-    # off the books first (they stay balanced), while step 2's delete of a
-    # hidden row holding one meets ``fk_transaction_entries_transaction_id``.
+    # Its keys do that, so no write reaches such a state.
     for definition in definitions:
         definition_delete.permanently_delete_definition(definition)
 

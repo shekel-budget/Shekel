@@ -38,7 +38,7 @@ from app.enums import RecurrenceUnitEnum
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.card_row_dates import RowDates
-from app.services.card_today import date_its_owner_gave, sits_off_its_rule_day
+from app.services.card_today import date_its_owner_gave
 from app.services.definition_accounts import (
     MoneyAccounts,
     accounts_of,
@@ -57,6 +57,7 @@ from app.services.recurrence import (
     follows_card_due_dates,
     occurrences,
 )
+from app.services.rule_day import sits_off_its_rule_day
 from app.utils.by_day import ByDay
 from app.utils.dates import CALENDAR_DATE_MAX
 
@@ -159,7 +160,7 @@ class LineDates:
             (:func:`has_passed`) or is in no saved paycheck, one kept on a card the rest have
             left (:func:`keeps_its_cards_day`), and one whose owner put it on
             another date or in another paycheck
-            (:func:`~app.services.card_today.sits_off_its_rule_day`), which is theirs
+            (:func:`~app.services.rule_day.sits_off_its_rule_day`), which is theirs
             until they type a date for it.  **That date is the later word**: a bill carried
             into the next paycheck and then typed as due the 25th is due the 25th
             (**ruling#5860**), where a later one also moved by hand stays.
@@ -321,7 +322,7 @@ def put_by_hand(row: Transaction | Transfer, calendar: PayCalendar) -> bool:
 
     Returns:
         ``True`` for a row changed by hand that sits off its rule's day
-        (:func:`~app.services.card_today.sits_off_its_rule_day`).  One given a price of its
+        (:func:`~app.services.rule_day.sits_off_its_rule_day`).  One given a price of its
         own alone is on that day, and moves with its line.
     """
     return bool(row.is_override) and sits_off_its_rule_day(row, calendar)

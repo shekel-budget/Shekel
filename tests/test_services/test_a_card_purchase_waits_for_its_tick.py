@@ -27,8 +27,7 @@ import pytest
 from app.enums import CardPaymentModeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
-from app.services import cash_ledger, entry_service
+from app.services import cash_ledger, entry_service, money_writer
 from app.services.balance_at import (
     BalanceContext,
     balance_at,
@@ -329,8 +328,9 @@ class TestOffACardNothingMoves:
         bought(row, Decimal("55.00"), _JAN_18, bank_day=_JAN_18)
         true_up_card(checking, "-945.00", _JAN_20)
         true_up_card(checking, "-945.00", _JAN_22)
-        purchase = db.session.get(TransactionEntry, only_purchase_on(checking).ref)
-        purchase.reconciled_by_id = cash_ledger.governing_anchor(checking.id).anchor_id
+        money_writer.in_balance(
+            [only_purchase_on(checking).ref], cash_ledger.governing_anchor(checking.id).anchor_id,
+        )
         db.session.commit()
         ctx = BalanceContext.build(seed_user["user"].id, as_of=_JAN_23)
 

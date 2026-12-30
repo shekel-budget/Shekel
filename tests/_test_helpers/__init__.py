@@ -13,15 +13,10 @@ define but the four globals the database clock rebinds as it runs, so
 from tests._settle_days import (
     settle_instant_on,
     default_settle_day,
-    typed,
-    observed,
-    settled_day_basis_id,
     an_entered_day,
     on_both_sides,
     an_asserted_day,
     an_observed_day,
-    settle_day_columns,
-    figure_source_columns,
     transfer_side_record,
     side_records_by_key,
     press_undo,
@@ -36,7 +31,6 @@ from ._clock import (
     _DB_CLOCK_INSERT_ATTRS,
     _DB_CLOCK_BOUND_ENGINES,
     _DB_CLOCK_CALL_RX,
-    _DB_CLOCK_TEXT_DEFAULT_RX,
     _DB_CLOCK_EXEMPT_VERBS,
     _FrozenDbClock,
     same_instant_writes,
@@ -105,20 +99,6 @@ from ._migrations import (
     load_init_database_module,
 )
 from ._sides_with_no_day import plant_sides_with_no_day
-from ._step_downs import (
-    a_record_of_what_a_match_made,
-    have_each_opening_state_itself,
-    let_a_due_date_be_empty,
-    give_the_bill_row_its_day_back,
-    keep_the_version_of_what_a_match_made,
-    with_the_bill_rows_day_back,
-    with_the_version_of_what_a_match_made,
-    require_a_due_date_again,
-    step_down_through_the_old_credit_drop,
-    step_down_through_the_payment_rule,
-    step_down_through_the_transfer_column_drop,
-    store_a_day_on_each_side,
-)
 from ._users_and_eras import (
     enable_mfa,
     store_backup_codes,
@@ -151,7 +131,7 @@ from ._salary_and_entries import (
     make_recurring_raise,
     mark_purchase_settled,
 )
-from ._settlements import settlement_if_settling, leave_a_kept_payment, spoil_what_is_stored
+from ._settlements import settlement_if_settling, spoil_what_is_stored
 from ._rows import (
     add_txn,
     cancelled_by_hand,
@@ -299,10 +279,9 @@ from ._calendar import (
     a_payday_on,
 )
 from ._matches import (
-    _A_MATCHED_GROUP,
     a_match_of,
     a_match_of_one_purchase,
-    match_two_lines,
+    match_a_line,
     matches_hydrated,
 )
 from ._amount_bases_and_stubs import (

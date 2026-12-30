@@ -181,7 +181,7 @@ from app.exceptions import AmountUnresolvable
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services.money_moved import purchases_of, spent_on
+from app.services.money_moved import spent_on
 from app.services.planned_and_spent import PlannedAndSpent
 from app.services.row_valuation import fixed_contribution
 from app.services.transfer_legs import PlanItem, PlanParent
@@ -574,7 +574,7 @@ def _open_envelope(
     """
     # What was used first: ``is_projected`` resolves a ``ref_cache`` id, which is
     # work a row nothing was used of has no reason to pay for.
-    was_used = bool(purchases_of(parent)) or parent.takes_one_time_expenses
+    was_used = bool(parent.purchases) or parent.takes_one_time_expenses
     if not was_used or not is_projected(parent):
         return None
     return _money_of(parent, basis)

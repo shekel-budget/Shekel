@@ -40,7 +40,11 @@ from app.services.cash_ledger import (
 )
 from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.transfer_legs import TransferLeg
-from app.services.transfer_service._card_dates import dated_from, named_balance
+from app.services.transfer_service._card_dates import (
+    came_after_id,
+    dated_from,
+    named_balance,
+)
 from app.services.transfer_service._opening_reach import asked_of_the_opening
 from app.services.transfer_service._paid_since import paid_since
 from app.utils.balance_predicates import is_projected
@@ -119,7 +123,7 @@ def first_that_could_hold(
     its own opens, so what an earlier one is lower by was never this payment.
 
     Args:
-        transfer: The payment.
+        transfer: The payment, marked paid or not.
         planned_for: The day it is planned for, which a save may be changing.
         balances: Every balance typed for the card, in their one order.
         reach: The card's.
@@ -130,7 +134,7 @@ def first_that_could_hold(
         The first after the last one he said it is not in that *reach* lets hold it; ``None``
         where none could.
     """
-    said_after = transfer.after_balance_id
+    said_after = came_after_id(transfer)
     if said_after == asking_again:
         said_after = None
     later = said_after is None

@@ -10,12 +10,10 @@ from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
-from app.models.settled_figure import SettledFigure
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.services import transfer_service
+from app.services import money_writer, transfer_service
 from app.services.balance_at._recorded_transfers import recorded_transfers_in
 from app.services.loan_ledger import walk_loan_ledger
 from app.services.ledger_lines import linked_key
@@ -28,7 +26,6 @@ from tests._test_helpers import (
     create_transfer,
     read_pass,
     refused_by_database_rule,
-    settle_day_columns,
 )
 
 from ._helpers import (
@@ -40,38 +37,25 @@ from ._helpers import (
 )
 
 
-#: The status-band rule's two refusals (``app/side_band_infrastructure``), as
-#: the database words them.
-_UNSETTLED_DATED = r"is not settled but holds 1 payment record"
+#: What the database says of money under a transfer nobody marked Paid
+#: (``app/event_infrastructure``).
+_NOT_MARKED_PAID = r"is not marked Paid but holds money that moved"
 
 
-def _stage_a_dated_side_record(transfer, account, day, amount):
-    """STAGE a DATED record on *transfer*'s side on *account*, of *amount*, uncommitted.
+def _stage_money_that_moved(transfer, day, amount):
+    """STAGE *amount* moved by *transfer* on *day*, uncommitted, the transfer still Projected.
 
-    The side's money moved on *day* while the transfer stays Projected --
-    ruling **R-BAL140**'s "counted once by its money" drift as it is spelled
-    since plan step ``balance:X-bi-6-4d-2``, where a side's record hangs off
-    the TRANSFER (ruling **R-BAL88**) and no longer off its twin.  The
-    *amount* that moved is the TRANSFER's settled figure, its one home since
-    that step's 4d-4 half (the record carried it until then and states no
-    figure now), stated here as a person typed it.  The status-band rule
-    refuses the dated record at COMMIT, so it exists only inside this save;
-    the caller commits and expects the refusal.  The to-side is the side on
-    *account* in every caller here.
+    Ruling **R-BAL140**'s "counted once by its money" drift: the money moved, and nobody marked
+    the transfer Paid.  The database refuses it at the COMMIT, so it exists only inside this
+    save; the caller commits and expects the refusal.
     """
-    db.session.add(TransactionEntry(
-        income_transfer_id=transfer.id,
-        account_id=account.id,
-        owner_id=transfer.user_id,
-        user_id=transfer.user_id,
-        description="Drift record",
-        purchased_on=day,
-        covers_settlement=True,
-        **settle_day_columns(day),
-    ))
-    db.session.get(Transfer, transfer.id).settled_figure_pair = SettledFigure(
-        amount,
-        ref_cache.movement_figure_source_id(MovementFigureSourceEnum.TYPED),
+    money_writer.record(
+        transfer,
+        (
+            money_writer.NewSide(transfer.from_account_id, None),
+            money_writer.NewSide(transfer.to_account_id, None),
+        ),
+        money_writer.NewEvent(amount, transfer.user_id, own_day=day),
     )
     db.session.flush()
 
@@ -192,9 +176,7 @@ class TestTheSettledHalfComplementsThePlanHalf:
             db.session.get(Transfer, cancelled_moved.id).status_id = (
                 ref_cache.status_id(StatusEnum.CANCELLED)
             )
-            with refused_by_database_rule(
-                r"is not settled but holds 2 payment record",
-            ):
+            with refused_by_database_rule(_NOT_MARKED_PAID):
                 db.session.commit()
             db.session.rollback()
             for status in (StatusEnum.PROJECTED, StatusEnum.CANCELLED):
@@ -223,9 +205,8 @@ class TestTheSettledHalfComplementsThePlanHalf:
 
         Not a member of the partition above: "neither half" is its own claim.
         No door hides a settled payment since step#5217, and the database refuses to hide
-        one holding a side record
-        (``budget.refuse_hiding_a_transfer_holding_money`` in
-        ``app/deleted_row_infrastructure.py``, ruling **R-CC92**).  A ``$0.00`` close
+        one holding money (``fk_financial_events_transfer_not_deleted``, ruling
+        **R-CC92**).  A ``$0.00`` close
         holds none (ruling **R-BAL141**: ``$0.00`` is the absence of one), so it is the
         one the settled half's own ``Transfer.is_deleted`` filter can be asked of.
         That half is the view the loan walk and the escrow guard read
@@ -300,14 +281,12 @@ class TestTheSettledHalfComplementsThePlanHalf:
         neither half: the plan skips a side whose money moved (R-BAL79) and a
         Projected parent failed the status test.
 
-        **The state is REFUSED at commit since plan step
-        ``balance:X-bi-6-4d-2``** (ruling **R-BAL167** class 2): the $900.00
-        hung off the income twin, which no reader reads since, and the side's
-        own DATED record under a Projected transfer is what the status-band
-        rule refuses.  The readers' answers on it -- the walk's (900.00 on
-        03-05, interest 500.00, principal 400.00), the payment history's
-        confirmed 900.00 and the leg's 900.00 contribution -- are not
-        asserted: no commit can leave the state they were asked of.
+        **The state is REFUSED at commit** (ruling **R-BAL167** class 2): the
+        database takes no money under a transfer nobody marked Paid.  The
+        readers' answers on it -- the walk's (900.00 on 03-05, interest
+        500.00, principal 400.00), the payment history's confirmed 900.00 and
+        the leg's 900.00 contribution -- are not asserted: no commit can leave
+        the state they were asked of.
         """
         with app.app_context():
             loan = _loan(seed_user)
@@ -317,11 +296,9 @@ class TestTheSettledHalfComplementsThePlanHalf:
             )
             db.session.commit()
             transfer_id = transfer.id
-            _stage_a_dated_side_record(
-                transfer, loan, _CLOSED_ON, Decimal("900.00"),
-            )
+            _stage_money_that_moved(transfer, _CLOSED_ON, Decimal("900.00"))
 
-            with refused_by_database_rule(_UNSETTLED_DATED) as caught:
+            with refused_by_database_rule(_NOT_MARKED_PAID) as caught:
                 db.session.commit()
             db.session.rollback()
 
@@ -378,12 +355,10 @@ class TestTheContributionFeedCountsADriftOnce:
         """$250.00 planned, $240.00 moved, parent Projected: refused at commit.
 
         The feed read it as ONE confirmed $240.00.  **The state is REFUSED at
-        commit since plan step ``balance:X-bi-6-4d-2``** (ruling **R-BAL167**
-        class 2): the $240.00 hung off the income twin, which no reader reads
-        since, and the side's own DATED record under a Projected transfer
-        (ruling **R-BAL88**) is what the status-band rule refuses.  The
-        feed's answer on it, ``[($240.00, confirmed)]``, is not asserted: no
-        commit can leave the state it was asked of.
+        commit** (ruling **R-BAL167** class 2): the database takes no money
+        under a transfer nobody marked Paid.  The feed's answer on it,
+        ``[($240.00, confirmed)]``, is not asserted: no commit can leave the
+        state it was asked of.
         """
         with app.app_context():
             savings = create_savings_account(
@@ -395,11 +370,9 @@ class TestTheContributionFeedCountsADriftOnce:
             )
             db.session.commit()
             transfer_id = transfer.id
-            _stage_a_dated_side_record(
-                transfer, savings, _CLOSED_ON, Decimal("240.00"),
-            )
+            _stage_money_that_moved(transfer, _CLOSED_ON, Decimal("240.00"))
 
-            with refused_by_database_rule(_UNSETTLED_DATED) as caught:
+            with refused_by_database_rule(_NOT_MARKED_PAID) as caught:
                 db.session.commit()
             db.session.rollback()
 

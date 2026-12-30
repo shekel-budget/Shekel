@@ -25,7 +25,7 @@ from app.models.transfer_template import TransferTemplate
 from app.services import transfer_service
 from app.utils.dates import display_today
 from tests._empty import EMPTY_LIST
-from tests._test_helpers import create_transfer, typed
+from tests._test_helpers import create_transfer
 
 from ._helpers import (
     _add_card,
@@ -261,7 +261,7 @@ class TestACardWithHistoryIsArchivedWithItsPayment:
             card, payment = _retype_into_a_card(auth_client, seed_user)
             first, *later = _live_rows(payment.id)
             transfer_service.settle_transfer(
-                first, seed_user["user"].id, submitted=typed(Decimal("0.00")),
+                first, seed_user["user"].id, submitted=Decimal("0.00"),
             )
             db.session.commit()
             transfer_service.hide_transfer(first, seed_user["user"].id)

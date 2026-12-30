@@ -1,418 +1,141 @@
-"""The settlement RECORD: what a settled row's money came to, and who said so.
+"""What a paid row records is what moved for it, and no copy of a figure on the row.
 
-Plan step **X-au-c3**: *a row is a PLAN -- ``estimated_amount`` priced by
-``amount_source_id`` -- until its money moves, and a RECORD of what moved once it
-has.*  WHAT MOVED is the row's COVERING MOVEMENT -- a row of
-``budget.transaction_entries`` carrying the figure and who wrote it
-(``status_seam._covering``), the record's ONE home
-since plan step ``balance:X-bi-4b-2`` (ruling **R-BAL80**; through
-``X-bi-4b-1`` the row's own ``settled_amount`` / ``settled_basis_id`` carried a
-second copy, written by the seam and, from 4b-1, read by nothing).  It exists
-only while the row is paid: an undo removes it with the day (step#6229; from
-``X-bi-3e-2`` until then a revert kept it un-dated), and the database refuses
-one anywhere else (``test_a_payment_stands_only_under_a_paid_item.py``).
+A row's payment says what the bank took.  A settled row nothing moved for is the ``$0.00`` record
+(ruling **R-BAL82**): an empty envelope closed, or a bill closed at nothing.  Every reader once
+fell back to the row's PLAN there, publishing a forecast as money that had moved (step X-au-c3).
 
-**The reader reads the row's ENTRIES** -- ``row_valuation.settled_figure`` --
-and a settled row holding none is the ``$0.00`` record (ruling **R-BAL82**): a
-movement of nothing is not one, so a close of nothing has no entry.  Its SQL
-twin, ``posting_reads.settled_figure_clause``, had no reader in ``app/`` from
-leaf ``balance:X-bi-6-4a`` until task#3133 deleted it, and its parity
-class here (``TestTheSQLTierReadsTheSameHomeAsPython``) went at
-step#2914 with the stored ledger's readers.  The cases that read a figure pay
-the row (:func:`tests._events.paid`), and the case that once graded the
-reader's REFUSAL of a settled row recording nothing grades its answer.
-
-**The record's invariants are the CONSTRUCTOR's**
-(:class:`app.services.status_seam.Settlement`), and this module is where that
-is graded: a settle door BUILDS a ``Settlement`` to hand the seam, so a
-malformed record cannot be constructed and therefore cannot be written.  Two
-CHECKs stated the storable half of the pairing while the row carried the
-columns -- ``ck_transactions_settled_amount_needs_basis`` (a stored figure
-names its provenance) and ``ck_transactions_settle_day_needs_a_record`` (a row
-asserting a settle DAY records what moved), both IMPLICATIONS after a draft's
-BICONDITIONAL (``ck_transactions_settlement_recorded``) made every revert
-destroy the user's figure -- and went with the columns; the states they
-refused are now either unconstructible (a figure with no writer) or legal (a
-dated close of nothing).
-
-**Every test here is a FIRING CONTROL** (``docs/plans/verification.md`` standard
-4).  A test that merely asserted a rule EXISTS would pass against a rule
-admitting everything, so each one below writes the state the rule is supposed
-to refuse and asserts the refusal, or writes the legitimate state and asserts
-what the reader reads.
-
-The shapes under test, and the real writer each stands for:
-
-* **a figure stating no writer, and a writer stating no figure** -- the
-  constructor invariant, from both sides; a door that writes what moved and
-  forgets who said so is the overload ``actual_amount`` carried;
-* **a settled row asserting a DAY and holding no entry** -- the ``$0.00``
-  record, dated: legal, and read as ``0``;
-* **the whole record together** -- the legitimate act, read off the movement
-  even where the row's plan says otherwise;
-* **entering the settled band with no record at all** -- the seam's own
-  refusal, which is what makes "a settled row states what moved" a property of
-  the seam rather than a convention its callers keep.
+**The record's invariants are the constructor's** (:class:`app.services.status_seam.Settlement`): a
+settle door BUILDS one to hand the seam, so a malformed record cannot be written.  Each refusal
+below writes the state the rule refuses, beside the states it takes.
 """
 
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import text
 
 from app import ref_cache
-from app.enums import (
-    MovementFigureSourceEnum,
-    StatusEnum,
-)
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.ref import TransactionType
-from app.models.amount_ownership import AmountOwnership
 from app.models.transaction import Transaction
 from app.services.row_valuation import settled_figure
-from app.services.status_seam import (
-    Settlement,
-    apply_status_change,
-    recorded_settlement,
-)
-from tests._empty import EMPTY_LIST
-from tests._events import paid
-from tests._test_helpers import (
-    bare_expense_template,
-)
+from app.services.status_seam import Settlement, apply_status_change, recorded_settlement
+from tests._empty import EMPTY_TUPLE
+from tests._events import events_of, paid
+from tests._test_helpers import generate_row_of, make_expense_template
 
-def _make_transaction(seed_user, seed_periods, **overrides):
-    """Return an UNFLUSHED Projected expense row, with *overrides* applied.
 
-    Deliberately bare: these tests write the row's status and closed day
-    directly, because the door helpers exist precisely to make the graded
-    states unreachable and a control that went through them would grade the
-    helper instead of the rule.
-
-    Args:
-        seed_user: The ``seed_user`` fixture payload.
-        seed_periods: The ``seed_periods`` fixture list.
-        **overrides: Column values to set or replace -- the settle day and the
-            status, which are what every test here varies.
-
-    Returns:
-        The unflushed :class:`~app.models.transaction.Transaction`.
-
-    **BARE on purpose; its pricing link is a rule-less definition of the
-    owner's** (plan step ``balance:X-bi-7d-1``).  The subject here is a
-    CONSTRAINT of ``budget.transactions``, and a control that reached the row
-    through a door would grade the door -- so the row is still constructed by
-    hand.  What it stopped being is LINK-LESS: the family's cutover
-    (``X-bi-7d-2``) re-cuts ``ck_transactions_one_pricing_link`` to ``= 1``,
-    so every row staged here names its own definition
-    (:func:`~tests._test_helpers.bare_expense_template`) and carries the
-    paycheck's start as the day it is due and the occurrence it answers --
-    the shape ``one_off.place_row_of`` writes -- unless the case states
-    otherwise.  The link is never the subject.
-    """
-    expense_type = (
-        db.session.query(TransactionType).filter_by(name="Expense").one()
+@pytest.fixture(name="bill")
+def _bill(seed_user, seed_periods):
+    """An open $300.00 bill in the first paycheck."""
+    bill = generate_row_of(
+        make_expense_template(
+            db.session, seed_user, amount="300.00", name="Rent", category_key="Rent",
+        ),
+        seed_periods[0],
     )
-    definition = bare_expense_template(
-        db.session, seed_user, name="Settlement control definition",
-    )
-    fields = {
-        "user_id": seed_periods[0].user_id,
-        "template_id": definition.id,
-        "pay_period_id": seed_periods[0].id,
-        "scenario_id": seed_user["scenario"].id,
-        "series_number": 1,
-        "account_id": seed_user["account"].id,
-        "status_id": ref_cache.status_id(StatusEnum.PROJECTED),
-        "name": "Settlement control",
-        "category_id": seed_user["categories"]["Rent"].id,
-        "transaction_type_id": expense_type.id,
-        "estimated_amount": Decimal("300.00"),
-        "stated_due_date": seed_periods[0].start_date,
-        "occurs_on": seed_periods[0].start_date,
-    }
-    fields.update(overrides)
-    # **The amount-ownership pair is ONE attribute** (plan step X-au-k), so the
-    # figure this builder splats becomes the row's OWNERSHIP at the last
-    # moment -- after every line above that reads it as a column.
-    fields["amount_ownership"] = AmountOwnership.own(fields.pop("estimated_amount"))
-    return Transaction(**fields)
+    db.session.commit()
+    return bill
 
 
-class TestTheRecordIsTheCoveringMovement:
-    """What moved lives on the movement, for a settled row and no other.
+class TestTheRecordIsWhatMoved:
+    """Read for a settled row, and never its plan."""
 
-    The covering movement says what the bank took and who said so.  A dated
-    settled row holding no movement is the ``$0.00`` record (ruling
-    **R-BAL82**) and not a row recording nothing, which is why
-    ``ck_transactions_settle_day_needs_a_record`` went with the row's figure
-    columns at ``X-bi-4b-2``.
-    """
-
-    def test_a_dated_settled_row_holding_no_entry_is_the_zero_record(
-        self, app, seed_user, seed_periods,
+    @pytest.mark.parametrize("says_a_day", [True, False])
+    def test_a_settled_row_nothing_moved_for_is_the_zero_record(
+        self, bill, seed_periods, says_a_day,
     ):
-        """The state ``ck_transactions_settle_day_needs_a_record`` refused: legal now.
+        """``$0.00`` and not the ``$300.00`` it planned, with the day it was closed or none.
 
-        A settled row saying the day it was closed and holding no entry
-        is a close of nothing on that day.  Stored, read as ``0``, and
-        recorded as ``Settlement(None, None)`` -- its entries are its record,
-        and there are none.
+        Written on the row bare, since the door that closes at nothing says a day.  One that says
+        none is ``integrity_check`` DC-11, not this reader's.
         """
-        with app.app_context():
-            txn = _make_transaction(
-                seed_user, seed_periods,
-                status_id=ref_cache.status_id(StatusEnum.DONE),
-                closed_on=seed_periods[0].start_date,
-            )
-            db.session.add(txn)
-            db.session.flush()
+        db.session.execute(
+            text("UPDATE budget.transactions SET status_id = :paid, closed_on = :day "
+                 "WHERE id = :id"),
+            {
+                "paid": ref_cache.status_id(StatusEnum.DONE), "id": bill.id,
+                "day": seed_periods[0].start_date if says_a_day else None,
+            },
+        )
+        db.session.commit()
 
-            assert txn.id is not None
-            assert txn.entries == EMPTY_LIST
-            assert settled_figure(txn) == Decimal("0")
-            assert recorded_settlement(txn) == Settlement(None, None)
-            db.session.rollback()
+        assert events_of(bill) == EMPTY_TUPLE
+        assert settled_figure(bill) == Decimal("0")
+        assert recorded_settlement(bill) == Settlement(None)
 
-    def test_a_settled_row_holding_no_entry_records_zero_and_never_its_plan(
-        self, app, seed_user, seed_periods,
-    ):
-        """The state every settled row was in before X-au-c3, read as ``$0.00``.
+    def test_a_paid_row_is_read_off_its_payment(self, bill, seed_periods):
+        """The $287.31 a person typed, and not the $300.00 planned."""
+        paid(bill, on=seed_periods[0].start_date, amount=Decimal("287.31"))
 
-        Settled with no record and no entry: every reader used to fall back to
-        the row's PLAN here, which is the silent substitution X-au-c3 removed
-        -- a forecast published as a fact about money that has already moved.
-        Through ``X-bi-4a`` the reader REFUSED this row (``AmountUnresolvable``,
-        "records no settlement"); since plan step ``balance:X-bi-4b-1`` the
-        record is the row's entries and a settled row holding none IS the
-        ``$0.00`` record (ruling **R-BAL82**: a movement of nothing is not
-        one, so a close of nothing has no entry), which is what the reader
-        answers.  What this case still grades is the substitution: the answer is
-        ``0``, not the ``$300.00`` plan.
+        assert settled_figure(bill) == Decimal("287.31")
+        assert recorded_settlement(bill) == Settlement(Decimal("287.31"))
 
-        **The row carries no settle DAY**: a settled row with no day is
-        ``integrity_check`` DC-11, not this reader's.
+
+class TestTheConstructorRefuses:
+    """A record that contradicts itself, before any row is reached."""
+
+    @pytest.mark.parametrize("amount", ["-1.00", "-0.01"])
+    def test_a_negative_figure(self, amount):
+        """A settle takes a magnitude; a refund is a negative PURCHASE (bank_import:R-II).
+
+        This is the rule's one home: the share's own CHECK is ``amount <> 0``, so it cannot say.
         """
-        with app.app_context():
-            txn = _make_transaction(
-                seed_user, seed_periods,
-                status_id=ref_cache.status_id(StatusEnum.DONE),
-                closed_on=None,
-            )
-            db.session.add(txn)
-            db.session.flush()
+        with pytest.raises(ValueError, match="negative figure"):
+            Settlement(Decimal(amount))
 
-            assert settled_figure(txn) == Decimal("0")
+    def test_a_figure_somebody_stated_and_there_is_none_of(self):
+        """An envelope's purchases state what it spent, so nobody told the close."""
+        with pytest.raises(ValueError, match="nobody told the settle one"):
+            Settlement(None, stated=True)
 
-    def test_the_whole_record_together_is_read_off_the_movement(
-        self, app, seed_user, seed_periods,
-    ):
-        """The legitimate write, without which the controls above prove nothing.
+    def test_an_account_no_payment_is_booked_on(self):
+        """Each purchase carries its own account."""
+        with pytest.raises(ValueError, match="names no tender"):
+            Settlement(None, account_id=1)
 
-        Settled, dated, and carrying the movement the seam lays: the figure a
-        person typed, read off the movement and not the ``$300.00`` plan.
-        """
-        with app.app_context():
-            txn = _make_transaction(seed_user, seed_periods)
-            db.session.add(txn)
-            db.session.flush()
-            paid(txn, on=seed_periods[0].start_date, amount=Decimal("287.31"))
+    def test_a_stated_figure_carried_on(self):
+        """A carry divides an envelope's budget at what its purchases came to (step X-ax)."""
+        with pytest.raises(ValueError, match="carries nothing forward"):
+            Settlement(Decimal("48.98"), rolled_into=Transaction())
 
-            assert txn.id is not None
-            assert settled_figure(txn) == Decimal("287.31")
-            assert recorded_settlement(txn) == Settlement(
-                Decimal("287.31"), MovementFigureSourceEnum.TYPED,
-            )
-            db.session.rollback()
+    def test_what_a_door_builds_constructs(self):
+        """CONTROL: a payment, one closed at nothing, an envelope's close and its carry."""
+        into = Transaction()
 
-    # ``test_a_figure_with_no_basis_is_refused``, ``test_a_settle_day_with_no_
-    # record_is_refused``, ``test_a_purchases_record_stores_no_figure_and_is_
-    # accepted`` and ``test_an_unsettled_row_carrying_a_figure_is_refused``
-    # graded the two CHECKs over the row's own figure columns and went with
-    # them at plan step ``balance:X-bi-4b-2``: a figure with no writer is
-    # unconstructible (``TestPurchasesIffNoStoredFigure``), a record beside an
-    # unsettled status is the seam's refusal
-    # (``TestTheSeamRefusesAnUnrecordedSettle``), and the ``purchases`` record
-    # is ``Settlement(None, None)`` with no movement (``test_covering_movement``).
-
-
-class TestPurchasesIffNoStoredFigure:
-    """The record's pairing, enforced in ``Settlement``'s constructor.
-
-    A settle door builds a ``Settlement`` to hand the seam, so a malformed
-    record cannot be constructed and therefore cannot be written; these are
-    the negative controls.  (While the row carried its own figure columns a
-    CHECK backstopped the storable half; the constructor is the one home since
-    plan step ``balance:X-bi-4b-2``, and its third rule -- no negative figure
-    -- is graded in ``test_transaction_constraints`` beside the plan's CHECK.)
-
-    **The record's stated field is the figure's SOURCE since plan step
-    X-bi-3e-1** (ruling **R-BAL69**), so the rule reads *a figure names its
-    writer, and a record with no figure names none*.  The two refusals below
-    are the two halves of that biconditional, and ``stated`` is the one
-    reading derived from the source.
-    """
-
-    def test_a_figure_stating_no_writer_is_refused(self, app):
-        """A figure with nobody said to have written it is refused.
-
-        The writer this stands for is a settle that "helpfully" caches the entry
-        sum on the parent -- which is exactly what ``settle_from_entries`` used
-        to do, and what needed ``entry_service`` to re-derive the column on every
-        entry change afterwards: a ``purchases`` record carrying a figure.
-        """
-        with app.app_context():
-            with pytest.raises(ValueError, match="must say who wrote it"):
-                Settlement(amount=Decimal("48.98"), source=None)
-
-    def test_a_writer_with_no_figure_is_refused(self, app):
-        """A record naming a writer and storing no figure is refused.
-
-        The mirror, and the state :func:`app.services.row_valuation.settled_figure`
-        REFUSES to read: answering ``None`` there would send the caller to the
-        row's PLAN, which is the fallback this whole step removes.  Every
-        source member is refused, the settle's own ``resolved`` included.
-        """
-        with app.app_context():
-            for source in MovementFigureSourceEnum:
-                with pytest.raises(ValueError, match="stores no figure"):
-                    Settlement(amount=None, source=source)
-
-    def test_a_stored_figure_may_not_be_carried(self, app):
-        """A record storing a figure of its own cannot name a row it rolled into.
-
-        A carry is an envelope's close, which stores no figure: what it spent
-        is its purchases (plan step balance:X-ax).  A bill paid at a stated
-        figure has no unspent budget to roll.
-        """
-        with app.app_context():
-            with pytest.raises(ValueError, match="carries nothing forward"):
-                Settlement(
-                    amount=Decimal("48.98"),
-                    source=MovementFigureSourceEnum.TYPED,
-                    rolled_into=Transaction(),
-                )
-            # The envelope's own close beside it constructs.
-            assert Settlement(
-                amount=None, source=None, rolled_into=Transaction(),
-            ).rolled_into is not None
-
-    def test_both_legitimate_shapes_construct(self, app):
-        """The accepting cases, without which the two refusals prove nothing."""
-        with app.app_context():
-            stored = Settlement(
-                amount=Decimal("48.98"),
-                source=MovementFigureSourceEnum.RESOLVED,
-            )
-            assert stored.amount == Decimal("48.98")
-
-            from_entries = Settlement(amount=None, source=None)
-            assert from_entries.amount is None
-
-    @pytest.mark.parametrize(
-        ("source", "stated"),
-        [
-            (None, False),
-            (MovementFigureSourceEnum.RESOLVED, False),
-            (MovementFigureSourceEnum.TYPED, True),
-            (MovementFigureSourceEnum.OBSERVED, True),
-        ],
-    )
-    def test_stated_is_a_person_or_the_bank_and_never_the_settle_itself(
-        self, app, source, stated,
-    ):
-        """``stated``: somebody other than the settle said the figure, stated once (X-bi-4b-1).
-
-        A payment into a card reads it (``transfer_service._card_dates``).
-        Somebody is a person (``typed``) or the bank's line (``observed``);
-        the settle's own ``resolved`` pricing is re-derived, and a
-        ``purchases`` record states nothing.  It read ``basis is
-        CORRECTED`` off the row's own basis column through ``X-bi-4a``, and
-        a ``basis`` property derived from the source answered the seam's
-        column write through ``X-bi-4b-1``; both went at ``X-bi-4b-2``.
-        """
-        with app.app_context():
-            record = Settlement(
-                amount=None if source is None else Decimal("48.98"),
-                source=source,
-            )
-            assert record.stated is stated
-
-    # ``test_the_reader_refuses_a_record_written_around_the_rule`` -- a
-    # ``derived`` record with no stored figure, which ``settled_figure`` refused
-    # rather than reading the plan -- is DELETED with its subject at plan step
-    # ``balance:X-bi-4b-1``: the reader no longer reads the row's columns, so
-    # a record "written around the rule" in them is invisible to it, and what
-    # it reads (the entries) has no malformed shape to refuse.  The
-    # constructor's own two refusals above are the whole of the guard now.
+        assert Settlement(Decimal("48.98"), stated=True, account_id=1).amount == Decimal("48.98")
+        assert Settlement(Decimal("0.00"), stated=True).amount == Decimal("0.00")
+        assert Settlement(None).amount is None
+        assert Settlement(None, rolled_into=into).rolled_into is into
 
 
 class TestTheSeamRefusesAnUnrecordedSettle:
     """Entering the settled band with no record is a programming error."""
 
-    def test_entering_the_band_with_no_settlement_is_refused(self, app, seed_user, seed_periods):
+    def test_entering_the_band_with_no_settlement_is_refused(self, bill):
         """The seam demands a record, so no door can settle a row silently.
 
-        A ``ValueError`` rather than a ``ValidationError``: no form can express
-        it, so it is a mistake at the call site and not a user's.  Without this
-        the door would write the status alone and the row would land dated with
-        no movement -- a close of nothing published as the row's money, and
-        before this step worse than that, because the reader fell back to the
-        plan and published a forecast as a fact.
+        A ``ValueError`` rather than a ``ValidationError``: no form can express it, so it is a
+        mistake at the call site and not a user's.  Without it the door would write the status
+        alone, a close of nothing published as the row's money.
         """
-        with app.app_context():
-            txn = _make_transaction(seed_user, seed_periods)
-            db.session.add(txn)
-            db.session.flush()
-            status_before = txn.status_id
+        with pytest.raises(ValueError, match="no settlement record"):
+            apply_status_change(bill, ref_cache.status_id(StatusEnum.DONE))
 
-            with pytest.raises(ValueError, match="no settlement record"):
-                apply_status_change(
-                    txn, ref_cache.status_id(StatusEnum.DONE),
-                )
+        assert bill.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+        assert bill.closed_on is None
 
-            # A refused call leaves the row untouched, which is the ordering the
-            # seam's own refusals are placed for.
-            assert txn.status_id == status_before
-            assert txn.closed_on is None
-            db.session.rollback()
-
-    def test_a_record_offered_for_an_unsettled_status_is_refused(
-        self, app, seed_user, seed_periods,
-    ):
+    def test_a_record_offered_for_an_unsettled_status_is_refused(self, bill, seed_periods):
         """The other direction: a row records what moved only while it is settled.
 
-        A ``ValidationError`` here rather than a ``ValueError``, because it is
-        the twin of the settle-day refusal and reaches the route as a 400.
+        A ``ValidationError``, because it is the twin of the settle-day refusal and reaches the
+        route as a 400.
         """
-        with app.app_context():
-            txn = _make_transaction(seed_user, seed_periods)
-            db.session.add(txn)
-            db.session.flush()
-            paid(txn, on=seed_periods[0].start_date)
+        paid(bill, on=seed_periods[0].start_date)
 
-            with pytest.raises(ValidationError, match="not a settled status"):
-                apply_status_change(
-                    txn, ref_cache.status_id(StatusEnum.PROJECTED),
-                    settlement=Settlement(
-                        amount=Decimal("300.00"),
-                        source=MovementFigureSourceEnum.RESOLVED,
-                    ),
-                )
-            db.session.rollback()
-
-
-# ``TestTheUpgradeRefusesASettledRowWithNoFigure`` -- two cases that renamed
-# ``settled_amount`` back to ``actual_amount`` to drive migration
-# ``e4b8a71c0f36``'s pre-flight ``refuse_settled_rows_without_a_plan`` -- was
-# DELETED at plan step ``balance:X-bi-4b-2`` (developer ruling R-BAL84,
-# 2026-09-20): its staged input, the row's own figure column, cannot be built
-# at head once migration ``45f10b870c8b`` deletes it.  **That pre-flight is
-# UNGRADED at head**: it runs only on an old-dump restore (the test template
-# replays the chain from base over an empty database, where it refuses
-# nothing), and no test at head drives it.  What head grades instead is the
-# state it refused, a settled row storing no figure, which is the ``$0.00``
-# record now (``TestTheRecordIsTheCoveringMovement::
-# test_a_settled_row_holding_no_entry_records_zero_and_never_its_plan``), and
-# that ``45f10b870c8b``'s downgrade rebuilds the column the pre-flight read
-# from the movements exactly (``test_the_record_is_its_movements``).
+        with pytest.raises(ValidationError, match="not a settled status"):
+            apply_status_change(
+                bill, ref_cache.status_id(StatusEnum.PROJECTED),
+                settlement=Settlement(Decimal("300.00")),
+            )

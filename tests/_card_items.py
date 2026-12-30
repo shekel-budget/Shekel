@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from decimal import Decimal
 
-from app.enums import CardItemKindEnum, MovementFigureSourceEnum
+from app.enums import CardItemKindEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
@@ -21,7 +21,6 @@ from app.services.card_cash_back import REDEEMED_BY_HAND, Redemption, place_rede
 from app.services.card_item import card_item_for, held_item
 from app.services.entry_service import update_entry
 from app.services.one_off import place_row_of
-from app.services.stated_figure import StatedFigure
 from app.services.one_time_answer import NOT_ASKED
 from tests._events import bought, paid, purchases_of
 from tests._review_pass import a_scope
@@ -188,9 +187,7 @@ def redeemed_by_hand(seed_user, card, amount, *, on):
         card, a_scope(seed_user, card).period_holding(on, "this redemption"),
         Redemption(
             on=on,
-            paid_out=StatedFigure(
-                amount=Decimal(amount), source=MovementFigureSourceEnum.TYPED,
-            ),
+            paid_out=Decimal(amount),
             description=REDEEMED_BY_HAND,
             posted=None,
         ),

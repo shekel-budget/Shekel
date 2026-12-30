@@ -97,7 +97,7 @@ class TestACardDoesWhatItsActSays:
         ]))
 
         assert payload["matches"] == [{
-            "lines": ["7:2026-06-10"],
+            "line": "7:2026-06-10",
             "rows": ["transaction:1:100.00:2", "transaction:2:2473.38:2"],
             "consent": "0.04@transaction:2:2473.38:2",
         }]
@@ -114,10 +114,7 @@ class TestACardDoesWhatItsActSays:
             ("rows-7", "transaction:1:100.00:2"),
         ]))
 
-        assert payload["matches"] == [{
-            "lines": [],
-            "rows": ["transaction:1:100.00:2"],
-        }]
+        assert payload["matches"] == [{"rows": ["transaction:1:100.00:2"]}]
 
     def test_a_pressed_income_card_becomes_an_income(self):
         """Ruling **bank_import:R-GW**: one id and nothing to unpack."""

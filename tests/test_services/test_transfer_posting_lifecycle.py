@@ -60,7 +60,6 @@ from tests._the_only import the_only
 from tests._records_oracle import settled_transfer_effect
 from tests._test_helpers import (
     create_account_of_type,
-    typed,
 )
 
 
@@ -387,7 +386,7 @@ class TestZeroCorrectionWithdrawsTheLegs:
             db.session.commit()
 
             transfer_service.update_transfer(
-                transfer.id, user_id, figure=typed(Decimal("0.00")),
+                transfer.id, user_id, figure=Decimal("0.00"),
             )
             db.session.commit()
 
@@ -472,7 +471,7 @@ class TestSettleWithActualSameCall:
             db.session.commit()
 
             # Settle and record the actual in ONE call (the trap).
-            _settle(transfer, user_id, figure=typed(Decimal("88.00")))
+            _settle(transfer, user_id, figure=Decimal("88.00"))
             db.session.commit()
 
             nets = _family_nets(transfer, scenario_id)

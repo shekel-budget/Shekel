@@ -5,21 +5,20 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum, TxnTypeEnum
+from app.enums import StatusEnum, TxnTypeEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import status_seam, transaction_service
 from app.services.row_valuation import settled_contribution, settled_figure
 from app.services.amount_ownership import state_own_amount
 from tests._empty import EMPTY_LIST
-from tests._events import in_balance
+from tests._events import BankDay, HowKnown, in_balance, payment_of
 from tests._ledger_rows import an_assertion
 from tests._test_helpers import (
     amount_basis_for,
     generate_row_of,
     priced_alone,
     settlement_if_settling,
-    typed,
 )
 
 from ._helpers import _make_entry, _make_template
@@ -64,21 +63,21 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
             )
             transaction_service.apply_requested_status(
                 txn, txn.status_id,
-                stated=transaction_service.StatedRecord(figure=typed(Decimal("245.32"))),
+                stated=transaction_service.StatedRecord(figure=Decimal("245.32")),
             )
             db.session.flush()
-            assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
-                Decimal("245.32"), MovementFigureSourceEnum.TYPED,
+            assert status_seam.recorded_settlement(txn) == (
+                status_seam.Settlement(Decimal("245.32"))
             )
-            (payment,) = txn.covering_movements
-            assert payment.settled_on == seed_periods[0].start_date
-            assert payment.reconciled_by_id is not None
+            assert payment_of(txn).side.bank_day == BankDay(
+                seed_periods[0].start_date, HowKnown.BALANCE,
+            )
 
             self._revert(txn)
             db.session.flush()
 
             assert txn.closed_on is None
-            assert txn.entries == EMPTY_LIST
+            assert txn.shares == EMPTY_LIST
             assert status_seam.recorded_settlement(txn) is None
             assert settled_figure(txn) is None
 
@@ -91,7 +90,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
         with app.app_context():
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
-            self._settle(txn, submitted=typed(Decimal("245.32")))
+            self._settle(txn, submitted=Decimal("245.32"))
             db.session.flush()
 
             self._revert(txn)
@@ -101,8 +100,8 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
             booked_a_human_figure = self._settle(txn)
             db.session.flush()
 
-            assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
-                Decimal("610.00"), MovementFigureSourceEnum.RESOLVED,
+            assert status_seam.recorded_settlement(txn) == (
+                status_seam.Settlement(Decimal("610.00"))
             )
             assert settled_figure(txn) == Decimal("610.00")
             assert txn.estimated_amount == Decimal("610.00")
@@ -120,7 +119,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
         with app.app_context():
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
-            self._settle(txn, submitted=typed(Decimal("245.32")))
+            self._settle(txn, submitted=Decimal("245.32"))
             db.session.flush()
             self._revert(txn)
             db.session.flush()
@@ -141,8 +140,8 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
             txn = generate_row_of(template, seed_periods[0])
             self._settle(txn)
             db.session.flush()
-            assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
-                Decimal("500.00"), MovementFigureSourceEnum.RESOLVED,
+            assert status_seam.recorded_settlement(txn) == (
+                status_seam.Settlement(Decimal("500.00"))
             )
 
             self._revert(txn)
@@ -155,8 +154,8 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
             self._settle(txn)
             db.session.flush()
 
-            assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
-                Decimal("610.00"), MovementFigureSourceEnum.RESOLVED,
+            assert status_seam.recorded_settlement(txn) == (
+                status_seam.Settlement(Decimal("610.00"))
             )
 
     def test_a_reverted_purchases_row_re_sums_its_entries(self, app, seed_user, seed_periods):
@@ -173,10 +172,8 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
 
             self._settle(txn)
             db.session.flush()
-            assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
-                None, None,
-            )
-            assert txn.covering_movements == EMPTY_LIST
+            assert status_seam.recorded_settlement(txn) == status_seam.Settlement(None)
+            assert txn.payments == EMPTY_LIST
             assert settled_figure(txn) == Decimal("40.00")
 
             self._revert(txn)
@@ -184,23 +181,21 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
             # The row has no payment of its own to take: its purchases are the
             # record, and they stand (rulings **R-BAL82**, **R-BAL375**).
             assert status_seam.recorded_settlement(txn) is None
-            assert txn.covering_movements == EMPTY_LIST
+            assert txn.payments == EMPTY_LIST
             assert settled_figure(txn) is None
 
             _make_entry(txn.id, "12.50", "Store B")
             db.session.flush()
             # ``_make_entry`` inserts by parent ID rather than through the
-            # relationship, so ``txn.entries`` is still the collection the
+            # relationship, so ``txn.shares`` is still the collection the
             # FIRST settle loaded.  Expiring it is what a second REQUEST does
             # for free, and the re-sum is the thing under test.
-            db.session.expire(txn, ["entries"])
+            db.session.expire(txn, ["shares"])
             self._settle(txn)
             db.session.flush()
 
             assert settled_figure(txn) == Decimal("52.50")
-            assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
-                None, None,
-            )
+            assert status_seam.recorded_settlement(txn) == status_seam.Settlement(None)
 
     def test_a_reverted_row_that_is_then_cancelled_counts_nothing(
         self, app, seed_user, seed_periods,
@@ -209,7 +204,7 @@ class TestAnUndoTakesWhatMovedWithTheAssertion:
         with app.app_context():
             template = _make_template(seed_user)
             txn = generate_row_of(template, seed_periods[0])
-            self._settle(txn, submitted=typed(Decimal("245.32")))
+            self._settle(txn, submitted=Decimal("245.32"))
             db.session.flush()
             self._revert(txn)
             status_seam.apply_status_change(

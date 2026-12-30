@@ -57,17 +57,18 @@ the LOAN-ORIGINATION arm, and a revision declares it like any other
 (:data:`LOAN_ORIGINATION_ARM`).  And where the governing record names a balance
 the owner typed, its day is that balance's (:data:`NAMED_BALANCE_ARM`, step#7251).
 
-The invariant spans SEVEN tables and two directions, so PostgreSQL cannot
+The invariant spans EIGHT tables and two directions, so PostgreSQL cannot
 state it as a row-level CHECK:
 
-* a MOVEMENT may not move back past its account's opening
-  (``budget.transaction_entries``, which carries ``account_id`` and
-  ``settled_on``; ``budget.transactions`` too until step#6236, for the copy of
-  its payment's day a bill's row then held);
+* a SIDE's money may not be said to have moved on or before its account's opening
+  (``budget.financial_event_sides``, and the event's own day, by which a tick alone is read;
+  :mod:`._stated_day`).  Until step#7254 this was the MOVEMENT rule, over
+  ``budget.transaction_entries``, whose rows held a day whoever said it (:mod:`._movement`);
 * a MATCHED BANK LINE may not be dated on or before its account's opening
   (plan step **balance:X-f3c-2b-2b**).  **This is not implied by the movement
-  rule and the difference is a money defect**: a match settles every member on
-  the LATEST of its bank days, so a group holding one pre-opening line and one
+  rule and the difference is a money defect**: a side a line explains holds no day of its
+  own, since it is read off the line.  Under the tables step#7254 replaced, a match settled
+  every member on the LATEST of its bank days, so a group holding one pre-opening line and one
   later line settles after the books open and passes the movement arm
   untouched -- while the earlier line's money is inside the opening equity and
   inside a settled row at once.  Measured on a restored production clone
@@ -76,14 +77,13 @@ state it as a row-level CHECK:
   ``$689.16``, accepted.
 
   **It takes TWO attachments, and the second is what makes the claim above
-  true.**  The FACT lives on ``budget.statement_match_members`` and the DAY on
+  true.**  The FACT lives on ``budget.statement_matches`` and the DAY on
   ``budget.bank_statement_lines``, so either can move without the other -- and
-  a trigger on the members table alone left
+  a trigger on the match's table alone left
   ``UPDATE budget.bank_statement_lines SET posted_on = '2020-01-01'`` on an
   already-matched line committing cleanly into the forbidden state.  Found by
   adversarial design review 2026-08-31, against the very paragraph above that
-  claims no client can store it.  The movement arm has no such hole because
-  ``settled_on`` sits on the table its trigger is attached to;
+  claims no client can store it;
 * an account's GOVERNING opening may not sit on or after a movement OR a
   matched line that already exists (``budget.account_openings``) -- stated
   over the rows that survive an event rather than over the row written, so
@@ -133,15 +133,15 @@ or removed in the SAME transaction, which is exactly what the account-10 repair
 (**N-379**) does.  An immediate trigger would refuse that by statement order.
 
 **The service layer states the same rule in WORDS, and that pairing is the
-established shape here** -- ``ck_transaction_entries_positive_amount`` beside
+established shape here** -- ``ck_financial_event_shares_amount_real_nonzero`` beside
 ``entry_service``'s refusal of a purchase worth nothing (ruling
 ``bank_import:R-II``).
 :func:`app.services.cash_ledger.reject_movement_before_books_open` is the
 sentence a date box gets; this is why a bulk ``UPDATE``, a raw statement, a
 psql session or a writer nobody enumerated cannot produce the state anyway.
 
-SIX files call these builders (a grep of the three builders' names under
-``migrations/`` and ``scripts/``, task#3960), exactly as
+These files call these builders (a grep of the three builders' names under
+``migrations/`` and ``scripts/``), exactly as
 :mod:`app.audit_infrastructure` is used -- but they do **not** all produce
 identical infrastructure, and that difference is deliberate:
 
@@ -150,7 +150,9 @@ identical infrastructure, and that difference is deliberate:
    restatement, ``d1f6a83c9e47`` passes the movement and matched-line arms
    after its own census, ``e5b2c8a41f73`` passes those and the loan arm after
    its own, and ``f0efafc440bd`` passes :data:`RECORDED_MONEY_ARM` in the movement
-   arm's place, with no census: it grades fewer rows.
+   arm's place, with no census: it grades fewer rows.  ``b41f7e29d6c8`` adds
+   :data:`NAMED_BALANCE_ARM`, and ``e4a91c6d7f38`` puts :data:`STATED_DAY_ARM` and
+   :data:`LINE_OF_A_MATCH_ARM` in the places of the two whose tables it drops.
    A revision names a LITERAL tuple, never :data:`ALL_ARMS` -- see that
    constant for what letting the module choose was measured to cost.
 2. A revision that installs NO arm and only re-states function BODIES:
@@ -190,22 +192,22 @@ which runs the checks in place rather than deferring them; it is what
 index and dropping a NOT NULL.
 
 **THE COMMON CASE OF THIS IS GONE, and how it was closed is the point.**  The
-movement trigger carries ``WHEN (NEW.settled_on IS NOT NULL)``, which is the
-guard that used to be its function's first line.  An early ``RETURN`` in the
-body cannot stop an event being QUEUED -- the queue happens at statement time
-and the body runs at COMMIT -- so every Projected row this app writes used to
+movement trigger carried ``WHEN (NEW.settled_on IS NOT NULL)``, the guard that used to be
+its function's first line, and the side's carries its own for the same reason.  An early
+``RETURN`` in the body cannot stop an event being QUEUED -- the queue happens at statement
+time and the body runs at COMMIT -- so every Projected row this app writes used to
 reserve ``budget.transactions`` against DDL for the rest of its transaction.
 It cost two CI failures before it was found: ``recurrence:R17``'s
 ``test_dc06_detects_two_rows_answering_one_occurrence`` on the merge, and two
 audit-trigger benchmarks in ``tests/test_performance`` -- a directory
 ``pytest.ini`` excludes from the ordinary run, so no local suite can see it.
-**What remains is a row that really does carry a settle day**, which is the
+**What remains is a row whose owner said something of its day**, which is the
 only kind the rule was ever going to check.
 
 **The case a reader will NOT think of is a MIGRATION**, and it is the norm here
 rather than the exception: this project puts one-time backfills in the Alembic
 revision that changes the schema, so a revision that alters
-``budget.transaction_entries`` AND writes movement
+``budget.financial_event_sides`` AND writes its
 rows in the same transaction is the ordinary shape -- and it fails with
 ``ObjectInUse`` naming the table, not with the message
 :func:`app.services.cash_ledger.reject_movement_before_books_open` gives.
@@ -213,7 +215,7 @@ Order the DDL first, or drain with ``SET CONSTRAINTS ALL IMMEDIATE``.  The
 stored ledger's deferred ``ck_account_postings_balanced`` had the same property
 until step#2915 dropped it.
 
-**Caller contract: all EIGHT tables must already exist**, and that includes
+**Caller contract: every table its arms name must already exist**, and that includes
 ``budget.bank_statement_lines`` -- ``apply_opening_functions`` creates a body
 naming it -- and, with the loan-origination arm, ``budget.loan_params``,
 ``budget.accounts`` and ``ref.account_types``.
@@ -233,16 +235,16 @@ exist``.
 So the tables split into two groups, and saying which is the point:
 
 * ``budget.account_openings`` IS checked, and so are the three the
-  loan-origination arm reads.  The books-day body
-  (``_base._create_opened_on_sql``) is ``LANGUAGE sql STABLE`` and selects
+  loan-origination arm reads and the two of events and sides.  The books-day body
+  (``_base._create_opened_on_sql``) and a side's stated day
+  (``_stated_day._CREATE_SIDE_STATED_DAY_SQL``) are ``LANGUAGE sql STABLE`` and select
   from them, so applying this module without one of them fails loudly at the
   second statement -- the right signal.
-* ``budget.transaction_entries``,
-  ``budget.statement_match_members`` and ``budget.bank_statement_lines`` are
-  NOT.  Every body naming them is ``plpgsql``, so applying early succeeds
-  silently and surfaces later as a missing relation raised out of a deferred
-  trigger at COMMIT -- the failure mode furthest from its cause, and the one
-  this module argues twice that it exists to avoid.
+* ``budget.statement_matches`` and ``budget.bank_statement_lines`` are
+  NOT, nor are the two tables the older arms read.  Every body naming them is
+  ``plpgsql``, so applying early succeeds silently and surfaces later as a missing
+  relation raised out of a deferred trigger at COMMIT -- the failure mode furthest from its
+  cause, and the one this module argues twice that it exists to avoid.
 
 *The correction above needed correcting: its first draft said every body here
 is plpgsql "except ``budget.books_hold``, which names no table", which
@@ -269,11 +271,13 @@ from typing import Callable
 from ._base import (
     ALL_ARMS,
     KNOWN_ARMS,
+    LINE_OF_A_MATCH_ARM,
     LOAN_ORIGINATION_ARM,
     MATCHED_LINE_ARM,
     MOVEMENT_ARM,
     NAMED_BALANCE_ARM,
     RECORDED_MONEY_ARM,
+    STATED_DAY_ARM,
     GOVERNING_ORDER_SQL,
     _BOOKS_HOLD_FUNCTION,
     _CREATE_BOOKS_HOLD_SQL,
@@ -281,6 +285,15 @@ from ._base import (
     _OPENINGS_TABLE,
     _create_opened_on_sql,
     _drop_trigger_sql,
+)
+from ._line_of_a_match import (
+    LINE_OF_A_MATCH_DAYS_SQL,
+    _CREATE_LINE_PREDICATE_SQL,
+    _CREATE_MATCH_FUNC_SQL,
+    _CREATE_MATCH_TRIGGER_SQL,
+    _MATCH_FUNCTION,
+    _MATCH_TRIGGER,
+    _MATCHES_TABLE,
 )
 from ._loan_origination import (
     _ACCOUNT_KIND_FUNCTION,
@@ -323,20 +336,33 @@ from ._movement import (
     _tables_graded,
 )
 from ._openings import (
-    _CREATE_MATCHED_LINES_PREDICATE_SQL,
     _CREATE_OPENING_TRIGGER_SQL,
     _MATCHED_LINES_PREDICATE_FUNCTION,
     _OPENING_FUNCTION,
     _OPENING_PREDICATE_FUNCTION,
     _OPENING_TRIGGER,
+    _create_matched_lines_predicate_sql,
     _create_opening_func_sql,
     _create_opening_predicate_sql,
     _openings_predicates_for,
+)
+from ._stated_day import (
+    SIDE_STATED_DAY_FUNCTION,
+    STATED_DAYS_SQL,
+    _CREATE_SIDE_FUNC_SQL,
+    _CREATE_SIDE_STATED_DAY_SQL,
+    _CREATE_SIDE_TRIGGERS_SQL,
+    _EVENTS_TABLE,
+    _SIDE_FUNCTION,
+    _SIDE_TRIGGER,
+    _SIDES_TABLE,
 )
 
 __all__ = [
     "ALL_ARMS",
     "GOVERNING_ORDER_SQL",
+    "LINE_OF_A_MATCH_ARM",
+    "LINE_OF_A_MATCH_DAYS_SQL",
     "LOAN_ORIGINATION_ARM",
     "MATCHED_LINE_ARM",
     "MATCHED_LINE_DAYS_SQL",
@@ -345,6 +371,9 @@ __all__ = [
     "RECORDED_DAYS_SQL",
     "RECORDED_MONEY_ARM",
     "SETTLED_MOVEMENTS_SQL",
+    "SIDE_STATED_DAY_FUNCTION",
+    "STATED_DAYS_SQL",
+    "STATED_DAY_ARM",
     "apply_opening_functions",
     "apply_opening_infrastructure",
     "remove_opening_infrastructure",
@@ -412,15 +441,11 @@ def apply_opening_infrastructure(
             :func:`remove_opening_infrastructure`.
     """
     apply_opening_functions(executor, arms=arms)
-    for table in _MOVEMENT_TABLES:
-        executor(_drop_trigger_sql(_MOVEMENT_TRIGGER, table))
-        if table in _tables_graded(arms):
-            executor(_create_movement_trigger_sql(table))
-    executor(_drop_trigger_sql(_MATCH_MEMBER_TRIGGER, _MATCH_MEMBERS_TABLE))
-    executor(_drop_trigger_sql(_LINE_DAY_TRIGGER, _BANK_LINES_TABLE))
-    if MATCHED_LINE_ARM in arms:
-        executor(_CREATE_MATCH_MEMBER_TRIGGER_SQL)
-        executor(_CREATE_LINE_DAY_TRIGGER_SQL)
+    _drop_row_set_triggers(executor)
+    for table in _tables_graded(arms):
+        executor(_create_movement_trigger_sql(table))
+    for statement in _row_set_triggers_for(arms):
+        executor(statement)
     executor(_drop_trigger_sql(_OPENING_TRIGGER, _OPENINGS_TABLE))
     executor(_CREATE_OPENING_TRIGGER_SQL)
     _drop_loan_origination_triggers(executor)
@@ -428,12 +453,52 @@ def apply_opening_infrastructure(
         executor(_CREATE_LOAN_TERMS_TRIGGER_SQL)
         executor(_CREATE_ACCOUNT_KIND_TRIGGER_SQL)
         executor(_CREATE_TYPE_KIND_TRIGGER_SQL)
-    if not _tables_graded(arms):
-        _drop_movement_functions(executor)
-    if MATCHED_LINE_ARM not in arms:
-        _drop_matched_line_functions(executor)
+    _drop_recorded_day_functions(executor, kept=arms)
+    _drop_matched_line_functions(executor, kept=arms)
     if LOAN_ORIGINATION_ARM not in arms:
         _drop_loan_origination_functions(executor)
+
+
+def _drop_row_set_triggers(executor: Callable[[str], object]) -> None:
+    """Drop the triggers of every arm with a row set, whichever of them the database holds.
+
+    ``IF EXISTS`` covers the TABLE as well as the trigger, so an arm of tables this
+    database has not made yet, or has dropped, costs a notice.
+
+    Args:
+        executor: Same contract as :func:`apply_opening_infrastructure`.
+    """
+    for table in _MOVEMENT_TABLES:
+        executor(_drop_trigger_sql(_MOVEMENT_TRIGGER, table))
+    executor(_drop_trigger_sql(_SIDE_TRIGGER, _SIDES_TABLE))
+    executor(_drop_trigger_sql(_SIDE_TRIGGER, _EVENTS_TABLE))
+    executor(_drop_trigger_sql(_MATCH_MEMBER_TRIGGER, _MATCH_MEMBERS_TABLE))
+    executor(_drop_trigger_sql(_MATCH_TRIGGER, _MATCHES_TABLE))
+    executor(_drop_trigger_sql(_LINE_DAY_TRIGGER, _BANK_LINES_TABLE))
+
+
+def _row_set_triggers_for(arms: "tuple[str, ...]") -> "tuple[str, ...]":
+    """Return the ``CREATE`` of each trigger *arms* attaches to a row set, but the movements'.
+
+    A matched line's own day is graded under either of the two arms that bound one, by the
+    same trigger, which asks whichever predicate the arm installed.
+
+    Args:
+        arms: The arms being installed -- see :data:`ALL_ARMS`.
+
+    Returns:
+        The statements, in the order to run them.
+    """
+    statements: "tuple[str, ...]" = ()
+    if STATED_DAY_ARM in arms:
+        statements += _CREATE_SIDE_TRIGGERS_SQL
+    if MATCHED_LINE_ARM in arms:
+        statements += (_CREATE_MATCH_MEMBER_TRIGGER_SQL,)
+    if LINE_OF_A_MATCH_ARM in arms:
+        statements += (_CREATE_MATCH_TRIGGER_SQL,)
+    if {MATCHED_LINE_ARM, LINE_OF_A_MATCH_ARM}.intersection(arms):
+        statements += (_CREATE_LINE_DAY_TRIGGER_SQL,)
+    return statements
 
 
 def apply_opening_functions(
@@ -493,7 +558,8 @@ def apply_opening_functions(
     if not _openings_predicates_for(arms):
         raise ValueError(
             "apply_opening_functions: at least one arm with a row set "
-            f"({RECORDED_MONEY_ARM!r}, {MOVEMENT_ARM!r} or {MATCHED_LINE_ARM!r}) is "
+            f"({STATED_DAY_ARM!r}, {LINE_OF_A_MATCH_ARM!r}, or an older revision's "
+            f"{RECORDED_MONEY_ARM!r}, {MOVEMENT_ARM!r} or {MATCHED_LINE_ARM!r}) is "
             "required, and "
             f"{arms!r} names none.  Without one the openings dispatcher would "
             "have an empty IF block, which is not valid PL/pgSQL, and "
@@ -503,48 +569,94 @@ def apply_opening_functions(
         )
     executor(_CREATE_BOOKS_HOLD_SQL)
     executor(_create_opened_on_sql(arms))
-    if _tables_graded(arms):
-        executor(_CREATE_MOVEMENT_FUNC_SQL)
-        executor(_create_opening_predicate_sql(arms))
-    if MATCHED_LINE_ARM in arms:
-        executor(_CREATE_MATCHED_LINE_PREDICATE_SQL)
-        executor(_CREATE_MATCH_MEMBER_FUNC_SQL)
-        executor(_CREATE_LINE_DAY_FUNC_SQL)
-        executor(_CREATE_MATCHED_LINES_PREDICATE_SQL)
+    for statement in _row_set_functions_for(arms):
+        executor(statement)
     executor(_create_opening_func_sql(arms))
     if LOAN_ORIGINATION_ARM in arms:
         executor(_create_account_kind_func_sql(arms))
         executor(_create_type_kind_func_sql(arms))
 
 
-def _drop_movement_functions(executor: Callable[[str], object]) -> None:
-    """Drop the MOVEMENT arm's functions, innermost caller last.
+def _row_set_functions_for(arms: "tuple[str, ...]") -> "tuple[str, ...]":
+    """Return the ``CREATE`` of each function the row sets of *arms* need.
+
+    A side's stated day comes before the predicate that reads it, and each predicate before
+    the trigger function that asks it.
+
+    Args:
+        arms: The arms being installed -- see :data:`ALL_ARMS`.
+
+    Returns:
+        The statements, in the order to run them.
+    """
+    statements: "tuple[str, ...]" = ()
+    if _tables_graded(arms):
+        statements += (_CREATE_MOVEMENT_FUNC_SQL, _create_opening_predicate_sql(arms))
+    if STATED_DAY_ARM in arms:
+        statements += (
+            _CREATE_SIDE_STATED_DAY_SQL, _CREATE_SIDE_FUNC_SQL,
+            _create_opening_predicate_sql(arms),
+        )
+    if MATCHED_LINE_ARM in arms:
+        statements += (
+            _CREATE_MATCHED_LINE_PREDICATE_SQL, _CREATE_MATCH_MEMBER_FUNC_SQL,
+            _CREATE_LINE_DAY_FUNC_SQL, _create_matched_lines_predicate_sql(arms),
+        )
+    if LINE_OF_A_MATCH_ARM in arms:
+        statements += (
+            _CREATE_LINE_PREDICATE_SQL, _CREATE_MATCH_FUNC_SQL,
+            _CREATE_LINE_DAY_FUNC_SQL, _create_matched_lines_predicate_sql(arms),
+        )
+    return statements
+
+
+def _drop_recorded_day_functions(
+    executor: Callable[[str], object], *, kept: "tuple[str, ...]" = (),
+) -> None:
+    """Drop the functions of the arms that grade a day somebody recorded, innermost last.
+
+    The two arms ask the openings side one question under one name, so that predicate goes
+    only when neither is kept.
 
     Args:
         executor: Same contract as :func:`apply_opening_infrastructure`.
+        kept: The arms whose functions stay.
     """
-    executor(f"DROP FUNCTION IF EXISTS {_MOVEMENT_FUNCTION}()")
-    executor(
-        f"DROP FUNCTION IF EXISTS {_OPENING_PREDICATE_FUNCTION}(INTEGER)"
-    )
+    if not _tables_graded(kept):
+        executor(f"DROP FUNCTION IF EXISTS {_MOVEMENT_FUNCTION}()")
+    if STATED_DAY_ARM not in kept:
+        executor(f"DROP FUNCTION IF EXISTS {_SIDE_FUNCTION}()")
+        executor(f"DROP FUNCTION IF EXISTS {SIDE_STATED_DAY_FUNCTION}(INTEGER)")
+    if not _tables_graded(kept) and STATED_DAY_ARM not in kept:
+        executor(
+            f"DROP FUNCTION IF EXISTS {_OPENING_PREDICATE_FUNCTION}(INTEGER)"
+        )
 
 
-def _drop_matched_line_functions(executor: Callable[[str], object]) -> None:
-    """Drop the MATCHED-LINE arm's functions, innermost caller last.
+def _drop_matched_line_functions(
+    executor: Callable[[str], object], *, kept: "tuple[str, ...]" = (),
+) -> None:
+    """Drop the functions of the arms that grade a matched line, innermost caller last.
 
-    The two thin trigger functions first, then the openings-side predicate,
-    then the per-line predicate both of the others reach.
+    Each arm's trigger function first; then, when neither arm is kept, what both share by
+    name: the line's own trigger function, the openings-side predicate and the per-line one
+    the others reach.
 
     Args:
         executor: Same contract as :func:`apply_opening_infrastructure`.
+        kept: The arms whose functions stay.
     """
-    executor(f"DROP FUNCTION IF EXISTS {_MATCH_MEMBER_FUNCTION}()")
-    executor(f"DROP FUNCTION IF EXISTS {_LINE_DAY_FUNCTION}()")
-    executor(
-        "DROP FUNCTION IF EXISTS "
-        f"{_MATCHED_LINES_PREDICATE_FUNCTION}(INTEGER)"
-    )
-    executor(f"DROP FUNCTION IF EXISTS {_MATCHED_LINE_PREDICATE}(INTEGER)")
+    if MATCHED_LINE_ARM not in kept:
+        executor(f"DROP FUNCTION IF EXISTS {_MATCH_MEMBER_FUNCTION}()")
+    if LINE_OF_A_MATCH_ARM not in kept:
+        executor(f"DROP FUNCTION IF EXISTS {_MATCH_FUNCTION}()")
+    if not {MATCHED_LINE_ARM, LINE_OF_A_MATCH_ARM}.intersection(kept):
+        executor(f"DROP FUNCTION IF EXISTS {_LINE_DAY_FUNCTION}()")
+        executor(
+            "DROP FUNCTION IF EXISTS "
+            f"{_MATCHED_LINES_PREDICATE_FUNCTION}(INTEGER)"
+        )
+        executor(f"DROP FUNCTION IF EXISTS {_MATCHED_LINE_PREDICATE}(INTEGER)")
 
 
 def _drop_loan_origination_triggers(executor: Callable[[str], object]) -> None:
@@ -577,33 +689,26 @@ def _drop_loan_origination_functions(executor: Callable[[str], object]) -> None:
 def remove_opening_infrastructure(executor: Callable[[str], object]) -> None:
     """Inverse of :func:`apply_opening_infrastructure` for a migration downgrade.
 
-    Drops the eight triggers first and then the eleven functions, innermost
-    caller last, so nothing is dropped while something still references it.
-    **The dependency chain, stated because the ORDER is the only thing this
-    function has to get right:** the eight triggers name SIX trigger functions
-    (one per movement attachment pair, one per matched-line attachment, the
-    openings dispatcher, which the loan-terms attachment runs too, and one per
-    re-type attachment); the openings dispatcher and the two re-type
-    dispatchers ``PERFORM`` the TWO openings-side predicates; the matched-line
-    trigger functions both ``PERFORM`` the per-line predicate; all four
-    predicates read ``budget.account_books_opened_on``; and every one of them
-    asks ``budget.books_hold``, which is why it is dropped LAST.  Every statement
-    uses ``IF EXISTS``, so this is idempotent and a clean no-op on a database
-    that never carried the infrastructure.
+    Drops every trigger first and then the functions, innermost caller last, so nothing is
+    dropped while something still references it.  **The dependency chain, stated because the
+    ORDER is the only thing this function has to get right:** each trigger names a trigger
+    function; the openings dispatcher (which the loan-terms attachment runs too) and the two
+    re-type dispatchers ``PERFORM`` the openings-side predicates; the matched-line trigger
+    functions ``PERFORM`` the per-line predicate; every predicate reads
+    ``budget.account_books_opened_on``; and every one of them asks ``budget.books_hold``,
+    which is why it is dropped LAST.  Every statement uses ``IF EXISTS``, so this is
+    idempotent and a clean no-op on a database that never carried the infrastructure.
 
     Args:
         executor: Single-argument callable that accepts a SQL string and runs
             it.  Same contract as :func:`apply_opening_infrastructure`.
     """
-    for table in _MOVEMENT_TABLES:
-        executor(_drop_trigger_sql(_MOVEMENT_TRIGGER, table))
-    executor(_drop_trigger_sql(_MATCH_MEMBER_TRIGGER, _MATCH_MEMBERS_TABLE))
-    executor(_drop_trigger_sql(_LINE_DAY_TRIGGER, _BANK_LINES_TABLE))
+    _drop_row_set_triggers(executor)
     executor(_drop_trigger_sql(_OPENING_TRIGGER, _OPENINGS_TABLE))
     _drop_loan_origination_triggers(executor)
     executor(f"DROP FUNCTION IF EXISTS {_OPENING_FUNCTION}()")
     _drop_loan_origination_functions(executor)
-    _drop_movement_functions(executor)
+    _drop_recorded_day_functions(executor)
     _drop_matched_line_functions(executor)
     executor(f"DROP FUNCTION IF EXISTS {_OPENED_ON_FUNCTION}(INTEGER)")
     executor(f"DROP FUNCTION IF EXISTS {_BOOKS_HOLD_FUNCTION}(DATE, DATE)")

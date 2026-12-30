@@ -42,7 +42,7 @@ from tests._events import bought, event, match_on, matched, matches, shown, unma
 from tests._explained import lines_explained_on
 from tests._popup_presses import committed, refused
 from tests._statement_rows import a_bank_line, an_import
-from tests._test_helpers import an_entered_day, create_account_of_type, derived_span, typed
+from tests._test_helpers import an_entered_day, create_account_of_type, derived_span
 from tests.test_routes._undo_button import said
 from tests.test_routes.test_cc5_4a3_captions import _claimed, _day
 from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
@@ -66,6 +66,20 @@ def _ticked(fields):
 def _unticked(fields):
     """The form's controls with CC left off: the hidden twin alone posts."""
     return [pair for pair in fields if pair != ("is_credit", "true")]
+
+
+def _as_current(fields, entry):
+    """*fields* naming the version *entry* is at now, past the check for a form out of date."""
+    return [
+        (name, str(event(entry.ref).record.version)) if name == "version_id" else (name, value)
+        for name, value in fields
+    ]
+
+
+def _refused_as_out_of_date(response):
+    """Assert *response* refused a form drawn before the match (409), and forget every row."""
+    assert response.status_code == 409, said(response.get_data(as_text=True))[:400]
+    committed()
 
 
 def _picked(fields, card_id):
@@ -102,7 +116,7 @@ def _swipe(seed_user, txn, card):
     """A $12.34 Kroger bought on *card* under *txn*, through the add door's CC tick."""
     entry = entry_service.create_entry(
         txn.id, seed_user["user"].id, entry_service.EntryDetails(
-            figure=typed(Decimal("12.34")), description="Kroger",
+            figure=Decimal("12.34"), description="Kroger",
             purchased_on=_day(seed_user), on_card=True, card_account_id=card.id,
         ),
     )
@@ -517,7 +531,7 @@ class TestThePostingDayGoesWithTheOldAccount:
             txn = _groceries(seed_user)
             kroger = event(entry_service.create_entry(
                 txn.id, seed_user["user"].id, entry_service.EntryDetails(
-                    figure=typed(Decimal("12.34")), description="Kroger",
+                    figure=Decimal("12.34"), description="Kroger",
                     purchased_on=cards_opening - timedelta(days=1),
                 ),
             ).side.id)
@@ -544,7 +558,11 @@ class TestAMatchedPurchaseStaysOnItsBanksAccount:
     def test_a_tick_from_before_the_match_is_refused(
         self, app, auth_client, seed_user, on_the_card,
     ):
-        """Kroger matched on checking, then ticked; or matched on the Visa, then un-ticked."""
+        """Kroger matched on checking, then ticked; or matched on the Visa, then un-ticked.
+
+        The form is out of date, since a match writes the purchase's side.  One naming the
+        version it is at now meets the bank's own refusal.
+        """
         with app.app_context():
             visa = add_card(seed_user, "Visa")
             txn = _groceries(seed_user)
@@ -562,12 +580,14 @@ class TestAMatchedPurchaseStaysOnItsBanksAccount:
             matched(line, kroger)
             db.session.commit()
             before = event(kroger.ref), matches()
+            changed = (_unticked if on_the_card else _ticked)(fields)
 
-            response = auth_client.patch(
-                url, data=MultiDict((_unticked if on_the_card else _ticked)(fields)),
+            _refused_as_out_of_date(auth_client.patch(url, data=MultiDict(changed)))
+            refused(
+                auth_client.patch(url, data=MultiDict(_as_current(changed, kroger))),
+                self._UNDO_IT_FIRST,
             )
 
-            refused(response, self._UNDO_IT_FIRST)
             assert (event(kroger.ref), matches()) == before
             assert lines_explained_on(held_by.id) == {line.id}
 
@@ -637,8 +657,13 @@ class TestAMatchedPurchaseStaysOnItsBanksAccount:
             assert _KROGER_LINE not in page and "undo" not in said(page)
             fields, url = _edit_form(before)
 
-            refused(
+            _refused_as_out_of_date(
                 companion_client.patch(url, data=MultiDict(_ticked(fields))),
+            )
+            refused(
+                companion_client.patch(
+                    url, data=MultiDict(_as_current(_ticked(fields), kroger)),
+                ),
                 "Kroger is matched to a line on the bank statement, so only the account owner "
                 "can change or delete it.",
             )
@@ -660,7 +685,7 @@ class TestTheMoveIsOneWrite:
         constructor keyword is a new movement's, not a move).
         """
         services = Path(app.root_path) / "services"
-        for door in ("status_seam/_covering.py", "entry_service/_doors.py"):
+        for door in ("status_seam/_payment.py", "entry_service/_doors.py"):
             source = (services / door).read_text(encoding="utf-8")
             assert "money_writer.move_account(" in source, door
             assigned = [

@@ -129,20 +129,14 @@ def _removal_flash(
         posted_on=removal.posted_on.isoformat(),
         imports=removal.imports,
         match_released=removal.match_released,
-        freed_lines=removal.freed_lines,
         rows_removed=len(removal.undone.removed),
         cash_removed=str(removal.undone.removed_cash),
         skip_forgotten=removal.skip_forgotten,
         anchors_released=removal.anchors_released,
         merchants_forgotten=removal.merchants_forgotten,
     )
-    freed = (
-        f", and the {removal.freed_lines} other bank line(s) it named are "
-        f"unexplained again"
-        if removal.freed_lines else ""
-    )
     released = (
-        f"  The accepted match naming it was undone{freed}."
+        f"  The accepted match naming it was undone."
         f"{came_to(question, removal.undone.removed_cash)}"
         if removal.match_released else ""
     )

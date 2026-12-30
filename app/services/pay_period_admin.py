@@ -730,7 +730,7 @@ def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):
     # The second gate (plan step credit_card:CC-5-4a-4, ruling R-CC65): a row
     # holding a movement, whatever its status, is history the wipe below would
     # take with it -- and the movement's key refuses
-    # (fk_transaction_entries_transaction_id).  A transfer holds one only while
+    # (fk_financial_event_shares_plan).  A transfer holds one only while
     # it is settled (step#6229), which the first gate counts.
     holding = pay_period_gates.movement_holding_row_count(user_id)
     if holding > 0:

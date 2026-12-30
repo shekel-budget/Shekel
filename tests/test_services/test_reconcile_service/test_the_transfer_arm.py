@@ -7,19 +7,15 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services import (
-    account_service,
-    status_seam,
-    transfer_service,
-)
+from app.services import account_service, transfer_service
 from app.services.reconcile_service import SettleNoun, Tally
 from app.utils.dates import display_today
 from app.utils.log_events import EVT_TRANSFERS_RECONCILED
 from app.services.row_valuation import settled_contribution, settled_figure
-from tests._events import WhoSaid, event_of, events_of, share_for, side_on
+from tests._events import event_of, events_of, side_on
 from tests._ledger_reads import (
     linked_key_of,
     linked_net_by_date,
@@ -130,7 +126,7 @@ class TestTheTransferArm:
         own leg, and the other account's statement is a document nobody has read
         in this act.  The tick dates BOTH sides' records by the statement
         (graded by the test below), each side's day being a fact about its own
-        account since ruling R-BAL142; ``reconciled_by_id`` must not be
+        account since ruling R-BAL142; the balance it was in must not be
         shared, or ticking a savings sweep off a checking statement would
         record that the savings statement showed the money too.
 
@@ -352,7 +348,7 @@ class TestTheTransferArm:
         ``done -> done`` is a legal identity transition, so nothing downstream
         would refuse a second submission -- the SCOPE is what stops it.
         Without it a re-settle would record the later statement against this
-        side (``transfer_service.record_leg_clearing``).  It could not re-date
+        side (``money_writer.in_balance``).  It could not re-date
         the records: the transfer service drops every stated day for a
         transfer already settled (``settle_only``), so the day read below
         grades that rule rather than the scope.  Each side's day is its record's since plan
@@ -454,16 +450,7 @@ class TestTheTransferArm:
         """An untouched box is not a correction, on this arm either.
 
         The panel prefills every correctable row, so a five-row submit posts
-        five figures.  Recording an echo as a correction would destroy the only
-        signal that says a human read one off a statement: the transfer's
-        figure SOURCE, as the read below says (each side record's until plan
-        step balance:X-bi-6-4d-2's 4d-4 half; it was the shadows'
-        ``actual_amount``, NULL on all 17 settled transfer shadows in
-        production when measured on 2026-08-12).
-        Each leg's record is its
-        side's, hung off the transfer, since plan step
-        ``balance:X-bi-6-4d-2``; the shadows held it until then (ruling
-        R-BAL167 class 1, plan step balance:X-bi-6-4d-2).
+        five figures, and an echo is nobody correcting anything.
         """
         with app.app_context():
             transfer = self._transfer_out(seed_user, seed_periods)
@@ -476,14 +463,8 @@ class TestTheTransferArm:
             db.session.commit()
 
             db.session.expire_all()
-            # Both legs RECORD what the settle booked, on the ``resolved``
-            # source -- an echoed prefill is not a correction, and since plan
-            # step X-au-c3 "not a correction" is the figure's SOURCE rather
-            # than a NULL figure, stored on each record's TRANSFER since plan
-            # step balance:X-bi-6-4d-2's 4d-4 half.
-            moved = event_of(transfer)
-            assert share_for(moved, transfer).said_by is WhoSaid.PLAN
-            assert moved.amount == Decimal("75.00")
+            # An echoed prefill is not a correction, as the act's count below says.
+            assert event_of(transfer).amount == Decimal("75.00")
 
             events = [
                 record for record in caplog.records
@@ -568,14 +549,7 @@ class TestWhatATickBooks:
 
             db.session.expire_all()
             reloaded = db.session.get(Transaction, bill.id)
-            # The tick RECORDS what it booked and says the source is
-            # ``resolved`` -- nobody typed a different figure (plan step
-            # X-au-c3).  It asserted ``actual_amount is None`` until that
-            # step, because a NULL there was the only signal that no human
-            # had corrected the row.
-            assert status_seam.recorded_settlement(reloaded).source is (
-                MovementFigureSourceEnum.RESOLVED
-            )
+            # The tick RECORDS what it booked (plan step X-au-c3).
             assert settled_figure(reloaded) == Decimal("180.00")
             assert settled_contribution(reloaded) == Decimal("180.00")
 

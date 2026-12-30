@@ -273,14 +273,14 @@ class TestWhatTheDoorWrites:
         entered = record_example(world)
         assert pay_stub_service.stub_report(
             world["profile"], entered, fresh_ctx(world),
-        ).year_to_date_entered is True
+        ).year_to_date.everything is True
 
     def test_the_report_of_a_stub_saved_before_the_column_says_none(self, world):
         """The same stub, its five emptied past the door, reports none entered."""
         stub = db.session.get(PayStub, _saved_before_the_column(world))
         assert pay_stub_service.stub_report(
             world["profile"], stub, fresh_ctx(world),
-        ).year_to_date_entered is False
+        ).year_to_date.everything is False
 
     def test_the_report_counts_a_tax_s_figure_as_well_as_the_gross(self, world):
         """The gross recorded and Medicare's year to date not: not entered.
@@ -299,4 +299,4 @@ class TestWhatTheDoorWrites:
         assert stub.ytd_gross == YTD_GROSS
         assert pay_stub_service.stub_report(
             world["profile"], stub, fresh_ctx(world),
-        ).year_to_date_entered is False
+        ).year_to_date.everything is False

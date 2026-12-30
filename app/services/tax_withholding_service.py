@@ -234,6 +234,27 @@ def year_paydays(calendar, year: int) -> tuple:
     )
 
 
+def covers_year(profile, year: int, calendar) -> bool:
+    """Whether *profile*'s *year* can be worked out from its first paycheck to its last.
+
+    What :func:`compute_withholding_to_date` asks before it answers, for a
+    reader that wants only the question: a saved stub's page, which promises
+    the owner a refund where the Taxes tab has none (step#7663).
+
+    Args:
+        profile: The :class:`SalaryProfile`; ``pay_stubs`` is read.
+        year: The tax year.
+        calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`.
+    """
+    return _is_whole(calendar, year, _starting_stub(profile, year))
+
+
+def _starting_stub(profile, year: int) -> "PayStub | None":
+    """Return the stub *profile*'s *year* is measured from: the latest that can start it."""
+    starts = year_to_date_stubs(profile.pay_stubs, year)
+    return starts[max(starts)] if starts else None
+
+
 def _is_whole(calendar, year: int, stub: "PayStub | None") -> bool:
     """Whether *stub* and the calendar's paychecks after it are every paycheck of *year*.
 
@@ -314,8 +335,7 @@ def compute_withholding_to_date(
             (:func:`~app.services.paycheck_calculator.printed_year_to_date`),
             which the entry door refuses.
     """
-    starts = year_to_date_stubs(profile.pay_stubs, year)
-    stub = starts[max(starts)] if starts else None
+    stub = _starting_stub(profile, year)
     if not _is_whole(ctx.calendar(), year, stub):
         return None
     measured = _measured_components(stub)

@@ -46,13 +46,16 @@
            paycheck (paycheck_calculator._stubs.YearToDate).  One saved
            before its pre-tax deductions' column existed (step#7663) is
            passed over the same way, and is told which of its figures are
-           missing: only a stub used for pricing can start the year. #}
-        {% if report.gross_and_taxes_entered and not report.year_to_date_entered %}
+           missing.  They are asked for now, and the refund promised, only
+           while the year waits for them (year_to_date.tax_year_waits): once
+           another stub starts it, these answer nothing until the next save,
+           which requires them. #}
+        {% if report.year_to_date.gross_and_taxes and not report.year_to_date.everything %}
         <p class="mb-3"><i class="bi bi-info-circle"></i>
           The year-to-date figures of this stub's pre-tax deductions aren't
           entered yet.  Copy them from the stub's year-to-date column into the
-          boxes below{% if stub.use_for_pricing %}, and the Taxes tab can work out your {{ stub.payday.year }} refund{% endif %}.</p>
-        {% elif not report.year_to_date_entered %}
+          boxes below{% if report.year_to_date.tax_year_waits %}, and the Taxes tab can work out your {{ stub.payday.year }} refund{% else %} the next time you save it{% endif %}.</p>
+        {% elif not report.year_to_date.everything %}
         <p class="mb-3"><i class="bi bi-info-circle"></i>
           This stub's year-to-date figures aren't entered yet.  Copy them from
           the stub's year-to-date column into the boxes below the next time you
@@ -322,7 +325,8 @@
 
       <h6 class="mt-3">One-offs</h6>
       <p class="text-muted small">Anything the stub prints that none of your paycheck lines holds, such as a bonus.
-        A line the stub prints for one of your paycheck lines goes on that line above.</p>
+        A line the stub prints for one of your paycheck lines goes on that line above.
+        If the stub prints only a year to date for a one-time pre-tax deduction, enter it at 0.00 with its year to date.</p>
       {% for row in one_off_rows %}
       {% set row_error = errors.get('one_off:' ~ loop.index0) %}
       <div class="row g-2 mb-2">

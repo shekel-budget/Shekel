@@ -632,9 +632,9 @@ def _saved_values(
     A stub that records its year to date holds a row for each deduction that
     carried money this year, and none for one typed as ``$0.00``
     (:attr:`~app.services.pay_stub_figures.LineFigure.is_nothing`), which is
-    what the year's count reads.  So each such box is filled with that, as the
-    owner left it, and only a stub still missing its deductions shows theirs
-    empty.
+    what the year's count reads.  So each such box is filled with that, the
+    box of a line added since the stub was saved among them, and only a stub
+    still missing its deductions shows theirs empty.
     """
     figures = pay_stub_service.figures_of(stub)
     values = _values_of(figures)

@@ -28,6 +28,7 @@ from app.services.recurrence import RecurrenceSpec, author_rule
 from tests._test_helpers import (
     empty_pay_stub_deductions_year_to_date,
     empty_pay_stub_year_to_date,
+    rebuild_calendar,
 )
 
 from ._helpers import (
@@ -46,13 +47,14 @@ _PRE_TAX = PaycheckLineKindEnum.PRE_TAX_DEDUCTION
 _POST_TAX = PaycheckLineKindEnum.POST_TAX_DEDUCTION
 
 #: What a saved stub's page says while its deductions' year to date is missing
-#: and its gross's and taxes' are not; the second half only of a stub used for
-#: pricing, the only one the Taxes tab can start the year from.
+#: and its gross's and taxes' are not, and its two endings: one of a stub whose
+#: tax year waits for the figures, and one of any other.
 _DEDUCTIONS_MISSING = (
     "The year-to-date figures of this stub's pre-tax deductions aren't entered yet. Copy "
     "them from the stub's year-to-date column into the boxes below"
 )
 _THE_TAB_CAN = ", and the Taxes tab can work out your 2026 refund."
+_NEXT_TIME = " the next time you save it."
 
 #: The older note, of a stub that records none of the column.
 _NONE_YET = "This stub's year-to-date figures aren't entered yet."
@@ -270,6 +272,25 @@ class TestAOneOff:
         payload["one_off_ytd"] = [ytd, ""]
         return payload
 
+    def test_one_this_paycheck_did_not_take_is_entered_at_nothing(self, auth_client, world):
+        """The page says how, and it saves so: ``$0.00`` beside ``$165.00`` for the year.
+
+        gross 2884.62 + 60.00 = 2944.62; net 2944.62 - 315.00 - 472.00 -
+        110.00 = 2047.62.
+        """
+        assert (
+            "If the stub prints only a year to date for a one-time pre-tax deduction, enter "
+            "it at 0.00 with its year to date."
+        ) in _words(_new_form(auth_client, world))
+        payload = self._with_extra(world, ytd="165.00")
+        payload["one_off_amount"] = ["0.00", ""]
+        payload["printed_net"] = "2047.62"
+        saved = auth_client.post(f"/salary/{world['profile_id']}/stubs", data=payload)
+        assert saved.status_code == 302, saved.data.decode()[:2000]
+        assert [(str(o.amount), str(o.ytd_amount)) for o in _stub().one_offs] == [
+            ("0.00", "165.00"),
+        ]
+
     def test_a_blank_row_hides_its_box(self, auth_client, world):
         """A new form's two rows post the field, blank, and show no box for it."""
         html = _new_form(auth_client, world)
@@ -325,12 +346,14 @@ class TestASavedStubsPage:
         assert _NONE_YET not in page
 
     def test_one_without_its_deductions_says_so_and_its_boxes_are_empty(
-        self, auth_client, world,
+        self, auth_client, world, seed_user,
     ):
         """The gross's and taxes' entered: the deductions' note, and the older one gone.
 
+        The records open on 03-13, so 2026's refund waits for these figures.
         Vision's box is empty too: nothing says the stub printed ``$0.00``.
         """
+        rebuild_calendar(seed_user["user"].id, date(2026, 3, 13), 10, 14)
         _record(auth_client, world)
         empty_pay_stub_deductions_year_to_date(_stub().id)
         page = self._page(auth_client)
@@ -340,15 +363,24 @@ class TestASavedStubsPage:
         for key in ("health", "vision", "dental"):
             assert 'value=""' in _control(html, _line_ytd_field(world, key)), key
 
-    def test_one_not_used_for_pricing_is_promised_nothing(self, auth_client, world):
-        """The tab starts from a stub used for pricing alone, so the note stops short."""
+    def test_one_whose_year_waits_for_nothing_is_promised_nothing(self, auth_client, world):
+        """The records hold 2026 from 01-02, so the tab has its refund: no copying for it."""
+        _record(auth_client, world)
+        empty_pay_stub_deductions_year_to_date(_stub().id)
+        page = self._page(auth_client)
+        assert _DEDUCTIONS_MISSING + _NEXT_TIME in page
+        assert "Taxes tab can work out" not in page
+
+    def test_one_not_used_for_pricing_is_promised_nothing(self, auth_client, world, seed_user):
+        """The tab starts from a stub used for pricing alone, so 2026 waits for another."""
+        rebuild_calendar(seed_user["user"].id, date(2026, 3, 13), 10, 14)
         _record(auth_client, world)
         stub = _stub()
         empty_pay_stub_deductions_year_to_date(stub.id)
         pay_stub_service.set_use_for_pricing(stub, False)
         db.session.commit()
         page = self._page(auth_client)
-        assert _DEDUCTIONS_MISSING + "." in page
+        assert _DEDUCTIONS_MISSING + _NEXT_TIME in page
         assert "Taxes tab can work out" not in page
 
     def test_one_recording_none_of_the_column_keeps_the_older_note(self, auth_client, world):

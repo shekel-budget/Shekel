@@ -121,12 +121,14 @@ from app.services.pay_stub_figures import (
     TaxFigure,
 )
 from app.services.pay_stub_gross import gross_refusals, net_refusal
-from app.services.pay_stub_year_to_date import year_to_date_refusals
+from app.services.pay_stub_year_to_date import (
+    RecordedYearToDate,
+    recorded_year_to_date,
+    year_to_date_refusals,
+)
 from app.services.paycheck_calculator import (
     StubTotals,
     one_offs_change_taxes,
-    records_gross_and_taxes,
-    records_year_to_date,
     stub_totals,
 )
 from app.services.salary_paydays import paycheck_on, payday_refusal_for_door
@@ -223,22 +225,15 @@ class StubReport:
             answer (:func:`app.services.paycheck_calculator.one_offs_change_taxes`,
             ruling **R-SAL123**), which the page states rather than restating
             the rule (plan step salary:S11-c-2c), in **R-SAL126**'s words.
-        gross_and_taxes_entered: Whether the stub records its year-to-date
-            gross and every tax's (step#2637).
-        year_to_date_entered: Whether it records those and each pre-tax
-            deduction's (step#7663): the engine's own answer
-            (:func:`app.services.paycheck_calculator.records_year_to_date`),
-            which decides whether the year's count starts from the stub.
-            Only a stub saved before one of the columns existed lacks any,
-            and the page says which are missing.
+        year_to_date: Which of its year-to-date figures the stub records, and
+            whether its tax year waits for them, which the page's note says.
     """
     totals: StubTotals
     app_base_pay: Decimal | None
     lines: tuple[LineComparison, ...]
     one_offs: tuple[OneOffRow, ...]
     one_off_changes_taxes: bool
-    gross_and_taxes_entered: bool
-    year_to_date_entered: bool
+    year_to_date: RecordedYearToDate
 
     @property
     def base_gap(self) -> Decimal | None:
@@ -419,8 +414,7 @@ def year_to_date_lines(
         if printed.get(line.id, line.paycheck_line_kind_id) in pre_tax
         and (
             line.id in printed
-            or line.is_active
-            and any(basis.line_applies_on(line, payday) for payday in paydays)
+            or any(basis.line_applies_on(line, payday) for payday in paydays)
         )
     )
 
@@ -520,8 +514,7 @@ def stub_report(profile: SalaryProfile, stub: PayStub, ctx: "BalanceContext") ->
             for one_off in figures.one_offs
         ),
         one_off_changes_taxes=one_offs_change_taxes(figures.one_offs),
-        gross_and_taxes_entered=records_gross_and_taxes(stub),
-        year_to_date_entered=records_year_to_date(stub),
+        year_to_date=recorded_year_to_date(profile, stub, ctx.calendar()),
     )
 
 

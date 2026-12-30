@@ -41,16 +41,23 @@ it.  A tax the stub is missing altogether is the service's own
 refusal (``Enter the stub's ... ($0.00 if none)``), so its year to date is not
 asked here.
 
-Flask-free and query-free: it takes the stub's figures and its printed
-totals, and returns words.
+The other half is the saved stub's page: :func:`recorded_year_to_date` says
+which of the column's figures a stub holds and whether its tax year waits for
+them, which is what the page's note is worded from.
+
+Flask-free: plain data in, words or a value out.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
+from app.models.pay_stub import PayStub
 from app.models.paycheck_line import PaycheckLine
+from app.models.salary_profile import SalaryProfile
 from app.services import withholding_kinds
 from app.services.pay_stub_figures import (
     LineFigure,
@@ -59,7 +66,12 @@ from app.services.pay_stub_figures import (
     StubFigures,
     TaxFigure,
 )
+from app.services.paycheck_calculator import records_gross_and_taxes, records_year_to_date
 from app.services.paycheck_line_kinds import pre_tax_kind_ids
+from app.services.tax_withholding_service import covers_year
+
+if TYPE_CHECKING:
+    from app.services.pay_calendar import PayCalendar
 
 #: The year-to-date gross's form field, which its refusal is filed under.
 GROSS_FIELD = "ytd_gross"
@@ -67,6 +79,50 @@ GROSS_FIELD = "ytd_gross"
 #: What each figure asked for is, as its refusal words it.
 _TAX = "tax"
 _DEDUCTION = "deduction"
+
+
+@dataclass(frozen=True)
+class RecordedYearToDate:
+    """Which of a saved stub's year-to-date figures it holds, and whether its year waits for them.
+
+    Only a stub saved before one of the columns existed lacks any, and its
+    page says which are missing.
+
+    Attributes:
+        gross_and_taxes: Whether it records its gross's and every tax's
+            (step#2637).
+        everything: Whether it records those and each pre-tax deduction's
+            (step#7663): the engine's own answer
+            (:func:`~app.services.paycheck_calculator.records_year_to_date`),
+            which decides whether the year's count starts from the stub.
+        tax_year_waits: Whether its tax year cannot be worked out yet
+            (:func:`~app.services.tax_withholding_service.covers_year`) and
+            it could start the year, being used for pricing.  Only then does
+            the page promise the Taxes tab's refund for its figures.
+    """
+    gross_and_taxes: bool
+    everything: bool
+    tax_year_waits: bool
+
+
+def recorded_year_to_date(
+    profile: SalaryProfile, stub: PayStub, calendar: "PayCalendar",
+) -> RecordedYearToDate:
+    """Return what *stub* records of its year-to-date column (:class:`RecordedYearToDate`).
+
+    Args:
+        profile: The stub's salary profile, whose other stubs may start the
+            year without it.
+        stub: The saved stub.
+        calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`.
+    """
+    return RecordedYearToDate(
+        gross_and_taxes=records_gross_and_taxes(stub),
+        everything=records_year_to_date(stub),
+        tax_year_waits=(
+            stub.use_for_pricing and not covers_year(profile, stub.payday.year, calendar)
+        ),
+    )
 
 
 def tax_field(kind_id: int) -> str:
@@ -168,4 +224,11 @@ def _below(what: str, ytd: Decimal, against: str, figure: Decimal) -> str:
     )
 
 
-__all__ = ["GROSS_FIELD", "line_field", "tax_field", "year_to_date_refusals"]
+__all__ = [
+    "GROSS_FIELD",
+    "RecordedYearToDate",
+    "line_field",
+    "recorded_year_to_date",
+    "tax_field",
+    "year_to_date_refusals",
+]

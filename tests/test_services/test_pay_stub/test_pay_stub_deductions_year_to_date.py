@@ -36,6 +36,7 @@ from app.extensions import db
 from app.models.pay_stub import PayStub
 from app.services import pay_stub_service
 from app.services.pay_stub_service import LineFigure, OneOffFigure, StubFigures
+from app.services.pay_stub_year_to_date import RecordedYearToDate
 from app.services.recurrence import (
     NEVER_ENDS,
     EndsOnDate,
@@ -45,6 +46,7 @@ from app.services.recurrence import (
 from tests._test_helpers import (
     empty_pay_stub_deductions_year_to_date,
     empty_pay_stub_year_to_date,
+    rebuild_calendar,
 )
 
 from ._pay_stub_example import (
@@ -380,18 +382,40 @@ class TestTheReport:
         )
 
     def test_it_tells_the_deductions_missing_from_the_whole_column_missing(self, world):
-        """All entered; the deductions' emptied, the gross's and taxes' kept; then all emptied."""
+        """All entered; the deductions' emptied, the gross's and taxes' kept; then all emptied.
+
+        The records hold 2026 from its first payday, 01-02, so the year waits
+        for no stub.
+        """
         stub = record_example(world)
-        report = self._report(world, stub)
-        assert (report.gross_and_taxes_entered, report.year_to_date_entered) == (True, True)
+        assert self._report(world, stub).year_to_date == RecordedYearToDate(True, True, False)
 
         empty_pay_stub_deductions_year_to_date(stub.id)
-        report = self._report(world, stub)
-        assert (report.gross_and_taxes_entered, report.year_to_date_entered) == (True, False)
+        assert self._report(world, stub).year_to_date == RecordedYearToDate(True, False, False)
 
         empty_pay_stub_year_to_date(stub.id)
-        report = self._report(world, stub)
-        assert (report.gross_and_taxes_entered, report.year_to_date_entered) == (False, False)
+        assert self._report(world, stub).year_to_date == RecordedYearToDate(False, False, False)
+
+    def test_a_year_the_records_open_inside_waits_for_a_stub(self, world):
+        """The records open on 03-13: 2026 waits for the 03-27 stub's deductions.
+
+        Not for a stub switched off, which starts no year; and not once a
+        stub of 03-13 with its whole column has started it.
+        """
+        rebuild_calendar(world["user_id"], date(2026, 3, 13), 10, 14)
+        stub = record_example(world)
+        empty_pay_stub_deductions_year_to_date(stub.id)
+        db.session.commit()
+        assert self._report(world, stub).year_to_date.tax_year_waits is True
+
+        pay_stub_service.set_use_for_pricing(db.session.get(PayStub, stub.id), False)
+        db.session.commit()
+        assert self._report(world, stub).year_to_date.tax_year_waits is False
+
+        pay_stub_service.set_use_for_pricing(db.session.get(PayStub, stub.id), True)
+        record_example(world, example_figures(world, payday=date(2026, 3, 13)))
+        db.session.commit()
+        assert self._report(world, stub).year_to_date == RecordedYearToDate(True, False, False)
 
     def test_a_year_to_date_alone_is_no_disagreement(self, world):
         """Dental on 03-27 at ``$0.00`` with ``$245.00``: the app does not take it either.

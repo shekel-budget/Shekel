@@ -132,6 +132,12 @@ mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/`
   - **What it replaced:** every run started twelve workers as if it were alone. On 2026-12-24 and
     12-25 the processor was over 80% busy for three quarters of the day, a full run that takes 6
     minutes alone took up to 63, and healthy tests failed on their time limits.
+  - **Three full runs at once, measured 2026-12-29** with the slots: 31,098 passed in each, in 29:38
+    to 29:41, no test failing. Never more than twelve slots were held, and over three minutes of it
+    the processor was 58% busy at the median. Beside them a 71-test file took 20 s and 51 slow route
+    tests 50 s, where alone they took 7 s and 21 s. A program of the desktop's, one thread's
+    arithmetic, took 12 ms against 9 on a quiet machine. The same three runs without the slots kept
+    the processor 100% busy and it took 51 ms, with one more session testing at the time.
   - The wrapper names the other runs it can see, with their folders. A tree from before the slots
     takes none, and runs beside the twelve.
 

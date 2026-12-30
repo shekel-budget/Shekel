@@ -370,9 +370,11 @@ def _day_nobody_said(
 
     Written from the rule and never from the app's reader of it, which it grades.  On every
     account but a loan it is never before the day the account opened (step#7251's Decision).
-    Money a balance of either account had, one it opened with or one typed since, had left the
-    one and reached the other by that day (the Decisions of step#7251 and step#7254).  Nor does
-    it count before a balance the money was not in, whoever dated the other side.
+    Money that either account opened with had left the one and reached the other by that day
+    (step#7251's Decision), and so had money in a balance typed since for this account.  One
+    typed since for the other says it only where neither a line nor its owner dates that
+    account (step#7254's Decision, ruling#6763).  Nor does it count before a balance the money
+    was not in, whoever dated the other side.
 
     Args:
         silent: The side.
@@ -383,11 +385,12 @@ def _day_nobody_said(
     beside, day = other
     left_on = paid_on if day is None else day.day
     for row in (silent, beside):
-        if row.in_balance_id is not None:
-            left_on = min(
-                left_on, _opened_on(row.account_id) if _is_in_its_opening(row)
-                else _typed_for(row.in_balance_id),
-            )
+        if row.in_balance_id is None:
+            continue
+        if _is_in_its_opening(row):
+            left_on = min(left_on, _opened_on(row.account_id))
+        elif row is silent or day is None or day.known is HowKnown.BALANCE:
+            left_on = min(left_on, _typed_for(row.in_balance_id))
     not_in = silent.after_balance_id
     if silent.on_a_card and (day is None or day.known is not HowKnown.OWNER):
         left_on = _kept_on_a_card(silent.account_id, due, left_on, paid_on, not_in)

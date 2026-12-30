@@ -99,14 +99,16 @@ class _DaysLeft:
         paid_on: The day it was paid, which places a side nobody gave one.
         after: The last balance typed for the account the money reached that it is not in,
             or ``None``.
-        moved_by: The day of the first balance known to have had the money, or ``None``.
+        moved_by: The day the money is known to have moved by on the account it left, and
+            on the one it reached, each ``None`` where no balance says
+            (``money_moved.WorkingOut.moved_by``).
     """
 
     given: PairDays
     sent_on: date | None
     paid_on: date
     after: CashAnchorFact | None
-    moved_by: date | None
+    moved_by: tuple[date | None, date | None]
 
 
 #: What a transfer the act leaves unpaid says of when it moved: nothing.
@@ -278,14 +280,15 @@ def _reject_a_day_inside_an_opening(
             where that has him asked.
     """
     transfer, (paying, arriving) = legs[0].transfer, (leg.record for leg in legs)
-    for account, record, came_after, given, other in (
+    left_by, reached_by = days.moved_by
+    for account, record, came_after, given, other, moved_by in (
         (
             transfer.from_account, paying, legs[0].after_balance_id,
-            days.given.expense, days.given.income,
+            days.given.expense, days.given.income, left_by,
         ),
         (
             transfer.to_account, arriving, days.after,
-            days.given.income, days.given.expense,
+            days.given.income, days.given.expense, reached_by,
         ),
     ):
         if given is not None:
@@ -303,8 +306,8 @@ def _reject_a_day_inside_an_opening(
         # In a balance of the other account, it had left this one by that day, whenever Paid
         # was pressed: an opening nobody typed for a later day leaves it out already.
         moved_on = days.paid_on if other is None else other.day
-        if days.moved_by is not None:
-            moved_on = min(moved_on, days.moved_by)
+        if moved_by is not None:
+            moved_on = min(moved_on, moved_by)
         reject_one_planned_later(transfer, account, moved_on)
         reject_movement_before_books_open(
             account.id, moved_on, about=money_writer.which_payment(transfer),

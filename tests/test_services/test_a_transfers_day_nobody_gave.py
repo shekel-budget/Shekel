@@ -20,7 +20,7 @@ from app.services.cash_ledger import earliest_recorded_movement_day
 from app.services.money_moved import SaidOfATransfer, WorkingOut, moved_on
 from app.services.settle_day import SettleDay
 from app.services.transfer_service import SideDay
-from tests._events import BankDay, HowKnown, Plan, event_of, side_on
+from tests._events import BankDay, HowKnown, Plan, event_of, in_balance, shown, side_on, unmatched
 from tests._ledger_rows import an_assertion
 from tests._test_helpers import (
     an_entered_day,
@@ -297,6 +297,78 @@ class TestTheOpeningOfTheAccountItReached:
         )
         db.session.commit()
         assert earliest_recorded_movement_day(savings.id) == day
+
+
+class TestABalanceOfTheOtherAccountHadIt:
+    """What checking takes from a balance typed for the account the money reached.
+
+    That account shows a payment as soon as it is made, and checking's bank can take it days
+    later (ruling#6763).  So its balance dates checking only while nothing better dates it.
+    """
+
+    @pytest.fixture(name="ticked", params=["Credit Card", "Savings"])
+    def _ticked(self, request, seed_user):
+        """$500.00 to a card or to savings, ticked in its balance of day 5: one with a day."""
+        start = seed_user["bootstrap_period"].start_date
+        other = create_account_via_service(
+            seed_user, db.session, request.param, "The other",
+            anchor_balance=Decimal("0.00"), observed_on=start,
+        )
+        transfer = create_transfer(
+            seed_user, seed_user["account"], other, seed_user["bootstrap_period"],
+            amount=Decimal("500.00"), due_date=start + timedelta(days=5),
+        )
+        in_balance(an_assertion(
+            seed_user, account=other, observed_on=start + timedelta(days=5),
+        ), transfer)
+        db.session.commit()
+        return other, transfer, start
+
+    @staticmethod
+    def _left_checking(seed_user, transfer):
+        """Return checking's day, as a balance reads it."""
+        return side_on(event_of(transfer), seed_user["account"]).bank_day
+
+    def test_alone_it_is_the_day(self, seed_user, ticked):
+        """Nothing else says when it moved."""
+        _other, transfer, start = ticked
+        assert self._left_checking(seed_user, transfer).day == start + timedelta(days=5)
+
+    @pytest.mark.parametrize("checking_was_matched", [False, True])
+    def test_the_line_of_the_account_it_reached_is_the_better_word(
+        self, seed_user, ticked, checking_was_matched,
+    ):
+        """Its bank shows it on day 8, so checking counts it from day 8, as that line says.
+
+        The same where checking had a line of its own for a while, and that match is undone.
+        """
+        other, transfer, start = ticked
+        if checking_was_matched:
+            of_checking = shown(
+                transfer, Decimal("-500.00"), start + timedelta(days=7),
+                account=seed_user["account"],
+            )
+        shown(transfer, Decimal("500.00"), start + timedelta(days=8), account=other)
+        if checking_was_matched:
+            unmatched(of_checking)
+        db.session.commit()
+
+        assert self._left_checking(seed_user, transfer) == BankDay(
+            start + timedelta(days=8), HowKnown.WORKED_OUT,
+        )
+
+    def test_a_day_typed_for_the_account_it_reached_is_too(self, seed_user, ticked):
+        """He types day 4 for it, before that balance, and checking follows."""
+        other, transfer, start = ticked
+        transfer_service.update_transfer(
+            transfer.id, seed_user["user"].id, side_days=(
+                SideDay(other.id, an_entered_day(start + timedelta(days=4))),
+            ),
+        )
+        db.session.commit()
+        assert self._left_checking(seed_user, transfer) == BankDay(
+            start + timedelta(days=4), HowKnown.WORKED_OUT,
+        )
 
 
 class TestATypedDaySpeaksForTheOtherSide:

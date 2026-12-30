@@ -52,8 +52,8 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     # The day somebody gave a side: a bank line, its owner or a tick (step#7254).
     "day_given",
     "days_given",
-    # The day each of some balances was typed for, by id: a date, and no figure of theirs.
-    "days_typed_for",
+    # The account and the day each of some balances was typed for, by id: no figure of theirs.
+    "what_typed_for",
     # The day of a transfer's side nobody gave one (step#7250), as the transfer is recorded
     # and as a save would leave it: a day off what the two sides and a card's typed
     # balances say, and no figure.  ``first_day_worked_out_on`` is the first such day on one

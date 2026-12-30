@@ -204,9 +204,13 @@ it says "this balance already had it", and rows 1 and 2 are each a better answer
   the savings side is ticked in a balance typed for Oct 25: savings takes checking's Oct 18, since
   by its own tick the money would be in neither account for a week. The same holds where he said the
   day he sent it.
-- Beside another day it is a bound: a day worked out for a side is never later than the day of a
-  typed balance, of either account, that had the money. $300.00 ticked in checking's balance of Mar
-  14 left by then, though he types Mar 16 as the day savings got it.
+- Beside another day it is a bound on its own account: a day worked out for a side is never later
+  than the day of a balance typed for that account that had the money. $300.00 ticked in checking's
+  balance of Mar 14 left by then, though he types Mar 16 as the day savings got it.
+- It dates the OTHER account only while the one it was typed for has no line and no day of his. A
+  card's website drops as soon as he pays, and checking's bank can take the money a day or more
+  later (ruling#6763). $200.00 is in the card's balance of Jan 2 and nothing else is known: checking
+  counts it from Jan 2. The card's own line then posts Jan 5, and checking counts it from Jan 5.
 - Ticked on both accounts' lists and nothing else known, it had moved by the earlier of the two.
 - The balance an account was opened with gives no day: it had the money before anything could be
   recorded.
@@ -216,7 +220,8 @@ the balance. A later day for the other account does not end it: a card's website
 pays, and checking's bank can take the money a day or more later (ruling#6700, ruling#6763).
 
 `budget.side_stated_day` (`app/opening_infrastructure/_stated_day.py`) is rows 2 and 3 in SQL, for
-the rules the database holds, and a test holds it to the reader's answer.
+the rules the database holds, and a test holds it to the reader's answer. It decides what is refused
+and never a balance: no figure is read from it.
 
 Rows 4 to 6 are R-BAL382 and the second decision on step#2024. **A day is asked, not an account**: a
 side waits for its bank line only from the first day the account's statements cover, and from then
@@ -397,8 +402,8 @@ The database is the last line. The writer refuses each of these first, in words.
   his word alone: he takes the day back, or gives one after the balance's.
 - When a line is released from a payment that only the line said was made, the payment goes and its
   plan is open again (step#7253). One that stays because the owner said a typed balance had it is
-  dated by that balance's day, and one a match created that he has since changed keeps the amount
-  and the days its page showed, as his own.
+  dated by that tick (4.2, row 3), and one a match created that he has since changed keeps the
+  amount and the days its page showed, as his own.
 - When the bank's figure differs from the owner's, the page shows the bank's while they are matched,
   or the difference becomes another share, in the same act as the match.
 - Where nobody but the line ever said how much, the share stores no amount. Where one of a
@@ -455,6 +460,10 @@ Migration `e4a91c6d7f38` (step#7254) carried every row here and dropped what hel
 - `budget.transfers.settled_figure` and its source, which became the share, one for one (R-BAL383).
 - `budget.statement_match_members`. A match names its line, and a side names its match.
 - `ref.settled_day_bases` and `ref.movement_figure_sources`.
+- The unique index that held a plan to one payment. A bill paid in two parts is two events for one
+  plan, so nothing in the database may refuse it. No page records the second part yet, and until the
+  step that does, the reader of a plan's one payment raises where it finds two
+  (`app/services/money_moved/_plan.py`).
 - The six triggers that kept "settled" agreeing across three places, and the four that kept money
   off a deleted plan.
 

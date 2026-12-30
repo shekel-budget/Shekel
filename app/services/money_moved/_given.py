@@ -33,6 +33,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
 from datetime import date
+from typing import NamedTuple
 
 from app.enums import SettledDayBasisEnum
 from app.extensions import db
@@ -76,19 +77,33 @@ def day_given(side: EventSide) -> SettleDay | None:
     return day
 
 
-def days_typed_for(balance_ids: Collection[int]) -> dict[int, date]:
-    """Return the day each of these balances was typed for, by id, in one statement.
+class TypedFor(NamedTuple):
+    """What a balance was typed for.
+
+    Attributes:
+        account_id: Its account.
+        day: The day it was the balance of.
+    """
+
+    account_id: int
+    day: date
+
+
+def what_typed_for(balance_ids: Collection[int]) -> dict[int, TypedFor]:
+    """Return the account and the day each of these balances was typed for, in one statement.
 
     Args:
         balance_ids: The balances, ``budget.account_anchor_history`` ids.  None costs none.
     """
     if not balance_ids:
         return {}
-    return dict(
-        db.session.query(
-            AccountAnchorHistory.id, AccountAnchorHistory.observed_on,
-        ).filter(AccountAnchorHistory.id.in_(balance_ids)).all()
-    )
+    return {
+        balance_id: TypedFor(account_id, day)
+        for balance_id, account_id, day in db.session.query(
+            AccountAnchorHistory.id, AccountAnchorHistory.account_id,
+            AccountAnchorHistory.observed_on,
+        ).filter(AccountAnchorHistory.id.in_(balance_ids))
+    }
 
 
 def _line_or_owner(side: EventSide) -> SettleDay | None:
@@ -122,12 +137,12 @@ class _Ticks:
     """What some ticks are read by: the balances typed, and what each account opened with.
 
     Attributes:
-        _typed_for: ``{balance id: the day it was typed for}``.
+        _typed_for: ``{balance id: the account and the day it was typed for}``.
         _openings: ``{account id: what its books opened with}``, of each card a purchase is
             ticked on and each account a transfer is.
     """
 
-    _typed_for: dict[int, date]
+    _typed_for: dict[int, TypedFor]
     _openings: dict[int, CashOpeningFact]
 
     @classmethod
@@ -153,7 +168,7 @@ class _Ticks:
             return cls({}, {})
         with db.session.no_autoflush:
             return cls(
-                days_typed_for(named),
+                what_typed_for(named),
                 governing_openings({
                     side.account_id for side in ticked
                     if side.event.transfer_id is not None or _is_on_a_card(side)
@@ -171,7 +186,7 @@ class _Ticks:
             return None
         if event.transfer_id is not None:
             return self._of_a_transfer(side)
-        day = self._typed_for[side.in_balance_id]
+        day = self._typed_for[side.in_balance_id].day
         if event.occurred_on is not None and _is_on_a_card(side):
             opened_on = self._openings[side.account_id].opened_on
             day = max(event.occurred_on, first_movement_day(opened_on))
@@ -197,12 +212,12 @@ class _Ticks:
             opening is not None and side.in_balance_id == opening.balance_id
         ):
             return None
-        had_by = self._typed_for[side.in_balance_id]
+        had_by = self._typed_for[side.in_balance_id].day
         if side.to_transfer_id is not None and _is_on_a_card(side):
             own = own_date_on_a_card(side.event.transfer.due_date, opening.opened_on)
             if own is not None and own <= had_by:
                 if side.after_balance_id is not None:
-                    own = max(own, self._typed_for[side.after_balance_id])
+                    own = max(own, self._typed_for[side.after_balance_id].day)
                 return _by_the_tick(side, own, SettledDayBasisEnum.ENTERED)
         return _by_the_tick(side, had_by, SettledDayBasisEnum.ASSERTED)
 

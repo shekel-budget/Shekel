@@ -36,7 +36,8 @@
    on no act, so an untouched card is left out (R-HS); and Apply is a submit.
    What JavaScript adds is that an edit in a pane states its act (step#1928,
    ruling#7666), the per-class sweeps, the new-envelope reveal, the dismissable
-   legend, the keyboard moves and the MATCH tab's live difference.
+   legend, the keyboard moves, the MATCH tab's live difference, and the card's
+   sentence following what its owner picks (`picks_said` below).
 
    A VERB WITH NO DOOR RENDERS ITS EXPLANATION AND NO CONTROL (R-HW).  Which
    verbs are open is the service's fact per line (VerbOffer.waiting_for),
@@ -60,6 +61,24 @@
 {%- endif %}{% endfor %}
 {%- endmacro %}
 
+{% macro picks_said(said) %}
+{#- WHAT A CARD SAYS FOR EACH THING ITS OWNER CAN PICK, once a page and shown
+    nowhere (task#7668, ruling#7666).  A card's sentence is its suggestion until
+    it is edited or its button is pressed; from then on the page's script shows
+    the one of these its control names.  They are the service's words
+    (`statement_match/_said.py`), so the script holds none. -#}
+<template data-rec-picks-said>
+  {% for pick, spans in said.items() %}
+  <span data-rec-pick-said="{{ pick }}">{{ sentence(spans) }}</span>
+  {% endfor %}
+</template>
+{% endmacro %}
+
+{% macro pane_says(spans) %}
+{#- What the card says for a pane no pick names: money in, and a match's rows. -#}
+{% if spans %}<template data-rec-says>{{ sentence(spans) }}</template>{% endif %}
+{%- endmacro %}
+
 {% macro filed_under(add) -%}
 {#- What category the row ADD writes for money coming in is filed under, said
     once for the income pane and the cash-back one: one door writes both. -#}
@@ -78,6 +97,7 @@ under <strong>{{ add.income_category }}</strong>.
     carrying its reason is a disclosure rather than a control that cannot
     succeed. -#}
 <section class="rec-pane" data-verb="{{ offer.verb.value }}" aria-label="{{ offer.verb.word }}">
+  {% if offer.is_add and offer.is_open %}{{ pane_says(card.panel.add.says) }}{% endif %}
   {% if not offer.is_open %}
   <p class="rec-waits small mb-0">{{ offer.waiting_for }}</p>
   {% elif offer.is_match %}
@@ -138,6 +158,7 @@ under <strong>{{ add.income_category }}</strong>.
     <input type="hidden" name="rows-{{ card.line.line_id }}"
            value="{{ row | reviewed_token }}">
     {% endfor %}
+    {{ pane_says(card.sentence) }}
     <input type="hidden" name="consent-{{ card.line.line_id }}"
            value="{{ card.panel.proposal | stated_difference }}">
     {# THE CONSENT NAMES NO MEMBER HERE, and that is the value's meaning
@@ -215,7 +236,7 @@ under <strong>{{ add.income_category }}</strong>.
        purchase already in it could be this line, so the list below the control
        is asked for again.  The `unset` stops the Apply form's own
        hx-disabled-elt from reaching here, as it does on the MATCH pane. #}
-    <select class="form-select form-select-sm" data-destination data-rec-pick
+    <select class="form-select form-select-sm" data-destination data-rec-pick="add"
             id="destination-{{ card.line.line_id }}"
             name="destination-{{ card.line.line_id }}"
             hx-post="{{ url_for('accounts.statement_reconcile_held', account_id=account.id, line_id=card.line.line_id) }}"
@@ -265,10 +286,10 @@ under <strong>{{ add.income_category }}</strong>.
          "a new envelope" cannot disagree. #}
       {% set minted = card.panel.add.new_envelope %}
       <input class="form-control form-control-sm mb-2" type="text"
-             name="envelope_name-{{ card.line.line_id }}" maxlength="200"
+             name="envelope_name-{{ card.line.line_id }}" maxlength="200" data-rec-part="name"
              value="{{ (minted.name or '') if minted else card.line.merchant_label }}"
              aria-label="Name for the new envelope">
-      <select class="form-select form-select-sm"
+      <select class="form-select form-select-sm" data-rec-part="category"
               name="category_id-{{ card.line.line_id }}"
               aria-label="Category for the new envelope">
         {# NO default: the category is what every spending report groups by,
@@ -365,7 +386,7 @@ under <strong>{{ add.income_category }}</strong>.
     Which account did it come from?
   </label>
   {% endif %}
-  <select class="form-select form-select-sm" data-rec-pick
+  <select class="form-select form-select-sm" data-rec-pick="{{ transfer.picks }}"
           id="other_account-{{ card.line.line_id }}"
           name="other_account-{{ card.line.line_id }}"
           hx-post="{{ url_for('accounts.statement_reconcile_transfer', account_id=account.id, line_id=card.line.line_id) }}"
@@ -516,7 +537,10 @@ under <strong>{{ add.income_category }}</strong>.
       {{ money(card.line.amount) }}
     </div>
     <div class="rec-sentence">
-      {{ sentence(card.sentence) }}
+      {# WHAT THE CARD SUGGESTS, and beside it what it says once its owner has
+         edited it or pressed its button, which the script fills (task#7668). #}
+      <span data-rec-suggests>{{ sentence(card.sentence) }}</span>
+      <span data-rec-told></span>
       {% if card.already_held %}
       <i class="bi bi-exclamation-triangle rec-risk-glyph"
          title="{{ card.already_held.glyph_title }}"></i>

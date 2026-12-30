@@ -1,6 +1,6 @@
 // The Reconcile page's conveniences: an edit that states its card's act, the
-// per-class sweeps, the new-envelope reveal, the dismissable legend, the count
-// on Apply and the keyboard moves.
+// sentence that says it, the per-class sweeps, the new-envelope reveal, the
+// dismissable legend, the count on Apply and the keyboard moves.
 //
 // Plan step bank_import:X-gj-1b, rulings bank_import:R-FZ(c), R-HD and R-HR;
 // step#1928, ruling#7666.
@@ -12,11 +12,12 @@
 // buttons still state what Apply does with the card (they are labels for
 // another radio group), the destination select and the income arm are still
 // submitted, and Apply is still a submit button.  What is lost is that an edit
-// states its act by itself, the bulk click, the hidden new-envelope fields, the
-// legend toggle, the running count and the keyboard -- and the MATCH tab's live
-// difference, whose absence leaves the accept door refusing an unbalanced group
-// and naming both sums.  Its rows are reached by the card's scriptless link,
-// which opens `?open=<line_id>` (ruling R-KA).
+// states its act by itself, the sentence following it, the bulk click, the
+// hidden new-envelope fields, the legend toggle, the running count and the
+// keyboard -- and the MATCH tab's live difference, whose absence leaves the
+// accept door refusing an unbalanced group and naming both sums.  Its rows are
+// reached by the card's scriptless link, which opens `?open=<line_id>` (ruling
+// R-KA).
 //
 // **NO MONEY IS COMPUTED HERE**, which is the project's coding rule.  The
 // difference a group comes to is rendered by the server
@@ -91,7 +92,62 @@
     } else if (actOf(card) === pane.dataset.verb) {
       tell(card, NO_ACT);
     }
+    say(card);
     count(card.closest("[data-rec-form]"));
+  }
+
+  // ── The card's sentence ────────────────────────────────────────────────
+  //
+  // **IT SAYS WHAT THE CARD'S ONE CONTROL STANDS FOR** (ruling#7666): the act
+  // Apply will do, or, where there is none, what the card's OK would do.  Drawn,
+  // that is what the card suggests, and it stays that until the owner edits the
+  // card or states another act.  Every word is the server's: the page carries
+  // the sentence of each pick it offers, and a pane no pick names carries its
+  // own.
+  function say(card) {
+    const ok = card.querySelector("[data-rec-one-click]");
+    const suggested = ok ? ok.control.value : NO_ACT;
+    const verb = actOf(card) || suggested;
+    const changed = verb !== NO_ACT
+      && (verb !== suggested || "recEdited" in card.dataset);
+    card.querySelector("[data-rec-suggests]").hidden = changed;
+    card
+      .querySelector("[data-rec-told]")
+      .replaceChildren(...(changed ? sentenceOf(card, verb) : []));
+  }
+
+  function sentenceOf(card, verb) {
+    const pane = card.querySelector('.rec-pane[data-verb="' + verb + '"]');
+    const own = pane.querySelector("[data-rec-says]");
+    if (own) {
+      return own.content.cloneNode(true).childNodes;
+    }
+    const pick = pane.querySelector("[data-rec-pick]");
+    const key = pick
+      ? pick.dataset.recPick + ":" + pick.value + lacking(pane, pick)
+      : verb + ":";
+    const said = document
+      .querySelector("[data-rec-picks-said]")
+      .content.querySelector('[data-rec-pick-said="' + key + '"]')
+      .cloneNode(true);
+    const typed = said.querySelector(".rec-ink-typed");
+    if (typed) {
+      typed.textContent = pane.querySelector('[data-rec-part="name"]').value.trim();
+    }
+    return said.childNodes;
+  }
+
+  // Which part of a new envelope is still blank, as its sentence is named: the
+  // name or the category, and the name first.
+  function lacking(pane, pick) {
+    if (pick.value !== "new") {
+      return "";
+    }
+    const parts = Array.from(pane.querySelectorAll("[data-rec-part]"));
+    const blank = parts.find(function (part) {
+      return part.value.trim() === "";
+    });
+    return blank ? "-no-" + blank.dataset.recPart : "";
   }
 
   // ── The per-class sweep ────────────────────────────────────────────────
@@ -255,6 +311,7 @@
       ok.control.checked = true;
     }
     delete card.dataset.recSwept;
+    say(card);
     count(card.closest("[data-rec-form]"));
   }
 
@@ -275,7 +332,9 @@
       return;
     }
     if (target.matches(ACT)) {
-      delete target.closest("[data-rec-card]").dataset.recSwept;
+      const card = target.closest("[data-rec-card]");
+      delete card.dataset.recSwept;
+      say(card);
       count(target.closest("[data-rec-form]"));
     }
   });
@@ -371,6 +430,9 @@
     document
       .querySelectorAll("select[data-destination]")
       .forEach(revealNewEnvelope);
+    // A MATCH's rows arrive with the sentence they make, so the cards say theirs
+    // again.
+    cards().forEach(say);
     document.querySelectorAll("[data-rec-form]").forEach(count);
     document.querySelectorAll(SCRIPTED_ONLY).forEach(function (control) {
       control.hidden = false;

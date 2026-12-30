@@ -71,6 +71,7 @@ from typing import TYPE_CHECKING
 
 from ._creations import NEW_ENVELOPE
 from ._rules import is_inflow
+from ._sentence import for_added_income
 from ._verbs import Verb, VerbOffer
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
@@ -85,6 +86,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._placement import Placement
     from ._reads import ReviewSet
     from ._scope import ReviewScope
+    from ._sentence import Span
     from ._subjects import CandidateRow
     from ._submission import ReviewedRow
     from ._transfer_ends import TransferTab
@@ -286,6 +288,16 @@ class AddTab:
         if self.records_a_refund:
             return "This is a separate refund"
         return _SEPARATE_WORDS[self.act]
+
+    @property
+    def says(self) -> "tuple[Span, ...] | None":
+        """Return what the card says once ADD is its act and there is nothing to pick.
+
+        Returns:
+            The spans for money coming in; ``None`` for a purchase, whose sentence is
+            its envelope's (:func:`~._said.said_of_each_pick`).
+        """
+        return None if self.records_a_purchase else for_added_income(self)
 
     @property
     def records_a_purchase(self) -> bool:

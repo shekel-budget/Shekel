@@ -254,7 +254,8 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
 .rec-sentence { color: var(--shekel-text-secondary); }
 .rec-ink-verb { font-weight: 600; color: var(--shekel-text-primary); }
 .rec-ink-choose { font-weight: 600; color: var(--shekel-accent); }
-.rec-ink-strong { font-weight: 500; color: var(--shekel-text-primary); }
+.rec-ink-strong,
+.rec-ink-typed { font-weight: 500; color: var(--shekel-text-primary); }
 .rec-ink-plain { color: var(--shekel-text-secondary); }
 .rec-ink-muted { color: var(--shekel-text-muted); }
 

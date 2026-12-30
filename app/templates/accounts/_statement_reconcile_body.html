@@ -1,5 +1,5 @@
 {% from "_money_macros.html" import money %}
-{% from "accounts/_statement_reconcile_macros.html" import act_card, line_card, nothing_on_this_tab, show_the_other, skip_card %}
+{% from "accounts/_statement_reconcile_macros.html" import act_card, line_card, nothing_on_this_tab, picks_said, show_the_other, skip_card %}
 
 {# THE WHOLE RECONCILE SURFACE, and the Apply door's own answer.
 
@@ -538,6 +538,7 @@
        tab as a query argument and the POST as this field, so a pass can never
        be applied against one tab and answered with another. #}
     <input type="hidden" name="tab" value="{{ page.tab.value }}">
+    {{ picks_said(page.picks_said) }}
 
     {% for section in page.sections %}
     {% if section.section %}

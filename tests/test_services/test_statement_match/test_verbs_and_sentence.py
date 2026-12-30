@@ -42,9 +42,14 @@ from app.services.statement_match._sentence import (
     Ink,
     Span,
     choose,
+    for_new_envelope,
+    for_no_row,
+    for_nowhere_picked,
     for_placement,
     for_proposal,
     for_skip,
+    for_skipping,
+    for_transfer,
 )
 from app.services.statement_match._verbs import (
     MATCH_SHUT_NO_ROWS,
@@ -334,6 +339,14 @@ class TestASpanCarriesWordsOrAFigureAndNeverBoth:
         # contract is what lets the template join spans with one space, and a
         # composer outside the sweep is one nothing holds to it.
         for_skip(),
+        # What a card says of a pick, or of none (step#1928).
+        for_new_envelope("name"),
+        for_new_envelope("category"),
+        for_no_row(),
+        for_nowhere_picked(),
+        for_skipping(),
+        for_transfer(None, arriving=True),
+        for_transfer("Savings", arriving=True),
     ])
     def test_no_span_opens_with_a_mark_that_must_hug_the_word_before(
         self, spans,

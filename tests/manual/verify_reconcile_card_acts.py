@@ -1,9 +1,10 @@
 """Edit, press and leave out cards of the bank page, in a real browser, and see what Apply does.
 
 step#1928 (ruling#7666).  An edit inside a card is what Apply does with it, looking at another tab
-is not, and what the card shows is the act it would send.  The act is one control of the card's;
-the script presses it for an edit, for "OK all" and for the keys, and the stylesheet draws every
-sign of it, so only a browser shows any of that.
+is not, and what the card shows is the act it would send, its sentence among it (task#7668).  The
+act is one control of the card's; the script presses it for an edit, for "OK all" and for the keys,
+picks the sentence that says it, and the stylesheet draws every other sign of it, so only a browser
+shows any of that.
 ``tests/test_routes/test_statement_reconcile/test_a_cards_act.py`` holds what is drawn and what
 each press sends.
 
@@ -95,6 +96,12 @@ class Cards(AppWindow):
                 out: shown('.rec-leave').length,
             };
         }""")
+
+    def sentence(self, merchant: str) -> str:
+        """The one sentence the card shows, whether it is open or shut."""
+        shown = self.card(merchant).locator(".rec-sentence > span:visible")
+        assert shown.count() == 1
+        return " ".join(shown.inner_text().split())
 
     def apply_says(self) -> str:
         """The Apply button's own words."""
@@ -227,6 +234,98 @@ class TestAnEditIsTheAct:
         cards.settle()
 
         assert cards.says(_UNRULED) == _told("transfer", "Transfer")
+
+
+class TestTheSentence:
+    """Ruling#7666: the shut card says what was picked."""
+
+    @staticmethod
+    def _dates(seed_user) -> str:
+        """The paycheck every envelope here is in, as a card prints it: 14 days, both ends in."""
+        start = seed_user["bootstrap_period"].start_date
+        return f"({start} - {start + timedelta(days=13)})"
+
+    def test_it_names_the_envelope_picked_and_stays_when_the_card_is_shut(self, cards, seed_user):
+        """And is the card's first one again once nothing is picked."""
+        assert cards.sentence(_UNRULED) == "Choose what this is"
+        cards.open(_UNRULED)
+        cards.picks(_UNRULED, "Household")
+        cards.open(_UNRULED)
+        assert cards.card(_UNRULED).get_attribute("open") is None
+        assert cards.sentence(_UNRULED) == f"Add to Household {self._dates(seed_user)}"
+
+        cards.open(_UNRULED)
+        cards.card(_UNRULED).locator("select[data-destination]").select_option("")
+        assert cards.sentence(_UNRULED) == "Choose what this is"
+
+    def test_on_a_card_with_an_ok_it_is_what_the_ok_would_do(self, cards, seed_user):
+        """The rule's Groceries, then the owner's Household, in the page or left out of it."""
+        assert cards.sentence(_RULED) == f"Add to Groceries {self._dates(seed_user)}"
+        cards.card(_RULED).locator(".rec-ok-btn").click()
+        assert cards.sentence(_RULED) == f"Add to Groceries {self._dates(seed_user)}"
+
+        cards.open(_RULED)
+        cards.picks(_RULED, "Household")
+        assert cards.sentence(_RULED) == f"Add to Household {self._dates(seed_user)}"
+        cards.presses(_RULED, "Leave out")
+        assert cards.says(_RULED)["slot"] == ["OK"]
+        assert cards.sentence(_RULED) == f"Add to Household {self._dates(seed_user)}"
+
+    def test_a_new_envelope_by_the_name_in_its_box_and_what_it_lacks(self, cards):
+        """The box opens on the bank's name for the shop, and the category on none."""
+        cards.open(_UNRULED)
+        card = cards.card(_UNRULED)
+        card.locator("select[data-destination]").select_option("new")
+        said = "Add to a new envelope"
+        assert cards.sentence(_UNRULED) == f"{said} {_UNRULED} with no category yet"
+        card.locator('select[name^="category_id"]').select_option(index=1)
+        assert cards.sentence(_UNRULED) == f"{said} {_UNRULED}"
+
+        name = card.locator('input[name^="envelope_name"]')
+        name.fill("")
+        assert cards.sentence(_UNRULED) == f"{said} with no name yet"
+        name.press_sequentially("Snacks")
+        assert cards.sentence(_UNRULED) == f"{said} Snacks"
+
+    def test_a_match_by_the_rows_ticked(self, cards):
+        """The bank took $9.99 and the bill is $80.00: -9.99 less -80.00 is 70.01."""
+        cards.open(_UNRULED)
+        cards.shows(_UNRULED, "match")
+        cards.presses(_UNRULED, "Match")
+        assert cards.sentence(_UNRULED) == "Match with no row ticked yet"
+
+        row = cards.card(_UNRULED).locator(".rec-row-pick", has_text="Water bill").locator("input")
+        row.first.click()
+        cards.settle()
+        assert cards.sentence(_UNRULED) == "Match Water bill off by $70.01"
+        row.first.click()
+        cards.settle()
+        assert cards.sentence(_UNRULED) == "Choose what this is"
+
+    def test_a_transfer_by_the_account_picked(self, cards):
+        """The money left, so it is to that account."""
+        cards.open(_UNRULED)
+        cards.shows(_UNRULED, "transfer")
+        cards.presses(_UNRULED, "Transfer")
+        assert cards.sentence(_UNRULED) == "Transfer with no account picked yet"
+        cards.card(_UNRULED).locator('select[name^="other_account"]').select_option(index=1)
+        cards.settle()
+        assert cards.sentence(_UNRULED) == "Transfer to Rainy Day"
+
+    def test_add_pressed_with_nothing_picked(self, cards):
+        """The card says why Apply will do nothing with it."""
+        cards.open(_UNRULED)
+        cards.presses(_UNRULED, "Add")
+        assert cards.sentence(_UNRULED) == "Add with no envelope picked yet"
+
+    def test_a_skip_and_the_suggestion_back_when_it_is_taken_back(self, cards, seed_user):
+        """Another act than the one suggested, with nothing edited."""
+        cards.open(_RULED)
+        cards.shows(_RULED, "skip")
+        cards.presses(_RULED, "Skip")
+        assert cards.sentence(_RULED) == "Skip this line"
+        cards.presses(_RULED, "Leave out")
+        assert cards.sentence(_RULED) == f"Add to Groceries {self._dates(seed_user)}"
 
 
 class TestALookIsNotAnEdit:
@@ -381,6 +480,7 @@ class TestTheKeys:
         for _ in range(2):
             cards.page.keyboard.press("Enter")
             assert cards.act(_RULED) == "skip"
+            assert cards.sentence(_RULED) == "Skip this line"
 
 
 def test_nothing_moves_and_nothing_overflows(cards):

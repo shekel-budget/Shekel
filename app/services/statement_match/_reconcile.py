@@ -99,6 +99,7 @@ from ._last_import import last_import
 from ._opened_panes import OpenedPanes, opened_panes
 from ._payment_asks import proposals_that_ask
 from ._reads import review_set
+from ._said import said_of_each_pick
 from ._sentence import listed
 from ._skipping import skipped_acts, skipped_count
 from ._transfer import transfers_came_back
@@ -115,6 +116,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._last_import import LastImport
     from ._reads import ReviewSet
     from ._scope import ReviewScope
+    from ._sentence import Span
 
 
 class Tab(enum.Enum):
@@ -376,6 +378,21 @@ class ReconcilePage:  # pylint: disable=too-many-instance-attributes
             self.hero.off_by == 0
             and self.hero.unpriced_after == 0
             and self.hero.to_explain == 0
+        )
+
+    @property
+    def picks_said(self) -> "dict[str, tuple[Span, ...]]":
+        """Return the sentence of every pick this page's cards offer (:mod:`._said`).
+
+        Asked of a page of bank lines alone (:attr:`~._cards.CardKind.is_line`): no
+        other kind of card takes a pick.
+
+        Returns:
+            Them, by what names each.
+        """
+        return said_of_each_pick(
+            (card for section in self.sections for card in section.cards),
+            self.item_choices,
         )
 
     def said_of_the_unpicked(

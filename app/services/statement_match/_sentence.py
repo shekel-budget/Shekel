@@ -13,6 +13,11 @@ second money formatter beside ``_money_macros.money``.  A span carries either
 words or a figure, never both, and the template renders each by its
 :class:`Ink`.
 
+**A card says its suggestion until its owner says otherwise** (step#1928,
+ruling#7666), and then what Apply will do with it.  Those sentences are composed
+here too, one for each pick the page offers; :mod:`._said` lists the picks, and
+the page's script shows the one a card's control names.
+
 **It is spans rather than named fields for a second reason**: a MATCH sentence
 and an ADD sentence do not have the same parts, so a fixed-field value would
 force the template to branch on the verb to lay them out -- a partition
@@ -40,7 +45,10 @@ from ._verbs import Verb
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._accepted_view import AcceptedGroup
     from ._bars import BarredLine
-    from ._offers import MatchProposal
+    from ._creations import PurchaseDestination
+    from ._item_lines import ItemChoice
+    from ._offers import Correspondence
+    from ._panel import AddTab
 
 
 #: How many member rows a group's sentence NAMES before it says how many more
@@ -55,7 +63,7 @@ NAMED_ROW_LIMIT = 3
 class Ink(enum.Enum):
     """How one span of the sentence is drawn.
 
-    Not colours: the five are ROLES, and the stylesheet decides what each
+    Not colours: these are ROLES, and the stylesheet decides what each
     looks like in either theme.  A service naming ``--shekel-accent`` would be
     a presentation decision taken where the presentation cannot be seen.
 
@@ -64,6 +72,8 @@ class Ink(enum.Enum):
       in the accent because it is the one thing on the card asking to be
       pressed.
     * ``STRONG`` -- what the verb acts on: the row, the envelope, the account.
+    * ``TYPED`` -- the same, in the words the owner is typing for it.  Its span
+      is drawn empty and the page's script fills it from their box.
     * ``PLAIN`` -- the words that join them.
     * ``MUTED`` -- a trailing phrase that qualifies the sentence without being
       part of the decision.  **The separator before one is the template's**,
@@ -83,6 +93,7 @@ class Ink(enum.Enum):
     VERB = "verb"
     CHOOSE = "choose"
     STRONG = "strong"
+    TYPED = "typed"
     PLAIN = "plain"
     MUTED = "muted"
 
@@ -134,6 +145,17 @@ class Span:
             The :class:`Span`.
         """
         return cls(text=None, money=amount, ink=ink)
+
+
+#: What a new envelope needs of its owner, by the words a card says one is
+#: missing in, in the order they are asked for.
+NEW_ENVELOPE_PARTS = ("name", "category")
+
+#: How the sentence for a new envelope opens, whoever named it.
+_TO_A_NEW_ENVELOPE = (
+    Span.words(Verb.ADD.word, Ink.VERB),
+    Span.words("to a new envelope", Ink.PLAIN),
+)
 
 
 def choose() -> "tuple[Span, ...]":
@@ -189,7 +211,7 @@ def listed(words: "list[str]") -> str:
     return f"{', '.join(words[:-1])} and {words[-1]}"
 
 
-def _redating(proposal: "MatchProposal") -> "tuple[Span, ...]":
+def _redating(proposal: "Correspondence") -> "tuple[Span, ...]":
     """Return the spans saying which purchase dates this match would move.
 
     finding#4861.  **A second effect of the one press, so it is part of what
@@ -198,12 +220,12 @@ def _redating(proposal: "MatchProposal") -> "tuple[Span, ...]":
     and undoing the match does not put it back.
 
     Args:
-        proposal: The :class:`~._offers.MatchProposal`.
+        proposal: The :class:`~._offers.Correspondence`.
 
     Returns:
         The spans, or ``()`` where no purchase's date would move.  Every
         moved purchase goes to ONE day
-        (:attr:`~._offers.MatchProposal.made_on`), so a group moving several
+        (:attr:`~._offers.Correspondence.made_on`), so a group moving several
         names each day they come from and the one they go to; the MATCH pane
         says which row is which.
     """
@@ -233,16 +255,17 @@ def _redating(proposal: "MatchProposal") -> "tuple[Span, ...]":
     return tuple(spans)
 
 
-def for_proposal(proposal: "MatchProposal") -> "tuple[Span, ...]":
-    """Return the sentence for a match a TIER has proposed.
+def for_proposal(proposal: "Correspondence") -> "tuple[Span, ...]":
+    """Return the sentence for a match: a TIER's, or the rows its owner ticked.
 
     Args:
-        proposal: The :class:`~._offers.MatchProposal`.
+        proposal: The :class:`~._offers.Correspondence`, naming one row at
+            least; a MATCH with none ticked is :func:`for_no_row`'s.
 
     Returns:
         The spans.  A one-row proposal names the row; a group names how many
         and which.  **The difference appears only where accepting would move
-        an AMOUNT** (:attr:`~._offers.MatchProposal.reprices`) -- asked of the
+        an AMOUNT** (:attr:`~._offers.Correspondence.reprices`) -- asked of the
         proposal rather than tested here as ``difference != 0``, which is the
         rule that property exists to state once.  **The purchase dates appear
         only where accepting would move one** (:func:`_redating`).
@@ -258,6 +281,155 @@ def for_proposal(proposal: "MatchProposal") -> "tuple[Span, ...]":
         spans.append(Span.figure(proposal.difference, Ink.STRONG))
     spans.extend(_redating(proposal))
     return tuple(spans)
+
+
+def for_no_row() -> "tuple[Span, ...]":
+    """Return the sentence for a MATCH with no row ticked."""
+    return (
+        Span.words(Verb.MATCH.word, Ink.VERB),
+        Span.words("with no row ticked yet", Ink.MUTED),
+    )
+
+
+def for_envelope(destination: "PurchaseDestination") -> "tuple[Span, ...]":
+    """Return the sentence for adding to an envelope this paycheck already holds.
+
+    Args:
+        destination: The envelope's row.
+
+    Returns:
+        The spans: its name, then its pay period, which must not be emphasised.
+    """
+    return (
+        Span.words(Verb.ADD.word, Ink.VERB),
+        Span.words("to", Ink.PLAIN),
+        Span.words(destination.name, Ink.STRONG),
+        Span.words(
+            f"({destination.period.start_date} - "
+            f"{destination.period.end_date})",
+            Ink.PLAIN,
+        ),
+    )
+
+
+def for_new_envelope(missing: "str | None" = None) -> "tuple[Span, ...]":
+    """Return the sentence for adding to a new envelope whose name is in its box.
+
+    Args:
+        missing: Which of :data:`NEW_ENVELOPE_PARTS` is still blank, or ``None``
+            where neither is.  ADD refuses an envelope stated by halves.
+
+    Returns:
+        The spans.  One with no name yet has nothing to print in its place.
+    """
+    spans = [*_TO_A_NEW_ENVELOPE]
+    if missing != "name":
+        spans.append(Span.words("", Ink.TYPED))
+    if missing is not None:
+        spans.append(Span.words(f"with no {missing} yet", Ink.MUTED))
+    return tuple(spans)
+
+
+def for_placed_row(name: str) -> "tuple[Span, ...]":
+    """Return the sentence for adding to an envelope placed in the line's own paycheck.
+
+    Args:
+        name: The envelope definition's name, which is what the owner knows it by.
+
+    Returns:
+        The spans.
+    """
+    return (
+        Span.words(Verb.ADD.word, Ink.VERB),
+        Span.words("to", Ink.PLAIN),
+        Span.words(name, Ink.STRONG),
+        Span.words("placed in this paycheck", Ink.MUTED),
+    )
+
+
+def for_card_item(choice: "ItemChoice") -> "tuple[Span, ...]":
+    """Return the sentence for adding a line under one of the card's own items.
+
+    *As*, where an envelope takes *to*: what is said is what the money IS
+    (step#1247).
+
+    Args:
+        choice: The item.
+
+    Returns:
+        The spans.
+    """
+    return _added_as(choice.label)
+
+
+def for_nowhere_picked() -> "tuple[Span, ...]":
+    """Return the sentence for an ADD whose destination is not picked."""
+    return (
+        Span.words(Verb.ADD.word, Ink.VERB),
+        Span.words("with no envelope picked yet", Ink.MUTED),
+    )
+
+
+def _added_as(name: str) -> "tuple[Span, ...]":
+    """Return *Add as NAME*, for a line recorded as what it is and in no envelope."""
+    return (
+        Span.words(Verb.ADD.word, Ink.VERB),
+        Span.words("as", Ink.PLAIN),
+        Span.words(name, Ink.STRONG),
+    )
+
+
+def for_added_income(add: "AddTab") -> "tuple[Span, ...]":
+    """Return the sentence for an ADD that records money in, which takes no pick.
+
+    Args:
+        add: The card's ADD tab, whose act is one of the income door's
+            (:class:`~._panel.AddAct`).
+
+    Returns:
+        The spans.  Cash back names the card's own item; any other row its
+        category, or, where no rule gives it one, what it is and that it has none,
+        as its pane says.
+    """
+    if add.cash_back_item is not None:
+        named = _added_as(add.cash_back_item)
+        return named if add.redeems_cash_back else (
+            *named, Span.words("taken back by the card", Ink.MUTED),
+        )
+    if add.income_category is not None:
+        return _added_as(add.income_category)
+    return (
+        *_added_as("income" if add.records_income else "a credit on this card"),
+        Span.words("with no category yet", Ink.MUTED),
+    )
+
+
+def for_transfer(name: "str | None", *, arriving: bool) -> "tuple[Span, ...]":
+    """Return the sentence for a TRANSFER to or from the account picked.
+
+    Args:
+        name: The account at the other end, or ``None`` while none is picked.
+        arriving: Whether the money came FROM it.
+
+    Returns:
+        The spans.
+    """
+    verb = Span.words(Verb.TRANSFER.word, Ink.VERB)
+    if name is None:
+        return (verb, Span.words("with no account picked yet", Ink.MUTED))
+    return (
+        verb,
+        Span.words("from" if arriving else "to", Ink.PLAIN),
+        Span.words(name, Ink.STRONG),
+    )
+
+
+def for_skipping() -> "tuple[Span, ...]":
+    """Return the sentence for a line Apply will SKIP; :func:`for_skip` is one it has."""
+    return (
+        Span.words(Verb.SKIP.word, Ink.VERB),
+        Span.words("this line", Ink.PLAIN),
+    )
 
 
 def for_placement(placement: Placement) -> "tuple[Span, ...]":
@@ -284,7 +456,10 @@ def for_placement(placement: Placement) -> "tuple[Span, ...]":
     :class:`~._homes.EnvelopeHome` names the home the rule
     would file into -- and the three per-arm name reads that lived here
     became that property, so the sentence and the safeguard cannot name two
-    different homes.  The arms survive for what differs between them: the
+    different homes.  A row that exists is the exception in form alone: its
+    arm is :func:`for_envelope`'s, which the owner's own pick of that row says
+    too, and the name it prints is the row's, which is what that property
+    returns.  The arms survive for what differs between them: the
     verb's object and the period or the joining note.
 
     Args:
@@ -305,22 +480,10 @@ def for_placement(placement: Placement) -> "tuple[Span, ...]":
             and a card cannot state a home the rule never named.
     """
     if placement.records_in:
-        destination = placement.destination
-        return (
-            Span.words(Verb.ADD.word, Ink.VERB),
-            Span.words("to", Ink.PLAIN),
-            Span.words(placement.home_name, Ink.STRONG),
-            Span.words(
-                f"({destination.period.start_date} - "
-                f"{destination.period.end_date})",
-                Ink.PLAIN,
-            ),
-        )
+        return for_envelope(placement.destination)
     if placement.creates:
         spans = [
-            Span.words(Verb.ADD.word, Ink.VERB),
-            Span.words("to a new envelope", Ink.PLAIN),
-            Span.words(placement.home_name, Ink.STRONG),
+            *_TO_A_NEW_ENVELOPE, Span.words(placement.home_name, Ink.STRONG),
         ]
         if placement.joins_new:
             # **Said on the card rather than discovered after the press**
@@ -336,26 +499,13 @@ def for_placement(placement: Placement) -> "tuple[Span, ...]":
         # knows it by, and the paycheck is the line's own, which the card
         # already shows beside the line.  A later line in the same paycheck
         # JOINS that row, said here as the create arm says it.
-        spans = [
-            Span.words(Verb.ADD.word, Ink.VERB),
-            Span.words("to", Ink.PLAIN),
-            Span.words(placement.home_name, Ink.STRONG),
-        ]
-        spans.append(
+        *to_it, placed = for_placed_row(placement.home_name)
+        return (*to_it, (
             Span.words("joining the one this pass places", Ink.MUTED)
-            if placement.joins_new
-            else Span.words("placed in this paycheck", Ink.MUTED),
-        )
-        return tuple(spans)
+            if placement.joins_new else placed
+        ))
     if placement.is_card_item:
-        # *As*, where an envelope takes *to*: what the owner's rule says is
-        # what the money IS (step#1247), as :func:`for_income_placement`'s
-        # does.
-        return (
-            Span.words(Verb.ADD.word, Ink.VERB),
-            Span.words("as", Ink.PLAIN),
-            Span.words(placement.definition.label, Ink.STRONG),
-        )
+        return for_card_item(placement.definition)
     raise ValueError(
         f"A placement of kind {placement.kind.value!r} names no destination, "
         f"so no sentence can state where it files. Its card states "
@@ -407,11 +557,7 @@ def for_income_placement(placement: InflowPlacement) -> "tuple[Span, ...]":
             f"category, so no sentence can state what it records this as. Its "
             f"card states {placement.unresolved_reason!r} instead."
         )
-    return (
-        Span.words(Verb.ADD.word, Ink.VERB),
-        Span.words("as", Ink.PLAIN),
-        Span.words(placement.category, Ink.STRONG),
-    )
+    return _added_as(placement.category)
 
 
 def for_parked_transfer(parked: "BarredLine") -> "tuple[Span, ...]":

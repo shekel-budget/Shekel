@@ -539,7 +539,10 @@ round 4 of the mockup is the reference and this section wins where they differ.
   above: an edit in the opened card states what Apply does with it, as a press of its tab's button
   does; the control then reads that act (`✓ Add`), and the same mark is on its tab and its button;
   looking at another tab changes nothing; pressing the button again changes nothing, and
-  **Leave out** takes the card back; Enter in a box applies nothing.
+  **Leave out** takes the card back; Enter in a box applies nothing. The card's sentence says that
+  act and what was picked for it ("**Add** to a new envelope Snacks"), or what is still missing
+  ("**Add** with no envelope picked yet"). A card edited and then left out says what its OK would
+  now do; one with no OK says **Choose** again.
 - **The receipt** is the existing pass receipt, unchanged in content: what landed, every refusal in
   the service's words, per-item undo.
 - **Amber** appears on a card only where money is at risk (a suggested Add whose envelope already

@@ -108,8 +108,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ._dating import row_days
+from ._offers import Correspondence
 from ._panel import MatchCandidates
 from ._preview import preview_hand_build
+from ._sentence import for_proposal
 from ._submission import MatchSubmission, as_reviewed, as_reviewed_line
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
@@ -119,6 +121,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._preview import DifferenceOption, HandTotals
     from ._reads import CardSubject, ReviewSet
     from ._scope import ReviewScope
+    from ._sentence import Span
     from ._subjects import CandidateRow, RowKind
     from ._submission import ReviewedDifference
 
@@ -227,6 +230,26 @@ class OpenedMatch:
             them.
         """
         return frozenset(self.submitted.subjects)
+
+    @property
+    def says(self) -> "tuple[Span, ...] | None":
+        """Return what the card says once MATCH is its act: the rows drawn ticked.
+
+        By the sentence a tier's own proposal has (:func:`~._sentence.for_proposal`),
+        so a card says one match one way whoever paired it.
+
+        Returns:
+            The spans, or ``None`` where no row is ticked, which is a sentence every
+            card has in common (:func:`~._said.said_of_each_pick`).
+        """
+        offered = () if self.proposal is None else self.proposal.rows
+        ticked = tuple(
+            row for row in (*offered, *self.rows)
+            if (row.kind, row.row_id) in self.ticked
+        )
+        if not ticked:
+            return None
+        return for_proposal(Correspondence(lines=(self.line,), rows=ticked))
 
     def days_of(self, row: "CandidateRow") -> "RowDays":
         """Return what the pane prints about WHEN for *row*, against this line.

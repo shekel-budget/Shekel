@@ -49,22 +49,20 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
 - **A passed test's `tmp_path` goes as the test ends; a failed one's stays**, in every suite here
   (the root `conftest.py`). To look at one that errored in setup or teardown, or that passed, run it
   with `-o tmp_path_retention_policy=all`. What a test makes outside `tmp_path` it removes itself.
-- **Concurrent worktrees: nothing to take, and nothing to release.** `scripts/suite_slot.sh`
-  is deleted (`balance:X-br-4`). Correctness coupling is structural now: no run can restart
-  another's postmaster and none can collide on a database name, because there is no shared
-  postmaster. **What survives is CONTENTION, and it is a resource fact rather than a
-  defect** -- the cores do not multiply. Measured 2026-09-05 on this 24-core host: one suite
-  alone finished in 349 s, while with THREE running two of them reached ~38% in 13 minutes,
-  at a run-queue of 32 and 28% iowait. **No test failed in either**; the slowest single test
-  is 2.58 s against `pytest.ini`'s per-test timeout, so the headroom is roughly 11x and
-  that measurement sat on it (30 s then; 90 s from 2026-09-13 and 50 s since 2026-09-22, sized
-  to CI's clock rather than this host's -- the dated table is `docs/testing-standards.md`, Test
-  Run Guidelines). So the
-  wrapper REPORTS rather than serialises: it prints any
-  other live pytest with its worktree and proceeds. **Read the cwd, never the argv** -- a lane
-  still before the lock links the main checkout's venv, so its command line names the main
-  checkout whatever tree it is testing. Waiting is a courtesy you owe a peer's gating run, not a
-  protocol.
+- **Every run on this computer shares twelve test slots, and nobody takes or releases one by hand**
+  (step#7589). A test holds a slot while it runs, whichever session started it, and so does a
+  worker while it starts and collects (`tests/_machine_slots.py`). So runs at once make each other
+  longer, a small run never waits for a large one to end, and the wait for a slot is no part of a
+  test's time limit. **Do not hold a run back for a peer's, and do not lower `-n` for one.** A run
+  starts one worker for each 10 tests it names (`tests/_worker_count.py`), so no `-n` is needed
+  either. The wrapper names the other runs it can see, by their folder. Two runs share nothing
+  else: each has a cluster of its own. **The computer's first two cores are left to Josh's own
+  programs** by every program a session starts and by its tests' databases (`scripts/desktop_cores.py`).
+- **A session never starts more than twelve processes at once, lint among them** (Josh, 2026-12-22:
+  twelve "is supposed to be the total cap"). The slots hold the tests to it. Lint takes no slot, so
+  a session's own full run and lint of several processes (`tools.ci.tests_lint`,
+  `tools.pylint.lint_migrations`) are run one after the other, and a commit made beside a run is
+  given `PRE_COMMIT_NO_CONCURRENCY=1`.
 - **Zero tolerance:** every batch must end in `<N> passed`. Any `failed`,
   `errors`, or unexpected `xfailed` blocks a "done" report -- investigate, do not
   dismiss as "pre-existing" (rule 4). Show the actual pass/fail summary as evidence.
@@ -124,7 +122,10 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
 - **The weekly calendar sweep runs the suite a local run does on five other days**, and the day is
   the whole run's: PostgreSQL and each program a test starts read it too (`SHEKEL_FAKE_TODAY`,
   `scripts/moved_clock.c`). A failure there is a fault to put right, never a test to leave out.
-- **Check both:** `TZ=Pacific/Kiritimati ./scripts/test.sh` must pass unchanged.
+- **One full run here, on this computer's clock; the other is the merge queue's.** CI runs every test
+  on Kiritimati's before anything lands, so the whole suite is never run a second time here for it.
+  A test that builds or compares a date is run both ways by its own file:
+  `TZ=Pacific/Kiritimati ./scripts/test.sh tests/path/test_file.py` must pass unchanged.
   Full rationale and worked cases: `docs/testing-standards.md`; the gates, what keeps the real
   day in the sweep and the debugging pitfalls: `docs/test-suite-clocks.md`.
 

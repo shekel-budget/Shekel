@@ -8,8 +8,9 @@ import bcrypt
 import pytest
 from flask import Flask
 
-from app import create_app, tax_law as app_tax_law
+from app import create_app, ref_cache, ref_loader, tax_law as app_tax_law
 from app.extensions import db
+from app.jinja_globals import register_ref_id_globals
 from tests._fixture_profile import (
     _profile_new_timings,
     _profile_step,
@@ -19,7 +20,6 @@ from tests._per_request_globals import PerRequestGlobalsClient
 from tests._seed_owner_fixtures import log_in_seed_user
 from tests._seeded_start_states import (
     SEEDED_STATE_BUILDERS,
-    refresh_ref_cache_and_jinja_globals,
     built_worlds,
     declared_seeded_state,
 )
@@ -90,21 +90,17 @@ def _app():
     yield application
 
 
-@pytest.fixture(scope="session", autouse=True)
-def setup_database(app):
-    """One-time per-session prep: refresh the in-process ref cache.
+@pytest.fixture(scope="session", autouse=True, name="setup_database")
+def _setup_database(app):
+    """One-time per-session prep: read the reference ids, drop the start-up database.
 
-    The per-session PostgreSQL database was cloned from
-    ``shekel_test_template`` at conftest module-load time (see
-    :func:`bootstrap_worker_database`).  Schemas, tables, audit
-    infrastructure, indexes, and reference seed data are therefore
-    already present in the database when this fixture runs; the only
-    Python-side initialisation remaining is the in-process ref_cache
-    and the Jinja globals that mirror the seeded IDs (the templates
-    read these at render time -- a missing entry would break every
-    page that references one).
+    That database was cloned from ``shekel_test_template`` at conftest
+    module-load time (:func:`tests._worker_database.bootstrap_worker_database`).
+    Every database of a run is a clone of that one template, which keeps its
+    row ids, so what is read here is what each test's own database holds, and
+    no test reads it again: it was 30 statements a test until step#7589.
 
-    **Then it drops that start-up database**, with the engine released
+    Then the start-up database is dropped, with the engine released
     first, as the ``own_database`` fixture's teardown releases it.  It served no
     test, and a test's database lives exactly as long as the test
     (ruling#3870): each test's ``own_database`` clones under this worker's
@@ -123,14 +119,17 @@ def setup_database(app):
     scheduling -- a fail-OPEN gate.  The listener is inert until a test
     freezes, so binding it before any test runs costs nothing and removes
     the order dependence.
+
+    Returns:
+        The :class:`app.ref_cache.RefRows` every test starts on.
     """
     with app.app_context():
-        refresh_ref_cache_and_jinja_globals(app)
+        ref_rows, _unavailable = ref_loader.read(db.session)
         bind_db_clock_rewriter(db.engine)
         db.session.remove()
         db.engine.dispose()
     drop_worker_database(WORKER_DB_NAME)
-    yield
+    return ref_rows
 
 
 @pytest.fixture(scope="session")
@@ -170,7 +169,7 @@ def _declared_world(request):
 
 
 @pytest.fixture(autouse=True)
-def own_database(app, request):
+def own_database(app, request, setup_database):
     """Give each test a freshly-cloned database, and hand back nothing.
 
     **It yields no value, and a test never names it** (step#7323).  It runs for
@@ -199,9 +198,9 @@ def own_database(app, request):
         data only.
       * Full ref-data seed in ``ref.*`` including the 19
         ``ref.account_types`` built-ins.
-      * In-process ``ref_cache`` and Jinja globals re-seated to
-        match the cloned DB's row IDs (which equal the template's
-        IDs because ``CREATE DATABASE TEMPLATE`` preserves them).
+      * In-process ``ref_cache`` and the Jinja globals drawn from it
+        as the worker read them once (``setup_database``), whatever
+        an earlier test loaded in their place.
 
     **A test that declares a SEEDED START STATE gets the first, third and
     fourth of those and not the second** (plan step balance:X-be-2): its
@@ -224,20 +223,18 @@ def own_database(app, request):
 
     Mechanism, in order:
 
-      1. Resolve the clone source: the empty template, or the
+      1. ``setup_restore_ref_cache`` -- put the worker's reference
+         ids back, and the Jinja globals drawn from them.  It reads
+         no database, and comes before a world is built, whose
+         builder reads them.
+      2. Resolve the clone source: the empty template, or the
          snapshot of the world the test declared.  The first
          declaring test on this worker builds every declared world
          here (``_seeded_snapshots``).
-      2. ``setup_clone_template`` -- ``CREATE DATABASE
+      3. ``setup_clone_template`` -- ``CREATE DATABASE
          {worker_db} TEMPLATE {source} STRATEGY WAL_LOG``.  See
          ``clone_worker_database`` for why the strategy is named
          explicitly and what ``FILE_COPY`` cost.
-      3. ``setup_refresh_ref_cache`` -- re-seat the in-process
-         ref_cache and Jinja globals against the cloned DB.  The
-         row IDs are identical to the template's (CLONE preserves
-         them), but reseating costs ~5-7 ms and covers the edge
-         case where a future migration changes the seeded ID set
-         without anyone updating the in-process cache eagerly.
       4. ``call`` -- the test body.
       5. ``teardown`` -- release the engine (``session.remove()``
          detaches the scoped session; ``engine.dispose()`` closes
@@ -285,6 +282,10 @@ def own_database(app, request):
     nodeid = request.node.nodeid if timings is not None else None
 
     with app.app_context():
+        with _profile_step(timings, "setup_restore_ref_cache"):
+            ref_cache.fill(setup_database)
+            register_ref_id_globals(app)
+
         # WHICH database this test is cloned from -- the empty template, or
         # the snapshot of a world it declared (plan step balance:X-be-2).
         # Resolved BEFORE the clone because the first declaring test on this
@@ -308,19 +309,6 @@ def own_database(app, request):
         # exit fires after pytest sends back to this generator, so the timer
         # covers the test exactly.
         try:
-            with _profile_step(timings, "setup_refresh_ref_cache"):
-                # Re-seat the in-process ref_cache and Jinja globals
-                # against the cloned DB.  The cloned IDs equal the
-                # template IDs (CREATE DATABASE TEMPLATE preserves
-                # them) so the cache is normally a no-op refresh, but
-                # the explicit reseat covers the edge case where a
-                # future migration changes the seeded ID set and an
-                # unaware test would otherwise hit a Jinja Undefined.
-                # First access to db.session here triggers a fresh
-                # pool connection to the cloned DB at the (unchanged)
-                # URL the engine has been bound to since app-create.
-                refresh_ref_cache_and_jinja_globals(app)
-
             with _profile_step(timings, "call"):
                 yield
         finally:

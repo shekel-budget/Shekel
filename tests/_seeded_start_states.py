@@ -2,9 +2,7 @@
 
 A test declares a world with ``@pytest.mark.seeded_start_state("name")``, and the ``own_database``
 fixture (:mod:`tests._app_fixtures`) clones its database from that world's snapshot,
-which :func:`built_worlds` made with every other world the run declares.  The module
-also holds :func:`refresh_ref_cache_and_jinja_globals`, which a build, the ``own_database``
-fixture and ``setup_database`` each call: this is the lowest module all three reach.
+which :func:`built_worlds` made with every other world the run declares.
 """
 
 from contextlib import contextmanager
@@ -13,9 +11,7 @@ from decimal import Decimal
 
 from psycopg import sql
 
-from app import ref_loader
 from app.extensions import db
-from app.jinja_globals import register_ref_id_globals
 from tests._worker_database import (
     ADMIN_CONNECTION,
     SNAPSHOT_INFIX,
@@ -325,7 +321,6 @@ def build_seeded_snapshot(name, app):
             # connection it holds is exactly what the freeze below is refused
             # for.
             try:
-                refresh_ref_cache_and_jinja_globals(app)
                 ids = plain_data_or_raise(name, builder())
                 # The seed's own audit rows are not a test's to see -- same
                 # contract, and same reason, as the template builder's
@@ -449,46 +444,3 @@ def _drop_seeded_snapshots(worlds):
     """
     for snapshot, _ids in worlds.values():
         drop_worker_database(snapshot)
-
-
-# --- Helpers --------------------------------------------------------------
-
-
-def refresh_ref_cache_and_jinja_globals(app):
-    """Load ``ref_cache`` again and rewrite all ID-derived Jinja globals.
-
-    Called from three places, each against a database just cloned from the
-    template or from a snapshot of it:
-
-      1. ``setup_database`` at session start, against the bootstrap's
-         start-up database.
-      2. The ``own_database`` fixture, against each test's clone.
-      3. :func:`build_seeded_snapshot`, against a world's scratch
-         database before its builder runs.
-
-    A clone keeps the template's ref ids (``CREATE DATABASE ... TEMPLATE``
-    preserves them), so each refresh normally finds the ids it already
-    holds; it is what keeps the cached ids and the Jinja globals true if a
-    change to the seed moves one.
-
-    Delegates to ``app.jinja_globals.register_ref_id_globals`` --
-    the same helper ``create_app`` uses -- so the two call sites
-    cannot drift out of sync.  Follow-up plan Commit 6 (F-7)
-    extracted the helper; prior to that the conftest list was
-    missing eight entries (timing / calc-method / goal-mode /
-    income-unit IDs) and any template referencing one would raise
-    ``UndefinedError`` at test time.
-    """
-    ref_loader.load(db.session)
-    # ``load`` SELECTs every ``ref`` table and writes nothing, and the session
-    # it ran on is the fixture's OUTER one, which a test body's nested
-    # ``app.app_context()`` cannot reach.  Left as it is, that session sits
-    # idle in a transaction holding a share lock on each ``ref`` table until
-    # the test ends -- and a migration replay that drops a key onto one of
-    # them from the nested context (plan step ``pay_calendar:C17-a``'s
-    # downgrade, run by ``rewind_pay_schedule_rhythm`` and by
-    # ``test_pay_era.py`` directly) then waits on the cluster's
-    # ``lock_timeout`` and fails.  Ending the read-only transaction here
-    # releases the locks and changes nothing else.
-    db.session.rollback()
-    register_ref_id_globals(app)

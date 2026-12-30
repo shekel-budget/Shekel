@@ -2,7 +2,7 @@
 
 Locks the F-7 / Commit 6 invariant: the single source of truth for
 the Jinja globals lives in :mod:`app.jinja_globals`, both
-``create_app()`` and the conftest's per-test re-seat route through
+``create_app()`` and the suite's ``own_database`` fixture route through
 it, and every previously-missing constant is now present so any
 template that references one no longer raises ``UndefinedError``
 at request time.
@@ -91,7 +91,7 @@ def test_register_ref_id_globals_populates_previously_missing_entries(app):
 def test_register_ref_id_globals_is_idempotent(app):
     """Calling the helper twice in succession is a no-op (same values).
 
-    Each per-test ref-cache reseat calls the helper; subsequent
+    The suite calls the helper before each test; subsequent
     invocations during a session must produce identical Jinja
     globals dicts so templates rendered between calls see a
     consistent view.

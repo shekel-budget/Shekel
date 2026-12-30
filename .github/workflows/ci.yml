@@ -47,17 +47,9 @@
 #                  judges every result, and is red unless exactly the jobs
 #                  the run owes passed and exactly the rest were skipped.
 #
-# WHY SEVERAL JOBS AND NOT ONE (plan step bank_import:X-gy, ledger BI-496,
-# rulings R-BI38..R-BI41).  One job ran for 41-61 min, 35-52 of them the
-# suite, because the hosted runner is CPU-BOUND: 4 vCPUs that are 2 physical
-# cores with SMT, each 1.2-2.1x slower than the developer's cores, under
-# ``pytest.ini``'s ``-n 12``.  Measured 2026-09-22 in a matched A/B on the
-# runner itself (draft PR #447, runs 35803297014, 35806759874, 35808935180):
-# two or four postgres clusters per runner gained 0-7% over one, PGDATA on
-# tmpfs 2-11%, and scripts/test.sh's cluster (socket, baked image, its flags)
-# 8-15% over the TCP service container, while per-test wall clock scaled with
-# the worker count.  More CPUs is the lever, so the suite is split across
-# runners; six shards at ``-n logical`` ran 6.4-9.7 min each.
+# WHY SEVERAL JOBS AND NOT ONE (rulings R-BI38..R-BI41): the hosted runner is
+# CPU-bound, so more CPUs is the lever and the suite is split across runners.
+# The measurements are docs/testing-standards.md's, Test Run Guidelines.
 #
 # THE STEP NUMBERS are kept from the single-job era, on the same steps, because
 # .pre-commit-config.yaml and pytest.ini cite them.  Every job that runs
@@ -75,10 +67,8 @@
 # rounded up to a whole five minutes, so a stalled job is cancelled (the
 # verdict reads a cancelled grader as red, tools/ci/ci_verdict.py) rather
 # than holding a pull request's check, which its enqueue waits on, for
-# GitHub's default of 360 minutes (run 38541852835, 2026-10-14: a shard still
-# crawling when it was cancelled by hand at 37.9 min).  The merge queue
-# already drops a group whose checks take 60 minutes (rulesets dev-queue and
-# main-queue).  The longest runs, each job's on its own limit's line, are
+# GitHub's default of 360 minutes.  The merge queue already drops a group
+# whose checks take 60 minutes (rulesets dev-queue and main-queue).  The longest runs, each job's on its own limit's line, are
 # every successful job of every run of this workflow GitHub holds, created
 # 2026-12-11 (the repository's move) to 2026-12-29, 5:52 PM EST (every
 # attempt, read from its jobs API; a job listed again, unchanged, under a
@@ -90,11 +80,9 @@
 # GitHub, 2026-12-29, every job of each green, 15.1-16.7 min in all.
 #
 # On the copy a job's first request for an input a push has just pinned
-# waits for the server of CI's inputs to fetch it, for at most 10 minutes,
-# which no limit allows for: the filler stored each new image in 4.7-6.4 s
-# and Debian's packages in 5.4-18.1 s (its journal, 2026-12-19 to 21),
-# inside every limit's margin, and an input it cannot fetch is refused at
-# the 10 minutes, a red job either way.
+# waits for the server of CI's inputs to fetch it: under 20 s in its journal
+# of 2026-12-19 to 21, inside every limit's margin, and refused at 10 minutes
+# when it cannot, a red job either way.
 
 name: CI
 
@@ -133,26 +121,18 @@ concurrency:
 
 # ── The process clock, for every job ─────────────────────────────
 env:
-  # ── The process clock is skewed off the app's ON PURPOSE ──────
-  # ``date.today()`` reads the PROCESS timezone; the app's civil day is
-  # ``app.utils.dates.display_today()`` (America/New_York).  The image pins
-  # ``TZ=America/New_York`` (its Dockerfile), so production and the dev stack
-  # run it, and a test that mixes the two passes everywhere a human runs it
-  # and fails only here --
-  # and, before this line, only for the four hours a night UTC and Eastern
-  # disagreed.  That is how three "flaky" tests reached main: each was a
-  # deterministic failure with a four-hour window (2026-08-01).
+  # Skewed off the app's ON PURPOSE.  ``date.today()`` reads the PROCESS
+  # timezone, and the app's civil day is ``app.utils.dates.display_today()``
+  # (America/New_York, which production's image and the dev stack also run).
+  # A test that mixes the two passes everywhere a human runs it, and fails
+  # here: Kiritimati, UTC+14, is a day ahead for eighteen hours of every
+  # twenty-four.
   #
-  # Kiritimati is UTC+14, so the process date runs a day ahead of the app's
-  # for eighteen hours out of every twenty-four.  The coupling now fails on
-  # most runs instead of a few, at no extra cost and with no second job.
-  #
-  # Do NOT "fix" a failure here by setting this to America/New_York.  That
-  # hides the coupling rather than removing it, and the coupling is what
-  # breaks the moment any environment differs.  The fix is always to use the
-  # app's clock in the test -- see docs/testing-standards.md, "The ambient
-  # clock and the ambient calendar".  Reproduce locally with:
-  #     TZ=Pacific/Kiritimati ./scripts/test.sh
+  # Do NOT "fix" a failure here by setting this to America/New_York, which
+  # hides the coupling.  Use the app's clock in the test
+  # (docs/testing-standards.md, "The ambient clock and the ambient
+  # calendar").  Reproduce it locally with:
+  #     TZ=Pacific/Kiritimati ./scripts/test.sh tests/path/test_file.py
   TZ: Pacific/Kiritimati
 
 # ── Jobs ──────────────────────────────────────────────────────────
@@ -303,33 +283,13 @@ jobs:
           fi
 
       # ── 4b. Every tools package, at one floor, in one step ───────
-      # Each package's 10.00/10 pylint floor and its tests: quill
-      # (tools/quill/: the landing check of step 4e, the commit hook and what
-      # the release and update tools read through it), ``tools/ci`` (this
-      # workflow's verdict, the archive banner and the repository's root the
-      # tools read; step X-cx's L4),
-      # ``tools/release`` (what a release carries; step X-cx's L9a),
-      # ``tools/rehearsal`` (the release rehearsal kit; step X-cx's
-      # K1, rulings R-BAL314 and R-BAL315) and ``tools/update`` (the weekly
-      # dependency update: the Monday lock refresh, its publish, the daily
-      # queue and the daily issue saying a release is due, which updates.yml
-      # runs; ruling#2351, ruling#2449, ruling#2829).  Beside them, the
-      # forge's own Python: ``forge/ci-inputs`` (the server that answers CI's
-      # sealed machines, and the filler that fetches what they need beforehand;
-      # step#4458), ``forge/updates`` (that Renovate watches every version
-      # pinned here; step#4379), ``forge/host`` (homelab-apply, the one way
-      # a change reaches what root runs on the host, and root-inputs-check;
-      # step#5337) and ``forge/scheduled-checks`` (the daily read of the two
-      # scheduled checks' runs on Gitea, and the daily workflow audit's runner
-      # and units; step#4378) and ``forge/app-image`` (root's build of
-      # production's image from ``main``; step#4380).  Then the packages
-      # homelab-apply installs from here, production's
-      # (``packages/homelab-shekel``, task#5459) and the forge's
-      # (``packages/homelab-forge``, task#6281), whose tests build each
-      # through homelab-apply's build.  A job of its own, beside lint and
-      # the shards rather than ahead of them.  ``yaml`` (PyYAML, in the lock's dev group)
-      # is what ``tools/ci/test_ci_workflow.py`` reads THIS file with, which is
-      # why the step follows the install.
+      # Each package's 10.00/10 pylint floor and its tests: the tools under
+      # tools/, the forge's own Python under forge/, and under packages/ what
+      # homelab-apply installs from here, which their tests build.  Each
+      # folder's docstring, README or PKGBUILD says what it is for.  A job of its
+      # own, beside lint and the shards rather than ahead of them.  ``yaml`` (PyYAML, in the
+      # lock's dev group) is what ``tools/ci/test_ci_workflow.py`` reads THIS
+      # file with, so the step follows the install.
       #
       # The rehearsal kit's tests that start a real private cluster carry the
       # ``cluster`` marker and are deselected here, so they run once, in the
@@ -383,23 +343,17 @@ jobs:
       # ── 4c. Next year's tax law ──────────────────────────────────
       # From December 1 this job fails every pull request -- a release to
       # main, a dev PR or a Dependabot bump alike -- until next year's tax
-      # law is in app/tax_law/ (plan step salary:X-at-4; rulings
-      # salary:R-SAL74, R-SAL86: the year, listing every state an earlier
-      # year lists).  It waits on nothing, because the ruling refuses EVERY
-      # release.  It reads the REAL clock, in the display timezone, so the TZ skew
-      # above cannot move it and the calendar sweep's faked date never
-      # reaches it.  It is judged when the PR is pushed, and again on the
-      # merge-queue group that lands it: dev and main each take a change only
-      # through a queue (R-BAL322), and this workflow runs on every group, a
-      # release into main's included (measured 2026-10-23: main's one queued
-      # run so far, 39463907960 for release PR #587, ran this job's refuse
-      # check, as dev's groups do).  A group is judged before it lands (that
-      # one at 17:11 UTC, landed 17:24 UTC on 2026-10-20), so a group judged
-      # green on November 30 can still land in December.  Such a group into
-      # main -- and a tag, which skips PRs -- is what the same check in
-      # docker-publish.yml stops, before the release image is built.  The banner on every owner
-      # page and the weekly tax-law.yml run give the month's warning before
-      # either refuses.
+      # law is in app/tax_law/ (rulings salary:R-SAL74, R-SAL86: the year,
+      # listing every state an earlier year lists).  It waits on nothing,
+      # because the ruling refuses EVERY release.  It reads the REAL clock, in
+      # the display timezone, so the TZ skew above cannot move it and the
+      # calendar sweep's faked date never reaches it.  It is judged when the PR
+      # is pushed, and again on the merge-queue group that lands it.  A group
+      # judged green on November 30 can still land in December: such a group
+      # into main -- and a tag, which skips PRs -- is what the same check in
+      # docker-publish.yml stops, before the release image is built.  The banner
+      # on every owner page and the weekly tax-law.yml run give the month's
+      # warning before either refuses.
       - name: Is next year's tax law in? (refuses from December 1)
         run: python -m scripts.check_tax_law refuse
 
@@ -418,29 +372,14 @@ jobs:
           install: all
 
       # ── 5. Run pylint ────────────────────────────────────────────
-      # Layered pylint gate:
-      #   --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import,shekel-bare-empty-comparison:
-      #     always fail on errors (E), fatals (F), and the project's custom
-      #     checkers (tools/pylint/shekel_checkers/, loaded via .pylintrc) --
-      #     the financial-correctness rules (decimal-from-float, refname-compare,
-      #     bare-money-quantize), disable-rationale
-      #     (every `# pylint: disable=` must carry a standard `Pylint:`
-      #     why-comment),
-      #     transaction-status-bypass (every Transaction.status_id change must go
-      #     through the status_seam.apply_status_change seam),
-      #     money-moved-write (a purchase, a payment, a transfer's side and a
-      #     bank line's match are written by app.services.money_writer alone), and
-      #     private-module-import
-      #     (what a package keeps private is private: no module may import
-      #     another package's _module, nor any name from it, nor a _name of
-      #     another file of app -- the balance arc's D-gate) -- even if
-      #     the score stays above the threshold.  These have zero violations
-      #     today, so this only ever catches a regression -- it cannot turn the
-      #     current green build red.
-      #   --fail-under=10: the cleanup lock-in (docs/audits/pylint-cleanup/plan.md
-      #     Phase 5).  app/ is at a clean 10.00/10, so any new convention/warning
-      #     that drops the score fails the build.  Enforced locally by the Stop
-      #     hook via the scripts/hooks/ENFORCE_PYLINT_FLOOR sentinel.
+      # Two gates in one command:
+      #   --fail-on: an error, a fatal, or a message of the project's own
+      #     checkers fails the build whatever the score.  What each refuses is
+      #     its own docstring's (tools/pylint/shekel_checkers/, loaded through
+      #     .pylintrc).
+      #   --fail-under=10: app/ is at a clean 10.00/10, so any other message
+      #     fails it too.  A session's Stop hook holds the same floor
+      #     (scripts/hooks/ENFORCE_PYLINT_FLOOR).
       - name: Lint with pylint
         run: pylint app/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import,shekel-bare-empty-comparison --output-format=colorized
 
@@ -595,15 +534,9 @@ jobs:
       # container-spawning ``tests/test_deploy`` tests run here as they always
       # have.
       #
-      # ``-n logical`` is the runner's logical CPU count, 4 today -- ``auto``
-      # would drop to the PHYSICAL count (2) the day psutil is installed.
-      # Measured 2026-09-22 on the runner, one 1,230-test slice through this
-      # wrapper: -n 4 took 0.88-0.91 of -n 12's time (0.77-0.81 of the old
-      # service container at -n 12, the two changes together), and -n 3 and
-      # -n 6 were slower than -n 4.  The workers and the database shared four
-      # starved vCPUs; oversubscription stretched each test's wall clock,
-      # which is what the per-test timeout measures, and bought no
-      # throughput.  ``pytest.ini``'s ``-n 12`` stays the local default.
+      # ``-n logical`` is the runner's logical CPU count, 4 today, which
+      # measured faster there than 3, 6 or 12 workers (docs/testing-standards.md,
+      # Test Run Guidelines).  ``pytest.ini``'s ``-n auto`` is the local default.
       #
       # ``--durations=25``: the ``-q`` here overrides ``pytest.ini``'s ``-v``,
       # so without it a green run publishes no per-test timing at all, and a
@@ -615,41 +548,20 @@ jobs:
         run: ./scripts/test.sh -n logical -m "" --tb=short -q --durations=25
 
       # ── 7b. Audit-trigger overhead REPORT, SERIALLY ──────────────
-      # ``tests/test_performance`` is excluded from step 7 by
-      # ``pytest.ini``'s ``--ignore``, and until 2026-08-28 that meant
-      # it ran NOWHERE: its five tests had errored at setup since
-      # 2026-05-20 (commit 8368cd57 pointed the fixture at
-      # ``account_service.create_account``, which refuses an owner with
-      # no pay periods, while the fixture that creates them runs after
-      # it) and no local run, no wrapper run and no CI run reported a
-      # thing.  Same directory-is-invisible mechanism as the
-      # ``tests/manual/`` rot that step 5a3 answers.
-      #
-      # Since plan step balance:X-cy these tests PRINT the audit
-      # trigger's overhead (past pytest's capture, so a passing run shows
-      # it) and no assertion reads a time (ruling R-BAL144): wall-clock
-      # ceilings here failed the required check four times in ~14 hours
-      # on shared runners with no change to the trigger (finding
-      # REC-533).  What the trigger DOES is graded in step 7 instead, by
-      # tests/test_integration/test_audit_trigger_work.py.  The step
-      # stays GRADED (R-BAL152): a benchmark that raises still fails it,
-      # because the silent rot above is what an ungraded step would allow
-      # again, and so does one that hangs past the suite's 50 s per-test
-      # timeout (R-BAL153).
-      #
-      # It gets its own invocation rather than joining step 7 because the
-      # ratio it prints is destroyed by oversubscription.  Measured
-      # 2026-08-28, identical tree, same five tests: serially the
-      # regenerate benchmark reads 0.8-3.0% overhead; under ``-n 12`` it
-      # reads 24.3-26.6%.  That workload wrote no audit row at all (found
-      # at X-cy), so the whole 25-point gap is contention: a wrong number
-      # to print.
+      # ``pytest.ini`` keeps ``tests/test_performance`` out of step 7, and says
+      # why these run serially: they PRINT the audit trigger's overhead, a
+      # ratio other work on the machine spoils.  No assertion reads a time
+      # (ruling R-BAL144): ceilings here once failed the required check four
+      # times in 14 hours with no change to the trigger.  What the trigger DOES
+      # is graded in step 7, by tests/test_integration/test_audit_trigger_work.py.
+      # The step stays GRADED (R-BAL152, R-BAL153), so a benchmark that raises,
+      # or hangs past the per-test timeout, fails it: ungraded, these five had
+      # errored at set-up for three months and nothing said so.
       #
       # ONE shard runs them, after its own suite has finished, so the runner
-      # is otherwise idle.  ``--override-ini=addopts=`` drops the whole
-      # default addopts line (which is what carries the ``--ignore`` and
-      # ``-n 12``); ``-n 0`` then runs them in-process, the only condition
-      # under which the numbers mean anything.
+      # is otherwise idle.  ``--override-ini=addopts=`` drops the default
+      # addopts line, which carries the ``--ignore``, and ``-n 0`` runs them
+      # in-process.
       - name: Run audit-trigger benchmarks (serial)
         if: strategy.job-index == 0
         run: ./scripts/test.sh tests/test_performance -q -n 0 -p no:randomly --override-ini=addopts=

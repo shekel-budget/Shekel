@@ -91,10 +91,10 @@ Kiritimati is UTC+14, so the process date runs a day ahead of the app's for
 **eighteen hours out of every twenty-four**. A `date.today()` / `display_today()` mix now fails on
 most runs instead of on a four-hour nightly window. No second job, no extra minutes.
 
-Reproduce locally:
+Reproduce locally, by the file and not the whole suite, which the merge queue runs this way:
 
 ```bash
-TZ=Pacific/Kiritimati ./scripts/test.sh
+TZ=Pacific/Kiritimati ./scripts/test.sh tests/path/test_file.py
 ```
 
 **It is not 100%.** For the remaining six hours the two dates coincide and the property is not

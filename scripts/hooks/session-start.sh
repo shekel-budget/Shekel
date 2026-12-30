@@ -43,6 +43,11 @@
 # hook says in its own words that whether a release is due is unknown, with the
 # module's last line of error, and still exits 0.
 #
+# **IT LEAVES TWO CORES TO JOSH** (step#7589): it moves the session, the
+# program that started this hook, off the computer's first two cores, and so
+# all the session runs from then on (scripts/desktop_cores.py says why).  It
+# prints nothing when that is done, and says so should it fail.
+#
 # The next step is the tracker's answer, `quill next`, and this hook only
 # points at it: reading the plan needs the plan server, whose `next` reads git
 # from the code host, and the hook's one wait on the network is the capped
@@ -85,6 +90,11 @@ if due="$(cd "${hook_root}" && python -m tools.quill.release_due "${toplevel}" 2
     [ -z "${due}" ] || printf '%s\n' "${due}"
 else
     echo "- whether a release is due is unknown: python -m tools.quill.release_due failed: ${due##*$'\n'}"
+fi
+
+# This hook's parent is the session's own process.
+if ! moved="$(cd "${hook_root}" && python -m scripts.desktop_cores "${PPID}" 2>&1)"; then
+    echo "- this session's work may use the two cores kept for the desktop: python -m scripts.desktop_cores failed: ${moved##*$'\n'}"
 fi
 
 echo "- next step: the tracker's, by quill next (not read here)"

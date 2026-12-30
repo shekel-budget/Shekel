@@ -75,6 +75,21 @@ mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/`
   container's whole life -- start, readiness and removal -- at 0.33 s. Quote none of these without
   the date.
 
+- **What a test costs** (step#7589). Processor time a test, its worker's Python and its cluster's
+  PostgreSQL together, on 1,559 tests (`SHEKEL_TEST_SHARD=5/20`) at `-n 4`, two runs of each tree in
+  turn, 2026-12-29: 279 ms before the step, 204 ms after. Three things made the difference:
+  - **A test keeps its connection** (`_shared()` in `app/config.py`). The tests' settings closed it
+    at every commit, so a test started about seven PostgreSQL processes, each with empty caches.
+  - **The reference ids are read once a worker**, by `setup_database`, and put back from memory
+    before each test. Every database of a run is a clone of one template, so they cannot differ, and
+    a test that loads others leaves nothing for the next.
+  - **PostgreSQL joins in the order a query is written** (`PGOPTIONS` in `scripts/test.sh`). Trying
+    the orders cost more than running them over a few rows. A plan a test reads is planned that way.
+
+  Tried on the same day and worth nothing: autovacuum off, `wal_level=minimal`, `shared_buffers`
+  from 32 MB to 1 GB, and freezing the collected tests out of the garbage collector. Collecting the
+  whole suite costs each worker 5.5 s, spread over pytest's own work.
+
 - **Container-spawning deploy tests are excluded by default.** The `tests/test_deploy` integration
   tests that drive a real `docker` daemon are marked `@pytest.mark.docker`, and `./scripts/test.sh`
   defaults to `-m "not docker"` so a routine local run never spawns containers on the host's
@@ -94,43 +109,41 @@ mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/`
   skipped the runtime class's 11 tests on the old guard and errors all 11 on this one. Full
   rationale and the daemon-isolation plan: `docs/test-harness-isolation.md`.
 
-- **Full suite:** ~13,000 tests, roughly 5-8 min at the default `-n 12` parallelism (set in
-  `pytest.ini` `addopts`). Measured 2026-08-30: 11,788 passed in 278-296 s over four runs, ~18 s
-  run-to-run variance. Measured 2026-09-04 on `chore/test-restart-default`, all three on the shared
-  cluster under the (now deleted) suite slot with `RESTART_TEST_DB=1`: 13,019 passed in 477 s,
-  13,019 in 370 s, and 13,020 in 325 s. Measured 2026-09-05 on `refactor/test-delete-fences`, the
-  first figures from a PRIVATE cluster and nothing else running: 13,238 passed in 349 s.
-  **Do not quote any of these without their date** -- eight runs across seven days spread from 278 s
-  to 477 s, so a bare number is not evidence, and the count moves with the branch (the 2026-09-04
-  third figure differs because the commit that produced it adds a test). None of them is a
-  contention measurement: each ran alone. The wrapper's own output is the current measurement.
+- **Full suite:** about 10 minutes for 31,500 tests at 12 workers, the most a run starts. Measured
+  2026-12-29 with nothing else testing (step#7589): 31,535 passed in 578 s, for 214 ms of processor
+  time a test. It was 13,238 in 349 s on 2026-09-05, and 11,788 in 278-296 s on 2026-08-30.
+  **Quote none of these without its date**: the count grows with every card. The wrapper's own
+  output is the current measurement.
 
-- **Concurrent invocations need no coordination, and the slot that provided it is deleted.**
-  `scripts/suite_slot.sh` (PR #199, 2026-09-02) was a mandatory mkdir-based mutex; `balance:X-br-4`
-  removed it with the shared postmaster it protected. Its header named TWO hazards and only one of
-  them was about shared state:
-  - **Correctness is now structural.** No run can restart another's backends (there is no shared
-    container to restart) and none can collide on a per-worker database name (there is no shared
-    name space). The measured incident that made the slot mandatory -- the live-backend probe
-    reading ZERO while a 756 s full-suite run was live on 2026-09-04, and the restart that followed
-    voiding it with 155 setup errors -- is unrepresentable rather than mitigated. That finding is
-    **N-457** and this is its closure.
-  - **Contention survives, because the cores do not multiply.** The slot's own header carried 859 s
-    contended against 304 s alone, measured on ONE postmaster where the cluster-wide `pg_database`
-    catalog lock was the serialised resource; that serialiser is gone, so the figure does not carry
-    over and was re-measured. **2026-09-05, 24-core host:** one suite alone, 349 s; with THREE
-    running (two private clusters plus a peer's gating run on the shared one), two of them reached
-    ~38% in 13 minutes, at a run-queue of 32, ~950,000 context switches/sec and 28% iowait.
-    **Neither produced a failing test**, and the slowest single test is 2.58 s against
-    `pytest.ini`'s per-test timeout, 30 s at the time -- about 11x of headroom, which this
-    measurement was sitting on. A fourth concurrent suite is roughly where a timeout would start
-    failing a test that is not broken; that has not been measured. (The cap is 50 s since 2026-09-22
-    and is sized to CI's clock, not this host's: see **Test timeout** below.)
-
-  So what remains is a resource fact rather than a defect, and the instrument is information: the
-  wrapper prints any other live pytest it can see, with its worktree, and proceeds.
-  **The cwd locates a peer and the argv does not** -- a lane still before the lock links the main
-  checkout's venv, so its command line names the main checkout whatever tree it is testing.
+- **Runs at once share twelve slots, and need no coordination** (step#7589).
+  - **Correctness is structural** since `balance:X-br-4`: each run has a cluster of its own, so none
+    can restart another's or meet it on a database name. It deleted `scripts/suite_slot.sh`, one
+    lock a run took by hand for its whole length.
+  - **The processors are shared by the test.** A process that runs tests holds one of twelve lock
+    files (`tests/_machine_slots.py`) while it starts and collects, and one again for each test. The
+    kernel holds the lock, so a killed process has given its slot back and nothing goes stale. A
+    test keeps about one hardware thread busy, its own or its PostgreSQL's, so tests take about half
+    of this computer's 24, however many sessions run them.
+  - **What it replaced:** every run started twelve workers as if it were alone. On 2026-12-24 and
+    12-25 the processor was over 80% busy for three quarters of the day, a full run that takes about
+    10 minutes alone took up to 63, and healthy tests failed on their time limits.
+  - **Three full runs at once, measured 2026-12-29** with the slots: 31,098 passed in each, in 29:38
+    to 29:41, no test failing. Never more than twelve slots were held, and over three minutes of it
+    the processor was 58% busy at the median. Beside them a 71-test file took 20 s and 51 slow route
+    tests 50 s, where alone they took 7 s and 21 s. A program of the desktop's, one thread's
+    arithmetic, took 12 ms against 9 on a quiet machine. The same three runs without the slots kept
+    the processor 100% busy and it took 51 ms, with one more session testing at the time.
+  - **Two cores are left to Josh's own programs** (`scripts/desktop_cores.py`). Twelve tests keep a
+    thread of nearly every core busy, and a program that shares its core with a test is slower. So
+    the hook that starts a session moves the session off the computer's first two cores, and all it
+    runs stays off them. A run of the tests moves itself too, and its database server, which docker
+    starts. With this the same program took 9.4 ms beside three full runs, and 9.4 with eight pylint
+    processes of a session's beside those; with the pylint processes left free it took 15.9. It
+    costs a run about 5%: 3,825 tests took 93 s at the mean of three runs, against 89. Ten slots in
+    place of twelve gave the program 10.8 ms and took 97 s. All measured 2026-12-29. A computer of
+    fewer than eight cores, as CI's runners are, leaves none.
+  - The wrapper names the other runs it can see, with their folders. A tree from before the slots
+    takes none, and runs beside the twelve.
 
 - **A suite runs what its tree's lock names** (ruling#2828). Each lane has its own venv: `lane`
   builds it as each session starts, and where the tree holds `uv.lock`, outside CI, the wrapper
@@ -179,11 +192,19 @@ mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/`
 
 - **During development:** run only relevant test files; targeted runs typically finish in seconds.
 
-- **Override parallelism:** `-n 0` for single-process debugging, `-n auto` to match the host CPU
-  count, or any specific number. The CLI flag overrides `pytest.ini`'s default. Past `-n 12` the
-  marginal speedup falls off because PostgreSQL's cluster- wide `pg_database` catalog lock (formerly
-  the WAL/fsync pipeline pre-Phase-3) is the serialised resource; see
-  `docs/audits/test_improvements/test-performance-research.md` for the full profile.
+- **A run starts the workers its tests can use** (step#7589): one for each 10 tests it names, at
+  most 12, and none for 10 or fewer, which run in the one process. `pytest.ini` asks for `-n auto`,
+  and `tests/_worker_count.py` counts the tests in the files, folders and names on the command line
+  before anything is imported, a parametrized test once. So `-k` and `-m` change nothing, and a run
+  that names nothing starts 12. Measured 2026-12-29 against 12 workers: a 71-test file of
+  `tests/test_utils` took 16 s of processor time against 37, in the same 8 s; 51 of the slowest
+  route tests, a second each, took 36 s against 81 and ran 21 s against 12. On 2,267 small runs that
+  sessions made in the week before, by a model fitted to such runs, it costs half and takes as long.
+
+- **Override parallelism:** `-n 0` for single-process debugging, or any number up to 12. More starts
+  12 (`--maxprocesses` in `pytest.ini`): a thirteenth worker could only wait for one of the
+  computer's twelve slots. The limit holds for a tools package's tests run by hand too, whose `auto`
+  is pytest-xdist's own, a worker for each processor.
 
 - **CI: twelve shards, each through the wrapper at `-n logical`** (step#7592; six shards until then,
   plan step `bank_import:X-gy`, rulings R-BI38..R-BI41, 2026-09-22). Each set of files is graded in
@@ -300,12 +321,12 @@ of memory before it ends, so a bake's disk cost is the image it saves.
 ## Optional per-directory batching (historical)
 
 The 8-batch split below was required when the suite was ~28 min sequentially and the 10-min CI
-timeout forced sub-batches. At the `-n 12` default (the dated full-suite measurement is under Test
-Run Guidelines above) it is **purely historical** -- batched invocations no longer offer any
-wall-clock benefit and individual batches finish in seconds, so the bisecting-a-regression and
-sequential- debugging scenarios are better served by `pytest <specific-file> -v` rather than a whole
-batch. The table is preserved so existing references to "Batch N" in old commits or docs remain
-decodable; DO NOT cite these timings in new measurements.
+timeout forced sub-batches. At 12 workers (the dated full-suite measurement is under Test Run
+Guidelines above) it is **purely historical** -- batched invocations no longer offer any wall-clock
+benefit and individual batches finish in seconds, so the bisecting-a-regression and sequential-
+debugging scenarios are better served by `pytest <specific-file> -v` rather than a whole batch. The
+table is preserved so existing references to "Batch N" in old commits or docs remain decodable; DO
+NOT cite these timings in new measurements.
 
 | Batch | Tests | Notes |
 |---|---|---|
@@ -403,9 +424,10 @@ under its name is refused at its create rather than overwriting the first.
 `monkeypatch` before `own_database`, so the setting is still in force when that fixture's teardown
 drops the test's database. Every clone, drop and catalog read of the harness goes over one admin
 connection per worker, opened as `tests/_worker_database.py` is imported, before any test runs.
-libpq reads the environment only when a connection opens, so the setting reaches the app's engine
-and any connection the test opens itself, never the harness. The connection is never reopened, since
-a reopen would read the environment of that moment.
+libpq reads the environment only when a connection opens, so the setting reaches any connection the
+test opens itself, and the app's engine **only when it is set before the test's first query**: the
+engine keeps its connection to the test's end (step#7589). It never reaches the harness. The
+connection is never reopened, since a reopen would read the environment of that moment.
 
 **State a test keeps in its PROCESS is the same.** A module global, a cache or a counter is seen
 only by the tests that happen to run on that worker, in whatever order they run, and any test can
@@ -515,11 +537,13 @@ derived. The examples below all failed CI on 2026-08-01 and none was reproducibl
 **Do not "fix" this class by setting CI's timezone to `America/New_York`.** That hides the coupling
 instead of removing it, and the coupling is what breaks the moment any environment differs.
 
-**How to check your work:** run the suite with the process clock shifted off the display clock. The
-whole suite must pass unchanged.
+**How to check your work:** run the files whose tests build or compare a date with the process clock
+shifted off the display clock. They must pass unchanged. The merge queue runs the whole suite that
+way before anything lands in `dev`, so a second full run here would repeat it: sessions started 86
+of them in the week to 2026-12-29 (step#7589).
 
 ```bash
-TZ=Pacific/Kiritimati ./scripts/test.sh     # process date one day AHEAD of the app's
+TZ=Pacific/Kiritimati ./scripts/test.sh tests/path/test_file.py  # process date a day AHEAD
 ```
 
 **This is a gate, not a suggestion.** `ci.yml` sets `TZ: Pacific/Kiritimati` for every job

@@ -1,0 +1,64 @@
+{# What a goal has of its account's money, on the goal form (step#7072, ruling#7654).
+
+   ``goal_money``: each savings account's goals and what they have, by the account's id
+   (savings_dashboard_service.goal_money_of).  Nothing is drawn for a debt, whose goal holds
+   no money.
+
+   One block an account says what choosing it does, and goal_mode_toggle.js shows the chosen
+   one's.  A new goal says what it starts with where another goal there has the rest; an edit
+   says whether it is the one with the rest, on the account it is on.  The box's twin after it
+   posts "false" for one left unticked: the first value of a name is the one read
+   (routes/savings.py, _clean_goal_form_data). #}
+{% from "_money_macros.html" import money %}
+{% set chosen_id = goal.account_id if goal else (accounts|sort(attribute='name')|map(attribute='id')|first) %}
+{% set its = goal_money.get(goal.account_id) if goal else none %}
+{% if its is not none %}
+<fieldset class="mb-3" id="goal-takes-the-rest" data-account-id="{{ goal.account_id }}">
+  <legend class="form-label fs-6">Its money</legend>
+  {% if not goal.takes_the_rest %}
+  <div class="form-text mt-0 mb-2">
+    It has {{ money(its.has[goal.id]) }}. To put money in it or take some out, use Move money on the Accounts page.
+  </div>
+  {% endif %}
+  <div class="form-check">
+    <input class="form-check-input" type="checkbox" id="takes_the_rest" name="takes_the_rest" value="true"
+           aria-describedby="takes-the-rest-help" {{ 'checked' if goal.takes_the_rest else '' }}>
+    <label class="form-check-label" for="takes_the_rest">This goal has everything in the account that no other goal has</label>
+  </div>
+  <input type="hidden" name="takes_the_rest" value="false">
+  <div class="form-text" id="takes-the-rest-help">
+    {% if goal.takes_the_rest %}
+    Dividends, corrections to the balance, and transfers that name no goal go here. One goal per account can.
+    Untick it and this goal keeps the {{ money(its.has[goal.id]) }} it has, and what comes later is in no goal.
+    {% elif its.the_rest is not none %}
+    Dividends, corrections to the balance, and transfers that name no goal go to {{ its.the_rest.name }}.
+    Tick this to send them here from now on: {{ its.the_rest.name }} keeps the {{ money(its.has[its.the_rest.id]) }} it has.
+    {% else %}
+    Tick this to give it the {{ money(its.left) }} no goal has, and the dividends, corrections and transfers that name no goal from now on.
+    {% endif %}
+  </div>
+</fieldset>
+{% endif %}
+{% if not goal %}
+<div id="goal-starts-with">
+  <label for="starts_with" class="form-label">What it starts with</label>
+  <div class="input-group">
+    <span class="input-group-text">$</span>
+    <input type="number" step="0.01" min="0" id="starts_with" name="starts_with" class="form-control" placeholder="0.00">
+  </div>
+</div>
+{% endif %}
+{% for account_id, there in goal_money.items() if account_id != (goal.account_id if goal else none) %}
+{% set account = accounts|selectattr('id', 'equalto', account_id)|first %}
+<div class="form-text mb-3 {{ '' if account_id == chosen_id else 'd-none' }}" data-goal-money-of="{{ account_id }}"
+     {{ 'data-asks-start' if there.the_rest is not none else '' }}>
+  {% if there.the_rest is none %}
+  This goal will have everything in {{ account.name }}{{ ' that no other goal has' if there.goals else '' }}: {{ money(there.left) }}.
+  {% elif goal %}
+  It starts with nothing in {{ account.name }}, where {{ there.the_rest.name }} has everything no other goal has.
+  {% else %}
+  {{ account.name }} has {{ money(there.reading.held) }}. This comes out of {{ there.the_rest.name }}, which has
+  {{ money(there.has[there.the_rest.id]) }} and keeps everything else. Nothing moves at the bank.
+  {% endif %}
+</div>
+{% endfor %}

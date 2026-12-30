@@ -16,6 +16,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.definition_accounts import (
+    NO_GOALS,
     MoneyAccounts,
     accounts_of,
     accounts_on,
@@ -256,7 +257,7 @@ class TestTheOneWriter:
             (savings.id, _MAR_12, [(_FEB_28, checking)]),
             (reserve.id, None, []),
         ):
-            write_accounts(bill, moved(accounts_of(bill), _bill(to), starts))
+            write_accounts(bill, moved(accounts_of(bill), _bill(to), starts), NO_GOALS)
             db.session.commit()
 
             assert bill.newest_account_id == to
@@ -277,12 +278,12 @@ class TestTheOneWriter:
         db.session.add(put_by)
         write_accounts(put_by, moved(
             accounts_of(put_by), _between(reserve.id, savings.id), _MAY_1,
-        ))
+        ), NO_GOALS)
         db.session.commit()
 
         write_accounts(put_by, moved(
             accounts_of(put_by), _between(reserve.id, house.id), None,
-        ))
+        ), NO_GOALS)
         db.session.commit()
 
         assert accounts_of(put_by) == ByDay(
@@ -294,8 +295,10 @@ def test_the_items_with_a_bill_on_an_account(seed_user):
     """One on it, one that was up to a day, and neither of a third that never was."""
     savings = create_savings_account(seed_user, db.session, "Savings", Decimal("0.00"))
     on_it, left_it, never = (bare_expense_template(db.session, seed_user) for _ in range(3))
-    write_accounts(on_it, ByDay(_bill(savings.id)))
-    write_accounts(left_it, moved(ByDay(_bill(savings.id)), accounts_of(left_it).newest, _MAR_1))
+    write_accounts(on_it, ByDay(_bill(savings.id)), NO_GOALS)
+    write_accounts(
+        left_it, moved(ByDay(_bill(savings.id)), accounts_of(left_it).newest, _MAR_1), NO_GOALS,
+    )
     db.session.commit()
 
     assert {

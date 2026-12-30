@@ -51,6 +51,20 @@ class TransferTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
         db.UniqueConstraint(
             "id", "to_account_id", name="uq_transfer_templates_id_to_account",
         ),
+        # The goals a side's money is for are goals of that side's account, as
+        # ``fk_transfers_to_goal_split`` holds a transfer's (step#7072).
+        db.ForeignKeyConstraint(
+            ["from_goal_split_id", "from_account_id"],
+            ["budget.goal_splits.id", "budget.goal_splits.account_id"],
+            name="fk_transfer_templates_from_goal_split", ondelete="RESTRICT",
+        ),
+        db.ForeignKeyConstraint(
+            ["to_goal_split_id", "to_account_id"],
+            ["budget.goal_splits.id", "budget.goal_splits.account_id"],
+            name="fk_transfer_templates_to_goal_split", ondelete="RESTRICT",
+        ),
+        db.Index("ix_transfer_templates_from_goal_split_id", "from_goal_split_id"),
+        db.Index("ix_transfer_templates_to_goal_split_id", "to_goal_split_id"),
         {"schema": "budget"},
     )
 
@@ -66,6 +80,10 @@ class TransferTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
         db.Integer, db.ForeignKey("budget.accounts.id", ondelete="RESTRICT"),
         nullable=False,
     )
+    # Which goals of each account the money is for (:mod:`app.models.goal_split`), of the two
+    # accounts it is between NOW.  NULL: whichever goal has the rest of the account.
+    from_goal_split_id = db.Column(db.Integer, nullable=True)
+    to_goal_split_id = db.Column(db.Integer, nullable=True)
     name = db.Column(db.String(200), nullable=False)
     # No price column: a definition's price is its dated series
     # (``amount_versions``), or amount rule 4 for a loan payment that follows

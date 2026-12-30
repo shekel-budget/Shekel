@@ -56,6 +56,7 @@ from app.models.card_cash_back_reading import (
     CardCashBackReading,
     CardCashBackReadingImmutableError,
 )
+from app.models.goal_split import GoalSplit, GoalSplitPart
 from app.models.savings_goal import SavingsGoal
 from app.models.interest_params import InterestParams
 from app.models.loan_params import LoanParams
@@ -144,6 +145,8 @@ __all__ = [
     "CardItem",
     "CardCashBackReading",
     "CardCashBackReadingImmutableError",
+    "GoalSplit",
+    "GoalSplitPart",
     "SavingsGoal",
     "InterestParams",
     "LoanParams",

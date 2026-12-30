@@ -130,11 +130,12 @@ set entries key their answers by it.  The ``types.SimpleNamespace`` stand-ins
 the tests built until step#4093 and task#4236 are real unsaved templates now.
 """
 
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from itertools import chain
-from typing import TYPE_CHECKING, Iterable, Mapping, TypeVar, Union
+from typing import TYPE_CHECKING, Callable, Iterable, Mapping, NamedTuple, TypeVar, Union
 
 from app.models.transaction_template import TransactionTemplate
 from app.models.transfer_template import TransferTemplate
@@ -731,7 +732,34 @@ def template_monthly_or_none(
             a bound nothing derived.  A definition with no loan behind it
             still resolves for such an owner.
     """
-    monthly: dict[RecurringTemplate, Decimal | None] = dict.fromkeys(templates)
+    return {
+        template: None if priced is None else priced.monthly
+        for template, priced in _priced_monthly(templates, ctx).items()
+    }
+
+
+class _PricedMonthly(NamedTuple):
+    """One definition's price on the pass's day, and what that comes to in a month.
+
+    Attributes:
+        price: What one of it commits; never ``$0.00``, which commits nothing.
+        monthly: The monthly equivalent, at full precision.
+    """
+
+    price: Decimal
+    monthly: Decimal
+
+
+def _priced_monthly(
+    templates: Iterable[RecurringTemplate], ctx: BalanceContext,
+) -> dict[RecurringTemplate, _PricedMonthly | None]:
+    """Return each of *templates* priced and by the month, or ``None`` for one filtered out.
+
+    The one pricing behind :func:`template_monthly_or_none`, which says what it
+    takes and raises, and :func:`committed_monthly_shares`, which needs both
+    figures.
+    """
+    monthly: dict[RecurringTemplate, _PricedMonthly | None] = dict.fromkeys(templates)
     ruled = [
         template for template in monthly if template_rule(template) is not None
     ]
@@ -755,9 +783,11 @@ def template_monthly_or_none(
     )
     own_days = due_on_their_own_day(readings, ctx)
     for template, price in prices.items():
-        monthly[template] = monthly_or_none(
+        by_the_month = monthly_or_none(
             template, readings[template], price, own_days.get(template), ctx,
         )
+        if by_the_month is not None:
+            monthly[template] = _PricedMonthly(price.amount, by_the_month)
     return monthly
 
 
@@ -876,14 +906,53 @@ def committed_monthly_by_key(
     }
 
 
+def committed_monthly_shares(
+    templates: Iterable[RecurringTemplate],
+    ctx: BalanceContext,
+    share_out: Callable[[RecurringTemplate, Decimal], Mapping[_GroupKey, Decimal]],
+) -> dict[_GroupKey, Decimal]:
+    """Return what each key gets a month of *templates*, one of each shared out by *share_out*.
+
+    For a figure that is part of a definition's (step#7072): two savings goals on one
+    account each get their share of one transfer into it.  What one of the
+    definition commits is shared out, and each share is converted to a month as
+    the whole is, so $50.00 of a $250.00 transfer every two weeks is $108.33 of its
+    $541.67.
+
+    Args:
+        templates: As :func:`committed_monthly`'s, each counted once.
+        ctx: The read pass.
+        share_out: Returns each key's share of what one of a definition commits, given
+            the definition and that amount.  A key given the whole amount gets the
+            definition's whole month.
+
+    Returns:
+        ``{key: total}`` for every key *share_out* names for a definition that commits
+        something, each rounded once.
+
+    Raises:
+        RecurrenceResolutionError: See :func:`committed_monthly`.
+        AmountUnresolvable: See :func:`committed_monthly`.
+        RecurrenceGenerationError: See :func:`template_monthly_or_none`.
+        BaselineMissingError: See :func:`template_monthly_or_none`.
+    """
+    by_key: dict[_GroupKey, list[Decimal]] = defaultdict(list)
+    for template, priced in _priced_monthly(templates, ctx).items():
+        if priced is not None:
+            for key, share in share_out(template, priced.price).items():
+                # The ratio first: a whole share is exactly 1, and its month the whole's.
+                by_key[key].append(priced.monthly * (share / priced.price))
+    return {key: _committed_total(shares) for key, shares in by_key.items()}
+
+
 def _committed_total(monthlies: Iterable[Decimal | None]) -> Decimal:
     """Sum the figures that commit something, rounding once at the boundary.
 
-    The one summing rule both totals share (:func:`committed_monthly` and
-    :func:`committed_monthly_by_key`): a ``None`` (filtered out) contributes
-    nothing, the rest are summed at full precision, and the sum is rounded
-    once with ``round_money`` (ROUND_HALF_UP), so penny-level drift cannot
-    accumulate.
+    The one summing rule every total shares (:func:`committed_monthly`,
+    :func:`committed_monthly_by_key` and :func:`committed_monthly_shares`): a
+    ``None`` (filtered out) contributes nothing, the rest are summed at full
+    precision, and the sum is rounded once with ``round_money`` (ROUND_HALF_UP),
+    so penny-level drift cannot accumulate.
 
     Args:
         monthlies: Full-precision monthly equivalents, ``None`` for a

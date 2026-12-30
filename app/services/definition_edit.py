@@ -44,7 +44,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import one_off, recurrence_engine
-from app.services.definition_accounts import left_by, write_accounts
+from app.services.definition_accounts import NO_GOALS, left_by, write_accounts
 from app.utils.balance_predicates import is_projected_clause
 
 
@@ -110,7 +110,7 @@ def apply_fields(template, data) -> None:
             field outside :data:`EDITABLE_FIELDS` and the account is ignored.
     """
     old_name = template.name
-    write_accounts(template, left_by(template, data))
+    write_accounts(template, left_by(template, data), NO_GOALS)
     for field, value in data.items():
         if field in EDITABLE_FIELDS:
             setattr(template, field, value)

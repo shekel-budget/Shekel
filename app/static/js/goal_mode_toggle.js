@@ -12,6 +12,12 @@
  * contribution (ruling R-CC90; the input is disabled so a hidden value is not
  * submitted).  The server's goal door refuses all of it regardless -- this
  * only keeps the form from offering what a save would refuse.
+ *
+ * What a goal has of its account's money (step#7072) is drawn by the server, one
+ * block an account (savings/_goal_money_fields.html), and the chosen account's is
+ * shown.  A new goal is asked what it starts with only where the chosen block says
+ * another goal there has the rest.  An edit's box for the rest is about the account
+ * the goal is on, so with another chosen it is turned off and posts nothing.
  */
 (function() {
   var modeSelect = document.getElementById('goal_mode_id');
@@ -27,6 +33,10 @@
   var targetLabel = document.getElementById('target-amount-label');
   var targetInput = document.getElementById('target_amount');
   var debtHelp = document.getElementById('debt-target-help');
+  var moneyBlocks = document.querySelectorAll('[data-goal-money-of]');
+  var startGroup = document.getElementById('goal-starts-with');
+  var startInput = document.getElementById('starts_with');
+  var restFields = document.getElementById('goal-takes-the-rest');
 
   function toggleMode() {
     // Toggle Bootstrap's `.d-none` (display:none !important) rather than
@@ -43,6 +53,24 @@
     return option !== undefined && option.getAttribute('data-is-debt') === 'true';
   }
 
+  function showItsMoney() {
+    var chosen = null;
+    moneyBlocks.forEach(function(block) {
+      var isChosen = block.dataset.goalMoneyOf === accountSelect.value;
+      block.classList.toggle('d-none', !isChosen);
+      if (isChosen) chosen = block;
+    });
+    var asksStart = chosen !== null && 'asksStart' in chosen.dataset;
+    if (startGroup) {
+      startGroup.classList.toggle('d-none', !asksStart);
+      startInput.disabled = !asksStart;
+    }
+    if (restFields) {
+      restFields.disabled = restFields.dataset.accountId !== accountSelect.value;
+      restFields.classList.toggle('d-none', restFields.disabled);
+    }
+  }
+
   function toggleAccountKind() {
     var isDebt = selectedIsDebt();
     if (isDebt) {
@@ -56,6 +84,7 @@
       isDebt ? 'data-debt-label' : 'data-savings-label'
     );
     targetInput.setAttribute('min', isDebt ? '0' : '0.01');
+    showItsMoney();
     toggleMode();
   }
 

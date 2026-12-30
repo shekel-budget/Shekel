@@ -368,8 +368,8 @@ be paid from a card (R-BAL76).
 
 ### 6.2 By deferred trigger
 
-No key can say these, because each is about several rows or about another table's day. The first
-five are in `app/event_infrastructure.py`, the last in `app/opening_infrastructure/`:
+No key can say these, because each is about several rows or about another table's day. The first six
+are in `app/event_infrastructure.py`, the last in `app/opening_infrastructure/`:
 
 1. **An event has at least one share.**
 2. **An event knows at least one day**: its own, or a side's by a line, a stated day or a balance.
@@ -383,7 +383,10 @@ five are in `app/event_infrastructure.py`, the last in `app/opening_infrastructu
    know one account's day better than the other's.
 5. **Where a bank line shows a transfer at each of its two accounts, the lines are of one amount**,
    but where another record shares either.
-6. **Nobody dates money on or before the day its account's books open**, since the opening balance
+6. **A bill, a deposit or an envelope that is paid holds a payment, or says the day it was closed.**
+   One that does neither has left the forecast with nothing recorded in its place. A transfer is not
+   held to it: one closed at $0.00 says no day.
+7. **Nobody dates money on or before the day its account's books open**, since the opening balance
    already holds that money: not by a day he states or a tick (`ck_side_after_books_open`), and not
    by a match (`ck_match_after_books_open`). It is asked from both directions, the money's and the
    opening's. A day worked out for a transfer's side is on no row and may be the opening's own: that

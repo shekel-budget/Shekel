@@ -1,7 +1,7 @@
 """What no key can hold of money that moved, each asked by a trigger as a save ends.
 
 The keys of :mod:`app.models.financial_event` hold everything one row can be held to by another:
-whose money it is, which accounts it touched, that a deleted plan holds none.  Five rules read
+whose money it is, which accounts it touched, that a deleted plan holds none.  Six rules read
 several rows at once, so they are here:
 
 * money that moved is for some plan;
@@ -14,7 +14,11 @@ several rows at once, so they are here:
   other's, and neither is a bank line's day: a line can post before the day he typed, and the
   app then reads the earlier of the two (Decision on step#7254);
 * a transfer that is all of a line at both its accounts is one amount there, since it is one
-  figure and either line gives it (:mod:`app.models._line_word`).
+  figure and either line gives it (:mod:`app.models._line_word`);
+* a bill, a deposit or an envelope that is paid holds a payment, or says the day it was closed.
+  One that does neither has left the forecast with nothing recorded in its place, on a day no
+  page can show (a Decision on step#6239).  A transfer is not held to it: one closed at $0.00
+  says no day.
 
 **The services refuse each in words first**, and this is why a statement nobody enumerated cannot
 store the state anyway.
@@ -24,10 +28,12 @@ event is written before its sides and its shares, and one save may change severa
 queued event reserves its table against DDL, so what writes money and then alters one of these
 tables runs ``SET CONSTRAINTS ALL IMMEDIATE`` between the two.
 
-Three things build it: the revision that made the tables (``e4a91c6d7f38``),
-``scripts/init_database.py`` and ``scripts/build_test_template.py``.  Each installs
-:mod:`app.opening_infrastructure` too, whose ``budget.side_stated_day`` says what a side's owner
-has said of its day.
+Three things build it: a revision, ``scripts/init_database.py`` and
+``scripts/build_test_template.py``.  The first five rules are the revision's that made the tables
+(``e4a91c6d7f38``), which installs :mod:`app.opening_infrastructure` too, whose
+``budget.side_stated_day`` says what a side's owner has said of its day.  The last is a later
+one's (``e1098f65e4e1``) and is installed apart from them, since it reads a column the first
+five are installed without.
 """
 
 from __future__ import annotations
@@ -48,6 +54,8 @@ _LINES_TABLE = "budget.bank_statement_lines"
 
 _TRANSFERS_TABLE = "budget.transfers"
 
+_PLANS_TABLE = "budget.transactions"
+
 _HOLDS_FUNCTION = "budget.assert_event_holds"
 
 _LINES_AGREE_FUNCTION = "budget.assert_transfer_lines_agree"
@@ -55,6 +63,10 @@ _LINES_AGREE_FUNCTION = "budget.assert_transfer_lines_agree"
 _HOLDS_TRIGGER = "ck_financial_event_holds"
 
 _LINES_AGREE_TRIGGER = "ck_financial_event_transfer_lines_agree"
+
+_PAID_PLAN_FUNCTION = "budget.assert_paid_plan_holds_a_payment"
+
+_PAID_PLAN_TRIGGER = "ck_transactions_paid_holds_a_payment"
 
 _CREATE_HOLDS_FUNC_SQL = f"""
 CREATE OR REPLACE FUNCTION {_HOLDS_FUNCTION}()
@@ -171,6 +183,40 @@ END;
 $$ LANGUAGE plpgsql
 """
 
+#: Asked of the plan a write touched: a payment that goes, or stops being one, leaves its plan to
+#: hold another or to say when it was closed.
+_CREATE_PAID_PLAN_FUNC_SQL = f"""
+CREATE OR REPLACE FUNCTION {_PAID_PLAN_FUNCTION}()
+RETURNS TRIGGER AS $$
+DECLARE
+    v_plan_id INTEGER;
+    v_name TEXT;
+BEGIN
+    IF TG_TABLE_NAME = 'transactions' THEN
+        v_plan_id := NEW.id;
+    ELSE
+        v_plan_id := OLD.transaction_id;
+    END IF;
+
+    SELECT plan.name INTO v_name
+      FROM {_PLANS_TABLE} AS plan
+      JOIN ref.statuses AS status ON status.id = plan.status_id
+     WHERE plan.id = v_plan_id AND status.is_settled AND plan.closed_on IS NULL
+       AND NOT EXISTS (
+           SELECT 1 FROM {_SHARES_TABLE}
+            WHERE transaction_id = plan.id AND NOT is_purchase
+       );
+    IF FOUND THEN
+        RAISE EXCEPTION
+            '% (plan %) is paid, holds no payment and says no day it was closed',
+            v_name, v_plan_id
+            USING CONSTRAINT = '{_PAID_PLAN_TRIGGER}';
+    END IF;
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql
+"""
+
 #: Each trigger: its name, its table, and the writes that can break what it asks.  A write of
 #: anything else queues nothing.
 _TRIGGERS = (
@@ -197,12 +243,41 @@ _TRIGGERS = (
 )
 
 
+#: The last rule's, as :data:`_TRIGGERS` are the others'.
+_PAID_PLAN_TRIGGERS = (
+    (
+        _PAID_PLAN_TRIGGER, _PLANS_TABLE,
+        "INSERT OR UPDATE OF status_id, closed_on", _PAID_PLAN_FUNCTION,
+    ),
+    (
+        _PAID_PLAN_TRIGGER, _SHARES_TABLE,
+        "DELETE OR UPDATE OF transaction_id, is_purchase", _PAID_PLAN_FUNCTION,
+    ),
+)
+
 #: Each trigger's name and table, for what counts them (``scripts/_template_checks.py``).
-EVENT_TRIGGERS = tuple((trigger, table) for trigger, table, _, _ in _TRIGGERS)
+EVENT_TRIGGERS = tuple(
+    (trigger, table) for trigger, table, _, _ in (*_TRIGGERS, *_PAID_PLAN_TRIGGERS)
+)
+
+
+def _fire(executor: Callable[[str], object], triggers: tuple[tuple[str, ...], ...]) -> None:
+    """Attach each of *triggers*, in place of one of its name.
+
+    Args:
+        executor: As :func:`apply_event_infrastructure` takes it.
+        triggers: :data:`_TRIGGERS` or :data:`_PAID_PLAN_TRIGGERS`.
+    """
+    for trigger, table, events, function in triggers:
+        executor(f"DROP TRIGGER IF EXISTS {trigger} ON {table}")
+        executor(
+            f"CREATE CONSTRAINT TRIGGER {trigger} AFTER {events} ON {table} "
+            f"DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION {function}()"
+        )
 
 
 def apply_event_infrastructure(executor: Callable[[str], object]) -> None:
-    """Install the rules and what fires them.  Idempotent.
+    """Install the first five rules and what fires them.  Idempotent.
 
     :func:`app.opening_infrastructure.apply_opening_infrastructure` runs first: the rule on days
     asks its ``budget.side_stated_day``.
@@ -213,16 +288,35 @@ def apply_event_infrastructure(executor: Callable[[str], object]) -> None:
     """
     executor(_CREATE_HOLDS_FUNC_SQL)
     executor(_CREATE_LINES_AGREE_FUNC_SQL)
-    for trigger, table, events, function in _TRIGGERS:
+    _fire(executor, _TRIGGERS)
+
+
+def apply_paid_plan_rule(executor: Callable[[str], object]) -> None:
+    """Install the last rule, that a paid plan holds a payment or says when it closed.
+
+    Idempotent.  It reads ``financial_event_shares.is_purchase``, so revision
+    ``dc7a2556c5de`` has run.
+
+    Args:
+        executor: Same contract as :func:`apply_event_infrastructure`.
+    """
+    executor(_CREATE_PAID_PLAN_FUNC_SQL)
+    _fire(executor, _PAID_PLAN_TRIGGERS)
+
+
+def remove_paid_plan_rule(executor: Callable[[str], object]) -> None:
+    """Take the last rule off, for the way back.  Idempotent.
+
+    Args:
+        executor: Same contract as :func:`apply_event_infrastructure`.
+    """
+    for trigger, table, _, _ in _PAID_PLAN_TRIGGERS:
         executor(f"DROP TRIGGER IF EXISTS {trigger} ON {table}")
-        executor(
-            f"CREATE CONSTRAINT TRIGGER {trigger} AFTER {events} ON {table} "
-            f"DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION {function}()"
-        )
+    executor(f"DROP FUNCTION IF EXISTS {_PAID_PLAN_FUNCTION}()")
 
 
 def remove_event_infrastructure(executor: Callable[[str], object]) -> None:
-    """Take the rules off, for the way back.  Idempotent.
+    """Take the first five rules off, for the way back.  Idempotent.
 
     Args:
         executor: Same contract as :func:`apply_event_infrastructure`.

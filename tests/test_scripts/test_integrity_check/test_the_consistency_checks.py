@@ -677,15 +677,11 @@ class TestDataConsistency:
         assert not dc09.passed
         assert dc09.detail_count == 1  # 1 deduction targeting another user's account
 
-    def test_dc11_detects_a_settled_row_with_no_day_or_two_payments(self, seed_user, seed_periods):
-        """A settled row says its day once: its one payment's, or the day it was closed.
+    def test_dc11_detects_a_settled_row_that_holds_two_payments(self, seed_user, seed_periods):
+        """No door leaves one, so the second payment is planted by SQL (step#6236's Decision).
 
-        No door leaves one saying neither, or paid twice, and the database cannot
-        refuse it, since the rule spans two tables (step#6236's Decision).  So
-        each state is planted by SQL.  A bill settled through the verb passes,
-        and fires with a second payment.  The payments gone, it fires, hidden
-        or not; the day it was closed put on it, it is an ordinary close at
-        ``$0.00`` (ruling **R-BAL82**) and passes.
+        A row that holds none and says no day is refused by the database as the save ends
+        (step#6239), so there is nothing for a check to find.
         """
         def dc11():
             return next(
@@ -702,16 +698,9 @@ class TestDataConsistency:
         )
         transaction_service.settle_transaction(txn)
         db.session.flush()
-        day = payment_of(txn).happened_on
         assert dc11().passed
 
-        def planted(statement):
-            """Run *statement* on the bill, and return what the check says of it."""
-            db.session.execute(sqlalchemy.text(statement), {"id": txn.id, "day": day})
-            return dc11()
-
-        its_row = {"transaction_id": txn.id, "account_id": txn.account_id, "status": "Paid"}
-        twice = planted(
+        db.session.execute(sqlalchemy.text(
             "WITH event AS (INSERT INTO budget.financial_events"
             " (owner_id, recorded_by_id, description, occurred_on)"
             " SELECT user_id, user_id, 'Paid again', CAST(:day AS date)"
@@ -722,14 +711,9 @@ class TestDataConsistency:
             " INSERT INTO budget.financial_event_shares"
             " (event_id, owner_id, transaction_id, amount, is_purchase)"
             " SELECT id, owner_id, :id, 1.00, FALSE FROM event"
-        )
-        assert twice.details == [{**its_row, "payments": 2}]
+        ), {"id": txn.id, "day": payment_of(txn).happened_on})
 
-        assert planted(
-            "DELETE FROM budget.financial_events WHERE id IN"
-            " (SELECT event_id FROM budget.financial_event_shares WHERE transaction_id = :id)"
-        ).details == [{**its_row, "payments": 0}]
-        assert planted(
-            "UPDATE budget.transactions SET is_deleted = TRUE WHERE id = :id"
-        ).details == [{**its_row, "payments": 0}]
-        assert planted("UPDATE budget.transactions SET closed_on = :day WHERE id = :id").passed
+        assert dc11().details == [{
+            "transaction_id": txn.id, "account_id": txn.account_id, "status": "Paid",
+            "payments": 2,
+        }]

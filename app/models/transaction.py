@@ -122,8 +122,8 @@ class Transaction(DueDatedMixin, OptimisticLockMixin, db.Model):
     **``status_seam.apply_status_change`` is the ONE door that writes ``status_id``**, and it
     writes what moved, or the day the row was closed, in the same call.  The database holds
     half of that tie: ``fk_transactions_closed_is_settled`` refuses a closed day on a row that
-    is not settled.  A settled row
-    saying neither spans two tables, so ``integrity_check`` DC-11 lists it.
+    is not settled.  The other half, that a settled row holds a payment or says a day,
+    spans two tables, and is asked as a save ends (:mod:`app.event_infrastructure`, step#6239).
 
     **No day is bounded by the row's paycheck, and that is deliberate.**  A settle
     legitimately falls outside its budget period on EITHER side (measured on the

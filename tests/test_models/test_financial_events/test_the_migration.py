@@ -50,11 +50,12 @@ _MIGRATION = load_migration_module(
     "e4a91c6d7f38_money_that_moved_is_events_sides_and_shares.py",
 )
 
-#: The one revision since that changed these tables (step#6239), which the way down to this one
-#: takes first and the way up takes last.
-_WHAT_IT_WAS = load_migration_module(
+#: The revisions since that changed these tables (step#6239), oldest first.  The way down to this
+#: one takes them first, newest first, and the way up takes them last.
+_LATER = tuple(load_migration_module(name) for name in (
     "dc7a2556c5de_a_share_says_whether_it_was_bought.py",
-)
+    "e1098f65e4e1_a_paid_plan_holds_a_payment.py",
+))
 
 
 class _Was(NamedTuple):
@@ -319,26 +320,28 @@ def _rows() -> dict[str, list[dict]]:
 
 def _down() -> None:
     """Take the database to the revision before this one."""
-    def both():
+    def each():
         """In one transaction, so a refusal leaves every table where it was."""
-        _WHAT_IT_WAS.downgrade()
+        for later in reversed(_LATER):
+            later.downgrade()
         _MIGRATION.downgrade()
 
-    run_migration_callable(both, db.session)
+    run_migration_callable(each, db.session)
 
 
 def _up() -> None:
     """Bring it back."""
-    def both():
+    def each():
         """In one transaction, as the way down is."""
         _MIGRATION.upgrade()
-        _WHAT_IT_WAS.upgrade()
+        for later in _LATER:
+            later.upgrade()
 
-    run_migration_callable(both, db.session)
+    run_migration_callable(each, db.session)
 
 
 def _this_one_down() -> None:
-    """Take this revision's own step down, for what the later one refuses before it."""
+    """Take this revision's own step down, for what a later one refuses before it."""
     run_migration_callable(_MIGRATION.downgrade, db.session)
 
 

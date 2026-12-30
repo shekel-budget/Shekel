@@ -1,4 +1,4 @@
-"""The five rules that read several rows at once (:mod:`app.event_infrastructure`)."""
+"""The six rules that read several rows at once (:mod:`app.event_infrastructure`)."""
 
 from decimal import Decimal
 
@@ -189,12 +189,79 @@ class TestTwoLinesOfOneTransferAgree:
         refused(both_shown, self._RULE, _SIDE.format("match_id = NULL", "purchase_side"))
 
 
+class TestAPaidPlanSaysHowItWasPaid:
+    """``ck_transactions_paid_holds_a_payment``: a payment, or the day it was closed."""
+
+    _RULE = "ck_transactions_paid_holds_a_payment"
+    _MARK = "UPDATE budget.transactions SET status_id = :{} WHERE id = :{}"
+    _TAKEN_OFF = "DELETE FROM budget.financial_events WHERE id = :payment_event"
+
+    @pytest.mark.parametrize("plan", ["phone", "dining", "groceries"])
+    def test_none_is_marked_paid_with_nothing_paid(self, world, plan):
+        """A bill, an empty envelope, and one that holds purchases, which paid for nothing else."""
+        refused(world, self._RULE, self._MARK.format("paid", plan))
+
+    def test_nor_is_a_hidden_one(self, world):
+        """One nobody can see is held to it too."""
+        refused(
+            world, self._RULE,
+            "UPDATE budget.transactions SET status_id = :paid, is_deleted = TRUE "
+            "WHERE id = :phone",
+        )
+
+    @pytest.mark.parametrize("change", [
+        pytest.param(_TAKEN_OFF, id="taken off"),
+        pytest.param(
+            "UPDATE budget.financial_event_shares SET is_purchase = TRUE "
+            "WHERE id = :payment_share", id="called a purchase",
+        ),
+        pytest.param(
+            "UPDATE budget.financial_event_shares SET transaction_id = :phone "
+            "WHERE id = :payment_share", id="given to another bill",
+        ),
+    ])
+    def test_its_one_payment_does_not_go_alone(self, world, change):
+        """The $120.00 Rent stays Paid with nothing left that paid it."""
+        refused(world, self._RULE, change)
+
+    def test_nor_does_the_day_it_was_closed(self, world):
+        """CONTROL, then the refusal: the Phone closed on day 3 at nothing, and its day cleared."""
+        write(
+            world,
+            "UPDATE budget.transactions SET status_id = :paid, closed_on = :day_3 "
+            "WHERE id = :phone",
+        )
+
+        refused(
+            world, self._RULE, "UPDATE budget.transactions SET closed_on = NULL WHERE id = :phone",
+        )
+
+    def test_the_payment_and_the_bill_go_back_in_one_save(self, world):
+        """CONTROL: an Undo, the payment first and then the bill, or the other way about."""
+        write(world, self._TAKEN_OFF, self._MARK.format("projected", "rent"))
+
+    def test_one_of_two_payments_may_go(self, world):
+        """CONTROL: the Phone's money moved onto the Rent, and the Rent's own taken off."""
+        write(
+            world,
+            "UPDATE budget.financial_event_shares SET transaction_id = :rent, "
+            "is_purchase = FALSE WHERE id = :purchase_share",
+        )
+
+        write(world, self._TAKEN_OFF)
+
+    def test_a_transfer_is_not_held_to_it(self, world):
+        """CONTROL: one closed at $0.00 says no day and holds nothing."""
+        write(world, "UPDATE budget.transfers SET status_id = :paid WHERE id = :waiting")
+
+
 def test_each_rule_is_asked_at_commit(world):
     """Every trigger of the module is there, once, and waits for the end of the save."""
     del world
     fired = db.session.execute(text(
         "SELECT t.tgrelid::regclass::text, t.tgname, t.tgdeferrable, t.tginitdeferred "
-        "FROM pg_trigger t WHERE t.tgname LIKE 'ck_financial_event%' ORDER BY 1, 2"
+        "FROM pg_trigger t WHERE t.tgname LIKE 'ck_financial_event%' "
+        "OR t.tgname = 'ck_transactions_paid_holds_a_payment' ORDER BY 1, 2"
     )).all()
     assert {tuple(row) for row in fired} == {
         (f"budget.{table}", trigger, True, True)
@@ -205,6 +272,9 @@ def test_each_rule_is_asked_at_commit(world):
             )),
             ("ck_financial_event_transfer_lines_agree", (
                 "statement_matches", "financial_event_sides", "bank_statement_lines",
+            )),
+            ("ck_transactions_paid_holds_a_payment", (
+                "transactions", "financial_event_shares",
             )),
         )
         for table in tables

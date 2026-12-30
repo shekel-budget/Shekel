@@ -124,6 +124,7 @@ def a_world(seed_user, stranger):
         "line": things["match"].bank_line_id,
         "projected": ref_cache.status_id(StatusEnum.PROJECTED),
         "cancelled": ref_cache.status_id(StatusEnum.CANCELLED),
+        "paid": ref_cache.status_id(StatusEnum.DONE),
     }
 
 

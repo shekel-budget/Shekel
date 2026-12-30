@@ -30,6 +30,9 @@ from tests._test_helpers import (
 
 _MIGRATION = load_migration_module("dc7a2556c5de_a_share_says_whether_it_was_bought.py")
 
+#: The next revision, whose rule reads the column: off before it goes, and on after it is back.
+_NEXT = load_migration_module("e1098f65e4e1_a_paid_plan_holds_a_payment.py")
+
 #: Whether each share was bought, by what recorded it (:func:`_the_records`).
 _WERE_BOUGHT = {
     "a purchase of an open envelope": True,
@@ -96,12 +99,22 @@ def _the_records(seed_user):
 
 def _down() -> None:
     """Take the column off."""
-    run_migration_callable(_MIGRATION.downgrade, db.session)
+    def both():
+        """In one transaction, so a refusal leaves the next one's rule on."""
+        _NEXT.downgrade()
+        _MIGRATION.downgrade()
+
+    run_migration_callable(both, db.session)
 
 
 def _up() -> None:
     """Put it on."""
-    run_migration_callable(_MIGRATION.upgrade, db.session)
+    def both():
+        """In one transaction, as the way down is."""
+        _MIGRATION.upgrade()
+        _NEXT.upgrade()
+
+    run_migration_callable(both, db.session)
 
 
 def _shares() -> list[dict]:

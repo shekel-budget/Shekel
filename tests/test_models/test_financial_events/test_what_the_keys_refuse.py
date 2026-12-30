@@ -328,8 +328,13 @@ class TestADeletedPlanHoldsNoMoney:
         )
 
     def test_its_money_taken_off_and_the_plan_hidden_in_one_save(self, world):
-        """CONTROL: which of the two is written first is no matter."""
+        """CONTROL: which of the two is written first is no matter.
+
+        The Rent is planned again in the same save, since a paid plan holds a payment whether or
+        not anybody can see it (step#6239).
+        """
         write(
             world, self._HIDE.format("rent"),
             "DELETE FROM budget.financial_events WHERE id = :payment_event",
+            "UPDATE budget.transactions SET status_id = :projected WHERE id = :rent",
         )

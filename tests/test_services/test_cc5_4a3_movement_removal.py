@@ -284,7 +284,8 @@ class TestTheRemovedPaymentLeavesWhatItsPlanLoaded:
 
             assert hotel.shares == EMPTY_LIST
             assert hotel.shares is held
-            db.session.commit()
+            # Nothing pays the Hotel now, so it is open again in the same save.
+            _undo(hotel)
             assert not events_of(hotel)
 
     def test_a_transfers_payment_leaves_its_transfer(self, app, seed_user):

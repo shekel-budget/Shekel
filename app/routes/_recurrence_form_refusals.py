@@ -657,7 +657,7 @@ def refuse_recurrence_update(
     step R7c-b, when the inverted-window door made one more and pushed the
     dispatcher past pylint's ``too-many-return-statements``; decomposing is
     this project's answer to that count, never a disable, and it is the same
-    move ``transfers.templates._settle_create_references`` records one module
+    move ``transfers.new._settle_create_references`` records one module
     over.
 
     The three, in the one order they can be asked in -- each later one assumes

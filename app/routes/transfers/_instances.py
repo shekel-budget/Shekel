@@ -115,7 +115,7 @@ def create_one_time_transfer(data, amount, start_period):
     ``pay_calendar:C13-b``).  It ran ``db.session.get(PayPeriod, ...)``
     followed by ``period.user_id != current_user.id`` until then -- one of
     the EIGHT primary-key refetches finding **P75** counts, and the SECOND
-    resolution of an id :func:`~.templates._settle_create_references` had
+    resolution of an id :func:`~.new._settle_create_references` had
     already resolved in the same request.  The route resolves it once,
     against the owner's derived calendar where a foreign id is simply
     absent, and hands the value down.  ``transfer_service`` still asks its
@@ -166,7 +166,7 @@ def create_one_time_transfer(data, amount, start_period):
     Args:
         data: The validated payload, its recurrence keys, period and amount
             already popped: the name, both accounts and the category, each
-            proved the owner's by :func:`~.templates._settle_create_references`.
+            proved the owner's by :func:`~.new._settle_create_references`.
         amount: The price the form stated.
         start_period: The paycheck the transfer lands in, already resolved
             against the owner's calendar by the route, or ``None`` when the

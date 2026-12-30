@@ -49,9 +49,9 @@ def priced_template(seed_user, name="Rent", amount="1200.00",
     state_template_price(template, Decimal(amount))
     if cadence:
         # Authored through the write door, which is what plan step R7c-b made
-        # the only way to make a rule: ``unit_id``, ``placement_id``,
-        # ``shift_id`` and ``starts_on`` are ``NOT NULL``, so naming a pattern
-        # and nothing else no longer produces a row.  ONTO the template, which
+        # the only way to make a rule: ``unit_id``, ``placement_id``
+        # and ``starts_on`` are ``NOT NULL``, so naming a pattern and
+        # nothing else no longer produces a row.  ONTO the template, which
         # plan step R-F6 made the order: the rule carries its owner's FK, so
         # the definition has to exist first.
         make_cadence_rule(template, cadence)

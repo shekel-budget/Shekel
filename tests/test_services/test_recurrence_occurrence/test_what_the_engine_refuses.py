@@ -1,8 +1,8 @@
-"""What the engine refuses rather than answering wrongly: a business-day shift, a non-positive
-interval, a unit with no walk and a placement with no rule; the month stride refusing a unit it
-cannot measure, a unit naming a day always having one, and both walks taking the same stride; a
-nominal day that disagrees with its date, refused at construction; and an empty schedule
-excusing neither a broken value nor a broken placement.
+"""What the engine refuses rather than answering wrongly: a non-positive interval, a unit with
+no walk and a placement with no rule; the month stride refusing a unit it cannot measure, a
+unit naming a day always having one, and both walks taking the same stride; a nominal day that
+disagrees with its date, refused at construction; and an empty schedule excusing neither a
+broken value nor a broken placement.
 """
 
 from dataclasses import replace
@@ -10,7 +10,7 @@ from datetime import date
 
 import pytest
 
-from app.enums import BusinessDayShiftEnum, RecurrenceUnitEnum
+from app.enums import RecurrenceUnitEnum
 from app.exceptions import ShekelError
 from app.services.recurrence import (
     RecurrenceGenerationError,
@@ -30,25 +30,6 @@ from ._helpers import _empty_calendar
 
 class TestRefusals:
     """What the engine refuses rather than answering wrongly."""
-
-    @pytest.mark.parametrize("shift", [
-        BusinessDayShiftEnum.PRIOR, BusinessDayShiftEnum.NEXT,
-    ])
-    def test_a_business_day_shift_is_refused_until_step_r8(self, shift):
-        """Generating unshifted dates would silently ignore the user's choice.
-
-        Refused EAGERLY -- the call itself raises, not the first ``next()`` --
-        so a caller that builds the iterator and hands it on sees the failure
-        where it was caused.
-        """
-        calendar = build_calendar()
-        value = resolved_value(
-            unit=RecurrenceUnitEnum.MONTH, starts_on=date(2026, 4, 15),
-            shift=shift,
-        )
-
-        with pytest.raises(RecurrenceGenerationError, match="business-day"):
-            occurrences(value, calendar, through=date(2026, 12, 31))
 
     @pytest.mark.parametrize("interval", [0, -1])
     def test_a_non_positive_interval_is_refused(self, interval):
@@ -219,23 +200,18 @@ class TestRefusals:
     # ``{"nominal_day": 31}`` was a third case here until plan step R7c-b.
     # It is gone because it can no longer be CONSTRUCTED, which is a stronger
     # refusal than the one this test grades -- see the test just above.
-    @pytest.mark.parametrize("broken", [
-        {"shift": BusinessDayShiftEnum.PRIOR},
-        {"interval_n": 0},
-    ])
-    def test_an_empty_schedule_does_not_excuse_a_broken_value(self, broken):
+    def test_an_empty_schedule_does_not_excuse_a_broken_value(self):
         """The composition refuses what ``occurrences`` refuses, always.
 
         ``occurrence_placements`` short-circuits to ``()`` for a schedule with
         no periods, and a neutral review measured that the short-circuit ran
-        BEFORE the refusals -- so a business-day shift or a zero interval was
-        silently accepted there and raised everywhere else.  The guards now run
-        first.
+        BEFORE the refusals -- so a zero interval was silently accepted there
+        and raised everywhere else.  The guards now run first.
         """
         empty = _empty_calendar()
         value = resolved_value(
             unit=RecurrenceUnitEnum.MONTH, starts_on=date(2026, 4, 15),
-            **broken,
+            interval_n=0,
         )
 
         with pytest.raises(RecurrenceGenerationError):

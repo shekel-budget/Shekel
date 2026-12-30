@@ -32,7 +32,7 @@ next one, and start no terms of their own.
 
 **Since plan step R7c-c there is ONE representation and this function writes
 it.**  The rule states its recurrence in ``interval_n`` / ``unit_id`` /
-``placement_id`` / ``shift_id`` / ``starts_on`` / ``nominal_day`` (with
+``placement_id`` / ``starts_on`` / ``nominal_day`` (with
 ``max_per_month`` since plan step salary:R15-a and ``weekday_reading`` since
 plan step recurrence:R8-c), and that is
 the whole of its terms apart from the unit's
@@ -194,7 +194,6 @@ def _write_terms(terms: RecurrenceStretch, resolved: ResolvedStretch) -> None:
     # ``fk_recurrence_stretches_unit_day_of_month`` refuses a pair that disagrees.
     terms.unit_has_day_of_month = has_day_of_month_coordinate(resolved.unit)
     terms.placement_id = ref_cache.period_placement_id(resolved.placement)
-    terms.shift_id = ref_cache.business_day_shift_id(resolved.shift)
     # ``resolved``'s rather than the spec's: a caller may author any date for a
     # paycheck-space cadence and ``resolve`` answers the payday of the paycheck that hosts
     # it, so what reaches the column is always a real occurrence (ruling **R-R16**).

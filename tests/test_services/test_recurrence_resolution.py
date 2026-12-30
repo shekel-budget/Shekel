@@ -41,7 +41,6 @@ from datetime import date, timedelta
 import pytest
 
 from app.enums import (
-    BusinessDayShiftEnum,
     PeriodPlacementEnum,
     RecurrenceUnitEnum,
 )
@@ -230,7 +229,6 @@ class TestTheFirstOccurrenceIsAuthored:
         assert resolved.newest.interval_n == 1
         assert resolved.newest.unit is RecurrenceUnitEnum.MONTH
         assert resolved.newest.placement is PeriodPlacementEnum.CONTAINING_DATE
-        assert resolved.newest.shift is BusinessDayShiftEnum.NONE
         assert resolved.newest.nominal_day is None
 
     @pytest.mark.parametrize(
@@ -707,7 +705,6 @@ class TestTheMonthCeilingPair:
                 starts_on=date(2026, 4, 15),
                 from_place=FIRST_PLACE_IN_LINE,
                 placement=PeriodPlacementEnum.CONTAINING_DATE,
-                shift=BusinessDayShiftEnum.NONE,
                 nominal_day=None,
                 max_per_month=1,
             )
@@ -844,7 +841,6 @@ class TestTotality:
         assert resolved.newest.interval_n == spec.interval_n
         assert resolved.newest.unit is spec.unit
         assert resolved.newest.placement is spec.placement
-        assert resolved.newest.shift is BusinessDayShiftEnum.NONE
 
     def test_a_first_occurrence_past_the_horizon_still_resolves(self):
         """A loan originating past the materialised schedule has a date.

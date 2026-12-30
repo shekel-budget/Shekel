@@ -89,7 +89,9 @@ budget.recurrence_rules            -- one per definition, overwritten in place;
                                     -- the date already carries would be a
                                     -- second statement of it.  R-R3 [R7c-a]
   placement_id     FK ref.period_placements RESTRICT  NOT NULL           [R7c-b]
-  shift_id         FK ref.business_day_shifts RESTRICT NOT NULL          [R7c-b]
+  shift_id         FK ref.business_day_shifts RESTRICT NOT NULL          [R7c-b; DROPPED
+                                    -- by step#1253: which way a bill goes when the
+                                    -- bank is closed is the bill's own answer]
   end_date         DATE  NULL   CHECK (end_date IS NULL OR end_date >= starts_on)  [CHECK at R7c-b]
   max_occurrences  INT   NULL   CHECK (max_occurrences IS NULL OR max_occurrences > 0)  [R2b, DONE]
   created_at

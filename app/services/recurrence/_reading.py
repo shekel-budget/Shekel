@@ -434,8 +434,7 @@ def rule_occurrences(
             answers as an empty tuple** -- see :func:`resolved_recurrence`,
             which holds that guard.
         RecurrenceGenerationError: When the resolved value names something the
-            occurrence engine cannot walk -- a business-day shift (plan step R8
-            is its first author) or a placement with no rule.  Unreachable from
+            occurrence engine cannot walk -- a placement with no rule.  Unreachable from
             any value ``resolve`` can produce today, and stated so a later step
             that makes it reachable finds the contract written down.
     """

@@ -4,7 +4,7 @@ Shekel Budget App -- Resolving an authored recurrence into its two-axis view
 One pure function, :func:`resolve`, turns what a caller AUTHORS
 (:class:`RecurrenceSpec` -- a cadence, a first occurrence and the bounds) into
 what the recurrence MEANS (:class:`ResolvedRecurrence` -- an interval, a unit, a
-first occurrence, a placement, a shift, the bounds, the 0-or-1 nominal day and
+first occurrence, a placement, the bounds, the 0-or-1 nominal day and
 the 0-or-1 weekday reading).
 
 **Since plan step R7c-b the FIRST OCCURRENCE is authored rather than derived**
@@ -107,7 +107,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import TYPE_CHECKING
 
-from app.enums import BusinessDayShiftEnum, RecurrenceUnitEnum
+from app.enums import RecurrenceUnitEnum
 from app.services.card_statement import DueDateSchedule
 from app.services.pay_calendar import PayCalendar, paydays_from
 from app.services.recurrence._closing import Closing, DerivedStop
@@ -849,7 +849,6 @@ def _stretch(
         unit=cadence.unit,
         starts_on=_first_occurrence(spec, calendar),
         placement=spec.placement,
-        shift=BusinessDayShiftEnum.NONE,
         nominal_day=spec.nominal_day,
         # Off the canonical cadence rather than the spec, for the reason the
         # interval and unit are: one pair of values feeds the walk and the

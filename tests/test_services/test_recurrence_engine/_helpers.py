@@ -9,7 +9,6 @@ from app.extensions import db
 from app.models.transaction_template import TransactionTemplate
 from app.models.ref import TransactionType
 from app import ref_cache
-from app.enums import BusinessDayShiftEnum
 from app.services import entry_service
 from app.services.pay_calendar import PayCalendar, calendar_for
 from app.services.recurrence import placed_periods, rule_occurrences
@@ -162,7 +161,6 @@ def build_rule(cadence=EVERY_PERIOD,
         ),
         unit_id=ref_cache.recurrence_unit_id(cadence.unit),
         placement_id=ref_cache.period_placement_id(cadence.placement),
-        shift_id=ref_cache.business_day_shift_id(BusinessDayShiftEnum.NONE),
         starts_on=starts_on,
         nominal_day=nominal_day,
         end_date=end_date,
@@ -316,7 +314,7 @@ class _TestRegenerateForTemplateMembers:
         this helper differed only in the template's name, amount and category,
         and every one of them constructed a ``RecurrenceRule`` field by field.
         Plan step R7c-b made that construction impossible -- ``unit_id``,
-        ``placement_id``, ``shift_id`` and ``starts_on`` are ``NOT NULL`` -- so
+        ``placement_id`` and ``starts_on`` are ``NOT NULL`` -- so
         the rule is authored through the same door a form goes through.
         """
         expense_type = (

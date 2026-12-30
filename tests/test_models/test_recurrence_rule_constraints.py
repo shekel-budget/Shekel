@@ -62,7 +62,6 @@ from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
 from app.enums import (
-    BusinessDayShiftEnum,
     PeriodPlacementEnum,
     RecurrenceUnitEnum,
 )
@@ -81,7 +80,7 @@ _A_FIRST_OCCURRENCE = date(2026, 1, 15)
 def _storable_columns(**overrides):
     """Return the columns a rule needs to REACH a CHECK, plus *overrides*.
 
-    Plan step R7c-b made ``unit_id``, ``placement_id``, ``shift_id`` and
+    Plan step R7c-b made ``unit_id``, ``placement_id`` and
     ``starts_on`` ``NOT NULL``, so a row stating only a pattern now fails on a
     null before any CHECK is evaluated -- which would turn every case in this
     file green-for-the-wrong-reason if it were left to fail that way, since
@@ -104,9 +103,6 @@ def _storable_columns(**overrides):
         ),
         "placement_id": ref_cache.period_placement_id(
             PeriodPlacementEnum.CONTAINING_DATE,
-        ),
-        "shift_id": ref_cache.business_day_shift_id(
-            BusinessDayShiftEnum.NONE,
         ),
         "starts_on": _A_FIRST_OCCURRENCE,
     }

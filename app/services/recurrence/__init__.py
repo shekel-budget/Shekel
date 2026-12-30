@@ -12,7 +12,7 @@ What a rule AUTHORS, and nothing else
 ``budget.recurrence_rules`` holds one repeating definition's line of occurrences and when
 it ends.  Each ``budget.recurrence_stretches`` row holds one set of the terms the line has
 had, from the first occurrence it governs (step#5218): ``interval_n``,
-``unit_id``, ``placement_id``, ``shift_id``, ``starts_on``, the 0-or-1
+``unit_id``, ``placement_id``, ``starts_on``, the 0-or-1
 ``nominal_day`` and ``weekday_reading``, and ``max_per_month``.  A caller states the same
 thing (:class:`RecurrenceSpec`) and every reader takes it from there.  One representation
 is the END of plan step R7c's expand / migrate / contract: **R7c-a** added the columns and

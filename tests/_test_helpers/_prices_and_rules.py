@@ -680,7 +680,7 @@ def make_cadence_rule(owner, cadence, **kwargs):
     :func:`make_every_period_rule`'s general sibling, for the tests that need a
     cadence other than every-paycheck.  Both exist because a rule may not be
     constructed field by field any more: plan step R7c-b made ``unit_id``,
-    ``placement_id``, ``shift_id`` and ``starts_on`` ``NOT NULL``, so a
+    ``placement_id`` and ``starts_on`` ``NOT NULL``, so a
     hand-built ``RecurrenceRule`` stating a cadence in one field is a
     constraint violation rather than a shortcut.
 

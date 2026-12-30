@@ -251,6 +251,9 @@ class TestTheOneOffSentence:
         payload = _payload(world, one_off=("Thing", amount), printed_gross=gross,
                            printed_net=net)
         payload["one_off_kind"] = [str(ref_cache.paycheck_line_kind_id(kind)), ""]
+        if kind is PaycheckLineKindEnum.PRE_TAX_DEDUCTION:
+            # Asked of a pre-tax kind alone (step#7663): its first time this year.
+            payload["one_off_ytd"] = [amount, ""]
         response = auth_client.post(f"/salary/{world['profile_id']}/stubs", data=payload)
         assert response.status_code == 302, response.data.decode()[:2000]
         page = auth_client.get(response.headers["Location"])

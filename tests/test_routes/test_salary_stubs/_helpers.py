@@ -3,6 +3,7 @@
 """
 
 import re
+from html import unescape
 
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
@@ -23,10 +24,16 @@ def _ytd_field(member):
     return f"tax-ytd-{ref_cache.withholding_kind_id(member)}"
 
 
+def _line_ytd_field(world, key):
+    """The form field of one paycheck line's year-to-date figure (ruling#7701)."""
+    return f"line-ytd-{world['lines'][key]}"
+
+
 def _payload(world, *, roth="110.00", one_off=("Retro pay", "55.00"), **fields):
     """The worked example as the form posts it: every field the template emits.
 
-    Vision is left blank (the stub does not print it).  Every line posts its
+    Vision's amount is left blank and its year to date typed as ``$0.00`` (the
+    stub does not print it, and the app takes it).  Every line posts its
     kind select at the line's own kind, as the form pre-sets it (ruling
     R-SAL58; :func:`_printed_under` moves one).  A new stub's form renders two
     one-off rows; the first carries the one-off and the second is posted
@@ -56,6 +63,9 @@ def _payload(world, *, roth="110.00", one_off=("Retro pay", "55.00"), **fields):
         f"line-{lines['dental']}": "35.00",
         f"line-{lines['roth']}": roth,
         f"line-{lines['phone']}": "60.00",
+        _line_ytd_field(world, "health"): "1960.00",
+        _line_ytd_field(world, "vision"): "0.00",
+        _line_ytd_field(world, "dental"): "245.00",
         **{f"line-kind-{lines[key]}": str(world["kinds"][key]) for key in lines},
         _tax_field(WithholdingKindEnum.FEDERAL_INCOME): "150.00",
         _tax_field(WithholdingKindEnum.STATE_INCOME): "100.00",
@@ -69,6 +79,7 @@ def _payload(world, *, roth="110.00", one_off=("Retro pay", "55.00"), **fields):
         "one_off_name": [one_off[0], ""],
         "one_off_kind": [taxable, ""],
         "one_off_amount": [one_off[1], ""],
+        "one_off_ytd": ["", ""],
         "notes": "",
         "printed_gross": "2999.62",
         "printed_net": "2102.62",
@@ -121,6 +132,27 @@ def _field_names(html):
     start = html.index('<form method="POST"\n          action="/salary/')
     form = html[start:html.index("</form>", start)]
     return set(re.findall(r'name="([^"]+)"', form)) - {"csrf_token"}
+
+
+def _control_order(html: str) -> list[str]:
+    """The stub form's control names in the order the page renders them, CSRF excepted."""
+    start = html.index('<form method="POST"\n          action="/salary/')
+    form = html[start:html.index("</form>", start)]
+    return [name for name in re.findall(r'name="([^"]+)"', form) if name != "csrf_token"]
+
+
+def _control(html: str, name: str) -> str:
+    """The rendered ``<input>`` named *name*, up to its closing bracket."""
+    tail = html[html.index(f'name="{name}"'):]
+    return tail[:tail.index(">")]
+
+
+def _feedback_after(html: str, name: str) -> str:
+    """The text of the first invalid-feedback block after the control named *name*."""
+    tail = html[html.index(f'name="{name}"'):]
+    tail = tail[tail.index('<div class="invalid-feedback">'):]
+    text_start = len('<div class="invalid-feedback">')
+    return " ".join(unescape(tail[text_start:tail.index("</div>")]).split())
 
 
 #: Ruling R-SAL126's words (amending R-SAL125's, which amended R-SAL123's), byte

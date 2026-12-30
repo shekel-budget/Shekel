@@ -40,6 +40,7 @@ from app.services.pay_calendar import PayCadence, PayCalendar, PayCalendarError
 from app.services.pay_rhythm import FixedDays
 from app.services.payroll_basis import PayrollBasis
 from app.services.tax_report_service import compute_tax_report
+from app.services.uncovered_tax_year import UncoveredTaxYear
 from tests._empty import EMPTY_LIST
 from tests._tax_configs import payroll_on, tax_configs_for
 from tests._test_helpers import (
@@ -381,18 +382,17 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
       rather than the service.
     """
 
-    def test_the_tax_report_still_degrades_to_zero_with_no_paydays(self, app, seed_user):
+    def test_the_tax_report_still_answers_with_no_paydays(self, app, seed_user):
         """`/analytics` Taxes renders for an owner with a cadence and no paydays.
 
         Input: an active salary profile, then every pay period deleted and the
         ``budget.pay_schedule`` row LEFT IN PLACE.
-        Expected: a report, not a ``PayCalendarError``.
-        Why: ``compute_tax_report``'s docstring promises "a user with profiles
-        but no pay periods degrades to an all-modeled zero report (no crash)",
-        and R-F16 measured an unguarded ``calendar.cadence`` breaking exactly
-        that promise.  This is the owner that contract names, and the promise
-        is unchanged by plan step C4-d -- the cadence is READABLE for them, and
-        there is simply no payday for the report to price.
+        Expected: an answer, not a ``PayCalendarError``.
+        Why: R-F16 measured an unguarded ``calendar.cadence`` crashing the
+        page for this owner, whose cadence is READABLE (plan step C4-d): there
+        is simply no payday for the report to price.  The answer was a report
+        of $0.00 until step#7663, and is now that the year cannot be worked
+        out: the app holds none of its paychecks.
         """
         with app.app_context():
             user_id = seed_user["user"].id
@@ -409,8 +409,8 @@ class TestWhichOwnerTheSeamSERVESAndWhichItREFUSES:
 
             report = compute_tax_report(user_id, 2026, date(2026, 3, 1))
 
-            assert report is not None
-            assert report.withholding.total.wages == Decimal("0")
+            assert isinstance(report, UncoveredTaxYear)
+            assert report.records_start is None
 
     def test_the_tax_report_refuses_an_owner_with_no_schedule_row(self, app, seed_user):
         """The state the ruling moved, asserted as the refusal it now is.

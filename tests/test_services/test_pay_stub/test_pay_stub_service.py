@@ -44,6 +44,7 @@ from app.services.pay_stub_service import (
 )
 from tests._test_helpers import (
     make_flat_paycheck_line,
+    make_line_cadence_rule,
     make_salary_profile,
 )
 
@@ -478,17 +479,22 @@ class TestEditing:
         assert refused.value.errors == {"payday": "2026-03-20 is not one of your paydays."}
 
     def test_an_edit_removes_a_line_and_renames_a_one_off(self, world):
-        """Dropping Dental deletes its row; renaming the one-off replaces its row."""
+        """Dropping Roth deletes its row; renaming the one-off replaces its row.
+
+        The net rises by the ``$110.00`` the Roth line took.  A pre-tax line
+        is taken off a stub another way, its year to date being asked
+        (``test_pay_stub_deductions_year_to_date.py``).
+        """
         stub = _record(world)
         figures = _figures(world, one_offs=(
             OneOffFigure("Retro pay adjustment", _kind(PaycheckLineKindEnum.TAXABLE_EARNING),
                          Decimal("55.00")),
         ))
-        del figures.line_amounts[world["lines"]["dental"].id]
-        pay_stub_service.edit_stub(stub, figures, _printed(_NET + 35), _ctx(world), _TODAY)
+        del figures.line_amounts[world["lines"]["roth"].id]
+        pay_stub_service.edit_stub(stub, figures, _printed(_NET + 110), _ctx(world), _TODAY)
         db.session.commit()
         assert db.session.query(PayStubLineAmount).filter_by(
-            paycheck_line_id=world["lines"]["dental"].id,
+            paycheck_line_id=world["lines"]["roth"].id,
         ).count() == 0
         assert [o.name for o in db.session.query(PayStubOneOff).all()] == [
             "Retro pay adjustment",
@@ -655,14 +661,25 @@ class TestTheReport:
         assert not report.lines
 
     def test_the_form_splits_the_lines_by_the_apps_payday(self, world):
-        """Dental is taken on 03-13 (a month's first paycheck) and not on 03-27."""
-        taken_27 = pay_stub_service.form_lines(world["profile"], _ctx(world), _PAYDAY)
-        taken_13 = pay_stub_service.form_lines(
-            world["profile"], _ctx(world), date(2026, 3, 13),
-        )
-        assert [line.name for line in taken_27.not_taken] == ["Dental"]
-        assert "Dental" in [line.name for line in taken_13.taken]
-        assert not taken_13.not_taken
+        """Phone, 12 a year like Dental: taken on 03-13, a month's first paycheck, not on 03-27.
+
+        The three pre-tax lines are listed before both on either payday, for
+        their year to date (ruling#7701): Dental is there on 03-27 too.
+        """
+        make_line_cadence_rule(world["lines"]["phone"], 12)
+        db.session.commit()
+
+        def names(day):
+            """The three groups' line names on *day*."""
+            lines = pay_stub_service.form_lines(world["profile"], _ctx(world), day, {})
+            return [
+                [line.name for line in group]
+                for group in (lines.pre_tax, lines.taken, lines.not_taken)
+            ]
+
+        pre_tax = ["Health Insurance", "Vision", "Dental"]
+        assert names(_PAYDAY) == [pre_tax, ["Roth IRA"], ["Phone Allowance"]]
+        assert names(date(2026, 3, 13)) == [pre_tax, ["Roth IRA", "Phone Allowance"], []]
 
     def test_a_priced_line_carries_its_rows_identity(self, world):
         """The engine's priced lines name the rows they priced, the report's join key."""

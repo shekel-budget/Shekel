@@ -1,0 +1,72 @@
+{# A year the Taxes tab cannot work out (step#7663, ruling#7705): included by
+   _taxes.html, whose report is an UncoveredTaxYear.  No refund, rate, W-2 or
+   deduction is shown, because a paycheck of the year is missing from every
+   one of them: the hero says why and links the pay stub whose year-to-date
+   figures would answer it, and the year-to-date card shows the ones there
+   are.  A year wholly before the records asks for nothing, since a stub is
+   entered on a payday the app holds. #}
+{% set starts = report.records_start %}
+{% set several = report.jobs|length > 1 %}
+<div class="pulse-canvas mb-3">
+  <div class="nw-sky">
+    <div class="nw-hero">
+      <div class="pulse-hero__label">Estimated {{ year }} refund</div>
+      <div class="tax-unknown">Can't be worked out yet</div>
+      {% if starts is none or starts.year > year %}
+      <p class="nw-hero__cap tax-unknown__why">Shekel has none of your {{ year }} paychecks.</p>
+      {% else %}
+      {% for side in report.jobs if side.is_short %}
+      {% set stub_day = side.stub.payday.strftime('%b %-d') if side.stub_lacks_figures else none %}
+      <p class="nw-hero__cap tax-unknown__why">
+        {% if several %}{{ side.job }}: {% endif %}
+        {%- if stub_day is none -%}
+        Shekel's records start on {{ starts.strftime('%b %-d') }}. Only the year-to-date figures on
+        a pay stub from then on can say what you were paid earlier in {{ year }}, and what was
+        taken from it.
+        {%- elif side.figures is none -%}
+        Your {{ stub_day }} pay stub doesn't have its year-to-date figures. Shekel's records
+        start on {{ starts.strftime('%b %-d') }}, so only the stub can say what you were paid
+        earlier in {{ year }}, and what was taken from it.
+        {%- else -%}
+        Your {{ stub_day }} pay stub doesn't have its pre-tax deductions for the year so far.
+        Shekel's records start on {{ starts.strftime('%b %-d') }}, so only the stub can say what
+        was taken from your {{ year }} paychecks before then.
+        {%- endif %}
+      </p>
+      {% if stub_day is none %}
+      <a href="{{ url_for('salary.new_stub', profile_id=side.profile_id) }}" class="btn btn-primary mb-3">
+        <i class="bi bi-receipt"></i> Enter a pay stub
+      </a>
+      {% else %}
+      <a href="{{ url_for('salary.view_stub', stub_id=side.stub.id) }}" class="btn btn-primary mb-3">
+        <i class="bi bi-receipt"></i> Enter them on your {{ stub_day }} stub
+      </a>
+      {% endif %}
+      {% endfor %}
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+{% if report.jobs|selectattr('figures')|list %}
+<div class="row g-3 mb-3">
+  <div class="col-lg-6">
+    <div class="card h-100">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <h6 class="mb-0">Year to date, from your pay stub</h6>
+        <span class="text-muted small">{{ year }}</span>
+      </div>
+      <div class="card-body">
+        {% for side in report.jobs if side.figures %}
+        <div{% if not loop.last %} class="mb-3"{% endif %}>
+          {% if several %}
+          <p class="mb-1 small fw-semibold">{{ side.job }}</p>
+          {% endif %}
+          {{ printed_year_to_date(side.stub, side.figures) }}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}

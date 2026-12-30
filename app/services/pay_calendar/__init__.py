@@ -130,6 +130,7 @@ from ._refusal import no_period_refusal
 from ._rhythm import (
     cadence_on,
     first_paycheck_at,
+    paid_below_record,
     payday_covering,
     payday_on_or_after,
     paydays_from,
@@ -180,6 +181,7 @@ __all__ = [
     "nominal_payday",
     "opening_payday",
     "opening_rephase",
+    "paid_below_record",
     "span_starting_on_or_after",
     "payday_covering",
     "payday_on_or_after",

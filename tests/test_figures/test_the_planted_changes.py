@@ -44,7 +44,7 @@ from tests._test_helpers import (
     record_test_pay_stub_year_to_date,
 )
 from tests.figures import pages, past_days, plant, spending
-from tests.figures.controls import paid_estimate
+from tests.figures.controls import paid_estimate, pay_stub
 from tests.figures.families import FAMILIES, read_figures
 from tests.figures.report_days import windows
 
@@ -628,6 +628,15 @@ def test_a_last_payment_that_shares_its_line_is_passed_over(plant_and_read, reco
     assert planted.must is None
 
 
+def _asked_alone(control, figures):
+    """What *control* says *figures* become, asked of this database, its change then undone."""
+    url = db.engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
+    with psycopg.connect(url) as records:
+        becomes = control.planted(figures, records)
+        records.rollback()
+    return becomes
+
+
 class TestAPaidPlan:
     """What the spending report says of a bill planned at 50.00 that cost 60.00."""
 
@@ -668,11 +677,7 @@ class TestAPaidPlan:
             f"{month}/net": "10.00", f"{year}/row-0/delta": f"-{fewest}",
             f"{year}/net": "-1.50",
         }
-        url = db.engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
-        with psycopg.connect(url) as records:
-            becomes = paid_estimate.planted(figures, records)
-            records.rollback()
-        assert becomes == ({
+        assert _asked_alone(paid_estimate, figures) == ({
             **figures, f"{month}/row-{repair}/estimated": "49.00",
             f"{month}/row-{repair}/delta": "11.00", f"{month}/net": "11.00",
             f"{year}/net": "-0.50",
@@ -704,6 +709,33 @@ def test_an_earlier_pay_stub_s_gross_a_dollar_more(
         ("5769.24", "5770.24")]
     assert planted.after == planted.must
     assert len([name for name in planted.after if name.startswith("page/")]) > 2
+
+
+@pytest.mark.parametrize("years_to_date, plants", [
+    (("560.00", None), False), (("560.00", "840.00"), True),
+    ((None, "840.00"), True), ((None, None), True),
+])
+def test_an_earlier_pay_stub_the_year_is_worked_from_is_left_alone(
+    seed_user, seed_periods, years_to_date, plants,
+):
+    """Its gross moves the year's tax too where the later stub lacks a deduction's year to date.
+
+    Two stubs of one January, each printing Health's 280.00 and holding its year to date or not.
+    Asked of the control alone, on a reading holding the two pages' grosses.
+    """
+    profile, lines = build_pay_stub_world(seed_user)
+    taxes = {kind: "10.00" for kind in WithholdingKindEnum}
+    figures = {}
+    for period, gross, ytd in zip(seed_periods[1:3], ("5769.24", "8653.86"), years_to_date):
+        stub = add_test_pay_stub(
+            profile, period.start_date, "2884.62", taxes, [(lines["health"], "280.00")])
+        record_test_pay_stub_year_to_date(
+            stub, gross, {kind: "30.00" for kind in taxes},
+            {lines["health"]: ytd} if ytd is not None else {})
+        figures[f"page/salary/stubs/{stub.id}"] = gross
+    db.session.commit()
+    assert _asked_alone(pay_stub, figures) == (
+        {**figures, next(iter(figures)): "5770.24"} if plants else None)
 
 
 def test_all_that_happened_is_renumbered_in_its_order(plant_and_read, records, seed_user):

@@ -36,18 +36,27 @@ _YTD_MIGRATION = load_migration_module(
 )
 
 
+#: Its child again, which records the pre-tax deductions' year to date (step#7663).
+_DEDUCTIONS_YTD_MIGRATION = load_migration_module(
+    "3c7f0e5b91ad_a_pay_stub_records_its_deductions_year_to_date.py",
+)
+
+
 def _stated_checks(table):
     """Every CHECK the migrations state on *table*, as ``{name: SQL}``.
 
-    Two revisions state them: the one that made the four tables, and the
+    Three revisions state them: the one that made the four tables; the
     year-to-date column's (step#2637), which adds one to ``pay_stubs`` and one
-    to ``pay_stub_withholdings``.  Each states its own in a module-level
-    ``_CHECKS``, read here to compare a model against.
+    to ``pay_stub_withholdings``; and the pre-tax deductions' (step#7663),
+    which adds one to each of the other two.  Each states its own in a
+    module-level ``_CHECKS``, read here to compare a model against.
     """
-    # Pylint: ``protected-access`` -- ``_CHECKS`` is each migration's own
-    # statement of its CHECKs, which no public name carries.
-    first, later = _MIGRATION._CHECKS, _YTD_MIGRATION._CHECKS  # pylint: disable=protected-access
-    return {**first[table], **later.get(table, {})}
+    stated = {}
+    for migration in (_MIGRATION, _YTD_MIGRATION, _DEDUCTIONS_YTD_MIGRATION):
+        # Pylint: ``protected-access`` -- ``_CHECKS`` is each migration's own
+        # statement of its CHECKs, which no public name carries.
+        stated.update(migration._CHECKS.get(table, {}))  # pylint: disable=protected-access
+    return stated
 
 
 #: The four ``salary`` tables this leaf creates, each audited.

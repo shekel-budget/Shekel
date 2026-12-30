@@ -101,16 +101,21 @@ class TestTheRulesLine:
     def test_a_year_before_the_first_prints_the_first_years_rules(
         self, app, auth_client, seed_user, tax_law,
     ):
-        """A typed 2019 is before the law's first year, 2025 (finding N-235's own case)."""
+        """2024 is before the law's first year, 2025 (finding N-235's case).
+
+        The seeded owner's first payday is 2024-01-05, so 2024 is a year the
+        tab works out.  This typed 2019 until step#7663: the records hold none
+        of that year's paychecks, so the tab gives no estimate of it.
+        """
         tax_law(TaxLaw(years=_NC_2025_2026))
         with app.app_context():
             _seed_profile(seed_user)
 
-            text = _tab_text(auth_client, 2019)
+            text = _tab_text(auth_client, 2024)
 
             assert (
-                "Tax year 2019 on 2025's tax rules "
-                "Shekel doesn't have 2019's tax rules. Filing status"
+                "Tax year 2024 on 2025's tax rules "
+                "Shekel doesn't have 2024's tax rules. Filing status"
             ) in text
 
     def test_a_year_without_its_state_prints_each_parts_year(

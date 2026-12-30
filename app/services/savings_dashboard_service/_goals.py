@@ -185,9 +185,9 @@ class GoalProgress:  # pylint: disable=too-many-instance-attributes
         remaining_periods: Pay periods from today to the target date, or
             ``None`` when the goal has no target date.
         required_contribution: The per-period contribution needed to land on
-            the target date, or ``None`` when there is no actionable target or
-            the date has passed (the card renders "Past target date" for the
-            second).  ALWAYS ``None`` for a debt goal, which has no per-period
+            the target date, or ``None`` when there is no actionable target, no
+            target date, or no payday left before it (the card says so of the
+            last).  ALWAYS ``None`` for a debt goal, which has no per-period
             figure (ruling R-CC73); the debt card never renders that line.
         resolved_target: The dollar target -- ``target_amount`` for a FIXED
             goal, the income-relative computation for the other mode.

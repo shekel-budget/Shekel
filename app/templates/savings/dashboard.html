@@ -137,9 +137,9 @@
         <span class="text-muted fw-semibold">Recommended per paycheck</span>
         <span class="fw-semibold font-mono text-accent">{{ money(gd.required_contribution) }}</span>
       </div>
-      {% elif gd.required_contribution is none and gd.progress_pct < 100 %}
+      {% elif gd.remaining_periods == 0 and gd.progress_pct < 100 %}
       <div class="small text-warning mt-1">
-        <i class="bi bi-exclamation-triangle"></i> Past target date
+        <i class="bi bi-exclamation-triangle"></i> No paydays left before the target date
       </div>
       {% endif %}
 

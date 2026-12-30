@@ -5,9 +5,9 @@ Removing a transfer for good.  Hiding one with its archived item is another act,
 takes nothing off the books (:func:`~app.services.transfer_service.hide_transfer`).
 
 The ORDER inside is the whole of the module: every record the pair holds
-goes off the books through the one removal act -- out of its matches, then
-deleted -- and is flushed before the transfer goes, because the side keys are
-NO ACTION and a transfer still holding a record refuses its own delete.
+goes off the books through the one removal act and is flushed before the
+transfer goes, because the side keys are NO ACTION and a transfer still holding
+a record refuses its own delete.
 
 Flask-isolated like the rest of the package: plain data in, ORM rows out, no
 ``request`` / ``session`` imports.  Flushes; does NOT commit.
@@ -23,7 +23,6 @@ from app.services import (
     transfer_legs,
 )
 from app.services.deleted_occurrences import remember
-from app.services.match_press import Press
 from app.services.transfer_service._validation import _get_transfer_or_raise
 from app.utils.log_events import (
     BUSINESS,
@@ -57,41 +56,30 @@ def delete_a_month(transfer_id: int, user_id: int) -> None:
     delete_transfer(transfer_id, user_id)
 
 
-def delete_transfer(transfer_id: int, user_id: int, *, press: Press | None = None) -> None:
+def delete_transfer(transfer_id: int, user_id: int) -> None:
     """Delete a transfer, its sides' payments with it.
 
     Args:
         transfer_id: The primary key of the transfer to delete, one its item's archive hid
             among them: an un-archive removes those not owed.
         user_id:     The expected owner (defense-in-depth).
-        press:       The save's press over the bank lines the door's page
-                     named before the delete, or ``None``
-                     (rulings R-CC127, R-CC135, R-BAL229).  Every caller
-                     passes the default, ``None``: no page captions this
-                     delete, and they reach only a pair holding no payment
-                     (ruling R-CC65), save a hand-built request to the
-                     instance DELETE no template renders -- refused if it
-                     would free a line.
 
     Raises:
         NotFoundError: If the transfer does not exist or does not
             belong to user_id.
+        MatchedToABankLine: If a bank line is matched to either side.  Every page's
+            delete is of a pair holding no payment (ruling **R-CC65**), and the undo of
+            a match ends it first, so what is left to refuse is a hand-built request.
     """
     xfer = _get_transfer_or_raise(transfer_id, user_id, allow_deleted=True)
 
-    # ── Statement matches (developer ruling 2026-08-25, bank_import:X-gb) ──
-    # A payment a bank line was matched to stops existing when its transfer
-    # is deleted, so an act it was the last app row of is withdrawn and that
-    # line is unexplained again.  Through the ONE act that takes a movement off
-    # the books (plan step ``credit_card:CC-5-4a-3``, ruling **R-CC54**): both
-    # sides' records out of their matches and deleted -- and FLUSHED before the
+    # Both sides' records go through the ONE act that takes a movement off the
+    # books (plan step ``credit_card:CC-5-4a-3``, ruling **R-CC54**), which refuses
+    # a matched one (**ruling#563**), and are FLUSHED before the
     # transfer goes.  Since plan step ``balance:X-bi-6-4d-2`` the records hang
     # off the TRANSFER by side keys that are NO ACTION (ruling **R-CC64**), so
     # a transfer still holding one REFUSES its own delete, and an order that
-    # went wrong here would fail loud rather than cascade.  A matched record frees
-    # its line only where the press NAMED it, else nothing saves (ruling
-    # **R-BAL229**): no page captions this delete today, so a matched record
-    # refuses it.
+    # went wrong here would fail loud rather than cascade.
     #
     # **Which movements go is asked of ``transfer_legs``** (leaf
     # ``balance:X-bi-6-4d-1``): every record either side of the transfer
@@ -103,13 +91,7 @@ def delete_transfer(transfer_id: int, user_id: int, *, press: Press | None = Non
         .order_by(TransactionEntry.id)
         .all()
     )
-    money_writer.remove(
-        [record.id for record in held], user_id,
-        because=money_writer.LEFT_THE_BOOKS, press=press,
-        # The transfer goes, so an act's record that it
-        # made this transfer (task#5267) is not reported as kept.
-        plans_leaving=[xfer],
-    )
+    money_writer.remove([record.id for record in held], plans_leaving=[xfer])
     db.session.flush()
 
     # The loan a deleted payment leaves owes it nothing: the loan's walk reads

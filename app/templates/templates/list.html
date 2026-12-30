@@ -54,6 +54,14 @@
           <li><a class="dropdown-item" href="{{ url_for('templates.new_template', type='expense') }}">Expense</a></li>
           <li><a class="dropdown-item" href="{{ url_for('templates.new_template', type='income') }}">Income</a></li>
           <li><a class="dropdown-item" href="{{ url_for('transfers.new_transfer_template') }}">Transfer</a></li>
+          {# One at a time (ruling#7566), so it is offered while there is none. #}
+          {% if offers_unplanned %}
+          <li><hr class="dropdown-divider"></li>
+          <li>
+            <a class="dropdown-item" href="{{ url_for('templates.new_unplanned') }}">Unplanned
+              <small class="d-block text-muted">for what you haven't planned</small></a>
+          </li>
+          {% endif %}
         </ul>
       </div>
     </div>

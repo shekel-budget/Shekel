@@ -92,12 +92,11 @@ def _on_the_grid(payment: PaymentCounted, ctx: BalanceContext) -> str | None:
     """
     calendar = ctx.calendar()
     today_is_in = calendar.period_containing(ctx.as_of)
-    planned_in = calendar.period_by_id(payment.pay_period_id)
-    if today_is_in is None or planned_in is None:
+    if today_is_in is None:
         return None
     return url_for(
         "grid.index", account_id=payment.paid_from_id,
-        offset=planned_in.period_index - today_is_in.period_index,
+        offset=payment.paycheck.period_index - today_is_in.period_index,
     )
 
 

@@ -373,7 +373,7 @@ def query_transactions_for_range(
             ),
             band=PlanBand.BALANCE_CONTRIBUTING,
             expenses_only=False,
-            money_on_balance=True,
+            money_on=(cash_flow.balance.id,),
         ),
         (
             joinedload(Transaction.category),
@@ -384,7 +384,6 @@ def query_transactions_for_range(
             joinedload(Transaction.pay_period),
             recorded_load(),
         ),
-        (),
     )
 
 

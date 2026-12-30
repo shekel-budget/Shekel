@@ -587,37 +587,21 @@ class TrackingStartRefused(ValidationError):
 
 
 class PageOutOfDate(ValidationError):
-    """A press was refused: its page named other things than the press would take.
+    """A press was refused: its page named other things than the press would take or answer.
 
-    Plan step ``credit_card:CC-5-4a-5``, rulings **R-CC81** and **R-CC127**
-    (developer 2026-09-23 / 2026-09-30): *"Each warning also sends back the
-    bank lines it named, and the function compares them with what it would
-    undo. At 10:10 they differ, so nothing is saved"*.  Raised by
-    ``match_press.Press`` -- per call of the match step of the one act
-    that takes a movement off the books, and of the seam's re-point, before
-    that call writes anything, and at the close of the save over everything
-    it freed (:meth:`over_lines`, ruling **R-CC135**); the door's rollback
-    undoes whatever the save staged.  Two causes reach it: a page drawn
-    before a match was made or undone in another tab, and a door that forgot
-    its caption.  **And by the row delete over the PURCHASES its dialog
-    named** (ruling **R-CC131**, developer 2026-10-04, "Refuse and redraw",
-    fulfilling ruling **R-CC96**'s clause): a purchase added under the row in
-    another tab after the dialog was drawn is not deleted unnamed
-    (``transaction_service._delete``).  A third --
-    one popover Save typing a $0.00 estimate beside the status Paid, which
-    the Paid caption reading the STORED estimate could not name, so the
-    redrawn card was refused again at every try -- is closed by the caption
-    under the Estimated box (ruling **R-CC129**, "Warn in both places").
+    Two kinds of press name what their page showed, and each is compared before anything is
+    written.  A row's delete sends back the PURCHASES its question counted (ruling
+    **R-CC131**, developer 2026-10-04, "Refuse and redraw"), so one added under the row in
+    another tab since is not deleted unnamed (``transaction_service._delete``).  An answer
+    about a typed balance names that balance (``transfer_service``, ``reconcile_service``), so
+    it is not taken as an answer about a later one.
 
-    **The message states the fact and the reload a plain surface needs; a
-    popover answers with its own.**  Ruling **R-CC128** (developer
-    2026-10-04, "Redraw all"): a press refused from a full-edit popover
-    redraws the whole popover from current state, so it shows
-    :attr:`facts` above the current caption and tells the owner to press
-    again rather than to reload.  Every other door hears the full sentence
-    through its ordinary ``ValidationError`` arm, which is why this is a
-    subclass: a route that does not know this refusal still renders a true
-    one.
+    **The message states the fact and the reload a plain surface needs; a popup answers with
+    its own.**  Ruling **R-CC128** (developer 2026-10-04, "Redraw all"): a press refused from
+    a full-edit popup redraws the whole popup from current state, so it shows :attr:`facts`
+    above it and tells the owner to press again rather than to reload.  Every other door hears
+    the full sentence through its ordinary ``ValidationError`` arm, which is why this is a
+    subclass: a route that does not know this refusal still renders a true one.
 
     Args:
         facts: What was refused and why, with no remedy -- the raiser's,
@@ -635,56 +619,17 @@ class PageOutOfDate(ValidationError):
             f"press again."
         )
 
-    @classmethod
-    def over_lines(cls, freed: int, named: int) -> "PageOutOfDate":
-        """Return the refusal of a SAVE that freed other bank lines than its page named.
 
-        Worded for any press -- a Save, Paid / Received, a Delete -- because
-        every one of them reaches it (review finding L3: it said "Saving now"
-        on a Delete).  It opens with ruling **R-CC128**'s banner words
-        ("nothing was saved because the page was out of date"), which every
-        out-of-date refusal shares, the delete's purchases one included.
-        Raised at the save's CLOSE (``match_press.Press``), which knows both
-        counts whole; a call refused AT ONCE knows neither, and says
-        :meth:`over_an_unnamed_line` instead.
+class MatchedToABankLine(ValidationError):
+    """A change to a record was refused because a bank line is matched to it (**ruling#563**).
 
-        Args:
-            freed: How many bank lines the press would leave unexplained again.
-            named: How many lines its page named (plan step
-                ``credit_card:CC-5-4a-5``, ruling **R-CC135**: the whole
-                save's, compared whole).
+    Raised by the one writer of money that moved (``money_writer._matched``) for a change to
+    what the line says: how much moved, the day, the account, or that it moved at all.  The
+    remedy it names is undoing the match, which is the owner's alone.
 
-        Returns:
-            The exception, to raise.
-        """
-        return cls(
-            f"Nothing was saved: this page was out of date. As things are now, "
-            f"this press leaves {freed} bank line{'' if freed == 1 else 's'} "
-            f"unexplained again on your statement screen, and the page named "
-            f"{named}."
-        )
-
-    @classmethod
-    def over_an_unnamed_line(cls) -> "PageOutOfDate":
-        """Return the refusal of ONE call of a save freeing a bank line its page did not name.
-
-        Raised AT ONCE, before the call writes anything (ruling **R-CC135**:
-        *"undoing one the page did not name stops it at once"*), so it knows
-        only the lines freed so far and never the whole save's -- it states
-        the fact and no count.  It counted until plan step
-        ``credit_card:CC-5-4a-5`` (leaf 5c-2c-2, its review's L1): two
-        envelopes each freeing a line under a page that named none read
-        "leaves 1 bank line", over a redraw naming two.  Opens with ruling
-        **R-CC128**'s banner words, as :meth:`over_lines` does.
-
-        Returns:
-            The exception, to raise.
-        """
-        return cls(
-            "Nothing was saved: this page was out of date. As things are now, "
-            "this press would leave a bank line unexplained that this page did "
-            "not mention."
-        )
+    **Its own class for the page a companion shares with the owner** (the purchase list): she
+    cannot undo a match, so that door tells her whose it is to change in place of the remedy.
+    """
 
 
 class CardTermsRemovalRefused(ValidationError):

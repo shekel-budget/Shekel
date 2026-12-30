@@ -13,34 +13,30 @@ import pytest
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.routes._render_helpers import fragment_amounts
 from app.services import entry_service
 from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
 from app.services.money_moved import recorded_load
 from app.services.movement_account import owner_accounts
-from app.services.pay_calendar import FiledRow, calendar_for
+from app.services.pay_calendar import calendar_for
 from tests._cards import add_card
-from tests._events import bought
+from tests._events import bought, shown, undone_by
 from tests._plans import a_plan, day_of, savings_of
-from tests._test_helpers import capture_sql_statements
+from tests._test_helpers import capture_sql_statements, money_of, parts_of
 
 
 def _lists(envelopes):
     """Return a call that builds the list of each of *envelopes*, as a page shows their owner."""
     owner_id = envelopes[0].user_id
-    periods = [
-        calendar_for(owner_id).require_period(FiledRow.for_row(row)) for row in envelopes
-    ]
     return partial(
-        build_entry_lists_dict, envelopes, _budgets(envelopes),
-        {each.period_id: each for each in periods}, owner_accounts(owner_id), owner_id,
+        build_entry_lists_dict, parts_of(*envelopes), _money(envelopes),
+        calendar_for(owner_id), owner_accounts(owner_id), owner_id,
     )
 
 
 def _cells(envelopes):
     """Return a call that builds what the cell of each of *envelopes* says."""
     return partial(
-        build_entry_sums_dict, envelopes, _budgets(envelopes),
+        build_entry_sums_dict, parts_of(*envelopes), _money(envelopes),
         owner_accounts(envelopes[0].user_id),
     )
 
@@ -48,17 +44,19 @@ def _cells(envelopes):
 def _list_of(envelope):
     """Return *envelope*'s purchase list as its owner is shown it."""
     db.session.commit()
-    return _lists([envelope])()[envelope.id]
+    [part] = parts_of(envelope)
+    return _lists([envelope])()[part.key]
 
 
-def _budgets(envelopes):
-    """Return what each of *envelopes* is planned at, by its row's id."""
-    return {row.id: fragment_amounts(row).budgets[row.id] for row in envelopes}
+def _money(envelopes):
+    """Return what each of *envelopes* was to cost and was spent on it, by its row's id."""
+    return {row.id: money_of(row) for row in envelopes}
 
 
 def _on_cc(envelope):
     """Return what *envelope*'s cell says is on CC."""
-    return _cells([envelope])()[envelope.id]["credit"]
+    [part] = parts_of(envelope)
+    return _cells([envelope])()[part.key]["credit"]
 
 
 def _marks(line):
@@ -89,7 +87,20 @@ class TestALine:
         assert (line.bought_on, line.posted_on) == (day_of(seed_user), day_of(seed_user, 2))
         assert line.account_id == groceries.account_id
         assert not line.out_of_period
-        assert not line.removal.frees_a_line
+        assert line.match is None
+
+    def test_one_a_bank_line_is_matched_to(self, groceries, seed_user):
+        """$42.17, whose line posted two days after it was bought: the list names that match."""
+        match = shown(
+            bought(groceries, Decimal("42.17"), day_of(seed_user)), Decimal("-42.17"),
+            day_of(seed_user, 2),
+        )
+
+        (line,) = _list_of(groceries).lines
+
+        assert line.posted_on == day_of(seed_user, 2)
+        assert line.match.match_id == undone_by(match)
+        assert [one.line_id for one in line.match.lines] == list(match.line_ids)
 
     def test_a_refund_not_yet_posted(self, groceries, seed_user):
         """$12.00 back is -$12.00 in the plan's direction, and no day has been seen for it."""

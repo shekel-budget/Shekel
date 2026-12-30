@@ -54,7 +54,7 @@ from app.services.statement_match import (
     as_reviewed,
     candidates_for,
 )
-from app.services.statement_match._acts import acts_of, named_rows, shares_named
+from app.services.statement_match._acts import named_rows, newest_acts, shares_named
 from app.services.statement_match._claims import unexplained
 from app.services.statement_match._valuation import repriced
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
@@ -468,7 +468,7 @@ class TestAcceptingALeg:
         put the record's ``transaction_id`` (a shadow's id, then ``None``)
         into the set of row ids.  The register reads that set against the
         act's creations: an act naming a leg created nothing it names, and
-        the undo plans to remove nothing.
+        its undo removes nothing.
         """
         savings = a_savings_account(seed_user)
         transfer = _a_transfer(seed_user, savings)
@@ -482,14 +482,17 @@ class TestAcceptingALeg:
             a_submission(scope, lines=[line], transfers=[transfer]), scope,
         )
         db.session.flush()
-        (act,) = acts_of(seed_user["user"].id, checking.id)
+        (act,), _ = newest_acts(seed_user["user"].id, checking.id, None)
 
         assert named_rows(shares_named((act,))[act.id]) == ({(transfer.id, checking.id)}, set())
         (group,) = accepted_register(
             seed_user["user"].id, checking.id, limit=None,
         ).shown
         assert not group.created_every_row
-        assert group.removes.rows == EMPTY_TUPLE
+        released = statement_match.release_match(
+            act.id, seed_user["user"].id, checking.id,
+        )
+        assert released.removed == EMPTY_TUPLE
 
     def test_the_leg_is_claimed_through_its_payment_and_the_other_side_is_not(self, seed_user):
         """Checking's act claims Checking's side alone; Savings' side stays on offer."""

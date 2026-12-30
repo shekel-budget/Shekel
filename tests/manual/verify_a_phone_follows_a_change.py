@@ -31,18 +31,17 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.utils.dates import display_today
-from tests._cards import add_savings, payoffs_around_a_charge
+from tests._cards import payoffs_around_a_charge
 from tests._events import bought
 from tests._test_helpers import (
-    add_txn,
     create_envelope_txn,
-    create_transfer,
     current_pay_period,
     generate_row_of,
     make_expense_template,
 )
 from tests._two_factor_sign_in import sign_in_seed_companion
 from tests.manual._app_window import COMPUTER, AppWindow, chromium
+from tests.manual._grid_items import three_items
 
 #: A phone upright and on its side.
 PHONE, PHONE_ON_ITS_SIDE = {"width": 390, "height": 844}, {"width": 844, "height": 390}
@@ -118,11 +117,7 @@ def _world(auth_client, seed_user, seed_periods_today) -> World:
     _card, payoffs = payoffs_around_a_charge(auth_client, seed_user, seed_periods_today)
     now = current_pay_period(seed_user["user"].id)
     made = World(
-        groceries=create_envelope_txn(seed_user, db.session, now, "Groceries", "200.00"),
-        water=add_txn(db.session, seed_user, now, "Water", "61.00"),
-        transfer=create_transfer(
-            seed_user, seed_user["account"], add_savings(seed_user), now, Decimal("50.00"),
-        ),
+        *three_items(seed_user, now),
         next_paycheck=payoffs[1].pay_period_id,
     )
     db.session.commit()
@@ -195,7 +190,7 @@ def _buy(grid: Grid, envelope: Transaction, amount: str, *, on_the_card: bool = 
 
 def _press_paid(grid: Grid, item: Transaction) -> None:
     """Press Paid in *item*'s cell of the table."""
-    cell = f"#txn-cell-{item.id}"
+    cell = f'[id^="txn-cell-{item.id}-"]'
     grid.page.locator(f"{cell} .txn-open").hover()
     grid.page.locator(f"{cell} .paybtn").click()
     grid.page.wait_for_timeout(OPENED_MS)
@@ -440,7 +435,9 @@ class TestThePhoneIsTurned:
         phone.page.set_viewport_size(PHONE_ON_ITS_SIDE)
         phone.settle()
         assert not phone.sent
-        phone.page.locator(f"#txn-cell-{world.water.id} .paybtn").evaluate("(b) => b.click()")
+        phone.page.locator(
+            f'[id^="txn-cell-{world.water.id}-"] .paybtn',
+        ).evaluate("(b) => b.click()")
         phone.settle()
         assert "GET /grid/phone" not in phone.sent
 

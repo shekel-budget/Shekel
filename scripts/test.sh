@@ -29,10 +29,9 @@
 #     they were deleted rather than kept as a second way to do nothing.  It
 #     also fixes what none of them ever did: two runs in the SAME worktree.
 #
-#     WHAT THE DELETION DOES NOT FIX is that concurrent runs still share the
-#     host's cores.  That is a resource fact rather than a defect, so this
-#     script REPORTS the other runs it can see and proceeds -- see the block
-#     above the container name for the measurement and the argument.
+#     THE COMPUTER'S PROCESSORS ARE SHARED BY SLOT.  Twelve tests run at once
+#     on it, whoever started them (``tests/_machine_slots.py``), so this script
+#     names the other runs it can see and proceeds.
 #
 #     What it costs, measured 2026-09-05 on ``tests/test_utils/`` (385
 #     tests), same host, back to back: 12.7 s against the shared cluster,
@@ -284,30 +283,16 @@ else
     fi
 fi
 
-# WHO ELSE IS RUNNING, AND WHY THIS IS A NOTE RATHER THAN A LOCK.
+# WHO ELSE IS RUNNING, SO A SLOW RUN SAYS WHY.
 #
-# ``scripts/suite_slot.sh`` was a real mkdir-based mutex every gating run had
-# to take, and ``balance:X-br-4`` deleted it.  Its header named TWO hazards and
-# a cluster per run only kills one of them:
+# Every run on this computer shares twelve slots, and a test holds one while it
+# runs (``tests/_machine_slots.py``, step#7589).  So a run beside others takes
+# longer, and none waits for another to end: there is nothing to take before a
+# run and nothing to release after it.  This names the others, which is all a
+# session needs to know why its own is slow.
 #
-#   * CORRECTNESS is now structural.  Nothing can restart another run's
-#     postmaster and nothing can collide on a database name, because there is
-#     no shared postmaster and no shared name space.  A lock bought exactly
-#     this and no longer buys it.
-#   * CONTENTION SURVIVES, because the cores do not multiply.  Measured
-#     2026-09-05 on this 24-core host: one suite alone finished in 349 s; with
-#     THREE running (two private clusters plus a peer's gating run) two of them
-#     reached only ~38% in 13 minutes, at a run-queue of 32, ~950,000 context
-#     switches/sec and 28% iowait.  No test FAILED in either -- the slowest
-#     single test is 2.58 s against pytest.ini's per-test timeout (30 s then;
-#     90 s from 2026-09-13 and 50 s since 2026-09-22, sized to CI's clock --
-#     docs/testing-standards.md, Test Run Guidelines), so there was roughly
-#     11x of headroom and that measurement was sitting on it.
-#
-# So what survives is a resource fact, not a defect, and the right instrument
-# for a resource fact is information rather than a mutex: this prints what else
-# is live and proceeds.  Nothing to acquire, nothing to release, nothing to go
-# stale, and no run that cannot start because somebody forgot to release.
+# A tree from before the slots takes none, and its twelve workers run beside
+# the twelve.
 #
 # **The CWD locates a peer; the ARGV does not.**  A lane still before the lock
 # links the main checkout's venv, so its pytest reads
@@ -366,10 +351,9 @@ if command -v pgrep >/dev/null 2>&1; then
     if [ -n "$_peers" ]; then
         echo "[test.sh] NOTE: another pytest is running on this host:" >&2
         printf '%s' "$_peers" >&2
-        echo "[test.sh]   Your run is ISOLATED and cannot corrupt it -- but you" \
-            "share this host's cores. Measured 2026-09-05: 349 s alone," \
-            "against ~38% in 13 minutes with three suites running. Consider" \
-            "waiting if either run is a gate." >&2
+        echo "[test.sh]   Your run is ISOLATED and cannot corrupt it. The runs" \
+            "share this computer's twelve test slots, so each takes longer and" \
+            "none waits for another to end." >&2
     fi
     unset _peers _peer_pid _peer_argv _peer_arg _peer_is_pytest _peer_collects_only
 fi
@@ -571,6 +555,15 @@ TEST_ADMIN_DATABASE_URL="$("$_PYTHON" "${_REPO_ROOT}/scripts/private_cluster.py"
 TEST_DATABASE_URL="$("$_PYTHON" "${_REPO_ROOT}/scripts/private_cluster.py" \
     url "$_run_sockdir" shekel_test)"
 export TEST_ADMIN_DATABASE_URL TEST_DATABASE_URL
+
+# The planner takes a query's joins in the order they are written.  Many of the
+# app's reads join eight tables or more, and trying the orders cost more than
+# running them: a test's tables hold a few rows, so every order is as fast.  542
+# tests on a quiet machine, 2026-12-29: 98 ms of PostgreSQL's processor time a
+# test without it, 79 with.  Here and not in the cluster's own settings, which
+# the release rehearsal shares: its database is a copy of production's, and is
+# planned as production's is.
+export PGOPTIONS="-c join_collapse_limit=1"
 
 echo "[test.sh] private cluster $_run_container on ${_run_sockdir}" \
     "from $_image" >&2

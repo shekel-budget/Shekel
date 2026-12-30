@@ -27,7 +27,7 @@ from app.services.statement_match import (
 from tests._ledger_rows import a_transaction
 from tests._review_pass import a_scope, as_shown
 from tests._statement_rows import a_bank_line, an_import
-from tests._test_helpers import leftover_answer_for
+from tests._test_helpers import leftover_answer_for, row_to_place
 
 
 def answered(scope, *adds):
@@ -107,7 +107,7 @@ def add_income(seed_user, creation, *, account=None):
 
 
 def a_one_off_envelope(
-    seed_user, name="Home Improvement", category=None, due_date=None,
+    seed_user, name="Home Improvement", category=None, due_date=None, account=None,
 ):
     """Return a Projected envelope the owner made AT THE GRID, through the producer.
 
@@ -123,6 +123,7 @@ def a_one_off_envelope(
         name: The envelope's name -- the definition's, which the row reads.
         category: The category it files under; Groceries by default.
         due_date: The day the owner gave it, or ``None``.
+        account: The account it is on; the seeded checking one by default.
 
     Returns:
         The placed :class:`~app.models.transaction.Transaction`.
@@ -134,15 +135,15 @@ def a_one_off_envelope(
     row = place_one_off(
         OneOffToPlace(
             user_id=seed_user["user"].id,
-            account_id=seed_user["account"].id,
+            account_id=(account or seed_user["account"]).id,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             name=name,
             amount=Decimal("0.00"),
             category_id=category.id,
             leftover_answer_id=leftover_answer_for(is_envelope=True),
         ),
-        period,
-        scenario_id=seed_user["scenario"].id, due_date=due_date,
+        period, row_to_place(due_date=due_date),
+        scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()
     return row

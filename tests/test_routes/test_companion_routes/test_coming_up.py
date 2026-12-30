@@ -25,6 +25,7 @@ from tests._test_helpers import (
     cancelled_by_hand, capture_sql_statements, clear_the_schedule, generate_row_of,
     make_cadence_rule, make_income_template, one_off_row_of,
 )
+from tests._unplanned import bought_once, set_aside
 from tests.oracles.recurrence_baseline import ANNUAL
 
 from ._helpers import _make_template
@@ -136,6 +137,21 @@ class TestTheList:
         assert _read(_page(companion_client))[0][1] == ["Gift $70 left of $100"]
         card = _page(companion_client, f"/companion/period/{paychecks[NOW + 1].id}")
         assert "$70 left" in card
+
+    def test_the_money_set_aside_for_one_time_expenses(
+        self, companion_client, seed_user, paychecks,
+    ):
+        """Its amount while nothing has used it, then what a planned order leaves (step#6129).
+
+        350 - 80 = $270.00.
+        """
+        soon = paychecks[NOW + 1]
+        item, _rows = set_aside(seed_user, soon)
+        item.companion_visible = True
+
+        assert _read(_page(companion_client))[0][1] == ["Unplanned $350"]
+        bought_once(seed_user, soon, "Order", planned="80.00")
+        assert _read(_page(companion_client))[0][1] == ["Unplanned $270 left of $350"]
 
     def test_the_year_ahead_and_no_further(self, companion_client, seed_user, paychecks):
         """The 26th paycheck from now is on it; this one, the last one and the 27th are not."""

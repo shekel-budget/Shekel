@@ -253,7 +253,7 @@ def confirmed_loan_payment_history(
     # inversions measured on the 2026-09-23 21:17 production dump).
     by_installment = sorted(
         walk.settled_splits,
-        key=lambda outcome: (outcome.due_date, outcome.source.transfer.id),
+        key=lambda outcome: (outcome.due_date, outcome.source.leg.transfer.id),
     )
     # The loan's calendar rides on the walk's stream (ruling R-R100), so the
     # installment each row is named by is placed on the one calendar the walk

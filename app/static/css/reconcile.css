@@ -505,13 +505,6 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
   color: var(--shekel-text-muted);
 }
 
-/* WHAT THE UNDO WOULD DESTROY, spanning the card because it is a list and the
-   control column is a fixed narrow track. */
-.rec-act-removes {
-  border-top: 1px solid var(--shekel-border-subtle);
-  padding: 0.5rem 0.75rem;
-}
-
 .rec-more { margin: 0.75rem 0 0; }
 
 /* ── The sticky footer band ─────────────────────────────────────────── */
@@ -561,4 +554,80 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
   .rec-provenance { margin-left: 0; text-align: left; }
   .rec-number { font-size: 1.25rem; }
   .rec-panel { padding: 0.6rem 0.5rem; }
+}
+
+/* ── What an undo will change ───────────────────────────────────────────
+   The question every press that undoes matches asks (step#7253, ruling#7558),
+   as a dialog or as a page: the bank lines it frees, then each item under one
+   of four headings, its amount and day beside it and why beneath. */
+
+.undo-page { max-width: 560px; }
+
+.undo-line {
+  border: 1px solid var(--shekel-border-subtle);
+  border-radius: 6px;
+  margin-bottom: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--shekel-surface-raised);
+}
+
+.undo-lines-note {
+  margin-bottom: 0.9rem;
+  font-size: 0.875rem;
+  color: var(--shekel-text-secondary);
+}
+
+.undo-group { margin-bottom: 0.9rem; }
+.undo-group:last-child { margin-bottom: 0; }
+
+.undo-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  margin-bottom: 0.15rem;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--shekel-text-primary);
+}
+
+.undo-head .bi {
+  font-size: 0.85rem;
+  color: var(--shekel-text-muted);
+}
+
+.undo-head-removed .bi { color: var(--shekel-danger); }
+
+/* What an item will be can be longer than a phone is wide ("$20.00, bought Dec 19, posted
+   Dec 21"), so it drops below the name when the name would be left too little room to read. */
+.undo-row {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1rem;
+  padding: 0.35rem 0 0.35rem 1.35rem;
+  border-top: 1px solid var(--shekel-border-subtle);
+}
+
+.undo-name {
+  flex: 1 1 9rem;
+  overflow-wrap: anywhere;
+}
+
+.undo-amount {
+  margin-left: auto;
+  text-align: right;
+  text-wrap: balance;
+  font-variant-numeric: tabular-nums;
+  color: var(--shekel-number-ink);
+}
+
+.undo-why {
+  flex: 0 0 100%;
+  font-size: 0.8rem;
+  color: var(--shekel-text-secondary);
+}
+
+.undo-also {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+  color: var(--shekel-text-secondary);
 }

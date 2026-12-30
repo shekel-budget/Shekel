@@ -29,7 +29,7 @@ afford.
 
 **It would live beside the adapter if it could.**  ``statement_import`` is
 where a source's own words are read, and that package imports this one
-(``_reads`` takes ``removals_by_match``), so the edge back would be a cycle.
+(``_undo`` takes ``release_matches``), so the edge back would be a cycle.
 The layering is inverted there rather than here; step#5952 moves the adapters
 below both packages and the words onto them, not worked around by a private
 import.

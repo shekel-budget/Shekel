@@ -21,7 +21,7 @@ from tests._test_helpers import (
     make_salary_profile,
     leftover_answer_for,
 )
-from tests.test_routes.test_cc5_4a5_popover_presses import dialog_delete_values
+from tests._popup_presses import dialog_delete_values
 
 from ._helpers import (
     _a_purchase_form, _a_stale_checkmark_is_told_it_is_gone, _delete,

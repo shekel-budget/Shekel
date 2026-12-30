@@ -35,7 +35,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum, TxnTypeEnum
-from app.exceptions import PayPeriodLocked, PayPeriodResetBlocked
+from app.exceptions import MatchedToABankLine, PayPeriodLocked, PayPeriodResetBlocked
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
@@ -43,7 +43,6 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import (
-    match_press,
     pay_period_admin,
     pay_period_gates,
     transaction_service,
@@ -56,7 +55,7 @@ from app.services.pay_period_locks import (
     classify_schedule_locks,
 )
 from app.utils.archive_helpers import HeldMovements
-from tests._events import Plan, bought, event, events_of, match_on, matches
+from tests._events import Plan, bought, event, events_of, match_on, unmatched
 from tests._explained import lines_explained_on
 from tests._filed_lines import a_one_off_envelope, filed_by
 from tests._statement_rows import a_bank_line, an_import
@@ -73,6 +72,7 @@ from tests._test_helpers import (
     rhythm_of,
     a_later_period,
 )
+from tests.test_routes._undo_button import said
 
 
 def _day(seed_user):
@@ -483,59 +483,75 @@ class TestTheRowDoorsDeleteOfAMonth:
     """Ruling **R-CC75**: deleting a recurring occurrence empties it as a one-off's delete does.
 
     "Deleting the occurrence takes its payments and purchases off the books
-    through the one removal act, exactly as deleting a one-off does, and its
-    delete dialog first names the bank lines that frees" (developer
-    2026-09-23).  Until then the soft arm kept them: measured, the $40.00
-    stayed under the hidden row, the KROGER line read explained, Checking's
-    settled cash read $40.00 above the bank, and this step's doors then
-    refused the row's period and definition with a sentence naming a row the
-    grid does not show.
+    through the one removal act, exactly as deleting a one-off does"
+    (developer 2026-09-23).  Until then the soft arm kept them: measured, the
+    $40.00 stayed under the hidden row, Checking's settled cash read $40.00
+    above the bank, and this step's doors then refused the row's period and
+    definition with a sentence naming a row the grid does not show.  A bank
+    line one of them is matched to holds the row until its match is undone
+    (ruling#563).
     """
 
-    def test_the_occurrence_is_emptied_and_its_line_freed(self, app, seed_user):
-        """The press withdraws what the dialog said, and the row goes, remembered on its item."""
+    def test_a_matched_purchase_holds_the_occurrence(self, app, auth_client, seed_user):
+        """Refused, with nothing taken; its popup names the KROGER line and leads to the match."""
         with app.app_context():
-            template, row, created, line = _recurring_groceries_holding_kroger(
+            _template, row, created, line = _recurring_groceries_holding_kroger(
                 seed_user,
             )
-            row_id = row.id
-            assert row.recurs
-            cash_with_purchase = _settled_cash(seed_user)
-            preview = transaction_service.preview_deletion(row)
 
-            with match_press.Press(match_press.Shown(preview.withdrawn.line_ids)) as press:
-                outcome = transaction_service.delete_transaction(
+            with pytest.raises(MatchedToABankLine):
+                transaction_service.delete_transaction(
                     row, seed_user["user"].id,
-                    # What the dialog names, as the card posts it back (plan step
-                    # credit_card:CC-5-4a-5, rulings R-CC127 / R-CC131).
-                    press=press,
-                    purchases_named=preview.purchase_ids,
+                    purchases_named=transaction_service.preview_deletion(row).purchase_ids,
                 )
-            db.session.commit()
+            db.session.rollback()
             db.session.expire_all()
 
-            assert outcome.is_remembered is True
-            assert outcome.withdrawn == preview.withdrawn, (
-                "the dialog and the press are one derivation"
-            )
-            assert [freed.line_id for freed in outcome.withdrawn.lines] == [line.id]
-            assert db.session.get(Transaction, row_id) is None
-            assert len(template.deleted_occurrences) == 1
-            assert event(created.entry_id) is None
-            assert not matches()
-            assert line.id not in lines_explained_on(seed_user["account"].id)
-            assert _settled_cash(seed_user) == cash_with_purchase + Decimal("40.00")
+            assert event(created.entry_id) is not None
+            assert lines_explained_on(seed_user["account"].id) == {line.id}
+            page = auth_client.get(f"/transactions/{row.id}/full-edit").data.decode()
+            assert "Delete this row" not in page
+            assert (
+                "Its purchase is matched to a bank line. To delete this row, undo its match "
+                f"first: {line.posted_on.month}/{line.posted_on.day} -$40.00"
+            ) in said(page)
 
-    def test_the_rendered_dialog_names_the_line_it_frees(self, app, auth_client, seed_user):
-        """R-CC75's dialog half, graded on the card the owner reads (review 1, L5).
-
-        The delete button's ``hx-confirm`` on the recurring occurrence's card
-        names the KROGER line the press frees, beside ruling#7231's sentence.
-        """
+    def test_the_occurrence_is_emptied(self, app, seed_user):
+        """Once its match is undone the press takes the purchase, and the item remembers it."""
         with app.app_context():
             template, row, _created, line = _recurring_groceries_holding_kroger(
                 seed_user,
             )
+            row_id = row.id
+            assert row.recurs
+            unmatched(match_on(line.id))
+            kroger = bought(row, Decimal("40.00"), line.posted_on, bank_day=line.posted_on)
+            db.session.commit()
+            cash_with_purchase = _settled_cash(seed_user)
+            preview = transaction_service.preview_deletion(row)
+
+            outcome = transaction_service.delete_transaction(
+                row, seed_user["user"].id,
+                # What the dialog names, as the card posts it back (ruling R-CC131).
+                purchases_named=preview.purchase_ids,
+            )
+            db.session.commit()
+            db.session.expire_all()
+
+            assert outcome.is_remembered is True
+            assert db.session.get(Transaction, row_id) is None
+            assert len(template.deleted_occurrences) == 1
+            assert event(kroger.ref) is None
+            assert _settled_cash(seed_user) == cash_with_purchase + Decimal("40.00")
+
+    def test_the_rendered_dialog_says_where_to_bring_it_back(self, app, auth_client, seed_user):
+        """R-CC75's dialog half, graded on the card the owner reads (review 1, L5)."""
+        with app.app_context():
+            template, row, _created, line = _recurring_groceries_holding_kroger(
+                seed_user,
+            )
+            unmatched(match_on(line.id))
+            db.session.commit()
             html = auth_client.get(f"/transactions/{row.id}/full-edit").data.decode()
             confirm = re.search(
                 r'hx-delete="/transactions/' + str(row.id)
@@ -544,16 +560,9 @@ class TestTheRowDoorsDeleteOfAMonth:
             )
             assert confirm is not None
             question = confirm.group(1)
-            freed = (
-                f"{line.posted_on.month}/{line.posted_on.day} KROGER -$40.00"
-            )
             assert (
                 f"Only the one due {row.due_date:%b %-d, %Y} is deleted. The others stay. "
                 f"To bring it back, open {template.name} from the Recurring page."
-            ) in question
-            assert (
-                "withdraws 1 accepted match, so 1 bank line is unexplained "
-                f"again on your statement screen: {freed}"
             ) in question
 
     def test_its_definition_then_deletes_and_its_period_does_not_lock(

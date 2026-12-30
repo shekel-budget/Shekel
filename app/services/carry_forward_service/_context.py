@@ -38,9 +38,15 @@ from app.services.one_off import (
     another_row_answers,
     day_answered,
 )
+from app.services.one_time_answer import (
+    OneTimeTerms,
+    terms_after_a_move,
+    terms_of,
+)
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence_engine import DerivedRowFields
 from app.utils.balance_predicates import is_projected_clause
+from app.utils.dates import display_today
 from app.utils.due_days import day_on_a_card
 
 
@@ -634,6 +640,31 @@ def _placed_dates(
         Its :class:`~app.services.one_off.PlacedDates`.
     """
     return PlacedDates(None, _card_today(source_txn, ctx))
+
+
+def _terms_once_carried(
+    row: Transaction, ctx: _CarryForwardContext,
+) -> OneTimeTerms:
+    """Return what one-time *row* says of Unplanned money once it is carried (step#6129).
+
+    :func:`~app.services.one_time_answer.terms_after_a_move`, for a row that moves whole
+    and for the row an envelope's leftover is placed in alike: $40 spent of a $100
+    envelope takes $40 from its own paycheck's money, and the $60 carried on goes on
+    taking from that paycheck's and never from the next one's.
+
+    Args:
+        row: A row of a rule-less definition in the source paycheck.
+        ctx: The batch's context.
+
+    Returns:
+        The terms.
+    """
+    return terms_after_a_move(
+        terms_of(row), ctx.schedule.calendar,
+        left_id=ctx.source_period.period_id,
+        entered_id=ctx.target_period.period_id,
+        today=display_today(),
+    )
 
 
 def _dates_of_the_empty_row(

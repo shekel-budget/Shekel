@@ -108,6 +108,12 @@
         }
     }
 
+    /** The id of the element around the cell an amount is in, which says the
+        cell's paycheck too (says_its_paycheck, grid/_grid_row_macros.html). */
+    function cellIdOf(openEl) {
+        return openEl.closest('[data-shown-in]').id;
+    }
+
     function buildActions() {
         actions = [];
         var table = gridTable();
@@ -124,12 +130,10 @@
             var gotoCell = row.querySelector('td.cell.cur') || cells[0];
             // Capture the goto cell's wrapper id (when it has one) so the
             // runner can re-resolve the cell at run time after a pre-Enter
-            // swap.  `data-cell` is the id the wrapper carries, for a
-            // transaction (txn-cell-<id>) and a transfer leg
-            // (xfer-leg-<transfer>-<account>) alike (balance:X-bi-6-1).
+            // swap (cellIdOf), for a transaction and a transfer leg alike.
             var gotoOpen = gotoCell
-                ? gotoCell.querySelector('.txn-open[data-cell]') : null;
-            var gotoCellId = gotoOpen ? gotoOpen.dataset.cell : null;
+                ? gotoCell.querySelector('.txn-open') : null;
+            var gotoCellId = gotoOpen ? cellIdOf(gotoOpen) : null;
             // Every row action carries the bare row name as `subject` so
             // filter() can score the query against the name alone.  The
             // verb-first labels greedily eat the leading letters of names
@@ -146,8 +150,9 @@
 
             var envelopeOpen = null;
             Array.prototype.forEach.call(cells, function (td, idx) {
-                var open = td.querySelector('.txn-open[data-cell]');
+                var open = td.querySelector('.txn-open');
                 if (!open) return;
+                const cellId = cellIdOf(open);
                 var period = headers[idx] || '';
                 var amount = amountText(open);
 
@@ -160,7 +165,7 @@
                         // gei") subsequence-matches from the start.
                         label: 'Pay -- ' + name + ' ' + amount,
                         meta: period,
-                        run: makePayRunner(td, open.dataset.cell),
+                        run: makePayRunner(td, cellId),
                     });
                 }
 
@@ -172,7 +177,7 @@
                         subject: name,
                         label: 'Credit -- ' + name + ' ' + amount,
                         meta: period,
-                        run: makeCreditRunner(td, open.dataset.cell),
+                        run: makeCreditRunner(td, cellId),
                     });
                 }
 
@@ -181,7 +186,7 @@
                     subject: name,
                     label: 'Open -- ' + name,
                     meta: period,
-                    run: makeOpenRunner(td, open.dataset.cell),
+                    run: makeOpenRunner(td, cellId),
                 });
 
                 // Prefer the current period's cell for the per-row
@@ -200,7 +205,7 @@
                     meta: 'envelope',
                     run: makeAddPurchaseRunner(
                         envelopeOpen.closest('td'),
-                        envelopeOpen.dataset.cell),
+                        cellIdOf(envelopeOpen)),
                 });
             }
         });
@@ -238,10 +243,8 @@
         // Re-resolve the cell wrapper at run time (JS-14): the node captured
         // when the palette opened detaches if a swap (mark-paid, OOB entries
         // re-render) lands before Enter, so scrolling the stale node reveals
-        // nothing.  The wrapper id (`data-cell`: txn-cell-<id>, or
-        // xfer-leg-<transfer>-<account> for a transfer leg) survives every
-        // swap shape; empty/anchor cells have no id and keep the captured
-        // fallback node.
+        // nothing.  The wrapper id survives every swap shape; empty/anchor
+        // cells have no id and keep the captured fallback node.
         var target = (cellId && document.getElementById(cellId))
             || fallbackTd;
         if (target) target.scrollIntoView({ block: 'center', inline: 'center' });
@@ -288,7 +291,7 @@
     function makeOpenRunner(td, cellId) {
         return function () {
             revealCell(cellId, td);
-            var openEl = freshControl(cellId, '.txn-open[data-cell]');
+            var openEl = freshControl(cellId, '.txn-open');
             if (openEl) openEl.click();
         };
     }
@@ -312,7 +315,7 @@
     function makeAddPurchaseRunner(td, cellId) {
         return function () {
             revealCell(cellId, td);
-            var openEl = freshControl(cellId, '.txn-open[data-cell]');
+            var openEl = freshControl(cellId, '.txn-open');
             if (!openEl) return;
             openEl.click();
             var attempts = 0;

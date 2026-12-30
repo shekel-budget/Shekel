@@ -44,11 +44,10 @@ from app.exceptions import ValidationError
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.cash_ledger import (
-    amounts_by_key,
     derived_amount_basis,
+    money_by_key,
 )
 from app.services.money_moved import purchases_of, spent_on
-from app.services.planned_and_spent import planned_and_spent
 from app.services.settle_day import SettleDay
 from app.services.status_seam._record import (
     Settlement,
@@ -433,10 +432,10 @@ def spent_carry_refusal(row: Transaction) -> Optional[str]:
         or target.status_id not in settled_status_ids()
     ):
         return None
-    budget = amounts_by_key(
+    money = money_by_key(
         [row], derived_amount_basis(row.user_id, row.scenario_id),
     )[row.id]
-    if planned_and_spent(row, budget).left == 0:
+    if money.left == 0:
         return None
     payday = target.pay_period.start_date.strftime("%b %-d, %Y")
     return (

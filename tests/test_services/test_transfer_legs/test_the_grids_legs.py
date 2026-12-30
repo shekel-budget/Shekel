@@ -700,17 +700,17 @@ class TestTheSetsTransferHalf:
                     window=Paychecks(period_ids),
                     band=band,
                     expenses_only=False,
-                    money_on_balance=False,
+                    money_on=(),
                 )
 
             window = (seed_periods[2].id,)
-            every = load_plan_items(scope(window, PlanBand.EVERY), (), ())
+            every = load_plan_items(scope(window, PlanBand.EVERY), ())
             assert [cell_key(item) for item in every] == [
                 (transfer_id, checking.id)
                 for transfer_id in sorted([in_window.id, cancelled.id])
             ]
-            projected = load_plan_items(scope(window, PlanBand.PROJECTED), (), ())
+            projected = load_plan_items(scope(window, PlanBand.PROJECTED), ())
             assert [cell_key(item) for item in projected] == [
                 (in_window.id, checking.id),
             ]
-            assert load_plan_items(scope((), PlanBand.EVERY), (), ()) == EMPTY_LIST
+            assert load_plan_items(scope((), PlanBand.EVERY), ()) == EMPTY_LIST

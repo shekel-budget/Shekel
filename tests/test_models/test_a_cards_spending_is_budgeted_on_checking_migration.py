@@ -49,11 +49,13 @@ _M_ITEM = load_migration_module("b5c8e2d7f914_a_card_owns_one_cash_back_item.py"
 #: money left over), so it steps down before this one and up after it.
 _M_CHOICE = load_migration_module("d4b7e1a90c36_one_paycheck_can_differ.py")
 
-#: The three revisions above that hold a made transfer's record to the owner
+#: The revisions above that hold a made transfer's record to the owner
 #: column this revision's downgrade drops, newest first (task#5267's transfer
-#: key and the two checks written over it since).  The round trip steps down
-#: through them first and back up after, as the chain does.
+#: key and the two checks written over it since), under step#7253's, which
+#: dropped one of the two.  The round trip steps down through them first and
+#: back up after, as the chain does.
 _ABOVE = tuple(load_migration_module(name) for name in (
+    "a27c4e9b1f83_one_date_says_he_changed_what_a_match_made.py",
     "e11ecf940de6_a_record_of_a_made_transfer_keeps_its_definitions_revision.py",
     "b5e1d8c3a7f2_a_record_an_act_was_handed_says_so.py",
     "846687c4c05e_an_act_can_record_the_transfer_it_made.py",
@@ -93,7 +95,6 @@ def _an_act_that_made(bundle, row, account):
     creation = StatementMatchCreation(
         match_id=match.id, account_id=account.id,
         user_id=bundle["user"].id, transaction_id=row.id,
-        created_version_id=1,
     )
     db.session.add(creation)
     db.session.flush()

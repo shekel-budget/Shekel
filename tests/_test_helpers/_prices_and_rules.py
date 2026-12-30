@@ -16,7 +16,11 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service
-from app.services.cash_ledger import amounts_by_key, derived_amount_basis
+from app.services.cash_ledger import (
+    amounts_by_key,
+    derived_amount_basis,
+    money_by_key,
+)
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
     author_rule,
@@ -104,6 +108,22 @@ def resolved_amount(txn):
     return priced_alone(
         amounts_by_key, txn,
         derived_amount_basis(txn.account.user_id, txn.scenario_id),
+    )
+
+
+def money_of(plan):
+    """Return what the APP says a plan was to cost, was spent on it and came out of it.
+
+    The value every screen reads what is left off
+    (:class:`~app.services.planned_and_spent.PlannedAndSpent`), asked as
+    :func:`resolved_amount` asks the amount alone: of one row or transfer, on a basis of
+    its own, so a case that changes a plan and asks again sees the change.
+
+    Args:
+        plan: The ``Transaction`` or ``Transfer``.
+    """
+    return priced_alone(
+        money_by_key, plan, derived_amount_basis(plan.user_id, plan.scenario_id),
     )
 
 

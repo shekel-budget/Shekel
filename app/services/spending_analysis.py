@@ -6,8 +6,11 @@ the window rules it shares with the Income Statement
 (:mod:`app.services.ledger_report_service`), each stated once:
 
 * :func:`query_expenses` -- the expense items of a window: the owner's plan rows and the
-  expense side of each transfer, across checking and its cards, that hold money or that
-  are closed, as the caller asks.  What is spending, and what is not, is said there.
+  expense side of each transfer that hold money of checking's or of a card's, or the plans
+  filed on those accounts that are closed, as the caller asks.  What is spending, and what
+  is not, is said there.
+* :func:`counted_for` and :func:`accounts_counted` -- how much of an item is spending, and
+  the accounts that part left.
 * :func:`payment_timeliness_from_txns` -- how many of a window's bills were paid by their
   due date, and how early or late on average.
 * :func:`category_names` -- an item's group and category, or "Uncategorized".
@@ -17,8 +20,9 @@ the window rules it shares with the Income Statement
   a pay-period, month or year window needs, spans and is called.
 
 **No figure of an item is worked out here** (ruling#1983, step#6232): what was spent on it
-is :func:`app.services.money_moved.spent_on`'s, and what it was planned at the amount
-model's (:func:`app.services.cash_ledger.amounts_by_key`), both asked of its parent.
+is :func:`app.services.money_moved.spent_on`'s, or :func:`~app.services.money_moved.spent_from`'s
+where part of it counts, and what it was planned at the amount model's
+(:func:`app.services.cash_ledger.amounts_by_key`), each asked of its parent.
 
 No Flask import; the only side effects are :func:`query_expenses`' reads.
 """
@@ -40,9 +44,15 @@ from app.services.cash_flow_set import (
     PlanScope,
     load_plan_items,
 )
-from app.services.money_moved import payments_of, recorded_load
+from app.services.money_moved import (
+    payments_of,
+    recorded_for,
+    recorded_load,
+    spent_from,
+    spent_on,
+)
 from app.services.pay_calendar import DerivedPeriod
-from app.services.transfer_legs import PlanItem, TransferLeg
+from app.services.transfer_legs import PlanItem, TransferLeg, parent_of
 from app.utils.dates import pay_period_range_label
 from app.utils.money import CENTS, HUNDRED, ZERO
 
@@ -129,6 +139,14 @@ def query_expenses(
     :func:`~app.services.cash_flow_set.leg_accounts_shown` names (ruling ``R-CC23``).  The
     income leg is money arriving, which is not spending.
 
+    **An item filed on an account outside the set is listed where money it holds moved on a
+    member** (step#5116, a recorded Decision), and that money is all it counts for
+    (:func:`counted_for`): $40.00 bought on the card into a Savings envelope is $40.00 of
+    where the money went.  One paid wholly from Savings is not listed.  Only
+    :attr:`~app.services.cash_flow_set.PlanBand.HOLDS_MONEY` asks for one: which plans missed
+    their figure is asked of the set's own, since part of what was spent on a plan says
+    nothing of whether it was met.
+
     **A payment INTO A CARD is not spending, and is left out** (developer ruling#2926,
     2026-11-05: "the Spending report counts a purchase once, as what was bought").  A
     purchase on the card is here at what was bought, in its own category; counting the
@@ -162,13 +180,54 @@ def query_expenses(
             window=window,
             band=band,
             expenses_only=True,
-            money_on_balance=False,
+            money_on=cash_flow.member_ids if band is PlanBand.HOLDS_MONEY else (),
         ),
         (joinedload(Transaction.category), recorded_load()),
-        (),
         side_records=True,
     )
     return [item for item in items if not _pays_a_card(item)]
+
+
+def counted_for(item: PlanItem, cash_flow: CashFlowSet) -> Decimal:
+    """Return how much of what was spent on *item* is the report's spending.
+
+    **All of it on an item filed on a member**, whichever account paid: a $920.00 checking
+    bill Savings paid is $920.00, and the page names Savings (ruling#7096).
+
+    **The part a member paid on any other** (step#5116, a recorded Decision).  What Savings
+    pays was spending when it was moved to Savings, a transfer out of the set being an item
+    of its own here, so counting it again would count it twice.  $60.00 moved to Savings and
+    spent from its Vacation envelope, and $40.00 on the card into the same envelope: $60.00
+    for the transfer and $40.00 for the envelope.
+
+    Args:
+        item: A row or a transfer leg :func:`query_expenses` answered for *cash_flow*.
+        cash_flow: The set it was asked of.
+
+    Returns:
+        The figure, below zero where refunds are more than what was bought.
+    """
+    if item.account_id in cash_flow.member_ids:
+        return spent_on(parent_of(item))
+    return spent_from(item, cash_flow.member_ids)
+
+
+def accounts_counted(item: PlanItem, cash_flow: CashFlowSet) -> set[int]:
+    """Return the accounts the money :func:`counted_for` *item* left.
+
+    Args:
+        item: A row or a transfer leg :func:`query_expenses` answered for *cash_flow*.
+        cash_flow: The set it was asked of.
+
+    Returns:
+        Their ids.  A transfer leg's is the one it is drawn on, a member.
+    """
+    if isinstance(item, TransferLeg):
+        return {item.account_id}
+    paid_from = {share.side.account_id for share in recorded_for(item)}
+    if item.account_id in cash_flow.member_ids:
+        return paid_from
+    return paid_from.intersection(cash_flow.member_ids)
 
 
 def _pays_a_card(item: PlanItem) -> bool:

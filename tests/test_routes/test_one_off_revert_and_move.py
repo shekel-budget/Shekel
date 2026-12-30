@@ -35,7 +35,7 @@ from app.services.one_off import OneOffToPlace, place_one_off
 from tests._events import bought
 from tests._ledger_reads import budgeted_nets_by_period
 from tests._statement_forms import form_fields
-from tests._test_helpers import derived_span, leftover_answer_for
+from tests._test_helpers import derived_span, leftover_answer_for, row_to_place
 
 #: The two controls a client must send for the PATCH to be accepted at all:
 #: the row's and its definition's optimistic-lock versions.
@@ -58,7 +58,7 @@ def _paid_envelope_holding_a_purchase(auth_client, seed_user, period):
             category_id=seed_user["categories"]["Groceries"].id,
             leftover_answer_id=leftover_answer_for(is_envelope=True),
         ),
-        derived_span(period),
+        derived_span(period), row_to_place(),
         scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()

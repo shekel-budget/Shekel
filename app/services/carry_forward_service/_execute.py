@@ -23,7 +23,8 @@ from app.models.transaction_template import TransactionTemplate
 from app.services import recurrence_engine, transaction_service, transfer_service
 from app.services.amount_ownership import state_own_amount
 from app.services.cash_ledger import amounts_by_key
-from app.services.one_off import place_row_of, state_dates
+from app.services.one_off import RowToPlace, place_row_of, state_dates
+from app.services.one_time_answer import state_terms
 from app.services.recurrence import compute_due_date, price_series_at
 from app.services.recurrence_engine import PlannedOccurrence
 from app.services.template_amount_service import current_series
@@ -42,6 +43,7 @@ from ._context import (
     _states_and_records_nothing,
     _TargetKind,
     _TargetResolution,
+    _terms_once_carried,
 )
 from ._discrete import _move_discrete_rows
 
@@ -197,7 +199,7 @@ def _carry_forward(source_period_id, target_period_id, scenario_id,
     # ``transfer_recurrence.propagate_to_unruled_template`` for good; what its
     # move leaves its due date, and ``occurs_on`` with it, is decided INSIDE
     # ``update_transfer`` (**R-BAL96**), so this door states the period and
-    # nothing else, as the ``re_placed`` pass states the same rule in
+    # nothing else, as the discrete branch's second pass states the same rule in
     # SQL for a transaction.  An ad-hoc transfer takes no flag either: no
     # pass will ever write over it.
     #
@@ -373,6 +375,7 @@ def _move_empty_row(row: Transaction, ctx: _CarryForwardContext) -> None:
     """
     if not row.recurs:
         state_dates(row, _dates_of_the_empty_row(row, ctx))
+        state_terms(row, _terms_once_carried(row, ctx))
     elif row.occurs_on is None:
         row.stated_due_date = _undated_rows_day(row, ctx)
     else:
@@ -587,8 +590,10 @@ def _resolve_or_create_target_row(
     if not source_txn.recurs:
         placed = place_row_of(
             source_txn.template, target_period,
+            RowToPlace(
+                _terms_once_carried(source_txn, ctx), _placed_dates(source_txn, ctx),
+            ),
             scenario_id=ctx.scenario_id,
-            on_card_from=_placed_dates(source_txn, ctx).on_card_from,
         )
         state_own_amount(placed, Decimal("0"))
         placed.is_override = True
@@ -676,7 +681,7 @@ def _leftover_due_date(template, target_period, occurrences) -> date:
     period's start; ``balance_at._cash_fold`` steps the intra-period daily ramp
     on that day; ``dashboard_service._pulse`` gives it a day on the street axis
     instead of the "anytime this period" shelf; and
-    ``grid_view_service.due_captions_by_key`` renders a caption where it
+    ``grid_view_service.due_caption`` renders a caption where it
     rendered none.
 
     **It reads the definition's rule with no ``None`` arm since plan step

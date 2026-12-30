@@ -42,10 +42,12 @@ from app.services.cash_ledger import (
     carries_by_key,
     own_amounts_by_key,
 )
-from app.services.money_moved import purchases_of
-from app.services.pay_calendar import FiledRow
+from app.services.money_moved import NamedMatch, matches_of, purchases_of
+from app.services.pay_calendar import DerivedPeriod, FiledRow
 from app.services.paycheck_leftover_service import paycheck_answer
 from app.services.scenario_resolver import get_baseline_scenario
+from app.services.unplanned_answer import answer_on, answer_to_add
+from app.services.unplanned_paycheck import unplanned_paycheck
 from app.utils.auth_helpers import require_owner
 from app.utils.balance_predicates import is_cancelled
 from app.utils.dates import display_today
@@ -56,6 +58,7 @@ from app.routes._refused_press import RedrawnCard
 from app.routes._render_helpers import (
     amounts_against,
     fragment_basis,
+    paycheck_shown,
     render_transaction_cell,
 )
 from app.routes.transactions._bp import transactions_bp
@@ -132,9 +135,8 @@ def render_full_edit(txn, *, page_refusal):
 
     **ONE render for the popover's GET and for its REDRAW** (plan step
     ``credit_card:CC-5-4a-5``, ruling **R-CC128**, developer 2026-10-04,
-    "Redraw all"): a press the popover sends that is refused as out of date
-    -- by the removal act over the bank lines (ruling **R-CC127**), or by the
-    row delete over its dialog's purchases (ruling **R-CC131**) -- answers
+    "Redraw all"): a delete refused as out of date, over its dialog's
+    purchases (ruling **R-CC131**), answers
     with this same card, drawn from what is true now, with the refusal above
     it, so every box and every caption on the redrawn card, and what it posts
     back, come from one moment.  Two
@@ -219,9 +221,17 @@ def render_full_edit(txn, *, page_refusal):
     return render_template(
         "grid/_transaction_full_edit.html",
         card_id=full_edit_dom_id(txn.id),
+        # The paycheck whose cell opened the card, so its Save lands there.
+        shown_in=paycheck_shown(txn, ctx),
         card_item=item_controls.card_item,
         # A cancelled envelope draws its purchase list only where it holds one.
         holds_purchases=bool(purchases_of(txn)),
+        # Where the money set aside for one-time expenses went (ruling#7572); ``None`` for
+        # every other row.
+        unplanned=unplanned_paycheck(txn, ctx),
+        # What a one-time expense says of that money, in one line of words
+        # (ruling#7574); ``None`` for a row that is not asked.
+        unplanned_answer=answer_on(txn, ctx),
         # What this envelope's paycheck does with money left over, for the card's
         # two buttons; ``None`` where it offers none (step#6530).
         paycheck_answer=paycheck_answer(txn),
@@ -232,10 +242,10 @@ def render_full_edit(txn, *, page_refusal):
         page_refusal=page_refusal,
         # **What a paid row's page says of undoing it** (step#6229): what the
         # act is called, the payment it takes away, the bank line that payment is
-        # matched to, which locks its amount and day (ruling#7314), and why it would
-        # be refused where it would.  ``None`` for a row that is not paid, whose body
-        # is the planned one.
-        undo=row_undo(txn, amounts.budgets[txn.id]),
+        # matched to, which locks all of it (ruling#7314, ruling#7558), and why it
+        # would be refused where it would.  ``None`` for a row that is not paid, whose
+        # body is the planned one.
+        undo=row_undo(txn, amounts.money[txn.id]),
         # **Why a cancelled row may not be planned again**, or ``None``: the
         # reason its card gives where Undo cancel would stand (ruling#6686),
         # and what the save's status door would refuse the press with.
@@ -333,21 +343,15 @@ def render_full_edit(txn, *, page_refusal):
         delete_refusal=transaction_service.deletion_refusal(
             txn, last_row_of_definition=last_row_of_definition,
         ),
-        # **What deleting it would take back besides the row itself**
-        # (:class:`~app.services.transaction_service.RowDeletion`): the bank
-        # lines whose matches it would empty.  The dialog NAMES them rather
-        # than counting them, because the control destroys records and *"1
-        # bank line"* over a `$793.23` ACH payment is the *"Nothing moved."*
-        # sentence this arc has already shipped once.
-        #
-        # It is the SAME function the door's own verb calls over the SAME row
-        # -- a draft read the row alone while the press also tore down its
-        # payback chain (until task#5693), and an adversarial review measured
-        # a `$200.00` card payment silently un-explained over a dialog naming
-        # no line at all.
+        # **What deleting it would take besides the row itself**
+        # (:class:`~app.services.transaction_service.RowDeletion`), by the SAME
+        # function the door's own verb calls over the SAME row.
         delete_preview=transaction_service.preview_deletion(
             txn, last_row_of_definition=last_row_of_definition,
         ),
+        # The purchases under it that a bank line is matched to, which keep it from
+        # being deleted: the reason stands in the button's place (ruling#7558).
+        matched_purchases=_matched_purchases(txn),
         # Whether a repeating item's month, once deleted, is on its item's page to bring
         # back: the question says how (**ruling#7231**), or that it is for good
         # (**ruling#7240**).
@@ -431,6 +435,45 @@ def _item_controls(txn: Transaction) -> _ItemControls:
             current_user.id, txn.category,
         ),
         card_item=None if kind is None else CARD_ITEM_WORDS[kind],
+    )
+
+
+class _MatchedPurchases(NamedTuple):
+    """The purchases under a row that a bank line is matched to.
+
+    Attributes:
+        count: How many of its purchases are.
+        matches: The matches they are in, each once, by the day their lines posted.
+    """
+
+    count: int
+    matches: tuple[NamedMatch, ...]
+
+    @property
+    def lines(self) -> int:
+        """How many bank lines those matches name."""
+        return sum(len(match.lines) for match in self.matches)
+
+
+def _matched_purchases(txn: Transaction) -> "_MatchedPurchases | None":
+    """Return which of *txn*'s purchases a bank line is matched to, or ``None``.
+
+    Args:
+        txn: The row the card is drawn for.
+
+    Returns:
+        The :class:`_MatchedPurchases`, or ``None`` where no line is matched to any.
+    """
+    found = matches_of([purchase.side.id for purchase in purchases_of(txn)])
+    if not found:
+        return None
+    each_once = {match.match_id: match for match in found.values()}
+    return _MatchedPurchases(
+        count=len(found),
+        matches=tuple(sorted(
+            each_once.values(),
+            key=lambda match: (match.lines[0].posted_on, match.match_id),
+        )),
     )
 
 
@@ -595,9 +638,9 @@ class _GridCell(NamedTuple):
     Attributes:
         category: The row's :class:`~app.models.category.Category`, proved to
             belong to the requester.
-        period_id: The ``budget.pay_periods.id`` of the column's paycheck, as
-            the owner's own calendar answered it -- an id this owner holds by
-            construction rather than one a comparison let through.  It is what
+        period: The column's paycheck, as the owner's own calendar answered it --
+            one this owner holds by construction rather than one a comparison let
+            through.  Its ``budget.pay_periods`` id is what
             the two create forms POST back as ``pay_period_id``, so it is the
             paycheck any row created from this cell is funded by.
         account: The viewed :class:`~app.models.account.Account`, proved to
@@ -609,7 +652,7 @@ class _GridCell(NamedTuple):
     """
 
     category: Category
-    period_id: int
+    period: DerivedPeriod
     account: Account
     transaction_type_id: int
 
@@ -659,9 +702,8 @@ def _resolve_grid_cell():
     Returns:
         ``(cell, None)`` on success, or ``(None, (message, 404))`` on the
         first ownership failure -- a Flask response tuple the caller returns
-        directly to HTMX.  ``period_id`` is carried out of the DERIVED period
-        rather than off the query string: the two are the same integer, and
-        taking the confirmed one means no unchecked value can reach a form
+        directly to HTMX.  The paycheck carried is the DERIVED one and never the
+        id off the query string, so no unchecked value can reach a form
         even if a later edit moves the guard.
 
     Raises:
@@ -704,7 +746,7 @@ def _resolve_grid_cell():
 
     return _GridCell(
         category=objs[Category],
-        period_id=period.period_id,
+        period=period,
         account=objs[Account],
         transaction_type_id=transaction_type_id,
     ), None
@@ -735,7 +777,7 @@ def get_quick_create():
         # The ID, not the row -- the whole ``PayPeriod`` was being carried for
         # this one integer (plan step C2-f3e, ledger row **P51**), which left
         # the three create partials stating their period contract two ways.
-        period_id=cell.period_id,
+        period_id=cell.period.period_id,
         account_id=cell.account.id,
         scenario_id=scenario.id,
         transaction_type_id=cell.transaction_type_id,
@@ -804,11 +846,18 @@ def get_full_create():
         "grid/_transaction_full_create.html",
         category=cell.category,
         # The ID, not the row -- see :func:`get_quick_create`.
-        period_id=cell.period_id,
+        period_id=cell.period.period_id,
         # The cell's own account in every case (the docstring's rule); the
         # set's balance is that account by construction above.
         account_id=cell.account.id,
         accounts=cash_flow.members,
+        # What the new expense will say of Unplanned money (ruling#7574), ``None``
+        # where it is not asked.
+        unplanned_answer=answer_to_add(
+            cell.account, cell.period,
+            BalanceContext.build(current_user.id, as_of=display_today()),
+            is_income=ref_cache.transaction_type_is_income(cell.transaction_type_id),
+        ),
         scenario_id=scenario.id,
         transaction_type_id=cell.transaction_type_id,
     )
@@ -836,7 +885,7 @@ def get_empty_cell():
         # the two-types defect **P51** records, but it was the same whole row
         # carried for one integer, and leaving it made the family's contract
         # false in its own header comment.
-        period_id=cell.period_id,
+        period_id=cell.period.period_id,
         account_id=cell.account.id,
         txn_type_id=cell.transaction_type_id,
     )

@@ -842,11 +842,8 @@ def _tab_sections(
             scope.owner_id, scope.account_id, limit, filed_at_import=False,
         ))
     if tab is Tab.FILED_AT_IMPORT:
-        # **The register's reader and not** :func:`~._filing.import_filed_acts`,
-        # which is the IMPORT page's receipt: it bounds at
-        # :data:`~._filing.RECEIPT_LIMIT`, where a tab beside Explained has to
-        # bound the same way and say how many it left out.  The two surfaces
-        # ask different questions of one set, so each keeps its own reader.
+        # Bounded as Explained beside it is, and it says how many it left out.  The IMPORT
+        # page's receipt (:func:`~._filing.import_filed_acts`) is this list, shorter.
         return CardKind.ACT, act_sections(accepted_register(
             scope.owner_id, scope.account_id, limit, filed_at_import=True,
         ))

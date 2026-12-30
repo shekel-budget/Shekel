@@ -11,10 +11,9 @@ from marshmallow import ValidationError, fields
 
 from app.enums import BusinessDayShiftEnum
 from app.schemas.validation import (
+    TransactionDeleteSchema,
     _helpers,
-    _leftover,
     _pay_rhythm,
-    _recurrence,
     accounts,
     auth,
     pay_periods,
@@ -277,8 +276,8 @@ class TestNoIdFieldWasMissed:
             answer = BalanceAnswer(12, already_in)
             assert field.deserialize(answer.posted) == answer
 
-    def test_the_shown_lines_field_is_strict_about_the_ids_it_carries(self):
-        """``ShownIds`` names BANK LINES and is graded like every row id.
+    def test_the_shown_ids_field_is_strict_about_the_ids_it_carries(self):
+        """``ShownIds`` names PURCHASES and is graded like every row id.
 
         :meth:`test_the_destination_field_is_strict_about_the_id_it_carries`'s
         terms (plan step ``credit_card:CC-5-4a-5``): listed as a non-integer
@@ -286,9 +285,9 @@ class TestNoIdFieldWasMissed:
         here -- each comma-separated part is read exactly as ``RowId`` reads
         one, in any position.
 
-        It matters because the ids are what the removal act compares a press
-        against (ruling **R-CC127**): a laxer reading would let ``'007'`` name
-        line 7, so a crafted press could claim to have shown a line its page
+        It matters because the ids are what a row's delete compares its press
+        against (ruling **R-CC131**): a laxer reading would let ``'007'`` name
+        purchase 7, so a crafted press could claim to have shown one its page
         never named.
         """
         field = _helpers.ShownIds()
@@ -308,17 +307,18 @@ class TestNoIdFieldWasMissed:
         assert field.deserialize("12") == frozenset({12})
         assert field.deserialize("12,7,12") == frozenset({7, 12})
 
-    def test_an_empty_shown_lines_loads_as_present(self):
+    def test_a_dialog_that_named_nothing_loads_as_present(self):
         """``""`` is a page that named nothing -- PRESENT, as ``None`` -- and absence stays
         absence.
 
         The difference :class:`~app.schemas.validation._helpers.ShownIds`'
-        ``allow_none`` exists for (review finding H1's schema cases): a full
-        popover posts the field empty, the grid's one-click posts none, and
-        ``routes._shown_lines.read_posted`` reads the two differently.
+        ``allow_none`` exists for (review finding H1's schema cases): a
+        dialog that counted no purchase posts the field empty, a request no
+        dialog made posts none, and ``delete_transaction`` reads the two
+        differently.
         """
-        schema = _helpers.ShownLinesSchema()
-        assert schema.load({"shown_lines": ""}) == {"shown_lines": None}
+        schema = TransactionDeleteSchema()
+        assert schema.load({"shown_purchases": ""}) == {"shown_purchases": None}
         assert schema.load({}) == EMPTY_DICT
 
     def test_the_reviewed_row_field_is_strict_about_the_ids_it_carries(self):
@@ -618,39 +618,26 @@ class TestNoIdFieldWasMissed:
         :data:`_STRICT_ROW_ID_SPELLINGS` is what the scan accepts INSTEAD of
         ``RowId``, so without this arm the cheapest way past the gate below
         would be to add a name to that set -- a hole in exactly the shape the
-        gate exists to close.  Each name is resolved against the schema
-        helper modules and must be a real ``RowId`` subclass, so a strict
-        spelling is strict by inheritance rather than by assertion.
+        gate exists to close.  Each name must be a class of the schema package
+        that derives from ``RowId``, so a strict spelling is strict by
+        inheritance rather than by assertion.
 
-        **Resolved against EVERY module that holds one since plan step R7c-b**, which
-        moved the recurrence form's two axis fields to ``_recurrence`` when
-        ``_helpers`` met the 1,000-line cap.  Searching one module made the
-        gate report a MISSING class for a field that had merely moved -- which
-        is the right failure (a strict spelling that resolves to nothing is
-        exactly what this arm refuses), and the fix is to name where the
-        spellings actually live rather than to shorten the list.
-        ``_leftover`` holds one since step#6530.
+        **Asked of ``RowId`` itself, since step#6129.**  It was looked for in a
+        list of the modules that hold one, and a field that moved, or a module
+        that came to hold its first, read as a class that is not there.
         """
-        helper_modules = (_helpers, _leftover, _recurrence)
-        for spelling in _STRICT_ROW_ID_SPELLINGS:
-            field_cls = next(
-                (
-                    found for found in (
-                        getattr(module, spelling, None)
-                        for module in helper_modules
-                    ) if found is not None
-                ),
-                None,
-            )
-            assert field_cls is not None, (
-                f"{spelling} is allowlisted as a strict row-id field class but "
-                "exists in none of "
-                + ", ".join(module.__name__ for module in helper_modules)
-            )
-            assert issubclass(field_cls, RowId), (
-                f"{spelling} is allowlisted as strict but does not derive from "
-                "RowId, so it does not inherit RowId's parsing rules"
-            )
+        strict, unread = {RowId.__name__}, [RowId]
+        while unread:
+            for field_cls in unread.pop().__subclasses__():
+                unread.append(field_cls)
+                if field_cls.__module__.startswith("app.schemas.validation."):
+                    strict.add(field_cls.__name__)
+
+        assert _STRICT_ROW_ID_SPELLINGS <= strict, (
+            f"{sorted(_STRICT_ROW_ID_SPELLINGS - strict)} are allowlisted as strict "
+            "row-id field classes, and no class of the schema package by that name "
+            "derives from RowId, so it does not inherit RowId's parsing rules"
+        )
 
     def test_the_scan_finds_the_declarations_it_grades(self):
         """Premise: the AST walk is reading real declarations.

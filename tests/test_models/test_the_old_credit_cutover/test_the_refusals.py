@@ -25,7 +25,7 @@ from app.services.statement_match import accept_match
 from tests._cards import add_card
 from tests._empty import EMPTY_LIST
 from tests._events import event
-from tests._legacy_credit import flag_old_purchase, plant_old_credit
+from tests._legacy_credit import flag_old_purchase, pay_old_payback, plant_old_credit
 from tests._match_submission import a_submission
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
@@ -220,10 +220,7 @@ class TestThePayback:
         """
         add_card(seed_user)
         paid_nothing, paid_payback = old_credit(seed_user, seed_periods[0])
-        transaction_service.settle_transaction(
-            paid_payback, submitted=typed(_ZERO),
-            settle_day=an_entered_day(date(2026, 1, 20)),
-        )
+        pay_old_payback(paid_payback, date(2026, 1, 20), _ZERO)
         planned_nothing, planned_payback = old_credit(seed_user, seed_periods[0])
         db.session.execute(text(
             "UPDATE budget.transactions SET estimated_amount = 0 WHERE id = :id"
@@ -398,7 +395,7 @@ class TestTheStatementMatches:
         what accepting the line against the payback stored.  The matcher can no
         longer be driven over a payback: it reads the row's definition, and
         task#5771 deleted the model's arms for a row naming none.  The payment
-        is the app's own settle's, as :mod:`.test_the_conversion` settles one.
+        is planted as :mod:`.test_the_conversion` plants one.
         """
         add_card(seed_user)
         paycheck = seed_user["bootstrap_period"]
@@ -410,10 +407,7 @@ class TestTheStatementMatches:
             posted_on=_bank_day(seed_user), description="CARD PAYMENT",
         )
         db.session.commit()
-        transaction_service.settle_transaction(
-            payback, submitted=typed(Decimal("800.00")),
-            settle_day=an_entered_day(_bank_day(seed_user)),
-        )
+        pay_old_payback(payback, _bank_day(seed_user))
         db.session.commit()
         _plant_match(seed_user, line_id=line.id, entry_id=scalar(
             "SELECT id FROM budget.transaction_entries WHERE transaction_id = :id",

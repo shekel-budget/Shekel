@@ -4,19 +4,20 @@
 
    The question says where the money left goes, off the figures the card shows.
    Nothing bought is another act with another answer: the whole plan is recorded as
-   spent, so it has words of its own.
+   spent, so it has words of its own.  The money set aside for one-time expenses is
+   never asked that: they are what it goes on, so it always says what is left.
 
    `_mobile_card_actions.html` includes this in Mark Paid's place, and says how the
    answer swaps in.  The form posts the two figures the question is worded from, and
    the door closes only while both hold (`transactions.close_envelope`): a purchase
    recorded since the page was opened is not closed over unseen.
 
-   Reads `txn`, `id_prefix`, `entry_sums` and `budgets`, as the card does.
+   Reads `part`, `txn`, `id_prefix`, `entry_sums` and `budgets`, as the card does.
 #}
 {% from "_money_macros.html" import money %}
 {% set _prefix = id_prefix if id_prefix is defined and id_prefix else "" %}
 {% set _close_id = card_dom_id(txn, _prefix) | replace("card-", "card-close-", 1) %}
-{% set es = entry_sums.get(cell_key(txn)) %}
+{% set es = entry_sums.get(part.key) %}
 <div class="close-envelope px-3 pb-3">
   <button type="button" class="btn btn-link w-100 btn-touch-44 text-muted" data-bs-toggle="collapse"
           data-bs-target="#{{ _close_id }}" aria-expanded="false" aria-controls="{{ _close_id }}">
@@ -38,7 +39,7 @@
       <input type="hidden" name="render" value="mobile_card">
       <input type="hidden" name="card_prefix" value="{{ _prefix }}">
       <input type="hidden" name="plan" value="{{ budgets[cell_key(txn)] }}">
-      <input type="hidden" name="spent" value="{{ es.total if es is not none else '' }}">
+      <input type="hidden" name="spent" value="{{ es.used if es is not none else '' }}">
       <div class="col-6 d-grid">
         <button type="button" class="btn btn-outline-secondary text-body btn-touch-44" data-bs-toggle="collapse"
                 data-bs-target="#{{ _close_id }}" aria-controls="{{ _close_id }}">Keep it open</button>

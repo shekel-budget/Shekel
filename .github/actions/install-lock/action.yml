@@ -28,9 +28,9 @@
 #
 # NO WORKFLOW RESTORES A CACHE (ruling#2471).  Any job on main can
 # write main's Actions cache, whatever its token's permissions, and package
-# code runs there on every push and schedule: CI's jobs and the release's
-# tax-law check on each push to main, and the calendar sweep, the tax-law
-# watch and the dependency update on their schedules, the Monday refresh
+# code runs there on every push and schedule: the release's tax-law check
+# on each push to main, and the calendar sweep, the tax-law watch
+# and the dependency update on their schedules, the Monday refresh
 # building the lock's source packages (.github/workflows/updates.yml).  A
 # cache restored from that scope would hand the bytes that code left to the
 # run restoring it, a pull request's, a queue group's or the release's.  So

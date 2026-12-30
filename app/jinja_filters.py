@@ -30,10 +30,12 @@ from flask import Flask
 from app.services.grid_view_service import (
     card_dom_id,
     cell_dom_id,
-    cell_key,
+    edit_form_id,
     draws_blank,
     drawn_status,
+    due_caption,
     leg_dom_id,
+    opens_its_popup,
 )
 from app.services.statement_match import (
     BankLine,
@@ -44,9 +46,9 @@ from app.services.statement_match import (
     as_reviewed_line,
     rows_token,
 )
-from app.services.transfer_legs import TransferLeg
+from app.services.transfer_legs import TransferLeg, cell_key
 from app.tax_law import name_states
-from app.utils.dates import month_name, to_display_tz
+from app.utils.dates import day_with_year_if_not_this, month_name, to_display_tz
 
 # Months in a year -- named so the year conversion is not a bare literal.
 _MONTHS_PER_YEAR = 12
@@ -281,6 +283,7 @@ def register_template_filters(app: Flask) -> None:
     app.add_template_test(is_transfer_leg, "transfer_leg")
     app.add_template_global(cell_key, "cell_key")
     app.add_template_global(cell_dom_id, "cell_dom_id")
+    app.add_template_global(edit_form_id, "edit_form_id")
     app.add_template_global(card_dom_id, "card_dom_id")
     app.add_template_global(leg_dom_id, "leg_dom_id")
     # What an item's status is drawn as (task#3054): Credit for a row
@@ -289,11 +292,16 @@ def register_template_filters(app: Flask) -> None:
     # Whether a cell draws no figure (task#3698): a card's payoff
     # row with nothing to pay.
     app.add_template_global(draws_blank, "draws_blank")
+    # Whether a phone's card opens its popup at a tap (step#6129).
+    app.add_template_global(opens_its_popup, "opens_its_popup")
+    # The due date a cell says beside its figure, or none (step#6533).
+    app.add_template_global(due_caption, "due_caption")
     app.add_template_filter(to_percent, "to_percent")
     app.add_template_filter(local_datetime, "local_datetime")
     app.add_template_filter(ordinal, "ordinal")
     app.add_template_filter(months_to_years, "months_to_years")
     app.add_template_filter(month_name, "month_name")
+    app.add_template_filter(day_with_year_if_not_this, "day_with_year_if_not_this")
     app.add_template_filter(reviewed_token, "reviewed_token")
     app.add_template_filter(reviewed_line_token, "reviewed_line_token")
     # Registered as itself: it already returns the form value.

@@ -37,11 +37,13 @@ from app.services.card_item import (
     item_rows_on,
 )
 from app.services.one_off import place_row_of
+from app.services.one_time_answer import NOT_ASKED
 from tests._test_helpers import (
     create_account_of_type,
     derived_span,
     is_an_envelope,
     leftover_answer_for,
+    row_to_place,
 )
 
 #: Each kind, what its item is called when it is made, and what a door says no
@@ -216,12 +218,14 @@ class TestOneCardHoldsAllThree:
             period = derived_span(seed_periods_today[0])
             rows = {
                 kind: place_row_of(
-                    item, period, scenario_id=seed_user["scenario"].id,
+                    item, period,
+                    row_to_place(terms=NOT_ASKED), scenario_id=seed_user["scenario"].id,
                 )
                 for kind, item in items.items()
             }
             bystander = place_row_of(
-                ordinary, period, scenario_id=seed_user["scenario"].id,
+                ordinary, period,
+                row_to_place(terms=NOT_ASKED), scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
 

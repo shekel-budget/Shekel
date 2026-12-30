@@ -1,5 +1,5 @@
 {% from "_money_macros.html" import money %}
-{% from "accounts/_statement_undo_macros.html" import undo_form, undo_removals %}
+{% from "accounts/_statement_undo_macros.html" import undo_match %}
 {% from "accounts/_statement_queue_macros.html" import held_answer %}
 
 {# THE THREE CARDS THIS PAGE IS MADE OF, and the panel one click behind one of
@@ -16,8 +16,7 @@
    THE THREE SHARE THE GRID AND THE SENTENCE AND NOTHING ELSE.  They are three
    values in the service (LineCard, ActCard and SkipCard) carrying disjoint
    facts, which is what stops a template printing an act's Undo beside a line's
-   OK, or an act's removals over a skip that removes nothing: the field is not
-   there to print.  Which kind a page holds is the PAGE's own fact
+   OK: the field is not there to print.  Which kind a page holds is the PAGE's own fact
    (ReconcilePage.kind, a CardKind), asked once by the body -- set by the arm
    that BUILT the cards rather than looked up from a table beside it, so a page
    cannot claim a kind its own sections are not.
@@ -255,9 +254,9 @@ under <strong>{{ add.income_category }}</strong>.
     </select>
     {% if not card.panel.add.destinations %}
     <p class="small text-body-secondary mt-1 mb-0">
-      No envelope in this pay period can take a purchase -- every one of them
-      closed at a fixed figure, so adding to it would not record this money.
-      "A new envelope" is the only {% if item_choices %}envelope{% else %}place{% endif %} open to it.
+      No envelope in this pay period can take a purchase: there are none, or
+      each one closed at a fixed figure, so adding to it would not record this
+      money. Choose "a new envelope" to make one.
     </p>
     {% endif %}
     <div class="rec-new-envelope mt-2" data-new-envelope-field>
@@ -735,7 +734,7 @@ under <strong>{{ add.income_category }}</strong>.
     tabs is reading one list five ways, which is the whole direction.
 
     ITS ID IS WHAT AN ITEM'S PAGE LEADS TO (`undo_the_match` in
-    `_withdrawal_macros.html`, ruling#7314): a matched item's amount and day are
+    `_match_macros.html`, ruling#7314): what the line says of a matched item is
     changed by undoing the match, so that page opens this one at this card. -#}
 <div class="rec-card rec-act" id="act-{{ card.act.match_id }}">
   <div class="rec-summary">
@@ -778,15 +777,10 @@ under <strong>{{ add.income_category }}</strong>.
       {{ sentence(card.sentence) }}
     </div>
     <div class="rec-ok">
-      {{ undo_form(action, card.act) }}
+      {{ undo_match(action, card.act) }}
     </div>
   </div>
 
-  {# WHAT THE UNDO WOULD DESTROY, or why it would be refused -- the other half
-     of the control in the cell above, from the same derivation.  It spans the
-     card because it is a list, and the control column is a fixed narrow track
-     so amounts line up.  ABSENT for every act that would neither remove nor
-     refuse, which is most of them: 0 of the developer's own 221. #}
   {% if card.rows_not_named %}
   {# WHAT THE SENTENCE COULD NOT FIT.  `for_accepted` names at most
      NAMED_ROW_LIMIT member rows and then says "and N more"; the count was
@@ -805,11 +799,6 @@ under <strong>{{ add.income_category }}</strong>.
   </div>
   {% endif %}
 
-  {% if card.act.removes.says_anything %}
-  <div class="rec-act-removes">
-    {{ undo_removals(card.act) }}
-  </div>
-  {% endif %}
 </div>
 {% endmacro %}
 
@@ -844,10 +833,11 @@ under <strong>{{ add.income_category }}</strong>.
     removes nothing but the decision -- so there is nothing under the grid and
     no `{% if %}` claiming there might be.
 
-    THE UNDO IS ITS OWN FORM AND IT CONFIRMS (R-GY).  It is not `undo_form`:
-    that macro reads `group.removes` and submits a `match_id`, and neither is a
-    fact about a skip.  The dialog is always there because this press DESTROYS
-    the owner's own decision, and its wording names that destruction -- and
+    THE UNDO IS ITS OWN FORM AND IT CONFIRMS (R-GY).  It is not `undo_match`,
+    whose press the server answers with a list of what will change: undoing a
+    skip changes no item, so there is nothing to list and one sentence says it
+    all.  The dialog is always there because this press DESTROYS the owner's
+    own decision, and its wording names that destruction -- and
     says the one thing about a skip that is easy to get wrong, which is that
     undoing one moves no money because skipping never moved any. -#}
 <div class="rec-card rec-act">

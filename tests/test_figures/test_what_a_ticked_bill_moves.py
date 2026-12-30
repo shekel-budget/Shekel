@@ -1,13 +1,12 @@
-"""What two steps' modules say the page of a payment matched to a bank line says.
+"""What three steps' modules say the page of a payment matched to a bank line says.
 
 step#6236's takes the 0.00 off the page of a bill ticked in a typed balance.  step#7250's
-locks the boxes of every matched payment.  Each is graded as the runner asks it
-(:mod:`tests.figures.expect`), on one set of made-up payments, step#7250's on what step#6236's
-made of them.  What it makes of that is then held to the page itself.
+locks the boxes of every matched payment, and step#7253's asks nothing of one until its match is
+undone.  Each is graded as the runner asks it (:mod:`tests.figures.expect`), on one set of made-up
+payments, each step's on what the one before made of them.  What the last makes of them is then
+held to the page itself.
 """
 
-import json
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
@@ -32,13 +31,11 @@ from tests._test_helpers import (
     settle_instant_on,
     typed,
 )
-from tests.figures.names import figures_text
-from tests.figures.page import parsed
-from tests.figures.pages import amounts_on
-from tests.test_figures._expecting import MODULES, amounts, expect
+from tests.test_figures._expecting import MODULES, amounts, page_says
 
 _NOT_OFFERED = MODULES / "a_ticked_bill_is_not_offered_nothing.py"
 _LOCKED = MODULES / "a_matched_items_boxes_are_locked.py"
+_WAITS = MODULES / "a_matched_item_waits_for_its_match.py"
 
 
 class _Bills:
@@ -182,20 +179,19 @@ def _pages(bills, seed_user, seed_periods_today) -> "dict[str, _Page]":
     }
 
 
-@pytest.fixture(name="becomes")
-def _becomes(tmp_path) -> "Callable[..., dict[str, str]]":
-    """Ask one step's module what a reading becomes, a balance beside it that must stay."""
-    def ask(module, figures):
-        done, written = expect(
-            tmp_path, module.read_text(encoding="utf-8"), {**figures, "balance/1/x": "500.00"},
-        )
-        assert done.returncode == 0, done.stderr
-        said = json.loads(written.read_text(encoding="utf-8"))
-        assert said.pop("balance/1/x") == "500.00"
-        return said
-    return ask
+def _locked(pages):
+    """What step#7250 left each page saying, by its name.
 
-
+    The 0.00 goes from *Gas* and *Savings*, the last two offered one on a line of their own.
+    *Hotel* and *Parking* share a line, so each says its 80.00, the 40.00 and the plan of 45.00,
+    and asks nothing.  The others say what they did.
+    """
+    return {
+        **{name: page.said for name, page in pages.items()},
+        "Gas": "40.00, 45.00, 40.00, 40.00, 40.00, 45.00, 40.00, -40.00",
+        "Savings": "60.00, 60.00, 60.00, 60.00, 60.00, 60.00, 75.00",
+        "Hotel": "80.00, 40.00, 45.00", "Parking": "80.00, 40.00, 45.00",
+    }
 
 
 def test_only_a_ticked_bill_with_a_line_loses_its_zero(pages, becomes):
@@ -215,24 +211,35 @@ def test_only_a_ticked_bill_with_a_line_loses_its_zero(pages, becomes):
     }) == {page.figure: page.said for page in pages.values()}
 
 
-def test_a_matched_payments_boxes_are_locked(auth_client, pages, becomes):
-    """The 0.00 goes from *Gas* and *Savings*, the last two offered one on a line of their own.
-
-    *Hotel* and *Parking* share a line, so each says its 80.00, the 40.00 and the plan of 45.00,
-    and asks nothing.  The others say what they did.
-    """
-    locked = {
-        **{name: page.said for name, page in pages.items()},
-        "Gas": "40.00, 45.00, 40.00, 40.00, 40.00, 45.00, 40.00, -40.00",
-        "Savings": "60.00, 60.00, 60.00, 60.00, 60.00, 60.00, 75.00",
-        "Hotel": "80.00, 40.00, 45.00", "Parking": "80.00, 40.00, 45.00",
-    }
+def test_a_matched_payments_boxes_are_locked(pages, becomes):
+    """The 0.00 goes from *Gas* and *Savings*, and the two that share a line ask nothing."""
+    locked = _locked(pages)
 
     assert becomes(_LOCKED, {page.figure: page.said for page in pages.values()}) == {
         page.figure: locked[name] for name, page in pages.items()
     }
-    assert {
-        name: figures_text(amounts_on(parsed(
-            auth_client.get(page.address).get_data(as_text=True),
-        ))) for name, page in pages.items()
-    } == locked
+
+
+def test_a_matched_payments_page_asks_nothing(auth_client, pages, becomes):
+    """Each on a line of its own says the line, the 40.00 and the plan of 45.00, as the two that
+    share one do.
+
+    *Water*'s line is two, 25.00 and 15.00.  *Savings* says its two lines, the 60.00 and the plan
+    of 75.00.  *Phone* has no line, so it asks what it did.
+    """
+    plans = {
+        f"plan/{page.figure.split('/')[2]}/budgeted": "45.00"
+        for name, page in pages.items() if name != "Savings"
+    }
+    locked = _locked(pages)
+    waits = {
+        **dict.fromkeys(("Electric", "Gas", "Visa bill"), "40.00, 40.00, 45.00"),
+        **dict.fromkeys(("Hotel", "Parking"), "80.00, 40.00, 45.00"),
+        "Water": "25.00, 15.00, 40.00, 45.00", "Phone": "40.00, 45.00, 40.00, 45.00, 40.00",
+        "Savings": "60.00, 60.00, 60.00, 75.00",
+    }
+
+    assert becomes(_WAITS, {
+        **plans, **{page.figure: locked[name] for name, page in pages.items()},
+    }) == {**plans, **{page.figure: waits[name] for name, page in pages.items()}}
+    assert {name: page_says(auth_client, page.address) for name, page in pages.items()} == waits

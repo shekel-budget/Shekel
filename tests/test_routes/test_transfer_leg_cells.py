@@ -91,6 +91,11 @@ def _create_transfer(seed_user, period, savings, amount=Decimal("200.00")):
     return xfer
 
 
+def _leg_id(xfer, account_id):
+    """The id of the cell of *xfer*'s side on *account_id*, in the paycheck it is planned for."""
+    return leg_dom_id(xfer.id, account_id, xfer.pay_period_id)
+
+
 def _cell(html, cell_id):
     """The desktop cell block whose wrapper is *cell_id*, to its ``</td>``."""
     start = html.index(f'id="{cell_id}"')
@@ -103,7 +108,7 @@ class TestTheGridDrawsALegOffItsParent:
     def test_the_cell_is_the_leg(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """Checking's grid draws ``xfer-leg-<id>-<checking>``, carrying the transfer's doors.
+        """Checking's grid draws checking's leg, carrying the transfer's doors.
 
         The window is the set's OWN rows plus legs
         (``cash_flow_set.own_rows_clause`` + ``grid_transfer_legs``).  Named
@@ -117,16 +122,14 @@ class TestTheGridDrawsALegOffItsParent:
             savings = _create_savings(seed_user)
             xfer = _create_transfer(seed_user, seed_periods_today[4], savings)
             checking_id = seed_user["account"].id
-            xfer_id = xfer.id
+            xfer_id, leg_id = xfer.id, _leg_id(xfer, checking_id)
 
             html = auth_client.get("/grid").get_data(as_text=True)
 
-        leg_id = leg_dom_id(xfer_id, checking_id)
         assert f'id="{leg_id}"' in html
         cell = _cell(html, leg_id)
         assert f'data-xfer-id="{xfer_id}"' in cell
         assert f'data-leg-account-id="{checking_id}"' in cell
-        assert f'data-cell="{leg_id}"' in cell
         assert f"/transfers/instance/{xfer_id}/mark-done" in cell
         assert "/transactions/" not in cell
         assert "Transfer to Savings: $200.00 -- Projected" in cell
@@ -160,7 +163,7 @@ class TestTheGridDrawsALegOffItsParent:
             db.session.commit()
 
             after = auth_client.get("/grid").get_data(as_text=True)
-            cell = _cell(after, leg_dom_id(xfer.id, checking_id))
+            cell = _cell(after, _leg_id(xfer, checking_id))
 
         assert "Transfer to Emergency Fund: $200.00" in cell
         assert "Transfer to Savings" not in cell
@@ -194,7 +197,7 @@ class TestTheGridDrawsALegOffItsParent:
             )
             assert resp.status_code == 200, resp.get_data(as_text=True)[:300]
             html = auth_client.get("/grid").get_data(as_text=True)
-            cell = _cell(html, leg_dom_id(xfer.id, checking_id))
+            cell = _cell(html, _leg_id(xfer, checking_id))
 
         assert "-- Paid" in cell
         assert "$187.50" in cell
@@ -226,7 +229,7 @@ class TestTheGridDrawsALegOffItsParent:
             )
             assert revert.status_code == 200, revert.get_data(as_text=True)[:300]
             html = auth_client.get("/grid").get_data(as_text=True)
-            cell = _cell(html, leg_dom_id(xfer.id, checking_id))
+            cell = _cell(html, _leg_id(xfer, checking_id))
 
         assert "-- Projected" in cell
         assert "$200.00" in cell
@@ -289,17 +292,17 @@ class TestAPaymentToTheOtherCardSeenFromACard:
             payment = _create_transfer(
                 seed_user, seed_periods_today[4], card_b, amount=Decimal("165.00"),
             )
-            xfer_id = payment.id
+            leg_id = _leg_id(payment, checking_id)
+            elsewhere = [_leg_id(payment, account_id) for account_id in (a_id, b_id)]
             resp = auth_client.get(f"/grid?account_id={a_id}")
             from_checking = auth_client.get("/grid")
 
         assert before.status_code == 200, before.get_data(as_text=True)[:300]
         assert resp.status_code == 200, resp.get_data(as_text=True)[:300]
         html = resp.get_data(as_text=True)
-        leg_id = leg_dom_id(xfer_id, checking_id)
         assert html.count(f'id="{leg_id}"') == 1
-        for account_id in (a_id, b_id):
-            assert f'id="{leg_dom_id(xfer_id, account_id)}"' not in html
+        for other_id in elsewhere:
+            assert f'id="{other_id}"' not in html
         cell = _cell(html, leg_id)
         assert "Transfer to Card B: $165.00 -- Projected" in cell
         assert "Checking" not in cell
@@ -452,7 +455,7 @@ class TestTheTransferDoorsServeTheLeg:
         rule: a deleted row and a deleted transfer's leg, each drawn as a card
         with no refusal to show (finding BAL-565's race, a Delete queued
         behind Mark Paid), come back as the cell the desktop grid draws for
-        that item -- its own ``data-cell`` id and its own figure.  A
+        that item -- its own opener and its own figure.  A
         CANCELLED item took this arm too until ruling#6683 gave it a card.
         """
         with app.app_context():
@@ -484,9 +487,9 @@ class TestTheTransferDoorsServeTheLeg:
                     ),
                     card_prefix="tp", can_edit=True,
                 )
-        assert f'data-cell="txn-cell-{row_id}"' in row_card
+        assert f'data-txn-id="{row_id}"' in row_card
         assert "$61" in row_card
-        assert f'data-cell="{leg_dom_id(xfer_id, checking_id)}"' in leg_card
+        assert f'data-xfer-id="{xfer_id}" data-leg-account-id="{checking_id}"' in leg_card
         assert "$200" in leg_card
         for card in (row_card, leg_card):
             assert "mobile-card-wrapper" not in card
@@ -502,8 +505,7 @@ class TestTheTransferDoorsServeTheLeg:
             html = auth_client.get(
                 f"/transfers/{xfer.id}/full-edit?leg_account_id={checking_id}",
             ).get_data(as_text=True)
-            xfer_id = xfer.id
-        target = f'hx-target="#{leg_dom_id(xfer_id, checking_id)}"'
+            target = f'hx-target="#{_leg_id(xfer, checking_id)}"'
         assert html.count(target) == 2, html.count(target)
         for says in ("Save", "Paid"):
             assert press(html, says).posted["leg_account_id"] == [str(checking_id)]

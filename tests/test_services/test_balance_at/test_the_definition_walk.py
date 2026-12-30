@@ -128,10 +128,9 @@ class TestWhichPaychecksTheWalkPlacesOn:
             date(2026, month, 15) for month in range(1, 7)
         ]
         assert [
-            (unwritten.days.due_date, unwritten.period.start_date,
-             unwritten.period.is_projected)
-            for unwritten in projected
-        ] == [(date(2026, 6, 15), date(2026, 6, 5), True)]
+            (unwritten.days.due_date, period.start_date, period.is_projected)
+            for unwritten in projected for period in unwritten.paychecks
+        ] == [(date(2026, 6, 15), date(2026, 6, 5), True)] * 2
 
 
 def _a_bill_with_a_month_deleted(seed_user, period):

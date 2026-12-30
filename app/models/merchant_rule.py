@@ -160,11 +160,11 @@ class MerchantRule(db.Model):
             now, so the two tables agree by id and *which merchants may be
             asked about* is that table rather than a union of two derivations.
         template_id -- answer (1), else NULL.  **On any account of this
-            owner's by its key, and on one the statement's spending is
-            BUDGETED on by the door**
+            owner's by its key, and on one whose envelopes the statement's
+            lines may go in by the door**
             (:class:`~app.services.statement_match._accounts.PassAccounts`):
-            which accounts those are is derived from the owner's checking and
-            cards, so no key can state it.
+            which accounts those are turns on what each account is and whether
+            it is archived, so no key can state it.
         envelope_name / category_id -- answer (2), else both NULL.
         income_category_id -- answer (5), else NULL.  **What a DEPOSIT from
             this merchant is**, not where its spending goes, which is why it

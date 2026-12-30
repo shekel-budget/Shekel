@@ -10,8 +10,8 @@ before pressing it was lost with no word.
 Every press is the page's own (``_undo_button``, off
 :func:`tests._form_controls.press`), and each kind of paid item is
 ``_paid_items``'.  What the button says and asks, and what its door refuses, are
-``test_the_paid_page_by_kind``'s; the bank lines it frees are
-``test_undo_payment_on_the_card``'s and ``test_an_undo_names_the_line_it_frees``'s.
+``test_the_paid_page_by_kind``'s; one a bank line is matched to is
+``test_undo_payment_on_the_card``'s and ``test_an_undo_waits_for_its_match``'s.
 """
 
 import html

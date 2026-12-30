@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{# WHAT AN UNDO WILL CHANGE, as a page of its own: what the press answers with where scripting is
+   off and no dialog can open (step#7253, ruling#7558).  Cancel is a link back to the page and
+   the view it was pressed on.
+
+   Expected context: accounts/_undo_question_body.html's and _undo_question_form.html's. #}
+{% block title %}{{ question.title if question else "Nothing was changed" }} -- Shekel{% endblock title %}
+
+{% block content %}
+<div class="undo-page">
+  <h1 class="h4 mb-3 text-break">{{ question.title if question else "Nothing was changed" }}</h1>
+  {% include "accounts/_undo_question_body.html" %}
+  <div class="d-flex gap-2 mt-3">
+    {% if question %}
+    {% include "accounts/_undo_question_form.html" %}
+    {% endif %}
+    <a class="btn btn-secondary" href="{{ press.door.target }}">{{ "Cancel" if question else "Go back" }}</a>
+  </div>
+</div>
+{% endblock content %}

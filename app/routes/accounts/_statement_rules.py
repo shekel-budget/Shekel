@@ -62,7 +62,7 @@ class RuleOutcome:
     """What one pass over a merchant-rule form did, before it is rendered.
 
     **The two fields are exclusive by construction**, which is the shape
-    :class:`~app.services.statement_match.PlannedRemovals` was corrected into
+    :class:`~app.services.statement_match.UndoPlan` was corrected into
     for the same reason: a value carrying both would let a caller render a
     receipt for a pass that was refused, and every reader but the one that
     remembered to branch would read it as a promise.

@@ -28,6 +28,7 @@ out, no Flask import.
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -42,34 +43,22 @@ from app.utils.log_events import (
     log_event,
 )
 
-from ._acts import NAMES_A_BANK_LINE, acts_of, named_rows, shares_named
-from ._release import planned_removals
-from ._removals import PlannedRemovals
+from ._acts import NAMES_A_BANK_LINE, named_rows, newest_acts, shares_named
 from ._verbs import Verb
 
 _logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
-class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
+class AcceptedGroup:
     """One accepted match, as the screen lists it.
 
-    Pylint: ``too-many-instance-attributes`` (8/7) -- **eight because the two
-    surfaces that render an act read eight separate facts about it**, not
-    because the value wants splitting.  One is :attr:`verb`, which the
-    Reconcile screen's card opens on and which nothing else can answer: the
-    act's members and its creations are both loaded here and nowhere
-    downstream.  Another is
-    :attr:`filed_at_import`, which arrived with plan step ``bank_import:X-ge``
-    and is the whole reason ruling **R-GT** stores a column at all: WHAT filed
-    an act is derivable from what it names, and THAT the import filed it is
-    not, so a reader that could not see it could not tell an act the owner
-    pressed from one the app performed for them.  Dropping a field to meet a limit is what
-    :class:`~._accept.AcceptedMatch`'s own disable records the cost of: the
-    receipt said *"Nothing moved."* over a rewritten figure.
-    :class:`~._creations.PurchaseDestination`, :class:`~._subjects.CandidateRow`,
-    :class:`~._creations.CreatedPurchase` and
-    :class:`~._outcome.BatchOutcome` carry the same disable for the same reason.
+    **What an Undo would take back is not on it**: that is asked when Undo is
+    pressed (:func:`~._release.release_match`, step#7253).
+
+    :attr:`filed_at_import` is the one fact here not derivable from what the act
+    names: WHAT filed an act can be read off it and THAT an import filed it
+    cannot, which is why ruling **R-GT** stores a column at all.
 
     **It does not say whether the match still agrees with the bank, because it
     always does** (step#7250).  It carried that as a flag until then, asked of a
@@ -85,15 +74,6 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
         amount: The signed total its bank lines state.
         descriptions: What the bank called each line.
         labels: What each record it names is called now (:func:`_label`).
-        removes: What an Undo would take back
-            (:class:`~._release.PlannedRemovals`) -- the rows this act CREATED
-            and the money the account would stop recording.  **From the release
-            door's OWN derivation** (:func:`~._release.planned_removals`),
-            which is the shape :func:`~._preview.preview_hand_build` already
-            has for the accept door: two spellings would let the screen promise
-            one thing and the button do another, and this button destroys
-            records.  It is empty for every match between rows that already
-            existed, which is most of them.
         filed_at_import: Whether an IMPORT performed this act with no press
             rather than a person ticking it (ruling **R-GT**, plan step
             ``bank_import:X-ge``).  **The column exists so that this can be
@@ -119,9 +99,11 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
             books already hold*, so an act naming even one row it did not
             create is one.  An act that made every row it names is a TRANSFER
             when what it names is a transfer's side, the Transfer button's
-            act (task#5267 under step#5047), and an ADD otherwise.  An act
-            HANDED the record of a transfer it names (ruling#5259) did not
-            make it, so it stays a MATCH (task#5650).
+            act (task#5267 under step#5047), and an ADD otherwise.  A
+            transfer's record passes to the act on its other side when the
+            pressing act is undone (ruling#5259), and that act then reads
+            TRANSFER: the transfer it names was made from a bank line, and
+            goes when it is undone.
             **Made every row is NOT "did this act create anything"**, and
             that reading is wrong on the case this whole arc exists for: an
             unbalanced group mints ruling **R-FN**'s residual row and records
@@ -143,7 +125,6 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
     descriptions: "tuple[str, ...]"
     labels: "tuple[str, ...]"
     verb: Verb
-    removes: PlannedRemovals
     filed_at_import: bool
 
     @property
@@ -159,62 +140,19 @@ class AcceptedGroup:  # pylint: disable=too-many-instance-attributes
         return self.verb is not Verb.MATCH
 
 
-def accepted_groups(
-    owner_id: int, account_id: int, match_ids: "set[int] | None" = None,
-    *, filed_at_import: "bool | None" = None,
-) -> "list[AcceptedGroup]":
-    """Return this account's accepted matches, newest first.
+def _as_listed(matches: Sequence[StatementMatch]) -> list[AcceptedGroup]:
+    """Return each act as the register lists it, in the order given.
+
+    Every subject below arrives through the act's own joins, which carry its account
+    (:data:`~._acts._WHOLE_ACT`, finding **bank_import:N-358**), so no row is fetched back by
+    id and none is read an act at a time.
 
     Args:
-        owner_id: The user whose matches to list.
-        account_id: The account.
-        filed_at_import: Which half of the accepted set to describe --
-            ``True`` for the acts an import performed with no press
-            (**R-GT**), ``False`` for the acts a person ticked, ``None`` for
-            both.
-            Threaded into :func:`~._acts.acts_of`'s own query, so a caller
-            asking for one half never loads or prices the other.
-        match_ids: The acts to describe, or ``None`` for all of this
-            account's.  **It is :func:`~._acts.acts_of`'s own parameter,
-            surfaced rather than reimplemented** (plan step
-            ``bank_import:X-ge``): the import receipt names a SUBSET -- the
-            acts an import performed -- and a caller filtering this
-            function's output instead would load and value every act on the
-            account to render twenty, which is the unbounded fold an
-            adversarial review measured at 475 queries one reader over.  An
-            empty set means no act, and returns nothing rather than
-            everything, which is that function's rule and the only reading
-            that does not turn a filter into its own opposite.
+        matches: The acts, loaded whole (:func:`~._acts.newest_acts`).
 
     Returns:
         One :class:`AcceptedGroup` per act.
     """
-    # ONE loader, shared with the import page's delete preview
-    # (:func:`~._acts.acts_of`): an act is only readable with BOTH its
-    # relations AND the row each of them names -- what it names is what the
-    # card says it was, and what it created decides what the Undo control
-    # would take back.  It narrows by the owner as well as the
-    # account, which is the pair the write door itself uses, and every subject
-    # below arrives through a join carrying that account
-    # (:data:`~._acts._WHOLE_ACT`, finding **bank_import:N-358**).
-    #
-    # **That replaced three by-id reads and a warm** (plan step
-    # ``bank_import:X-gf-2``).  This fold collected the member ids and selected
-    # the lines, transactions and purchases back by primary key alone, and
-    # separately warmed the creations' subjects into the identity map -- a warm
-    # whose result had to be held, because that map's references are weak.
-    # Nothing leaked through the by-id reads, every id having come from a
-    # scoped act, but that is safety by DERIVATION over an open set of future
-    # callers; and a discipline about holding a variable is one a reader can
-    # drop without anything saying so.  Both are now properties of how the act
-    # is loaded.
-    matches = acts_of(
-        owner_id, account_id, match_ids,
-        filed_at_import=filed_at_import,
-    )
-    if not matches:
-        return []
-
     named = shares_named(matches)
     groups = []
     for match in matches:
@@ -226,7 +164,7 @@ def accepted_groups(
         # the table and the cards from this loop, and one lineless act made the
         # Explained tab promise a card it could not draw.
         # :data:`~._acts.NAMES_A_BANK_LINE` is that invariant stated once;
-        # ``acts_of`` narrows on it and the counts read narrows and ALARMS on
+        # the loader narrows on it and the counts read narrows and ALARMS on
         # it, so there is nothing left for this loop to defend against.
         #
         # The three guarantees that make the state unreachable at all are still
@@ -279,7 +217,6 @@ def accepted_groups(
             descriptions=tuple(line.description for line in match_lines),
             labels=tuple(_label(share) for share in shares),
             verb=_verb(member_keys, _made_by(match), named_items),
-            removes=planned_removals(match, shares),
             filed_at_import=match.filed_at_import,
         ))
     return groups
@@ -288,19 +225,13 @@ def accepted_groups(
 def _made_by(match: StatementMatch) -> "set[tuple]":
     """Return what *match* CREATED, keyed as its named members are.
 
-    The keys :func:`accepted_groups` builds from :func:`~._acts.named_rows`:
+    The keys :func:`_as_listed` builds from :func:`~._acts.named_rows`:
     a row as ``(row id, None)``, a purchase as ``(None, entry id)``.  **A
     transfer the act made is BOTH its legs**, ``(leg key, None)`` for each,
     the leg key being ``transfer_legs.cell_key``'s ``(transfer id, account
     id)`` pair (task#5267): making a transfer made both its sides, the act
     names the one on its own account, and keying both asks the creation
     nothing about which account that is.
-
-    **A record the act was HANDED is not one it made** (task#5650,
-    ``StatementMatchCreation.inherited``): an undo of the act whose
-    Transfer press made a transfer passes its record to the act naming the
-    other side (ruling#5259), which only matched the transfer, so that act
-    stays a MATCH.
 
     Args:
         match: The act, its creations' transfers loaded
@@ -311,8 +242,6 @@ def _made_by(match: StatementMatch) -> "set[tuple]":
     """
     made: "set[tuple]" = set()
     for creation in match.creations:
-        if creation.inherited:
-            continue
         if creation.transfer_id is None:
             made.add((creation.transaction_id, creation.transaction_entry_id))
             continue
@@ -331,8 +260,9 @@ def _verb(
 
     :attr:`AcceptedGroup.verb` states the rule.  **An act naming NO row
     created nothing it names**, so the empty case is a MATCH rather than
-    vacuously an ADD -- which is what a bare subset test would answer for a
-    group every one of whose rows a cascade has removed.
+    vacuously an ADD, which is what a bare subset test would answer.  No act
+    is left so: a record a match names is never deleted
+    (:func:`app.services.money_writer.remove`, finding#2249).
 
     Args:
         member_keys: What the act names, keyed as :func:`_made_by` keys.
@@ -353,9 +283,10 @@ def _verb(
 #: How many SETTLED acts the register renders before it stops: the newest, of
 #: what is a log (ruling **bank_import:R-GX**, developer 2026-08-27).
 #:
-#: **A bound on what is RENDERED, never on what is read**: every act is read to
-#: draw these, and finding#1460 holds that cost.  *An act that no longer agreed
-#: with the bank was drawn whatever its age until step#7250 left none that could.*
+#: **A bound on what is READ as much as on what is rendered** (step#7253,
+#: finding#1460): no act past it is loaded.  *Every act was read to draw these while one
+#: that no longer agreed with the bank had to be found and drawn whatever its age, until
+#: step#7250 left none that could.*
 #:
 #: Measured on the developer's own data 2026-08-27: 221 acts, 216,637 bytes, so
 #: this cuts the register's own card to about a quarter of that.
@@ -369,8 +300,7 @@ class AcceptedCounts:
     Plan step ``bank_import:X-gj-1a``.  The Reconcile screen shows a count on
     every tab whichever tab is open, so it needs these two numbers on every
     render -- and :func:`accepted_register` is the wrong way to get them:
-    it VALUES up to :data:`REGISTER_LIMIT` acts to produce them, re-pricing
-    every member row through :func:`~._release.planned_removals`.  Measured on
+    it loads and names up to :data:`REGISTER_LIMIT` acts to produce them.  Measured on
     the developer's own account 2026-08-29: 221 accepted acts, of which 0 filed
     at an import.
 
@@ -406,14 +336,14 @@ def accepted_counts(owner_id: int, account_id: int) -> AcceptedCounts:
     valued for its length.
 
     **It filters on the OWNER as well as the account**, which is the narrowing
-    :func:`~._acts.acts_of` already applies for the reason recorded there:
+    the loader (:mod:`._acts`) already applies for the reason recorded there:
     the account implies the owner, and a reader feeding a screen narrows by
     the same columns the write door does.
 
     **It counts what a TAB CAN DRAW, through the loader's own clause**
     (:data:`~._acts.NAMES_A_BANK_LINE`, plan step ``bank_import:X-gj-1c``,
     finding **N-389**).  It counted the table until then, while
-    :func:`accepted_groups` skipped an act naming no bank line in Python -- so
+    the register skipped an act naming no bank line in Python -- so
     a caption derived here and cards derived there disagreed by one for every
     such act.  Measured on a planted act 2026-08-31: caption ``1``, rendered
     ``0``, withheld ``0``.  One clause now narrows both.
@@ -509,12 +439,8 @@ def accepted_register(
             acts a person ticked, ``None`` for both, which is the register
             page's own question and this parameter's default.
 
-            **It narrows in SQL, before the bound and before anything is
-            priced** (plan step ``bank_import:X-gj-1a``).  Both halves of that
-            matter: a caller filtering this function's RESULT would take the
-            newest :data:`REGISTER_LIMIT` of BOTH and then drop the other half
-            from them, AND would have loaded and valued every act on the
-            account to do it.  The Reconcile screen shows the two
+            **It narrows in SQL, before the bound** (plan step
+            ``bank_import:X-gj-1a``).  The Reconcile screen shows the two
             halves as two tabs (**R-GT**), and a caller slicing this function's
             result would take the newest :data:`REGISTER_LIMIT` of BOTH and
             then drop the other half from them: with 60 hand acts and 10
@@ -528,12 +454,12 @@ def accepted_register(
         .withheld_count` is over the narrowed set, so a tab that states it
         states its own truncation and not the whole account's.
     """
-    groups = accepted_groups(
-        owner_id, account_id, filed_at_import=filed_at_import,
+    acts, total = newest_acts(
+        owner_id, account_id, limit, filed_at_import=filed_at_import,
     )
-    # The order is :func:`~._acts.acts_of`'s own, newest first.
-    shown = tuple(groups if limit is None else groups[:limit])
-    return AcceptedRegister(shown=shown, withheld_count=len(groups) - len(shown))
+    return AcceptedRegister(
+        shown=tuple(_as_listed(acts)), withheld_count=total - len(acts),
+    )
 
 
 def _label(share: Share) -> str:

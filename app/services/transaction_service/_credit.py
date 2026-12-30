@@ -224,15 +224,11 @@ def credit_opens_the_popover_by_key(
     press in words (:func:`mark_as_credit`), the sentence the popover prints
     beside its disabled Credit.
 
-    The ruling named a third case, a press that unmatches a bank line.  Only a
-    row set back to Projected with its payment kept made one, and an undo
-    takes the payment away now (step#6229).
-
     **Both surfaces that draw the grid's cell publish this map** (the grid
     page and ``routes/_render_helpers.render_transaction_cell``), so a cell
     stamps the same answer on the page and in the fragment a click swaps in;
     the cell INDEXES it, so a surface that forgets to publish it raises rather
-    than stamping no Credit (the rule ``due_captions`` states).
+    than stamping no Credit.
 
     Args:
         items: The items being drawn, rows and transfer sides.

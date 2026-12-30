@@ -114,7 +114,8 @@ class TestTheCard:
         ) in said(page)
         assert "<select" not in page, "no Status box, no paycheck and no category to pick"
         assert press(page, "Save").posted == {
-            "version_id": [str(item.version_id)], "shown_lines": [""], "notes": [""],
+            "version_id": [str(item.version_id)], "notes": [""],
+            **({"from_popup": ["true"]} if kind == "transfer" else {}),
         }
         assert undo_button(page) is None, "a payment's undo is not a cancel's"
 
@@ -263,10 +264,13 @@ class TestATransferOpenedFromOneSide:
         page = page_of(auth_client, xfer, f"?leg_account_id={side}")
 
         assert press(page, "Save").posted["leg_account_id"] == [str(side)]
-        assert set(re.findall(r'hx-target="([^"]*)"', page)) == {f"#xfer-leg-{xfer.id}-{side}"}
+        assert set(re.findall(r'hx-target="([^"]*)"', page)) == {
+            f"#xfer-leg-{xfer.id}-{side}-{xfer.pay_period_id}",
+        }
         answer = _send(auth_client, press(page, _UNDO))
         assert answer.status_code == 200
-        assert f'data-cell="xfer-leg-{xfer.id}-{side}"' in answer.get_data(as_text=True)
+        cell = answer.get_data(as_text=True)
+        assert f'data-xfer-id="{xfer.id}" data-leg-account-id="{side}"' in cell
 
 
 class TestWhatABillsCardKeeps:

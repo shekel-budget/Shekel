@@ -2,9 +2,12 @@
 
 The loads next door start from an account or an owner.  These start from a PLAN, a bill, an
 envelope or a transfer, and answer what a screen or a forecast asks of it: what was spent on
-it (:func:`spent_on`), which purchases it holds (:func:`purchases_of`), its one payment
+it (:func:`spent_on`, or :func:`spent_from` the accounts asked about alone), which purchases it
+holds (:func:`purchases_of`), its one payment
 (:func:`payment_of`, and :func:`payments_of` for many plans at once), the two together
-(:func:`recorded_for`), and which plans hold any (:func:`holds_money`).
+(:func:`recorded_for`, and :func:`recorded_for_each` for many), which plans hold any
+(:func:`holds_money`), and which could hold money counted in a paycheck
+(:func:`may_count_in`).
 
 **None of them asks the plan's state** (step#6230) **or whether the bank has taken the
 money.**  An open envelope's purchases are spent though the envelope is not paid, and a
@@ -20,8 +23,9 @@ of its two accounts that says where and when.  No plan holds both a purchase and
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from decimal import Decimal
+from itertools import islice
 
 from sqlalchemy import and_
 from sqlalchemy.orm import selectinload
@@ -30,7 +34,12 @@ from sqlalchemy.sql.expression import ColumnElement
 
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services.transfer_legs import PlanItem, PlanParent
+from app.services.transfer_legs import (
+    PlanItem,
+    PlanParent,
+    TransferLeg,
+    preload_side_records,
+)
 
 from ._figure import _moved_figure
 from ._read import shares_for
@@ -83,6 +92,29 @@ def spent_on(plan: PlanParent) -> Decimal:
     )
 
 
+def spent_from(plan: Transaction, account_ids: Collection[int]) -> Decimal:
+    """Return the part of :func:`spent_on` *plan* that moved on one of *account_ids*.
+
+    ``$40.00`` bought on the card and ``$25.00`` from Savings into one envelope is ``65.00``
+    spent on it, and ``40.00`` of that from the card.
+
+    Args:
+        plan: The plan row.  Never a transfer, which moves one figure on both its accounts.
+        account_ids: The accounts asked about (``budget.accounts.id``).
+
+    Returns:
+        The figure, in the plan's own direction; ``Decimal("0")`` where nothing recorded for
+        it moved on any of them.
+    """
+    return sum(
+        (
+            _moved_figure(plan, entry) for entry in plan.entries
+            if entry.account_id in account_ids
+        ),
+        Decimal("0"),
+    )
+
+
 def holds_money(plan: type[Transaction] | type[Transfer]) -> ColumnElement[bool]:
     """Return the clause selecting the plans that money is recorded for.
 
@@ -108,16 +140,63 @@ def holds_money(plan: type[Transaction] | type[Transfer]) -> ColumnElement[bool]
     return Transaction.entries.any()
 
 
-def recorded_for(plan: Transaction) -> list[Share]:
-    """Return everything recorded for *plan*: its purchases, or its one payment.
+def may_count_in(
+    plan: type[Transaction] | type[Transfer], period_ids: Collection[int],
+) -> ColumnElement[bool]:
+    """Return the clause selecting the plans whose money could count in *period_ids*.
+
+    :meth:`~._share.Share.counted_in` asked of the database, for a page that loads one
+    paycheck's paid items.  **It may select too many and never too few** (a Decision on
+    step#6533): the rule is worked out from days and paycheck ends the database does not store,
+    so a page asks it of each plan loaded.  A paid plan holding no money, one closed at
+    ``$0.00``, is selected by the paycheck it was planned for.
 
     Args:
-        plan: The plan row.
+        plan: The table asked, a plan row's or a transfer's.
+        period_ids: The saved paychecks.
 
     Returns:
-        One :class:`~._share.Share` each, in the order a list shows (:func:`_as_listed`).
+        A clause over *plan*.
     """
-    return _as_listed(shares_for([(entry, plan) for entry in plan.entries]))
+    return plan.pay_period_id.in_(period_ids)
+
+
+def recorded_for(plan: PlanItem) -> list[Share]:
+    """Return everything recorded for *plan*: :func:`recorded_for_each` of one.
+
+    Args:
+        plan: As :func:`recorded_for_each`'s.
+    """
+    (recorded,) = recorded_for_each((plan,))
+    return recorded
+
+
+def recorded_for_each(plans: Iterable[PlanItem]) -> list[list[Share]]:
+    """Return everything recorded for each of *plans*: its purchases, or its one payment.
+
+    What dates a payment is read once for them all (:func:`~._read.shares_for`), and so are the
+    records of every transfer among them, so a page asks this of its whole list and never
+    :func:`recorded_for` of each.
+
+    Args:
+        plans: Each a plan row, what was recorded for it loaded (:func:`recorded_load`) or
+            loadable, or one leg of a transfer, which holds its own side's payment alone.
+
+    Returns:
+        One list for each plan, in the order given: its shares in the order a list shows
+        (:func:`_as_listed`), none where nothing is recorded.
+    """
+    plans = list(plans)
+    preload_side_records(plan.transfer for plan in plans if isinstance(plan, TransferLeg))
+    held = [
+        plan.covering_movements if isinstance(plan, TransferLeg) else plan.entries
+        for plan in plans
+    ]
+    shares = iter(shares_for([
+        (entry, plan)
+        for plan, entries in zip(plans, held, strict=True) for entry in entries
+    ]))
+    return [_as_listed(list(islice(shares, len(entries)))) for entries in held]
 
 
 def purchases_of(plan: PlanItem | PlanParent) -> list[Share]:

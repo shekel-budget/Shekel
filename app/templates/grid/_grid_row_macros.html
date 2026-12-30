@@ -22,16 +22,18 @@
    dict that app/routes/grid.py::index will build in Commit 2 of
    the mobile-first v3 implementation; key shape is
    `(category_id, template_id, txn_name, period_id) ->
-   list[item]` with `.get(key, [])` for the empty case, where an item is a
-   Transaction row or, since plan step balance:X-bi-6-1 (ruling R-BAL87), a
-   TransferLeg -- one side of a transfer read off its parent rather than a
-   shadow row.  Every map the macros index (`budgets`, `settled`,
-   `due_captions`, `credit_opens_popover`, `payment_notes`, `entry_sums`,
-   `entry_lists`) is
-   keyed by `cell_key(item)`
-   -- a row's `id`, a leg's `(transfer id, account id)` -- and every DOM id
-   by `cell_dom_id` / `card_dom_id`, so the identity of each shape is
-   spelled in `grid_view_service` and nowhere in here.  The `transfer_leg`
+   list[part]` with `.get(key, [])` for the empty case.  A part is what one
+   item has in that paycheck (`plan_parts.PlanPart`, step#6533), and its item
+   is a Transaction row or, since plan step balance:X-bi-6-1 (ruling
+   R-BAL87), a TransferLeg -- one side of a transfer read off its parent
+   rather than a shadow row.  A PRICE is the item's: `budgets`,
+   `credit_opens_popover` and `payment_notes` are keyed by `cell_key(item)`
+   -- a row's `id`, a leg's `(transfer id, account id)`.  What is DRAWN is
+   the part's: `entry_sums` and `entry_lists` are keyed by `part.key`, and
+   what its money did is `part.settled`.  Every DOM id is spelled by
+   `cell_dom_id` / `card_dom_id`, so the identity of each shape is
+   spelled in `grid_view_service` and nowhere in here, and the element
+   around each says which paycheck it is in (`says_its_paycheck`).  The `transfer_leg`
    test guards the row-only affordances and the leg's doors.
    The macros reuse the existing cell partials
    (grid/_transaction_cell.html for desktop matched cells,
@@ -43,24 +45,24 @@
    template imports them yet -- Commits 3 and 4 switch each side
    to the macro.  Output stays byte-equivalent for now.
 
-   THE TWO AMOUNT MAPS, and why every row macro takes them as PARAMETERS
-   rather than reading them from context (plan steps X-au-c2b / X-au-c3):
+   THE TWO AMOUNTS, and why every row macro takes `budgets` as a PARAMETER
+   rather than reading it from context (plan steps X-au-c2b / X-au-c3):
 
      * `budgets` answers what a row's amount IS -- the resolved figure, which
        for a derived row is stored in no column at all;
-     * `settled` answers what its money DID -- the figure the row RECORDED as
-       having moved, or `none` when it has not settled.
+     * `part.settled` answers what its money DID -- the figure the row
+       RECORDED as having moved, or `none` when it has not settled.
 
-   They are two maps because they are two questions, and merging them would
+   They are two because they are two questions, and merging them would
    put "has this settled" back inside a figure, which is the overload
-   `actual_amount` carried and this arc removed.  They are PARAMETERS because
-   every caller imports this file with a bare `{% from %}` -- WITHOUT context
-   -- so a name the calling template happens to hold is not in scope in here:
-   `render_row_cells`'s `{% include ... with context %}` of
+   `actual_amount` carried and this arc removed.  `budgets` is a PARAMETER
+   because every caller imports this file with a bare `{% from %}` -- WITHOUT
+   context -- so a name the calling template happens to hold is not in scope
+   in here: `render_row_cells`'s `{% include ... with context %}` of
    `grid/_transaction_cell.html` passes the macro's own locals, and the
-   partial indexes both maps.  A route that renders any of these macros must
-   publish both (`grid/page.py`, `companion.py`, `_render_helpers.py`,
-   `transactions/_helpers.py`, `transactions/forms.py`).
+   partial indexes the map.  A route that renders any of these macros must
+   publish it (`grid/page.py`, `companion.py`, `_render_helpers.py`,
+   `_mobile_card.py`).
 
    Jinja globals consumed (registered in app/jinja_globals.py):
      STATUS_PROJECTED; and `drawn_status` (app/jinja_filters.py), what an
@@ -166,7 +168,18 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
 {%- endfor -%}
 {%- endmacro %}
 
-{% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, budgets, settled, due_captions, credit_opens_popover, payment_notes, txn_type_id, account, today, current_period_id=none, band=none) -%}
+{% macro says_its_paycheck(period_id) -%}
+{#- The attributes by which a cell, a phone's card or a popup says which
+    paycheck's it is (step#6533), on the element around it.
+
+    `hx-vals` is handed down by htmx, so every request made inside sends
+    `shown_in` (`_render_helpers._paycheck_asked` reads it) and no form has to
+    list it.  `data-shown-in` is the same for a script that fetches, and what
+    a press inside a cell targets: `closest [data-shown-in]`. -#}
+data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
+{%- endmacro %}
+
+{% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, budgets, credit_opens_popover, payment_notes, txn_type_id, account, today, current_period_id=none, band=none) -%}
 {#- Desktop grid row.  Emits one <tr> containing the sticky row
     label (<th scope="row">) followed by one <td class="text-end
     cell"> per visible period.  Group-header rows are emitted by
@@ -175,27 +188,19 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     outside this row), as are the child-category
     `<tr class="item-header-row">` rows of the S12 category spine.
 
-    Each matched item is wrapped in `<div id="{{ cell_dom_id(txn) }}">`
-    (`txn-cell-<id>` for a row, `xfer-leg-<transfer>-<account>` for a
-    leg) so HTMX cell-swap targets keep resolving once Commit 3 switches
-    grid.html to call this macro.
+    Each matched part's cell is drawn with the element around it
+    (`wrap_div`), which has its id and says which paycheck it is in, so the
+    page and an answer that draws a whole cell name it by one rule.
 
-    `budgets` and `settled` are the page's two amount maps, threaded as
-    PARAMETERS -- see the file header for why they cannot be context.
+    `budgets` is the page's price map, threaded as a PARAMETER -- see the
+    file header for why it cannot be context.
 
-    `due_captions` is a third such map, threaded for the same reason:
-    `{cell_key(item): the due date to caption, or none}` from
-    `grid_view_service.due_captions_by_key`, which the included cell
-    partial INDEXES.  That partial decided it itself, off
-    `t.pay_period.start_date`, until pay-calendar plan step C4-a-1 --
-    a database query issued from inside the render.
-
-    `credit_opens_popover` is a fourth, threaded the same way
+    `credit_opens_popover` is a second, threaded the same way
     (task#3114): `{cell_key(item): none, true or false}` from
     `transaction_service.credit_opens_the_popover_by_key`, which the cell
     partial INDEXES for what the C key and the palette's Credit do.
 
-    `payment_notes` is a fifth, threaded the same way (task#5809):
+    `payment_notes` is a third, threaded the same way (task#5809):
     `{cell_key(item): its notes}`, why a card payment asks for more or less,
     from `card_payment_notes.payment_notes_by_key`, which the cell partial
     and the two phone renderers below INDEX for a transfer's side.
@@ -230,11 +235,10 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     {% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
     <td class="text-end cell{{ ' cur' if period.period_id == current_period_id else '' }}{{ mstart(periods, loop.index0) }}">
       {% if matched %}
-        {% for txn in matched %}
-          <div id="{{ cell_dom_id(txn) }}">
-            {% set found = namespace(txn=txn) %}
-            {% include "grid/_transaction_cell.html" with context %}
-          </div>
+        {% set wrap_div = true %}
+        {% for part in matched %}
+          {% set shown_in = part.paycheck.period_id %}
+          {% include "grid/_transaction_cell.html" with context %}
         {% endfor %}
       {% else %}
         {% set category = rk.category %}
@@ -258,11 +262,11 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
 </tr>
 {%- endmacro %}
 
-{% macro render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, settled, payment_notes, can_edit=True, id_prefix='', entry_lists=none, today=none, reopen_refusals=none) -%}
+{% macro render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, payment_notes, can_edit=True, id_prefix='', entry_lists=none, today=none, reopen_refusals=none) -%}
 {#- Mobile grid cards for one (rk, period) cell.
 
-    Looks up the matched transactions for the cell and emits one card
-    per match by delegating to `render_one_card` (the per-transaction
+    Looks up the matched parts for the cell and emits one card
+    per match by delegating to `render_one_card` (the per-part
     body lives there so a single card can also be re-rendered on its
     own by the mark-done response path; see that macro's docstring).
     Emits nothing when the cell has no matched transactions.
@@ -273,18 +277,17 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     matching the v1 _mobile_grid.html pattern where the header
     lives inside the `{% if matched %}` guard.
 
-    `budgets` and `settled` are the page's two amount maps, threaded as
-    PARAMETERS -- see the file header for why they cannot be context.
+    `budgets` is the page's price map, threaded as a PARAMETER -- see the
+    file header for why it cannot be context.
 
     `period` is read ONLY to key the cell lookup below -- `render_one_card`
-    renders one transaction and names no period at all (plan step C2-f2b
-    dropped the parameter it had been passed through).  Every other
+    renders one part, which carries its own paycheck.  Every other
     parameter is forwarded verbatim; see that macro for `can_edit` /
     `id_prefix` / `entry_lists` / `today` semantics.
 -#}
 {% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
-{% for txn in matched %}
-{{ render_one_card(rk, txn, entry_sums, budgets, settled, payment_notes, can_edit, id_prefix, entry_lists, today, reopen_refusals=reopen_refusals) }}
+{% for part in matched %}
+{{ render_one_card(rk, part, part.paycheck.period_id, entry_sums, budgets, payment_notes, can_edit, id_prefix, entry_lists, today, reopen_refusals=reopen_refusals) }}
 {% endfor %}
 {%- endmacro %}
 
@@ -314,7 +317,42 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
 </span>
 {%- endmacro %}
 
-{% macro card_heading(rk, txn, entry_sums, budgets, settled, payment_notes, id_prefix='', oob=False, is_open=False, can_edit=True) -%}
+{#- **The money set aside for one-time expenses says what is LEFT of it**
+    (ruling#7572, step#6129), where any other envelope says what was spent: what
+    comes out of it has rows of its own, so a "$230 / $350" here would count them
+    twice down the column.
+
+    `es` is its `entry_sums` record, `recorded` what the row recorded itself once it
+    is closed, else none.  Drawn alike by the table's cell, a phone's card and the
+    Plan tab. -#}
+{% macro set_aside_figure(es, recorded) -%}
+{{ money(es.left if recorded is none else recorded, cents=false) }}
+{%- endmacro %}
+
+{#- The words under that figure: how much of how much.  An open one that nothing has
+    used is the whole amount, and says nothing.  Where refunds came to more than was
+    bought it holds more than was set aside, and used none of it.  They wrap: a cell of
+    the one- and two-year table is narrower than "$100 of $350 used", and would cut it. -#}
+{% macro set_aside_words(es, recorded) -%}
+{% if es.over_budget -%}
+<small class="d-block fs-mini fw-semibold text-danger text-wrap">{{ money(es.over, cents=false) }} over {{ money(es.budget, cents=false) }}</small>
+{%- elif recorded is not none -%}
+<small class="cell-caption d-block fs-mini text-wrap">{{ 'none' if es.used < 0 else money(es.used, cents=false) }} of {{ money(es.budget, cents=false) }} used</small>
+{%- elif es.is_used -%}
+<small class="cell-caption d-block fs-mini text-wrap">left {{ 'with refunds' if es.used < 0 else 'of ' ~ money(es.budget, cents=false) }}</small>
+{%- endif %}
+{%- endmacro %}
+
+{#- The same, to the cent and in one line, for a title and a screen reader. -#}
+{% macro set_aside_detail(es, recorded) -%}
+{% if es.over_budget %}{{ money(es.over) }} over {{ money(es.budget) }}
+{%- elif recorded is not none %}{{ 'none' if es.used < 0 else money(es.used) }} of {{ money(es.budget) }} used
+{%- else %}{{ money(es.left) }} left of {{ money(es.budget) }}{{ ', with refunds' if es.used < 0 }}{% endif %}
+{%- if es.count %} -- {{ money(es.total) }} bought straight from it{% endif %}
+{%- if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}
+{%- endmacro %}
+
+{% macro card_heading(rk, part, entry_sums, budgets, payment_notes, id_prefix='', oob=False, is_open=False, can_edit=True) -%}
 {#- The line of a phone's card that shows before it is opened: its name, its
     marks and its figure.
 
@@ -342,6 +380,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
       silently, so a render path that forgot to set the attribute showed the
       stale column with nothing on screen to say so.  Indexing a published map
       is what a template cannot read half of. -#}
+  {% set txn = part.item %}
   {% set is_leg = txn is transfer_leg %}
   {% set key = cell_key(txn) %}
   {#- What the card DRAWS of the status: Credit for a row put on the card
@@ -350,7 +389,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
   {% set est_display = budgets[key] %}
   {# The row's RECORDED figure where its money has moved, else its plan
      (plan step X-au-c3). #}
-  {% set recorded = settled[key] %}
+  {% set recorded = part.settled %}
   {% set display_amount = recorded if recorded is not none else est_display %}
   {#- A card's payoff row with nothing to pay draws no figure
       (task#3698, `draws_blank`, as the desktop cell asks); the card's
@@ -362,19 +401,28 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
   {% set cancelled = txn.status_id == STATUS_CANCELLED %}
   {#- Why a card payment asks what it does (`payment_markers`), or nothing. -#}
   {% set notes = payment_notes[key] if is_leg and not cancelled else () %}
-  {% set es = entry_sums.get(key) if entry_sums is defined else none %}
-  {% set show_progress = es is not none and txn.status_id == STATUS_PROJECTED %}
+  {% set es = entry_sums.get(part.key) if entry_sums is defined else none %}
+  {#- The money set aside for one-time expenses, in the words of its own
+      (`set_aside_words`).  A companion's open one says what is left as each of
+      their envelopes does. -#}
+  {% set line = es if es is not none and es.set_aside and not cancelled
+     and (can_edit or recorded is not none) else none %}
+  {% set show_progress = es is not none and es.is_used and not line
+     and txn.status_id == STATUS_PROJECTED %}
   {% if show_progress %}
     {% set over_budget = es.over_budget %}
   {% endif %}
   {% set _card_id = card_dom_id(txn, id_prefix or "") %}
   <li id="{{ _card_id | replace("card-", "card-heading-", 1) }}"{% if oob %} hx-swap-oob="true"{% endif %}
       class="list-group-item d-flex justify-content-between align-items-center py-2 px-3 mobile-txn-card"
-      {% if is_leg %}data-mobile-leg="{{ txn.transfer.id }}-{{ txn.account_id }}"{% else %}data-mobile-txn-id="{{ txn.id }}"{% endif %}
+      {% if opens_its_popup(txn, can_edit) %}data-txn-id="{{ txn.id }}" aria-haspopup="dialog"
+      {%- elif is_leg %}data-mobile-leg="{{ txn.transfer.id }}-{{ txn.account_id }}"{% else %}data-mobile-txn-id="{{ txn.id }}"{% endif %}
       role="button" tabindex="0"
+      {%- if not opens_its_popup(txn, can_edit) %}
       aria-expanded="{{ 'true' if is_open else 'false' }}"
       aria-controls="{{ _card_id | replace("card-", "card-expansion-", 1) }}"
-      aria-label="{% if show_progress and not can_edit %}{{ txn.name }}: {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} left of{% endif %} {{ money(es.budget) }}{% elif show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}">
+      {%- endif %}
+      aria-label="{% if line %}{{ txn.name }}: {{ set_aside_detail(line, recorded) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% elif show_progress and not can_edit %}{{ txn.name }}: {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} left of{% endif %} {{ money(es.budget) }}{% elif show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}">
     <span class="text-truncate me-2{% if cancelled %} text-muted{% endif %}">
       {{ rk.display_name }}
       {% if drawn %}
@@ -393,6 +441,11 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     </span>
     {% if cancelled %}
     <span class="cancelled-word text-nowrap">{{ drawn.name }}</span>
+    {% elif line %}
+    <span class="text-end text-nowrap ms-2">
+      <span class="d-block font-mono fw-semibold">{{ set_aside_figure(line, recorded) }}</span>
+      {{ set_aside_words(line, recorded) }}
+    </span>
     {% elif show_progress and not can_edit %}
     {{ what_is_left(es) }}
     {% else %}
@@ -407,7 +460,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
   </li>
 {%- endmacro %}
 
-{% macro card_detail(txn, entry_sums, payment_notes, id_prefix='', oob=False, can_edit=True) -%}
+{% macro card_detail(part, entry_sums, payment_notes, id_prefix='', oob=False, can_edit=True) -%}
 {#- What an opened card says first: why a card's payment asks what it does,
     and how much of an envelope is spent.
 
@@ -422,11 +475,13 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
 
     oob: True in the phone's read alone.
 -#}
+  {% set txn = part.item %}
   {% set key = cell_key(txn) %}
   {#- Why a card payment asks what it does (`payment_markers`), or nothing. -#}
   {% set notes = payment_notes[key] if txn is transfer_leg and txn.status_id != STATUS_CANCELLED else () %}
-  {% set es = entry_sums.get(key) if entry_sums is defined else none %}
-  {% set show_progress = es is not none and txn.status_id == STATUS_PROJECTED %}
+  {% set es = entry_sums.get(part.key) if entry_sums is defined else none %}
+  {% set show_progress = es is not none and es.is_used and txn.status_id == STATUS_PROJECTED
+     and not opens_its_popup(txn, can_edit) %}
   {% if show_progress %}
     {% set over_budget = es.over_budget %}
   {% endif %}
@@ -478,20 +533,16 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
   </div>
 {%- endmacro %}
 
-{% macro render_one_card(rk, txn, entry_sums, budgets, settled, payment_notes, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none, reopen_refusals=none, is_open=False) -%}
-{#- Render exactly one mobile transaction card.
+{% macro render_one_card(rk, part, shown_in, entry_sums, budgets, payment_notes, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none, reopen_refusals=none, is_open=False) -%}
+{#- Render exactly one mobile transaction card: `part`, what one item has in
+    one paycheck.
 
-    It took a `period` between `rk` and `txn` until plan step C2-f2b and
-    never read it -- neither this body nor the `_mobile_card_actions.html`
-    it includes `with context` names one.  The argument was dead weight the
-    day the cell lookup moved up into `render_row_card`, and it stopped
-    being harmless when the grid's periods became `DerivedPeriod` values:
-    it would have obliged `transactions._render_mobile_card` to keep
-    handing an ORM `PayPeriod` into a macro family that no longer speaks
-    that type, for a parameter nothing reads.
+    shown_in: the paycheck the card on the page is in, which it says with every
+    press.  A page passes the part's own; a card drawn again, the one it was
+    drawn in, though its item was moved since (`_render_helpers.Drawn`).
 
-    `budgets` and `settled` are the page's two amount maps, threaded as
-    PARAMETERS -- see the file header for why they cannot be context.
+    `budgets` is the page's price map, threaded as a PARAMETER -- see the
+    file header for why it cannot be context.
 
     reopen_refusals (default none): a companion's closed rows alone,
     `transaction_service.companion_reopen_refusals`: for each, why it is not
@@ -514,7 +565,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
 
     The per-transaction body extracted out of `render_row_card`: that
     macro looks up the matched list for a (row-key, period) cell and
-    calls this once per matched transaction.  The extraction exists so
+    calls this once per matched part.  The extraction exists so
     a single card can also be re-rendered on its own -- the
     `transactions.mark_done` mobile/companion response path renders one
     card through `grid/_mobile_card_single.html` so a Mark Paid tap
@@ -573,10 +624,10 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     `entry-list-<id>` for the same txn.
 
     entry_lists (default none): dict from
-    `entry_service.build_entry_lists_dict` keyed by txn_id with one
+    `entry_service.build_entry_lists_dict` keyed by `part.key` with one
     `entry_service.PurchaseList` per envelope.  When provided, the macro renders
     `grid/_transaction_entries.html` inline inside the expansion
-    for any matched envelope txn whose id appears in the dict; when
+    for any matched envelope whose part appears in the dict; when
     omitted (or empty), the inline entries section is skipped
     entirely.  Server-side render replaces the per-card HTMX
     `hx-trigger="load"` lazy-loader that landed in Commit 13 --
@@ -604,17 +655,18 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     the one-tap shortcut.  Mark Paid still lives in the action
     button row inside the expansion one tap below the card.
 -#}
+  {% set txn = part.item %}
   {% set is_leg = txn is transfer_leg %}
   {#- A cancelled item's card opens onto Open Full alone, or onto nothing on
       the companion's page, which offers no Open Full (ruling#6683). -#}
   {% set cancelled = txn.status_id == STATUS_CANCELLED %}
   {% set _card_id = card_dom_id(txn, id_prefix or "") %}
   {% set _aid = _card_id | replace("card-", "card-expansion-", 1) %}
-  <div class="mobile-card-wrapper" id="{{ _card_id }}">
+  <div class="mobile-card-wrapper" id="{{ _card_id }}" {{ says_its_paycheck(shown_in) }}>
     {% if error %}
     {{ refusal_banner(error) }}
     {% endif %}
-    {{ card_heading(rk, txn, entry_sums, budgets, settled, payment_notes, id_prefix, is_open=is_open, can_edit=can_edit) }}
+    {{ card_heading(rk, part, entry_sums, budgets, payment_notes, id_prefix, is_open=is_open, can_edit=can_edit) }}
     {# Unified expansion -- one Bootstrap collapse holding every
        detail block (progress detail, envelope entries list, action
        button row).  Before this commit the progress and entries
@@ -633,8 +685,14 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
        grows or shrinks after a swap, the collapse's auto-height
        (CSS `height: auto` when `.show` is applied) naturally
        reflows without recomputing the transition. #}
+    {% if opens_its_popup(txn, can_edit) %}
+    {#- The money set aside for one-time expenses opens its popup, where they are
+        listed, and has no panel of its own.  What a change draws again finds its
+        place all the same. -#}
+    {{ card_detail(part, entry_sums, payment_notes, id_prefix, can_edit=can_edit) }}
+    {% else %}
     <div class="collapse mobile-card-expansion{% if is_open %} show{% endif %}" id="{{ _aid }}">
-      {{ card_detail(txn, entry_sums, payment_notes, id_prefix, can_edit=can_edit) }}
+      {{ card_detail(part, entry_sums, payment_notes, id_prefix, can_edit=can_edit) }}
       {# Inline entries list for envelope-template transactions.  Owner
          and companion both render this once the macro is the unified
          producer (mobile-first v3 plan Commit 13).  Server-side render
@@ -667,7 +725,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
       {% if not is_leg and txn.tracks_purchases and entry_lists and not cancelled %}
         {# The WHOLE list as one value (step#6232), so no part of it can be
            left out here. #}
-        {% set purchase_list = entry_lists.get(txn.id) %}
+        {% set purchase_list = entry_lists.get(part.key) %}
         {% if purchase_list is not none %}
           {% set editing_id = none %}
           {# Said once, over the card: the list below would say it again. #}
@@ -679,12 +737,13 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
       {% endif %}
       {% include "grid/_mobile_card_actions.html" with context %}
     </div>
+    {% endif %}
   </div>
 {%- endmacro %}
 
-{% macro render_row_static(rk, period, matched_by_row_period, budgets, settled, payment_notes) -%}
+{% macro render_row_static(rk, period, matched_by_row_period, entry_sums, budgets, payment_notes) -%}
 {#- Mobile Plan tab static row.  Emits zero or more non-interactive
-    `<li class="list-group-item">` rows, one per matched transaction
+    `<li class="list-group-item">` rows, one per matched part
     for the given (rk, period) cell.  Used exclusively by the read-
     only Plan tab in `_mobile_plan.html` to surface upcoming line
     items inside a period accordion body.
@@ -704,11 +763,11 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
         detail, no envelope entries list, no add-purchase form, no
         Mark Paid / Edit Amount / Open Full action row.
 
-    `budgets` and `settled` are the page's two amount maps, threaded as
-    PARAMETERS -- see the file header for why they cannot be context.
+    `budgets` is the page's price map, threaded as a PARAMETER -- see the
+    file header for why it cannot be context.
 
     Carry-forward preservation: if `matched_by_row_period[(rk, period)]`
-    contains more than one transaction (the carry-forward case where
+    contains more than one part (the carry-forward case where
     a leftover envelope amount has a row of its own beside a closed one), the
     macro emits one static `<li>` per match -- same shape as
     `render_row_card` -- so the Plan view does not silently flatten
@@ -725,7 +784,8 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
     consistently with This Period.
 -#}
 {% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
-{% for txn in matched %}
+{% for part in matched %}
+  {% set txn = part.item %}
   {#- The row's amount comes off the page's ``budgets`` map (plan step
       X-au-c2b).  It was a transient ``txn.live_estimated_amount`` the route
       annotated onto each row, read behind an ``is defined`` guard that fell
@@ -741,12 +801,16 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
   {% set est_display = budgets[key] %}
   {# The row's RECORDED figure where its money has moved, else its plan
      (plan step X-au-c3). #}
-  {% set recorded = settled[key] %}
+  {% set recorded = part.settled %}
   {% set display_amount = recorded if recorded is not none else est_display %}
   {#- A card's payoff row with nothing to pay draws no figure
       (task#3698, `draws_blank`), which a screen reader still reads, since
       this row has no label of its own. -#}
   {% set blank = draws_blank(txn, display_amount) %}
+  {#- The money set aside for one-time expenses says what is left of it here too: one
+      its owner said comes out of a later paycheck's has used some already. -#}
+  {% set es = entry_sums.get(part.key) %}
+  {% set line = es if es is not none and es.set_aside else none %}
   <li class="list-group-item d-flex justify-content-between align-items-center py-2 px-3">
     <span class="text-truncate me-2">
       {{ rk.display_name }}
@@ -762,6 +826,12 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
         {{ payment_markers(payment_notes[key]) }}
       {% endif %}
     </span>
+    {% if line %}
+    <span class="text-end text-nowrap ms-2">
+      <span class="d-block font-mono fw-semibold">{{ set_aside_figure(line, recorded) }}</span>
+      {{ set_aside_words(line, recorded) }}
+    </span>
+    {% else %}
     <span class="font-mono fw-semibold text-nowrap">
       {%- if blank %}
       <span class="visually-hidden">{{ money(display_amount, cents=false) }}</span>
@@ -769,6 +839,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
       {{ money(display_amount, cents=false) }}
       {%- endif %}
     </span>
+    {% endif %}
   </li>
 {% endfor %}
 {%- endmacro %}

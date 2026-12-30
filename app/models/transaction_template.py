@@ -83,6 +83,16 @@ class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
             "version_id > 0",
             name="ck_transaction_templates_version_id_positive",
         ),
+        # An owner has one Unplanned item at a time (ruling#7566), an archived one not
+        # counted: a one-time expense says only that it takes from Unplanned, so with two
+        # nothing would say which.
+        db.Index(
+            "uq_transaction_templates_one_takes_one_time_expenses", "user_id",
+            unique=True,
+            postgresql_where=db.text(
+                "takes_one_time_expenses AND archived_on IS NULL"
+            ),
+        ),
         {"schema": "budget"},
     )
 
@@ -135,6 +145,14 @@ class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
     # generates -- the definition's own setting, read for every one of them
     # by ``Transaction.visible_to_companion`` and never that row's own cell.
     companion_visible = db.Column(
+        db.Boolean, nullable=False, default=False, server_default="false",
+    )
+    # WHETHER THE PAYCHECK'S ONE-TIME EXPENSES COME OUT OF THIS ITEM (step#6129): the
+    # owner's Unplanned money, set aside each paycheck for spending nobody has planned.
+    # Said when the item is made and never changed: archiving the item ends it.
+    # :mod:`app.services.unplanned_expense` says what such an item must be, and which
+    # expenses take from it is each one's own answer (``Transaction.one_time_answer_id``).
+    takes_one_time_expenses = db.Column(
         db.Boolean, nullable=False, default=False, server_default="false",
     )
     # archived_on: from ArchivedOnMixin.

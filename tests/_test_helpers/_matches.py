@@ -1,5 +1,5 @@
 """Matches written straight to the tables, for the tests of those tables: each is one no act of
-the app's makes.
+the app's makes.  And a count of the matches a read loads, for the tests of what a page costs.
 """
 
 from decimal import Decimal
@@ -12,6 +12,7 @@ from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from tests._events import bought
 
+from ._calendar import rows_hydrated
 from ._templates import create_envelope_txn
 
 #: One import, two bank lines it sighted (plan step ``bank_import:X-f6b-1``:
@@ -128,6 +129,11 @@ def a_match_of_one_purchase(seed_user, account=None, *, filed_at_import=False):
         ), {"account": account.id, "id": purchase.ref})
         db.session.expire_all()
     return a_match_of(purchase.ref, filed_at_import=filed_at_import)
+
+
+def matches_hydrated():
+    """Count the matches LOADED inside this block: :func:`~._calendar.rows_hydrated`."""
+    return rows_hydrated(StatementMatch)
 
 
 def match_two_lines(seed_user, account, early, late):

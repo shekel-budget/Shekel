@@ -3,8 +3,8 @@
 An **envelope** is money planned for one thing in one paycheck. This document says how an envelope
 fills, what ends it, where the money left over goes, and how an unpaid item comes to be in the
 current paycheck. **It describes the end, not today's code**: where it says "today" it means what it
-replaces. It answers P-4 of `docs/audits/bank_import_redesign/README.md`. Section 10 says what is
-built.
+replaces. It answers P-4 of `docs/audits/bank_import_redesign/README.md`. Sections 10 and 13 say
+what is built.
 
 It rests on the owner's rulings of 2026-12-23 (ruling#6446, ruling#6448, ruling#6458, ruling#6503,
 ruling#6516) and on Decisions 1 to 20, which are comments on step#1101 and hold the options turned
@@ -166,7 +166,8 @@ Refunds are left out of its payments. Counted, a $20.00 refund would make a bill
 unpaid again.
 
 **One function answers both**: for an item and a paycheck, what was planned, spent and left there,
-and which plan each part belongs to. Every reader calls it (section 9).
+and which plan each part belongs to. Every reader asks it, or one of the two rules it is built on
+(section 9).
 
 **The current paycheck** is the one holding the owner's day. An item moves on payday itself, not the
 evening before. The day its money is forecast to leave does not change: its own day, or tomorrow
@@ -434,22 +435,48 @@ design settles.
   there. A cancelled plan counts for nothing and is drawn as the grey word "Cancelled" (ruling#6683,
   ruling#6684), which opens its card to undo the cancel.
 - **A plan can be drawn in two paychecks**: what was paid in one, what waits in the next. So a cell
-  is named by plan and paycheck, where today the plan alone names it (`cell_key` in
+  is named by plan and paycheck (`cell_dom_id` in `app/services/grid_view_service.py`, step#6533).
+  Each cell, phone card and popup tells the app which paycheck it is in with every press, and is
+  drawn again for that one. A price stays the plan's (`cell_key` in
   `app/services/transfer_legs/_leg.py`).
 - **Two of one bill in one paycheck are two lines in one cell**, each with its amount, its due date
   and Paid. The cell shows no sum. The paycheck's subtotal adds both.
 - **The setting is easy to reach** where the expense is edited, and the choice on that paycheck's
   envelope, before or after payday. The owner asked for both in ruling#6458.
 
-**The readers that must ask section 4's function**, instead of a plan's pay period or status:
+**How section 4's function is built** (step#6533, which moved no figure). It is in layers, and a
+reader asks the lowest that answers its question: a card payment's price comes out of the running
+balance, which reads where the unpaid items are, so one priced function could not be what everything
+asks.
 
-| reader | today |
+| layer | the question | where |
+|---|---|---|
+| a rule | which paycheck recorded money counts in (section 5) | `Share.counted_in` in `app/services/money_moved/_share.py` |
+| a rule | which paycheck an unpaid item is in (section 4) | `waits_in` in `app/services/unpaid_item.py` |
+| the two joined | what a plan has in each paycheck | `plan_parts` in `app/services/plan_parts.py` |
+| the figures | what was planned, spent and left there | `PlanPart.against`, beside it |
+
+Both rules answer with the paycheck the plan was planned for until a later step changes one:
+step#6537 the first, step#6538 the second. An unpaid item names both its paychecks, `planned_for`
+and `now_in`. Its forecast day, its price, a loan's installment and an envelope's setting read the
+first.
+
+| reader | what it asks |
 |---|---|
-| the grid and its subtotals | the plan's pay period (`balance_at/_item_cash.py`, `_cash_periods.py`) |
-| what is still due, on the dashboard | unpaid items by the plan's pay period, the current paycheck's and the next one's (`dashboard_service/_pulse.py`) |
-| the Spending report | the plan's due date, or its paycheck's first day without one; an open envelope's purchases count since step#6232 (`spending_analysis.py`) |
-| matching a bank line | an unpaid plan is looked for near the days of its own paycheck (`statement_match/_subjects.py`) |
-| the reconcile list, the companion's page | the plan's pay period |
+| the grid, a phone's cards, the companion's pages, a purchase list | `plan_parts` |
+| the paycheck totals | the two rules, one amount at a time (`balance_at/_item_cash.py`) |
+| the ledger's lines, the link to a payment already counted | where the money counts |
+| what is still due, on the dashboard | where the unpaid item is |
+| the reconcile list's headings | where the unpaid item is, or where a leftover purchase counts |
+
+**These do not ask it:**
+
+- **The Spending report and the calendar** place an item by its due date, or by the first day of the
+  paycheck it was planned for when it has none.
+- **Matching a bank line** looks for an unpaid plan near the days of the paycheck it was planned
+  for, until step#6539 decides it (`statement_match/_subjects.py`).
+- **The mark on a purchase made outside its paycheck** compares it with the paycheck the envelope
+  was planned for.
 
 ## 10. What it replaces, and the changeover
 
@@ -458,7 +485,7 @@ design settles.
 - `app/services/carry_forward_service/`, its route and its window, and `app/services/carry_link.py`;
 - `transactions.rolled_into_id`, with its key, its checks and its index, and the refusal to take
   back a leftover already spent (`reject_revert_of_a_spent_carry`). `left`
-  (`app/services/planned_and_spent.py`) stays: it is section 4's `left`;
+  (`app/services/planned_and_spent.py`) stays: it is section 4's `left`, and section 13's;
 - `transaction_templates.is_envelope`, `Transaction.tracks_purchases` and the "Track individual
   purchases" checkbox, which the setting replaces (step#6530). step#6376 then lets an expense that
   is unpaid until paid take purchases;
@@ -549,3 +576,67 @@ arithmetic. Decisions 14 and 19 were run in a script of section 4's rule alone, 
   two. How the screen offers both is the owner's to say, with step#6534's mockups;
 - **whether a standing rule may pay a bill.** Today a rule names only an envelope. step#2245 and
   step#6376 meet that question.
+
+## 13. Money set aside for one-time expenses
+
+**Built by step#6129**, on the owner's rulings of 2026-12-29 (ruling#7565, ruling#7566, ruling#7572
+to ruling#7575). The Decisions named here by what they say are comments on that step.
+
+The owner may set money aside in every paycheck for spending nobody has planned yet, so that a
+forecast two years out allows for it. It is one expense, "Unplanned" unless they name it otherwise:
+an envelope in every paycheck, on the checking account the grid opens on. A form of its own makes
+it, showing what their one-time expenses came to on average, with anything bought straight in it. An
+expense is made as this one or never is, and an owner has one at a time
+(`transaction_templates.takes_one_time_expenses`).
+
+**One-time expenses come out of it by themselves.** Each expense that does not repeat says one of
+three things (`transactions.one_time_answer_id`), and its owner can change which:
+
+| it says | what it does | how it starts |
+|---|---|---|
+| comes out of it | it uses the money set aside, so the forecast falls only by what that does not cover | added once its paycheck has begun, or by a bank line |
+| on top of it | the forecast falls by all of it | added before its paycheck begins: what is known already leaves that paycheck's surprises still to come |
+| on top, and not in the average | the same, and the average leaves it out | only when the owner says so, as for one that was paid back |
+
+Only one on that checking account or on a credit card can come out of it. Income, a transfer and a
+card's own interest, fees and cash back never do.
+
+**What is left has a third figure**, beside section 4's two:
+
+```text
+came out = for each of them, what was paid and what is still held for it, refunds taken off
+left     = the larger of $0.00 and (planned - what was bought in it - came out)
+```
+
+- **Worked.** $350.00 is set aside. An $80.00 order is paid and a $200.00 repair is not: $280.00
+  came out and $70.00 is left. The paycheck costs $350.00 in all, as it did before either was typed.
+  A $100.00 order more brings what came out to $380.00: nothing is left, it is
+  $30.00 over, and the forecast falls by that $30.00.
+- **A refund goes back into it in full**, written under the expense it pays back or as one of its
+  own, as a refund in any envelope makes room in it (ruling#283). With $34.40 back and nothing
+  bought, more is left than was set aside, and the forecast waits for that money until the paycheck
+  closes. In a paycheck that has gone past its money, it first makes up what went past, and the
+  forecast rises by that much at once. "On top of it" on the refund lets all of it through at once.
+- **It is worked out on every read and never stored**, by the function that answers what is left of
+  any plan (`cash_ledger.money_by_key`). For an owner who sets nothing aside, no balance reads
+  anything more. The pages that say something of this money (the Spending report, a one-time
+  expense's popup, the grid's form that adds one, and the Recurring page) ask whether there is any,
+  and no more.
+- **It is not spending of the envelope's own.** Each expense records its own, under its own
+  category. So closing the money set aside records only what was bought straight in it, often
+  nothing, and never its amount.
+
+**An unpaid one keeps the paycheck it came out of.** A $200.00 repair still unpaid when its paycheck
+ends goes on coming out of that paycheck's money, whichever later one it moves to
+(`transactions.comes_out_of_period_id`), and leaves that one's alone. Counted where it sits, the
+first paycheck would let that money go as if it were not needed, and the second would pay for the
+repair again. Once unpaid items wait without being moved (section 4), only one the owner moves by
+hand needs that column.
+
+**When its paycheck ends**, what is left goes back to checking, or carries over where the owner set
+that, as any envelope's does. "Unpaid until paid" is refused: that is a bill's, and paying a bill
+records its whole amount.
+
+**The Spending report measures them together** (ruling#7575). An expense that comes out of the money
+is no estimate surprise by itself; the money set aside is one, by all that went on it, once it is
+closed.

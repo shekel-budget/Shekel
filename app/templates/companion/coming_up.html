@@ -9,23 +9,25 @@
    soon      -- the `PaycheckAhead`s shown at once, or none where no paycheck holds today
    later     -- the rest of the year, behind one tap
    budgets   -- each row's planned amount, by `cell_key`
-   entry_sums -- what is left of an envelope already bought from
+   entry_sums -- what is left of an envelope, by `part.key`: said once some of it is used
 #}
 {% macro paycheck(ahead) %}
 <h2 class="card-header d-flex justify-content-between align-items-baseline py-2 mb-0 small fw-bold">
   {{ ahead.period.start_date.strftime("%a, %b %-d") }} <span class="txn-card-meta fw-normal">paycheck</span>
 </h2>
 <div class="list-group list-group-flush">
-  {% for txn in ahead.rows %}
-  {% set es = entry_sums.get(cell_key(txn)) %}
+  {% for part in ahead.parts %}
+  {% set txn = part.item %}
+  {% set es = entry_sums.get(part.key) %}
   <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center btn-touch-44 py-2 px-3"
      href="{{ url_for('companion.period_view', period_id=ahead.period.period_id, _anchor=card_dom_id(txn, 'tp')) }}">
     <span class="text-break me-2">{{ txn.name }}
-      {%- if txn.due_date is not none and txn.due_date != ahead.period.start_date %}
-      <span class="d-block txn-card-meta">for {{ txn.due_date.strftime("%b %-d") }}</span>
+      {%- set due = due_caption(part) %}
+      {%- if due %}
+      <span class="d-block txn-card-meta">for {{ due.strftime("%b %-d") }}</span>
       {%- endif %}
     </span>
-    {% if es is not none %}
+    {% if es is not none and es.is_used %}
     {{ what_is_left(es) }}
     {% else %}
     <span class="font-mono fw-semibold text-nowrap">{{ money(budgets[cell_key(txn)], cents=false) }}</span>

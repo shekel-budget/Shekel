@@ -42,7 +42,7 @@ from app.utils.money import round_money
 
 from ._assertions import CashAnchorCorrection
 from ._cash_fold import AssembledCashFold, period_balances
-from ._item_cash import item_cash
+from ._item_cash import item_moves
 
 _ZERO_MONEY = Decimal("0.00")
 
@@ -358,9 +358,9 @@ def _budget_legs(
 ) -> "dict[int, tuple[Decimal, Decimal]]":
     """Return ``{period_id: (income, expense)}`` on the BUDGET clock.
 
-    Every item ATTRIBUTED to a reported period, whatever day its money moved:
+    Every amount that counts in a reported period, whatever day it moved:
     the sum by paycheck of what each item moves on this account
-    (:func:`~._item_cash.item_cash`), settled money at the confirmed cash leg
+    (:func:`~._item_cash.item_moves`), settled money at the confirmed cash leg
     the walk already valued it at and still-projected money at the figure the
     plan carries for each (:attr:`~._cash_plan._CashPlan.assembled_deltas`, the
     amount model's one answer for the whole plan, ruling#4568).  The fold's
@@ -411,9 +411,10 @@ def _budget_legs(
     """
     income = _zeroed(window)
     expense = _zeroed(window)
-    for item in item_cash(folded, income.keys()).values():
-        leg = income if item.is_income else expense
-        leg[item.pay_period_id] += item.amount
+    for move in item_moves(folded):
+        if move.paycheck.period_id in income:
+            leg = income if move.item.is_income else expense
+            leg[move.paycheck.period_id] += move.amount
     return {
         period_id: (income[period_id], expense[period_id])
         for period_id in income

@@ -1,24 +1,16 @@
-"""Plan step ``credit_card:CC-5-4a-3``: the popover says what taking a payment off frees.
+"""What a paid item's page says of the bank line it is matched to, in one line at its top.
 
-Ruling **R-CC56** (developer 2026-09-22), verbatim: *"A caption under the
-Actual box ('Recording $0.00 withdraws 1 accepted match, so 1 bank line is
-unexplained again: 9/24 HOTEL -$120.00'). A second caption beside
-Paid/Received on a reverted row whose purchases would replace its payment.
-Both captions come from the one read the door acts on. The grid's one-click
-Mark Paid withdraws and logs it without a caption, as the Paid-from change
-does today."*  Ruling **R-CC54**'s one act is what the two presses reach
-(``status_seam._covering._withdraw`` -> ``money_writer.remove``).
+**ruling#7558** (2A): while a bank line is matched to a payment, its page says so, names the
+line, says what waits for the match to be undone, and leads there.  A bill has one payment on
+one account; a transfer has one on each of its accounts, each matched on that account's own
+statement or not at all, and either's line gives the one amount.
 
-What is graded here is what the template EMITS and what its presses DO: the
-caption under a matched payment's boxes and its absence where no line is
-matched; a Save carrying ``$0.00`` (the form's controls, read off the render,
-not a hand-picked payload); and the delete dialog's sentence.
-The second caption, beside Paid, went at step#6229: an unpaid row holds no
-payment for its purchases to replace.  The first is one with "Paid from"'s
-since ruling#6495, whose panel names the line once under the boxes.  Since
-**ruling#7314** the amount and the day are the line's and their boxes are turned
-off, so it reads "From the bank's 10/6 $120.00 line. To change these, undo the
-match first. Another account unmatches it.", and offers no $0.00.
+Which boxes are turned off, and which buttons are not drawn, is
+``test_a_matched_items_boxes_are_locked``'s; a line two items share,
+``test_a_payment_that_shares_its_bank_line``'s; and what each door answers a press sent
+anyway, ``test_a_matched_item_keeps_the_banks_word``'s.
+
+The helpers here make the matched bill and the matched transfer those files read too.
 """
 
 from __future__ import annotations
@@ -32,14 +24,12 @@ import pytest
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.transaction import Transaction
 from app.services import transfer_service
 from app.services.transaction_service import settle_transaction
-from tests._cards import add_savings
-from tests._events import event_of, matched, matches, payment_of, side_on
+from tests._events import event_of, matched, side_on
 from tests._explained import lines_explained_on
 from tests._ledger_rows import a_transaction
-from tests._statement_forms import ReconcileFormReader, with_the_banks_boxes_open
+from tests._statement_forms import ReconcileFormReader
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     an_entered_day,
@@ -97,180 +87,17 @@ def _form_fields(html):
     return dict(reader.fields)
 
 
-def _frees(seed_user):
-    """The delete dialog's clause, for the one HOTEL line."""
-    day = _day(seed_user)
-    return (
-        "withdraws 1 accepted match, so 1 bank line is unexplained again on "
-        f"your statement screen: {day.month}/{day.day} HOTEL -$120.00."
-    )
-
-
 def _claimed(seed_user, line):
     """Whether something recorded explains the bank *line*."""
     return line.id in lines_explained_on(seed_user["account"].id)
 
 
-def _bank_lines_said(html):
-    """Every sentence a paid item's page says of a bank line, one a match, down the page."""
-    sentences = re.findall(r'<div[^>]*id="bank-line-\d+"[^>]*>(.*?)</div>', html, re.S)
-    return [said(sentence) for sentence in sentences]
-
-
-class TestABillSaysWhereItsAmountAndDayComeFrom:
-    """The caption under a settled, matched row's boxes."""
-
-    def test_a_matched_payment_names_its_line_under_the_box(
-        self, app, auth_client, seed_user,
-    ):
-        """HOTEL's -$120.00, as ruling#7314 prints it; no account named, checking being the one."""
-        with app.app_context():
-            txn, _line = _hotel(seed_user)
-
-            html = _popover(auth_client, txn.id)
-
-            assert f'id="settled-amount-{txn.id}"' in html, "the box is drawn"
-            day = _day(seed_user)
-            assert _bank_lines_said(html) == [
-                f"From the bank's {day.month}/{day.day} $120.00 line. "
-                "To change these, undo the match first."
-            ]
-
-    def test_an_unmatched_payment_renders_no_caption(
-        self, app, auth_client, seed_user,
-    ):
-        """The boxes alone: what they hold is the owner's."""
-        with app.app_context():
-            txn = a_transaction(seed_user, name="Hotel", amount="120.00")
-            db.session.commit()
-            _settle(seed_user, txn)
-
-            html = _popover(auth_client, txn.id)
-
-            assert f'id="settled-amount-{txn.id}"' in html, "the box is drawn"
-            assert not _bank_lines_said(html)
-
-    @pytest.mark.parametrize("box, matched_after", [
-        ("settled_amount", True), ("settled_on", True), ("tender_account_id", False),
-    ])
-    def test_it_says_what_unmatches_the_line_and_what_does_not(
-        self, app, auth_client, seed_user, box, matched_after,
-    ):
-        """Another account does; another amount or another day is refused.
-
-        Both are the bank's while the match stands (ruling#563, step#7250), and the page
-        draws them turned off; each was saved until then, and the match kept.  They are
-        turned on here, for what the save says to one that is sent.
-        A second bank account stands beside checking, so the caption names that.
-        Each case changes one box and saves the form.
-        """
-        with app.app_context():
-            txn, line = _hotel(seed_user)
-            savings = add_savings(
-                seed_user, observed_on=seed_user["bootstrap_period"].start_date,
-            )
-            db.session.commit()
-            html = _popover(auth_client, txn.id)
-            (caption,) = _bank_lines_said(html)
-            assert caption.endswith("undo the match first. Another account unmatches it.")
-            assert not {"settled_amount", "settled_on"} & _form_fields(html).keys()
-            fields = _form_fields(with_the_banks_boxes_open(html))
-            before = fields[box]
-            fields[box] = {
-                "settled_amount": "121.00",
-                "settled_on": (_day(seed_user) + timedelta(days=1)).isoformat(),
-                "tender_account_id": str(savings.id),
-            }[box]
-
-            assert auth_client.patch(
-                f"/transactions/{txn.id}", data=fields,
-            ).status_code == (400 if matched_after else 200)
-
-            db.session.expire_all()
-            payment = payment_of(db.session.get(Transaction, txn.id))
-            assert str({
-                "settled_amount": lambda: payment.amount,
-                "settled_on": lambda: payment.side.bank_day.day,
-                "tender_account_id": lambda: payment.side.account_id,
-            }[box]()) == (before if matched_after else fields[box])
-            assert _claimed(seed_user, line) is matched_after
-
-    def test_another_account_alone_moves_what_the_bank_said(
-        self, app, auth_client, seed_user,
-    ):
-        """The page's own Save, "Paid from" changed: Savings, for $120.00 on the line's day.
-
-        It posts no amount and no day, those being the line's: both stay the payment's.
-        """
-        with app.app_context():
-            txn, line = _hotel(seed_user)
-            savings = add_savings(
-                seed_user, observed_on=seed_user["bootstrap_period"].start_date,
-            )
-            db.session.commit()
-            fields = _form_fields(_popover(auth_client, txn.id))
-            assert fields["tender_account_id"] == str(seed_user["account"].id)
-            fields["tender_account_id"] = str(savings.id)
-
-            assert auth_client.patch(
-                f"/transactions/{txn.id}", data=fields,
-            ).status_code == 200
-
-            db.session.expire_all()
-            payment = payment_of(db.session.get(Transaction, txn.id))
-            assert (payment.side.account_id, payment.amount, payment.side.bank_day.day) == (
-                savings.id, Decimal("120.00"), _day(seed_user),
-            )
-            assert not _claimed(seed_user, line)
-
-    def test_saving_zero_from_the_popover_withdraws_the_match(
-        self, app, auth_client, seed_user,
-    ):
-        """A Save sending 0.00 for its amount, which the page has turned off: it is withdrawn."""
-        with app.app_context():
-            txn, line = _hotel(seed_user)
-            payload = _form_fields(with_the_banks_boxes_open(_popover(auth_client, txn.id)))
-            assert payload["settled_amount"] == "120.00"
-            payload["settled_amount"] = "0.00"
-
-            response = auth_client.patch(f"/transactions/{txn.id}", data=payload)
-
-            assert response.status_code == 200
-            db.session.expire_all()
-            assert not matches()
-            assert not _claimed(seed_user, line)
-
-
-class TestTheDeleteDialogKeepsItsSentence:
-    """The clause moved into the shared macro; the dialog reads the same."""
-
-    def test_the_dialog_names_the_line_a_delete_frees(
-        self, app, auth_client, seed_user,
-    ):
-        """A LINK-LESS row, so the delete is hard and withdraws.
-
-        A row of a recurring definition deletes soft -- it stays as the
-        tombstone the engine reads, keeping its payment and its match -- and
-        its dialog rightly names no line.  Only the withdrawal CLAUSE is
-        pinned here.  The dialog's first sentence counts purchases only, the
-        row's own payment not among them (``test_cc5_4a4_hidden_row_doors``
-        ``.test_a_deleted_row_holds_no_money.TestTheDialogCountsPurchasesOnly``),
-        read off the delete's own preview since ruling R-CC131
-        (``test_cc5_4a5_delete_dialog``); ledger row BAL-504, which this
-        docstring quoted as open, closed at the tick of plan step
-        ``credit_card:CC-5-4a-5``'s first leaf.
-        """
-        with app.app_context():
-            txn = a_transaction(
-                seed_user, name="Hotel", amount="120.00", template=False,
-            )
-            db.session.commit()
-            _settle(seed_user, txn)
-            _matched(seed_user, txn)
-
-            html = _popover(auth_client, txn.id)
-
-            assert f"It also {_frees(seed_user)}" in html
+def _matched_note(html):
+    """What a paid item's page says of its bank lines, or ``None`` where it says nothing."""
+    notes = re.findall(r'<div[^>]*id="matched-[^"]*"[^>]*>(.*?)</div>', html, re.S)
+    assert len(notes) < 2, "a page says it once"
+    # Its links stand in the sentence with no space of their own.
+    return said(re.sub(r"</?a\b[^>]*>", "", notes[0])) if notes else None
 
 
 def _matched_transfer(seed_user, *, legs=("checking",)):
@@ -327,94 +154,91 @@ def _transfer_popover(auth_client, xfer_id):
     return response.get_data(as_text=True)
 
 
-class TestATransferSaysWhereItsAmountAndDaysComeFrom:
-    """Each side is matched on its own account's statement, or not at all (ruling#7314).
+def _on(line):
+    """The day of *line* as a page prints it."""
+    return f"{line.posted_on.month}/{line.posted_on.day}"
 
-    It reads BOTH legs' payments, because either's line gives the one amount: a
-    case per leg and one with both matched, so a read over either leg alone
-    fails one of them.
+
+class TestABill:
+    """Hotel, $120.00 paid from Checking."""
+
+    @pytest.mark.parametrize("income", [False, True], ids=["a bill", "a deposit"])
+    def test_a_matched_one_names_its_line_and_what_waits(
+        self, app, auth_client, seed_user, income,
+    ):
+        """The line by day and figure, unsigned as the amount box is, and the three acts."""
+        with app.app_context():
+            row = a_transaction(seed_user, name="Hotel", amount="120.00", income=income)
+            db.session.commit()
+            _settle(seed_user, row)
+            line = a_bank_line(
+                seed_user, an_import(seed_user), amount="120.00" if income else "-120.00",
+                posted_on=_day(seed_user), description="HOTEL",
+            )
+            db.session.commit()
+            matched(line, row)
+            db.session.commit()
+
+            html = _popover(auth_client, row.id)
+
+            assert _matched_note(html) == (
+                f"Matched to the bank's {_on(line)} $120.00 line. To undo the "
+                f"{'deposit' if income else 'payment'}, delete this, or change what is locked "
+                "below, undo the match first."
+            )
+
+    def test_an_unmatched_one_says_nothing_of_the_bank(self, app, auth_client, seed_user):
+        """The control: the boxes hold what was put down."""
+        with app.app_context():
+            row = a_transaction(seed_user, name="Hotel", amount="120.00")
+            db.session.commit()
+            _settle(seed_user, row)
+
+            html = _popover(auth_client, row.id)
+
+            assert f'id="settled-amount-{row.id}"' in html, "the box is drawn"
+            assert _matched_note(html) is None
+            assert "match" not in said(html)
+
+
+class TestATransfer:
+    """$500.00 from Checking to Savings, marked Paid.
+
+    Either side's line gives the one amount, so each case reads both sides'.
     """
 
-    def test_a_matched_checking_leg_names_its_line_under_the_box(
-        self, app, auth_client, seed_user,
-    ):
-        """Checking's -$500.00 line."""
+    @pytest.mark.parametrize("leg", ["checking", "savings"])
+    def test_one_side_matched_names_its_line(self, app, auth_client, seed_user, leg):
+        """No account is named, there being one line; its popup has no Delete to speak of."""
         with app.app_context():
-            xfer, (line,) = _matched_transfer(seed_user, legs=("checking",))
-            day = line.posted_on
+            xfer, (line,) = _matched_transfer(seed_user, legs=(leg,))
 
-            html = _transfer_popover(auth_client, xfer.id)
-
-            assert f'id="settled-amount-{xfer.id}"' in html, "the box is drawn"
-            assert _bank_lines_said(html) == [
-                f"From the bank's {day.month}/{day.day} $500.00 line. "
-                "To change these, undo the match first."
-            ]
-
-    def test_a_matched_savings_leg_names_its_line_under_the_box(
-        self, app, auth_client, seed_user,
-    ):
-        """Savings' +$500.00 line."""
-        with app.app_context():
-            xfer, (line,) = _matched_transfer(seed_user, legs=("savings",))
-            day = line.posted_on
-
-            html = _transfer_popover(auth_client, xfer.id)
-
-            assert _bank_lines_said(html) == [
-                f"From the bank's {day.month}/{day.day} $500.00 line. "
-                "To change these, undo the match first."
-            ]
-
-    def test_both_legs_matched_names_both_lines(
-        self, app, auth_client, seed_user,
-    ):
-        """Each under its own day, and the amount says one undo is not enough."""
-        with app.app_context():
-            xfer, lines = _matched_transfer(
-                seed_user, legs=("checking", "savings"),
+            assert _matched_note(_transfer_popover(auth_client, xfer.id)) == (
+                f"Matched to the bank's {_on(line)} $500.00 line. To undo the payment, or "
+                "change what is locked below, undo the match first."
             )
-            out, into = (f"{line.posted_on.month}/{line.posted_on.day}" for line in lines)
 
-            html = _transfer_popover(auth_client, xfer.id)
-
-            assert _bank_lines_said(html) == [
-                f"From the bank's {day} $500.00 line. To change this day, undo the match first."
-                for day in (out, into)
-            ]
-            assert "To change the amount, undo both matches first." in said(html)
-
-    def test_an_unmatched_transfer_renders_no_caption(
+    def test_both_sides_matched_names_each_line_and_its_account(
         self, app, auth_client, seed_user,
     ):
-        """The box alone."""
+        """One undo is not enough for the amount or the payment, and is for that side's day."""
+        with app.app_context():
+            xfer, (out, into) = _matched_transfer(seed_user, legs=("checking", "savings"))
+            checking = seed_user["account"].name
+
+            assert _matched_note(_transfer_popover(auth_client, xfer.id)) == (
+                f"Matched to the bank's {_on(out)} $500.00 line on {checking} and its "
+                f"{_on(into)} $500.00 line on Savings. To undo the payment or change the "
+                f"amount, undo both matches first: the one on {checking}, the one on Savings. "
+                "To change one account's day, undo that account's match alone."
+            )
+
+    def test_neither_matched_says_nothing_of_the_bank(self, app, auth_client, seed_user):
+        """The control."""
         with app.app_context():
             xfer, _lines = _matched_transfer(seed_user, legs=())
 
             html = _transfer_popover(auth_client, xfer.id)
 
             assert f'id="settled-amount-{xfer.id}"' in html, "the box is drawn"
-            assert not _bank_lines_said(html)
-
-    def test_saving_zero_from_the_popover_withdraws_both_legs_matches(
-        self, app, auth_client, seed_user,
-    ):
-        """A Save sending 0.00 for the amount, which the page has turned off."""
-        with app.app_context():
-            xfer, lines = _matched_transfer(
-                seed_user, legs=("checking", "savings"),
-            )
-            payload = _form_fields(
-                with_the_banks_boxes_open(_transfer_popover(auth_client, xfer.id)),
-            )
-            assert payload["settled_amount"] == "500.00"
-            payload["settled_amount"] = "0.00"
-
-            response = auth_client.patch(
-                f"/transfers/instance/{xfer.id}", data=payload,
-            )
-
-            assert response.status_code == 200
-            db.session.expire_all()
-            assert not matches()
-            assert not _claimed(seed_user, lines[0])
+            assert _matched_note(html) is None

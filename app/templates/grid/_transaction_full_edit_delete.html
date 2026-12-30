@@ -1,10 +1,11 @@
 {% from "_money_macros.html" import money %}
-{% from "_withdrawal_macros.html" import frees_lines, line_figures, other_items, posted_ids, shown_line_ids, undo_the_match %}
+{% from "_match_macros.html" import figures, padlock, undo_the_match %}
 {#- The full-edit card's delete control, which ``grid/_transaction_full_edit.html``
     includes last on the card and outside its form.  Moved here whole when that
     file reached the 1,000-line ceiling (task#3957).  It reads the
-    card's render context: ``txn``, ``delete_refusal``, ``delete_preview``, ``deleted_comes_back``,
-    ``has_money_on_a_card``, ``cancelled``, ``settled``, ``budgets`` and ``undo``. -#}
+    card's render context: ``txn``, ``delete_refusal``, ``delete_preview``, ``matched_purchases``,
+    ``deleted_comes_back``, ``has_money_on_a_card``, ``cancelled``, ``settled``, ``budgets``, ``undo``
+    and ``cell_id``. -#}
   {# ── Delete this row ─────────────────────────────────────────────────
      Plan step ``bank_import:X-gb``, finding **N-344**: the route
      ``DELETE /transactions/<id>`` shipped with full teardown logic and a
@@ -34,12 +35,11 @@
       renderer that omitted it would otherwise render "This cannot be undone."
       over a recurring row.  A missing value now fails the render. -#}
   {% set preview = delete_preview %}
-  {% set withdraws = preview.withdrawn %}
-  {#- **No delete takes one item out of a bank line it shares** (ruling#563), so the reason
-      stands in the button's place (ruling#7314).  A paid item whose own payment shares its
-      line has said so at the top, for the change, the undo and the delete at once
-      (``undo.is_shared``), so nothing is left to say here but a purchase's line. -#}
-  {% set said_above = undo and undo.is_shared %}
+  {#- **Nothing a bank line is matched to is deleted** (ruling#563), so the reason stands
+      in the button's place, leading to each match (ruling#7558).  A paid item whose own
+      payment is matched has said so at the top, for the change, the undo and the delete at
+      once, so nothing is left to say here but its purchases'. -#}
+  {% set said_above = undo and undo.matches and not matched_purchases %}
   {% if refusal or not said_above %}
   <hr class="my-2">
   {% endif %}
@@ -48,12 +48,13 @@
     <i class="bi bi-shield-lock"></i> {{ refusal }}
   </div>
   {% elif said_above %}
-  {% elif withdraws.standing %}
-  {% for match in withdraws.standing %}
+  {% elif matched_purchases %}
+  {% set held = preview.purchase_ids | length %}
+  {% set matched = matched_purchases.count %}
+  {% set matches = matched_purchases.matches %}
   <div class="txn-card-meta">
-    <i class="bi bi-shield-lock" aria-hidden="true"></i> A purchase here shares the bank's {{ line_figures(match) }} with {{ other_items(match) }}. To delete this row, {{ undo_the_match(match) }} first.
+    {{ padlock() }} {% if matched == held %}Its {{ 'purchase is' if held == 1 else held ~ ' purchases are' }}{% else %}{{ matched }} of its {{ held }} purchases {{ 'is' if matched == 1 else 'are' }}{% endif %} matched to {{ 'a bank line' if matched_purchases.lines == 1 else 'bank lines' }}. To delete this row, undo {{ 'its' if matched == 1 else 'their' }} match{{ '' if matches | length == 1 else 'es' }} first: {% for match in matches %}{{ undo_the_match(match, figures(match)) }}{{ ', ' if not loop.last }}{% endfor %}.
   </div>
-  {% endfor %}
   {% else %}
   {#- The dialog is built ONCE, here, so the sentence the owner reads and the
       sentence a test asserts are the same string.  Every figure in it comes
@@ -77,8 +78,8 @@
       -- but a literal ``"`` typed here is template text, and it CLOSES the
       ``hx-confirm`` attribute: the first draft of this block rendered
       ``hx-confirm="Delete "`` with the rest of the sentence parsed as three
-      more attributes on the button, so the dialog asked "Delete" and named
-      neither the figure nor the bank lines. -#}
+      more attributes on the button, so the dialog asked "Delete" and did not
+      name the figure. -#}
   {%- set recorded = settled[txn.id] -%}
   {#- Money on a card did not leave "your account", and a bill on one is not
       waiting to leave it, so a row with any money on a card
@@ -99,20 +100,18 @@ Delete &quot;{{ txn.name }}&quot;{% if purchases %} and the {{ purchases | lengt
 {% if cancelled %}It is cancelled, so your balance does not count it.{% elif has_money_on_a_card and recorded is not none %}Your books record {{ money(recorded) }} as {{ 'received for' if txn.is_income else 'spent on' }} it.{% elif has_money_on_a_card %}Your plan counts {{ money(budgets[txn.id]) }} for it.{% elif recorded is not none %}Your books record {{ money(recorded) }} as having {{ 'arrived in' if txn.is_income else 'left' }} your account for it.{% else %}Your balance still expects {{ money(budgets[txn.id]) }} to {{ 'arrive' if txn.is_income else 'leave' }} for it.{% endif %}
 {% if carried_on %}The {{ money(carried_on.amount) }} it carried into the {{ carried_on.target.pay_period.start_date.strftime('%b %-d') }} paycheck comes out of that paycheck too.
 {% endif %}{% if preview.is_remembered %}Only the one due {{ txn.due_date.strftime('%b %-d, %Y') }} is deleted. The others stay. {% if deleted_comes_back %}To bring it back, open {{ txn.template.name }} from the Recurring page.{% else %}This cannot be undone.{% endif %}{% elif preview.disposes_definition %}This is the item's only occurrence, so the item itself goes with it. This cannot be undone.{% else %}This cannot be undone.{% endif %}
-{% if withdraws and withdraws.frees_a_line %}It also {{ frees_lines(withdraws) }}.{% if withdraws.kept_rows %} {{ withdraws.kept_rows }} row{{ '' if withdraws.kept_rows == 1 else 's' }} {{ 'that match' if withdraws.matches == 1 else 'those matches' }} created stay{{ 's' if withdraws.kept_rows == 1 else '' }} in your books.{% endif %}{% endif %}
   {%- endset -%}
   <button type="button" class="btn btn-sm btn-outline-danger w-100"
           hx-delete="{{ url_for('transactions.delete_transaction', txn_id=txn.id) }}"
-          hx-target="#txn-cell-{{ txn.id }}"
+          hx-target="#{{ cell_id }}"
           hx-swap="innerHTML"
           hx-disabled-elt="this"
           hx-confirm="{{ question | trim }}"
-          {#- What the dialog NAMED, sent back with the press (htmx sends a
-              DELETE's values as its query string): the lines, from the same
-              `withdraws` its clause prints (ruling R-CC127), and the
-              purchases its question counts (ruling R-CC131, "Refuse and
-              redraw"). #}
-          hx-vals='{"shown_lines": "{{ shown_line_ids(withdraws) }}", "shown_purchases": "{{ posted_ids(purchases) }}"}'
+          {#- The purchases the dialog's question counts, sent back with the press
+              (htmx sends a DELETE's values as its query string; ruling R-CC131,
+              "Refuse and redraw"), as ``schemas.validation._helpers.ShownIds``
+              reads them. #}
+          hx-vals='{"shown_purchases": "{{ purchases | sort | join(',') }}"}'
           aria-label="Delete {{ txn.name }}">
     <i class="bi bi-trash"></i> Delete this row
   </button>

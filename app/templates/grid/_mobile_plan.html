@@ -40,7 +40,7 @@
      plan_expense_row_keys *   -- list[RowKey] for expense across the
                                   plan window.
      plan_matched_by_row_period * -- dict[(category_id, template_id,
-                                  txn_name, period_id) -> list[Transaction]]
+                                  txn_name, period_id) -> list[PlanPart]]
                                   scoped to plan_periods.
      plan_columns *            -- dict[period_id -> GridColumn] for the
                                   whole recap: the income / expense / net
@@ -200,7 +200,7 @@
                       {{ rk.group_name }}
                     </li>
                   {% endif %}
-                  {{ render_row_static(rk, period, plan_matched_by_row_period, budgets, settled, payment_notes) }}
+                  {{ render_row_static(rk, period, plan_matched_by_row_period, entry_sums, budgets, payment_notes) }}
                 {% endfor %}
               </ul>
             </div>
@@ -220,7 +220,7 @@
                       {{ rk.group_name }}
                     </li>
                   {% endif %}
-                  {{ render_row_static(rk, period, plan_matched_by_row_period, budgets, settled, payment_notes) }}
+                  {{ render_row_static(rk, period, plan_matched_by_row_period, entry_sums, budgets, payment_notes) }}
                 {% endfor %}
               </ul>
             </div>

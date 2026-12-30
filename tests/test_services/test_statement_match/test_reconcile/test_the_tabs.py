@@ -6,7 +6,7 @@ from app.extensions import db
 from app.services import statement_match
 from app.services.statement_match import accepted_register, REGISTER_LIMIT, Tab, Verb
 from app.services.statement_match._accepted_view import accepted_counts
-from app.services.statement_match._release import acts_of
+from app.services.statement_match._acts import newest_acts
 from app.services.statement_match._scope import no_period_refusal
 
 from tests._empty import EMPTY_TUPLE
@@ -88,8 +88,8 @@ class TestASettledTabNeverPromisesMoreThanItRenders:
         assert all(act.filed_at_import for act in by_rule.shown)
         assert len(both.shown) == 2
         # The half nobody asked for is never LOADED, let alone priced.
-        assert len(acts_of(owner, account, filed_at_import=True)) == 1
-        assert len(acts_of(owner, account)) == 2
+        assert len(newest_acts(owner, account, None, filed_at_import=True)[0]) == 1
+        assert len(newest_acts(owner, account, None)[0]) == 2
 
     def test_the_counts_the_tab_bar_reads_are_the_same_partition(self, seed_user):
         """The FILTER aggregate, over a non-zero set, scoped to one owner."""

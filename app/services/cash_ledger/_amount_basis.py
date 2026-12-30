@@ -17,9 +17,9 @@ structural answer is a package with one private leaf per verb"*
 trimmed two docstrings to reach 1010 lines before taking that sentence at its
 word.
 
-Nothing here imports a sibling, so the split introduces no cycle: this module is
-strictly below :mod:`._loan_pricing`, which prices a loan payment over it, and
-:mod:`._amount_source`.
+It imports one sibling, :mod:`._set_aside`, which is below it, so the split
+introduces no cycle: this module is strictly below :mod:`._loan_pricing`, which
+prices a loan payment over it, and :mod:`._amount_source`.
 
 Boundary discipline (``CLAUDE.md`` Architecture / B6-01): plain ids in, a
 frozen dataclass out; no Flask import, no writes.
@@ -35,6 +35,8 @@ from app.services import income_service, salary_row_pricing
 from app.services.income_service import PaycheckPricing
 from app.services.loan_ledger import LoanCalendars
 from app.services.salary_row_pricing import SalaryPricing
+
+from ._set_aside import TakenOut
 
 
 @dataclass(frozen=True)
@@ -83,8 +85,8 @@ class AmountBasis:
     state the model cannot reach is a fence, and this arc's business is making
     fences structurally unnecessary rather than adding them.
 
-    Both derivations are LAZY, so a pass that prices no paycheck and no loan
-    payment issues no query -- the "fast no-op when there are no candidates"
+    Every derivation is LAZY, so a pass that prices no paycheck, no loan payment
+    and no money set aside issues no query -- the "fast no-op when there are no candidates"
     property the row-set producers had, kept rather than traded for the sharing.
 
     Attributes:
@@ -114,6 +116,8 @@ class AmountBasis:
             (``balance_at._card_payment``), so the pass hands the amount model a
             function and the arrow stays one way.  ``None`` REFUSES such a row
             rather than guessing (:func:`._rule_answers._card_payment_answer`).
+        set_aside: What one-time expenses took from each row the owner sets aside
+            for them (:class:`~._set_aside.TakenOut`, step#6129).
     """
 
     user_id: int
@@ -122,6 +126,9 @@ class AmountBasis:
     loans: LoanCalendars = field(compare=False, repr=False)
     card_payments: Callable[[object], Decimal] | None = field(
         default=None, compare=False, repr=False,
+    )
+    set_aside: TakenOut = field(
+        default_factory=TakenOut, compare=False, repr=False,
     )
 
 

@@ -1,0 +1,43 @@
+{% from "_money_macros.html" import money %}
+{#- **What a page says of the bank line an item is matched to** (**ruling#7314**,
+    **ruling#7558**): the line, what else shares it, the padlock on what it locks,
+    and the way to the match, where it is undone.  `match` is a
+    `money_moved.NamedMatch`. -#}
+
+{#- **A match's bank lines by day and figure alone**: "10/6 $120.00 line", or
+    "10/6 $120.00 and 10/7 $5.00 lines".  `signed` prints each as the bank states
+    it, negative for money leaving, which a purchase list needs: a refund sits
+    among the purchases there.  A paid item's page says one payment's own line,
+    and takes it unsigned as its amount box does (ruling#6495). -#}
+{% macro line_figures(match, signed=true) -%}
+{{ figures(match, signed) }} line{{ '' if match.lines | length == 1 else 's' }}
+{%- endmacro %}
+
+{#- The same without the word: what the link to a match is called where a page lists several.
+    A day and its figure stay on one line, since a browser breaks a line after a minus. -#}
+{% macro figures(match, signed=true) -%}
+{% for line in match.lines %}<span class="text-nowrap">{{ line.posted_on.strftime('%-m/%-d') }} {{ money(line.amount if signed else line.amount | abs) }}</span>{{ ' and ' if loop.revindex == 2 else ', ' if not loop.last }}{% endfor %}
+{%- endmacro %}
+
+{#- **Where a match is undone**: the Reconcile page opened at it.  It is on the tab of who
+    accepted it, and the whole tab is asked for (`all`), since a tab lists its newest alone
+    and this one may be older. -#}
+{% macro match_url(match) -%}
+{{ url_for('accounts.statement_reconcile', account_id=match.account_id, tab='filed_at_import' if match.filed_at_import else 'explained', all=1, _anchor='act-' ~ match.match_id) }}
+{%- endmacro %}
+
+{#- **The way to a match's own Undo** (ruling#7314), in the words a sentence needs. -#}
+{% macro undo_the_match(match, words="undo the match") -%}
+<a href="{{ match_url(match) }}">{{ words }}</a>
+{%- endmacro %}
+
+{#- "1 other item", or "2 other items": what shares a match's bank line. -#}
+{% macro other_items(match) -%}
+{{ match.others }} other item{{ '' if match.others == 1 else 's' }}
+{%- endmacro %}
+
+{#- The padlock beside the label of a box a bank line fills, and beside what is refused.  The
+    sentence it stands by says why, so it says nothing itself. -#}
+{% macro padlock() -%}
+<i class="bi bi-lock-fill text-muted" aria-hidden="true"></i>
+{%- endmacro %}

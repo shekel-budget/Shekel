@@ -8,7 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.services import statement_match
+from app.services import entry_service, statement_match
 from app.services.statement_match import (
     Consent,
     MatchSubmission,
@@ -21,7 +21,7 @@ from app.services.statement_match import (
 )
 
 from tests._empty import EMPTY_LIST
-from tests._events import matches
+from tests._events import match_on, matches, unmatched
 from tests._review_pass import a_scope, accepted_acts, as_shown
 from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
 
@@ -363,10 +363,42 @@ class TestTheReceiptCarriesTheUndo:
             )
             db.session.flush()
 
-            assert released.removed_rows == 1
+            assert len(released.removed) == 1
             assert released.removed_cash == Decimal("-10.89")
             assert _purchases_in(envelope) == EMPTY_LIST
             assert _balance_on(seed_user, day + timedelta(days=2)) == before
+
+    def test_one_he_changed_is_offered_to_its_line_and_never_filed_twice(self, seed_user):
+        """Renamed and then undone, the $10.89 stays as his, and it is still one purchase.
+
+        The page offers the two to each other again, so the rule, which still stands, has
+        nothing to file for the line.
+        """
+        envelope = _groceries(seed_user)
+        a_rule(seed_user, MERCHANT, template_id=envelope.template_id)
+        statement = an_import(seed_user)
+        line = _swipe(
+            seed_user, statement, posted_on=seed_user["bootstrap_period"].start_date,
+        )
+        db.session.flush()
+        _file(seed_user, statement)
+        (filed,) = _purchases_in(envelope)
+        entry_service.update_entry(
+            filed.ref, seed_user["user"].id, description="Bread and milk",
+        )
+        db.session.commit()
+
+        unmatched(match_on(line.id))
+        db.session.commit()
+
+        (offer,) = statement_match.review_set(a_scope(seed_user)).proposals
+        assert [one.line_id for one in offer.lines] == [line.id]
+        assert [(row.kind, row.row_id) for row in offer.rows] == [
+            (statement_match.RowKind.PURCHASE, filed.ref),
+        ]
+        again = _file(seed_user, statement)
+        assert again.filed_count == 0, _story(again)
+        assert [one.ref for one in _purchases_in(envelope)] == [filed.ref]
 
 
 class TestTheRuleAndTheSweepAgreeAboutWhereMoneyGoes:

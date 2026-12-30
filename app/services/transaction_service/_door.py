@@ -21,7 +21,6 @@ from dataclasses import dataclass, replace
 
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.services.match_press import Press
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.services.movement_account import admitted_payment_account_id
@@ -97,7 +96,6 @@ def apply_requested_status(
     *,
     settle_day: SettleDay | None = None,
     stated: StatedRecord = NOTHING_STATED,
-    press: Press | None = None,
 ) -> None:
     """Apply the status a DOOR requested: a settle through the verb, else the seam.
 
@@ -151,15 +149,12 @@ def apply_requested_status(
         stated: The figure and the tender the door states for the record
             (:class:`StatedRecord`, whose attributes say how each arm reads
             them); :data:`NOTHING_STATED` when it states neither.
-        press: The save's :class:`~app.services.match_press.Press` (ruling **R-CC135**), or
-            ``None`` when its door named nothing; asked by the act that takes
-            the payment out of its matches (``status_seam.apply_status_change``,
-            ruling **R-CC127**): an undo, a ``$0.00`` correction or a changed
-            "Paid from".  A settle meets no payment, so its verb takes none.
 
     Raises:
         ValidationError: From an illegal transition, the seam's settle-day
-            refusals, or the tender gate.  A 400 at the route.
+            refusals, or the tender gate; or, as its
+            :class:`~app.exceptions.MatchedToABankLine`, from a change to what a bank
+            line says of the payment.  A 400 at the route.
         NotFoundError: When *stated*'s tender names no account of the row's
             owner.  A 404 at the route.
     """
@@ -210,7 +205,6 @@ def apply_requested_status(
     settlement = _correction_for_status(txn, new_status_id, stated)
     apply_status_change(
         txn, new_status_id, settle_day=settle_day, settlement=settlement,
-        press=press,
     )
 
 

@@ -79,7 +79,7 @@ from ._section import MerchantSummary, merchant_summary, offered_answers
 #: different reason**, which is the distinction
 #: :data:`~app.schemas.validation.merchant_rules._MAX_RULE_ITEMS` draws against
 #: the money batch's ceiling.  That one bounds VALUED acts -- each re-prices its
-#: member rows through :func:`~._release.planned_removals` -- so 50 is a cost
+#: member rows through :mod:`._undo_plan` -- so 50 is a cost
 #: bound.  A row here states a name, a phrase and two figures and costs no
 #: derivation at all, so this bounds the PAGE: 200 rows is past any account
 #: today (62 on the developer's own) and still refuses to draw the 20,000
@@ -699,8 +699,8 @@ def merchant_directory(
     of one render found no pay-calendar read belonging to it.
 
     **Its reads are those of the values it is built from**, and no total is
-    stated here because one has been wrong twice: which accounts the spending
-    is budgeted on (:meth:`~._accounts.PassAccounts.of`), the answers and what
+    stated here because one has been wrong twice: whose envelopes the
+    lines may go in (:meth:`~._accounts.PassAccounts.of`), the answers and what
     they can name (:meth:`~._rules.RuleView.build`), the bars
     (:meth:`~._bars.CreationBars.build`), then :func:`merchant_activity` and
     :func:`~._rules.account_merchants`.

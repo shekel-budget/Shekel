@@ -8,7 +8,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.extensions import db
-from app.services import match_press, status_seam, transaction_service
+from app.services import transaction_service
 from app.services.money_moved import moved_on
 from app.services.statement_match import accept_match
 from tests._cards import add_savings
@@ -63,26 +63,13 @@ def _payment(txn):
     return payment
 
 
-def _press_naming_its_lines(txn):
-    """Return a press whose page named every bank line *txn*'s payment is matched to."""
-    return match_press.Press(match_press.Shown(
-        status_seam.pending_payment_withdrawal(txn).line_ids,
-    ))
-
-
 def _correct_tender(txn, account_id):
-    """The full-edit popover's identity Save naming another 'Paid from' account.
-
-    Posting back the lines its "Paid from" caption names, as the popover does
-    since plan step ``credit_card:CC-5-4a-5`` (ruling **R-CC127**).
-    """
-    with _press_naming_its_lines(txn) as press:
-        transaction_service.apply_requested_status(
-            txn, txn.status_id, stated=transaction_service.StatedRecord(
-                tender_account_id=account_id,
-            ),
-            press=press,
-        )
+    """The full-edit popover's identity Save naming another 'Paid from' account."""
+    transaction_service.apply_requested_status(
+        txn, txn.status_id, stated=transaction_service.StatedRecord(
+            tender_account_id=account_id,
+        ),
+    )
     db.session.commit()
 
 

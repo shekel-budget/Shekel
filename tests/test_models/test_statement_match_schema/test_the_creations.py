@@ -73,26 +73,6 @@ class TestACreationNamesExactlyOneAppRow:
 
         assert "ck_statement_match_creations_one_subject" in str(caught.value)
 
-    def test_a_zero_revision_is_refused(self, seed_user):
-        """``OptimisticLockMixin`` starts every counter at 1.
-
-        A zero would compare equal to nothing the row could ever carry, so an
-        undo would silently decline to remove a row it created -- the failure
-        mode a NOT NULL alone cannot see.
-        """
-        match = _a_match(seed_user)
-        transaction = _a_transaction(seed_user)
-
-        with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            _a_creation(
-                match, transaction_id=transaction.id,
-                created_version_id=0,
-            )
-
-        assert (
-            "ck_statement_match_creations_version_positive" in str(caught.value)
-        )
-
     def test_naming_one_subject_is_accepted(self, seed_user):
         """The control: the arm admits the only shape a creation may take."""
         match = _a_match(seed_user)

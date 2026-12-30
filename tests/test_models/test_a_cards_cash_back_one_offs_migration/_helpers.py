@@ -27,6 +27,7 @@ from tests._test_helpers import (
     load_migration_module,
     with_the_bill_rows_day_back,
     with_the_envelope_flag_back,
+    with_the_version_of_what_a_match_made,
 )
 
 _MIGRATION = load_migration_module(
@@ -48,7 +49,12 @@ _OWED = Decimal("-800.00")
 
 
 def _run(step):
-    """Run this migration's *step*, which writes columns two later revisions dropped."""
+    """Run this migration's *step*, which writes columns three later revisions dropped."""
+    _run_where_records_keep_versions(with_the_version_of_what_a_match_made(step))
+
+
+def _run_where_records_keep_versions(step):
+    """Run *step* as :func:`_run` does, on a database already below step#7253's revision."""
     run_below_the_card_items(
         with_the_bill_rows_day_back(with_the_envelope_flag_back(step)), db.session,
     )
@@ -201,9 +207,9 @@ def _kept(entry_id):
 
 
 def _made_by(match_id):
-    """Return what act *match_id* records it made: ``(row, entry, counter)`` each."""
+    """Return what act *match_id* records it made: ``(row, entry, changed by hand)`` each."""
     return {
-        (made.transaction_id, made.transaction_entry_id, made.created_version_id)
+        (made.transaction_id, made.transaction_entry_id, made.changed_by_hand_at is not None)
         for made in db.session.query(StatementMatchCreation).filter_by(
             match_id=match_id,
         )

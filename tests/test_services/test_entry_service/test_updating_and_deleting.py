@@ -1,0 +1,332 @@
+"""The update and delete doors, and the future-dated entry both write doors refuse."""
+
+from datetime import date, timedelta
+from decimal import Decimal
+
+import pytest
+
+from app.services import entry_service
+from app.exceptions import NotFoundError, ValidationError
+from app.utils.dates import display_today
+from tests._cards import add_card
+from tests._events import event, events_of
+from tests._test_helpers import typed
+
+from ._helpers import _make_entry
+
+
+# ── Update Tests ──────────────────────────────────────────────────
+
+
+class TestUpdateEntry:
+    """Tests for entry_service.update_entry()."""
+
+    def test_update_entry_amount(self, app, seed_user, seed_entry_template):
+        """Update amount on an existing entry."""
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+            entry = _make_entry(txn, amount="50.00")
+
+            entry_service.update_entry(
+                entry.ref, seed_user["user"].id, figure=typed(Decimal("75.00")),
+            )
+
+            assert event(entry.ref).amount == Decimal("75.00")
+
+    def test_update_entry_credit_toggle(self, app, seed_user, seed_entry_template):
+        """Ticking CC on a checking purchase moves it onto the owner's card.
+
+        task#3142, ruling#2888: the tick says where the money
+        went (``entry_service._details.tick_edit``); it flipped the old CC
+        flag until then, which the ruling changed.
+        """
+        with app.app_context():
+            card = add_card(seed_user)
+            txn = seed_entry_template["transaction"]
+            entry = _make_entry(txn)
+
+            entry_service.update_entry(
+                entry.ref, seed_user["user"].id, on_card=True,
+            )
+
+            assert event(entry.ref).side.account_id == card.id
+
+    def test_update_entry_description(self, app, seed_user, seed_entry_template):
+        """Update description field."""
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+            entry = _make_entry(txn, description="Old")
+
+            entry_service.update_entry(
+                entry.ref, seed_user["user"].id, description="New store",
+            )
+
+            assert event(entry.ref).description == "New store"
+
+    def test_update_entry_date(self, app, seed_user, seed_entry_template):
+        """Update purchased_on field."""
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+            entry = _make_entry(txn)
+
+            new_date = date(2026, 1, 10)
+            entry_service.update_entry(
+                entry.ref, seed_user["user"].id, purchased_on=new_date,
+            )
+
+            assert event(entry.ref).happened_on == new_date
+
+    def test_update_entry_multiple_fields(self, app, seed_user, seed_entry_template):
+        """Update multiple fields in one call."""
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+            entry = _make_entry(txn)
+
+            card = add_card(seed_user)
+            entry_service.update_entry(
+                entry.ref, seed_user["user"].id,
+                figure=typed(Decimal("99.99")),
+                description="Updated",
+                on_card=True,
+            )
+
+            now = event(entry.ref)
+            assert now.amount == Decimal("99.99")
+            assert now.description == "Updated"
+            assert now.side.account_id == card.id
+
+    def test_update_entry_empty_kwargs(self, app, seed_user, seed_entry_template):
+        """ValidationError when no fields to update are provided."""
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+            entry = _make_entry(txn)
+
+            with pytest.raises(ValidationError, match="No fields to update"):
+                entry_service.update_entry(entry.ref, seed_user["user"].id)
+
+    def test_update_entry_unknown_kwargs(self, app, seed_user, seed_entry_template):
+        """ValidationError when unknown field names are passed."""
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+            entry = _make_entry(txn)
+
+            with pytest.raises(ValidationError, match="Cannot update fields"):
+                entry_service.update_entry(
+                    entry.ref, seed_user["user"].id,
+                    transaction_id=999,
+                )
+
+    def test_update_entry_rejects_other_user(self, app, seed_entry_template, seed_second_user):
+        """NotFoundError when updating an entry the user does not own."""
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+            entry = _make_entry(txn)
+
+            with pytest.raises(NotFoundError):
+                entry_service.update_entry(
+                    entry.ref, seed_second_user["user"].id,
+                    figure=typed(Decimal("99.00")),
+                )
+
+    def test_update_entry_nonexistent(self, app, seed_user):
+        """NotFoundError when entry_id does not exist."""
+        with app.app_context():
+            with pytest.raises(NotFoundError):
+                entry_service.update_entry(
+                    999999, seed_user["user"].id, figure=typed(Decimal("10.00")),
+                )
+
+
+# ── Future-date refusal (plan step X-c0, ruling R-M) ──────────────
+
+
+class TestAFutureEntryDateIsRefused:
+    """Both write doors refuse an entry dated after the user's today.
+
+    Plan step **X-c0** (``docs/audits/balance_architecture/README.md``), ruling
+    R-M.  An entry records a purchase that HAPPENED; a purchase not yet made is
+    what the row's remaining budget already models.  The guard is what lets the
+    reservation's ``as_of`` window be DELETED at plan step X-c2 instead of
+    ruled, so these tests are the control that window's deletion rests on: if
+    the refusal stops firing, an entry can be dated past a reader's now again
+    and the two shipping surfaces (the calendar windows, the grid does not)
+    have something to disagree about once more.
+
+    The boundary is :func:`~app.utils.dates.display_today` -- the user's civil
+    date -- so these tests derive their dates from it rather than from
+    ``date.today()``, which is the server's UTC day and differs from it for
+    part of every evening (CI runs UTC, the dev host runs Eastern).
+    """
+
+    def test_the_create_door_refuses_tomorrow(
+        self, app, seed_user, seed_entry_template,
+    ):
+        """create_entry raises on a date one day past the user's today."""
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+            tomorrow = display_today() + timedelta(days=1)
+
+            with pytest.raises(ValidationError) as exc_info:
+                entry_service.create_entry(
+                    transaction_id=txn.id,
+                    user_id=seed_user["user"].id,
+                    details=entry_service.EntryDetails(
+                        figure=typed(Decimal("150.00")),
+                        description="Costco run I have not made",
+                        purchased_on=tomorrow,
+                    ),
+                )
+
+            # The message names BOTH dates: what was rejected and what the
+            # boundary was, so the surface can show the user why.
+            message = str(exc_info.value)
+            assert tomorrow.isoformat() in message
+            assert display_today().isoformat() in message
+
+            # Nothing was written -- the refusal precedes the INSERT.
+            assert not events_of(txn)
+
+    def test_the_create_door_accepts_today(self, app, seed_user, seed_entry_template):
+        """The boundary is exclusive: the user's own today is allowed.
+
+        The add form posts exactly this value, so a refusal here would make the
+        app reject its own form.
+        """
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+            today = display_today()
+
+            entry = entry_service.create_entry(
+                transaction_id=txn.id,
+                user_id=seed_user["user"].id,
+                details=entry_service.EntryDetails(
+                    figure=typed(Decimal("42.87")),
+                    description="Walmart",
+                    purchased_on=today,
+                ),
+            )
+
+            assert event(entry.side.id).happened_on == today
+
+    def test_the_create_door_accepts_a_backdated_purchase(
+        self, app, seed_user, seed_entry_template,
+    ):
+        """Backdating stays allowed -- the real data uses it.
+
+        A purchase logged days after it happened, or dated into the previous
+        pay period, is ordinary; only the FUTURE is refused.
+        """
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+            long_ago = display_today() - timedelta(days=45)
+
+            entry = entry_service.create_entry(
+                transaction_id=txn.id,
+                user_id=seed_user["user"].id,
+                details=entry_service.EntryDetails(
+                    figure=typed(Decimal("101.06")),
+                    description="Walmart, logged late",
+                    purchased_on=long_ago,
+                ),
+            )
+
+            assert event(entry.side.id).happened_on == long_ago
+
+    def test_the_update_door_refuses_moving_a_date_forward(
+        self, app, seed_user, seed_entry_template,
+    ):
+        """update_entry raises when the new date is past the user's today.
+
+        This is the door that could actually produce one: the add form posts a
+        hidden date fixed to today, while the edit form offers a free picker.
+        """
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+            entry = _make_entry(txn, purchased_on=display_today() - timedelta(days=2))
+            original = entry.happened_on
+            tomorrow = display_today() + timedelta(days=1)
+
+            with pytest.raises(ValidationError):
+                entry_service.update_entry(
+                    entry.ref, seed_user["user"].id, purchased_on=tomorrow,
+                )
+
+            # The refusal precedes the setattr loop, so nothing was staged.  The read
+            # flushes first, so a day that was would show.
+            assert event(entry.ref).happened_on == original
+
+    def test_the_update_door_accepts_a_backdated_move(self, app, seed_user, seed_entry_template):
+        """Correcting a date backwards -- the intended use of the picker."""
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+            entry = _make_entry(txn)
+            corrected = display_today() - timedelta(days=3)
+
+            entry_service.update_entry(
+                entry.ref, seed_user["user"].id, purchased_on=corrected,
+            )
+
+            assert event(entry.ref).happened_on == corrected
+
+    def test_a_partial_update_that_omits_the_date_is_unaffected(
+        self, app, seed_user, seed_entry_template,
+    ):
+        """The guard fires on the value being SET, never on the stored one.
+
+        An amount-only edit must not be refused for a date it is not touching.
+        """
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+            entry = _make_entry(txn, amount="50.00", purchased_on=display_today())
+
+            entry_service.update_entry(
+                entry.ref, seed_user["user"].id, figure=typed(Decimal("75.00")),
+            )
+
+            now = event(entry.ref)
+            assert now.amount == Decimal("75.00")
+            assert now.happened_on == display_today()
+
+
+# ── Delete Tests ──────────────────────────────────────────────────
+
+
+class TestDeleteEntry:
+    """Tests for entry_service.delete_entry()."""
+
+    def test_delete_entry(self, app, seed_user, seed_entry_template):
+        """Hard-delete an entry. Entry no longer exists in the database."""
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+            entry = _make_entry(txn)
+
+            result = entry_service.delete_entry(entry.ref, seed_user["user"].id)
+
+            assert result == txn.id
+            assert event(entry.ref) is None
+
+    def test_delete_entry_returns_transaction_id(self, app, seed_user, seed_entry_template):
+        """delete_entry returns the id of the row the purchase was filed under."""
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+            entry = _make_entry(txn)
+
+            result = entry_service.delete_entry(entry.ref, seed_user["user"].id)
+            assert result == txn.id
+
+    def test_delete_entry_rejects_other_user(self, app, seed_entry_template, seed_second_user):
+        """NotFoundError when deleting an entry the user does not own."""
+        with app.app_context():
+            txn = seed_entry_template["transaction"]
+            entry = _make_entry(txn)
+
+            with pytest.raises(NotFoundError):
+                entry_service.delete_entry(
+                    entry.ref, seed_second_user["user"].id,
+                )
+
+    def test_delete_entry_nonexistent(self, app, seed_user):
+        """NotFoundError when entry_id does not exist."""
+        with app.app_context():
+            with pytest.raises(NotFoundError):
+                entry_service.delete_entry(999999, seed_user["user"].id)

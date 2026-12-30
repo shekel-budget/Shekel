@@ -70,24 +70,39 @@ MONEY_MOVED_NON_PRODUCERS = frozenset({
     # side's own facts, and no figure.
     "in_balances_from",
     # The same movements asked of ONE plan already in hand (step#6232): what was
-    # spent on it, its purchases, its one payment, both together, and the option that loads
-    # them.
+    # spent on it, its purchases, its one payment, both together (and of each of several
+    # plans, step#6533), and the option that loads them.
     # ``spent_on`` sums, but one plan's own record on whatever accounts it moved
     # through and in no order of days, so it is no account's balance; it took over
     # ``row_valuation.purchases_total``, ruled a non-producer on that ground.
+    # ``spent_from`` is the part of it on the accounts asked about (step#5116): one plan's
+    # still, so no account's balance either.
     "spent_on",
+    "spent_from",
     "purchases_of",
     "payment_of",
     "payments_of",
     "recorded_for",
+    "recorded_for_each",
     "recorded_load",
-    # Which plans hold any (step#6232), and which rows have a movement on an account
-    # (ruling#4938): SQL clauses for a loader's filter, which answer no figure.
+    # Which plans hold any (step#6232), which could hold money counted in a paycheck
+    # (step#6533), and which rows have a movement on an account (ruling#4938): SQL clauses
+    # for a loader's filter, which answer no figure.
     "holds_money",
+    "may_count_in",
     "rows_moving_money_on",
+    # Which paycheck one movement counts in (step#6533): a paycheck, and no figure.
+    "counted_in",
     # Whether a bank line already explains a record, and which lines are taken
     # (step#6233): ids and a SQL clause, and no figure.
     "explained",
     "other_sides_explained",
     "lines_explaining_money_on",
+    # Which match, and the lines it names (step#7253): the bank's own figures, for the page
+    # that says why a matched record is locked.  Nothing sums them.
+    "matches_of",
+    # What is stored beneath the line (step#7253): one purchase as it was entered, and
+    # whether anybody but the bank said a payment moved.
+    "only_a_line_says_so",
+    "put_down",
 })

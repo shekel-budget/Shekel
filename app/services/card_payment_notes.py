@@ -89,8 +89,7 @@ def payment_notes_by_key(
     **Every surface that draws the payment's cell publishes this map**: the grid
     page (its cell, its phone card and its Plan row), and the fragment a click
     swaps in.  A template INDEXES it for a transfer's side, so a surface that
-    forgets it raises rather than drawing no marker (the rule
-    :func:`~app.services.grid_view_service.due_captions_by_key` states).
+    forgets it raises rather than drawing no marker.
 
     Args:
         items: The items being drawn, rows and transfer sides.

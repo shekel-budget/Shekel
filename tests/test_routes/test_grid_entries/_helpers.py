@@ -7,16 +7,18 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.ref import TransactionType
-from app.routes._render_helpers import fragment_amounts
+from app.routes._render_helpers import fragment_basis
+from app.services.cash_ledger import money_by_key
 from app.services.movement_account import OwnerAccounts, owner_accounts
 from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
-from app.services.pay_calendar import FiledRow, calendar_for
+from app.services.pay_calendar import calendar_for
 
 from tests._events import bought
 from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     one_off_row_of,
+    parts_of,
 )
 
 
@@ -28,69 +30,55 @@ def _owners_accounts(rows):
     return owner_accounts(rows[0].user_id) if rows else OwnerAccounts({})
 
 
-def _sums(rows):
-    """``build_entry_sums_dict`` with the budget map its caller must supply.
+def _money(rows):
+    """Return what each of *rows* was to cost and what was used of it, by its key.
 
-    The builder takes ``{transaction_id: resolved amount}`` since plan step
+    Priced as a fragment prices one.
+    """
+    money = {}
+    for row in rows:
+        money.update(money_by_key([row], fragment_basis(row)))
+    return money
+
+
+def _sums(rows):
+    """``build_entry_sums_dict`` with the map of figures its caller must supply.
+
+    The builder takes ``{transaction_id: its figures}`` since plan step
     X-au-c2b -- it read ``txn.estimated_amount``, the COLUMN a derived row does
     not carry -- so every route that renders a cell resolves its rows once and
-    hands the map down.  These tests resolve through the app's own single-set
-    door (:func:`~app.routes._render_helpers.fragment_amounts`) rather than
-    passing a literal, so the figures they assert are the ones the app would
-    show.
+    hands the map down.  These tests resolve through the app's own door
+    (:func:`_money`) rather than passing a literal, so the figures they assert
+    are the ones the app would show.
 
     Args:
         rows: The rows to aggregate.
 
     Returns:
-        The ``{txn_id: sums}`` mapping.
+        ``{txn_id: sums}``: each row here has a part in one paycheck alone.
     """
-    budgets = {}
-    for row in rows:
-        budgets.update(fragment_amounts(row).budgets)
-    return build_entry_sums_dict(rows, budgets, _owners_accounts(rows))
+    sums = build_entry_sums_dict(parts_of(*rows), _money(rows), _owners_accounts(rows))
+    return {part.plan: figures for part, figures in sums.items()}
 
 
 def _lists(rows):
-    """``build_entry_lists_dict`` with the same budget map (see :func:`_sums`).
-
-    **The paycheck SPANS come from the owner's own pay calendar** since
-    pay-calendar plan step C4-a-3, resolved through ``require_period`` rather
-    than assembled from a literal here, so a span read off the stored
-    ``end_date`` column does not have to move again when plan step C4-c dropped
-    it.
-
-    **It is the same construction TWO of the four call sites use, not four**,
-    and saying which is the correction an adversarial review of this step
-    made: ``_render_entry_list`` and ``render_mobile_card`` resolve a period
-    exactly this way, so for those the map here IS the app's.  ``/grid``
-    builds a third construction (``{p.period_id: p for p in ctx.all_periods}``,
-    inside ``grid._rows._build_entry_lists``) and the companion page a fourth
-    (``{view.period.period_id: view.period}``); this helper exercises neither.
-    They answer equal ``DerivedPeriod`` values today -- checked -- so it
-    cannot HIDE a defect in them, but it does not measure them either.  The
-    route-level control for ``/grid``'s own map is
-    :meth:`TestGridPageEntrySums.test_grid_page_shows_progress`.
+    """``build_entry_lists_dict`` with the same map of figures (see :func:`_sums`).
 
     Args:
         rows: The rows to build entry-list contexts for.
 
     Returns:
-        The ``{txn_id: PurchaseList}`` mapping.
+        ``{txn_id: PurchaseList}``, as :func:`_sums` names each.
     """
-    budgets = {}
-    periods = {}
-    for row in rows:
-        budgets.update(fragment_amounts(row).budgets)
-        period = calendar_for(row.pay_period.user_id).require_period(
-            FiledRow.for_row(row),
-        )
-        periods[period.period_id] = period
-    return build_entry_lists_dict(
-        rows, budgets, periods, _owners_accounts(rows),
+    if not rows:
+        return {}
+    lists = build_entry_lists_dict(
+        parts_of(*rows), _money(rows), calendar_for(rows[0].user_id),
+        _owners_accounts(rows),
         # The owner is looking, as on the grid (plan step CC-5-4a-5).
-        rows[0].user_id if rows else None,
+        rows[0].user_id,
     )
+    return {part.plan: purchases for part, purchases in lists.items()}
 
 
 def _create_tracked_txn(seed_user, seed_periods_today, period_index=0,

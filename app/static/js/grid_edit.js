@@ -343,14 +343,16 @@ function renderPopoverContent(popover, html, options) {
 
     // Focus the first box a person can type in: one the bank fills is turned off
     // (ruling#7314), and one under "More options" is not on the screen.  With none,
-    // the card's own first button, so the keyboard is in the card either way.
+    // the card's own first button, so the keyboard is in the card either way.  The
+    // card is left at its top: on a phone the box can be below the part that is
+    // showing, and what stands above it is what the card was opened to read.
     const boxes = popover.querySelectorAll(
         options.focusSelector || 'input[type="number"], input[type="text"], select'
     );
     const firstOpen = Array.from(boxes).find(function(box) {
         return !box.disabled && box.offsetParent !== null;
     }) || popover.querySelector('button:not(:disabled)');
-    if (firstOpen) firstOpen.focus();
+    if (firstOpen) firstOpen.focus({ preventScroll: true });
 
     // Add click-outside listener after a tick to avoid catching the trigger click.
     setTimeout(function() {
@@ -373,6 +375,19 @@ function showPopover(popover, html) {
 }
 
 /**
+ * What a popover's fetch says of where it was opened from: the paycheck of the
+ * cell or the card its trigger is in (says_its_paycheck,
+ * grid/_grid_row_macros.html), so its Save lands there.  A trigger in neither,
+ * on the transfers page, says nothing.
+ */
+function openedFrom(triggerEl) {
+    const query = new URLSearchParams();
+    const cell = triggerEl.closest('[data-shown-in]');
+    if (cell) query.set('shown_in', cell.dataset.shownIn);
+    return query;
+}
+
+/**
  * Open the full edit popover anchored to the cell containing the trigger.
  * Loads the form HTML via fetch and positions the popover below the cell.
  */
@@ -388,7 +403,7 @@ function openFullEdit(txnId, triggerEl) {
     // can abort this one.  Reject non-2xx so a 404/500/login-redirect body is
     // never injected into the card as if it were the edit form.
     activePopoverFetchController = new AbortController();
-    fetch('/transactions/' + txnId + '/full-edit', {
+    fetch('/transactions/' + txnId + '/full-edit?' + openedFrom(triggerEl), {
         headers: { 'HX-Request': 'true' },
         signal: activePopoverFetchController.signal
     })
@@ -425,7 +440,7 @@ function openTransferFullEdit(xferId, triggerEl, legAccountId, paidWaits) {
     activePopoverQuickForm = triggerEl.closest('.txn-quick-edit');
 
     activePopoverFetchController = new AbortController();
-    const query = new URLSearchParams();
+    const query = openedFrom(triggerEl);
     if (legAccountId) query.set('leg_account_id', legAccountId);
     if (paidWaits) query.set('paid_waits', '1');
     fetch('/transfers/' + xferId + '/full-edit?' + query, {
@@ -706,10 +721,11 @@ function revertQuickEditForm(quickForm) {
             );
         }
     } else {
-        const targetDiv = document.getElementById('txn-cell-' + expandBtn.dataset.txnId);
-        if (targetDiv) {
+        const cell = quickForm.closest('[data-shown-in]');
+        if (cell) {
             htmx.ajax('GET', '/transactions/' + expandBtn.dataset.txnId + '/cell', {
-                target: targetDiv,
+                source: cell,
+                target: cell,
                 swap: 'innerHTML'
             });
         }
@@ -726,7 +742,7 @@ document.addEventListener('keydown', function(e) {
     // guard skips this when that file's cell cursor has already opened the
     // same cell, so the card is not opened twice.
     if (e.key === 'Enter' && !e.defaultPrevented
-        && e.target.matches && e.target.matches('.txn-open[data-cell]')) {
+        && e.target.matches && e.target.matches('.txn-open')) {
         e.preventDefault();
         openCellFullEdit(e.target);
         return;
@@ -838,7 +854,7 @@ document.addEventListener('askBeforePaid', function(e) {
  * cursor there: `detail` counts a pointer's clicks, so it has none.
  */
 function amountClicked(e) {
-    const amount = e.target.closest('.txn-open[data-cell]');
+    const amount = e.target.closest('.txn-open');
     if (amount) return amount;
 
     const cell = e.target.closest('.grid-table td.cell');
@@ -855,7 +871,7 @@ function amountClicked(e) {
             least = away;
         }
     }
-    return nearest && nearest.querySelector('.txn-open[data-cell]');
+    return nearest && nearest.querySelector('.txn-open');
 }
 
 // --- Delegated click handlers (CSP-compliant, replaces inline onclick) ---
@@ -869,9 +885,12 @@ document.addEventListener('click', function(e) {
     }
 
     // Open full edit popover (expand button in quick-edit mode, and the
-    // mobile card's Open Full button -- for a transaction or a leg)
+    // mobile card's Open Full button -- for a transaction or a leg -- or
+    // the whole card, for one that opens its popup at a tap: such a card
+    // carries `data-txn-id` where the others carry `data-mobile-txn-id`)
     var editBtn = e.target.closest(
-        '.txn-expand-btn[data-txn-id], .txn-expand-btn[data-xfer-id]');
+        '.txn-expand-btn[data-txn-id], .txn-expand-btn[data-xfer-id], '
+        + '.mobile-txn-card[data-txn-id]');
     if (editBtn) {
         openCellFullEdit(editBtn);
         return;

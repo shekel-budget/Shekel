@@ -1,0 +1,33 @@
+{# WHAT AN UNDO WILL CHANGE, as a dialog over the page it was pressed on (step#7253,
+   ruling#7558): swapped into base.html's #modal-mount and shown by app.js
+   (``data-modal-auto-show``).
+
+   It has no ``id``: htmx gives a new element the classes of one with its id already on the page,
+   and a question opened after another was closed would lose the ``show`` Bootstrap gave it
+   (``_card_window_modal.html``).
+
+   Expected context: accounts/_undo_question_body.html's and _undo_question_form.html's. #}
+<div class="modal fade" tabindex="-1" aria-labelledby="undoQuestionLabel" aria-hidden="true"
+     data-modal-auto-show>
+  <div class="modal-dialog modal-dialog-scrollable modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5 text-break" id="undoQuestionLabel">
+          {{ question.title if question else "Nothing was changed" }}
+        </h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        {% include "accounts/_undo_question_body.html" %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+          {{ "Cancel" if question else "Close" }}
+        </button>
+        {% if question %}
+        {% include "accounts/_undo_question_form.html" %}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>

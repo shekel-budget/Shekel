@@ -260,6 +260,7 @@ class TestTheReadBooksEachLoanOffItsOwnWalk:
             expected = {
                 loan.id: _booked(loan_correction_lines(
                     walk_loan_ledger(loan.id, scenario_id), loan,
+                    scenario_pass(db.session, scenario_id),
                 ))
                 for loan in (first, second)
             }

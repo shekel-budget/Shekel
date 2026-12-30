@@ -21,6 +21,7 @@ from tests._test_helpers import (
     derived_span,
     one_off_row_of,
 )
+from tests.test_routes._drawn_parts import still_unpaid
 
 
 class TestMobilePlanTab:
@@ -320,7 +321,9 @@ class TestMobilePlanTab:
                 plan_expense_row_keys=[rk_exp],
                 plan_matched_by_row_period={
                     (rk_exp.category_id, rk_exp.template_id,
-                     rk_exp.txn_name, period.period_id): [txn_exp],
+                     rk_exp.txn_name, period.period_id): [
+                         still_unpaid(txn_exp, period),
+                     ],
                 },
                 # The Plan row reads its amount off a published map since
                 # plan step X-au-c2b (it read a transient
@@ -329,10 +332,8 @@ class TestMobilePlanTab:
                 # ``SimpleNamespace`` stand-ins and the assertions below are
                 # STRUCTURAL -- which sections render, how many rows -- so what
                 # the map contains is not the subject.
+                entry_sums={},
                 budgets={txn_exp.id: txn_exp.estimated_amount},
-                # What the row RECORDED, beside what it plans (plan step
-                # X-au-c3).  Unsettled here, so it recorded nothing.
-                settled={txn_exp.id: None},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
                         balance=Decimal("3000.00"),
@@ -390,7 +391,9 @@ class TestMobilePlanTab:
                 plan_expense_row_keys=[],
                 plan_matched_by_row_period={
                     (rk_inc.category_id, rk_inc.template_id,
-                     rk_inc.txn_name, period.period_id): [txn_inc],
+                     rk_inc.txn_name, period.period_id): [
+                         still_unpaid(txn_inc, period),
+                     ],
                 },
                 # The Plan row reads its amount off a published map since
                 # plan step X-au-c2b (it read a transient
@@ -399,10 +402,8 @@ class TestMobilePlanTab:
                 # ``SimpleNamespace`` stand-ins and the assertions below are
                 # STRUCTURAL -- which sections render, how many rows -- so what
                 # the map contains is not the subject.
+                entry_sums={},
                 budgets={txn_inc.id: txn_inc.estimated_amount},
-                # What the row RECORDED, beside what it plans (plan step
-                # X-au-c3).  Unsettled here, so it recorded nothing.
-                settled={txn_inc.id: None},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
                         balance=Decimal("3000.00"),
@@ -467,7 +468,9 @@ class TestMobilePlanTab:
                 plan_expense_row_keys=[rk],
                 plan_matched_by_row_period={
                     (rk.category_id, rk.template_id,
-                     rk.txn_name, period.period_id): [txn_a, txn_b],
+                     rk.txn_name, period.period_id): [
+                         still_unpaid(txn_a, period), still_unpaid(txn_b, period),
+                     ],
                 },
                 # The Plan row reads its amount off a published map since
                 # plan step X-au-c2b (it read a transient
@@ -476,13 +479,11 @@ class TestMobilePlanTab:
                 # ``SimpleNamespace`` stand-ins and the assertions below are
                 # STRUCTURAL -- which sections render, how many rows -- so what
                 # the map contains is not the subject.
+                entry_sums={},
                 budgets={
                     txn_a.id: txn_a.estimated_amount,
                     txn_b.id: txn_b.estimated_amount,
                 },
-                # What each row RECORDED, beside what it plans (plan step
-                # X-au-c3).  Both are unsettled, so both recorded nothing.
-                settled={txn_a.id: None, txn_b.id: None},
                 plan_columns={
                     period.period_id: balance_at.GridColumn(
                         balance=Decimal("3000.00"),

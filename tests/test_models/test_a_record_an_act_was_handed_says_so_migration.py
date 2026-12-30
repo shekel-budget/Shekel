@@ -1,10 +1,9 @@
 """Migration ``b5e1d8c3a7f2`` -- a record an act was handed says so.
 
-task#5650 under step#5047, fixing finding#5644.  What the flag changes on the
-screens is ``test_a_handed_record``'s and the Reconcile route's; these cases
-grade the revision's claims about itself: the models build what it built,
-every record it finds reads ``false``, only a record of a transfer may read
-``true``, and the round trip leaves the schema and the rows it found.
+task#5650 under step#5047, fixing finding#5644.  The app reads the flag no more: step#7253's
+``a27c4e9b1f83`` drops it, and every case steps down to below that first.  These cases grade
+the revision's claims about itself: every record it finds reads ``false``, only a record of a
+transfer may read ``true``, and the round trip leaves the schema and the rows it found.
 """
 
 from __future__ import annotations
@@ -16,12 +15,13 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models.statement_match import StatementMatchCreation
 from tests._test_helpers import (
+    a_record_of_what_a_match_made,
     a_match_of_one_purchase,
     create_account_of_type,
     create_transfer,
     generate_row_of,
+    keep_the_version_of_what_a_match_made,
     load_migration_module,
     make_expense_template,
     run_migration_callable as _run,
@@ -34,31 +34,35 @@ _MIGRATION = load_migration_module(
 #: The CHECK the revision adds, by the name PostgreSQL holds it under.
 _ITS_CHECK = "ck_statement_match_creations_inherited_transfer"
 
-#: The scratch schema the models are built into for the comparison.
-_MODEL_SCHEMA = "parity_budget"
+
+@pytest.fixture(name="_below_the_date", autouse=True)
+def _below_the_date_fixture(seed_user):
+    """Every case runs where a record keeps versions and the flag (step#7253)."""
+    assert seed_user
+    keep_the_version_of_what_a_match_made(db.session)
 
 
-def _check(schema="budget"):
-    """The CHECK's definition on *schema*'s creations table, or ``None``."""
+def _check():
+    """The CHECK's definition on the creations table, or ``None``."""
     return db.session.execute(text(
         "SELECT pg_get_constraintdef(c.oid) "
         "  FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid "
         "  JOIN pg_namespace n ON n.oid = t.relnamespace "
-        " WHERE n.nspname = :schema "
+        " WHERE n.nspname = 'budget' "
         "   AND t.relname = 'statement_match_creations' "
         "   AND c.conname = :name"
-    ), {"schema": schema, "name": _ITS_CHECK}).scalar_one_or_none()
+    ), {"name": _ITS_CHECK}).scalar_one_or_none()
 
 
-def _column(schema="budget"):
+def _column():
     """``(is_nullable, data_type, column_default)`` of the flag, or ``None``."""
     found = db.session.execute(text(
         "SELECT is_nullable, data_type, column_default "
         "  FROM information_schema.columns "
-        " WHERE table_schema = :schema "
+        " WHERE table_schema = 'budget' "
         "   AND table_name = 'statement_match_creations' "
         "   AND column_name = 'inherited'"
-    ), {"schema": schema}).one_or_none()
+    )).one_or_none()
     return None if found is None else tuple(found)
 
 
@@ -67,24 +71,18 @@ def _an_act(bundle):
     return a_match_of_one_purchase(bundle)
 
 
-def _a_record(match, **fields):
-    """One record that *match* made a subject, at revision 1.
+def _a_record(match, **columns):
+    """The id of one record that *match* made a subject, at revision 1, its item's too."""
+    if "transfer_id" in columns:
+        columns["created_definition_version_id"] = 1
+    return a_record_of_what_a_match_made(db.session, match, **columns)
 
-    A transfer's carries its definition's revision too, 1 as well
-    (task#5699, ``ck_statement_match_creations_transfer_definition_version``).
-    Developer confirmation 2026-12-22 (rule 5), asked whether to commit this
-    setup change with every assertion unchanged: "Yes, setup only
-    (Recommended)".
-    """
-    if fields.get("transfer_id") is not None:
-        fields["created_definition_version_id"] = 1
-    creation = StatementMatchCreation(
-        match_id=match.id, account_id=match.account_id,
-        user_id=match.user_id, created_version_id=1, **fields,
-    )
-    db.session.add(creation)
-    db.session.flush()
-    return creation
+
+def _says_inherited(record_id):
+    """What the record says of itself, as stored."""
+    return db.session.execute(text(
+        "SELECT inherited FROM budget.statement_match_creations WHERE id = :id"
+    ), {"id": record_id}).scalar_one()
 
 
 def _a_row(bundle):
@@ -112,40 +110,6 @@ def _a_transfer(bundle):
     return transfer
 
 
-class TestTheTables:
-    """The migrated table and the models agree on the column and its CHECK.
-
-    ``scripts/init_database.py`` builds a fresh database from the MODELS and
-    stamps head, while the suite's template replays the chain, so the models
-    are built into a scratch schema and PostgreSQL's own definitions are
-    compared, as ``test_an_act_can_record_the_transfer_it_made_migration``
-    does.
-    """
-
-    def test_the_models_build_what_the_revision_built(self):
-        """NOT NULL, boolean, default false, and the CHECK, read off both builds."""
-        db.session.execute(text(f"CREATE SCHEMA {_MODEL_SCHEMA}"))
-        db.metadata.create_all(
-            bind=db.session.connection().execution_options(
-                schema_translate_map={"budget": _MODEL_SCHEMA},
-            ),
-            tables=[
-                table for table in db.metadata.sorted_tables
-                if table.schema == "budget"
-            ],
-        )
-
-        migrated = (_column(), _check())
-        modelled = (_column(_MODEL_SCHEMA), _check(_MODEL_SCHEMA))
-        db.session.rollback()
-
-        assert migrated == (
-            ("NO", "boolean", "false"),
-            "CHECK (((transfer_id IS NOT NULL) OR (NOT inherited)))",
-        )
-        assert modelled == migrated
-
-
 class TestOnlyATransfersRecordIsInherited:
     """``ck_statement_match_creations_inherited_transfer``: no other record passes on."""
 
@@ -156,7 +120,7 @@ class TestOnlyATransfersRecordIsInherited:
             inherited=True,
         )
 
-        assert record.inherited is True
+        assert _says_inherited(record) is True
 
     def test_a_record_of_a_row_may_not(self, seed_user):
         """A row is never handed on, so the table refuses one that says so."""
@@ -169,20 +133,12 @@ class TestOnlyATransfersRecordIsInherited:
         db.session.rollback()
 
     def test_a_record_written_without_it_is_its_acts_own(self, seed_user):
-        """The one writer states nothing, and the record reads ``False``.
-
-        Read back from the database, not off the staged object, so the
-        server's default is what is graded rather than only the ORM's.
-        """
+        """The one writer states nothing, and the record reads ``False``: the server's default."""
         record = _a_record(
             _an_act(seed_user), transfer_id=_a_transfer(seed_user).id,
         )
-        db.session.commit()
 
-        assert db.session.execute(text(
-            "SELECT inherited FROM budget.statement_match_creations "
-            " WHERE id = :id"
-        ), {"id": record.id}).scalar_one() is False
+        assert _says_inherited(record) is False
 
 
 class TestBothDirections:
@@ -196,21 +152,19 @@ class TestBothDirections:
         which is why the revision's docstring rests the default on no such
         record existing where it runs.
         """
-        row_record = _a_record(
-            _an_act(seed_user), transaction_id=_a_row(seed_user).id,
-        )
-        transfer_record = _a_record(
-            _an_act(seed_user), transfer_id=_a_transfer(seed_user).id,
-            inherited=True,
-        )
-        # Plain values, read while the mapped column exists: the ORM selects
-        # every mapped column on a refresh, so the records cannot be read
-        # back between the two directions.
+        row, transfer = _a_row(seed_user), _a_transfer(seed_user)
         rows = [
-            (row_record.id, row_record.transaction_id, None),
-            (transfer_record.id, None, transfer_record.transfer_id),
+            (_a_record(_an_act(seed_user), transaction_id=row.id), row.id, None),
+            (
+                _a_record(_an_act(seed_user), transfer_id=transfer.id, inherited=True),
+                None, transfer.id,
+            ),
         ]
         held = (_column(), _check())
+        assert held == (
+            ("NO", "boolean", "false"),
+            "CHECK (((transfer_id IS NOT NULL) OR (NOT inherited)))",
+        )
 
         _run(_MIGRATION.downgrade, db.session)
 

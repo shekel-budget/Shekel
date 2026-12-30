@@ -407,7 +407,7 @@ def index():
     show_all = request.args.get("show_all", type=integer_arg) == 1
 
     row_data = _build_grid_row_data(
-        figures.items, ctx.periods, show_all, figures.categories,
+        figures.parts, ctx.periods, show_all, figures.categories,
     )
 
     return render_template(
@@ -482,17 +482,13 @@ def index():
         # rejects.
         today=display_today(),
         all_periods=ctx.all_periods,
-        # The inline purchase list of each envelope card.  It takes
-        # ``ctx.all_periods``, which IS the window ``_read_figures`` loaded the
-        # items by (the pass's ``reported_periods``), so the paycheck spans it
-        # derives cannot cover fewer rows than it is handed, and no second read
-        # stands between the two for a payday write to land in.
+        # The inline purchase list of each envelope card, its paycheck spans
+        # off the pass's own calendar, which the items were loaded by.
         entry_lists=_build_entry_lists(
-            figures.items, figures.amounts.budgets, ctx.all_periods,
+            figures.parts, figures.money, ctx.balance_ctx.calendar(),
             figures.owner,
         ),
         matched_by_row_period=row_data.matched_by_row_period,
-        due_captions=row_data.due_captions,
         # What the C key and the palette's Credit do on each cell drawn (
         # task#3114, ruling#3112): press at once, or open the
         # popover.  The producer the cell fragment asks too

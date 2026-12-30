@@ -126,9 +126,8 @@ session has not. Then hold the work to this brief:
    but for one that moves pinned versions alone, none across a major, and changes no plan record
    (rule 9). Its module docstring states every rule. The queue tests the pull request on top of
    `dev`, and a classifier refusal of the enqueue is a question, never a detour (CLAUDE.md,
-   Multi-session operation). Pushing a branch to back up work is fine. Suite runs need no slot --
-   each gets its own cluster -- but the wrapper names any peer run it can see, and a gating run of
-   yours slows theirs.
+   Multi-session operation). Pushing a branch to back up work is fine. Suite runs need no
+   word to a peer: the computer's test slots share it out between them (`.claude/rules/testing.md`).
 7. **Decide, or ask one of the four kinds.** A design choice is decided and recorded by CLAUDE.md
    rule 8, to the `/design-forks` standard, and so is a task a decision Josh reopened filed
    (`/design-forks` item 6). A question of rule 8's four kinds is always asked, a

@@ -27,7 +27,7 @@ from tests._cards import add_card
 from tests._events import event_of
 from tests._every_balance import every_balance
 from tests._form_controls import enabled_form_controls
-from tests._test_helpers import derived_span, field_is_disabled
+from tests._test_helpers import derived_span, field_is_disabled, row_to_place
 from tests.test_routes._row_cards import placed_one_off, row_card, submit_row_card
 
 from ._helpers import _recurring
@@ -58,7 +58,8 @@ def _pharmacy(seed_user, period, *, paid=True):
 def _another_row_of(row, seed_user, period):
     """A second row of *row*'s item, in *period*, waiting to be paid, committed."""
     placed = place_row_of(
-        row.template, derived_span(period), scenario_id=seed_user["scenario"].id,
+        row.template, derived_span(period),
+        row_to_place(), scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()
     return placed

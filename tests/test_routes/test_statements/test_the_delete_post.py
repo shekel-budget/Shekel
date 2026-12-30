@@ -12,15 +12,19 @@ from app.models.ref import AccountType
 from app.models.statement_import import AccountExternalIdentity, BankStatementLine, StatementImport
 from app.models.transaction import Transaction
 from app.models.user import User, UserSettings
-from app.services import account_service, auth_service, entry_service, statement_match
+from app.services import account_service, auth_service, statement_match
 from app.services.balance_at import BalanceContext
+from app.utils.dates import day_with_year_if_not_this
 from app.utils.log_events import EVT_STATEMENT_IMPORT_DELETED
 from tests import _csv_builder as build
+from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import all_events
 from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_by
 from tests._match_submission import a_submission
 from tests._statement_rows import a_rule
 from tests._test_helpers import create_settled_cash_transaction
+from tests._undo_outcomes import a_match_that_may_not_be_undone
+from tests._undo_question import ask, press, undo
 from tests.test_routes._statement_upload import upload_statement
 
 from ._helpers import (
@@ -28,7 +32,6 @@ from ._helpers import (
     _payload,
     _flash_toasts,
     _delete_form,
-    _delete_form_for,
     _a_loan_account,
     _record_in_a_new_envelope,
 )
@@ -42,13 +45,13 @@ class TestTheDeletePost:
     that reports what was actually removed.
     """
 
-    def _delete(self, client, account_id, import_id, **extra):
-        """POST the delete the way the form does."""
-        return client.post(
-            f"/accounts/{account_id}/statements/delete",
-            data={"import_id": str(import_id), **extra},
-            follow_redirects=True,
-        )
+    def _ask(self, client, account_id, import_id):
+        """Press Delete, and return the question it is answered with."""
+        return ask(client, f"/accounts/{account_id}/statements/delete", import_id=import_id)
+
+    def _delete(self, client, account_id, import_id):
+        """Press Delete, then the question's own button."""
+        return undo(client, f"/accounts/{account_id}/statements/delete", import_id=import_id)
 
     def test_it_deletes_the_import_and_reports_what_went(self, auth_client, seed_user):
         """The happy path, with the counts in the flash."""
@@ -280,18 +283,16 @@ class TestTheDeletePost:
         assert deleted[0].anchors_released == 1
         assert deleted[0].merchants_forgotten == 0
 
-    def test_the_confirmation_previews_the_placements_the_delete_releases(
+    def test_the_question_says_the_placements_the_delete_releases(
         self, auth_client, seed_user,
     ):
         """Plan step ``bank_import:X-gr``, finding **BI-490**.
 
-        The developer ruled 2026-09-11 that the confirmation previews the two
+        The developer ruled 2026-09-11 that the question says the two
         figures the receipt reports.  Same world as the receipt case above:
         deleting the FIRST import releases the later one's placement, so the
-        first's confirmation says so and the later's -- whose delete releases
-        nothing -- does not.  **Then the delete runs and the receipt is
-        graded against the number the confirmation promised**, which is what
-        *from the one read the act counts with* means in a browser.
+        first's question says so and the later's -- whose delete releases
+        nothing -- does not.  Then the delete runs and the receipt says the same.
         """
         upload_statement(auth_client, seed_user["account"].id, _payload())
         first = db.session.query(StatementImport).one()
@@ -306,17 +307,14 @@ class TestTheDeletePost:
             StatementImport.id != first.id,
         ).one()
 
-        body = auth_client.get(
-            f"/accounts/{seed_user['account'].id}/statements"
-        ).get_data(as_text=True)
-
-        promised = (
-            "It also RELEASES the checked balance 1 other import(s) had placed "
-            "on these lines"
+        released = (
+            "It also releases the checked balance 1 other import had placed on these lines, so "
+            "the account has no checked balance from them until a later import places one."
         )
-        assert promised in _delete_form_for(body, first.id)
-        assert "RELEASES the checked balance" not in _delete_form_for(
-            body, later.id,
+        assert released in self._ask(auth_client, seed_user["account"].id, first.id).also
+        assert not any(
+            "checked balance" in said
+            for said in self._ask(auth_client, seed_user["account"].id, later.id).also
         )
 
         response = self._delete(
@@ -330,13 +328,13 @@ class TestTheDeletePost:
             for _, message in toasts
         )
 
-    def test_the_confirmation_previews_the_merchants_the_delete_forgets(
+    def test_the_question_says_the_merchants_the_delete_forgets(
         self, auth_client, seed_user,
     ):
         """The other figure, same ruling, same world as the receipt's case.
 
-        Two merchants named, one answered for: the confirmation says ONE, and
-        the receipt afterwards says the same one.  A confirmation counting the
+        Two merchants named, one answered for: the question says ONE, and
+        the receipt afterwards says the same one.  A question counting the
         merchants the file named would say two.
         """
         upload_statement(auth_client, seed_user["account"].id, _payload([
@@ -349,14 +347,9 @@ class TestTheDeletePost:
         a_rule(seed_user, "Food Lion")
         db.session.commit()
 
-        body = auth_client.get(
-            f"/accounts/{seed_user['account'].id}/statements"
-        ).get_data(as_text=True)
-
         assert (
-            "It also forgets 1 merchant(s) nothing else names and you have "
-            "stated no rule for" in _delete_form_for(body, recorded.id)
-        )
+            "It also forgets 1 merchant nothing else names and you have no rule for."
+        ) in self._ask(auth_client, seed_user["account"].id, recorded.id).also
 
         response = self._delete(
             auth_client, seed_user["account"].id, recorded.id,
@@ -367,35 +360,39 @@ class TestTheDeletePost:
             "1 merchant(s) were forgotten" in message for _, message in toasts
         )
 
-    def test_the_confirmation_says_nothing_about_either_when_neither_would_go(
+    def test_the_question_says_nothing_about_either_when_neither_would_go(
         self, auth_client, seed_user,
     ):
         """Both clauses are conditional, paired with the two cases above.
 
         One import naming no merchant: its delete releases no other
-        placement and forgets no merchant, so neither sentence is on its
-        confirmation -- rendered unconditionally each would promise a zero.
+        placement and forgets no merchant, so neither sentence is in its
+        question -- written unconditionally each would promise a zero.  No match
+        is on its lines, so nothing is listed and no undo is spoken of.
         """
         upload_statement(auth_client, seed_user["account"].id, _payload())
         recorded = db.session.query(StatementImport).one()
         assert db.session.query(Merchant).count() == 0
 
-        body = auth_client.get(
-            f"/accounts/{seed_user['account'].id}/statements"
-        ).get_data(as_text=True)
+        asked = self._ask(auth_client, seed_user["account"].id, recorded.id)
 
-        form = _delete_form_for(body, recorded.id)
-        assert "This removes 2 bank line(s)" in form
-        assert "RELEASES the checked balance" not in form
-        assert "merchant(s) nothing else names" not in form
+        assert asked.title == "Delete the import of statement.csv?"
+        assert asked.button == "Delete the import"
+        assert asked.facts == ["This removes the 2 bank lines only this file shows."]
+        assert asked.groups == EMPTY_DICT
+        assert asked.also == [
+            "This is the last import from that source, so the app also forgets which bank "
+            "account it is, and the next import learns it again.",
+            "To get the lines back, import the file again.",
+        ]
 
-    def test_a_re_imports_confirmation_removes_nothing(self, auth_client, seed_user):
-        """Two imports of one file: each confirmation says 0 lines go.
+    def test_a_re_imports_question_removes_nothing(self, auth_client, seed_user):
+        """Two imports of one file: each question says no line goes.
 
         Plan step ``bank_import:X-f6b-1``, ruling **R-BI10**: both imports
         sighted both lines, so neither holds one alone and deleting either
         removes none.  The FIRST import's ``recorded_count`` is still 2 --
-        which is what its confirmation printed before this step, and what
+        which is what its confirmation printed before that step, and what
         the delete would not have done.  Found by adversarial review
         2026-09-18.
         """
@@ -408,24 +405,15 @@ class TestTheDeletePost:
             db.session.query(StatementImport).order_by(StatementImport.id).all()
         )
 
-        body = auth_client.get(
-            f"/accounts/{seed_user['account'].id}/statements"
-        ).get_data(as_text=True)
+        for doomed in (first, again):
+            asked = self._ask(auth_client, seed_user["account"].id, doomed.id)
+            assert asked.facts == [
+                "Your other imports show every bank line in this file, so none is removed.",
+            ]
+            assert asked.also == EMPTY_LIST
 
-        assert "This removes 0 bank line(s)" in _delete_form_for(body, first.id)
-        assert "This removes 0 bank line(s)" in _delete_form_for(body, again.id)
-        assert "This removes 2 bank line(s)" not in body
-
-    def test_the_page_offers_the_control_with_what_it_would_remove(self, auth_client, seed_user):
-        """The confirmation names what the delete would REMOVE.
-
-        ``recorded_count`` is how many lines the act was the first to sight
-        and ``removes.lines`` is how many it alone holds today; putting the
-        first on a destructive control would state a figure the delete does
-        not perform -- on the one sentence the owner reads before pressing
-        delete.  One import, so the two agree here; the two-import case is
-        ``test_a_re_imports_confirmation_removes_nothing``.
-        """
+    def test_the_page_offers_the_control_and_works_nothing_out_ahead(self, auth_client, seed_user):
+        """The page has the button and no figure of its own: the press asks (step#7253)."""
         upload_statement(auth_client, seed_user["account"].id, _payload())
 
         response = auth_client.get(
@@ -434,7 +422,7 @@ class TestTheDeletePost:
 
         body = response.get_data(as_text=True)
         assert "/statements/delete" in body
-        assert "This removes 2 bank line(s)" in body
+        assert "data-confirm" not in _delete_form(body)
         # **The CSRF token is asserted INSIDE THE DELETE FORM**, not merely
         # somewhere on the page.  The suite sets `WTF_CSRF_ENABLED` False, so
         # a form that lost its token passes every functional test here while
@@ -444,17 +432,9 @@ class TestTheDeletePost:
         # with the delete form's token deleted, because the upload form on the
         # same page carries one; measured by planting it 2026-08-20.
         assert 'name="csrf_token"' in _delete_form(body)
-        assert "goes back to the amount" not in _delete_form(body), "no match is undone"
 
-    def test_it_says_how_many_matches_it_would_undo(self, auth_client, seed_user):
-        """The one LIVE count on the confirmation, and its arm.
-
-        A match can be released independently of its import, so this number is
-        genuinely current where the line count is the act's own history.  The
-        `{% if row.matches_affected %}` arm had no test at all until adversarial
-        review said so -- it is the sentence that warns an owner they are about
-        to undo work they accepted.
-        """
+    def test_it_says_which_matches_it_would_undo(self, auth_client, seed_user):
+        """How many end, and what the coffee he paid goes back to: the amount and day he gave."""
         upload_statement(auth_client, seed_user["account"].id, _payload())
         line = db.session.query(BankStatementLine).first()
         txn = create_settled_cash_transaction(
@@ -471,14 +451,16 @@ class TestTheDeletePost:
         )
         db.session.commit()
 
-        body = auth_client.get(
-            f"/accounts/{seed_user['account'].id}/statements"
-        ).get_data(as_text=True)
+        recorded = db.session.query(StatementImport).one()
+        asked = self._ask(auth_client, seed_user["account"].id, recorded.id)
 
-        assert "undoes 1 accepted match(es)" in body
-        assert "A row of your own goes back to the amount and days you had entered" in (
-            _delete_form(body)
-        )
+        assert asked.facts == [
+            "This removes the 2 bank lines only this file shows, and undoes the 1 match on them.",
+        ]
+        assert asked.groups == {"Back to what you entered": [(
+            "Coffee", f"$25.00, paid {day_with_year_if_not_this(line.posted_on)}",
+            "The same amount and day as the bank's line.",
+        )]}
 
     def test_it_destroys_what_was_created_from_those_lines_and_says_so(
         self, auth_client, seed_user,
@@ -489,13 +471,7 @@ class TestTheDeletePost:
         did, so destroying the line while keeping it leaves a movement in
         the books that nothing accounts for.  It goes with the line -- which
         means this act MOVES MONEY where R-GB said it could not, and both
-        the confirmation and the receipt have to say so.
-
-        **The wording stopped saying *the review* created it at plan step
-        ``bank_import:X-ge``**, and that is a correction rather than a
-        rewording: a row destroyed here may have been filed by a standing
-        RULE at import, which nobody reviewed.  What the sentence must be
-        right about is the count and the figure, and both are unchanged.
+        the question and the receipt name it and its figure.
 
         Driven through the two real POSTs: import, record the `-$25.00` coffee
         line as a purchase in a new envelope, then delete the import.
@@ -523,21 +499,21 @@ class TestTheDeletePost:
             "proves nothing"
         )
 
-        # The CONFIRMATION says it first, on the page that offers the button.
-        listing = auth_client.get(
-            f"/accounts/{seed_user['account'].id}/statements"
-        ).get_data(as_text=True)
-        assert "DESTROYS 2 row(s) created from those lines" in listing
-        assert "-$25.00" in listing
-
+        # The QUESTION says it first.
         recorded = db.session.query(StatementImport).one()
-        response = self._delete(
-            auth_client, seed_user["account"].id, recorded.id,
-        )
+        asked = self._ask(auth_client, seed_user["account"].id, recorded.id)
+        assert asked.groups == {"Removed": [
+            ("Coffee: POINT OF SALE DEBIT L340 COFFEE", "$25.00", "This match made the purchase."),
+            ("Coffee, its envelope", "", "This match made it, and nothing else is in it."),
+        ]}
+        assert asked.is_danger
 
-        body = response.get_data(as_text=True)
-        assert "2 row(s) created from those " in body
-        assert "-25.00" in body
+        response = press(auth_client, asked)
+
+        [(_, receipt)] = _flash_toasts(response.get_data(as_text=True))
+        assert (
+            "Coffee: POINT OF SALE DEBIT L340 COFFEE ($25.00) and the Coffee envelope are removed."
+        ) in receipt
         db.session.expire_all()
         assert not all_events()
         assert db.session.query(Transaction).filter(
@@ -545,71 +521,37 @@ class TestTheDeletePost:
         ).count() == 0
 
     def test_a_blocked_delete_says_so_instead_of_naming_a_destruction(
-        self, auth_client, seed_user,
+        self, auth_client, seed_user, seed_periods,
     ):
         """Found by adversarial security review 2026-08-24, in one edit.
 
-        One refusing release takes the WHOLE import delete down
-        (``_release_matches``), so an import holding a created row the owner
-        has since edited cannot be deleted at all.  A first version of this
-        page went on printing *"DESTROYS 2 row(s) ... worth -$25.00"* over a
-        press that destroys nothing and cannot succeed -- a money figure
-        attached to a no-op, and an import the owner cannot delete until they
-        find the row by hand, which is finding **N-302**'s shape with a
-        confirmation that lies on top of it.
+        One match that may not be undone takes the WHOLE import delete down, so
+        an import holding one cannot be deleted at all: the press is answered
+        with why, no list and no button.  Here undoing the $10.00 rent's match
+        would leave it waiting to be paid on books that open the day it is due.
         """
-        inside = seed_user["bootstrap_period"].start_date + timedelta(days=2)
-        upload_statement(auth_client, seed_user["account"].id, _payload(entries=[
-            (inside, "-25.00", "POINT OF SALE DEBIT L340 COFFEE"),
-        ]))
-        line = db.session.query(BankStatementLine).one()
-        _record_in_a_new_envelope(
-            auth_client, seed_user["account"].id, line,
-            seed_user["categories"]["Groceries"].id,
-        )
-        db.session.expire_all()
-        (filed,) = all_events()
-        entry_service.update_entry(
-            filed.ref,
-            seed_user["user"].id, description="Coffee -- the good beans",
-        )
-        db.session.commit()
+        account, _, _, _ = a_match_that_may_not_be_undone(seed_user, seed_periods)
 
-        listing = auth_client.get(
-            f"/accounts/{seed_user['account'].id}/statements"
-        ).get_data(as_text=True)
-
-        assert "This delete is REFUSED right now" in listing
-        assert "you have edited that row since" in listing
-        assert "DESTROYS" not in listing
-        # ...and the press really is refused, so the page was not being
-        # pessimistic about an act that would have worked.
         recorded = db.session.query(StatementImport).one()
-        body = self._delete(
-            auth_client, seed_user["account"].id, recorded.id,
-        ).get_data(as_text=True)
-        assert "you have edited that row since" in body
+
+        asked = self._ask(auth_client, account.id, recorded.id)
+
+        assert asked.title == "Nothing was changed"
+        assert asked.refusal.startswith("Delete is refused: ")
+        assert "would leave it unpaid, and that is refused" in asked.refusal
+        assert (asked.groups, asked.action) == (EMPTY_DICT, None)
         db.session.expire_all()
         assert db.session.query(StatementImport).count() == 1
 
     def test_an_import_whose_review_created_nothing_says_nothing(self, auth_client, seed_user):
-        """The control: no warning where the delete destroys no record.
-
-        A dialog that always threatened destruction would train the owner to
-        click through the one that means it.
-        """
+        """The control: the receipt speaks of no match and no item where none was undone."""
         upload_statement(auth_client, seed_user["account"].id, _payload())
-
-        listing = auth_client.get(
-            f"/accounts/{seed_user['account'].id}/statements"
-        ).get_data(as_text=True)
         recorded = db.session.query(StatementImport).one()
-        body = self._delete(
-            auth_client, seed_user["account"].id, recorded.id,
-        ).get_data(as_text=True)
 
-        assert "DESTROYS" not in listing
-        assert "the review had created" not in body
+        response = self._delete(auth_client, seed_user["account"].id, recorded.id)
+
+        [(_, receipt)] = _flash_toasts(response.get_data(as_text=True))
+        assert "undone" not in receipt and "removed" not in receipt
 
     def test_the_flash_names_the_matches_and_the_pairing_it_removed(self, auth_client, seed_user):
         """Both conditional arms of the report, which had no test.
@@ -705,9 +647,9 @@ class TestTheDeletePost:
         upload_statement(auth_client, seed_user["account"].id, _payload())
         mine = db.session.query(StatementImport).one()
 
-        response = self._delete(auth_client, second.id, mine.id)
+        asked = self._ask(auth_client, second.id, mine.id)
 
-        assert "no longer there" in response.get_data(as_text=True)
+        assert "no longer there" in asked.refusal
         assert db.session.query(BankStatementLine).count() == 2
 
     def test_a_missing_id_is_refused_by_the_schema(self, auth_client, seed_user):
@@ -736,18 +678,18 @@ class TestTheDeletePost:
         upload_statement(auth_client, seed_user["account"].id, _payload())
 
         recorded = db.session.query(StatementImport).one()
-        response = self._delete(
+        asked = self._ask(
             auth_client, seed_user["account"].id, f" {recorded.id} ",
         )
 
+        assert asked.action is None and asked.refusal is not None
         assert db.session.query(BankStatementLine).count() == 2
-        assert "Deleted the import of" not in response.get_data(as_text=True)
 
     def test_a_refused_delete_leaves_the_pairing_alone(self, auth_client, seed_user):
         """The unit of work is the request, asserted through a real one."""
         upload_statement(auth_client, seed_user["account"].id, _payload())
 
-        self._delete(auth_client, seed_user["account"].id, 999999)
+        assert self._ask(auth_client, seed_user["account"].id, 999999).refusal is not None
 
         assert db.session.query(AccountExternalIdentity).count() == 1
         assert db.session.query(BankStatementLine).count() == 2

@@ -10,7 +10,8 @@ import pytest
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
-from app.routes._render_helpers import fragment_amounts
+from app.routes._render_helpers import fragment_basis
+from app.services.cash_ledger import amounts_by_key
 from app.services.pay_calendar import DerivedPeriod, calendar_for
 
 from tests._events import paid
@@ -20,6 +21,7 @@ from tests._test_helpers import (
     derived_span,
     last_covered_day,
     one_off_row_of,
+    parts_of,
 )
 
 
@@ -212,7 +214,7 @@ class TestMobileCardActionBar:
     the user sees ``[Mark Paid]`` and ``[Open Full]`` directly under
     the tapped card.  (The original ``[Edit Amount]`` button was
     removed in the C3 rebuild, audit item C2: its swap target
-    ``#txn-cell-<id>`` lives inside the CSS-hidden desktop table, so
+    lives inside the CSS-hidden desktop table, so
     the form it loaded was never visible on mobile -- confirmed dead
     live on 2026-06-11 -- and the Open Full action card now carries
     the amount inputs directly.)
@@ -233,7 +235,7 @@ class TestMobileCardActionBar:
         per the existing entries-blueprint precedent); ``Edit Amount``
         stays asserted absent for every render path.
       - The Mark Paid form posts to ``transactions.mark_done`` with
-        the swap target set to the row's ``#txn-cell-<id>``.
+        the swap target set to the card itself.
     """
 
     @staticmethod
@@ -474,7 +476,7 @@ class TestMobileCardActionBar:
         ``render=mobile_card`` field that routes the response to the
         in-place single-card render (+ ``HX-Trigger: balanceChanged``)
         instead of the desktop cell + full-page-reload ``gridRefresh``.
-        The old ``#txn-cell-<id>`` target only existed in the
+        The desktop cell it once targeted only existed in the
         CSS-hidden desktop table on /grid (and not at all on the
         companion page), so the swap was effectively dead before this
         change.
@@ -608,7 +610,7 @@ class TestMobileCardActionBar:
                 (
                     rk.category_id, rk.template_id, rk.txn_name,
                     period.period_id,
-                ): [txn],
+                ): parts_of(txn),
             }
 
             # The card reads its amount off a published ``budgets`` map
@@ -616,29 +618,25 @@ class TestMobileCardActionBar:
             # ``txn.live_estimated_amount`` behind an ``is defined`` guard.
             # Resolved through the app's own door so the figure rendered here
             # is the one the grid would show.
-            # ``settled`` beside it since plan step X-au-c3: the card shows
-            # what a row RECORDED when its money has moved, so the macro takes
-            # both maps and this render supplies both from the same door.
-            amounts = fragment_amounts(txn)
-            budgets, settled = amounts.budgets, amounts.settled
+            budgets = amounts_by_key([txn], fragment_basis(txn))
             tmpl = app.jinja_env.from_string(
                 "{% from 'grid/_grid_row_macros.html'"
                 " import render_row_card %}"
-                "{{ render_row_card(rk, period, matched, {}, budgets, settled,"
+                "{{ render_row_card(rk, period, matched, {}, budgets,"
                 " {}, can_edit, prefix) }}",
             )
             with app.test_request_context("/"):
                 no_prefix = tmpl.render(
                     rk=rk, period=period, matched=matched, budgets=budgets,
-                    settled=settled, can_edit=True, prefix="",
+                    can_edit=True, prefix="",
                 )
                 tp_prefix = tmpl.render(
                     rk=rk, period=period, matched=matched, budgets=budgets,
-                    settled=settled, can_edit=True, prefix="tp",
+                    can_edit=True, prefix="tp",
                 )
                 plan_prefix = tmpl.render(
                     rk=rk, period=period, matched=matched, budgets=budgets,
-                    settled=settled, can_edit=True, prefix="plan",
+                    can_edit=True, prefix="plan",
                 )
 
             assert f'id="card-expansion-{txn.id}"' in no_prefix

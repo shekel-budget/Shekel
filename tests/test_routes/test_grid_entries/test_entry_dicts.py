@@ -8,16 +8,23 @@ from decimal import Decimal
 import pytest
 
 from app.extensions import db
-from app.routes._render_helpers import fragment_amounts
 from app.services.movement_account import owner_accounts
 from app.services.entry_service import build_entry_lists_dict
+from app.services.pay_calendar import calendar_for
 
 from tests._cards import add_card
 from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import paid
-from tests._test_helpers import generate_row_of, make_expense_template
+from tests._test_helpers import generate_row_of, make_expense_template, parts_of
 
-from ._helpers import _sums, _lists, _create_tracked_txn, _create_plain_txn, _add_entry
+from ._helpers import (
+    _add_entry,
+    _money,
+    _create_plain_txn,
+    _create_tracked_txn,
+    _lists,
+    _sums,
+)
 
 
 def _out_of_period(purchase_list):
@@ -261,33 +268,28 @@ class TestBuildEntryListsDict:
             assert _out_of_period(data) == {outside.ref}
             assert inside.ref not in _out_of_period(data)
 
-    def test_a_row_whose_paycheck_the_map_omits_raises(
-        self, app, seed_user, seed_periods_today,
+    @pytest.mark.usefixtures("seed_second_periods")
+    def test_a_row_whose_paycheck_the_calendar_lacks_raises(
+        self, app, seed_user, seed_second_user, seed_periods_today,
     ):
-        """An uncovered paycheck is a KeyError, never a silently absent warning.
+        """An uncovered paycheck is refused, never a silently absent warning.
 
         ``build_entry_lists_dict`` documents this refusal and nothing measured
-        it (adversarial review of plan step C4-a-3).  It is load-bearing prose
-        rather than decoration: ``grid/_rows._build_entry_lists`` argues that its
-        span map and its row set are cut from ONE window *because* passing the
-        narrower visible slice would raise here, and an untested refusal makes
-        that argument unfalsifiable.
-
-        A row missing from the map means the caller built it from a different
-        row set than it is rendering.  Answering an empty warning set instead
-        would drop a warning the screen owes, on a row the app cannot place --
-        the same disposition ``budgets`` takes for a row it did not price.
+        it (adversarial review of plan step C4-a-3).  A list built on a calendar
+        that lacks its envelope's paycheck cannot say which of its purchases are
+        outside it, and answering an empty warning set would drop a warning the
+        screen owes.  The other owner's calendar stands in for one.
         """
         with app.app_context():
             txn, _ = _create_tracked_txn(seed_user, seed_periods_today)
             _add_entry(txn, Decimal("10.00"))
             db.session.commit()
-            budgets = fragment_amounts(txn).budgets
 
-            with pytest.raises(KeyError):
+            with pytest.raises(RuntimeError, match="pay calendar does not hold"):
                 build_entry_lists_dict(
-                    [txn], budgets, {}, owner_accounts(txn.user_id),
-                    txn.user_id,
+                    parts_of(txn), _money([txn]),
+                    calendar_for(seed_second_user["user"].id),
+                    owner_accounts(txn.user_id), txn.user_id,
                 )
 
     def test_envelope_without_entries_still_included(

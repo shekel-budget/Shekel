@@ -19,6 +19,7 @@ from app.schemas.validation._leftover import (
     LEFTOVER_ANSWER_KEY,
     LeftoverAnswerField,
     LeftoverAnswerFieldsMixin,
+    PaycheckAnswerField,
 )
 from app.schemas.validation._next_due import NextDueFieldsMixin
 from app.schemas.validation._recurrence import RecurrenceFormFieldsMixin
@@ -213,3 +214,34 @@ class TemplateLeftoverSchema(RecurrenceFormFieldsMixin, BaseSchema):
     def __init__(self, **kwargs):
         """Build the schema over the answer alone; a field beside it is not read."""
         super().__init__(only=(LEFTOVER_ANSWER_KEY,), **kwargs)
+
+
+class UnplannedCreateSchema(BaseSchema):
+    """What the form that sets money aside for one-time expenses states (step#6129).
+
+    Everything else about the item is the route's to say: it is an expense, in every
+    paycheck, on the account the owner's Budget grid opens on.
+    """
+
+    @pre_load
+    def strip_empty_strings(self, data, **_kwargs):
+        """Drop empty inputs, so a box left empty is refused as one not answered."""
+        return _normalize_empty_inputs(self, data)
+
+    name = fields.String(required=True, validate=validate.Length(min=1, max=200))
+    amount = fields.Decimal(
+        required=True, places=2, as_string=True, validate=validate.Range(min=0),
+    )
+    category_id = RowId(required=True)
+
+    # The ``budget.pay_periods`` id of the first paycheck it is set aside in; the route
+    # refuses one the owner's schedule does not hold.
+    starts_with_period_id = RowId(required=True)
+
+    leftover_answer_id = PaycheckAnswerField(required=True)
+
+
+class AverageTickSchema(BaseSchema):
+    """One tick in the list an owner's average is made of: whether it counts the expense."""
+
+    counted = fields.Boolean(required=True)

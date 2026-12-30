@@ -8,8 +8,8 @@ and neither writes.  The edit door's twin is :func:`tick_edit`
 (task#3142): what the CC tick on a recorded purchase asks of it.  What day a card's own
 charge was charged on (:func:`charged_on`) is the add door's too, and the edit door asks
 what its save leaves of the posting day in one place (:func:`posting_day_update`), a
-corrected date's among it (:func:`day_with_a_new_date`).  :mod:`._doors` reads them all,
-and nothing here reads back.
+corrected date's among it (:func:`day_with_a_new_date`, and :func:`day_beneath_its_line`
+while a bank line is matched).  :mod:`._doors` reads them all, and nothing here reads back.
 
 Architecture:
   - No Flask imports.
@@ -29,7 +29,7 @@ from app.services.card_item import item_kind_of_row
 from app.services.entry_service._refusals import (
     _reject_tick_beside_another_account,
 )
-from app.services.money_moved import Share
+from app.services.money_moved import Share, put_down
 from app.services.movement_account import (
     admitted_purchase_account_id,
     purchase_card,
@@ -402,6 +402,24 @@ def day_with_a_new_date(
     ).observed_on:
         return None
     return given
+
+
+def day_beneath_its_line(entry_id: int, made_on: date) -> SettleDay | None:
+    """Return the posting day a corrected date moves a purchase to, beneath its bank line.
+
+    :func:`day_with_a_new_date` asked of the purchase as it was put down
+    (``money_moved.put_down``).  While a line is matched the line's day is shown, and undoing
+    the match shows this one: $800.00 bought and ticked Jan 6, matched, and put right to
+    Jan 4, is on the statement that closed Jan 5 with the match undone too (step#7253).
+
+    Args:
+        entry_id: The purchase, proven the owner's.
+        made_on: The day it is now said to be bought.
+
+    Returns:
+        The day, or ``None`` where the date moves none.
+    """
+    return day_with_a_new_date(put_down(entry_id), {"purchased_on": made_on})
 
 
 def posting_day_update(

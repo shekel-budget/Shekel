@@ -18,6 +18,7 @@ No Flask import and no write.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -25,19 +26,18 @@ from decimal import Decimal
 from app.models.account import Account
 from app.services.account_projection import is_revolving
 from app.services.card_item import CardItemWords
-from app.services.match_withdrawal import MatchWithdrawal
-from app.services.money_moved import Share, movement_figure_for, purchases_of
+from app.services.money_moved import NamedMatch, Share, movement_figure_for
 from app.services.movement_account import (
     OwnerAccounts,
     PurchaseChoices,
     purchase_card,
     purchase_choices,
 )
-from app.services.pay_calendar import DerivedPeriod
-from app.services.planned_and_spent import PlannedAndSpent, planned_and_spent
-from app.services.transfer_legs import PlanItem
+from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
+from app.services.plan_parts import PartKey, PlanPart
+from app.services.planned_and_spent import PlannedAndSpent
 
-from ._removals import PurchaseControls, purchase_controls
+from ._controls import PurchaseControls, purchase_controls
 
 
 @dataclass(frozen=True)
@@ -63,12 +63,12 @@ class PurchaseLine:  # pylint: disable=too-many-instance-attributes
             (:func:`~app.services.movement_account.purchase_card`), which the card mark
             and the edit form's CC tick are drawn by.  Not ``account_is_card``, which is
             ``True`` for a purchase under a bill that itself lives on the card.
-        out_of_period: Whether it was made outside the paycheck its row is filed in.
+        out_of_period: Whether it was made outside the paycheck its row was planned for.
             Informational, and asked of the day it was BOUGHT: which paycheck it was
             budgeted to is not a question about when the bank took the money.
-        removal: What taking it out of its matches would leave unexplained on the
-            statement screen, by its X or by its CC tick's move, which the list says
-            before the press and posts back with it (rulings **R-CC80**, **R-CC127**).
+        match: The match it is in, or ``None`` for one no bank line is matched to.  Its
+            amount, its posting day, its card and its being there at all are that line's
+            until the match is undone (**ruling#563**).
 
     Pylint: ``too-many-instance-attributes`` (12/7) -- one row of one list, read flat by
     the one template that draws it; each is a mark or a field of that row, and any split
@@ -86,7 +86,7 @@ class PurchaseLine:  # pylint: disable=too-many-instance-attributes
     account_is_card: bool
     on_a_card: bool
     out_of_period: bool
-    removal: MatchWithdrawal
+    match: NamedMatch | None
 
 
 @dataclass(frozen=True)
@@ -132,91 +132,88 @@ class PurchaseList:
 
 
 def build_entry_lists_dict(
-    transactions: list[PlanItem],
-    budgets: dict[int, Decimal],
-    periods: dict[int, DerivedPeriod],
+    parts: Iterable[PlanPart],
+    money: dict[int | tuple[int, int], PlannedAndSpent],
+    calendar: PayCalendar,
     owner: OwnerAccounts,
     viewer_id: int,
-) -> dict[int, PurchaseList]:
-    """Return the :class:`PurchaseList` of every envelope a screen draws, by its row's id.
+) -> dict[PartKey, PurchaseList]:
+    """Return the :class:`PurchaseList` of every envelope a screen draws, by its part.
 
     Drawn with the page rather than fetched by each card: some 10 envelopes over 6
     paychecks was about 60 requests at once, over the entries endpoint's limit of 30 a
     minute, and the cards past it kept their spinner.
 
     **Rows that take no purchase are left out before any question is asked** (finding#2050),
-    so a caller hands over everything it draws, transfer legs included.  What each
-    purchase's X would free is one read for the whole screen
-    (:func:`~app.services.entry_service._removals.purchase_controls`), never one an
+    so a caller hands over everything it draws, transfer sides included.  Which match each
+    purchase is in is one read for the whole screen
+    (:func:`~app.services.entry_service._controls.purchase_controls`), never one an
     envelope.
 
     Args:
-        transactions: The plan items a screen draws; an envelope's purchases and
-            definition loaded or loadable.
-        budgets: ``{row id: resolved amount}`` covering every envelope, from the caller's
-            one :func:`~app.services.cash_ledger.amounts_by_key` call.
-        periods: ``{pay period id: DerivedPeriod}`` covering every envelope's paycheck, as
-            the owner's calendar derives it.
+        parts: What a screen draws; an envelope's definition loaded or loadable.
+        money: ``{row id: its figures}`` covering every envelope, from the caller's
+            one :func:`~app.services.cash_ledger.money_by_key` call.
+        calendar: The rows' owner's pay calendar.
         owner: The rows' OWNER's accounts, never a companion's own (ruling **R-CC11**).
         viewer_id: The SESSION's user, so only the owner's lists name bank lines.
 
     Returns:
-        One list per envelope; empty when there is none.
+        One list per envelope and paycheck; empty when there is none.
 
     Raises:
-        KeyError: An envelope *budgets* or *periods* does not cover: the caller built the
-            map from other rows than it draws, and leaving the warning or the figure out
-            would hide it.  The two are read on separate lines so a traceback says which.
+        KeyError: An envelope *money* does not cover: the caller built the map from other
+            rows than it draws, and leaving the figure out would hide it.
     """
-    envelopes = [txn for txn in transactions if txn.tracks_purchases]
-    controls = purchase_controls(envelopes, viewer_id)
+    envelopes = [part for part in parts if part.item.tracks_purchases]
+    controls = purchase_controls([part.item for part in envelopes], viewer_id)
     return {
-        txn.id: entry_list_view(
-            purchases_of(txn),
-            planned_and_spent(txn, budgets[txn.id]),
-            periods[txn.pay_period_id],
-            purchase_choices(txn, owner),
-            controls[txn.id],
+        part.key: entry_list_view(
+            part,
+            money[part.item.id],
+            calendar,
+            purchase_choices(part.item, owner),
+            controls[part.item.id],
         )
-        for txn in envelopes
+        for part in envelopes
     }
 
 
 def entry_list_view(
-    purchases: list[Share],
+    part: PlanPart,
     money: PlannedAndSpent,
-    period: DerivedPeriod,
+    calendar: PayCalendar,
     choices: PurchaseChoices,
     controls: PurchaseControls,
 ) -> PurchaseList:
     """Return one envelope's :class:`PurchaseList`: the one place a list is made.
 
+    **The list is the part's**: what was bought that counts in its paycheck (step#6533).
+    **The mark over a purchase made outside its paycheck is the envelope's**, asked of the
+    one it was PLANNED for: moving the envelope or the purchase to another changes no day.
+
     Args:
-        purchases: The row's purchases in the order the list shows.  An argument because
-            its two callers load them differently: the refreshed list through the
-            owner-checked :func:`~app.services.entry_service.get_entries_for_transaction`,
-            a page's off the rows it already loaded.
-        money: The row's resolved amount beside everything recorded for it, which is more
-            than *purchases* where one payment closed the envelope.
-        period: The paycheck the row is filed in, as the owner's calendar derives it.
+        part: What the row has in the paycheck the list is opened in.
+        money: What the row was to cost and what was used of it.
+        calendar: The row's owner's pay calendar.
         choices: What the forms offer a purchase under this row, and the accounts its
             purchases were paid from.
-        controls: What the list's controls may do and say, and to whom, covering at least
-            *purchases*: one missing from it raises, since an X that says nothing over a
-            matched purchase is the silent withdrawal ruling **R-CC80** forbids.
+        controls: What the list's controls may do and say, and to whom, read for the rows
+            these purchases are under.
 
     Returns:
         The list.
     """
+    planned_for = calendar.require_period(FiledRow.for_row(part.item))
     return PurchaseList(
         lines=[
             _line(
-                share, choices.by_id[share.side.account_id], period,
-                controls.removals[share.side.id],
+                share, choices.by_id[share.side.account_id], planned_for,
+                controls.matches.get(share.side.id),
             )
-            for share in purchases
+            for share in part.purchases
         ],
-        remaining=-money.variance,
+        remaining=-part.against(money).variance,
         accounts=choices.accounts,
         tick_cards=choices.cards if controls.card_item is None else (),
         owner_viewing=controls.owner_viewing,
@@ -226,15 +223,15 @@ def entry_list_view(
 
 
 def _line(
-    share: Share, account: Account, period: DerivedPeriod, removal: MatchWithdrawal,
+    share: Share, account: Account, planned_for: DerivedPeriod, match: NamedMatch | None,
 ) -> PurchaseLine:
     """Return one purchase as the line its list draws.
 
     Args:
         share: The purchase.
         account: The account it was paid from.
-        period: The paycheck its row is filed in.
-        removal: What taking it out of its matches would leave unexplained.
+        planned_for: The paycheck its row was planned for.
+        match: The match it is in, or ``None``.
 
     Returns:
         The line.
@@ -251,6 +248,6 @@ def _line(
         account_name=account.name,
         account_is_card=is_revolving(account),
         on_a_card=purchase_card(share.plan, account) is not None,
-        out_of_period=not period.covers(share.happened.day),
-        removal=removal,
+        out_of_period=not planned_for.covers(share.happened.day),
+        match=match,
     )

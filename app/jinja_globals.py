@@ -15,13 +15,9 @@ Called from two places:
   1. ``app.create_app()`` once per app construction, after
      ``ref_loader.load(...)`` succeeds, so templates rendered by a
      normal request can read the constants without a database hit.
-  2. ``tests/_seeded_start_states.py::refresh_ref_cache_and_jinja_globals``
-     once per test, after the per-test drop+reclone has truncated
-     ``ref.account_types`` (Phase 3b / C-28 / F-044) and the seed
-     has been re-run with fresh sequence IDs.  Without this re-seat
-     the previously-registered globals would point at IDs that no
-     longer exist and every template referencing one would raise
-     ``UndefinedError``.
+  2. The suite's ``own_database`` fixture (``tests/_app_fixtures.py``)
+     before each test, once it has put the worker's reference ids back,
+     so a global a test changed is never read by the next.
 
 The audit follow-up Commit 6 (F-7) extracted this helper after
 verification showed the conftest copy of the registration list was
@@ -50,6 +46,7 @@ from app.enums import (
     GoalModeEnum,
     IncomeUnitEnum,
     LeftoverAnswerEnum,
+    OneTimeAnswerEnum,
     PaycheckLineKindEnum,
     PeriodPlacementEnum,
     RaiseTypeEnum,
@@ -88,6 +85,13 @@ _REF_ID_GLOBALS: tuple[tuple[Callable[[Enum], int], dict[str, Enum]], ...] = (
     # envelope Paid carries nothing (step#6530).
     (ref_cache.leftover_answer_id, {
         "LEFTOVER_CARRIES_OVER": LeftoverAnswerEnum.CARRIES_OVER,
+    }),
+    # What a one-time expense says of the money set aside for them, for the
+    # line of words on its popup (step#6129).
+    (ref_cache.one_time_answer_id, {
+        "ONE_TIME_COMES_OUT": OneTimeAnswerEnum.COMES_OUT,
+        "ONE_TIME_LEFT_OUT": OneTimeAnswerEnum.LEFT_OUT,
+        "ONE_TIME_ON_TOP": OneTimeAnswerEnum.ON_TOP,
     }),
     # Account type IDs -- all types registered so templates can use
     # integer comparisons instead of string-based name checks.
@@ -240,6 +244,19 @@ _LEFTOVER_SAYS: dict[Enum, str] = {
     ),
 }
 
+#: What each does for the money set aside for one-time expenses (step#6129), which come out
+#: of it by themselves: no purchase is recorded under it.  It is no bill, so it never gives
+#: a bill's answer.
+_LEFTOVER_SET_ASIDE: dict[Enum, str] = {
+    LeftoverAnswerEnum.BACK_TO_CHECKING: (
+        "Carry Forward closes it, and what is left stays in checking."
+    ),
+    LeftoverAnswerEnum.CARRIES_OVER: (
+        "Carry Forward moves what is left into the current paycheck. Marking it Paid "
+        "carries nothing."
+    ),
+}
+
 #: What an envelope of each answer does, after "It normally" on the card of a
 #: paycheck the owner set differently.  A bill's card has no such choice.
 _LEFTOVER_NORMALLY: dict[Enum, str] = {
@@ -265,6 +282,8 @@ class LeftoverChoice(NamedTuple):
         icon: The Bootstrap icon class that goes with its name.
         normally: What an envelope that gives it does, as a verb; ``None`` for
             the bill's answer, which no single paycheck can choose.
+        set_aside: What it does for the money set aside for one-time expenses;
+            ``None`` for the bill's answer, which that money never gives.
     """
 
     id: int
@@ -272,6 +291,7 @@ class LeftoverChoice(NamedTuple):
     says: str
     icon: str
     normally: str | None
+    set_aside: str | None
 
 
 def register_ref_id_globals(app: Flask) -> None:
@@ -279,7 +299,7 @@ def register_ref_id_globals(app: Flask) -> None:
 
     Idempotent: each call overwrites the same set of keys with the
     same values resolved from ``ref_cache``, so repeated invocation
-    (e.g. once per test after a ref-cache reseat) is safe and has
+    (e.g. before each test, with the reference ids it starts on) is safe and has
     no externally observable side effect beyond the final dict
     state.
 
@@ -318,6 +338,7 @@ def register_ref_id_globals(app: Flask) -> None:
         LeftoverChoice(
             ref_cache.leftover_answer_id(member), member.value, says,
             _LEFTOVER_ICONS[member], _LEFTOVER_NORMALLY.get(member),
+            _LEFTOVER_SET_ASIDE.get(member),
         )
         for member, says in _LEFTOVER_SAYS.items()
     )
@@ -339,9 +360,8 @@ def register_pay_calendar_bound_globals(app: Flask) -> None:
 
     Registered UNCONDITIONALLY, unlike :func:`register_ref_id_globals`: these
     are module constants, so there is no ref-cache precondition and no
-    bootstrap window in which they would raise.  That also means the per-test
-    ref-cache reseat does not have to re-run this one -- nothing invalidates
-    a constant.
+    bootstrap window in which they would raise.  That also means the suite does not
+    run this one again before each test -- nothing invalidates a constant.
 
     The names are the browser's half of a three-layer refusal and never the
     guard: the Marshmallow field and the service refuse the same set whatever

@@ -69,6 +69,8 @@ UNSORTED = {
     ("grid/grid.html", "cat in categories"): _BY_CATEGORY,
     ("settings/_pay_periods_manage.html", "row in pp_periods"): _BY_DATE,
     ("templates/form.html", "cat in categories"): _BY_CATEGORY,
+    ("templates/unplanned_form.html", "category in categories"): _BY_CATEGORY,
+    ("templates/unplanned_form.html", "start in starts"): _BY_DATE,
     ("transfers/_transfer_category_and_notes.html", "cat in categories"): _BY_CATEGORY,
     ("transfers/_transfer_full_edit.html", "p in periods"): _BY_DATE,
     ("transfers/form.html", "cat in categories"): _BY_CATEGORY,

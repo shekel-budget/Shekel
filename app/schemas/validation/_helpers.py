@@ -22,7 +22,6 @@ from enum import Enum
 from marshmallow import (
     Schema,
     fields,
-    pre_load,
     validate,
     ValidationError,
     EXCLUDE,
@@ -494,28 +493,19 @@ class BaseSchema(Schema):
 class ShownIds(fields.Field):
     """The rows a page NAMED before a press, as the page posts them back.
 
-    Plan step ``credit_card:CC-5-4a-5``, rulings **R-CC81** / **R-CC127**:
-    *"Each warning also sends back the bank lines it named, and the function
-    compares them with what it would undo."*  The bank lines a withdrawal
-    caption named (``_withdrawal_macros.shown_line_ids``), and since ruling
-    **R-CC131** the purchases a row's delete dialog named.  The page writes
+    The purchases a row's delete dialog named (ruling **R-CC131**).  The page writes
     the ids as one comma-joined value and this reads them back, each through
     :func:`~app.utils.digit_strings.parse_row_id` -- :class:`RowId`'s rule --
     so a submitted id means here what it means at every other door.
 
-    **Declare it ``allow_none``, and the reason is PRESENCE.**  A full-edit
-    popover always posts the field, EMPTY when its captions name no line, and
-    a press that names nothing is a statement (*"A button with no warning sends
-    nothing"*) where a press without the field came from no popover.
-    ``_normalize_empty_inputs`` drops an empty value for a field that is not
-    ``allow_none``, which would erase that difference; for an ``allow_none``
-    field it loads as ``None``, so a page that named nothing reads as present.
-    ``routes._shown_lines`` is the one reader of both answers for the bank
-    lines.
+    **Declare it ``allow_none``, and the reason is PRESENCE.**  The dialog always
+    posts the field, EMPTY for a row holding no purchase, and that is a statement
+    where a press without the field came from no dialog.  ``_normalize_empty_inputs``
+    drops an empty value for a field that is not ``allow_none``, which would erase
+    that difference; for an ``allow_none`` field it loads as ``None``, so a page that
+    named nothing reads as present.
 
-    The ids are OWNER INPUT, never a scope: the save's press only compares
-    them, whole, with the lines a graded save frees (``match_press.Press``:
-    one that reached a match step), and the delete compares the named
+    The ids are OWNER INPUT, never a scope: the delete compares the named
     purchases with the row's own, as a set.
     """
 
@@ -568,25 +558,6 @@ _PAYMENT_FIELDS = frozenset({
     "settled_on_from", "settled_on_to", "balance_answer", "balance_sent_on",
     "balance_sent_amount", "opening_answer_from", "opening_answer_to", "status_id",
 })
-
-
-class ShownLinesSchema(BaseSchema):
-    """A press that posts nothing but the lines its page named.
-
-    The press that loads no other schema to declare :class:`ShownIds` on
-    (plan step ``credit_card:CC-5-4a-5``): the purchase list's X (a DELETE,
-    so the query string).  The transfer instance DELETE reads no field: no
-    template renders it, so every request it takes named nothing.  The
-    transaction DELETE's dialog names its purchases too
-    (``TransactionDeleteSchema``).
-    """
-
-    @pre_load
-    def strip_empty_strings(self, data, **_kwargs):
-        """Map an empty ``shown_lines`` to ``None``: a page that named nothing."""
-        return _normalize_empty_inputs(self, data)
-
-    shown_lines = ShownIds(allow_none=True)
 
 
 def _without_the_undone_payment(data):

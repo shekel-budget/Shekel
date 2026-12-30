@@ -15,29 +15,21 @@ tests/`` came back empty the day C4-a-1 changed the line, so the whole
 **And the first fix was a bare context variable, which an adversarial review
 measured as no fix at all**: Jinja's default ``Undefined`` compares unequal to
 a date WITHOUT raising, so a surface that forgot to publish the payday
-captioned every dated row silently.  The decision is a per-transaction MAP the
-partial INDEXES for exactly that reason, which is this template's standing rule
-for ``budgets``, and
-:meth:`TestTheCaptionMapIsREQUIRED.test_a_render_without_the_map_fails` is what
-holds it -- the property, rather than a paragraph claiming it.
+captioned every dated row silently.  A map each surface published, which raised
+when one did not, held it from then until step#6533.  The cell now asks
+``grid_view_service.due_caption`` of the part it draws, which carries its own
+paycheck, so a surface has nothing to forget.
 
-Four properties:
+Three properties:
 
 * a row due AWAY from its payday is captioned, on BOTH surfaces;
-* a row due ON its payday is NOT, on both -- the assertion that fails when a
-  surface stops publishing the map;
-* a render that publishes no map RAISES rather than captioning everything;
+* a row due ON its payday is NOT, on both;
 * and the page's ``budget.pay_periods`` query count does not grow when the same
   rows are spread across more paychecks, which is what keeps the template off
   the database.
 """
 
 from datetime import date, timedelta
-from decimal import Decimal
-from types import SimpleNamespace
-
-import jinja2
-import pytest
 
 from app.extensions import db
 from tests._test_helpers import (
@@ -229,53 +221,3 @@ class TestThePageAsksTheScheduleNoMoreForMorePaychecks:
         assert len(_pay_period_selects(wide)) == len(
             _pay_period_selects(narrow),
         )
-
-
-class TestTheCaptionMapIsREQUIRED:
-    """A surface that publishes no map RAISES rather than captioning everything.
-
-    **The replacement for a claim, and the claim was measured false.**  The
-    first build of C4-a-1's caption published a bare ``cell_payday`` and its
-    own docstring said a surface forgetting it "must fail rather than draw a
-    caption it cannot justify".  Rendering the real template without it draws
-    the caption on every dated row instead: ``t.due_date != Undefined``
-    evaluates ``True`` and raises nothing.  A per-transaction MAP subscript
-    does raise, which is why ``budgets`` beside it is a map and why the
-    decision is one -- and the property is asserted here rather than described
-    in a comment.
-    """
-
-    def test_a_render_without_the_map_fails(self, app):
-        """``due_captions[t.id]`` on an absent map raises ``UndefinedError``.
-
-        The twin of ``test_a_render_without_the_map_fails_rather_than_falling_back``
-        in ``test_grid_entries/test_grid_page.py::TestTheAmountFenceIsGone``,
-        for the fourth thing this cell draws.  It renders the partial directly
-        rather than through a route, because what is under test is the
-        TEMPLATE's contract: every route that draws it publishes the map, so no
-        route can reach this state and no route test could grade it.
-        """
-        txn = SimpleNamespace(
-            id=1, name="Rent", settled_amount=None,
-            estimated_amount=Decimal("1200.00"), due_date=date(2026, 1, 8),
-            status=SimpleNamespace(is_settled=False, name="Projected"),
-            status_id=99, transfer_id=None,
-            is_expense=True, tracks_purchases=False, notes=None,
-        )
-        template = app.jinja_env.get_template("grid/_transaction_cell.html")
-        with app.test_request_context("/"):
-            with pytest.raises(
-                jinja2.exceptions.UndefinedError, match="due_captions",
-            ):
-                template.render(
-                    txn=txn,
-                    budgets={1: Decimal("1200.00")},
-                    settled={1: None},
-                    retained={1: None},
-                    # What the C key does is read before the caption, at
-                    # the amount's span (task#3114); ``None`` (no
-                    # Credit offered) is a legitimate value, so the render
-                    # reaches the map under test.  Its own absence is graded
-                    # by ``test_c_and_the_palette_press_or_open``.
-                    credit_opens_popover={1: None},
-                )

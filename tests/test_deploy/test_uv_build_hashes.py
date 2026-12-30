@@ -26,7 +26,7 @@ one that knows it and no longer refuses.
 The uv run is the one on PATH.  In CI that is the Dockerfile's: the ``test`` job's
 install-lock puts the uv ``.github/actions/dockerfile-uv`` exports after the venv's ``bin``,
 which holds none, so an update of the Dockerfile's uv that drops or renames the setting fails
-the pull request that brings it.  Locally it is the same one, which ``scripts/test.sh``
+in the merge queue, before it lands.  Locally it is the same one, which ``scripts/test.sh``
 exports and puts there (ruling#4699).
 """
 from __future__ import annotations

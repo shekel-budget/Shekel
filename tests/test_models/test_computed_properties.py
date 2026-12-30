@@ -115,7 +115,7 @@ class TestTransactionEffectiveAmount:
         readers are all settled-only, which reached a Projected row's plan only
         through the fall-through that step deleted (finding **BAL-465**).  The
         producer for what a row that has NOT settled contributes is
-        :func:`~app.services.cash_ledger._amounts._contribution_of`, and it always was;
+        :func:`~app.services.cash_ledger._amount_source._contribution_of`, and it always was;
         the figure asserted is unchanged, and so is the rule under test.  It is
         asked of the set door, ``contributions_by_key``, with the row a set of
         one since step#4093 (ruling#4123: callers price a set).

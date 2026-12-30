@@ -106,10 +106,13 @@ from ._migrations import (
 )
 from ._sides_with_no_day import plant_sides_with_no_day
 from ._step_downs import (
+    a_record_of_what_a_match_made,
     have_each_opening_state_itself,
     let_a_due_date_be_empty,
     give_the_bill_row_its_day_back,
+    keep_the_version_of_what_a_match_made,
     with_the_bill_rows_day_back,
+    with_the_version_of_what_a_match_made,
     require_a_due_date_again,
     step_down_through_the_old_credit_drop,
     step_down_through_the_payment_rule,
@@ -155,6 +158,7 @@ from ._rows import (
     generate_row_of,
     one_off_row_of,
     generate_transfer_of,
+    row_to_place,
     _the_one_row_the_engine_writes,
     unheld_status_id,
 )
@@ -187,6 +191,7 @@ from ._anchors import (
     assert_pay_period_invariants,
 )
 from ._prices_and_rules import (
+    money_of,
     priced_alone,
     resolved_amount,
     state_template_price,
@@ -270,6 +275,7 @@ from ._read_passes import (
     read_pass_over_paydays,
     read_pass,
     outstanding_set_of,
+    parts_of,
     counting_calls,
     recording_folds,
     counting_read_passes,
@@ -297,6 +303,7 @@ from ._matches import (
     a_match_of,
     a_match_of_one_purchase,
     match_two_lines,
+    matches_hydrated,
 )
 from ._amount_bases_and_stubs import (
     rendered_transfer_amount,

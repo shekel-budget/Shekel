@@ -215,11 +215,11 @@ _NON_INTEGER_FIELD_FACTORIES = frozenset({
 #: ::test_a_raise_id_is_read_as_every_row_id_is`` (``007``, ``""``, ``-5`` and
 #: ``1.9`` refused) rather than granted by this listing.
 #: **``ShownIds`` is here on ``PurchaseDestination``'s terms** (plan step
-#: ``credit_card:CC-5-4a-5``, ruling **R-CC127**): it carries the BANK LINE
-#: ids a popover's caption named, comma-joined in one value, and returns a
+#: ``credit_card:CC-5-4a-5``, ruling **R-CC131**): it carries the purchase
+#: ids a delete dialog counted, comma-joined in one value, and returns a
 #: ``frozenset`` -- so it cannot derive from ``RowId`` without lying about its
 #: return type, and :meth:`TestNoIdFieldWasMissed
-#: ::test_the_shown_lines_field_is_strict_about_the_ids_it_carries` asserts
+#: ::test_the_shown_ids_field_is_strict_about_the_ids_it_carries` asserts
 #: the strictness on every id inside it directly.
 #: **``RepeatsOnField`` holds a TOKEN, never an id** (plan step
 #: recurrence:R8-c): the "repeating on" control posts the empty string, a
@@ -262,6 +262,7 @@ _NON_INTEGER_FIELD_SPELLINGS = frozenset({
 #: the shared ``_RefEnumField`` base.  ``LeftoverAnswerField`` (step#6530)
 #: layers the same on ``RowId`` itself, since it hands back the id, and
 #: ``PaycheckAnswerField`` narrows it to the answers one paycheck may give.
+#: ``OneTimeAnswerField`` (step#6129) takes the shared base.
 #:
 #: **The base itself is deliberately absent.**  No schema declares a field as
 #: ``_RefEnumField`` -- it has no ``_member_for`` -- so listing it would
@@ -274,7 +275,7 @@ _NON_INTEGER_FIELD_SPELLINGS = frozenset({
 #: be a way to smuggle a lax field past the gate.
 _STRICT_ROW_ID_SPELLINGS = frozenset({
     "RowId", "RecurrenceUnitField", "PeriodPlacementField",
-    "LeftoverAnswerField", "PaycheckAnswerField",
+    "LeftoverAnswerField", "PaycheckAnswerField", "OneTimeAnswerField",
 })
 
 

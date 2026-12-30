@@ -40,7 +40,6 @@ from app.services.cash_flow_set import (
     load_plan_items,
 )
 from app.services.transfer_legs import cell_key
-from app.utils.amount_relationships import transfer_period_load_option
 from tests._empty import EMPTY_LIST
 from tests._events import bought, paid, transferred
 from tests._test_helpers import (
@@ -111,7 +110,7 @@ def _scope(seed_user, window, band, *, expenses_only=False, cash_flow=None):
         window=window,
         band=band,
         expenses_only=expenses_only,
-        money_on_balance=False,
+        money_on=(),
     )
 
 
@@ -243,7 +242,6 @@ class TestEveryScopePartOnBothTables:
                 _scope(seed_user, state["window"], band,
                        expenses_only=expenses_only),
                 (),
-                (),
             )
 
             expected_rows = sorted(state["rows"][name] for name in row_names)
@@ -276,7 +274,7 @@ class TestEveryScopePartOnBothTables:
 
             holding_money, closed = (
                 _keys(load_plan_items(
-                    _scope(seed_user, Paychecks((here.id,)), band, expenses_only=True), (), (),
+                    _scope(seed_user, Paychecks((here.id,)), band, expenses_only=True), (),
                 ))
                 for band in (PlanBand.HOLDS_MONEY, PlanBand.SETTLED)
             )
@@ -314,9 +312,9 @@ class TestEveryScopePartOnBothTables:
                 PlanBand.BALANCE_CONTRIBUTING,
             )
 
-            assert _keys(load_plan_items(scope, (), ())) == EMPTY_LIST
+            assert _keys(load_plan_items(scope, ())) == EMPTY_LIST
             assert _keys(load_plan_items(
-                replace(scope, money_on_balance=True), (), (),
+                replace(scope, money_on=(seed_user["account"].id,)), (),
             )) == [from_checking.id]
 
     @pytest.mark.parametrize("band", [
@@ -329,6 +327,7 @@ class TestEveryScopePartOnBothTables:
 
         It is unpaid and on no account of checking's set, so the list of what is unpaid
         there does not hold it: the scope that asks for money on checking draws it once.
+        One that asks for two accounts' money draws what either paid for (step#5116).
         """
         with app.app_context():
             here = seed_periods[0]
@@ -350,10 +349,17 @@ class TestEveryScopePartOnBothTables:
             db.session.commit()
             scope = _scope(seed_user, Paychecks((here.id,)), band)
 
-            assert _keys(load_plan_items(scope, (), ())) == [on_checking.id]
+            assert _keys(load_plan_items(scope, ())) == [on_checking.id]
+            for money_on in (
+                (seed_user["account"].id,), (seed_user["account"].id, savings.id),
+                (savings.id, seed_user["account"].id),
+            ):
+                assert _keys(load_plan_items(
+                    replace(scope, money_on=money_on), (),
+                )) == [envelope.id, on_checking.id]
             assert _keys(load_plan_items(
-                replace(scope, money_on_balance=True), (), (),
-            )) == [envelope.id, on_checking.id]
+                replace(scope, money_on=(savings.id,)), (),
+            )) == [on_checking.id]
 
 
 class TestTheAttributionSpan:
@@ -401,7 +407,6 @@ class TestTheAttributionSpan:
                     PlanBand.EVERY,
                 ),
                 (),
-                (),
             )
 
             assert _keys(items) == [
@@ -442,7 +447,7 @@ class TestTheAttributionSpan:
                     {"period": seed_second_periods[2].id, "transfer": transfer.id},
                 )
                 db.session.commit()
-                return load_plan_items(_scope(seed_user, span, PlanBand.EVERY), (), ())
+                return load_plan_items(_scope(seed_user, span, PlanBand.EVERY), ())
 
             assert seed_second_periods[2].start_date == late.start_date
             assert _keys(stray(create_settled_transfer(
@@ -490,7 +495,6 @@ class TestTheDrawnSpan:
                     PlanBand.BALANCE_CONTRIBUTING,
                 ),
                 (),
-                (),
             )
 
             assert _keys(items) == [row.id for row in rows[:2]]
@@ -521,7 +525,6 @@ class TestTheDrawnSpan:
                     PlanBand.BALANCE_CONTRIBUTING,
                 ),
                 (),
-                (),
             )
 
             assert _keys(items) == [(inside.id, checking.id)]
@@ -548,7 +551,7 @@ class TestTheListsOrder:
             window = Paychecks((seed_periods[0].id, seed_periods[1].id))
 
             items = load_plan_items(
-                _scope(seed_user, window, PlanBand.EVERY), (), (),
+                _scope(seed_user, window, PlanBand.EVERY), (),
             )
 
             assert _keys(items) == [first.id, second.id]
@@ -588,7 +591,7 @@ class TestTheListsOrder:
             window = Paychecks((seed_periods[0].id, seed_periods[1].id))
 
             items = load_plan_items(
-                _scope(seed_user, window, PlanBand.EVERY), (), (),
+                _scope(seed_user, window, PlanBand.EVERY), (),
             )
 
             assert _keys(items) == [
@@ -604,23 +607,22 @@ class TestWhatTheLoaderIssues:
         with app.app_context():
             scope = _scope(seed_user, Paychecks(()), PlanBand.EVERY)
             items, statements = capture_sql_statements(
-                lambda: load_plan_items(scope, (), ()),
+                lambda: load_plan_items(scope, ()),
             )
             assert items == EMPTY_LIST
             assert statements == EMPTY_LIST
 
-    def test_each_table_takes_the_loads_its_screen_names_and_no_other(
+    def test_a_row_takes_the_loads_its_screen_names_and_a_transfer_none(
         self, app, seed_user, seed_periods,
     ):
-        """A row and a transfer come back with what the screen named loaded, and nothing more.
+        """A row comes back with what the screen named loaded, a transfer with nothing more.
 
         What pricing reads is the amount model's to load (task#4569,
         ruling#4121), so the loader adds no load of its own to either
         table: it applied a transfer's whole pricing chain to every screen
         until that task.  Asked for nothing, a row's definition and a
         transfer's definition and period stay unloaded; asked for a row's
-        definition and a transfer's period (the dashboard's two reads of
-        that kind), exactly those load, and what pricing reads beneath the
+        definition, exactly that loads, and what pricing reads beneath the
         definition does not.  The session is emptied before each load, so
         neither inherits the other's loaded state.  Both are paid: an unpaid one
         comes with its definition, from the pass's one list (step#5219).
@@ -639,7 +641,7 @@ class TestWhatTheLoaderIssues:
             scope = _scope(seed_user, Paychecks((period.id,)), PlanBand.EVERY)
 
             db.session.expunge_all()
-            [row, side] = load_plan_items(scope, (), ())
+            [row, side] = load_plan_items(scope, ())
             assert {"template", "entries"} <= inspect(row).unloaded
             assert {"template", "pay_period"} <= inspect(side.transfer).unloaded
 
@@ -647,15 +649,13 @@ class TestWhatTheLoaderIssues:
             [row, side] = load_plan_items(
                 scope,
                 (joinedload(Transaction.template),),
-                (transfer_period_load_option(),),
             )
             assert "template" not in inspect(row).unloaded
             assert "entries" in inspect(row).unloaded
             assert {"amount_versions", "salary_profiles"} <= (
                 inspect(row.template).unloaded
             )
-            assert "pay_period" not in inspect(side.transfer).unloaded
-            assert "template" in inspect(side.transfer).unloaded
+            assert {"template", "pay_period"} <= inspect(side.transfer).unloaded
 
     def test_side_records_load_every_sides_record_in_one_more_statement(
         self, app, seed_user, seed_periods,
@@ -683,12 +683,12 @@ class TestWhatTheLoaderIssues:
 
             db.session.expunge_all()
             [plain], plain_load = capture_sql_statements(
-                lambda: load_plan_items(scope, (), ()),
+                lambda: load_plan_items(scope, ()),
             )
             _record, plain_read = capture_sql_statements(lambda: plain.record)
             db.session.expunge_all()
             [loaded], loaded_load = capture_sql_statements(
-                lambda: load_plan_items(scope, (), (), side_records=True),
+                lambda: load_plan_items(scope, (), side_records=True),
             )
             record, loaded_read = capture_sql_statements(lambda: loaded.record)
 

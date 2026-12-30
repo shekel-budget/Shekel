@@ -23,10 +23,8 @@ from app.models.account import AccountAnchorHistory
 from app.services.bank_file_coverage import covered_runs
 from app.services.statement_import import (
     bank_levels,
-    bank_record,
     delete_import,
     fold_bank_balances,
-    import_history,
 )
 from app.services.statement_import._anchor import LineChange
 from app.services.statement_import._balance import (
@@ -290,11 +288,10 @@ class TestAnImportWithdrawsOnlyWhatItUndercuts:
 
 
 class TestADeleteWithdrawsByTheSameRule:
-    """Through the delete door, against the confirmation it previews with."""
+    """Through the delete door."""
 
     def test_deleting_an_older_file_across_a_gap_keeps_the_newer_balance(self, seed_user):
-        """March goes and August's 1,985.00 stands; the confirmation had
-        promised that nothing else would be withdrawn."""
+        """March goes and August's 1,985.00 stands."""
         user_id, account_id = seed_user["user"].id, seed_user["account"].id
         older = _upload(
             seed_user, [_MARCH_1, _MARCH_5], "470.00", "03/05/2026",
@@ -303,16 +300,9 @@ class TestADeleteWithdrawsByTheSameRule:
         _upload(
             seed_user, _AUGUST, "1985.00", "08/21/2026", proved_from="2000.00",
         )
-        previewed = {
-            row.import_id: row.removes.anchors
-            for row in import_history(
-                user_id, account_id, bank_record(account_id),
-            ).records
-        }
 
         removal = delete_import(older.import_id, user_id, account_id)
 
-        assert previewed[older.import_id] == 0
         assert removal.anchors_released == 0
         assert _standing(seed_user) == {
             date(2026, 8, 21): Decimal("1985.00"),
@@ -321,7 +311,7 @@ class TestADeleteWithdrawsByTheSameRule:
     def test_deleting_lines_inside_the_stretch_still_withdraws_it(self, seed_user):
         """The control: 03-01..03-10 and then 03-11..03-20 are one stretch, so
         the later file's 955.00 rests on the lines the delete removes, and
-        the confirmation says one placement goes."""
+        goes with them."""
         user_id, account_id = seed_user["user"].id, seed_user["account"].id
         earlier = _upload(
             seed_user, [_MARCH_1, _MARCH_5, _MARCH_10],
@@ -335,16 +325,9 @@ class TestADeleteWithdrawsByTheSameRule:
             ],
             "955.00", "03/20/2026", proved_from="965.00",
         )
-        previewed = {
-            row.import_id: row.removes.anchors
-            for row in import_history(
-                user_id, account_id, bank_record(account_id),
-            ).records
-        }
 
         removal = delete_import(earlier.import_id, user_id, account_id)
 
-        assert previewed[earlier.import_id] == 1
         assert removal.anchors_released == 1
         assert _standing(seed_user) == EMPTY_DICT
 
@@ -361,16 +344,9 @@ class TestADeleteWithdrawsByTheSameRule:
             seed_user, [_MARCH_1, _MARCH_5, _MARCH_10, _MARCH_12],
             "962.00", "03/12/2026", proved_from="1000.00",
         )
-        previewed = {
-            row.import_id: row.removes.anchors
-            for row in import_history(
-                user_id, account_id, bank_record(account_id),
-            ).records
-        }
 
         removal = delete_import(mistaken.import_id, user_id, account_id)
 
-        assert previewed[mistaken.import_id] == 0
         assert removal.anchors_released == 0
         assert _standing(seed_user) == {date(2026, 3, 10): Decimal("965.00")}
         assert fold_bank_balances(
@@ -403,16 +379,9 @@ class TestADeleteWithdrawsByTheSameRule:
         assert third.anchors_released == 0
         emptied = delete_import(first.import_id, user_id, account_id)
         assert (emptied.lines_removed, emptied.anchors_released) == (0, 0)
-        previewed = {
-            row.import_id: row.removes.anchors
-            for row in import_history(
-                user_id, account_id, bank_record(account_id),
-            ).records
-        }
 
         removal = delete_import(third.import_id, user_id, account_id)
 
         assert removal.lines_removed == 2
-        assert previewed[third.import_id] == 1
         assert removal.anchors_released == 1
         assert _standing(seed_user) == EMPTY_DICT

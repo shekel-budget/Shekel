@@ -26,6 +26,7 @@ from tests._test_helpers import (
     one_off_row_of,
     resolved_amount,
     leftover_answer_for,
+    row_to_place,
 )
 from tests._test_helpers import clear_the_schedule
 
@@ -59,9 +60,8 @@ def _place_kindle(seed_user, period, *, due_date=None, amount="162.25"):
             amount=Decimal(amount),
             category_id=seed_user["categories"]["Groceries"].id,
         ),
-        derived_span(period),
+        derived_span(period), row_to_place(due_date=due_date),
         scenario_id=seed_user["scenario"].id,
-        due_date=due_date,
     )
     db.session.commit()
     return row

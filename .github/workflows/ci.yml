@@ -1,11 +1,26 @@
 # Shekel Budget App -- Continuous Integration
 #
-# Eight jobs grade a pull request, and a ninth -- lint-and-test -- answers
-# for the seven it needs (polyglot-lint is a required check of its own).
-# Every pull request runs every one of them: ruling balance:R-BAL399 deleted
-# the scope that let a change set touching only planning documents skip lint
-# and the shards.
+# A first job says what the run owes, nine grade it, and lint-and-test
+# answers for all of those but polyglot-lint, a required check of its own.
 #
+# EACH SET OF FILES IS GRADED IN FULL ONCE, by the merge queue's run on the
+# exact merge that lands (step#7592; tools/ci/owed.py holds the rule and
+# which jobs each answer leaves out):
+#
+#   a pull request into dev or main    owed, landing, tax-law, polyglot-lint
+#   a queue group of files that have   those and image
+#   landed already (a release, its
+#   resync)
+#   any other queue group, and a       every job
+#   pull request into another branch
+#
+# A resync queued behind a card that has not landed is an "other" group: no
+# branch holds those files yet.
+#
+# Nothing here reads which files a change touches (ruling balance:R-BAL399
+# deleted the scope that did): only which commit already held them all.
+#
+#   owed           says which of the three the run is.
 #   landing        refuses a merge writing a ship marker the one write rule
 #                  forbids, or changing what production runs and writing
 #                  none (tools/quill/landing.py; step 4e).
@@ -14,31 +29,27 @@
 #                  the app (step 4c).
 #   lint           every pylint floor and the checker tests (steps 5-5c).
 #   tests-lint     refuses a lint fault a change adds to tests/ (step 5d).
-#   test           the suite in six shards, each on its own runner through
-#                  ``scripts/test.sh`` (steps 5c2-7b), and the rehearsal kit's
-#                  cluster tests on one of them (step 7c).
+#   test           the suite in twelve shards, each on its own runner through
+#                  ``scripts/test.sh`` (steps 5c2-7b).
+#   rehearsal      the release rehearsal kit's tests on real private clusters
+#                  (step 7c).
 #   image          builds the app image from the Dockerfile, never pushed,
 #                  checks what it holds, and deploys it three ways: from
 #                  scratch, over main's release, which it builds from main's
 #                  commit, and by a restore (step 8).
-#   polyglot-lint  the non-Python linters (its own check).
+#   polyglot-lint  the non-Python linters, and the tests of what says which
+#                  jobs a run may leave out (its own check, never left out).
 #   lint-and-test  the check the ``dev`` and ``main`` rulesets require.  It
-#                  NEEDS the first seven and runs ``if: always()``, because a
-#                  SKIPPED required check counts as passing and a job that
-#                  merely depended on a failed shard would be skipped --
-#                  green.  tools/ci/ci_verdict.py judges every result.
+#                  NEEDS all the others but polyglot-lint and runs
+#                  ``if: always()``, because a SKIPPED required check counts
+#                  as passing and a job that merely depended on a failed
+#                  shard would be skipped -- green.  tools/ci/ci_verdict.py
+#                  judges every result, and is red unless exactly the jobs
+#                  the run owes passed and exactly the rest were skipped.
 #
-# WHY SEVERAL JOBS AND NOT ONE (plan step bank_import:X-gy, ledger BI-496,
-# rulings R-BI38..R-BI41).  One job ran for 41-61 min, 35-52 of them the
-# suite, because the hosted runner is CPU-BOUND: 4 vCPUs that are 2 physical
-# cores with SMT, each 1.2-2.1x slower than the developer's cores, under
-# ``pytest.ini``'s ``-n 12``.  Measured 2026-09-22 in a matched A/B on the
-# runner itself (draft PR #447, runs 35803297014, 35806759874, 35808935180):
-# two or four postgres clusters per runner gained 0-7% over one, PGDATA on
-# tmpfs 2-11%, and scripts/test.sh's cluster (socket, baked image, its flags)
-# 8-15% over the TCP service container, while per-test wall clock scaled with
-# the worker count.  More CPUs is the lever, so the suite is split across
-# runners; six shards at ``-n logical`` ran 6.4-9.7 min each.
+# WHY SEVERAL JOBS AND NOT ONE (rulings R-BI38..R-BI41): the hosted runner is
+# CPU-bound, so more CPUs is the lever and the suite is split across runners.
+# The measurements are docs/testing-standards.md's, Test Run Guidelines.
 #
 # THE STEP NUMBERS are kept from the single-job era, on the same steps, because
 # .pre-commit-config.yaml and pytest.ini cite them.  Every job that runs
@@ -56,41 +67,35 @@
 # rounded up to a whole five minutes, so a stalled job is cancelled (the
 # verdict reads a cancelled grader as red, tools/ci/ci_verdict.py) rather
 # than holding a pull request's check, which its enqueue waits on, for
-# GitHub's default of 360 minutes (run 38541852835, 2026-10-14: a shard still
-# crawling when it was cancelled by hand at 37.9 min).  The merge queue
-# already drops a group whose checks take 60 minutes (rulesets dev-queue and
-# main-queue).  The longest runs, each job's on its own limit's line, are
+# GitHub's default of 360 minutes.  The merge queue already drops a group
+# whose checks take 60 minutes (rulesets dev-queue and main-queue).  The longest runs, each job's on its own limit's line, are
 # every successful job of every run of this workflow GitHub holds, created
-# 2026-12-11 (the repository's move) to 2026-12-22, 3:27 PM EST (287 runs,
-# every attempt, read from its jobs API; a job listed again, unchanged, under
-# a re-run attempt counts once), and every successful job of the copy in this
+# 2026-12-11 (the repository's move) to 2026-12-29, 5:52 PM EST (every
+# attempt, read from its jobs API; a job listed again, unchanged, under a
+# re-run attempt counts once), and every successful job of the copy in this
 # project's own Gitea, on its six CI machines, 2026-12-21 and 22, to the first
 # run green on both hosts at one commit (25f92ae51; task#5147, task#5997).
-# There a job's first request for an input a push has just pinned waits for
-# the server of CI's inputs to fetch it, for at most 10 minutes, which no
-# limit allows for: the filler stored each new image in 4.7-6.4 s and
-# Debian's packages in 5.4-18.1 s (its journal, 2026-12-19 to 21), inside
-# every limit's margin, and an input it cannot fetch is refused at the 10
-# minutes, a red job either way.
+# The four jobs step#7592 made or remade (owed, tools, test and rehearsal)
+# are measured as they are now: the three attempts of run 52624487022 on
+# GitHub, 2026-12-29, every job of each green, 15.1-16.7 min in all.
+#
+# On the copy a job's first request for an input a push has just pinned
+# waits for the server of CI's inputs to fetch it: under 20 s in its journal
+# of 2026-12-19 to 21, inside every limit's margin, and refused at 10 minutes
+# when it cannot, a red job either way.
 
 name: CI
 
 # ── Triggers ──────────────────────────────────────────────────────
-# Run on pushes to main and on all pull requests.  An open PR (open it
-# as a draft early for pre-merge feedback) runs this check on every
-# push to its branch, and the rulesets on dev and main require that
-# check green before merge.  ``push`` is intentionally NOT
-# extended to dev: dev work is already covered by the pull_request
-# trigger, and listing dev here double-runs CI (push + pull_request)
-# on every PR'd dev push for zero added coverage.
-#
-# ``merge_group`` is what GitHub's merge queue runs the required checks on:
+# Every pull request, on every push to its branch: the rulesets on dev and
+# main require its check green before the queue takes it.  And
+# ``merge_group``, what GitHub's merge queue runs the required checks on:
 # since 2026-10-19 dev and main each take a change only through a queue
-# (rulesets ``dev-queue`` and ``main-queue``, ruling R-BAL322), and each
-# queued group is a change set of its own, checked like a pull request.
+# (rulesets ``dev-queue`` and ``main-queue``, ruling R-BAL322).
+#
+# No push to either: what a push brings, its queue's run has just graded, at
+# that very commit.  The record of what main took is that run.
 on:
-  push:
-    branches: [main]
   pull_request:
   merge_group:
 
@@ -107,43 +112,62 @@ permissions:
 # A push to a pull request's branch cancels the run of the head it replaced,
 # whose merge no one can land any more: on the six CI machines of the
 # project's own computer that run would hold machines the new one waits for
-# (task#5147).  Every other run, a push to main's or a queue group's, is a
-# group of its own, named by its run's id, so nothing cancels it: the queue
-# lands a group on its checks, and a run of main's is the record of what main
-# took.  The prefixes keep a pull request's number from naming a run's id.
+# (task#5147).  A queue group's run is a group of its own, named by its run's
+# id, so nothing cancels it: the queue lands a group on its checks.  The
+# prefixes keep a pull request's number from naming a run's id.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && format('pull-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: true
 
 # ── The process clock, for every job ─────────────────────────────
 env:
-  # ── The process clock is skewed off the app's ON PURPOSE ──────
-  # ``date.today()`` reads the PROCESS timezone; the app's civil day is
-  # ``app.utils.dates.display_today()`` (America/New_York).  The image pins
-  # ``TZ=America/New_York`` (its Dockerfile), so production and the dev stack
-  # run it, and a test that mixes the two passes everywhere a human runs it
-  # and fails only here --
-  # and, before this line, only for the four hours a night UTC and Eastern
-  # disagreed.  That is how three "flaky" tests reached main: each was a
-  # deterministic failure with a four-hour window (2026-08-01).
+  # Skewed off the app's ON PURPOSE.  ``date.today()`` reads the PROCESS
+  # timezone, and the app's civil day is ``app.utils.dates.display_today()``
+  # (America/New_York, which production's image and the dev stack also run).
+  # A test that mixes the two passes everywhere a human runs it, and fails
+  # here: Kiritimati, UTC+14, is a day ahead for eighteen hours of every
+  # twenty-four.
   #
-  # Kiritimati is UTC+14, so the process date runs a day ahead of the app's
-  # for eighteen hours out of every twenty-four.  The coupling now fails on
-  # most runs instead of a few, at no extra cost and with no second job.
-  #
-  # Do NOT "fix" a failure here by setting this to America/New_York.  That
-  # hides the coupling rather than removing it, and the coupling is what
-  # breaks the moment any environment differs.  The fix is always to use the
-  # app's clock in the test -- see docs/testing-standards.md, "The ambient
-  # clock and the ambient calendar".  Reproduce locally with:
-  #     TZ=Pacific/Kiritimati ./scripts/test.sh
+  # Do NOT "fix" a failure here by setting this to America/New_York, which
+  # hides the coupling.  Use the app's clock in the test
+  # (docs/testing-standards.md, "The ambient clock and the ambient
+  # calendar").  Reproduce it locally with:
+  #     TZ=Pacific/Kiritimati ./scripts/test.sh tests/path/test_file.py
   TZ: Pacific/Kiritimati
 
 # ── Jobs ──────────────────────────────────────────────────────────
 jobs:
+  # ── What this run owes ───────────────────────────────────────────
+  # One word, which each slow job's ``if:`` reads: ``everything``, ``queued``
+  # or ``landed`` (the header; tools/ci/owed.py).  It is read from git alone,
+  # in the checkout every job makes, which holds dev's and main's whole
+  # history.  Git that cannot be read fails the job, the slow jobs are then
+  # skipped, and the verdict is red.
+  owed:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5  # longest: 0.50 min (GitHub)
+    outputs:
+      suite: ${{ steps.owed.outputs.suite }}
+    steps:
+      - name: Checkout code
+        uses: $/.github/actions/checkout
+
+      # The interpreter alone: the program reads git with the standard library.
+      - name: Install the lock
+        uses: $/.github/actions/install-lock
+        with:
+          install: python
+
+      - name: What this run owes
+        id: owed
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.ref || '' }}
+        run: python -m tools.ci.owed "${EVENT_NAME}" "${BASE}" >> "${GITHUB_OUTPUT}"
+
   landing:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest: 0.65 min (GitHub), 0.20 (the copy)
+    timeout-minutes: 5  # longest: 0.67 min (GitHub), 0.20 (the copy)
     # The job's own token reads the pull request it judges (its base, head
     # branch and head commit), so this job alone adds ``pull-requests: read``
     # to the workflow's least privilege.  A job's permissions replace the
@@ -178,13 +202,10 @@ jobs:
       # judged as the change it makes to its first parent, the target's tip as
       # the event found it, for the ONE pull request the event names: a pull
       # request's number, or a queue group's branch, which ends with the number
-      # of the one it merges (each event carries only its own field, and a push
-      # neither, so ``PULL`` is empty on a push).  The job's own token reads
-      # that pull request's base, head branch and head commit, from the API
-      # address the runner names (``GITHUB_API_URL``), and a merge whose second
-      # parent is not that head is not judged (exit 2).  A push to main was
-      # judged in main's queue, its only way in (R-BAL322), so the check says
-      # so and exits 0.
+      # of the one it merges (each event carries only its own field).  The job's
+      # own token reads that pull request's base, head branch and head commit,
+      # from the API address the runner names (``GITHUB_API_URL``), and a merge
+      # whose second parent is not that head is not judged (exit 2).
       #
       # Rule 7 is the plan tracker's to judge (its /ci/landing door; step 9.1,
       # card step#4279), asked only when the change records a card or writes a
@@ -222,8 +243,10 @@ jobs:
         run: python -m tools.quill.landing "${EVENT_NAME}" "$(git rev-parse HEAD)" "${PULL}"
 
   tools:
+    needs: owed
+    if: needs.owed.outputs.suite == 'everything'
     runs-on: ubuntu-26.04
-    timeout-minutes: 30  # longest: 13.38 min (GitHub, run 51157685724), 9.23 (the copy, run 39)
+    timeout-minutes: 25  # longest: 11.82 min (GitHub)
     steps:
       # ── 1. Check out the repository ──────────────────────────────
       - name: Checkout code
@@ -260,67 +283,52 @@ jobs:
           fi
 
       # ── 4b. Every tools package, at one floor, in one step ───────
-      # Each package's 10.00/10 pylint floor and its tests: quill
-      # (tools/quill/: the landing check of step 4e, the commit hook and what
-      # the release and update tools read through it), ``tools/ci`` (this
-      # workflow's verdict, the archive banner and the repository's root the
-      # tools read; step X-cx's L4),
-      # ``tools/release`` (what a release carries; step X-cx's L9a),
-      # ``tools/rehearsal`` (the release rehearsal kit; step X-cx's
-      # K1, rulings R-BAL314 and R-BAL315) and ``tools/update`` (the weekly
-      # dependency update: the Monday lock refresh, its publish, the daily
-      # queue and the daily issue saying a release is due, which updates.yml
-      # runs; ruling#2351, ruling#2449, ruling#2829).  Beside them, the
-      # forge's own Python: ``forge/ci-inputs`` (the server that answers CI's
-      # sealed machines, and the filler that fetches what they need beforehand;
-      # step#4458), ``forge/updates`` (that Renovate watches every version
-      # pinned here; step#4379), ``forge/host`` (homelab-apply, the one way
-      # a change reaches what root runs on the host, and root-inputs-check;
-      # step#5337) and ``forge/scheduled-checks`` (the daily read of the two
-      # scheduled checks' runs on Gitea, and the daily workflow audit's runner
-      # and units; step#4378) and ``forge/app-image`` (root's build of
-      # production's image from ``main``; step#4380).  Then the packages
-      # homelab-apply installs from here, production's
-      # (``packages/homelab-shekel``, task#5459) and the forge's
-      # (``packages/homelab-forge``, task#6281), whose tests build each
-      # through homelab-apply's build.  A job of its own, beside lint and
-      # the shards rather than ahead of them.  ``yaml`` (PyYAML, in the lock's dev group)
-      # is what ``tools/ci/test_ci_workflow.py`` reads THIS file with, which is
-      # why the step follows the install.
+      # Each package's 10.00/10 pylint floor and its tests: the tools under
+      # tools/, the forge's own Python under forge/, and under packages/ what
+      # homelab-apply installs from here, which their tests build.  Each
+      # folder's docstring, README or PKGBUILD says what it is for.  A job of its
+      # own, beside lint and the shards rather than ahead of them.  ``yaml`` (PyYAML, in the
+      # lock's dev group) is what ``tools/ci/test_ci_workflow.py`` reads THIS
+      # file with, so the step follows the install.
       #
       # The rehearsal kit's tests that start a real private cluster carry the
       # ``cluster`` marker and are deselected here, so they run once, in the
-      # test job, step 7c (the coordinator's K1 leaf-plan ruling, item 3).
+      # rehearsal job, step 7c (the coordinator's K1 leaf-plan ruling, item 3).
+      #
+      # Each package's tests run on every processor (``-n logical``, as step 7
+      # says) but ``forge/host``'s, on one: a test of theirs forks, and Python
+      # warns that a fork can deadlock in a process with threads, which each
+      # of pytest-xdist's workers is (step#7592).
       - name: Lint and test every tools package
         run: |
           pylint tools/quill/ --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest tools/quill -c /dev/null -q
+          pytest tools/quill -c /dev/null -q -n logical
           pylint tools/ci/ --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest tools/ci -c /dev/null -q
+          pytest tools/ci -c /dev/null -q -n logical
           pylint tools/release/ --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest tools/release -c /dev/null -q
+          pytest tools/release -c /dev/null -q -n logical
           pylint tools/rehearsal/ --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest tools/rehearsal -c /dev/null -q -m "not cluster"
+          pytest tools/rehearsal -c /dev/null -q -m "not cluster" -n logical
           pylint tools/update/ --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest tools/update -c /dev/null -q
+          pytest tools/update -c /dev/null -q -n logical
           pylint forge/ci-inputs/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest forge/ci-inputs -c /dev/null -q
+          pytest forge/ci-inputs -c /dev/null -q -n logical
           pylint forge/updates/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest forge/updates -c /dev/null -q
+          pytest forge/updates -c /dev/null -q -n logical
           pylint forge/host/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
           pytest forge/host -c /dev/null -q
           pylint forge/scheduled-checks/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest forge/scheduled-checks -c /dev/null -q
+          pytest forge/scheduled-checks -c /dev/null -q -n logical
           pylint forge/app-image/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest forge/app-image -c /dev/null -q
+          pytest forge/app-image -c /dev/null -q -n logical
           pylint packages/homelab-shekel/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest packages/homelab-shekel -c /dev/null -q
+          pytest packages/homelab-shekel -c /dev/null -q -n logical
           pylint packages/homelab-forge/*.py --fail-under=10 --fail-on=E,F --output-format=colorized
-          pytest packages/homelab-forge -c /dev/null -q
+          pytest packages/homelab-forge -c /dev/null -q -n logical
 
   tax-law:
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest: 1.12 min (GitHub), 1.02 (the copy)
+    timeout-minutes: 10  # longest: 4.85 min (GitHub, run 52311818952), 1.02 (the copy)
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout
@@ -335,29 +343,25 @@ jobs:
       # ── 4c. Next year's tax law ──────────────────────────────────
       # From December 1 this job fails every pull request -- a release to
       # main, a dev PR or a Dependabot bump alike -- until next year's tax
-      # law is in app/tax_law/ (plan step salary:X-at-4; rulings
-      # salary:R-SAL74, R-SAL86: the year, listing every state an earlier
-      # year lists).  It waits on nothing, because the ruling refuses EVERY
-      # release.  It reads the REAL clock, in the display timezone, so the TZ skew
-      # above cannot move it and the calendar sweep's faked date never
-      # reaches it.  It is judged when the PR is pushed, and again on the
-      # merge-queue group that lands it: dev and main each take a change only
-      # through a queue (R-BAL322), and this workflow runs on every group, a
-      # release into main's included (measured 2026-10-23: main's one queued
-      # run so far, 39463907960 for release PR #587, ran this job's refuse
-      # check, as dev's groups do).  A group is judged before it lands (that
-      # one at 17:11 UTC, landed 17:24 UTC on 2026-10-20), so a group judged
-      # green on November 30 can still land in December.  Such a group into
-      # main -- and a tag, which skips PRs -- is what the same check in
-      # docker-publish.yml stops, before the release image is built.  The banner on every owner
-      # page and the weekly tax-law.yml run give the month's warning before
-      # either refuses.
+      # law is in app/tax_law/ (rulings salary:R-SAL74, R-SAL86: the year,
+      # listing every state an earlier year lists).  It waits on nothing,
+      # because the ruling refuses EVERY release.  It reads the REAL clock, in
+      # the display timezone, so the TZ skew above cannot move it and the
+      # calendar sweep's faked date never reaches it.  It is judged when the PR
+      # is pushed, and again on the merge-queue group that lands it.  A group
+      # judged green on November 30 can still land in December: such a group
+      # into main -- and a tag, which skips PRs -- is what the same check in
+      # docker-publish.yml stops, before the release image is built.  The banner
+      # on every owner page and the weekly tax-law.yml run give the month's
+      # warning before either refuses.
       - name: Is next year's tax law in? (refuses from December 1)
         run: python -m scripts.check_tax_law refuse
 
   lint:
+    needs: owed
+    if: needs.owed.outputs.suite == 'everything'
     runs-on: ubuntu-26.04
-    timeout-minutes: 10  # longest: 4.82 min (the copy), 4.50 (GitHub)
+    timeout-minutes: 20  # longest: 9.35 min (GitHub, run 52113290510), 4.82 (the copy)
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout
@@ -368,29 +372,14 @@ jobs:
           install: all
 
       # ── 5. Run pylint ────────────────────────────────────────────
-      # Layered pylint gate:
-      #   --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import,shekel-bare-empty-comparison:
-      #     always fail on errors (E), fatals (F), and the project's custom
-      #     checkers (tools/pylint/shekel_checkers/, loaded via .pylintrc) --
-      #     the financial-correctness rules (decimal-from-float, refname-compare,
-      #     bare-money-quantize), disable-rationale
-      #     (every `# pylint: disable=` must carry a standard `Pylint:`
-      #     why-comment),
-      #     transaction-status-bypass (every Transaction.status_id change must go
-      #     through the status_seam.apply_status_change seam),
-      #     money-moved-write (a purchase, a payment, a transfer's side and a
-      #     bank line's match are written by app.services.money_writer alone), and
-      #     private-module-import
-      #     (what a package keeps private is private: no module may import
-      #     another package's _module, nor any name from it, nor a _name of
-      #     another file of app -- the balance arc's D-gate) -- even if
-      #     the score stays above the threshold.  These have zero violations
-      #     today, so this only ever catches a regression -- it cannot turn the
-      #     current green build red.
-      #   --fail-under=10: the cleanup lock-in (docs/audits/pylint-cleanup/plan.md
-      #     Phase 5).  app/ is at a clean 10.00/10, so any new convention/warning
-      #     that drops the score fails the build.  Enforced locally by the Stop
-      #     hook via the scripts/hooks/ENFORCE_PYLINT_FLOOR sentinel.
+      # Two gates in one command:
+      #   --fail-on: an error, a fatal, or a message of the project's own
+      #     checkers fails the build whatever the score.  What each refuses is
+      #     its own docstring's (tools/pylint/shekel_checkers/, loaded through
+      #     .pylintrc).
+      #   --fail-under=10: app/ is at a clean 10.00/10, so any other message
+      #     fails it too.  A session's Stop hook holds the same floor
+      #     (scripts/hooks/ENFORCE_PYLINT_FLOOR).
       - name: Lint with pylint
         run: pylint app/ --fail-under=10 --fail-on=E,F,shekel-decimal-from-float,shekel-refname-compare,shekel-bare-money-quantize,shekel-disable-rationale,shekel-transaction-status-bypass,shekel-money-moved-write,shekel-unclassified-fenced-export,shekel-private-module-import,shekel-bare-empty-comparison --output-format=colorized
 
@@ -458,8 +447,10 @@ jobs:
   # commit the change holds and only what it adds is refused, until none is left
   # and step 5's command takes over (tools/ci/tests_lint.py; step#2000).
   tests-lint:
+    needs: owed
+    if: needs.owed.outputs.suite == 'everything'
     runs-on: ubuntu-26.04
-    timeout-minutes: 20  # longest: 7.10 min (GitHub)
+    timeout-minutes: 25  # longest: 10.25 min (GitHub, run 52426200495)
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout
@@ -473,26 +464,33 @@ jobs:
         run: python -m tools.ci.tests_lint
 
   test:
+    needs: owed
+    if: needs.owed.outputs.suite == 'everything'
     runs-on: ubuntu-26.04
-    timeout-minutes: 55  # longest: 25.22 min (the copy, run 39, shard 3), 20.12 (GitHub)
+    timeout-minutes: 35  # longest: 15.28 min (GitHub)
     strategy:
       # One red shard must not cancel the others: a failing merge gate should
       # report every failure it has, not the first shard's.
       fail-fast: false
       matrix:
-        # SIX SHARDS (ruling R-BI39).  This list is the count the jobs READ:
-        # each takes its share as ``strategy.job-index`` of
-        # ``strategy.job-total``, so an entry added here re-splits the suite
-        # with no other edit.  (The ruling's number is also pinned by
-        # tests/test_arch/test_the_shards_partition_the_suite.py and named in
-        # the prose that cites R-BI39.)  The labels are the 0-based indexes,
-        # so a check named ``test (0)`` runs shard 0.  On the six CI machines
-        # of this project's Gitea, which take a run's 13 jobs in turn, a whole
-        # run took 16.5 min, and 26.2 with three other worktrees' suites on
-        # the host, each within 3.1 min of its jobs' time over six machines
-        # (the copy's runs 19 and 26, 2026-12-21 and 22; task#5147): another
-        # count moves time between GitHub's run and setting jobs up.
-        shard: [0, 1, 2, 3, 4, 5]
+        # TWELVE SHARDS (step#7592, a Decision in place of ruling R-BI39's six,
+        # which was sized for 15,236 tests; there were about 31,200 on
+        # 2026-12-29).  This list is the count the jobs READ: each takes its
+        # share as ``strategy.job-index`` of ``strategy.job-total``, so an entry
+        # added here re-splits the suite with no other edit but the count
+        # tests/test_arch/test_the_shards_partition_the_suite.py pins.  The
+        # labels are the 0-based indexes, so a check named ``test (0)`` runs
+        # shard 0.
+        #
+        # GitHub's free plan runs 20 jobs at once for the whole account, and a
+        # full run is 20 between the first job and the last, so more shards
+        # would wait for each other.  On the six CI machines of this project's
+        # Gitea, which take a run's jobs in turn, another count only moves time
+        # between the tests and setting jobs up: with six shards a whole run
+        # took 16.5 min, and 26.2 with three other worktrees' suites on the
+        # host, each within 3.1 min of its jobs' time over six machines (the
+        # copy's runs 19 and 26, 2026-12-21 and 22; task#5147).
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout
@@ -536,15 +534,9 @@ jobs:
       # container-spawning ``tests/test_deploy`` tests run here as they always
       # have.
       #
-      # ``-n logical`` is the runner's logical CPU count, 4 today -- ``auto``
-      # would drop to the PHYSICAL count (2) the day psutil is installed.
-      # Measured 2026-09-22 on the runner, one 1,230-test slice through this
-      # wrapper: -n 4 took 0.88-0.91 of -n 12's time (0.77-0.81 of the old
-      # service container at -n 12, the two changes together), and -n 3 and
-      # -n 6 were slower than -n 4.  The workers and the database shared four
-      # starved vCPUs; oversubscription stretched each test's wall clock,
-      # which is what the per-test timeout measures, and bought no
-      # throughput.  ``pytest.ini``'s ``-n 12`` stays the local default.
+      # ``-n logical`` is the runner's logical CPU count, 4 today, which
+      # measured faster there than 3, 6 or 12 workers (docs/testing-standards.md,
+      # Test Run Guidelines).  ``pytest.ini``'s ``-n auto`` is the local default.
       #
       # ``--durations=25``: the ``-q`` here overrides ``pytest.ini``'s ``-v``,
       # so without it a green run publishes no per-test timing at all, and a
@@ -556,60 +548,56 @@ jobs:
         run: ./scripts/test.sh -n logical -m "" --tb=short -q --durations=25
 
       # ── 7b. Audit-trigger overhead REPORT, SERIALLY ──────────────
-      # ``tests/test_performance`` is excluded from step 7 by
-      # ``pytest.ini``'s ``--ignore``, and until 2026-08-28 that meant
-      # it ran NOWHERE: its five tests had errored at setup since
-      # 2026-05-20 (commit 8368cd57 pointed the fixture at
-      # ``account_service.create_account``, which refuses an owner with
-      # no pay periods, while the fixture that creates them runs after
-      # it) and no local run, no wrapper run and no CI run reported a
-      # thing.  Same directory-is-invisible mechanism as the
-      # ``tests/manual/`` rot that step 5a3 answers.
-      #
-      # Since plan step balance:X-cy these tests PRINT the audit
-      # trigger's overhead (past pytest's capture, so a passing run shows
-      # it) and no assertion reads a time (ruling R-BAL144): wall-clock
-      # ceilings here failed the required check four times in ~14 hours
-      # on shared runners with no change to the trigger (finding
-      # REC-533).  What the trigger DOES is graded in step 7 instead, by
-      # tests/test_integration/test_audit_trigger_work.py.  The step
-      # stays GRADED (R-BAL152): a benchmark that raises still fails it,
-      # because the silent rot above is what an ungraded step would allow
-      # again, and so does one that hangs past the suite's 50 s per-test
-      # timeout (R-BAL153).
-      #
-      # It gets its own invocation rather than joining step 7 because the
-      # ratio it prints is destroyed by oversubscription.  Measured
-      # 2026-08-28, identical tree, same five tests: serially the
-      # regenerate benchmark reads 0.8-3.0% overhead; under ``-n 12`` it
-      # reads 24.3-26.6%.  That workload wrote no audit row at all (found
-      # at X-cy), so the whole 25-point gap is contention: a wrong number
-      # to print.
+      # ``pytest.ini`` keeps ``tests/test_performance`` out of step 7, and says
+      # why these run serially: they PRINT the audit trigger's overhead, a
+      # ratio other work on the machine spoils.  No assertion reads a time
+      # (ruling R-BAL144): ceilings here once failed the required check four
+      # times in 14 hours with no change to the trigger.  What the trigger DOES
+      # is graded in step 7, by tests/test_integration/test_audit_trigger_work.py.
+      # The step stays GRADED (R-BAL152, R-BAL153), so a benchmark that raises,
+      # or hangs past the per-test timeout, fails it: ungraded, these five had
+      # errored at set-up for three months and nothing said so.
       #
       # ONE shard runs them, after its own suite has finished, so the runner
-      # is otherwise idle.  ``--override-ini=addopts=`` drops the whole
-      # default addopts line (which is what carries the ``--ignore`` and
-      # ``-n 12``); ``-n 0`` then runs them in-process, the only condition
-      # under which the numbers mean anything.
+      # is otherwise idle.  ``--override-ini=addopts=`` drops the default
+      # addopts line, which carries the ``--ignore``, and ``-n 0`` runs them
+      # in-process.
       - name: Run audit-trigger benchmarks (serial)
         if: strategy.job-index == 0
         run: ./scripts/test.sh tests/test_performance -q -n 0 -p no:randomly --override-ini=addopts=
 
-      # ── 7c. The rehearsal kit's cluster tests, on ONE shard ──────
-      # ``tools/rehearsal``'s ``cluster`` tests start a real private cluster
-      # from the image step 7 built or verified, and dump and restore with the
-      # IMAGE's own ``pg_dump`` and ``pg_restore``, run inside the cluster's
-      # container, so the runner needs no PostgreSQL tools (ruling
-      # balance:R-BAL327).  The tools job's step deselects them, so they run
-      # here alone.  ``CI`` sanctions the runner's own daemon, as in step 7.
-      #
-      # Shard 3 because it had the lowest mean wall time of the six over the
-      # six newest green runs (449-693 s, against 704-742 s for shard 0, which
-      # carries step 7b), measured 2026-10-20.  The bench case's second state
-      # is a commit it makes of HEAD's own tree, so it reads no history; the
-      # bench runs uv, which the install step put on PATH.
-      - name: Run the rehearsal kit's cluster tests (shard 3)
-        if: strategy.job-index == 3
+  # ── 7c. The rehearsal kit's cluster tests ────────────────────────
+  # ``tools/rehearsal``'s ``cluster`` tests start real private clusters from
+  # the baked image, which the kit builds or verifies for itself as step 7
+  # does, and dump and restore with the IMAGE's own ``pg_dump`` and
+  # ``pg_restore``, run inside the cluster's container, so the runner needs
+  # no PostgreSQL tools (ruling balance:R-BAL327).  The tools job's step
+  # deselects them, so they run here alone.  ``CI`` sanctions the runner's own
+  # daemon, as in step 7.
+  #
+  # A job of its own, since on a shard they ran after that shard's share of
+  # the suite and held every merge for it: 5.5-8.7 min on shard 3, the
+  # longest job of 8 runs of the 10 sampled (measured 2026-12-29;
+  # step#2362).
+  #
+  # The bench case's second state is a commit it makes of HEAD's own tree, so
+  # it reads no history; the bench runs uv, which the install step put on
+  # PATH.
+  rehearsal:
+    needs: owed
+    if: needs.owed.outputs.suite == 'everything'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20  # longest: 9.33 min (GitHub)
+    steps:
+      - name: Checkout code
+        uses: $/.github/actions/checkout
+
+      - name: Install the lock
+        uses: $/.github/actions/install-lock
+        with:
+          install: all
+
+      - name: Run the rehearsal kit's cluster tests
         run: pytest tools/rehearsal -c /dev/null -q -m cluster
 
   # ── 8. The app image, built and checked before a merge ───────────
@@ -639,8 +627,10 @@ jobs:
   # daemon: the built image passes them, and an extra package, a missing one
   # and no psycopg-c are each refused.
   image:
+    needs: owed
+    if: needs.owed.outputs.suite != 'queued'
     runs-on: ubuntu-26.04
-    timeout-minutes: 15  # longest: 5.93 min (the copy, run 39), 4.02 (GitHub), each building main's release too
+    timeout-minutes: 25  # longest: 10.62 min (GitHub, run 51751173313), 5.93 (the copy, run 39), each building main's release too
     env:
       # The local name the build loads the image under; it is never pushed.
       IMAGE: shekel:ci
@@ -667,8 +657,8 @@ jobs:
           tags: ${{ env.IMAGE }}
 
       # The digest the build action hands back is the one the release signs.
-      # Read here on every pull request, an action that hands back none fails
-      # a pull request, not first the release's signing.  Measured 2026-11-03
+      # Read here before every merge, an action that hands back none fails
+      # that merge, not first the release's signing.  Measured 2026-11-03
       # on the rootless daemon: a load's metadata names the loaded image's
       # digest (``containerimage.digest``), which the action's ``digest``
       # output reads.
@@ -819,10 +809,7 @@ jobs:
       # no internet, could not fetch it (finding#4897).  So no pull request
       # proves the published image can be pulled with no credential.  The
       # commit is the one the checkout's history names main's, resolved here
-      # once: the build and the deploys take it from this step.  On a push to
-      # main, main already holds the commit under test, and the release before
-      # it is that commit's first parent, so no run upgrades a release to
-      # itself, nor one made again after main moved on to an older one.  Its
+      # once: the build and the deploys take it from this step.  Its
       # tree is a worktree outside the workspace, so the build reads main's
       # files alone and the checkout the deploys run from stays where it was.
       - name: Main's commit, beside the checkout
@@ -831,9 +818,6 @@ jobs:
         run: |
           set -euo pipefail
           commit="$(git rev-parse --verify 'refs/remotes/origin/main^{commit}')"
-          if git merge-base --is-ancestor HEAD "${commit}"; then
-              commit="$(git rev-parse --verify 'HEAD^1^{commit}')"
-          fi
           folder="${RUNNER_TEMP}/main"
           git worktree add --quiet --detach "${folder}" "${commit}"
           echo "Main's release is built from ${commit}."
@@ -874,10 +858,10 @@ jobs:
               --released "${MAIN_IMAGE}" --released-revision "${MAIN_COMMIT}"
 
   lint-and-test:
-    needs: [landing, tools, tax-law, lint, tests-lint, test, image]
+    needs: [owed, landing, tools, tax-law, lint, tests-lint, test, rehearsal, image]
     if: always()
     runs-on: ubuntu-26.04
-    timeout-minutes: 5  # longest: 1.32 min (GitHub), 0.18 (the copy)
+    timeout-minutes: 10  # longest: 4.30 min (GitHub, run 52350168416), 0.18 (the copy)
     steps:
       - name: Checkout code
         uses: $/.github/actions/checkout
@@ -889,14 +873,16 @@ jobs:
         with:
           install: python
 
-      # The verdict, fail-closed: every grader succeeded.  A failed,
-      # cancelled or skipped job, a job the verdict does not know, or one
-      # missing from ``needs`` is red.  The rules and why each exists:
-      # tools/ci/ci_verdict.py.
+      # The verdict, fail-closed: every job the run owes succeeded, and every
+      # other was skipped.  A failed or cancelled job, one skipped that was
+      # owed, an answer of ``owed``'s its event may not have, a job the
+      # verdict does not know, or one missing from ``needs`` is red.  The
+      # rules and why each exists: tools/ci/ci_verdict.py.
       - name: Verdict
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: printf '%s' "${NEEDS}" | python -m tools.ci.ci_verdict
+          EVENT_NAME: ${{ github.event_name }}
+        run: printf '%s' "${NEEDS}" | python -m tools.ci.ci_verdict "${EVENT_NAME}"
 
   # ── Polyglot linters ──────────────────────────────────────────────
   # Non-Python lint floors adopted in docs/audits/polyglot-cleanup
@@ -982,6 +968,19 @@ jobs:
 
       - name: rumdl (Markdown lint + format check)
         run: rumdl check
+
+      # ── The gate's own tests ─────────────────────────────────────
+      # Of what says which jobs a run owes, of the checkout it reads that
+      # from, of the verdict, and of this file's wiring to them.  The tools job
+      # runs them too, but an answer can leave that job out, so a change that
+      # broke the answer would leave out the tests that catch it (step#7592's
+      # review).  Nothing leaves this job out, and its check is required
+      # beside the verdict's, so neither can hide a failure here.
+      - name: The tests of what says which jobs a run may leave out
+        run: >-
+          pytest tools/ci/test_owed.py tools/ci/test_ci_verdict.py
+          tools/ci/test_ci_workflow.py tools/ci/test_checkout_action.py
+          tools/ci/test_gitcmd.py -c /dev/null -q
 
       - name: docker compose schema validation
         run: |

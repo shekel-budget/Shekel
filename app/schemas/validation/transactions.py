@@ -25,6 +25,7 @@ from app.schemas.validation._leftover import (
     LeftoverAnswerFieldsMixin,
     PaycheckAnswerField,
 )
+from app.schemas.validation._one_time_answer import OneTimeAnswerSchema
 
 
 class TransactionUpdateSchema(BaseSchema):
@@ -197,13 +198,6 @@ class TransactionUpdateSchema(BaseSchema):
     # only for two or more, ruling **R-CC34**), so a one-account form posts nothing here
     # and ``_normalize_empty_inputs`` drops an empty select.
     tender_account_id = RowId()
-    # The bank lines the popover's withdrawal captions NAMED (plan step
-    # ``credit_card:CC-5-4a-5``, rulings **R-CC81** / **R-CC127**): posted on
-    # every popover Save, empty when they name none, so the act a Save reaches
-    # can refuse a press whose page was out of date.  Absent from the grid's
-    # quick edit, whose door then names nothing.  ``allow_none`` is presence:
-    # :class:`~app.schemas.validation._helpers.ShownIds` says why.
-    shown_lines = ShownIds(allow_none=True)
     # Which button was pressed (step#5160): Paid and Received save the boxes as
     # Save does, then settle the row; Credit saves them, then puts it on a
     # card; Undo takes a paid row's payment away and saves the item's boxes.
@@ -230,7 +224,7 @@ class TransactionUpdateSchema(BaseSchema):
     version_id = RowId(validate=validate.Range(min=1))
 
 
-class TransactionItemUpdateSchema(TransactionUpdateSchema):
+class TransactionItemUpdateSchema(TransactionUpdateSchema, OneTimeAnswerSchema):
     """The row's fields plus the settings of the ITEM the row is.
 
     Loaded by the PATCH door for a PLACED row alone -- a rule-less
@@ -243,7 +237,10 @@ class TransactionItemUpdateSchema(TransactionUpdateSchema):
     why), so every other row is a recurring definition's and loads the row
     schema, which declares neither.
 
-    Both carry deliberately NO load_default: the quick-edit and inline
+    **What the row says of the money set aside for one-time expenses is the ROW's**
+    (step#6129), and is here because no repeating item's row is asked.
+
+    The first two carry deliberately NO load_default: the quick-edit and inline
     PATCH forms render no control for them, and without a default a PATCH that
     omits them leaves them untouched, so a quick-edit cannot silently
     clear them.  The popover's visibility checkbox has a hidden "false" beside
@@ -261,7 +258,7 @@ class TransactionItemUpdateSchema(TransactionUpdateSchema):
     template_version_id = RowId(validate=validate.Range(min=1))
 
 
-class TransactionCreateSchema(LeftoverAnswerFieldsMixin, BaseSchema):
+class TransactionCreateSchema(LeftoverAnswerFieldsMixin, OneTimeAnswerSchema):
     """Validates POST data for creating a ONE-OFF from the Add Transaction modal.
 
     A one-off is a rule-less DEFINITION plus its placed row since plan step
@@ -299,7 +296,7 @@ class TransactionCreateSchema(LeftoverAnswerFieldsMixin, BaseSchema):
     companion_visible = fields.Boolean(load_default=False)
 
 
-class InlineTransactionCreateSchema(LeftoverAnswerFieldsMixin, BaseSchema):
+class InlineTransactionCreateSchema(LeftoverAnswerFieldsMixin, OneTimeAnswerSchema):
     """Validates POST data for creating a ONE-OFF from a grid cell.
 
     The same definition-plus-row split :class:`TransactionCreateSchema`
@@ -442,12 +439,10 @@ class TransactionReopenSchema(BaseSchema):
 class TransactionDeleteSchema(BaseSchema):
     """What a row's delete dialog NAMED, sent back as the DELETE's query string.
 
-    Plan step ``credit_card:CC-5-4a-5``.  The bank lines the dialog's clause
-    named (ruling **R-CC127**), and the purchases its question counted (ruling
-    **R-CC131**, developer 2026-10-04, "Refuse and redraw": *"The dialog also
-    sends back the purchases it named. At 10:02 they differ, so nothing is
-    deleted"*).  ``allow_none`` on both is presence: :class:`ShownIds` says
-    why, and a dialog naming no purchase posts the field empty.
+    The purchases its question counted (ruling **R-CC131**, developer 2026-10-04,
+    "Refuse and redraw": *"The dialog also sends back the purchases it named. At
+    10:02 they differ, so nothing is deleted"*).  ``allow_none`` is presence:
+    :class:`ShownIds` says why, and a dialog naming no purchase posts the field empty.
     """
 
     @pre_load
@@ -455,5 +450,4 @@ class TransactionDeleteSchema(BaseSchema):
         """Map an empty field to ``None``: a dialog that named nothing."""
         return _normalize_empty_inputs(self, data)
 
-    shown_lines = ShownIds(allow_none=True)
     shown_purchases = ShownIds(allow_none=True)

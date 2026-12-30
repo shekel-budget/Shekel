@@ -1,0 +1,58 @@
+{# WHAT AN UNDO WILL CHANGE, listed before it is done (step#7253, ruling#7558), or why it is
+   refused.  One body for the dialog and for the page a browser without scripting gets.
+
+   Every word and figure is made in the route (`_undo_words.Question`), and the press is held to
+   them: nothing here may say more than the question does, or a page could promise what the
+   press never compared.
+
+   Expected context: question (or None), refusal (in its place), press. #}
+{% if refusal %}
+<p class="mb-0">{{ press.word }} is refused: {{ refusal }}</p>
+{% else %}
+{% for line in question.lines %}
+<div class="undo-line">
+  <div class="d-flex justify-content-between gap-3">
+    <span class="fw-semibold">{{ line.day }}</span>
+    <span class="font-mono">{{ line.amount }}</span>
+  </div>
+  <div class="rec-raw font-mono">{{ line.description }}</div>
+</div>
+{% endfor %}
+{% if question.lines %}
+<p class="undo-lines-note">
+  {{ "This bank line goes" if question.lines | length == 1 else "These bank lines go" }}
+  back among the lines to explain.
+</p>
+{% endif %}
+{% for fact in question.facts %}
+<p>{{ fact }}</p>
+{% endfor %}
+{% for group in question.groups %}
+<section class="undo-group">
+  <h3 class="undo-head{% if group.is_removal %} undo-head-removed{% endif %}">
+    <i class="bi {{ group.icon }}" aria-hidden="true"></i>
+    {{ group.heading }}
+  </h3>
+  <ul class="list-unstyled mb-0">
+    {% for row in group.rows %}
+    <li class="undo-row">
+      <span class="undo-name">{{ row.name }}</span>
+      {# Each part is kept whole, so a line that breaks never breaks inside a date. #}
+      <span class="undo-amount font-mono">
+        {%- for part in row.amount.split(", ") -%}
+        <span class="text-nowrap">{{ part }}{{ "" if loop.last else "," }}</span>{{ "" if loop.last else " " }}
+        {%- endfor -%}
+      </span>
+      <span class="undo-why">{{ row.why }}</span>
+    </li>
+    {% endfor %}
+    {% if group.alike %}
+    <li class="undo-row"><span class="undo-why">{{ group.alike }}</span></li>
+    {% endif %}
+  </ul>
+</section>
+{% endfor %}
+{% for also in question.also %}
+<p class="undo-also">{{ also }}</p>
+{% endfor %}
+{% endif %}

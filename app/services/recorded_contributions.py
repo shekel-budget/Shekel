@@ -43,7 +43,7 @@ def transfer_linked_account_ids(
     to_come = frozenset(
         account_id for account_id in account_ids
         if any(
-            side.item.period.period_id in looked_in
+            side.item.paychecks.planned_for.period_id in looked_in
             for side in unpaid(ctx).transfers_into(account_id)
         )
     )

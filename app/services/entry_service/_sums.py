@@ -29,9 +29,11 @@ Architecture:
 from collections.abc import Iterable
 from decimal import Decimal
 
-from app.services.money_moved import Share, movement_figure_for, purchases_of
+from app.services.money_moved import Share, movement_figure_for
 from app.services.movement_account import OwnerAccounts, purchase_card
-from app.services.planned_and_spent import planned_and_spent
+from app.services.plan_parts import PartKey, PlanPart
+from app.services.planned_and_spent import PlannedAndSpent
+from app.services.transfer_legs import cell_key, parent_of
 from app.utils.money import percent_complete
 
 
@@ -108,15 +110,21 @@ def spent_on_a_card(purchases: Iterable[Share], owner: OwnerAccounts) -> Decimal
 
 
 def build_entry_sums_dict(
-    transactions: list,
-    budgets: dict[int, Decimal],
+    parts: Iterable[PlanPart],
+    money: dict[int | tuple[int, int], PlannedAndSpent],
     owner: OwnerAccounts,
-) -> dict[int, dict]:
-    """Build a {txn_id: sums_dict} mapping for transactions with purchases.
+) -> dict[PartKey, dict]:
+    """Build a {part.key: sums_dict} mapping for the parts that say how much is used.
 
     Used by grid routes and HTMX cell-render endpoints to pre-compute
-    entry aggregates for the cell template.  Only transactions with
-    non-empty purchases are included in the result.
+    entry aggregates for the cell template.  A part is in it that holds
+    purchases, and the money set aside for one-time expenses is in it
+    whether or not anything has used it (step#6129): it is drawn in words of
+    its own, and what comes out of it is no purchase of its.
+
+    **What was bought in the part's own paycheck** (step#6533,
+    :class:`~app.services.plan_parts.PlanPart`), which is every purchase of the
+    row while a row's money counts in one paycheck.
 
     **Over the row's PURCHASES, never its whole family** (plan step
     ``balance:X-bi-3e-2``, ruling **R-BAL68**): the status seam's covering
@@ -133,55 +141,61 @@ def build_entry_sums_dict(
     value the forecast and the dashboard's bill row read, so the cell cannot
     say one thing is left while the balance holds back another.
 
-    **The base arrives as an ARGUMENT** (plan step X-au-c2b).  It was read here
+    **The figures arrive as an ARGUMENT** (plan step X-au-c2b).  The base was read here
     as ``txn.estimated_amount``, the COLUMN -- and under the amount model a
     derived row stores none, so that read would meet a ``None`` in a
     subtraction on a live screen at the first per-kind cutover.  The caller
     resolves its whole row set ONCE through
-    :func:`~app.services.cash_ledger.amounts_by_key` and hands the map down, so
+    :func:`~app.services.cash_ledger.money_by_key` and hands the map down, so
     the cell's numerator, its denominator and the balance row beside it are one
     figure rather than three reads that agree by luck.
 
-    No write, and no database access beyond what is loaded on the
-    Transaction objects (expects entries to be accessible, either via eager
-    load or lazy access).
+    No write and no database access: a part holds what was recorded.
 
     Args:
-        transactions: List of Transaction objects with entries accessible.
-        budgets: ``{transaction_id: Decimal}`` covering every row in
-            *transactions*, from the caller's one
-            :func:`~app.services.cash_ledger.amounts_by_key` call.  Indexed with
+        parts: What a screen draws, transfer sides included: a side holds no
+            purchase, so it is in no answer.
+        money: ``{cell_key: PlannedAndSpent}`` covering every plan in
+            *parts*, from the caller's one
+            :func:`~app.services.cash_ledger.money_by_key` call.  Indexed with
             ``[]``: a row missing from it is a caller that priced a different
             set, and a default here would be a fabricated budget.
         owner: The rows' OWNER's accounts, whoever is looking (ruling
             **R-CC11**), which say what is on a card.
 
     Returns:
-        dict mapping transaction ID to {"credit": Decimal, "total": Decimal,
-        "count": int, "budget": Decimal, "left": Decimal, "over": Decimal,
-        "over_budget": bool, "pct": Decimal}, the
+        dict mapping each part's key to {"credit": Decimal, "total": Decimal,
+        "used": Decimal, "is_used": bool, "count": int, "budget": Decimal,
+        "left": Decimal, "over": Decimal,
+        "over_budget": bool, "pct": Decimal, "set_aside": bool}, the
         ``credit`` the purchases on a card, which the cell's title and the
         phone card's label say are "on CC" (:func:`spent_on_a_card`,
-        task#3143).  Empty dict
-        if no transactions have entries.  ``pct`` is the entries-to-estimate ratio clamped
+        task#3143).  ``total`` is its own purchases, ``used`` them and what
+        one-time expenses took from it, and ``is_used`` whether there is any of
+        either; ``set_aside`` says it is the money they come out of.  Empty dict
+        if no part is either.  ``pct`` is the used-to-estimate ratio clamped
         to [0, 100] via :func:`pct_complete`; it drives the mobile
         progress-bar's ``data-progress-pct`` attribute on the unified
         ``render_row_card`` macro per mobile-first v3 plan Commit 13.
     """
-    result: dict[int, dict] = {}
-    for txn in transactions:
-        purchases = purchases_of(txn)
-        if purchases:
-            money = planned_and_spent(txn, budgets[txn.id])
-            result[txn.id] = {
+    result: dict[PartKey, dict] = {}
+    for part in parts:
+        purchases = part.purchases
+        set_aside = parent_of(part.item).takes_one_time_expenses
+        if purchases or set_aside:
+            here = part.against(money[cell_key(part.item)])
+            result[part.key] = {
                 "credit": spent_on_a_card(purchases, owner),
-                "total": money.spent,
+                "total": here.spent,
+                "used": here.used,
+                "is_used": bool(purchases) or here.taken != 0,
                 "count": len(purchases),
-                "budget": money.planned,
-                "left": money.left,
-                "over": money.over,
-                "over_budget": money.over > 0,
-                "pct": pct_complete(money.spent, money.planned),
+                "budget": here.planned,
+                "left": here.left,
+                "over": here.over,
+                "over_budget": here.over > 0,
+                "pct": pct_complete(here.used, here.planned),
+                "set_aside": set_aside,
             }
     return result
 

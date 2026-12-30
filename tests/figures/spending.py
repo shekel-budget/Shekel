@@ -73,8 +73,12 @@ def _figures(
         for figure, value in fields_of(change, "category_id"):
             yield ("changes", f"category-{change.category_id}", figure), value
     for row in report.surprises.rows:
-        for figure, value in fields_of(row, "item_key"):
-            yield ("surprises", plan_name(row.item_key), figure), value
+        plan = plan_name(row.item_key)
+        for figure, value in fields_of(row, "item_key", "money", "payday"):
+            yield ("surprises", plan, figure), value
+        yield ("surprises", plan, "estimated"), row.estimated
+        yield ("surprises", plan, "actual"), row.actual
+        yield ("surprises", plan, "delta"), row.delta
     yield ("surprises", "net"), report.surprises.net
 
 

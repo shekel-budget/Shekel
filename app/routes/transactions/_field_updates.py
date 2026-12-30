@@ -35,7 +35,11 @@ from datetime import date
 
 from app import ref_cache
 from app.models.transaction import Transaction
-from app.schemas.validation import LEFTOVER_ANSWER_KEY, PAYCHECK_ANSWER_KEY
+from app.schemas.validation import (
+    LEFTOVER_ANSWER_KEY,
+    ONE_TIME_ANSWER_KEY,
+    PAYCHECK_ANSWER_KEY,
+)
 from app.services import (
     definition_delete,
     definition_edit,
@@ -61,12 +65,18 @@ from app.services.leftover_setting_service import (
     save_answer,
     what_only_an_envelope_holds,
 )
-from app.services.pay_calendar import DerivedPeriod
+from app.services.one_time_answer import (
+    state_terms,
+    terms_after_a_move,
+    terms_as_picked,
+    terms_of,
+)
+from app.services.pay_calendar import DerivedPeriod, calendar_for
 from app.services.paycheck_leftover_service import choose_for_the_paycheck
 from app.services.repeating_row_move import repeating_date_after_move
-from app.utils.rendered_figure import as_rendered_field
+from app.utils.dates import display_today
 
-from app.routes._authored_figure import keep_only_a_typed_due_date
+from app.routes._authored_figure import keep_only_a_typed_due_date, take_a_pick
 from app.routes.transactions._helpers import _error_transaction_response
 
 
@@ -216,26 +226,6 @@ def _take_the_answer(
     )
 
 
-def _take_the_choice(data: dict) -> int | None:
-    """Take what the save chose for this paycheck alone out of *data*.
-
-    Act 0 of :func:`_apply_field_updates` (step#6530).  **The answer the card was
-    drawn with is no choice**: one of its two buttons is always pressed and every
-    save posts it, so a card drawn before the item's setting changed would hold
-    this paycheck to the old one over a change of its notes (a Decision on
-    step#6530, the Estimated box's rule).
-
-    Args:
-        data: The PATCH payload; the answer and its companion leave it.
-
-    Returns:
-        The answer picked, or ``None`` where the buttons were left alone.
-    """
-    answer_id = data.pop(PAYCHECK_ANSWER_KEY, None)
-    drawn = data.pop(as_rendered_field(PAYCHECK_ANSWER_KEY), None)
-    return None if answer_id == drawn else answer_id
-
-
 def _write_the_rows_fields(txn: Transaction, data: dict, *, placed: bool) -> None:
     """Assign what is left of *data* onto the row's own columns.
 
@@ -301,6 +291,37 @@ def the_date_must_stay(txn: Transaction) -> bool:
         return True
     emptied = _dates_left(txn, {"due_date": None}, moves_to=None, answered=None)
     return txn.stated_due_date is not None and emptied.stated is not None
+
+
+def _state_what_it_says_of_unplanned(
+    txn: Transaction, data: dict, moves_to: DerivedPeriod | None,
+) -> None:
+    """Write what one-time *txn* says of Unplanned money once this save is done.
+
+    The end of act 0 of :func:`_apply_field_updates` (step#6129), its paycheck not yet
+    written.  **An answer picked on the card stands wherever the save leaves the
+    expense**: a move alone would set it again
+    (:func:`~app.services.one_time_answer.terms_after_a_move`).  It was picked for the
+    paycheck the card was drawn in, so the move is asked of it, and one that has ended
+    is still the one it comes out of.
+
+    Args:
+        txn: The placed row being edited.
+        data: The PATCH payload; the answer and its companion leave it.
+        moves_to: The paycheck it moves to; ``None`` when it stays in its own.
+    """
+    picked = take_a_pick(data, ONE_TIME_ANSWER_KEY)
+    terms = terms_as_picked(terms_of(txn), picked)
+    if moves_to is not None:
+        terms = terms_as_picked(
+            terms_after_a_move(
+                terms, calendar_for(txn.user_id),
+                left_id=txn.pay_period_id, entered_id=moves_to.period_id,
+                today=display_today(),
+            ),
+            picked,
+        )
+    state_terms(txn, terms)
 
 
 def _refuse_the_dates_left(
@@ -513,7 +534,10 @@ def _apply_field_updates(
        takes an envelope holding purchases or carried money is read here, before
        it.  What the
        save chose for this paycheck alone is taken out too, on any row
-       (:func:`_take_the_choice`).
+       (:func:`~app.routes._authored_figure.take_a_pick`).  **Last, once no refusal of
+       act 0 stands**: what a one-time expense says of Unplanned money, picked on the
+       card or set again by a move, from the paycheck it leaves
+       (:func:`_state_what_it_says_of_unplanned`, step#6129).
     1. the ``setattr`` loop over the ROW's fields.  ``status_id`` and
        ``settled_on`` are BOTH excluded and routed through the status verb
        instead: a bare ``setattr`` would assign the column but skip the
@@ -689,7 +713,7 @@ def _apply_field_updates(
     """
     # Act 0.
     keep_only_a_typed_due_date(data)
-    chosen = _take_the_choice(data)
+    chosen = take_a_pick(data, PAYCHECK_ANSWER_KEY)
     recurs = txn.recurs
     placed = txn.is_placed
     only_row = placed and definition_delete.is_last_row_of_its_definition(txn)
@@ -717,6 +741,8 @@ def _apply_field_updates(
     )
     if refused is not None:
         return refused
+    if placed:
+        _state_what_it_says_of_unplanned(txn, data, moves_to)
 
     # Act 1.
     _write_the_rows_fields(txn, data, placed=placed)

@@ -504,27 +504,26 @@ class TestSeedUserSubprocessScrub:
             env=self._safe_env_with_db(
                 SEED_USER_EMAIL=sentinel_email,
                 SEED_USER_PASSWORD=sentinel_password,
+                SEED_USER_LAST_PAYDAY=display_today().isoformat(),
             ),
             capture_output=True,
             text=True,
             timeout=20,
             check=False,
         )
-        # The script may exit 0 (created) or 0 (already exists);
-        # both are acceptable.  The assertion is on the output.
+        # The script made the user, so its output is that of a whole run: one
+        # that stopped early, as a run with no last payday does, prints no
+        # password whatever the script does with it.
+        assert result.returncode == 0, result.stderr
+        assert (
+            db.session.query(User).filter_by(email=sentinel_email).count() == 1
+        )
         assert sentinel_password not in result.stdout, (
             f"seed_user.py leaked password into stdout: {result.stdout!r}"
         )
         assert sentinel_password not in result.stderr, (
             f"seed_user.py leaked password into stderr: {result.stderr!r}"
         )
-        # Cleanup -- delete the sentinel user the script created.
-        existing = db.session.query(User).filter_by(
-            email=sentinel_email,
-        ).first()
-        if existing is not None:
-            db.session.delete(existing)
-            db.session.commit()
 
 
 class TestSeedUserProvisioning:

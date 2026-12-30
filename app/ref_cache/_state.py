@@ -74,7 +74,8 @@ held = _Held()
 def fill(rows: RefRows) -> None:
     """Put *rows* in the place of whatever the cache held, in one step.
 
-    :func:`app.ref_loader.load` is its one caller.
+    :func:`app.ref_loader.load` is its one caller in the app.  The suite puts back with it,
+    before each test, the rows its worker read once (``tests/_app_fixtures.py``).
 
     Args:
         rows: What the load read.

@@ -18,6 +18,7 @@ from decimal import Decimal
 from app.services import spending_analysis
 from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import CashFlowSet
+from app.services.planned_and_spent import PlannedAndSpent
 
 
 @dataclass(frozen=True)
@@ -282,6 +283,10 @@ class ChangeRow:
 class Surprise:
     """A closed plan that came out at another figure than it was planned at.
 
+    One whole paycheck's one-time expenses are one of these, against the money set aside for
+    them (ruling#7575, step#6129): that row, with what they took counted beside what was
+    spent on it.
+
     Attributes:
         item_key: The item's identity --
             :func:`~app.services.transfer_legs.cell_key`: a row's id, or a
@@ -291,18 +296,34 @@ class Surprise:
         name: The item's name.
         group_name: Its category group label.
         item_name: Its category item label.
-        estimated: What it was planned at.
-        actual: What was spent on it.
-        delta: ``actual - estimated`` (signed; positive = over estimate).
+        money: What it was planned at beside what it went on, as the amount model answers
+            it.  The three figures the page shows are read off it and held nowhere else.
+        payday: The payday of its paycheck where it is money set aside for one-time expenses,
+            which the page names it by, one paycheck's being beside another's; ``None`` for
+            every other plan, named by its category.
     """
 
     item_key: int | tuple[int, int]
     name: str
     group_name: str
     item_name: str
-    estimated: Decimal
-    actual: Decimal
-    delta: Decimal
+    money: PlannedAndSpent
+    payday: date | None
+
+    @property
+    def estimated(self) -> Decimal:
+        """What it was planned at."""
+        return self.money.planned
+
+    @property
+    def actual(self) -> Decimal:
+        """What it went on: what was spent on it, and what one-time expenses took out of it."""
+        return self.money.used
+
+    @property
+    def delta(self) -> Decimal:
+        """How far :attr:`actual` is past :attr:`estimated`, below zero under it."""
+        return self.money.variance
 
 
 @dataclass(frozen=True)
@@ -314,10 +335,14 @@ class Surprises:
             :data:`._surprises._MAX_SURPRISES`.
         net: The signed sum of EVERY surprise's delta (not just the capped
             rows) -- the window's net over/under estimate.
+        all_matched: Whether every closed plan came out at its figure.  With no surprise to
+            list it can still be false: an expense that missed its own is left to the money
+            it comes out of (:func:`._surprises._build_surprises`).
     """
 
     rows: list[Surprise]
     net: Decimal
+    all_matched: bool
 
 
 @dataclass(frozen=True)

@@ -6,7 +6,8 @@ function hid it (step#7299).  Now the models import the cache and this module im
 so no model, and nothing a model imports, may import this one.
 
 :func:`load` is called once by ``create_app``, after the reference tables are seeded, and by
-the deploy (``scripts/init_database.py``) between its seed and its checks.
+the deploy (``scripts/init_database.py``) between its seed and its checks.  :func:`read` is its
+first half, what the tables say with the cache left alone.
 """
 
 import functools
@@ -34,6 +35,7 @@ from app.enums import (
     FilingStatusEnum,
     InterestAccrualConventionEnum,
     LeftoverAnswerEnum,
+    OneTimeAnswerEnum,
     PaycheckLineKindEnum,
     EmployerContributionTypeEnum,
     GoalModeEnum,
@@ -181,6 +183,7 @@ _SPECS = (
     _RefSpec(CardPaymentModeEnum, ref_models.CardPaymentMode),
     _RefSpec(CardItemKindEnum, ref_models.CardItemKind),
     _RefSpec(LeftoverAnswerEnum, ref_models.LeftoverAnswer),
+    _RefSpec(OneTimeAnswerEnum, ref_models.OneTimeAnswer),
 )
 
 
@@ -252,11 +255,8 @@ def _pooled_answer_ids(db_session: Session, unavailable: list[str]) -> frozenset
     )
 
 
-def load(db_session: Session) -> list[str]:
-    """Read every reference table and hand :mod:`app.ref_cache` its ids.
-
-    Safe to call again, as the tests do for each database: what it read takes the place of
-    what the cache held.  All or nothing: a load that raises leaves the cache as it was.
+def read(db_session: Session) -> tuple[ref_cache.RefRows, list[str]]:
+    """Read every reference table, and leave the cache as it is.
 
     **A table the schema does not have yet is not an error.**  ``flask db upgrade`` builds
     the app before it migrates, so such a table is warned about and its members are left out,
@@ -267,8 +267,8 @@ def load(db_session: Session) -> list[str]:
         db_session: An active SQLAlchemy session (``db.session``).
 
     Returns:
-        The labels of the tables that were not there; empty for a healthy app.  A caller
-        skips what needs the whole cache, such as the Jinja globals, when there is one.
+        ``(rows, unavailable)``: what the tables say, and the labels of the tables that were
+        not there, empty for a healthy app.
 
     Raises:
         RuntimeError: A table that exists lacks the row of one or more of its members.
@@ -293,18 +293,38 @@ def load(db_session: Session) -> list[str]:
 
     if missing:
         raise RuntimeError(
-            "ref_loader.load() failed -- the following enum members have no "
+            "ref_loader.read() failed -- the following enum members have no "
             "matching database row:\n  " + "\n  ".join(missing)
         )
 
     unit_months, day_of_month_units = _recurrence_units(
         db_session, unavailable, enum_ids[RecurrenceUnitEnum],
     )
-    ref_cache.fill(ref_cache.RefRows(
+    return ref_cache.RefRows(
         enum_ids=enum_ids,
         acct_type_meta=_account_type_meta(db_session, unavailable),
         recurrence_unit_months=unit_months,
         recurrence_day_of_month_units=day_of_month_units,
         pooled_leftover_answer_ids=_pooled_answer_ids(db_session, unavailable),
-    ))
+    ), unavailable
+
+
+def load(db_session: Session) -> list[str]:
+    """Read every reference table (:func:`read`) and hand :mod:`app.ref_cache` its ids.
+
+    Safe to call again: what it read takes the place of what the cache held.  All or
+    nothing: a load that raises leaves the cache as it was.
+
+    Args:
+        db_session: An active SQLAlchemy session (``db.session``).
+
+    Returns:
+        The labels of the tables that were not there; empty for a healthy app.  A caller
+        skips what needs the whole cache, such as the Jinja globals, when there is one.
+
+    Raises:
+        RuntimeError: A table that exists lacks the row of one or more of its members.
+    """
+    rows, unavailable = read(db_session)
+    ref_cache.fill(rows)
     return unavailable

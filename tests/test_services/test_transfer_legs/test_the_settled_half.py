@@ -102,9 +102,8 @@ class TestAMovementsParentIsTheLeg:
     """Leaf ``balance:X-bi-6-4a``'s second half: a movement's parent resolution.
 
     A reader holding a loaded movement asks ONE function what its parent is
-    (``movement_parent``): the purchase doors' payment-record refusal,
-    statement match and the match withdrawal, as the stored ledger's writer
-    did until step#2914 deleted it.  The answer reads the movement's
+    (``movement_parent``): ``money_moved`` does, for every door, as the
+    stored ledger's writer did until step#2914 deleted it.  The answer reads the movement's
     side links in Python (``transfer_legs._side_of``), the twin of the join's
     SQL expressions, so these cases pin the twin to the join.  The writer
     walked a transfer's family through a loader of its own,

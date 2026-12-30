@@ -48,18 +48,21 @@ def name_the_filed_definition(
     definition's row in whatever paycheck a line falls in.
 
     **Only where the answer IS what was filed into, and only onto a PLACED
-    envelope.**  The stored answer is rewritten when it is NEW-ENVELOPE with
-    exactly the name and category of the envelope this act filed into --
-    minted here, or a placed one of that name the answer's first firing
-    converged on (:func:`~._placement._new_envelope_placement`) -- and that
-    envelope is a rule-less definition's row (``Transaction.is_placed``,
-    the placement's own convergence predicate).  An owner's own pick of a
+    envelope where a new one would go.**  The stored answer is rewritten when
+    it is NEW-ENVELOPE with exactly the name and category of the envelope this
+    act filed into -- minted here, or a placed one of that name the answer's
+    first firing converged on (:func:`~._placement._new_envelope_placement`)
+    -- and that envelope is a rule-less definition's row
+    (``Transaction.is_placed``) on the account a new one goes on
+    (:attr:`~._accounts.PassAccounts.new_envelope_id`), which are the
+    placement's own two conditions.  An owner's own pick of a
     same-named RECURRING envelope rewrites nothing: the placement never
     converges on one, and a first build of this function keyed on the link
     alone, so that pick turned a NEW-ENVELOPE answer into a TEMPLATE answer
     naming the recurring definition -- a standing answer the owner never
     stated, routing every later import (found by 7b-3's adversarial review).
-    An owner's own new envelope under a
+    Nor does a pick of one of that name on Savings, for a card Checking pays
+    (step#5116).  An owner's own new envelope under a
     different name is a one-line choice and rewrites nothing either; a
     hand-typed name and category that happen to equal the stated answer ARE
     the answer coming true, and flip.
@@ -91,6 +94,7 @@ def name_the_filed_definition(
         or stated.new_envelope != NewEnvelope(
             name=envelope.name, category_id=envelope.category_id,
         )
+        or envelope.account_id != answers.accounts.new_envelope_id
     ):
         return None
     row = (

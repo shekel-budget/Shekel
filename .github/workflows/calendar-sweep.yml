@@ -26,7 +26,7 @@
 # WEEKLY, not per-PR.  It is a full suite run per date; the per-PR clock
 # gate lives in ci.yml (``TZ: Pacific/Kiritimati``) and costs nothing.
 #
-# SIX SHARDS A DATE, as ci.yml's test job runs the suite: 30 jobs (ruling#5708).
+# SIX SHARDS A DATE, split as ci.yml's are: 30 jobs (ruling#5708).
 # The whole suite in one pytest session outgrows one of the CI machines of the
 # copy in this project's Gitea, 2,491 MiB: run there at one date, its two
 # workers levelled off near 800 MB each, pytest's controller grew in a straight
@@ -123,8 +123,8 @@ jobs:
         uses: $/.github/actions/suite-tools
 
       # ``-n logical`` is the runner's logical CPU count, which measured faster
-      # there than ``pytest.ini``'s local ``-n 12`` (ci.yml step 7 carries
-      # the figures) -- and the per-test timeout DEPENDS on it: ``pytest.ini``'s
+      # there than twelve workers (docs/testing-standards.md, Test Run
+      # Guidelines) -- and the per-test timeout DEPENDS on it: ``pytest.ini``'s
       # 50 s is 3x the slowest test at this worker count (ruling
       # bank_import:R-BI41), and at ``-n 12`` the settled-bound family read
       # 24-27 s on the runner, under 2x of the cap.  ``CI`` is set on the

@@ -153,7 +153,7 @@ document.body.addEventListener("htmx:afterSwap", function(event) {
 
   // Close the full-edit popover when a CARD-INITIATED action swaps
   // content outside the card: the card's status buttons and Save target
-  // the grid cell (#txn-cell-<id>), and landing that swap is the
+  // the grid cell that opened it, and landing that swap is the
   // designed save-and-close moment.  The predicate needs BOTH legs:
   //   - issuer inside the card: the balanceChanged chrome refreshes
   //     (the table's totals, the header's balance) fire after EVERY entry

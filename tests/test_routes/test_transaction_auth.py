@@ -234,10 +234,7 @@ class TestTransactionOwnership:
             open_books_before_the_first_assertion(db.session, other["account"])
             transaction_service.settle_transaction(other["transaction"])
             db.session.commit()
-            press = {
-                "act": "undo", "shown_lines": "",
-                "version_id": str(other["transaction"].version_id),
-            }
+            press = {"act": "undo", "version_id": str(other["transaction"].version_id)}
 
             resp = auth_client.patch(f"/transactions/{txn_id}", data=press)
             assert resp.status_code == 404

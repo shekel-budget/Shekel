@@ -2,21 +2,25 @@
 Shekel Budget App -- Grid route package: the grid's own reads after a change.
 
 The HTMX partials the grid page draws again in place rather than reloading,
-each on ``balanceChanged``: the table's totals and balances, what a phone
+each on ``balanceChanged``: the table's totals and balances, the cells of the
+money set aside for one-time expenses, what a phone
 shows (its cards' figures, its totals and its Plan tab), and the note under the
 balance of a card's payment that may already be sent.
 
 **Each is asked for by an element of the page that no answer replaces**
-(``#table-read`` and ``#waiting-payments`` in ``grid/grid.html``, ``#phone-read``
-in ``grid/_mobile_grid.html``).  htmx sends nothing for an element that is gone,
+(``#table-read``, ``#unplanned-read`` and ``#waiting-payments`` in
+``grid/grid.html``, ``#phone-read`` in ``grid/_mobile_grid.html``).  htmx sends
+nothing for an element that is gone,
 so while the table's sections asked for themselves and were replaced by the
 answer, a second bill paid during the read was never counted (step#7148).
 
-**The first two answer for the paychecks the page is showing, named by id**, and every
-figure of theirs comes off the one
+**All but the note answer for the paychecks the page is showing, named by id.**  Every
+figure of the table's and the phone's comes off the one
 :func:`~app.routes.grid._shared._build_grid_view` call the full render also
 reads (ruling R-K): a fragment computed by a second producer could disagree
-with the row above it and the user would see the contradiction, not the cause.
+with the row above it and the user would see the contradiction, not the cause.  The
+cells come off the one drawing of a cell that every door's answer is
+(:func:`~app.routes._render_helpers.render_cells_in`).
 
 They answer ``204 No Content`` rather than ``404`` on a transient miss --
 an idempotent GET refresh must leave a live DOM alone.
@@ -31,10 +35,12 @@ from app.models.account import Account
 from app.services.cash_flow_set import CashFlowSet
 from app.services.account_resolver import resolve_cash_flow_set
 from app.services.balance_at import BalanceContext
+from app.services.one_time_expenses import rows_set_aside
 from app.services.pay_calendar import DerivedPeriod
 from app.utils.auth_helpers import require_owner
 from app.utils.digit_strings import integer_arg
 
+from app.routes._render_helpers import render_cells_in
 from app.routes.grid._bp import grid_bp
 from app.routes.grid._figures import _phone_figures, _read_figures
 from app.routes.grid._rows import _build_grid_row_data
@@ -115,6 +121,20 @@ def _resolve_partial_base(user_id: int) -> _PartialBase:
     )
 
 
+def _paychecks_shown(base: _PartialBase) -> list[DerivedPeriod]:
+    """Return the paychecks the page's table shows, none where the request names none.
+
+    Query parameters: ``period_id``, the first of them (:func:`_resolve_partial_base`), and
+    ``periods``, how many columns the page DRAWS.  Never how many were asked for: a window
+    that starts before the first payday is drawn short, and that many from its first paycheck
+    would be more columns than the page has.
+    """
+    drawn = request.args.get("periods", default=0, type=integer_arg)
+    if base.period is None or drawn < 1:
+        return []
+    return base.balance_ctx.calendar().window(base.period.period_index, drawn)
+
+
 @grid_bp.route("/grid/table")
 @require_owner
 def table_figures():
@@ -137,9 +157,7 @@ def table_figures():
     window's left edge.
 
     Query parameters: ``period_id`` and ``account_id`` (:func:`_resolve_partial_base`), and
-    ``periods``, how many columns the page DRAWS.  Never how many were asked for: a window that
-    starts before the first payday is drawn short, and that many from its first paycheck would
-    be more columns than the page has.
+    ``periods`` (:func:`_paychecks_shown`).
 
     Returns 204 No Content, which leaves the page as it is, when the request names none of this
     owner's paychecks or no column.  A user with no baseline scenario gets the same 204 from the
@@ -147,10 +165,9 @@ def table_figures():
     ``AttributeError`` the footer's read once guarded against (F-099) is made impossible.
     """
     base = _resolve_partial_base(current_user.id)
-    drawn = request.args.get("periods", default=0, type=integer_arg)
-    if base.period is None or drawn < 1:
+    periods = _paychecks_shown(base)
+    if not periods:
         return "", 204
-    periods = base.balance_ctx.calendar().window(base.period.period_index, drawn)
 
     view, _anchor = _build_grid_view(base.cash_flow, base.balance_ctx)
     return render_template(
@@ -160,6 +177,39 @@ def table_figures():
         row_flags=view.row_flags(periods),
         accrual_label=_accrual_row_label(base.account),
         low_balance_threshold=_resolve_low_balance_threshold(),
+    )
+
+
+@grid_bp.route("/grid/unplanned")
+@require_owner
+def unplanned_cells():
+    """HTMX partial: the cells of the money set aside for one-time expenses, after a change.
+
+    An ``$80.00`` order marked paid at ``$95.00`` leaves ``$15.00`` less of it, in a cell the
+    press knows nothing of, and in every later one that money left over is carried into
+    (step#6129).  So all of them the table shows are drawn again on every
+    ``balanceChanged``, whichever door the change came through, and each goes to its place by
+    its id.  ``#unplanned-read`` (``grid/grid.html``) asks, on a page that has one.
+
+    A read of its own: the table's answer can hold only table sections
+    (``grid/_table_figures.html``).  A phone's cards are in its own read already.
+
+    Query parameters: ``period_id`` and ``account_id`` (:func:`_resolve_partial_base`), and
+    ``periods`` (:func:`_paychecks_shown`).
+
+    Returns 204 No Content, which leaves the page as it is, when the request names none of this
+    owner's paychecks or no column.
+    """
+    base = _resolve_partial_base(current_user.id)
+    periods = _paychecks_shown(base)
+    if not periods or base.cash_flow is None:
+        return "", 204
+    rows = [
+        row for row in rows_set_aside(current_user.id, base.balance_ctx.scenario_id)
+        if row.account_id in base.cash_flow.member_ids
+    ]
+    return render_cells_in(
+        rows, {period.period_id for period in periods}, base.balance_ctx,
     )
 
 
@@ -200,7 +250,7 @@ def phone_figures():
 
     figures = _read_figures(base.balance_ctx, base.cash_flow)
     row_data = _build_grid_row_data(
-        figures.items, [period], False, figures.categories,
+        figures.parts, [period], False, figures.categories,
     )
     return render_template(
         "grid/_phone_figures.html",

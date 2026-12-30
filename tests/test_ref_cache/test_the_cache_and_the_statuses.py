@@ -23,6 +23,7 @@ from app.enums import (
 from app.models.ref import Status, TransactionType
 from app.services.cash_ledger import contributions_by_key
 from app.services.row_valuation import settled_contribution
+from tests._empty import EMPTY_LIST
 from tests._events import paid
 from tests._test_helpers import (
     amount_basis_for,
@@ -108,6 +109,22 @@ class TestRefCacheStatuses:
             assert answers() == before
             assert before[1:4] == (AcctCategoryEnum.ASSET, "bi-wallet2", 12)
             assert before[4] is True and before[6] is True
+
+    def test_a_read_leaves_the_cache_as_it_was(self, app):
+        """``ref_loader.read`` answers what the tables say now and changes no held id.
+
+        The suite rests on it: each worker reads once, and every test starts on those rows.
+        """
+        with app.app_context():
+            db.session.execute(sqlalchemy.text(
+                "UPDATE ref.recurrence_units SET months_per_unit = 24 WHERE name = 'year'"
+            ))
+
+            rows, unavailable = ref_loader.read(db.session)
+
+            assert unavailable == EMPTY_LIST
+            assert rows.recurrence_unit_months[RecurrenceUnitEnum.YEAR] == 24
+            assert ref_cache.recurrence_unit_months(RecurrenceUnitEnum.YEAR) == 12
 
     def test_init_records_unavailable_table_and_keeps_others_usable(self, app, monkeypatch):
         """A missing ref table is reported, skipped, and never fatal.
@@ -321,7 +338,7 @@ class TestEffectiveAmount:
 
         Asked of the AMOUNT MODEL since plan step X-bx: a Projected row has not
         settled, so what it contributes is
-        :func:`~app.services.cash_ledger._amounts._contribution_of` and never the
+        :func:`~app.services.cash_ledger._amount_source._contribution_of` and never the
         settled-only accessor its two siblings above use.  Same figure, same
         rule; the accessor simply no longer answers for this row (**BAL-465**).
         It is asked of the set door, ``contributions_by_key``, with the row a

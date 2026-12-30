@@ -27,7 +27,7 @@ line.
 
 **Only a transfer the BUTTON made moves.**  What the button made is what its
 act records (``budget.statement_match_creations``, task#5267), read once per
-match (:class:`~._made_transfers.MadeTransfers`), so a transfer no act
+match (:func:`~._made_transfers.made_transfers`), so a transfer no act
 records is never moved by a match: 3 of the 26 matched transfer sides on
 production (2026-12-21) have a line dated in another paycheck than their
 transfer's, and a match goes on leaving every such transfer where it is.
@@ -35,17 +35,16 @@ transfer's, and a match goes on leaving every such transfer where it is.
 **"Unless the owner moved it" is read from two facts, either of which says he has not**
 (the Decision on step#7252):
 
-* **nobody has edited it since the app placed it**: the act's record still holds its
-  revision (:attr:`~._made_transfers.MadeTransfers.current`), which a match that moves it
-  stamps again.  So one a match moved, whose match was then undone, moves again to the day
-  of the next line matched;
+* **nobody has changed it since the button made it**: the act's record holds no date
+  (``changed_by_hand_at``), and a match that moves it leaves none.  So one a match moved, whose
+  match was then undone, moves again to the day of the next line matched;
 * **it is due on the day of the line the button was pressed on**, in the paycheck the
-  owner's calendar says holds that day.  A rename or a new category raises the revision and
-  moves nothing.
+  owner's calendar says holds that day.  A rename or a new category is his change and moves
+  nothing.
 
 Any other placement or due day is the owner's, and stays.  **One is read wrong**: moved by a
 match, undone, and put back by hand on exactly the pressed line's day, it moves again, since
-nothing stored tells it from one never moved.
+nothing stored tells it from one renamed and never moved.
 
 **A transfer set back to Projected stays where it is.**  The undo takes its
 payment away, and the act that made it with the payment (step#6229), so it is
@@ -63,7 +62,6 @@ from datetime import date
 from app.models.statement_match import StatementMatchCreation
 from app.services.pay_calendar import DerivedPeriod
 
-from ._made_transfers import MadeTransfers
 from ._offers import MatchDays
 from ._scope import ReviewScope
 
@@ -97,9 +95,7 @@ class PayingDay:
         return {"pay_period_id": self.period.period_id, "due_date": self.day}
 
 
-def _unmoved(
-    creation: StatementMatchCreation, made: MadeTransfers, scope: ReviewScope,
-) -> bool:
+def _unmoved(creation: StatementMatchCreation, scope: ReviewScope) -> bool:
     """Whether the transfer *creation* records still sits where the app placed it.
 
     The module docstring's two facts.  A day no saved paycheck holds any more (the
@@ -108,13 +104,12 @@ def _unmoved(
 
     Args:
         creation: The record of the act that made it, whose lines are the pressed one.
-        made: The records read once for the match, before it wrote anything.
         scope: The pass, whose calendar says which paycheck holds a day.
 
     Returns:
         ``True`` when the owner has neither moved nor re-dated it.
     """
-    if creation.id in made.current:
+    if creation.changed_by_hand_at is None:
         return True
     transfer = creation.transfer
     pressed_on = MatchDays.of([
@@ -127,7 +122,7 @@ def _unmoved(
 
 
 def days_moved_to(
-    scope: ReviewScope, made: MadeTransfers, days: MatchDays,
+    scope: ReviewScope, made: "tuple[StatementMatchCreation, ...]", days: MatchDays,
 ) -> "dict[int, date]":
     """Return the day each transfer the button made is due once it moves, by transfer id.
 
@@ -154,15 +149,15 @@ def days_moved_to(
         ``{transfer id: day}``, empty when no member moves a transfer.
     """
     return {
-        creation.transfer.id: days.posts_on for creation in made.records
+        creation.transfer.id: days.posts_on for creation in made
         if creation.transfer.from_account_id == scope.account_id
         and creation.transfer.due_date != days.posts_on
-        and _unmoved(creation, made, scope)
+        and _unmoved(creation, scope)
     }
 
 
 def paying_days(
-    scope: ReviewScope, made: MadeTransfers, days: MatchDays,
+    scope: ReviewScope, made: "tuple[StatementMatchCreation, ...]", days: MatchDays,
 ) -> "dict[int, PayingDay]":
     """Return where each transfer of :func:`days_moved_to` moves, its paycheck resolved.
 

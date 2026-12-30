@@ -1,6 +1,6 @@
 """The test runner's own source: it is valid bash, it starts and stops its cluster only through the
-cluster's one home, an image beginning with a dash reaches the start as the image, and the DSNs
-pytest is handed name this run's socket.
+cluster's one home, an image beginning with a dash reaches the start as the image, the DSNs
+pytest is handed name this run's socket, and what it connects by names the planner's setting.
 """
 
 from __future__ import annotations
@@ -148,3 +148,21 @@ class TestTheClusterTheChildTalksTo:
                 f"{required} does not name a directory this invocation made "
                 f"-- it may be coming from somewhere shared: {handed[required]}"
             )
+
+    def test_the_suites_connections_take_the_joins_as_written(self, tmp_path: Path) -> None:
+        """pytest is handed the planner's setting, whatever the caller's own ``PGOPTIONS`` says.
+
+        A caller's is written for another database: the one a session reads production with
+        makes every connection read-only.
+
+        Args:
+            tmp_path: scratch directory.
+        """
+        binaries = _stub_tree(tmp_path)
+        result = _run_wrapper(
+            binaries, {"PGOPTIONS": "-c default_transaction_read_only=on"},
+        )
+
+        assert result.returncode == 0, result.stderr
+        handed = json.loads((tmp_path / "pytest-env.json").read_text(encoding="utf-8"))
+        assert handed["PGOPTIONS"] == "-c join_collapse_limit=1"

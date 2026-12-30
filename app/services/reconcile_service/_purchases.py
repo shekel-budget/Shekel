@@ -37,11 +37,16 @@ import logging
 from app.extensions import db
 from app.models.account import Account
 from app.services import money_writer
-from app.services.balance_at import BalanceContext, movements_on_top
+from app.services.balance_at import BalanceContext, movements_on_top, unpaid
 from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.money_moved import Share, on_its_way, shares_of
+from app.services.pay_calendar import DerivedPeriod
 from app.services.reconcile_service import _rows
-from app.services.reconcile_service._offers import OfferKind, OutstandingPurchase
+from app.services.reconcile_service._offers import (
+    OfferKind,
+    OutstandingGroup,
+    OutstandingPurchase,
+)
 from app.utils.log_events import (
     BUSINESS,
     EVT_ENTRIES_SETTLED_DAY_RECORDED,
@@ -100,7 +105,7 @@ def _waiting(
     statement and never on checking's.  Its plan is in the budget the page is
     drawn for (the Decision on step#6233), as everywhere money that moved is read.
     And its plan is in a paycheck of the owner's calendar, which is what every
-    heading is named from (``_assemble._block_headings``): ANY of them, since a
+    heading is named from (:func:`_headed_by`): ANY of them, since a
     purchase made today against next paycheck's envelope is on this statement.
     Measured 2026-08-28: `$61.20` bought 2026-08-17 against an envelope of the
     paycheck opening 2026-08-27 is offered on the 2026-08-18 statement.
@@ -138,8 +143,8 @@ def _waiting(
 
 def outstanding_purchases(
     statement: "_rows.Statement", ctx: BalanceContext,
-) -> "dict[int, list[OutstandingPurchase]]":
-    """Return this arm's offers, ``{parent transaction id: purchases}``.
+) -> list[OutstandingGroup]:
+    """Return this arm's offers, a block for each plan the money was recorded for.
 
     Debit purchases made on or before *observed_on* whose posting day has never
     been recorded, so the projection is still holding their whole envelope
@@ -154,14 +159,13 @@ def outstanding_purchases(
     whether or not the bank had taken either.  The list this returns is the
     same question asked of the user, who is holding the statement.
 
-    **It returns a MAP rather than the assembled blocks, and the seam is where
-    the arms meet.**  Labelling a parent, ordering the blocks and totalling the
+    **The seam is where the arms meet.**  Ordering the blocks and totalling the
     set are the same work whatever produced the offers, so they belong to
     :mod:`app.services.reconcile_service._assemble`; deciding what this account
-    still owes in PURCHASES is this arm's alone.  Plan steps X-f2-c2 and
-    X-f2-c3 add a sibling arm each, returning their own offers against the same
-    parent key, and the assembler unions them -- which is the whole reason the
-    key here is the PARENT's id and not the entry's.
+    still owes in PURCHASES, and what a block of them is headed, is this arm's.
+    The transaction arm answers a block of its own for the same plan, and the
+    assembler makes the two one -- which is the whole reason the key here is the
+    PARENT's id and not the entry's.
 
     Reads only (no writes, no commit).
 
@@ -171,27 +175,59 @@ def outstanding_purchases(
             three arms (pay-calendar plan step C4-a-2).  Its ``observed_on``
             is the civil day the balance was true for -- purchases made
             after it cannot be inside it and are not listed.
-        ctx: The panel's read pass, asked on a card alone.
+        ctx: The panel's read pass: what a card counts on top of its balance, and
+            which paycheck an unpaid plan is in.
 
     Returns:
-        ``{transaction_id: [OutstandingPurchase, ...]}``, INSERTION-ORDERED by
-        each parent's oldest outstanding purchase and with each parent's list
-        oldest first, the entry id breaking a same-day tie deterministically.
+        One :class:`~app.services.reconcile_service.OutstandingGroup` a plan, its
+        purchases oldest first and no tick of its own, by each plan's oldest
+        outstanding purchase, the entry id breaking a same-day tie
+        deterministically.
         Both orderings are the caller's contract and both come from
         :func:`_waiting`'s rather than from a second sort.  Empty for an
         account with nothing outstanding, which is THIS ARM's steady state for
         a user who reconciles at every true-up -- and is no longer the PANEL's,
         because plan step X-f2-c2 added an arm that offers source rows; see
         :func:`app.services.reconcile_service._transactions.outstanding_transactions`.
-        No list is ever empty: a parent appears only because a purchase put it
+        No block is ever empty: a plan appears only because a purchase put it
         there.
     """
-    # One pass, insertion-ordered: the FIRST time a parent is seen is its oldest
+    # One pass, insertion-ordered: the FIRST time a plan is seen is its oldest
     # outstanding purchase, which is the block order the docstring promises.
-    blocks: "dict[int, list[OutstandingPurchase]]" = {}
+    waiting: dict[int, list[Share]] = {}
     for share in _waiting(statement, ctx):
-        blocks.setdefault(share.plan.id, []).append(_offer(share))
-    return blocks
+        waiting.setdefault(share.plan.id, []).append(share)
+    return [
+        OutstandingGroup(
+            key=plan_id,
+            name=shares[0].plan.name,
+            period=_headed_by(shares[0], statement, ctx),
+            purchases=tuple(_offer(share) for share in shares),
+            settle=None,
+            # Resolved by the assembler once the order is known.
+            section=None,
+        )
+        for plan_id, shares in waiting.items()
+    ]
+
+
+def _headed_by(
+    share: Share, statement: "_rows.Statement", ctx: BalanceContext,
+) -> DerivedPeriod:
+    """Return the paycheck a block of purchases is headed by.
+
+    The one its plan is in while that is unpaid, where the grid draws it too.  A plan that
+    is paid is in none, so its block names the paycheck the money counts in.
+
+    Args:
+        share: The oldest of the block's purchases.
+        statement: The statement being reconciled.
+        ctx: The panel's read pass.
+    """
+    item = unpaid(ctx).of(share.plan)
+    if item is None:
+        return share.counted_in(statement.calendar)
+    return item.paychecks.now_in
 
 
 def _offer(share: Share) -> OutstandingPurchase:

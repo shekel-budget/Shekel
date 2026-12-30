@@ -541,8 +541,8 @@ class TestAccountScopedGrid:
         resp = auth_client.get("/grid")
         html = resp.data.decode()
         # The active transaction's cell should be rendered with its ID.
-        assert f"txn-cell-{active.id}" in html
-        assert f'<div id="txn-cell-{cancelled.id}">' in html
+        for row in (active, cancelled):
+            assert f'<div id="txn-cell-{row.id}-{row.pay_period_id}"' in html
 
     def test_soft_deleted_transactions_excluded_from_account_grid(
         self, auth_client, seed_user, seed_periods_today,
@@ -579,14 +579,14 @@ class TestAccountScopedGrid:
                                seed_user["scenario"], "Archived Rent", 1234,
                                category=seed_user["categories"]["Rent"])
         db.session.commit()
-        assert f"txn-cell-{row.id}" in auth_client.get("/grid").data.decode()
+        assert f"txn-cell-{row.id}-" in auth_client.get("/grid").data.decode()
 
         assert auth_client.post(f"/accounts/{checking.id}/archive").status_code == 302
         assert resolve_cash_flow_set(seed_user["user"].id) is None
 
         resp = auth_client.get("/grid")
         assert resp.status_code == 200
-        assert f"txn-cell-{row.id}" not in resp.data.decode()
+        assert f"txn-cell-{row.id}-" not in resp.data.decode()
 
     # --- Carry forward interaction test ---
 

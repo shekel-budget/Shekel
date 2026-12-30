@@ -25,6 +25,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.utils.dates import display_today
 from tests._events import bought, payment_of, purchases_of
+from tests._unplanned import bought_once, set_aside
 
 from ._helpers import checking_after, foot_of, gas_with, press_yes
 
@@ -257,3 +258,43 @@ class TestWhoIsAsked:
         assert "Remaining" in card
         assert "Mark Paid" in card
         assert "close-envelope" not in page
+
+
+class TestTheMoneySetAsideForOneTimeExpenses:
+    """Hers to close like any envelope she sees, less what those expenses took (step#6129)."""
+
+    @pytest.fixture(name="unplanned")
+    def _unplanned(self, seed_user, now):
+        """$350.00 she sees, with an $80.00 order out of it that she does not."""
+        item, (row,) = set_aside(seed_user, now)
+        item.companion_visible = True
+        bought_once(seed_user, now, "Order", "80.00", planned="80.00")
+        return row
+
+    def test_it_asks_what_goes_back_and_never_to_record_it_all(
+        self, companion_client, seed_user, now, unplanned,
+    ):
+        """Nothing was bought under it: 350 - 80 = $270.00 goes back to checking."""
+        before = checking_after(seed_user, now)
+        foot = foot_of(companion_client, unplanned)
+        assert _question(foot) == "Close Unplanned? The $270.00 left goes back to Checking."
+
+        answer = press_yes(companion_client, foot)
+
+        assert answer.status_code == 200
+        assert payment_of(unplanned) is None
+        assert checking_after(seed_user, now) == before + Decimal("270.00")
+
+    def test_an_expense_added_meanwhile_is_not_closed_over(
+        self, companion_client, seed_user, now, unplanned,
+    ):
+        """$100.00 more came out of it after her page opened: it asks again, of $170.00."""
+        foot = foot_of(companion_client, unplanned)
+        bought_once(seed_user, now, "Tires", "100.00", planned="100.00")
+
+        refused = press_yes(companion_client, foot)
+
+        assert refused.status_code == 409
+        assert _question(foot_of(companion_client, unplanned)) == (
+            "Close Unplanned? The $170.00 left goes back to Checking."
+        )

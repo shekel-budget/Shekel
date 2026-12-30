@@ -205,6 +205,20 @@ class TestCompanionAccess:
             )
             assert resp.status_code == 404
 
+    @pytest.mark.usefixtures("seed_periods")
+    def test_owner_rejected_for_other_owner_txn(self, app, auth_client, seed_entry_template):
+        """An owner gets 404 for another owner's list, and their own by the same address."""
+        with app.app_context():
+            other = _create_other_user_txn()
+            own = seed_entry_template["transaction"]
+
+            theirs, ours = (
+                auth_client.get(f"/transactions/{txn_id}/entries").status_code
+                for txn_id in (other["transaction"].id, own.id)
+            )
+
+            assert (theirs, ours) == (404, 200)
+
     @pytest.mark.usefixtures("auth_client", "seed_periods", "seed_companion")
     def test_both_users_see_all_entries(self, app, auth_client, seed_user, seed_periods):
         """Both owner and companion see all entries on a shared transaction."""

@@ -4,6 +4,7 @@
 {% block content %}
 {% from "grid/_grid_row_macros.html" import render_row_cells, mstart %}
 {% from "_leftover_macros.html" import leftover_select with context %}
+{% from "grid/_unplanned_answer_macros.html" import asked_again %}
 {# --- Scenario Controls (Phase 7) --- #}
 <div class="d-none" id="scenario-controls-slot">{# Phase 7: Scenario controls will go here. This row will contain: (1) a scenario selector dropdown, (2) a "Compare" mode toggle button, and (3) when compare mode is active, a second scenario selector for the comparison target. This row is separate from period navigation to avoid crowding the header. #}</div>
 {# --- Anchor Balance Display --- #}
@@ -203,6 +204,16 @@
      hx-trigger="balanceChanged from:body"
      hx-swap="none"
      hx-sync="this:replace"></div>
+{# What is left of the money set aside for one-time expenses moves with every one of
+   them, so its cells are drawn again too (step#6129, `unplanned_cells`), on a page
+   that has it. #}
+{% if entry_sums.values() | selectattr("set_aside") | first is defined %}
+<div id="unplanned-read" hidden
+     hx-get="{{ url_for('grid.unplanned_cells', period_id=periods[0].period_id, periods=periods|length, account_id=account.id if account else none) }}"
+     hx-trigger="balanceChanged from:body"
+     hx-swap="none"
+     hx-sync="this:replace"></div>
+{% endif %}
 <div class="table-responsive grid-wrapper grid-scroll-wrapper position-relative">
   {# `data-paychecks` is what its columns are: `#items-read` below takes no other table. #}
   <table class="table table-bordered table-sm grid-table grid-{{ col_size }}"
@@ -334,9 +345,8 @@
         {% endif %}
 
         {{ render_row_cells(rk, periods, matched_by_row_period,
-                             entry_sums, budgets, settled,
-                             due_captions, credit_opens_popover,
-                             payment_notes,
+                             entry_sums, budgets,
+                             credit_opens_popover, payment_notes,
                              TXN_TYPE_INCOME, account, today,
                              current_period_id=current_period.period_id,
                              band=ns.band % 2) }}
@@ -400,9 +410,8 @@
         {% endif %}
 
         {{ render_row_cells(rk, periods, matched_by_row_period,
-                             entry_sums, budgets, settled,
-                             due_captions, credit_opens_popover,
-                             payment_notes,
+                             entry_sums, budgets,
+                             credit_opens_popover, payment_notes,
                              TXN_TYPE_EXPENSE, account, today,
                              current_period_id=current_period.period_id,
                              band=ns2.band % 2) }}
@@ -540,6 +549,10 @@
             </select>
           </div>
           {%- endif %}
+
+          {# Whether it comes out of its paycheck's Unplanned money, asked for as the
+             window opens and again when what it depends on is changed. #}
+          {% call asked_again('show.bs.modal from:#addTransactionModal, change from:#add_txn_type, change from:#add_txn_period, change from:#add_txn_account') %}{% endcall %}
 
           {# What happens to money left over (step#6530): nothing picked, so
              the owner chooses each time (ruling#6635). #}

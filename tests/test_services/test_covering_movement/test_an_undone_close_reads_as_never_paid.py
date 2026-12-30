@@ -25,13 +25,15 @@ from app.services.entry_service import (
     build_entry_lists_dict,
     build_entry_sums_dict,
 )
-from app.services.pay_calendar import FiledRow, calendar_for
+from app.services.pay_calendar import calendar_for
 from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import event_of, events_of, payment_of
 from tests._paid_on import paid_on
 from tests._test_helpers import (
     create_savings_account,
     generate_row_of,
+    money_of,
+    parts_of,
     planted_basis,
     priced_alone,
     typed,
@@ -125,7 +127,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
         with app.app_context():
             envelope = _undone_manual_close(seed_user, seed_periods[0])
             assert _row_still_due(
-                envelope, Decimal("100.00"), Decimal("100.00"),
+                envelope, Decimal("100.00"), money_of(envelope),
             ) == Decimal("100.00")
 
     def test_the_grids_sums_list_and_refresh_read_no_purchases(
@@ -134,24 +136,18 @@ class TestAnUndoneCloseReadsAsNeverPaid:
         """The grid adds up no purchases for it and lists none, before a refresh and after."""
         with app.app_context():
             envelope = _undone_manual_close(seed_user, seed_periods[0])
-            budgets = {envelope.id: Decimal("100.00")}
+            money = {envelope.id: money_of(envelope)}
+            [part] = parts_of(envelope)
             assert build_entry_sums_dict(
-                [envelope], budgets, owner_accounts(envelope.user_id),
+                [part], money, owner_accounts(envelope.user_id),
             ) == EMPTY_DICT
-            periods = {
-                envelope.pay_period_id: calendar_for(
-                    seed_user["user"].id,
-                ).require_period(FiledRow.for_row(envelope)),
-            }
             listed = build_entry_lists_dict(
-                [envelope], budgets, periods,
+                [part], money, calendar_for(envelope.user_id),
                 owner_accounts(envelope.user_id),
                 envelope.user_id,
             )
-            assert listed[envelope.id].lines == EMPTY_LIST
-            assert entry_service.get_entries_for_transaction(
-                envelope.id, seed_user["user"].id,
-            ) == EMPTY_LIST
+            assert listed[part.key].lines == EMPTY_LIST
+            assert part.purchases == EMPTY_LIST
 
     def test_the_dashboards_progress_reads_no_purchases(
         self, app, seed_user, seed_periods,
@@ -159,7 +155,7 @@ class TestAnUndoneCloseReadsAsNeverPaid:
         """The dashboard shows it as tracked, with no total spent."""
         with app.app_context():
             envelope = _undone_manual_close(seed_user, seed_periods[0])
-            progress = _entry_progress_fields(envelope, Decimal("100.00"))
+            progress = _entry_progress_fields(envelope, money_of(envelope))
             assert progress["is_tracked"] is True
             assert progress["entry_total"] is None
 
@@ -210,14 +206,13 @@ class TestAnUndoneCloseReadsAsNeverPaid:
             _settle(envelope)
             db.session.flush()
             assert payment_of(envelope).amount == Decimal("100.00")
-            budgets = {envelope.id: Decimal("100.00")}
+            money = {envelope.id: money_of(envelope)}
+            [part] = parts_of(envelope)
             assert build_entry_sums_dict(
-                [envelope], budgets, owner_accounts(envelope.user_id),
+                [part], money, owner_accounts(envelope.user_id),
             ) == EMPTY_DICT
-            assert _entry_progress_fields(envelope, Decimal("100.00"))["entry_total"] is None
-            assert entry_service.get_entries_for_transaction(
-                envelope.id, seed_user["user"].id,
-            ) == EMPTY_LIST
+            assert _entry_progress_fields(envelope, money_of(envelope))["entry_total"] is None
+            assert part.purchases == EMPTY_LIST
 
     def test_an_undone_transfer_moved_to_another_account_is_paid_there(
         self, app, seed_user, seed_periods,

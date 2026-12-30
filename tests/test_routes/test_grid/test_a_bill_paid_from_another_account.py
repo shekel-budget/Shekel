@@ -42,7 +42,7 @@ def _grid_url(account=None):
 def _cell(world, row, account=None):
     """What *row*'s cell says on *account*'s grid, or ``None`` where no row holds it."""
     page = world.client.get(_grid_url(account)).get_data(as_text=True)
-    _, found, after = page.partition(f'id="txn-cell-{row.id}"')
+    _, found, after = page.partition(f'id="txn-cell-{row.id}-{row.pay_period_id}"')
     return " ".join(after.partition("</td>")[0].split()) if found else None
 
 

@@ -240,6 +240,17 @@ class TestWhatItsFormShows:
 
         assert self._shown(definition, _FEB_9) == GoalsShown(20, ((_MAR_15, 21),))
 
+    def test_a_return_still_to_come(self):
+        """It is on savings, away from Feb 10 and back from Mar 15: that day's goals alone.
+
+        The house fund's, which change on Mar 1, are none of the box's.
+        """
+        definition = _put_by(
+            _SAVINGS, 21, (_FEB_9, _SAVINGS, 20), (_FEB_28, _HOUSE, 30), (_MAR_14, _HOUSE, 31),
+        )
+
+        assert self._shown(definition, _FEB_9) == GoalsShown(20, ((_MAR_15, 21),))
+
     def test_one_that_does_not_repeat(self):
         """It has no days: the one set it names is for its one transfer."""
         definition = _put_by(_SAVINGS, 21, (_FEB_28, _SAVINGS, 20))

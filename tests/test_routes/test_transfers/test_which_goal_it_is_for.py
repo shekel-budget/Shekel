@@ -209,6 +209,18 @@ class TestTheRepeatsEdit:
         assert _named_by_day(world, _JAN_8, _FEB_8, _APR_8) == expected
         assert _for(world.repeat) == {"Homeschool": None}
 
+    def test_from_a_day_gone_by(self, auth_client, world):
+        """$50.00 from today, then $70.00 from Jan 1: January's too, and every later one's."""
+        save_edit(auth_client, world.repeat, **_split(world, "50.00"))
+
+        save_edit(
+            auth_client, world.repeat, effective_from="2026-01-01", **_split(world, "70.00"),
+        )
+
+        assert _named_by_day(world, _JAN_8, _FEB_8, _APR_8) == [
+            {"Homeschool": Decimal("70.00"), "Emergency Fund": None},
+        ] * 3
+
     def test_a_rename_with_the_box_as_drawn(self, auth_client, world):
         """It named nothing, and goes on naming nothing."""
         save_edit(auth_client, world.repeat, name="Put by", **_drawn(world))
@@ -322,6 +334,8 @@ class TestAPlannedChange:
         # Taken back, and back again from May 1.
         ({"starts": "2026-03-01"}, ["50.00", "50.00", "50.00"]),
         ({"starts": "2026-05-01"}, ["50.00", "100.00", "50.00"]),
+        # Today's since Jan 1: the day they changed on is gone, and was none it listed.
+        ({"starts": "2026-01-01"}, ["50.00", "100.00", "100.00"]),
         # Their own day is theirs, whatever day the amount beside them has.
         ({"amount": "320.00", "effective_from": "2026-02-01", "split": "70.00",
           "starts": "2026-05-01"}, ["50.00", "100.00", "70.00"]),
@@ -338,6 +352,8 @@ class TestAPlannedChange:
 
         assert "updated." in page
         assert self._homeschools(world) == expected
+        # Brought forward, and gone from its own day: the one of these saves that says so.
+        assert ("no longer lists" in page) is (expected[0] == "100.00")
 
     def test_a_change_left_with_nothing_to_change_is_named(self, auth_client, world):
         """$50.00 again from May 1, then March's taken back: May's goes too, and it says so."""
@@ -371,6 +387,16 @@ class TestAPlannedChange:
         assert "come to $260.00, more than the transfer&#39;s $250.00." in page
         assert self._homeschools(world) == ["50.00", "260.00", "260.00"]
 
+    def test_too_much_before_the_amount_beside_it_starts(self, auth_client, world):
+        """$310.00 from Mar 1, with $320.00 a month typed from May 1: March's is $300.00."""
+        page = post_edit(
+            auth_client, world.repeat, amount="320.00", effective_from="2026-05-01",
+            **_split(world, "310.00"), **self._starts(world, "2026-03-01"),
+        ).get_data(as_text=True)
+
+        assert "come to $310.00, more than the transfer&#39;s $300.00." in page
+        assert self._homeschools(world) == ["50.00", "100.00", "100.00"]
+
     def test_a_start_that_is_no_day(self, auth_client, world):
         """A browser stops one; nothing is saved."""
         page = post_edit(
@@ -387,6 +413,23 @@ class TestAPlannedChange:
 
         assert "Planned from" not in page
         assert "Goals start on" not in page
+
+
+def test_a_one_time_transfers_form(auth_client, seed_user, world):
+    """Due Dec 26, and its goals picked on Jan 10: it has one day, so they are its own.
+
+    A page open since before it stopped repeating can still post a day for them to start.
+    """
+    paycheck = db.session.query(PayPeriod).filter_by(start_date=date(2025, 12, 26)).one()
+    once = one_time_transfer(auth_client, seed_user, world.savings, paycheck)
+
+    save_edit(
+        auth_client, once.template,
+        **_for_homeschool(world), **{f"to_goal_starts-{world.savings.id}": "2026-03-01"},
+    )
+
+    assert _for(once) == {"Homeschool": None}
+    assert not goals_of(once.template).ended
 
 
 def test_a_new_schedules_goals_start_with_its_amount(auth_client, seed_user, world):

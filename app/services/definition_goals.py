@@ -63,8 +63,8 @@ class GoalsShown(NamedTuple):
     Attributes:
         split_id: The split of today's, or of the first day from today on that the side is on
             the account it ends on, which is the one the form shows.
-        planned: Each later change of the goals of that account: the first day due it is for,
-            and its split.
+        planned: Each later change of the goals of that account, a return to it among them:
+            the first day due it is for, and its split.
     """
 
     split_id: int | None
@@ -121,10 +121,9 @@ def goals_shown(definition: TransferTemplate, side: str, today: date) -> GoalsSh
         return GoalsShown(named.newest, ())
     on = accounts_of(definition).map(lambda accounts: getattr(accounts, _ACCOUNT_OF[side]))
     first = on.first_day(today, lambda account_id: account_id == on.newest)
-    changes = ((until_day, until_day + timedelta(days=1)) for until_day, _split in named.ended)
+    changes = (until_day + timedelta(days=1) for until_day, _split in named.ended)
     return GoalsShown(named.on(first), tuple(
-        (day, named.on(day)) for before, day in changes
-        if day > first and on.on(before) == on.on(day) == on.newest
+        (day, named.on(day)) for day in changes if day > first and on.on(day) == on.newest
     ))
 
 

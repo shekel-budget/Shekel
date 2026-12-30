@@ -131,13 +131,16 @@ class TestInWords:
         assert in_words(box_of(savings[1:], [_part(savings.roof)])) == "all of it for Roof"
 
     def test_split(self, savings):
-        """Each amount by its goal's name, in the order the form lists them, then the rest."""
+        """Each amount by its goal's name, in the order the form lists them, then the rest.
+
+        Not the order the goals were made in, which is the other way round here.
+        """
         named = [
             _part(savings.roof, "1250.00"), _part(savings.homeschool, "50.5"),
             _part(savings.emergency),
         ]
 
-        assert in_words(box_of(savings[1:], named)) == (
+        assert in_words(box_of(savings[:0:-1], named)) == (
             "$50.50 for Homeschool, $1,250.00 for Roof and what is left for Emergency Fund"
         )
 

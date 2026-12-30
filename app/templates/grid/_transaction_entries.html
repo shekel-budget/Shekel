@@ -1,5 +1,6 @@
 {% from "_money_macros.html" import money %}
 {% from "_match_macros.html" import line_figures, match_url, other_items, padlock, undo_the_match %}
+{% from "grid/_purchase_macros.html" import card_tick_words %}
 {% from "grid/_refusal_banner.html" import refusal_banner %}
 {# Entry list with inline add/edit forms for entry-capable transactions.
 
@@ -247,7 +248,7 @@
               the old CC flag alone (the schema's `tick_drawn`). -#}
           <input type="hidden" name="tick_drawn" value="true">
           <label class="form-check-label small" for="edit-cc-{{ entry_list_host_id }}-{{ line.id }}"
-                 title="{% if line.on_a_card %}On {{ line.account_name }}{% else %}Bought on {{ tick_cards[0].name if tick_cards | length == 1 else 'a credit card' }}{% endif %}"><span class="d-none d-md-inline">CC</span><span class="d-md-none">Credit card</span></label>
+                 title="{% if line.on_a_card %}On {{ line.account_name }}{% else %}Bought on {{ tick_cards[0].name if tick_cards | length == 1 else 'a credit card' }}{% endif %}">{{ card_tick_words() }}</label>
         </div>
         {#- The pick names the card the purchase is on; with none of the
             offered cards its own (an archived card), its prompt stands and

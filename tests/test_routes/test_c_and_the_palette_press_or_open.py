@@ -365,7 +365,7 @@ class TestTheGridPageSaysTheSame:
 class TestTheMapIsRequired:
     """``credit_opens_popover`` is a REQUIRED map of the cell partial, as ``budgets`` is."""
 
-    def test_a_render_without_the_map_fails(self, app):
+    def test_a_render_without_the_map_fails(self, app, apps_own_jinja):
         """``credit_opens_popover[key]`` on an absent map raises ``UndefinedError``.
 
         A surface that forgot to publish it must raise rather than stamp no
@@ -381,7 +381,7 @@ class TestTheMapIsRequired:
             status_id=99, transfer_id=None,
             is_expense=True, tracks_purchases=False, notes=None,
         )
-        template = app.jinja_env.get_template("grid/_transaction_cell.html")
+        template = apps_own_jinja.get_template("grid/_transaction_cell.html")
         with app.test_request_context("/"):
             with pytest.raises(
                 jinja2.exceptions.UndefinedError, match="credit_opens_popover",

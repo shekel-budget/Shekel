@@ -119,8 +119,8 @@ transfer form's loan locks).  ``_recurrence_form_due_date_drive.py`` grades what
 a card does to the transfer form (plan step credit_card:CC-6): the repeat on
 each statement's due date, the extra-payment sentence and the form of the
 card's own payment.  ``_recurrence_form_leftover.py`` grades the recurring
-form's "Money left over" choice (step#6530).  This file runs them, and holds the
-refusal pass.
+form's "Money left over" choice (step#6530), and ``_recurrence_form_paid_by_hand.py`` its
+"I pay this myself" (step#7066).  This file runs them, and holds the refusal pass.
 """
 import sys
 import time
@@ -151,6 +151,7 @@ from _recurrence_form_leftover import (
     _drive_leftover_start,
 )
 from _recurrence_form_loans import _drive_edit_form_locks, _drive_loan_destination_lock
+from _recurrence_form_paid_by_hand import _drive_paid_by_hand
 from _recurrence_form_weekday import _drive_weekday_reading, _drive_weekday_round_trip
 
 
@@ -313,6 +314,8 @@ def main() -> int:
         _drive_leftover_choice(page)
         _drive_leftover_start(page)
         _drive_leftover_back(page)
+        # The Type turns this one off too; the transfer form has no Type.
+        _drive_paid_by_hand(page)
         # Transfer-only: the transaction form has no destination account, so
         # its definition can never be a loan payment.
         _drive_loan_destination_lock(page)

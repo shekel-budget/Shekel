@@ -324,3 +324,18 @@ it there, from the current paycheck on.
 
 **Toggle buttons:** a pressed one is Bootstrap's own blue, not the app's accent, unless the design
 that uses it sets the token.
+
+## "I pay this myself" (step#7066, 2026-12-30): the audit
+
+Read in the code and rendered over a copy of production, desktop and phone, both themes. The other
+half, what the Budget grid does with it, is in `grid_audit.md`.
+
+| Surface | What it said | What it should say | Verdict |
+|---|---|---|---|
+| Expense form (`templates/form.html`) | Nothing about who pays | One tick, off until its owner ticks it, above Money left over; none for income, nor for the money set aside for one-time expenses | Add |
+| Transfer form (`transfers/form.html`) | The same | The same tick, a card's worked-out payment included | Add |
+| Recurring page (`_recurring_body.html`) | Nothing | Nothing: the ones ticked are lit where he looks, on the Budget grid | Leave |
+| Budget grid's window | Nothing | Nothing: "It will just clutter up the form more than it already is" (ruling#7700) | Leave |
+
+**One home:** `paid_by_hand_tick` in `_form_macros.html`, on both forms. The Type turns it off for
+income (`bill_account_label.js`), and `tests/manual/verify_recurrence_form.py` drives that.

@@ -120,32 +120,20 @@ mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/`
   third figure differs because the commit that produced it adds a test). None of them is a
   contention measurement: each ran alone. The wrapper's own output is the current measurement.
 
-- **Concurrent invocations need no coordination, and the slot that provided it is deleted.**
-  `scripts/suite_slot.sh` (PR #199, 2026-09-02) was a mandatory mkdir-based mutex; `balance:X-br-4`
-  removed it with the shared postmaster it protected. Its header named TWO hazards and only one of
-  them was about shared state:
-  - **Correctness is now structural.** No run can restart another's backends (there is no shared
-    container to restart) and none can collide on a per-worker database name (there is no shared
-    name space). The measured incident that made the slot mandatory -- the live-backend probe
-    reading ZERO while a 756 s full-suite run was live on 2026-09-04, and the restart that followed
-    voiding it with 155 setup errors -- is unrepresentable rather than mitigated. That finding is
-    **N-457** and this is its closure.
-  - **Contention survives, because the cores do not multiply.** The slot's own header carried 859 s
-    contended against 304 s alone, measured on ONE postmaster where the cluster-wide `pg_database`
-    catalog lock was the serialised resource; that serialiser is gone, so the figure does not carry
-    over and was re-measured. **2026-09-05, 24-core host:** one suite alone, 349 s; with THREE
-    running (two private clusters plus a peer's gating run on the shared one), two of them reached
-    ~38% in 13 minutes, at a run-queue of 32, ~950,000 context switches/sec and 28% iowait.
-    **Neither produced a failing test**, and the slowest single test is 2.58 s against
-    `pytest.ini`'s per-test timeout, 30 s at the time -- about 11x of headroom, which this
-    measurement was sitting on. A fourth concurrent suite is roughly where a timeout would start
-    failing a test that is not broken; that has not been measured. (The cap is 50 s since 2026-09-22
-    and is sized to CI's clock, not this host's: see **Test timeout** below.)
-
-  So what remains is a resource fact rather than a defect, and the instrument is information: the
-  wrapper prints any other live pytest it can see, with its worktree, and proceeds.
-  **The cwd locates a peer and the argv does not** -- a lane still before the lock links the main
-  checkout's venv, so its command line names the main checkout whatever tree it is testing.
+- **Runs at once share twelve slots, and need no coordination** (step#7589).
+  - **Correctness is structural** since `balance:X-br-4`: each run has a cluster of its own, so none
+    can restart another's or meet it on a database name. It deleted `scripts/suite_slot.sh`, one
+    lock a run took by hand for its whole length.
+  - **The processors are shared by the test.** A process that runs tests holds one of twelve lock
+    files (`tests/_machine_slots.py`) while it starts and collects, and one again for each test. The
+    kernel holds the lock, so a killed process has given its slot back and nothing goes stale. A
+    test keeps about one hardware thread busy, its own or its PostgreSQL's, so tests take about half
+    of this computer's 24, however many sessions run them.
+  - **What it replaced:** every run started twelve workers as if it were alone. On 2026-12-24 and
+    12-25 the processor was over 80% busy for three quarters of the day, a full run that takes 6
+    minutes alone took up to 63, and healthy tests failed on their time limits.
+  - The wrapper names the other runs it can see, with their folders. A tree from before the slots
+    takes none, and runs beside the twelve.
 
 - **A suite runs what its tree's lock names** (ruling#2828). Each lane has its own venv: `lane`
   builds it as each session starts, and where the tree holds `uv.lock`, outside CI, the wrapper

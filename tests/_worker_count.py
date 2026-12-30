@@ -15,8 +15,11 @@ import ast
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
-#: The most workers one run starts, however many tests it names.
-MOST_WORKERS = 12
+from tests._machine_slots import SLOTS
+
+#: The most workers one run starts, however many tests it names: one for each slot of the
+#: computer's, since a thirteenth could only wait for another of its own run.
+MOST_WORKERS = SLOTS
 
 #: How many tests make one more worker worth its start.
 TESTS_A_WORKER = 10

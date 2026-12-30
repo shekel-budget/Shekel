@@ -38,10 +38,12 @@ and the failures that decision produced; do not restore
 
 import base64
 import os
+from typing import IO
 
 import pytest
 
 from tests._fixture_profile import _FIXTURE_PROFILE_ENABLED, _profile_print_summary
+from tests._machine_slots import slots_folder, take_slot
 from tests._shard import SHARD_ENV, apply_shard, parse_shard
 from tests._worker_count import workers_for
 from tests._worker_database import (
@@ -105,6 +107,12 @@ os.environ["TOTP_ENCRYPTION_KEY"] = base64.urlsafe_b64encode(
 # after replacing ``requests.get``.
 os.environ["HIBP_CHECK_ENABLED"] = "false"
 
+#: The computer's slots, which every run on it shares (:mod:`tests._machine_slots`).
+_SLOTS = slots_folder()
+
+#: Where a process keeps the slot it holds while it starts and collects.
+_START_SLOT = pytest.StashKey[IO[bytes]]()
+
 #: Every module that defines the suite's fixtures.  Each imports ``app``.
 _FIXTURE_MODULES = (
     "tests._app_fixtures",
@@ -115,8 +123,21 @@ _FIXTURE_MODULES = (
 )
 
 
+def runs_tests(config):
+    """Whether this process runs tests itself, and does not hand them to workers.
+
+    A worker carries ``PYTEST_XDIST_WORKER``; the process that started it carries nothing in
+    its environment, and is told by its ``--dist``, which pytest-xdist has settled before
+    :func:`pytest_configure`.
+    """
+    return "PYTEST_XDIST_WORKER" in os.environ or config.getoption("dist", "no") == "no"
+
+
 def pytest_configure(config):
-    """Load the suite's fixtures, once what they need is in the environment.
+    """Take a slot to start in, then load the suite's fixtures, once their environment is set.
+
+    The slot is held through the collection (:func:`pytest_collection_finish`): importing the
+    app and collecting keep a processor as busy as a test does.
 
     pytest calls this after it has read this file to its end, so the variables above are set and
     this worker's database stands before the first module here imports ``app``.  Each module is
@@ -125,8 +146,27 @@ def pytest_configure(config):
     ``conftest.py`` at the top of the repository alone: any other holding it stops the run if
     pytest reads it once the run has started.
     """
+    if runs_tests(config):
+        config.stash[_START_SLOT] = take_slot(_SLOTS)
     for name in _FIXTURE_MODULES:
         config.pluginmanager.import_plugin(name)
+
+
+def pytest_collection_finish(session):
+    """Give back the slot this process started in, if it runs tests."""
+    if _START_SLOT in session.config.stash:
+        session.config.stash[_START_SLOT].close()
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_protocol():
+    """Hold one of the computer's slots for one test, its set-up and tear-down included.
+
+    First of the wrappers, so outside pytest-timeout's own: the time a test waits for its slot
+    is no part of the time it is given.
+    """
+    with take_slot(_SLOTS):
+        return (yield)
 
 
 @pytest.hookimpl(optionalhook=True)

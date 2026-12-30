@@ -15,9 +15,10 @@ against both on 2026-12-30 (step#3353).  Pub 15-T (2027) withholds on the
 return's standard deduction: Worksheet 1A line 1g's $8,600 ($12,900 jointly)
 plus the annual table's zero-rate row, $8,000 ($20,300 jointly, $16,325 head of
 household).  Form W-4 (2027) Step 3 claims the return's $2,300 a qualifying
-child.  So a 2027 paycheck withholds on the figures below.  (Pub 15-T's ladder
-for married filing separately is the single filer's, which the law does not
-state: finding#3243.)
+child.  So the app withholds a 2027 paycheck on the figures below, the credit as
+if every employee had filed a 2027 W-4: an employer keeps to the W-4 it holds
+(finding#3253).  (Pub 15-T's ladder for married filing separately is the single
+filer's, which the law does not state: finding#3243.)
 
 **North Carolina's 2027 rate is fixed by statute, not by a revenue trigger.**
 S.L. 2026-41 sec. 44.1(a) (approved 2026-07-07) rewrote N.C.G.S.

@@ -6,12 +6,13 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import WithholdingKindEnum
+from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
 from app.extensions import db
 from app.models.ref import FilingStatus
 from app.models.salary_profile import SalaryProfile
 from tests._test_helpers import (
     add_test_pay_stub,
+    make_flat_paycheck_line,
     record_test_pay_stub_year_to_date,
     start_test_pay_list,
 )
@@ -19,7 +20,7 @@ from tests._test_helpers import (
 from ._helpers import _shell_autoload_target, _seed_taxes_profile
 
 
-def _measured_stub(profile, payday, ytd_gross, ytd):
+def _measured_stub(profile, payday, ytd_gross, ytd, deductions=()):
     """Seed a switched-on ``$5,000.00`` stub recording its year-to-date column (step#2637).
 
     It prints the formulas' own federal and North Carolina figures on the
@@ -34,6 +35,8 @@ def _measured_stub(profile, payday, ytd_gross, ytd):
         ytd_gross: Its year-to-date gross, as a string.
         ytd: ``(federal, state, social security, medicare)`` year-to-date
             strings.
+        deductions: ``(paycheck line, amount, year to date)`` for each pre-tax
+            line it prints.
 
     Returns:
         The flushed stub.
@@ -46,8 +49,12 @@ def _measured_stub(profile, payday, ytd_gross, ytd):
     stub = add_test_pay_stub(
         profile, payday, "5000.00",
         taxes=dict(zip(kinds, ("766.69", "179.93", "301.66", "71.03"))),
+        lines=tuple((line, amount) for line, amount, _ in deductions),
     )
-    record_test_pay_stub_year_to_date(stub, ytd_gross, dict(zip(kinds, ytd)))
+    record_test_pay_stub_year_to_date(
+        stub, ytd_gross, dict(zip(kinds, ytd)),
+        deductions={line: year_to_date for line, _, year_to_date in deductions},
+    )
     return stub
 
 
@@ -274,11 +281,50 @@ class TestTaxesTab:
             assert "Jan 16, 2026" in html   # assumptions "Measured through"
             assert (
                 "Measured through Jan 16, 2026, as your Jan 16 pay stub prints it. "
-                "Gross Pay $10,000.00 Federal $1,600.00 State $360.00 "
+                "Gross Pay $10,000.00 Pre-tax deductions $0.00 "
+                "Federal $1,600.00 State $360.00 "
                 "Social Security $611.66 Medicare $143.53"
             ) in text
             assert f'href="/salary/stubs/{stub.id}"' in html
             assert "Enter a pay stub" not in text
+
+    def test_taxes_tab_the_deductions_are_measured_and_modeled(
+        self, app, auth_client, seed_user, seed_periods,
+    ):
+        """The card shows the stub's pre-tax deductions, the ledger how the year's divide.
+
+        step#7663 (ruling#7701).  A 200.00 "401k" line on every paycheck, and
+        a stub on 2026-01-16, the second payday, printing 380.00 for the year
+        so far (20.00 less than the app's own two, so it is the stub's figure
+        that is read)::
+
+            measured 380.00 + modeled 24 x 200.00 = 4,800.00 -> 5,180.00
+
+        No caveat is left to print: until step#7663 the tab said they were
+        modeled for the whole year.
+        """
+        with app.app_context():
+            profile = _seed_taxes_profile(seed_user)
+            line = make_flat_paycheck_line(
+                profile, "401k", "200.00", PaycheckLineKindEnum.PRE_TAX_DEDUCTION,
+            )
+            _measured_stub(profile, seed_periods[1].start_date, "10000.00", (
+                "1600.00", "360.00", "611.66", "143.53",
+            ), deductions=((line, "200.00", "380.00"),))
+            db.session.commit()
+
+            resp = auth_client.get(
+                "/analytics/taxes?year=2026",
+                headers={"HX-Request": "true"},
+            )
+            text = " ".join(re.sub(r"<[^>]+>", " ", resp.data.decode()).split())
+
+            assert resp.status_code == 200
+            assert "Gross Pay $10,000.00 Pre-tax deductions $380.00 Federal $1,600.00" in text
+            assert (
+                "Less pre-tax deductions ($380.00 measured + $4,800.00 modeled) $5,180.00"
+            ) in text
+            assert "Pre-tax deductions are modeled" not in text
 
     def test_taxes_tab_card_names_each_job_when_two_are_active(
         self, app, auth_client, seed_user, seed_periods,
@@ -315,8 +361,9 @@ class TestTaxesTab:
             assert resp.status_code == 200
             assert (
                 "Taxes Tab Profile Measured through Feb 13, 2026, as your Feb 13 "
-                "pay stub prints it. Gross Pay $20,000.00 Federal $3,066.76 "
-                "State $719.72 Social Security $1,240.00 Medicare $290.00 "
+                "pay stub prints it. Gross Pay $20,000.00 Pre-tax deductions $0.00 "
+                "Federal $3,066.76 State $719.72 Social Security $1,240.00 "
+                "Medicare $290.00 "
                 "Second Job No 2026 pay stub used for pricing has its "
                 "year-to-date figures entered yet"
             ) in text

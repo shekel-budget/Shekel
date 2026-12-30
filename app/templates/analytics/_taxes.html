@@ -151,6 +151,8 @@
                and it is the year's wages (step#2638, task#5279). #}
             <dt class="col-7 fw-normal">Gross Pay</dt>
             <dd class="col-5 text-end mb-1 font-mono">{{ money(side.figures.wages) }}</dd>
+            <dt class="col-7 fw-normal">Pre-tax deductions</dt>
+            <dd class="col-5 text-end mb-1 font-mono">{{ money(side.figures.pre_tax) }}</dd>
             <dt class="col-7 fw-normal">Federal</dt>
             <dd class="col-5 text-end mb-1 font-mono">{{ money(side.figures.federal) }}</dd>
             <dt class="col-7 fw-normal">State</dt>
@@ -255,9 +257,6 @@
         </dl>
         <hr class="my-2">
         <ul class="small text-muted mb-0 ps-3 tax-caveats">
-          {% if report.assumptions.disclosures.pretax_modeled_for_elapsed %}
-          <li>Pre-tax deductions are modeled for the whole year (stubs carry no pre-tax figure).</li>
-          {% endif %}
           {% if report.assumptions.disclosures.actc_modeled %}
           <li>Refundable child tax credit (ACTC) modeled from wages; tax owed still floors at zero.</li>
           {% endif %}
@@ -286,7 +285,9 @@
             <td class="text-end font-mono">{{ money(report.withholding.total.wages) }}</td>
           </tr>
           <tr>
-            <td>Less pre-tax deductions <small class="text-muted">(modeled)</small></td>
+            <td>Less pre-tax deductions
+              <small class="text-muted">({{ money(report.withholding.measured.pre_tax) }} measured + {{ money(report.withholding.modeled.pre_tax) }} modeled)</small>
+            </td>
             <td class="text-end font-mono">{{ money(report.liability.annual_pretax) }}</td>
           </tr>
           {% if report.liability.additional_income > 0 %}

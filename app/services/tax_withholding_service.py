@@ -10,11 +10,18 @@ liability``.
 The audit's rule (analytics_audit.md, "Tax refund estimate"):
 **withholding-to-date = measured year to date + modeled remainder.**  The
 MEASURED side is the year-to-date column a real pay stub prints -- the Gross
-Pay and the federal / state / Social Security / Medicare withholding through
-that stub's paycheck -- read off the latest switched-on stub of the year that
-records it; only the paydays after that stub are MODELED, through the same
-pricer the paycheck engine prices every paycheck with.  With no such stub
-the whole year is modeled.
+Pay, each pre-tax deduction and the federal / state / Social Security /
+Medicare withholding through that stub's paycheck -- read off the latest
+switched-on stub of the year that records it; only the paydays after that stub
+are MODELED, through the same pricer the paycheck engine prices every paycheck
+with.  With no such stub the whole year is modeled.
+
+**The pre-tax deductions are split as the wages they come off are**
+(step#7663, ruling#7701).  Until then a stub recorded no year to date for
+them, so the Taxes tab added up those of the year's saved paychecks beside
+wages measured from the stub: a year whose first paychecks came before the
+app's records had their wages and not their deductions, and more tax was
+worked out than was owed.
 
 **The stub is the one home of its year-to-date column since step#2637**
 (ruling#5247, "A stub's year-to-date figures live on the pay stub alone; the
@@ -47,13 +54,21 @@ Period-partition rule (the load-bearing edge behaviour):
   that year's.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app.enums import WithholdingKindEnum
-from app.services.paycheck_calculator import printed_year_to_date, year_to_date_stubs
+from app.services.paycheck_calculator import (
+    PayTotals,
+    added_pay,
+    pay_totals_from_taxed_gross,
+    printed_year_pay,
+    printed_year_to_date,
+    year_to_date_stubs,
+)
 
 if TYPE_CHECKING:
     from app.models.pay_stub import PayStub
@@ -65,46 +80,78 @@ ZERO = Decimal("0")
 
 @dataclass(frozen=True)
 class WithholdingComponents:
-    """The five year-to-date figures: the wages plus the four withholding lines.
+    """The figures of one part of the year: its pay and the four withholding lines.
 
-    The same five-field shape carried by both the MEASURED year to date and
-    the MODELED remainder, so the T-P4 card renders either side (and their
-    sum) without knowing which is which.
+    The same shape carried by both the MEASURED year to date and the MODELED
+    remainder, so the T-P4 card renders either side (and their sum) without
+    knowing which is which.
 
-    ``wages`` is what the taxes were charged on before any pre-tax line left
-    it, so it holds every amount taxed and never paid to you (step#2638,
-    task#5279): on the measured side the year-to-date Gross Pay the stub
-    prints (step#2637), which counts such an amount, and on the modeled side
-    each paycheck's
-    :attr:`~app.services.paycheck_calculator.Earnings.taxed_gross`.  It was
-    ``gross`` until then and summed the modeled paychecks' gross, the money
-    paid (ruling#5262), so W-2 boxes 1, 3, 5 and 16 and the liability left
-    the modeled part of such an amount out.
+    ``pay`` is the part's pay before tax, added up by the paycheck's own
+    arithmetic: on the measured side what the stub's year-to-date column
+    prints (:func:`~app.services.paycheck_calculator.printed_year_pay`), and
+    on the modeled side what each paycheck priced.  Read its taxed gross, its
+    pre-tax deductions and its two wages: a stub states no year to date for a
+    post-tax deduction or an after-tax earning, so those kinds hold the
+    modeled part of the year alone.  It carries the wages and what comes off
+    them as ONE value since step#7663, so neither can count paychecks the
+    other does not.
     """
 
-    wages: Decimal
+    pay: PayTotals
     federal: Decimal
     state: Decimal
     social_security: Decimal
     medicare: Decimal
 
+    @property
+    def wages(self) -> Decimal:
+        """Return the wages: what the taxes were charged on before any pre-tax line left it.
 
-# The all-zero components: a fully-modeled year's measured side, and an
-# empty remainder's projected side.
-_ZERO_COMPONENTS = WithholdingComponents(ZERO, ZERO, ZERO, ZERO, ZERO)
+        :attr:`~app.services.paycheck_calculator.PayTotals.taxed_gross`, so it
+        holds every amount taxed and never paid to you (step#2638, task#5279):
+        on the measured side the year-to-date Gross Pay the stub prints, which
+        counts such an amount, and on the modeled side each paycheck's
+        :attr:`~app.services.paycheck_calculator.Earnings.taxed_gross`.
+        """
+        return self.pay.taxed_gross
+
+    @property
+    def pre_tax(self) -> Decimal:
+        """Return the pre-tax deductions that come off :attr:`wages`, both pre-tax kinds."""
+        return self.pay.pre_tax
+
+
+def added_components(parts: Iterable[WithholdingComponents]) -> WithholdingComponents:
+    """Add up the figures of several parts of a year, or several jobs' years, one by one.
+
+    The one summation of :class:`WithholdingComponents` (step#7663): a job's
+    year is its measured and modeled parts added, and a filer's is its jobs'.
+
+    Args:
+        parts: The parts to add; none at all make the all-zero figures, a
+            fully modeled year's measured side.
+    """
+    parts = tuple(parts)
+    return WithholdingComponents(
+        pay=added_pay(part.pay for part in parts),
+        federal=sum((part.federal for part in parts), ZERO),
+        state=sum((part.state for part in parts), ZERO),
+        social_security=sum((part.social_security for part in parts), ZERO),
+        medicare=sum((part.medicare for part in parts), ZERO),
+    )
 
 
 @dataclass(frozen=True)
 class WithholdingToDate:
     """Withholding-to-date for one profile and tax year.
 
-    All three sides carry the same five-figure shape.  ``total`` is the
+    All three sides carry the same shape.  ``total`` is the
     figure the refund producer subtracts liability from (measured year to
     date + modeled remainder); ``measured`` and ``projected`` are those two
     sources kept apart so the T-P4 card shows the measured-vs-projected
     breakdown with no arithmetic of its own (``total.<line> ==
-    measured.<line> + projected.<line>`` by construction, for each of the
-    five figures).
+    measured.<line> + projected.<line>`` by construction, for each figure,
+    through :func:`added_components`).
 
     ``measured_from`` is the pay stub whose year-to-date column the measured
     side is (step#2637), or ``None`` when the year is fully modeled: the
@@ -188,7 +235,7 @@ def compute_withholding_to_date(
     Measures from the profile's latest pay stub of *year* the year's count
     starts from (:func:`~app.services.paycheck_calculator.year_to_date_stubs`:
     switched on, and recording its year-to-date column; step#2637), whose
-    five year-to-date figures are the MEASURED side, and models only the
+    year-to-date figures are the MEASURED side, and models only the
     periods that stub does not cover (``start_date > stub.payday``) through
     the read pass's paycheck pricer.  With no such stub the measured side is
     zero and the whole year is modeled.
@@ -200,8 +247,7 @@ def compute_withholding_to_date(
     that answers it has ONE spelling,
     :class:`~app.services.income_service.ProfilePaychecks`
     (``tests/test_arch/test_the_calendar_wide_projection_has_one_spelling.py``).
-    Pricing through it also prices each payday once per pass: the Taxes
-    report's pre-tax total asks the same pricer for the year's paychecks.
+    Pricing through it also prices each payday once per pass.
     So this module re-implements no tax arithmetic and no tax-law
     resolution.
 
@@ -248,18 +294,10 @@ def compute_withholding_to_date(
     projected, priced_from = (
         _project_remainder(ctx.paychecks().for_profile(profile), remainder)
         if remainder
-        else (_ZERO_COMPONENTS, ())
-    )
-
-    total = WithholdingComponents(
-        wages=measured.wages + projected.wages,
-        federal=measured.federal + projected.federal,
-        state=measured.state + projected.state,
-        social_security=measured.social_security + projected.social_security,
-        medicare=measured.medicare + projected.medicare,
+        else (added_components(()), ())
     )
     return WithholdingToDate(
-        total=total,
+        total=added_components((measured, projected)),
         measured=measured,
         projected=projected,
         measured_from=stub,
@@ -270,8 +308,9 @@ def compute_withholding_to_date(
 def _measured_components(stub: "PayStub | None") -> WithholdingComponents:
     """Return the year to date *stub* prints, as the measured components, or all zeros.
 
-    The wages are the stub's ``ytd_gross``, and each tax the year to date
-    printed beside it
+    The pay is the stub's year-to-date Gross Pay and pre-tax deductions
+    (:func:`~app.services.paycheck_calculator.printed_year_pay`), and each
+    tax the year to date printed beside it
     (:func:`~app.services.paycheck_calculator.printed_year_to_date`).  The
     year-to-date Gross Pay counts every amount taxed and never paid to you,
     as the Gross Pay the stub prints does (step#2638; the stub door checks
@@ -284,14 +323,14 @@ def _measured_components(stub: "PayStub | None") -> WithholdingComponents:
             ``None`` (fully-modeled year).
 
     Returns:
-        Its five figures as a :class:`WithholdingComponents`, or
-        :data:`_ZERO_COMPONENTS` when there is no stub.
+        Its figures as a :class:`WithholdingComponents`, all ``$0.00`` when
+        there is no stub.
     """
     if stub is None:
-        return _ZERO_COMPONENTS
+        return added_components(())
     taxes = printed_year_to_date(stub)
     return WithholdingComponents(
-        wages=stub.ytd_gross,
+        pay=printed_year_pay(stub),
         federal=taxes[WithholdingKindEnum.FEDERAL_INCOME],
         state=taxes[WithholdingKindEnum.STATE_INCOME],
         social_security=taxes[WithholdingKindEnum.SOCIAL_SECURITY],
@@ -357,14 +396,18 @@ def _project_remainder(
 
     Returns:
         The summed modeled remainder as a :class:`WithholdingComponents`,
-        its wages each paycheck's taxed gross (step#2638), and, off the same
+        its pay each paycheck's taxed gross (step#2638) and lines, and, off
+        the same
         breakdowns, what priced each paycheck's taxes
         (``taxes.stub_payday``: a stub's payday, or ``None`` for the tax
         formulas), in payday order -- :attr:`WithholdingToDate.priced_from`.
     """
     breakdowns = pricer.over(remainder)
     components = WithholdingComponents(
-        wages=sum((bd.earnings.taxed_gross for bd in breakdowns), ZERO),
+        pay=pay_totals_from_taxed_gross(
+            sum((bd.earnings.taxed_gross for bd in breakdowns), ZERO),
+            [line for bd in breakdowns for line in bd.priced_lines],
+        ),
         federal=sum((bd.taxes.federal for bd in breakdowns), ZERO),
         state=sum((bd.taxes.state for bd in breakdowns), ZERO),
         social_security=sum(

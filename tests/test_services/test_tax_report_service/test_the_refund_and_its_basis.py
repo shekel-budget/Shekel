@@ -248,7 +248,6 @@ class TestSingleProfileFullyModeled:
         assert [(b.stub_paydays, b.formulas_priced) for b in report.withholding.bases] == [
             ((), True),
         ]
-        assert report.assumptions.disclosures.pretax_modeled_for_elapsed is False
         # T-P5: nonrefundable_credit_clamp retired in favour of the honest
         # ACTC disclosures (the refundable credit IS now modeled).
         assert report.assumptions.disclosures.actc_modeled is True
@@ -465,7 +464,6 @@ class TestAStubsYearToDateMovesRefundByDelta:
         )
         assert report.w2_preview.measured_through == date(2026, 6, 19)
         assert report.withholding.measured_through == date(2026, 6, 19)
-        assert report.assumptions.disclosures.pretax_modeled_for_elapsed is True
         # The year-to-date card links the stub the figures were read from.
         (side,) = report.withholding.measured_from
         assert side.stub is stub

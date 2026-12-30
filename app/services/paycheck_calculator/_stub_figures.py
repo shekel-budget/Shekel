@@ -47,7 +47,8 @@ door's module imports the engine and the engine may not import it back.
 
 **Which stubs the year's count starts from, and what each prints for the
 year to date,** are here too (:func:`year_to_date_stubs`,
-:func:`printed_year_to_date`, step#2637): the engine's count and the Taxes
+:func:`printed_year_to_date`, step#2637, and :func:`printed_year_pay`,
+step#7663): the engine's count and the Taxes
 tab's measured side read the same answer.  A stub starts it only when it
 records ALL of its year to date, its pre-tax deductions' with its gross and
 taxes (:func:`records_year_to_date`, step#7663): the tab takes the first off
@@ -57,20 +58,22 @@ Imports :mod:`._breakdown`.  :mod:`._stubs` and :mod:`._pricing` read
 it, and the package re-exports the names a caller outside it reads
 (:class:`StubTotals`, :func:`stub_totals`, :func:`one_offs_change_taxes`,
 :func:`records_gross_and_taxes`, :func:`records_year_to_date`,
-:func:`year_to_date_stubs`, :func:`printed_year_to_date`).
+:func:`year_to_date_stubs`, :func:`printed_year_to_date`,
+:func:`printed_year_pay`).
 """
 
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from typing import NamedTuple
 
 from app import ref_cache
 from app.enums import WithholdingKindEnum
 from app.services.paycheck_line_kinds import TAXED_KINDS, pre_tax_kind_ids
 from app.utils.money import ZERO
 
-from ._breakdown import PayTotals, pay_totals
+from ._breakdown import PayTotals, pay_totals, pay_totals_from_taxed_gross
 
 
 
@@ -277,6 +280,33 @@ def year_to_date_stubs(stubs, year: int) -> dict:
         if stub.use_for_pricing and stub.payday.year == year
         and records_year_to_date(stub)
     }
+
+
+class _YearToDate(NamedTuple):
+    """One deduction's year to date, under the kind its stub prints it: one line of its pay."""
+    paycheck_line_kind_id: int
+    amount: Decimal
+
+
+def printed_year_pay(stub) -> PayTotals:
+    """Return what *stub* prints for the year to date before tax, added up (step#7663).
+
+    Its year-to-date Gross Pay, which counts what is taxed and never paid to
+    you as the Gross Pay beside it does, and each pre-tax deduction's year to
+    date, through the arithmetic a paycheck is added up by
+    (:func:`~._breakdown.pay_totals_from_taxed_gross`).  So the wages a year
+    is measured to and the deductions that come off them are one stub's, and
+    count the same paychecks.  Read off a stub :func:`year_to_date_stubs`
+    returns, whose figures are all recorded.  It holds no line of another
+    kind, whose year to date no stub is asked for.
+
+    Returns:
+        The :class:`~._breakdown.PayTotals` of the year through the stub's
+        own paycheck.
+    """
+    return pay_totals_from_taxed_gross(stub.ytd_gross, [
+        _YearToDate(row.paycheck_line_kind_id, row.ytd_amount) for row in _pre_tax_rows(stub)
+    ])
 
 
 def printed_year_to_date(stub) -> dict[WithholdingKindEnum, Decimal]:

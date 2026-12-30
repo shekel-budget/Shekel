@@ -269,7 +269,7 @@ class TestTheOtherAccountsLine:
 
         scope = a_scope(seed_user, savings)
         statement_match.accept_match(
-            a_submission(scope, lines=[theirs], transfers=[transfer]), scope,
+            a_submission(scope, line=theirs, transfers=[transfer]), scope,
         )
         db.session.commit()
 
@@ -330,7 +330,7 @@ class TestTheBorrowedDayAgainstAStatedBalance:
         )
         scope = a_scope(seed_user, savings)
         statement_match.accept_match(
-            a_submission(scope, lines=[theirs], transfers=[transfer]), scope,
+            a_submission(scope, line=theirs, transfers=[transfer]), scope,
         )
         db.session.commit()
 

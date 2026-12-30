@@ -414,7 +414,7 @@ class TestWhoMayPress:
         self, companion_client, seed_user, now, monkeypatch,
     ):
         """The version-pinned UPDATE refuses it: 409 in the same words, said once."""
-        def _beaten(txn):
+        def _beaten(txn, _money):
             raise StaleDataError(f"row {txn.id} moved")
 
         gas = gas_with(seed_user, BOUGHT, period=now)

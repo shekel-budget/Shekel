@@ -61,7 +61,7 @@ from tests._events import payment_of
 from tests._test_helpers import (
     account_never_asserted,
     append_balance_assertion,
-    match_two_lines,
+    match_a_line,
     create_account_of_type,
     create_settled_cash_transaction,
     make_cadence_rule,
@@ -744,10 +744,7 @@ class TestTheCeilingNamesTheBoundThatBinds:
             ))
             db.session.commit()
             early = opened + timedelta(days=10)
-            match_two_lines(
-                seed_user, account,
-                early, early + timedelta(days=10),
-            )
+            match_a_line(seed_user, account, early)
             assert cash_ledger.earliest_assertion_day(account.id) is None
             assert cash_ledger.earliest_recorded_movement_day(
                 account.id,
@@ -793,10 +790,7 @@ class TestTheCeilingNamesTheBoundThatBinds:
             ))
             db.session.commit()
             early = opened + timedelta(days=10)
-            match_two_lines(
-                seed_user, account,
-                early, early + timedelta(days=10),
-            )
+            match_a_line(seed_user, account, early)
             # A settled movement well AFTER the matched line, so the movement
             # bound is the looser of the two and must not win.
             create_settled_cash_transaction(

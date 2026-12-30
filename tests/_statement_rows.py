@@ -406,9 +406,7 @@ def an_account_whose_books_hide_a_line(seed_user, seed_periods):
 
     **It lives here because it was BYTE-IDENTICAL in three route modules** --
     the review queue, the reconcile page and the workbench -- and it belongs
-    beside :func:`a_bank_line` and :func:`an_import`, which it calls.  Same
-    count and same remedy as ``_A_MATCHED_GROUP`` in ``tests/_test_helpers``,
-    found by the same adversarial review one pass later.  ``pylint``'s
+    beside :func:`a_bank_line` and :func:`an_import`, which it calls.  ``pylint``'s
     ``duplicate-code`` never reads ``tests/``, so nothing but a reader was
     going to find it.
 

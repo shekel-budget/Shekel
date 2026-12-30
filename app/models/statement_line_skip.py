@@ -68,7 +68,7 @@ class StatementLineSkip(db.Model):
             ``fk_statement_line_skips_owner``.  A co-located key rather than a
             copy a writer maintains, which is the construction
             ``bank_statement_lines.account_id`` and
-            ``statement_match_members.account_id`` both take.
+            ``statement_matches.account_id`` both take.
         user_id -- who decided (:data:`~app.models.columns.OwnerId`),
             held equal to the account's owner by ``fk_statement_line_skips
             _owner`` so it is a co-located key rather than a copy a writer
@@ -121,10 +121,10 @@ class StatementLineSkip(db.Model):
             name="uq_statement_line_skips_line",
         ),
         # This skip's account IS its line's, and the skip goes when the line
-        # does.  **CASCADE, where ``fk_statement_match_members_line_account``
+        # does.  **CASCADE, where ``fk_statement_matches_bank_line``
         # deliberately takes NO ACTION**, and the asymmetry is the difference
-        # between the two acts rather than an inconsistency: a MATCH that has
-        # lost its bank lines still claims app rows, so it goes on reporting
+        # between the two acts rather than an inconsistency: a MATCH that had
+        # lost its bank line would still claim app rows, so it goes on reporting
         # them as explained while no screen can render or release it (measured
         # on a production clone 2026-08-20, plan step ``bank_import:X-f6a-4``).
         # A skip claims NOTHING but its line, so a skip with no line is not a
@@ -159,7 +159,7 @@ class StatementLineSkip(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     # No direct single-column keys: the one relationship this row has is
     # reached through a composite that also holds the account equal.  Same
-    # shape, same reason, as ``statement_match_members.account_id``.
+    # shape, same reason, as ``statement_matches.account_id``.
     bank_statement_line_id = db.Column(db.Integer, nullable=False)
     account_id = db.Column(db.Integer, nullable=False)
 

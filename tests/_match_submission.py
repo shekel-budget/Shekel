@@ -1,7 +1,7 @@
 """What the match page posts back for the rows a review pass offers.
 
-It imports no other test helper, so :mod:`tests._events` and every helper built on it can
-use what is here.
+It and the review pass it reads import nothing of :mod:`tests._events`, so that and every helper
+built on it can use what is here.
 """
 
 from decimal import Decimal
@@ -11,15 +11,15 @@ from app.models.transfer import Transfer
 from app.services.statement_match import (
     MatchSubmission,
     ReviewedDifference,
-    ReviewedLine,
     ReviewedRow,
     RowKind,
     as_reviewed,
 )
+from tests._review_pass import as_shown
 
 
 def a_submission(
-    scope, *, lines=(), transactions=(), entries=(), residual=None,
+    scope, *, line=None, transactions=(), entries=(), residual=None,
     attributed=None, transfers=(),
 ):
     """Return the submission a screen rendered from *scope* would post back.
@@ -71,8 +71,8 @@ def a_submission(
     Args:
         scope: The pass being submitted against
             (:func:`a_scope`).
-        lines: Bank line rows.  **Each is carried AS IT STANDS when this
-            helper reads it** (plan step ``bank_import:X-f6b-2``, ruling
+        line: The bank line row, or ``None`` for a body that named none.  **It is carried AS
+            IT STANDS when this helper reads it** (plan step ``bank_import:X-f6b-2``, ruling
             **R-BI14**): the day the bank says it was made, by the package's
             own :attr:`~app.utils.bank_line_days.BankDays.made_on` --
             the two-moment flow the rows already have.  A case about a day
@@ -148,10 +148,7 @@ def a_submission(
         "carrying both since plan step bank_import:X-gp"
     )
     return MatchSubmission(
-        lines=frozenset(
-            ReviewedLine(line_id=line.id, happened_on=line.days.made_on)
-            for line in lines
-        ),
+        line=None if line is None else as_shown(line),
         rows=frozenset(rows),
         consent=(
             None if residual is None

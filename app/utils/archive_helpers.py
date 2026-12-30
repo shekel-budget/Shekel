@@ -34,7 +34,7 @@ period (``pay_period_locks``).  Until that step these doors judged "history"
 by row STATUS alone, and a permanent delete permitted on that answer
 destroyed the purchase with its row (finding **CC-363**, measured 2026-09-22
 on a copy of production: one recorded purchase under one definition).  The keys
-refuse such a delete now (``fk_transaction_entries_transaction_id``, NO
+refuse such a delete now (``fk_financial_event_shares_plan``, NO
 ACTION), so these predicates are what turn the refusal into a designed one.
 **A TRANSFER is never asked it** (step#6229): it holds no purchase, and it
 holds a payment only while it is settled, which its own status already says
@@ -494,7 +494,7 @@ def account_holds_other_rows_movements(account_id: int) -> bool:
     since ``CC-5-1`` dropped the key that held it to its row's account, a
     card can hold swipes recorded in checking envelopes: real history on the
     card, under rows the row arm never counts because they are checking's.
-    ``fk_transaction_entries_account_id`` is ``ON DELETE RESTRICT`` (ruling
+    ``fk_financial_event_sides_account`` is ``ON DELETE RESTRICT`` (ruling
     **R-CC32**), so an account holding such a movement met the hard-delete
     door's ``DELETE`` as a 500 rather than as the designed archive every
     other kind of history gets.
@@ -515,17 +515,15 @@ def account_holds_other_rows_movements(account_id: int) -> bool:
     checking's ghost to hard-delete, and the swipe still names the card.  A
     movement under a row the cleanup DOES remove was asked by the door's own
     arm from plan step ``credit_card:CC-5-4a-4`` (until then a ghost's
-    movement cascaded with it, ``fk_transaction_entries_owner_transaction``)
-    until plan step ``balance:X-bi-6-4d-2`` deleted that arm: a live row
+    movement cascaded with it) until plan step ``balance:X-bi-6-4d-2`` deleted that arm: a live row
     holding one is history, and the database refuses a hidden one.
 
     Args:
         account_id: The Account.id to check.
 
     Returns:
-        True if any ``budget.transaction_entries`` row names this account
-        while its parent row sits on another account and under a definition
-        of another account's.
+        True if any money moved through this account for a row that sits
+        on another account and under a definition of another account's.
     """
     return db.session.query(
         db.session.query(Transaction)

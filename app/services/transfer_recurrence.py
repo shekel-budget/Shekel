@@ -571,8 +571,7 @@ def rows_holding_owner_records(existing) -> "set[int]":
     transfer it is ``notes`` alone: free text the owner typed, which no writer
     derives and which ``create_transfer`` is never handed, so the
     delete-and-recreate sweep dropped it silently until plan step R10-b.  A
-    transfer holds no PURCHASES (a side link holds only a payment record,
-    ``ck_transaction_entries_side_link_is_a_record``), and no PAYMENT where
+    transfer holds no PURCHASES (a transfer's event is its payment), and no PAYMENT where
     this pass can reach it: only a settled transfer holds one, and undoing it
     removes it (step#6229).  Until then a transfer set back to Projected kept
     its payment, and this asked for that too.

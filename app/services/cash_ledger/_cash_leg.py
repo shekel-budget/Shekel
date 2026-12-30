@@ -17,7 +17,7 @@ for what a planned row would move.
 **A SETTLED ROW's own leg has NO reader since plan step ``balance:X-bi-4a``**
 (rulings **R-BAL77**, **R-BAL80**, **R-BAL81**).  The cash walk and the
 ledger read a settled row's money as its MOVEMENTS and nothing else,
-and the statement matcher prices a settled row at what its covering movement
+and the statement matcher prices a settled row at what its payment
 moves (``money_moved.payment_of``, ruling **R-BAL81**).  Through
 ``X-bi-3e`` all of them read the row's leg, one rule in one expression --
 ``gross - Sigma(card entries) - Sigma(already-dated purchases)``, signed by
@@ -95,9 +95,9 @@ def posted_purchase_sum(txn: Transaction) -> Decimal:
 
     **It reads the row's PURCHASES, not its family, and through plan step
     ``balance:X-bi-4a``'s first cut it did not** (ruling **R-BAL68**: a
-    reader that means the purchases asks for them; the seam's covering
-    movement is not one).  Over ``entries`` this summed a settled bill's own
-    covering movement -- dated, debit, and exactly the row's figure -- as a
+    reader that means the purchases asks for them; a payment
+    is not one).  Over both this summed a settled bill's own
+    payment -- dated, debit, and exactly the row's figure -- as a
     purchase that had posted.  Through ``X-bi-3e`` that was load-bearing:
     ``settled_cash_leg`` subtracted it from the recorded figure, which is how
     a covered bill's own leg read zero (ruling **R-FM**'s identity) and the
@@ -148,10 +148,10 @@ def elsewhere_purchase_sum(txn: Transaction) -> Decimal:
     term (finding#2975).
 
     **It reads the row's PURCHASES, not its family** (ruling **R-BAL68**), as
-    its sibling does.  The seam writes a covering movement on the TENDER
+    its sibling does.  The seam writes a payment on the TENDER
     since ``CC-5-3`` (the row's own account unless the owner named another,
     ruling **R-CC15**), which is never a purchase, and no reconcile offer
-    holds a settled row with a covering movement anyway.
+    holds a paid row anyway.
 
     Args:
         txn: The transaction whose purchases to sum.
@@ -208,7 +208,7 @@ def off_statement_sum(txn) -> Decimal:
     combination a row holds.
 
     Both are read over the row's PURCHASES (ruling **R-BAL68**), so a
-    settled row's covering movement is in none; and no row the statement
+    settled row's payment is in none; and no row the statement
     matcher prices holds a purchase (ruling **R-BAL78** makes a stated figure
     beside purchases unrepresentable, and a row settling from its purchases
     is worth ``0`` to the offer under ruling **R-BAL81**), so for the
@@ -217,7 +217,7 @@ def off_statement_sum(txn) -> Decimal:
     the reader it is not zero for.
 
     Args:
-        txn: The row, with ``entries`` loaded.
+        txn: The row, with its purchases loaded.
 
     Returns:
         Their sum, ``0.00`` for the ordinary row that carries neither.

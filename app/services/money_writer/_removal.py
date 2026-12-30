@@ -4,10 +4,9 @@
 The rest are each deleted, and taken out of the list its plan loaded it into, so a later read
 in the same request never meets one that is gone.
 
-**It is the only delete of a record there is** (ruling **R-CC64**): no key cascades to one,
-so no delete of a plan, single or in bulk, can take money with it.  Deleted AND taken out of
-the list, never the second alone: a record that only leaves its list is saved naming no
-plan, which ``ck_transaction_entries_one_parent`` refuses.
+**It is the only delete of a record there is** (ruling **R-CC64**): no key cascades to one from
+a plan, so no delete of a plan, single or in bulk, can take money with it.  An event goes
+whole, its sides and its share with it.
 
 **It says nothing of the plan.**  Whether a bill stays, goes or waits to be paid again is
 its caller's.
@@ -16,14 +15,13 @@ its caller's.
 from collections.abc import Collection
 
 from app.extensions import db
+from app.models.financial_event import EventSide, FinancialEvent
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
-from app.services import transfer_legs
 from app.services.cash_ledger import account_opening_fact
 
 from ._matched import BanksWord, reject_unsaying_the_bank
-from ._records import raise_plans_version, records, transfer_of
+from ._records import raise_plans_version, records
 
 
 def remove(
@@ -38,53 +36,67 @@ def remove(
     Args:
         side_ids: The records (``money_moved.Side.id``), already proven the caller's: the
             whole set one press takes.  Both sides of a transfer, or neither.
-        plans_leaving: The bills or transfers the caller deletes in the same press.  A
-            transfer among them keeps its figure for the act that ends it.
+        plans_leaving: The bills or transfers the caller deletes in the same press.
 
     Raises:
         MatchedToABankLine: When a bank line is matched to one of them.  Nothing is written.
-        ValueError: When handed one side of a transfer whose other side holds a record: a
-            programming error.
+        ValueError: When handed one side of a transfer without the other: a programming error.
     """
     reject_unsaying_the_bank(side_ids, BanksWord.PLACE)
-    leaving = records(side_ids)
-    transfers = _whole_transfers(leaving)
-    not_out_of = {
-        record.expense_transfer_id: record.after_balance_id for record in leaving
-        if _is_said_of_its_opening(record)
-    }
-    for record in leaving:
-        if (transfer_of(record) or record.transaction) not in plans_leaving:
-            raise_plans_version(record)
-        # The list is read first: loaded after the delete is staged, its own flush would
-        # delete the record and load a list it is no longer in.
-        beside = transfer_legs.parent_entries(record)
-        db.session.delete(record)
-        beside.remove(record)
-    for transfer in transfers:
-        if transfer not in plans_leaving:
-            # What moved is stored once, on the transfer, and goes with its records.
-            transfer.settled_figure_pair = None
-            transfer.paying_after_balance_id = not_out_of.get(transfer.id)
+    for event in _whole_events(records(side_ids)):
+        if event.transfer_id is not None:
+            _take_off_its_transfer(event, leaves=event.transfer in plans_leaving)
+        else:
+            _take_off_its_plan(event, plans_leaving)
+        db.session.delete(event)
 
 
-def _is_said_of_its_opening(record: TransactionEntry) -> bool:
-    """Return whether *record* says its money was not in what its account was opened with.
+def _take_off_its_transfer(event: FinancialEvent, *, leaves: bool) -> None:
+    """Leave *event*'s transfer unpaid, and with what it says of its accounts' balances.
 
-    The transfer keeps that answer as it is unpaid again (step#7251): it has not left, and its
-    popup shows the answer and lets him change it.  One about a balance typed since goes with
-    the record, since no page of an unpaid transfer shows it.
+    **The transfer keeps what he said of the balance it is not in**: it has not moved, and its
+    popup shows the answer and lets him change it.  Of the account it would leave, only where
+    that is the balance the account was opened with (step#7251): one about a balance typed
+    since goes with the payment, since no page of an unpaid transfer shows it.
+
+    **The transfer lets go of its event last**, so the delete is the next thing done: the
+    account's opening is read from the database, and a read in between saves an event that
+    names no transfer, which the table refuses.
 
     Args:
-        record: A record about to be deleted.
+        event: The event about to be deleted.
+        leaves: Whether the caller deletes the transfer too.
     """
-    return record.after_balance_id is not None and (
-        record.after_balance_id == account_opening_fact(record.account_id).balance_id
-    )
+    transfer = event.transfer
+    if not leaves:
+        for side in event.sides:
+            said = side.after_balance_id
+            if side.to_transfer_id is not None:
+                transfer.after_balance_id = said
+            elif said is not None and said == account_opening_fact(side.account_id).balance_id:
+                transfer.paying_after_balance_id = said
+        raise_plans_version(transfer)
+    transfer.event = None
 
 
-def _whole_transfers(leaving: list[TransactionEntry]) -> list[Transfer]:
-    """Return the transfers these records are the sides of, each with every side it holds.
+def _take_off_its_plan(
+    event: FinancialEvent, plans_leaving: Collection[Transaction | Transfer],
+) -> None:
+    """Take *event*'s share off its plan's list, a payment's raising the plan's version.
+
+    Args:
+        event: The event about to be deleted.
+        plans_leaving: As :func:`remove` takes it.
+    """
+    for share in event.shares:
+        plan = share.transaction
+        if plan.holds_payments and plan not in plans_leaving:
+            raise_plans_version(plan)
+        plan.shares.remove(share)
+
+
+def _whole_events(leaving: list[EventSide]) -> list[FinancialEvent]:
+    """Return the events these records are the sides of, each with every side it holds.
 
     Money that left one account arrived in another, so one side alone is never removed.
 
@@ -92,25 +104,18 @@ def _whole_transfers(leaving: list[TransactionEntry]) -> list[Transfer]:
         leaving: The records going.
 
     Returns:
-        Each transfer once; empty when they are purchases and bills' payments.
+        Each event once, in the order first named.
 
     Raises:
-        ValueError: When a transfer's other side holds a record not among them.
+        ValueError: When an event's other side is not among them.
     """
-    transfers = {
-        transfer.id: transfer
-        for record in leaving
-        if (transfer := transfer_of(record)) is not None
-    }
-    going = {record.id for record in leaving}
-    for transfer in transfers.values():
-        left = {
-            record.id
-            for record in (*transfer.expense_movements, *transfer.income_movements)
-        } - going
+    events = list({side.event.id: side.event for side in leaving}.values())
+    going = {side.id for side in leaving}
+    for event in events:
+        left = {side.id for side in event.sides} - going
         if left:
             raise ValueError(
-                f"Transfer {transfer.id}'s sides leave the books together: "
+                f"Transfer {event.transfer_id}'s sides leave the books together: "
                 f"{sorted(left)} would stay behind {sorted(going)}."
             )
-    return list(transfers.values())
+    return events

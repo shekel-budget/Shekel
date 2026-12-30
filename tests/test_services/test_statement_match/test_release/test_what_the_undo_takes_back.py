@@ -23,7 +23,7 @@ from app.services.statement_match import _create
 from tests._cards import add_savings
 from tests._empty import EMPTY_TUPLE
 from tests._events import (
-    BankDay, HowKnown, Plan, WhoSaid, all_events, all_made, event, events_of,
+    BankDay, HowKnown, Plan, all_events, all_made, event, events_of,
 )
 from tests._filed_lines import answered
 from tests._ledger_rows import a_purchase, a_transaction
@@ -207,7 +207,6 @@ class TestTheCreateArmHasAnInverse:
             "Walmart -- garden hose", Decimal("57.96"), shown.happened_on,
         )
         assert kept.side.bank_day == BankDay(line.posted_on, HowKnown.OWNER)
-        assert kept.shares[0].said_by is WhoSaid.OWNER
         assert db.session.get(Transaction, created.transaction_id) is not None
         assert _balance_on(seed_user, read_on) == before
         assert not accepted_acts(seed_user)
@@ -376,7 +375,7 @@ class TestWhatTheUndoLEAVESStanding:
         scope = a_scope(seed_user)
         accepted = statement_match.accept_match(
             a_submission(
-                scope, lines=[line], transactions=bills, residual="-10.00",
+                scope, line=line, transactions=bills, residual="-10.00",
             ),
             scope,
         )

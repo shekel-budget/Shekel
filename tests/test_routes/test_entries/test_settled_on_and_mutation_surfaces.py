@@ -44,15 +44,15 @@ class TestTheSettledOnEditPath:
     ):
         """A reproducible unhandled 500, found by X-f3b's trace 2026-08-15.
 
-        ``ck_transaction_entries_card_purchase_clears_nowhere`` (plan step
-        X-f3a-1) refuses a purchase that is BOTH flagged for a card and linked
+        A CHECK of the table purchases had then (plan step
+        X-f3a-1) refused a purchase that is BOTH flagged for a card and linked
         to a statement, and the edit door's flag flip once left the link
         standing, an ``IntegrityError`` no handler caught (reproduced on a
         production clone against entry 87).  Since task#3142 the
         tick MOVES the purchase onto the card instead of flagging it, and the
         link is a checking statement's, which never showed money on the card,
         so the move releases it (``money_writer.move_account``,
-        ``fk_transaction_entries_reconciled_by`` its storage half).  The
+        ``fk_financial_event_sides_in_balance`` its storage half).  The
         posting day was checking's, so it goes with the old account
         (``entry_service._details.settle_day_after_move``).  Asserted on the
         account, the balance and the day -- a fix that swallowed the move would
@@ -140,7 +140,7 @@ class TestTheSettledOnEditPath:
 
         The door's own check (``entry_service._reject_settled_before_purchase``)
         so the user gets a message naming both dates rather than a 500 from the
-        ``ck_transaction_entries_settled_not_before_purchase`` IntegrityError.
+        ``ck_financial_events_spent_by_its_stated_day`` IntegrityError.
 
         400, not 422: the date parses and the SCHEMA is satisfied, so this is
         the service refusing a semantically impossible pair rather than the

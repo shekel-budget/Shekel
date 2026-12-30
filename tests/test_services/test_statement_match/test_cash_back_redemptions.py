@@ -47,7 +47,7 @@ from app.services.statement_match._card_sections import to_explain_sections
 from app.services.statement_match._directory import NOT_SAID
 from tests._card_items import CASH_BACK_ITEM_NAME, held_cash_back_item
 from tests._empty import EMPTY_TUPLE
-from tests._events import BankDay, HowKnown, Kind, WhoSaid, event, events_of, match_on, share_for
+from tests._events import BankDay, HowKnown, Kind, event, events_of, match_on
 from tests._filed_lines import add_income, answered
 from tests._ledger_rows import a_transaction
 from tests._review_pass import a_scope, an_answers
@@ -167,7 +167,6 @@ class TestTheImportRecordsARedemption:
         assert redeemed.side.account_id == card.id
         assert redeemed.kind is Kind.PURCHASE
         assert redeemed.description == name
-        assert share_for(redeemed, row).said_by is WhoSaid.BANK
         assert redeemed.happened_on == line.posted_on
         assert redeemed.side.bank_day == BankDay(line.posted_on, HowKnown.BANK)
         # The act reports what came in.

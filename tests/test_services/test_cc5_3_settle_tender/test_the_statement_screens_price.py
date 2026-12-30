@@ -133,12 +133,12 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             txn = _hotel_bill(seed_user, seed_periods[0])
             settle_transaction(txn, tender_account_id=savings.id)
             db.session.commit()
-            (movement,) = txn.covering_movements
+            payment = payment_of(txn)
             basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
             calendar = pay_calendar.calendar_for(seed_user["user"].id)
             (on_savings,) = self._offered_for(seed_user, savings.id, txn)
             assert (on_savings.kind, on_savings.row_id, on_savings.cash_amount) == (
-                RowKind.SETTLEMENT, movement.id, -_HOTEL,
+                RowKind.SETTLEMENT, payment.ref, -_HOTEL,
             )
             assert self._offered_for(seed_user, checking.id, txn) == EMPTY_LIST
             assert _valuation.repriced(on_savings, calendar, basis, savings.id) == on_savings
@@ -163,14 +163,14 @@ class TestAStatementScreenPricesARowWhereItsMoneyMoved:
             calendar = pay_calendar.calendar_for(seed_user["user"].id)
             basis = derived_amount_basis(seed_user["user"].id, seed_user["scenario"].id)
             (candidate,) = self._offered_for(seed_user, checking.id, txn)
-            (movement,) = txn.covering_movements
-            assert (candidate.kind, candidate.row_id) == (RowKind.SETTLEMENT, movement.id)
+            payment = payment_of(txn)
+            assert (candidate.kind, candidate.row_id) == (RowKind.SETTLEMENT, payment.ref)
             line = a_bank_line(
                 seed_user, an_import(seed_user), amount="-120.00",
-                posted_on=movement.settled_on, description="HOTEL",
+                posted_on=payment.happened_on, description="HOTEL",
             )
             scope = a_scope(seed_user, checking)
-            accept_match(a_submission(scope, lines=[line], transactions=[txn]), scope)
+            accept_match(a_submission(scope, line=line, transactions=[txn]), scope)
             db.session.commit()
             (act,) = accepted_acts(seed_user, checking)
             assert (act.labels, act.amount) == (("Hotel",), -_HOTEL)

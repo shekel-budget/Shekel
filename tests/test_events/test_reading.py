@@ -13,11 +13,9 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import text
 
-from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
+from app.services import money_writer
 from app.services.entry_service import EntryDetails, create_entry
 from app.services.statement_match import accept_match
 from tests import _events
@@ -32,7 +30,6 @@ from tests._events import (
     Record,
     Share,
     Side,
-    WhoSaid,
     WrongDay,
     all_events,
     bought,
@@ -45,6 +42,7 @@ from tests._events import (
     payment_of,
     purchases_of,
     share_for,
+    shown,
     side_on,
 )
 from tests._ledger_rows import an_assertion
@@ -55,8 +53,13 @@ from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     create_settled_transfer,
     create_transfer,
-    typed,
 )
+
+#: The tables, by the word for what a row of each is.
+_TABLES = {
+    "event": "financial_events", "side": "financial_event_sides",
+    "share": "financial_event_shares",
+}
 
 
 def _purchase(seed_user):
@@ -89,38 +92,61 @@ def _transfer(seed_user, **settled):
     return transfer
 
 
-def _change(ref, *, by="id", **columns):
-    """Change *columns* of the stored movement *ref* by SQL, behind the session's back.
+def _the_event():
+    """The id of the one event stored, whatever it is."""
+    return db.session.execute(text("SELECT id FROM budget.financial_events")).scalar_one()
 
-    A transfer's side is named by the transfer's id and *by* the side's link to it.
+
+def _change(what, of_event, *, on=None, **columns):
+    """Change *columns* of one stored row by SQL, behind the session's back.
+
+    Args:
+        what: Which of the three it is, by its word in :data:`_TABLES`.
+        of_event: The event it is, or is of.
+        on: The account a transfer's side is on.
+        columns: What to store.
     """
     sets = ", ".join(f"{name} = :{name}" for name in columns)
+    where = "id" if what == "event" else "event_id"
+    on_it = "" if on is None else " AND account_id = :on"
+    changed = db.session.execute(
+        text(f"UPDATE budget.{_TABLES[what]} SET {sets} WHERE {where} = :event{on_it}"),
+        {**columns, "event": of_event, "on": on},
+    )
+    assert changed.rowcount == 1, f"changed {changed.rowcount} rows, not the one {what}"
+
+
+def _delete(of_event):
+    """Delete the stored event *of_event* by SQL, with its sides and its share."""
     db.session.execute(
-        text(f"UPDATE budget.transaction_entries SET {sets} WHERE {by} = :ref"),
-        {**columns, "ref": ref},
+        text("DELETE FROM budget.financial_events WHERE id = :event"), {"event": of_event},
     )
 
 
-def _delete(ref, *, by="id"):
-    """Delete the stored movement *ref* by SQL, named as :func:`_change` names it."""
-    db.session.execute(
-        text(f"DELETE FROM budget.transaction_entries WHERE {by} = :ref"), {"ref": ref},
-    )
-
-
-def _basis(member):
-    """The stored id of how a day is known."""
-    return ref_cache.settled_day_basis_id(member)
+def _write_beside(of_event, amount):
+    """Write one more purchase like the stored *of_event*, of *amount*, by SQL."""
+    db.session.execute(text(
+        "WITH event AS (INSERT INTO budget.financial_events"
+        " (owner_id, recorded_by_id, description, occurred_on)"
+        " SELECT owner_id, recorded_by_id, 'Aldi', occurred_on"
+        " FROM budget.financial_events WHERE id = :event RETURNING id)"
+        ", side AS (INSERT INTO budget.financial_event_sides (event_id, owner_id, account_id)"
+        " SELECT event.id, owner_id, account_id"
+        " FROM event, budget.financial_event_sides WHERE event_id = :event)"
+        " INSERT INTO budget.financial_event_shares (event_id, owner_id, transaction_id, amount)"
+        " SELECT event.id, owner_id, transaction_id, :amount"
+        " FROM event, budget.financial_event_shares WHERE event_id = :event"
+    ), {"event": of_event, "amount": amount})
 
 
 class TestAPurchase:
     """A purchase holds both of its days, each in its own column."""
 
     def test_every_fact_of_it_is_read(self, seed_user):
-        """The whole event, against literals."""
+        """The whole event, against literals.  A page names it by its side."""
         envelope = _purchase(seed_user)
         [stored_id] = db.session.execute(
-            text("SELECT id FROM budget.transaction_entries"),
+            text("SELECT id FROM budget.financial_event_sides"),
         ).scalars()
 
         assert events_of(envelope) == (Event(
@@ -133,35 +159,29 @@ class TestAPurchase:
                 seed_user["account"].id, None,
                 BankDay(day_of(seed_user, 3), HowKnown.OWNER),
             ),),
-            shares=(Share(Plan(envelope.id), Decimal("40.25"), WhoSaid.OWNER),),
+            shares=(Share(Plan(envelope.id), Decimal("40.25")),),
             held_happened_on=day_of(seed_user, 2),
         ),)
 
-    @pytest.mark.parametrize("fact", ["happened_on", "bank_day", "known"])
+    @pytest.mark.parametrize("fact", ["happened_on", "bank_day"])
     def test_a_change_to_one_day_changes_that_day_alone(self, seed_user, fact):
-        """Each day has a column of its own, and how the bank's is known has another."""
+        """Each day has a column of its own."""
         before = event_of(_purchase(seed_user))
         [side] = before.sides
-        columns, after = {
+        (what, columns), after = {
             "happened_on": (
-                {"purchased_on": day_of(seed_user, 1)},
+                ("event", {"occurred_on": day_of(seed_user, 1)}),
                 replace(before, held_happened_on=day_of(seed_user, 1)),
             ),
             "bank_day": (
-                {"settled_on": day_of(seed_user, 5)},
+                ("side", {"stated_bank_day": day_of(seed_user, 5)}),
                 replace(before, sides=(replace(
                     side, held_bank_day=BankDay(day_of(seed_user, 5), HowKnown.OWNER),
                 ),)),
             ),
-            "known": (
-                {"settled_day_basis_id": _basis(SettledDayBasisEnum.OBSERVED)},
-                replace(before, sides=(replace(
-                    side, held_bank_day=BankDay(day_of(seed_user, 3), HowKnown.BANK),
-                ),)),
-            ),
         }[fact]
 
-        _change(before.ref, **columns)
+        _change(what, _the_event(), **columns)
 
         assert before != after
         assert event(before.ref) == after
@@ -169,7 +189,7 @@ class TestAPurchase:
     def test_a_purchase_the_bank_has_not_taken_has_no_bank_day(self, seed_user):
         """No day stored reads as none, and the day it happened still answers."""
         envelope = _purchase(seed_user)
-        _change(event_of(envelope).ref, settled_on=None, settled_day_basis_id=None)
+        _change("side", _the_event(), stated_bank_day=None)
 
         assert event_of(envelope).side.bank_day is None
         assert event_of(envelope).happened_on == day_of(seed_user, 2)
@@ -177,7 +197,7 @@ class TestAPurchase:
     def test_a_purchase_that_is_gone_reads_as_none(self, seed_user):
         """An event is asked for by what a page names it by, before and after it goes."""
         ref = event_of(_purchase(seed_user)).ref
-        _delete(ref)
+        _delete(_the_event())
 
         assert event(ref) is None
         assert not all_events()
@@ -188,7 +208,7 @@ class TestAPurchaseOrAPayment:
 
     @pytest.mark.parametrize("build", [_purchase, _bill])
     @pytest.mark.parametrize("fact", [
-        "amount", "said_by", "account", "description", "recorded_by", "version",
+        "amount", "account", "description", "recorded_by", "version",
     ])
     def test_a_change_to_one_column_changes_that_fact_alone(
         self, seed_user, seed_second_user, build, fact,
@@ -198,57 +218,47 @@ class TestAPurchaseOrAPayment:
         before = event_of(build(seed_user))
         [side], [share] = before.sides, before.shares
         other_user = seed_second_user["user"].id
-        columns, after = {
+        (what, columns), after = {
             "amount": (
-                {"amount": Decimal("7.10")},
+                ("share", {"amount": Decimal("7.10")}),
                 replace(before, shares=(replace(share, amount=Decimal("7.10")),)),
             ),
-            "said_by": (
-                {"figure_source_id": ref_cache.movement_figure_source_id(
-                    MovementFigureSourceEnum.OBSERVED,
-                )},
-                replace(before, shares=(replace(share, said_by=WhoSaid.BANK),)),
-            ),
             "account": (
-                {"account_id": savings.id},
+                ("side", {"account_id": savings.id}),
                 replace(before, sides=(replace(side, account_id=savings.id),)),
             ),
-            "description": ({"description": "Aldi"}, replace(before, description="Aldi")),
+            "description": (
+                ("event", {"description": "Aldi"}), replace(before, description="Aldi"),
+            ),
             "recorded_by": (
-                {"user_id": other_user},
+                ("event", {"recorded_by_id": other_user}),
                 replace(before, record=replace(before.record, recorded_by_id=other_user)),
             ),
             "version": (
-                {"version_id": 9}, replace(before, record=replace(before.record, version=9)),
+                ("event", {"version_id": 9}),
+                replace(before, record=replace(before.record, version=9)),
             ),
         }[fact]
 
-        _change(before.ref, **columns)
+        _change(what, _the_event(), **columns)
 
         assert before != after
         assert event(before.ref) == after
 
-    @pytest.mark.parametrize("build", [_purchase, _bill])
-    @pytest.mark.parametrize("member, known", [
-        (SettledDayBasisEnum.OBSERVED, HowKnown.BANK),
-        (SettledDayBasisEnum.ASSERTED, HowKnown.BALANCE),
+    @pytest.mark.parametrize("build, said", [
+        (_purchase, {}), (_bill, {"occurred_on": None}),
     ])
-    def test_the_balance_it_was_in(self, seed_user, build, member, known):
-        """The link names the balance, and says nothing of the day beside it."""
+    def test_the_balance_it_was_in(self, seed_user, build, said):
+        """Where nobody gave a day of the bank's, the balance it was in gives its own."""
         ref = event_of(build(seed_user)).ref
         balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5))
-        _change(ref, settled_day_basis_id=_basis(member))
-        before = event(ref)
-        assert before.side.in_balance_id is None
+        if said:
+            _change("event", _the_event(), **said)
 
-        _change(ref, reconciled_by_id=balance.id)
+        _change("side", _the_event(), stated_bank_day=None, in_balance_id=balance.id)
 
-        day = db.session.execute(
-            text("SELECT settled_on FROM budget.transaction_entries WHERE id = :ref"),
-            {"ref": ref},
-        ).scalar_one()
         assert event(ref).side == Side(
-            seed_user["account"].id, balance.id, BankDay(day, known),
+            seed_user["account"].id, balance.id, BankDay(day_of(seed_user, 5), HowKnown.BALANCE),
         )
 
     @pytest.mark.parametrize("on_a_card", [True, False])
@@ -265,31 +275,34 @@ class TestAPurchaseOrAPayment:
         ).ref
         balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5), account=account)
 
-        _change(ref, reconciled_by_id=balance.id)
+        _change("side", _the_event(), in_balance_id=balance.id)
 
         assert event(ref).side == Side(
             account.id, balance.id, BankDay(day_of(seed_user, 3), HowKnown.OWNER),
         )
 
-    def test_a_payment_on_a_card_dated_beside_a_balance(self, seed_user):
-        """On a card the balance is how its day is known: its tick stores the two together."""
+    def test_a_payment_a_cards_list_ticked_is_on_its_own_date(self, seed_user):
+        """On a card the balance is how its day is known, and the day is the payment's own."""
         card = add_card(seed_user)
         bill = a_plan(seed_user, "Electric", "120.00", account=card)
         ref = _events.paid(bill, on=day_of(seed_user, 1)).ref
         balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5), account=card)
 
-        _change(ref, reconciled_by_id=balance.id)
+        _change("side", _the_event(), stated_bank_day=None, in_balance_id=balance.id)
 
         assert event(ref).side == Side(
             card.id, balance.id, BankDay(day_of(seed_user, 1), HowKnown.BALANCE),
         )
 
-    def test_a_payment_the_owner_dated_beside_a_balance(self, seed_user):
-        """Off a card its one day is still the day it happened, and not the bank's."""
-        ref = event_of(_bill(seed_user)).ref
-        balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5))
+    @pytest.mark.parametrize("on_a_card", [True, False])
+    def test_a_payment_the_owner_dated_beside_a_balance(self, seed_user, on_a_card):
+        """His one day is still the day it happened, and not the bank's nor the balance's."""
+        account = add_card(seed_user) if on_a_card else seed_user["account"]
+        bill = a_plan(seed_user, "Electric", "120.00", account=account)
+        ref = _events.paid(bill, on=day_of(seed_user, 1)).ref
+        balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5), account=account)
 
-        _change(ref, reconciled_by_id=balance.id)
+        _change("side", _the_event(), in_balance_id=balance.id)
 
         assert event(ref).happened_on == day_of(seed_user, 1)
         with pytest.raises(WrongDay, match="ask happened_on"):
@@ -297,14 +310,14 @@ class TestAPurchaseOrAPayment:
 
 
 class TestAPayment:
-    """A payment has one stored day, and what made it says which of the two it is."""
+    """A payment is given one day, and what gave it says which of the two it is."""
 
     def test_every_fact_of_it_is_read(self, seed_user):
         """Paid on day 1 with no figure typed: the plan's figure, on the day it happened."""
         bill = _bill(seed_user)
         paid = event_of(bill)
         [stored_id] = db.session.execute(
-            text("SELECT id FROM budget.transaction_entries"),
+            text("SELECT id FROM budget.financial_event_sides"),
         ).scalars()
 
         assert paid.record == Record(
@@ -312,7 +325,7 @@ class TestAPayment:
             owner_id=seed_user["user"].id, recorded_by_id=seed_user["user"].id,
         )
         assert (paid.kind, paid.description) == (Kind.PAYMENT, "Electric")
-        assert paid.shares == (Share(Plan(bill.id), Decimal("120.00"), WhoSaid.PLAN),)
+        assert paid.shares == (Share(Plan(bill.id), Decimal("120.00")),)
         assert (paid.side.account_id, paid.side.in_balance_id) == (seed_user["account"].id, None)
         assert paid.happened_on == day_of(seed_user, 1)
 
@@ -323,45 +336,56 @@ class TestAPayment:
         with pytest.raises(WrongDay, match="ask happened_on"):
             _ = paid.side.bank_day
 
-    @pytest.mark.parametrize("member, known", [
-        (SettledDayBasisEnum.OBSERVED, HowKnown.BANK),
-        (SettledDayBasisEnum.ASSERTED, HowKnown.BALANCE),
-    ])
-    def test_a_day_the_bank_gave_is_not_the_day_it_happened(self, seed_user, member, known):
-        """The bank's day was written over the owner's, so asking for that one fails by name."""
+    def test_a_day_the_bank_gave_is_not_the_day_it_happened(self, seed_user):
+        """A line shows the bill he paid on day 1 on day 4, so asking the first fails by name."""
         bill = _bill(seed_user)
-        _change(
-            event_of(bill).ref, settled_on=day_of(seed_user, 4), purchased_on=day_of(seed_user, 4),
-            settled_day_basis_id=_basis(member),
-        )
+        shown(bill, Decimal("-120.00"), day_of(seed_user, 4))
 
         paid = event_of(bill)
-        assert paid.side.bank_day == BankDay(day_of(seed_user, 4), known)
+        assert paid.side.bank_day == BankDay(day_of(seed_user, 4), HowKnown.BANK)
+        with pytest.raises(WrongDay, match="ask the side's bank_day"):
+            _ = paid.happened_on
+
+    def test_a_days_balance_is_not_the_day_it_happened(self, seed_user):
+        """Known by day 5's balance alone: that is the bank's day, and he gave none."""
+        bill = _bill(seed_user)
+        balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5))
+        _change("event", _the_event(), occurred_on=None)
+        _change("side", _the_event(), stated_bank_day=None, in_balance_id=balance.id)
+
+        paid = event_of(bill)
+        assert paid.side.bank_day == BankDay(day_of(seed_user, 5), HowKnown.BALANCE)
         with pytest.raises(WrongDay, match="ask the side's bank_day"):
             _ = paid.happened_on
 
     def test_its_two_stored_days_must_agree(self, seed_user):
         """The app writes one day twice, so a copy left behind fails whoever reads it."""
         bill = _bill(seed_user)
-        _change(event_of(bill).ref, settled_on=day_of(seed_user, 4))
+        _change("side", _the_event(), stated_bank_day=day_of(seed_user, 4))
 
         with pytest.raises(AssertionError, match="stores two days"):
             event_of(bill)
 
     def test_a_payment_is_told_from_a_purchase(self, seed_user):
-        """The mark alone moves an event from one list to the other."""
+        """The plan's own word alone moves an event from one list to the other.
+
+        A plan closed with no payment keeps the day it closed, so what it holds are purchases.
+        """
         bill = _bill(seed_user)
         ref = event_of(bill).ref
         assert (payment_of(bill).ref, purchases_of(bill)) == (ref, ())
 
-        _change(ref, covers_settlement=False)
+        db.session.execute(
+            text("UPDATE budget.transactions SET closed_on = :day WHERE id = :id"),
+            {"day": day_of(seed_user, 1), "id": bill.id},
+        )
 
         assert payment_of(bill) is None
         assert [one.ref for one in purchases_of(bill)] == [ref]
 
 
 class TestATransfer:
-    """A transfer is one event with two sides, and its amount is the transfer's own."""
+    """A transfer is one event with two sides and one amount."""
 
     def test_paid_with_no_evidence_it_happened_that_day(self, seed_user):
         """The whole event, both sides worked out from the day Paid was pressed."""
@@ -373,48 +397,60 @@ class TestATransfer:
                 ref=None, version=None,
                 owner_id=seed_user["user"].id, recorded_by_id=seed_user["user"].id,
             ),
-            kind=Kind.TRANSFER, description="Transfer to Savings",
+            kind=Kind.TRANSFER, description="Checking to Savings",
             sides=(
                 Side(seed_user["account"].id, None, worked_out),
                 Side(transfer.to_account_id, None, worked_out),
             ),
-            shares=(
-                Share(Plan(transfer.id, is_transfer=True), Decimal("500.00"), WhoSaid.PLAN),
-            ),
+            shares=(Share(Plan(transfer.id, is_transfer=True), Decimal("500.00")),),
             held_happened_on=day_of(seed_user, 2),
         ),)
         with pytest.raises(AssertionError, match="has no one side"):
             _ = event_of(transfer).side
 
-    @pytest.mark.parametrize("fact", ["description", "recorded_by", "neither, only the order"])
-    def test_a_change_to_the_side_it_left_by_changes_that_fact_alone(
+    @pytest.mark.parametrize("fact", ["amount", "recorded_by", "neither, only the order"])
+    def test_a_change_to_one_column_changes_that_fact_alone(
         self, seed_user, seed_second_user, fact,
     ):
-        """What both sides store is read off the one the money left, whichever was saved first."""
+        """And which side was saved first is no fact: the one the money left comes first."""
         transfer = _transfer(seed_user)
         before, other_user = event_of(transfer), seed_second_user["user"].id
-        columns, after = {
-            "description": ({"description": "Sweep"}, replace(before, description="Sweep")),
+        left_by = {"on": seed_user["account"].id}
+        [share] = before.shares
+        (what, columns), after = {
+            "amount": (
+                ("share", {"amount": Decimal("7.10")}),
+                replace(before, shares=(replace(share, amount=Decimal("7.10")),)),
+            ),
             "recorded_by": (
-                {"user_id": other_user},
+                ("event", {"recorded_by_id": other_user}),
                 replace(before, record=replace(before.record, recorded_by_id=other_user)),
             ),
-            "neither, only the order": ({"id": 2_000_000_000}, before),
+            "neither, only the order": (("side", {"id": 2_000_000_000, **left_by}), before),
         }[fact]
 
-        _change(transfer.id, by="expense_transfer_id", **columns)
+        _change(what, _the_event(), **columns)
 
         assert event_of(transfer) == after
+
+    def test_it_is_called_what_its_plan_is_called(self, seed_user):
+        """It has no name of its own to go stale."""
+        transfer = _transfer(seed_user)
+        before = event_of(transfer)
+
+        db.session.execute(
+            text("UPDATE budget.transfers SET name = 'Sweep' WHERE id = :id"), {"id": transfer.id},
+        )
+        db.session.expire(transfer, ["name"])
+
+        assert event_of(transfer) == replace(before, description="Sweep")
 
     def test_each_side_reads_its_own_day(self, seed_user):
         """One side the bank showed on day 6: the other, which nobody gave a day, moved then
         too, and the day it happened is no longer held."""
         transfer = _transfer(seed_user)
-        _change(
-            transfer.id, by="income_transfer_id", settled_on=day_of(seed_user, 6),
-            purchased_on=day_of(seed_user, 6), settled_day_basis_id=_basis(
-                SettledDayBasisEnum.OBSERVED,
-            ),
+        shown(
+            transfer, Decimal("500.00"), day_of(seed_user, 6), account=transfer.to_account,
         )
 
         moved = event_of(transfer)
@@ -431,13 +467,10 @@ class TestATransfer:
         """The sides agree on day 6 because both banks showed it then, which is still the
         banks' day and not the day the owner moved the money."""
         transfer = _transfer(seed_user)
-        for link in ("expense_transfer_id", "income_transfer_id"):
-            _change(
-                transfer.id, by=link, settled_on=day_of(seed_user, 6),
-                purchased_on=day_of(seed_user, 6), settled_day_basis_id=_basis(
-                    SettledDayBasisEnum.OBSERVED,
-                ),
-            )
+        for account, amount in (
+            (transfer.from_account, "-500.00"), (transfer.to_account, "500.00"),
+        ):
+            shown(transfer, Decimal(amount), day_of(seed_user, 6), account=account)
 
         moved = event_of(transfer)
         assert [side.bank_day for side in moved.sides] == [
@@ -449,37 +482,33 @@ class TestATransfer:
     def test_one_with_a_side_missing_is_refused(self, seed_user):
         """Money that arrived from nowhere is a broken row, not an event."""
         transfer = _transfer(seed_user)
-        _delete(transfer.id, by="expense_transfer_id")
+        db.session.execute(
+            text("DELETE FROM budget.financial_event_sides WHERE from_transfer_id = :id"),
+            {"id": transfer.id},
+        )
 
         with pytest.raises(AssertionError, match="not one on each account"):
-            event_of(transfer)
+            event_of(Plan(transfer.id, is_transfer=True))
 
-    def test_the_amount_is_the_transfers(self, seed_user):
-        """The figure is read off the transfer, where the owner's correction is stored."""
+    def test_the_amount_is_what_moved(self, seed_user):
+        """What the owner said moved, and not the $500.00 planned."""
         transfer = _transfer(seed_user, settled_amount=Decimal("480.15"))
 
         assert share_for(event_of(transfer), transfer) == Share(
-            Plan(transfer.id, is_transfer=True), Decimal("480.15"), WhoSaid.OWNER,
+            Plan(transfer.id, is_transfer=True), Decimal("480.15"),
         )
 
     @pytest.mark.parametrize("which", [0, 1], ids=["the side it left", "the side it reached"])
     def test_a_balance_the_money_was_not_in_is_one_sides(self, seed_user, which):
-        """What checking's balance had not let go of is on that side's record, and what the
-        balance of the other account had not received is on the transfer: each moves its own
-        side alone, to that balance's day, before which the money had not moved there."""
+        """Each moves its own side alone, to that balance's day, before which the money had not
+        moved there."""
         transfer = _transfer(seed_user)
         account = (transfer.from_account, transfer.to_account)[which]
         balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5), account=account)
         before = event_of(transfer)
         assert [side.after_balance_id for side in before.sides] == [None, None]
 
-        if which == 0:
-            _change(transfer.id, by="expense_transfer_id", after_balance_id=balance.id)
-        else:
-            db.session.execute(
-                text("UPDATE budget.transfers SET after_balance_id = :balance WHERE id = :id"),
-                {"balance": balance.id, "id": transfer.id},
-            )
+        _change("side", _the_event(), on=account.id, after_balance_id=balance.id)
 
         sides = list(before.sides)
         sides[which] = replace(
@@ -506,7 +535,7 @@ class TestATransfer:
         the name a transfer does not have."""
         moved = event_of(_transfer(seed_user))
         side_id = db.session.execute(
-            text("SELECT min(id) FROM budget.transaction_entries"),
+            text("SELECT min(id) FROM budget.financial_event_sides"),
         ).scalar_one()
 
         with pytest.raises(AssertionError, match="one side of a transfer"):
@@ -531,28 +560,22 @@ def test_a_plan_that_is_not_saved_is_refused():
 
 
 class TestThePlansLoadedList:
-    """A plan whose loaded movements are stale fails the check that reads it."""
+    """A plan whose loaded money is stale fails the check that reads it."""
 
     @pytest.mark.parametrize("act", ["written", "deleted", "changed"])
     def test_a_stale_list_is_refused(self, seed_user, act):
-        """The list was loaded, and then a movement came, went or changed behind it."""
+        """The list was loaded, and then money came, went or changed behind it."""
         envelope = _purchase(seed_user)
-        ref = event_of(envelope).ref
-        assert len(envelope.entries) == 1
+        stored = _the_event()
+        assert len(envelope.shares) == 1
         assert len(events_of(envelope)) == 1, "a list that agrees passes"
 
         if act == "written":
-            db.session.add(TransactionEntry(
-                transaction_id=envelope.id, account_id=envelope.account_id,
-                owner_id=envelope.user_id, user_id=envelope.user_id,
-                amount=Decimal("3.00"), description="Aldi", purchased_on=day_of(seed_user, 2),
-                figure_source_id=envelope.entries[0].figure_source_id,
-            ))
-            db.session.flush()
+            _write_beside(stored, Decimal("3.00"))
         elif act == "deleted":
-            _delete(ref)
+            _delete(stored)
         else:
-            _change(ref, amount=Decimal("99.99"))
+            _change("share", stored, amount=Decimal("99.99"))
 
         with pytest.raises(AssertionError, match="list stale"):
             events_of(envelope)
@@ -561,17 +584,27 @@ class TestThePlansLoadedList:
             "changed": [Decimal("99.99")],
         }[act], "by id there is no list to compare, and the stored rows answer"
 
-    @pytest.mark.parametrize("loaded, link", [
-        ("expense_movements", "expense_transfer_id"), ("income_movements", "income_transfer_id"),
-    ])
-    @pytest.mark.parametrize("act", [_delete, _change])
-    def test_either_side_of_a_transfer_is_compared(self, seed_user, loaded, link, act):
-        """With one side's list loaded, that side is held to what is stored."""
+    @pytest.mark.parametrize("which", [0, 1], ids=["the side it left", "the side it reached"])
+    def test_either_side_of_a_transfer_is_compared(self, seed_user, which):
+        """With its sides loaded, each is held to what is stored."""
         transfer = _transfer(seed_user)
-        assert len(getattr(transfer, loaded)) == 1
-        assert event_of(transfer).amount == Decimal("500.00"), "a list that agrees passes"
+        assert len(transfer.event.sides) == 2
+        assert event_of(transfer).amount == Decimal("500.00"), "one that agrees passes"
 
-        act(transfer.id, by=link, **({} if act is _delete else {"description": "Sweep"}))
+        _change(
+            "side", transfer.event.id, stated_bank_day=day_of(seed_user, 6),
+            on=(transfer.from_account_id, transfer.to_account_id)[which],
+        )
+
+        with pytest.raises(AssertionError, match="list stale"):
+            events_of(transfer)
+
+    def test_a_transfer_whose_money_is_gone_is_refused(self, seed_user):
+        """Its one event is loaded and no longer stored."""
+        transfer = _transfer(seed_user)
+        assert transfer.event is not None
+
+        _delete(transfer.event.id)
 
         with pytest.raises(AssertionError, match="list stale"):
             events_of(transfer)
@@ -579,9 +612,9 @@ class TestThePlansLoadedList:
     def test_a_plan_no_session_holds_is_not_compared(self, seed_user):
         """Its list is what it was when it was let go."""
         envelope = _purchase(seed_user)
-        assert len(envelope.entries) == 1
+        assert len(envelope.shares) == 1
         db.session.expunge(envelope)
-        _delete(event_of(Plan(envelope.id)).ref)
+        _delete(_the_event())
 
         assert not events_of(envelope)
 
@@ -592,10 +625,10 @@ class TestThePlansLoadedList:
         without its new purchase for the rest of the request.
         """
         envelope = _purchase(seed_user)
-        assert len(envelope.entries) == 1
+        assert len(envelope.shares) == 1
 
         create_entry(envelope.id, seed_user["user"].id, EntryDetails(
-            figure=typed(Decimal("8.40")), description="Aldi", purchased_on=day_of(seed_user, 2),
+            figure=Decimal("8.40"), description="Aldi", purchased_on=day_of(seed_user, 2),
         ))
 
         assert [one.amount for one in purchases_of(envelope)] == [
@@ -611,21 +644,25 @@ class TestThePlansLoadedList:
         envelope = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
         purchase = bought(envelope, Decimal("40.25"), day_of(seed_user, 2))
         balance = an_assertion(seed_user, observed_on=day_of(seed_user, 5))
-        assert [entry.settled_on for entry in envelope.entries] == [None]
+        assert [
+            side.in_balance_id for share in envelope.shares for side in share.event.sides
+        ] == [None]
 
         in_balance(balance, purchase)
 
         assert event_of(envelope).side.in_balance_id == balance.id
 
-    def test_a_movement_staged_on_the_list_agrees_with_it(self, seed_user):
+    def test_money_staged_on_the_list_agrees_with_it(self, seed_user):
         """The read flushes what the session holds, so the staged one is on both sides."""
         envelope = _purchase(seed_user)
-        kept = envelope.entries[0]
-        envelope.entries.append(TransactionEntry(
-            account_id=envelope.account_id, owner_id=envelope.user_id,
-            user_id=envelope.user_id, amount=Decimal("5.00"), description="Aldi",
-            purchased_on=day_of(seed_user, 2), figure_source_id=kept.figure_source_id,
-        ))
+        assert len(envelope.shares) == 1
+        money_writer.record(
+            envelope, (money_writer.NewSide(envelope.account_id, None),),
+            money_writer.NewEvent(
+                Decimal("5.00"), envelope.user_id, name="Aldi", own_day=day_of(seed_user, 2),
+            ),
+        )
+        assert len(envelope.shares) == 2
 
         assert [one.amount for one in events_of(envelope)] == [Decimal("40.25"), Decimal("5.00")]
 
@@ -649,7 +686,7 @@ class TestAMatch:
         assert not matches()
 
         scope = a_scope(seed_user)
-        accept_match(a_submission(scope, lines=[line], transactions=[bill]), scope)
+        accept_match(a_submission(scope, line=line, transactions=[bill]), scope)
         db.session.commit()
 
         accepted = Match(

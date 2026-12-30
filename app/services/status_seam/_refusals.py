@@ -21,15 +21,15 @@ another table (:func:`reject_stated_figure_over_purchases`), and the spent
 carry's is ANOTHER row's status (:func:`reject_revert_of_a_spent_carry`).
 **One stands for no invariant**: :func:`reject_cancelling_held_purchases` helps
 the owner, and the balance is right without it.
-One is the WORDS of a trigger: :func:`reject_settlement_on_a_deleted_row` says what
-:mod:`app.deleted_row_infrastructure` refuses.  (Another,
+One is the WORDS of a key: :func:`reject_settlement_on_a_deleted_row` says what
+``fk_financial_event_shares_plan_not_deleted`` refuses.  (Another,
 ``reject_settle_day_without_a_record``, was the one that MIRRORED a CHECK --
 ``ck_transactions_settle_day_needs_a_record`` said in words -- and went with
 that CHECK and the row's figure columns at plan step ``balance:X-bi-4b-2``.)
 
 Each reads columns and the settled-status predicate, then raises or returns.
 No mutation and no Flask.  Some read the session as well: the two that ask
-for the row's purchases load its entries, where the caller has not; the
+for the row's purchases load what moved for it, where the caller has not; the
 deleted-row refusal's words ask whether the row's recurring item is archived
 (:meth:`app.utils.hidden_row.HiddenRow.of`, ruling **R-CC107**), only of a row
 it is refusing; and :func:`reject_revert_of_a_spent_carry` reads the row a
@@ -259,11 +259,11 @@ def reject_stated_figure_over_purchases(
 
     **The purchases ARE the figure** (plan step ``balance:X-bi-4a``, ruling
     **R-BAL78**).  A row holding purchases records its money AS those
-    purchases -- each a movement of its own, dated or in flight -- and a
+    purchases -- each an event of its own, dated or in flight -- and a
     figure typed over them would be a second statement of overlapping money:
-    the seam would mirror it as a covering movement beside the purchases,
-    and the fold, which reads movements alone (ruling **R-BAL80**), would
-    count the typed movement AND the purchases.  Worked: `$389.75` of dated
+    the seam would record it as a payment beside the purchases,
+    and the fold, which reads what moved alone (ruling **R-BAL80**), would
+    count the typed payment AND the purchases.  Worked: `$389.75` of dated
     purchases under a `$500.00` typed close would read `-$889.75` where the
     row-leg fold of ``X-bi-3e`` netted the pair to `-$500.00`.  So the state
     is refused at the seam, where every door that hands over a record
@@ -273,9 +273,8 @@ def reject_stated_figure_over_purchases(
     Actual box -- now meets this sentence; 0 such rows existed on production
     when the refusal went in (measured 2026-09-18 on the 12:34 restore).
 
-    A record that STATES a figure is one whose ``source`` is not ``None``
-    (``resolved``, ``typed`` or ``observed``); a ``purchases`` record states
-    none and is what such a row settles on.
+    A record that states a figure is one with an ``amount``, the app's own or one somebody
+    stated; the record such a row settles on has none.
 
     Args:
         row: The row being written.
@@ -283,11 +282,11 @@ def reject_stated_figure_over_purchases(
 
     Raises:
         ValidationError: When *settlement* states a figure and *row* holds
-            purchases (:attr:`~app.models.transaction.Transaction.purchases`,
-            the entries less the seam's own covering mark).  A 400: reachable
+            purchases (:attr:`~app.models.transaction.Transaction.purchases`).
+            A 400: reachable
             from the Actual box, and the message is the remedy.
     """
-    if settlement is None or settlement.source is None:
+    if settlement is None or settlement.amount is None:
         return
     if not row.purchases:
         return
@@ -305,28 +304,26 @@ def reject_settlement_on_a_deleted_row(
 
     Plan step ``credit_card:CC-5-4a-4``, ruling **R-CC89** (developer
     2026-09-23: *"The two code paths that write money under a row refuse first,
-    with a readable sentence."*).  A record is what the seam's covering writer
-    (:func:`._covering.sync_covering_movement`) turns into a payment record
+    with a readable sentence."*).  A record is what the seam's payment writer
+    (:func:`._payment.sync_payment`) turns into a payment
     under the row, so refusing the record here is refusing that write, ahead of
     any mutation.  The other path is ``entry_service.create_entry``'s refusal of
     a purchase.  Measured by the step's third review: the popover's Actual
-    correction on a deleted Paid $120.00 Hotel reached the covering writer
+    correction on a deleted Paid $120.00 Hotel reached that writer
     through ``transaction_service.apply_requested_status``'s correction arm,
     which the settle verbs' ``reject_unsettleable`` does not guard, and wrote a
     dated $125.00 payment record under the hidden row.
 
-    **The words of a trigger**: :mod:`app.deleted_row_infrastructure` refuses
+    **The words of a key**: ``fk_financial_event_shares_plan_not_deleted`` refuses
     the same write in the database, for a writer that never reaches this door.
     A record of ``None`` writes nothing and passes: a revert of a deleted row,
     and a settle-day correction, move no money.
 
-    **A ``Transfer`` is asked too: the words of the database's transfer
-    arm.**  Since plan step ``balance:X-bi-6-4d-2`` a transfer's money is
-    recorded on its two sides' records, hung off the transfer itself, and the
-    status seam's Transfer arm (``_side.sync_side_records``) asks this before
-    it writes one; :mod:`app.deleted_row_infrastructure`'s transfer arm
-    refuses the same arrival in the database.  Either row is told "was
-    archived" where its recurring item is archived and "was deleted"
+    **A ``Transfer`` is asked too: the words of its own key.**  A transfer's money is one event
+    of its own, and the status seam's Transfer arm (``_side.sync_side_records``) asks this
+    before it writes one; ``fk_financial_events_transfer_not_deleted`` refuses the same arrival
+    in the database.  Either row is told "was archived" where its recurring item is archived
+    and "was deleted"
     otherwise, whichever act hid it (ruling **R-CC107**), by its name
     (:meth:`~app.utils.hidden_row.HiddenRow.of`, which names a transfer by
     its from-side's leg label, never the nullable ``Transfer.name``, finding

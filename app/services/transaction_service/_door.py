@@ -18,6 +18,7 @@ Flask-isolated: plain data and ORM rows in, mutations applied in place, no
 """
 
 from dataclasses import dataclass, replace
+from decimal import Decimal
 
 from app.exceptions import ValidationError
 from app.extensions import db
@@ -26,7 +27,6 @@ from app.models.transaction import Transaction
 from app.services.movement_account import admitted_payment_account_id
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay
-from app.services.stated_figure import StatedFigure
 from app.services.status_seam import (
     Settlement,
     apply_status_change,
@@ -58,14 +58,11 @@ class StatedRecord:
     takes).  The DAY is not in it: it is the assertion, not the record.
 
     Attributes:
-        figure: The figure the door STATED and who wrote it
-            (:class:`~app.services.stated_figure.StatedFigure`): ``typed``
-            from the popover, ``observed`` from the statement matcher's
-            transaction arm (plan step **X-bi-3e-1**, ruling **R-BAL61**).
-            Read by the SETTLE arm, which decides whether it is a correction
-            to record, and by the identity arm, which records it as one on a
-            row staying settled; ``None`` means nobody stated one, and the
-            settle records what it resolved instead.  Every other status
+        figure: The figure the door STATED: a person's from the popover, the bank's from
+            the statement matcher's transaction arm.  Read by the SETTLE arm, which
+            decides whether it is a correction to record, and by the identity arm,
+            which records it as one on a row staying settled; ``None`` means nobody
+            stated one, and the settle records what it resolved instead.  Every other status
             change ignores it, because a figure records what MOVED and
             nothing else here moves money.
         tender_account_id: The account the door named as the one the money
@@ -75,13 +72,13 @@ class StatedRecord:
             step ``credit_card:CC-5-4a-5`` (leaf 5c-2a, ruling **R-CC137**),
             when the statement matcher stopped naming its own account.
             Read by the SETTLE arm, which hands it to the verb, and by the
-            identity arm, which re-points a settled row's covering movement
+            identity arm, which re-points a settled row's payment
             when it names an account other than the recorded one, a card's
             among them (ruling#6496);
             ``None`` means nobody named one.
     """
 
-    figure: StatedFigure | None = None
+    figure: Decimal | None = None
     tender_account_id: int | None = None
 
 
@@ -241,7 +238,7 @@ def _correction_for_status(
     the account's books already hold is the write's own to refuse, on every
     account (``cash_ledger.reject_movement_before_books_open``).
 
-    The echo rule and the ``corrected`` basis are
+    The echo rule is
     :func:`app.services.status_seam.correction_record`'s, stated once for both
     tables; the tender's echo rule is
     :func:`app.services.status_seam.tender_for_status`'s; the refusals below
@@ -255,8 +252,8 @@ def _correction_for_status(
             where it stated none.
 
     Returns:
-        A :class:`~app.services.status_seam.Settlement` -- ``corrected`` and
-        carrying the stated source when a figure arrived, else the row's own
+        A :class:`~app.services.status_seam.Settlement` -- of the stated figure
+        when one arrived, else the row's own
         record -- with the re-pointed tender when one arrived; or ``None``
         when nothing arrived or everything that did is an echo of what the
         row already records.
@@ -267,7 +264,7 @@ def _correction_for_status(
             / :func:`~app.services.status_seam.reject_tender_without_settled_status`),
             when the row takes its
             figure from its own purchases, when a tender arrives for a row
-            recording no payment movement, or from the tender gate.
+            recording no payment, or from the tender gate.
         NotFoundError: When *tender_account_id* names no account of the row's
             owner (the gate's 404).
     """
@@ -294,7 +291,7 @@ def _correction_for_status(
     # no ONE tender to re-point either.  The PATCH handler refuses both first
     # (the figure with a message naming the purchase list, the account with
     # one naming the purchase's own account); this is the service-tier
-    # backstop, so a caller that skips the route cannot write a ``corrected``
+    # backstop, so a caller that skips the route cannot write a stated
     # record onto a row whose figure is derived.
     if settles_from_entries(txn):
         raise ValidationError(
@@ -311,14 +308,14 @@ def _correction_for_status(
     tender = admitted_payment_account_id(txn, tender)
     if record is None:
         # A tender alone: the row's own record, whole, re-pointed.  A settled
-        # row records a figure and its source on its covering movement, or --
+        # row records a figure on its payment, or --
         # a close of nothing (ruling **R-BAL82**) -- nothing at all, and a
         # record with nothing to book names no tender (``Settlement`` refuses
         # it).  The page of an item closed at $0.00 draws "Paid from" beside
         # its amount, so picking another account and typing no amount is an
         # ordinary Save, and this is what it is told.
         record = recorded_settlement(txn)
-        if record is None or record.source is None:
+        if record is None or record.amount is None:
             named = db.session.get(Account, tender).name
             raise ValidationError(
                 f"{txn.name} was closed at $0.00, so it has no payment to move "

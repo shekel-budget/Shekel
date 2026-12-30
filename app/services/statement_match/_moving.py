@@ -36,12 +36,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
+from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import transaction_service, transfer_service
 from app.services.settle_day import SettleDay
-from app.services.stated_figure import StatedFigure
 
 from ._offers import (
     CandidateRow,
@@ -74,7 +73,7 @@ class TransferActs:
 
 def _move_transfer_side(
     row: CandidateRow, scope: ReviewScope, settle_day: SettleDay,
-    acts: TransferActs, stated: StatedFigure | None,
+    acts: TransferActs, stated: Decimal | None,
 ) -> None:
     """Date one side of a transfer on the bank's day, and move the transfer with it.
 
@@ -106,17 +105,17 @@ def _move_transfer_side(
     *stated* is the bank's figure for the TRANSFER where it differs from
     what the transfer holds and no statement has shown the other side
     (ruling#5258, :attr:`~._subjects.CandidateRow.figure_is_correctable`).
-    It rides each arm's one call, as the settle's own figure or, on a
-    transfer already settled, as a correction of it (``update_transfer``'s
-    ``figure``), so both sides take it with the day.
+    A transfer the match pays is recorded at it.  **One already paid is not told it**
+    (step#7254): both sides read it off the line from the join on, and what somebody put
+    down stands beneath, to be shown again if the match is undone.
 
     Args:
         row: The member, one side of a transfer on this account.
         scope: The pass: the owner, and the account whose statement it is.
         settle_day: The bank's day for this side, observed.
         acts: Where a settled transfer moves, and what he said of an unpaid one.
-        stated: The bank's figure for the transfer, observed, or ``None``
-            where the transfer already holds it.
+        stated: The bank's figure for the transfer, or ``None`` where the transfer
+            already holds it.
 
     Raises:
         ValidationError: From ``transfer_service``: a future day, a day
@@ -138,10 +137,7 @@ def _move_transfer_side(
         )
         return
     paying_day = acts.moves.get(row.transfer_id)
-    # What the call states beside the day: the move, and the bank's figure.
     fields = {} if paying_day is None else paying_day.fields()
-    if stated is not None:
-        fields["figure"] = stated
     transfer_service.update_transfer(
         row.transfer_id, scope.owner_id, side_days=(shown,),
         opening_answers=of_the_opening, **fields,
@@ -166,8 +162,8 @@ def _apply_day(
     * one side of a TRANSFER, still planned or paid
       (:attr:`~._subjects.CandidateRow.transfer_id`), through ``transfer_service`` on the
       TRANSFER, stating the day for THIS account's side only (:func:`_move_transfer_side`).
-      A paid one is told the bank's day and amount because what he answers of its accounts'
-      balances goes by them, and the writer keeps what was there;
+      A paid one is told the bank's day because what he answers of its accounts'
+      balances goes by it, and the writer keeps what was there;
     * a plan row still PROJECTED through ``transaction_service.apply_requested_status``, to
       its type's settled status, **naming NO tender** (ruling **R-CC137**, developer
       2026-10-04: *"A bill's payment then changes account only through 'Paid from'"*).  The
@@ -183,9 +179,7 @@ def _apply_day(
             where this match's difference is not this row's, or is nobody's,
             or already agrees with what the row holds.  **It rides the SAME
             call as the day**: each settle door validates the state it is asked
-            to produce.  **This is the ONE door that states a figure as the
-            BANK's** (``observed``, ruling **R-BAL61**): every other writer of a
-            stated figure is a person's.
+            to produce.
         acts: What this match does to its transfers besides dating a side
             (:class:`TransferActs`), which every other row ignores.
 
@@ -226,19 +220,13 @@ def _apply_day(
         return outcome
 
     settle_day = days.settle_day
-    stated = (
-        None if figure is None
-        else StatedFigure(
-            amount=figure, source=MovementFigureSourceEnum.OBSERVED,
-        )
-    )
     if row.transfer_id is not None:
-        _move_transfer_side(row, scope, settle_day, acts, stated)
+        _move_transfer_side(row, scope, settle_day, acts, figure)
         return outcome
     txn = db.session.get(Transaction, row.transaction_id)
     transaction_service.apply_requested_status(
         txn, transaction_service.settled_status_id(txn), settle_day=settle_day,
-        stated=transaction_service.StatedRecord(figure=stated),
+        stated=transaction_service.StatedRecord(figure=figure),
     )
     return outcome
 

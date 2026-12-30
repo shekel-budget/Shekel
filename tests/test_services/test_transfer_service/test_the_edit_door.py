@@ -23,7 +23,6 @@ from tests._test_helpers import (
     on_both_sides,
     record_paydays_across_a_hole,
     rhythm_of,
-    typed,
 )
 
 from ._helpers import _create_basic_transfer, _reread
@@ -199,7 +198,7 @@ class TestUpdateTransfer:
 
             with pytest.raises(ValidationError, match="is not settling"):
                 transfer_service.update_transfer(
-                    xfer.id, td["user"].id, figure=typed(Decimal("245.00"))
+                    xfer.id, td["user"].id, figure=Decimal("245.00")
                 )
 
             assert not events_of(xfer)
@@ -356,7 +355,7 @@ class TestUpdateTransfer:
             transfer_service.update_transfer(
                 xfer.id, td["user"].id,
                 status_id=ref_cache.status_id(StatusEnum.DONE),
-                figure=typed(Decimal("100")),
+                figure=Decimal("100"),
             )
             assert event_of(xfer).amount == Decimal("100")
 
@@ -367,7 +366,7 @@ class TestUpdateTransfer:
 
             db.session.expire_all()
             assert not events_of(xfer)
-            assert (xfer.settled_figure, xfer.settled_figure_source_id) == (None, None)
+            assert xfer.settled_figure is None
 
     def test_settle_day_defaults_to_today_when_omitted(self, app, transfer_data):
         """F-048 / C-22: settling with no explicit day defaults to the user's today.

@@ -60,7 +60,6 @@ from app.services.reconcile_service._offers import (
     OfferKind,
     OutstandingTransaction,
 )
-from app.services.stated_figure import StatedFigure
 from app.utils.log_events import EVT_TRANSACTIONS_RECONCILED
 
 
@@ -97,7 +96,7 @@ def _cash_amount(txn: Transaction, booked: Decimal) -> "Decimal | None":
     statement matcher's corrected figure dropped it (finding **BAL-523**).
 
     Args:
-        txn: The row being offered, with ``entries`` loaded.
+        txn: The row being offered, with its purchases loaded.
         booked: What a tick would book
             (``transaction_service.settle_amounts_by_key``).
 
@@ -151,7 +150,7 @@ def _offer_kind(txn: Transaction) -> OfferKind:
 
 def _settle_one(
     txn: Transaction,
-    submitted: StatedFigure | None,
+    submitted: Decimal | None,
     statement: _rows.Statement,
 ) -> bool:
     """Settle one row through the grid's own verb; say if a human's figure won.
@@ -203,11 +202,9 @@ def _settle_one(
     # statement having shown it, so a link written there would record an
     # observation nobody made.  Ticking a row on this panel IS the observation.
     #
-    # It follows the settle, which RELEASES any prior link as it stamps the day
-    # (``status_seam``): the release is about the day that moved, and this is
-    # the new day's own fact.  Through ``status_seam.record_clearing`` since
-    # plan step **X-bi-3a**: the settle mirrored the row's money onto its
-    # covering movement, and the link has to reach the fact that carries it.
+    # It follows the settle, which makes the payment the tick is of.  Off a card the day the
+    # settle was given is this balance's and has said so already; a bill on a card gave its
+    # own date (``_rows.Statement.settle_day_of``).
     status_seam.record_clearing(txn, statement.anchor.anchor_id)
     return corrected
 
@@ -344,7 +341,7 @@ def _offer(
     Args:
         statement: The statement being reconciled; its calendar is what dates
             the offer (:func:`~._rows.attributed_on`).
-        txn: A row in scope, with ``entries``, ``pay_period`` and ``template``
+        txn: A row in scope, with its purchases, ``pay_period`` and ``template``
             loaded.
         booked: What a tick on *txn* would book: its entry in
             ``transaction_service.settle_amounts_by_key`` of the scope's rows,

@@ -170,7 +170,9 @@ def reopen(txn, target):
     if txn.changed_since(posted["version_id"]):
         return _error_transaction_response(txn_id, out_of_date, card, status=409)
     try:
-        transaction_service.reopen_for_a_companion(txn)
+        transaction_service.reopen_for_a_companion(
+            txn, money_by_key([txn], fragment_pass(txn).amounts())[txn.id],
+        )
         db.session.commit()
     except ValidationError as exc:
         return _error_transaction_response(txn_id, str(exc), card)

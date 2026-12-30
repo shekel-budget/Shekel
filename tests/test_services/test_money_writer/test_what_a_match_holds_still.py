@@ -24,7 +24,7 @@ from tests._events import (
 )
 from tests._plans import day_of
 from tests._statement_rows import a_bank_line, an_import
-from tests._test_helpers import an_entered_day, an_observed_day, typed
+from tests._test_helpers import an_entered_day
 
 
 @pytest.fixture(name="bought")
@@ -52,14 +52,14 @@ def _nothing_was_written(*held):
 
 
 class TestTheAmount:
-    """``edit`` with a figure."""
+    """``edit`` with an amount."""
 
     def test_another_is_refused(self, bought):
         """$42.11 for Kroger."""
         kroger, aldi = bought
 
         with pytest.raises(ValidationError, match="its amount comes from the bank"):
-            money_writer.edit(kroger.ref, figure=typed(Decimal("42.11")))
+            money_writer.edit(kroger.ref, amount=Decimal("42.11"))
 
         _nothing_was_written(kroger, aldi)
 
@@ -69,7 +69,7 @@ class TestTheAmount:
 
         with pytest.raises(ValidationError):
             money_writer.edit(
-                kroger.ref, figure=typed(Decimal("42.11")), name="Kroger fuel",
+                kroger.ref, amount=Decimal("42.11"), name="Kroger fuel",
             )
 
         _nothing_was_written(kroger, aldi)
@@ -78,7 +78,7 @@ class TestTheAmount:
         """$42.10 again, as every Save of its form posts."""
         kroger, aldi = bought
 
-        money_writer.edit(kroger.ref, figure=typed(Decimal("42.10")))
+        money_writer.edit(kroger.ref, amount=Decimal("42.10"))
 
         _nothing_was_written(kroger, aldi)
 
@@ -86,7 +86,7 @@ class TestTheAmount:
         """$18.50 for Aldi."""
         _kroger, aldi = bought
 
-        assert money_writer.edit(aldi.ref, figure=typed(Decimal("18.50")))
+        assert money_writer.edit(aldi.ref, amount=Decimal("18.50"))
 
         assert event(aldi.ref).amount == Decimal("18.50")
 
@@ -115,7 +115,7 @@ class TestTheDay:
         kroger, aldi = bought
 
         assert not money_writer.state_bank_day({
-            kroger.ref: an_observed_day(day_of(seed_user, 1)),
+            kroger.ref: an_entered_day(day_of(seed_user, 1)),
         })
 
         _nothing_was_written(kroger, aldi)

@@ -7,7 +7,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import status_seam
@@ -85,9 +85,6 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
                 "a figure submitted alone was discarded and the save still "
                 "answered 200"
             )
-            assert status_seam.recorded_settlement(reloaded).source is (
-                MovementFigureSourceEnum.TYPED
-            )
             assert reloaded.status_id == ref_cache.status_id(StatusEnum.DONE)
             assert payment_of(reloaded).happened_on == day, (
                 "a figure correction moved the day the money moved"
@@ -135,8 +132,8 @@ class TestAFigureArrivingALONEAtTheTransactionPATCH:
 
             db.session.expire_all()
             second = db.session.get(Transaction, txn_id)
-            assert status_seam.recorded_settlement(second) == status_seam.Settlement(
-                Decimal("251.08"), MovementFigureSourceEnum.TYPED,
+            assert status_seam.recorded_settlement(second) == (
+                status_seam.Settlement(Decimal("251.08"))
             )
             assert net_booked_by_day(
                 db.session, second.scenario_id,

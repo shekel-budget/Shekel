@@ -5,9 +5,9 @@ other day's are not.  Both days are in one paycheck and one month, so no total o
 what is held at the end of either: this speaks for every family but ``page``, whose pages it does
 not read.
 
-A purchase matched to a bank line has its day from that line (step#7250), so its match is undone
-first.  That gives it back the day and amount its owner entered (step#7252), so one is taken only
-where those are what its line says, and undoing its match moves nothing.
+A purchase matched to a bank line has its day and amount from that line, so its match is undone
+first.  It then reads the amount and the day bought its owner put down (step#7252), so one is
+taken only where the line contradicts neither, and undoing its match moves nothing.
 
 The purchase is one the bank's own record covers on both days, or the bank's side could not show
 it, on an account the grid can show, or ``cash`` could not.  No balance was typed on either, which
@@ -23,37 +23,42 @@ from tests.figures.names import family_of
 from tests.figures.readings import of_families, put_amount, raise_by, take_amount
 
 #: Every purchase of a paid envelope whose day and the next are in its own paycheck and in one
-#: month, with no balance typed on either, and matched to nothing but one line of its own day and
-#: amount where it is matched: its id, its account, its bank day, its amount, its category and its
-#: payday.
+#: month, with no balance typed on either, alone on a line of its own amount, no earlier than it
+#: was bought, where it is matched: its side, its match, its account, its bank day, its amount, its
+#: category and its payday.
 _PURCHASES = """
-SELECT e.id, e.account_id, e.settled_on, e.amount, t.category_id, p.start_date
-FROM budget.transaction_entries e
-JOIN budget.transactions t ON t.id = e.transaction_id
+SELECT side.id, side.match_id, side.account_id, bank.day, share.amount, t.category_id,
+    p.start_date
+FROM budget.financial_events e
+JOIN budget.financial_event_sides side ON side.event_id = e.id
+JOIN budget.financial_event_shares share ON share.event_id = e.id
+JOIN budget.transactions t ON t.id = share.transaction_id AND t.closed_on IS NOT NULL
 JOIN ref.statuses s ON s.id = t.status_id AND s.is_settled
 JOIN budget.pay_periods p ON p.id = t.pay_period_id
-WHERE NOT e.covers_settlement AND e.settled_on >= p.start_date
-AND date_trunc('month', e.settled_on) = date_trunc('month', e.settled_on + 1)
+LEFT JOIN budget.statement_matches m ON m.id = side.match_id
+LEFT JOIN budget.bank_statement_lines line ON line.id = m.bank_line_id
+CROSS JOIN LATERAL (SELECT COALESCE(line.posted_on, side.stated_bank_day) AS day) bank
+WHERE bank.day >= p.start_date
+AND date_trunc('month', bank.day) = date_trunc('month', bank.day + 1)
 AND NOT EXISTS (
     SELECT 1 FROM budget.pay_periods n WHERE n.user_id = p.user_id
-    AND n.start_date > p.start_date AND n.start_date <= e.settled_on + 1)
+    AND n.start_date > p.start_date AND n.start_date <= bank.day + 1)
 AND NOT EXISTS (
-    SELECT 1 FROM budget.account_anchor_history b WHERE b.account_id = e.account_id
-    AND b.observed_on BETWEEN e.settled_on AND e.settled_on + 1)
+    SELECT 1 FROM budget.account_anchor_history b WHERE b.account_id = side.account_id
+    AND b.observed_on BETWEEN bank.day AND bank.day + 1)
 AND NOT EXISTS (
-    SELECT 1 FROM budget.statement_match_members its
-    JOIN budget.statement_match_members beside
-      ON beside.match_id = its.match_id AND beside.id <> its.id
-    LEFT JOIN budget.bank_statement_lines line ON line.id = beside.bank_statement_line_id
-    WHERE its.transaction_entry_id = e.id
-    AND (line.posted_on, line.amount) IS DISTINCT FROM (e.settled_on, -e.amount))
-ORDER BY e.settled_on DESC, e.id DESC
+    SELECT 1 FROM budget.financial_event_shares other
+    WHERE other.event_id = e.id AND other.id <> share.id)
+AND (m.id IS NULL OR line.amount = -share.amount AND e.occurred_on <= line.posted_on
+    AND NOT EXISTS (
+        SELECT 1 FROM budget.financial_event_sides beside
+        WHERE beside.match_id = m.id AND beside.id <> side.id))
+ORDER BY bank.day DESC, side.id DESC
 """
-_LET_GO_OF_ITS_LINE = """
-DELETE FROM budget.statement_matches WHERE id IN (
-    SELECT match_id FROM budget.statement_match_members WHERE transaction_entry_id = %s)
+_A_DAY_LATER = """
+UPDATE budget.financial_event_sides SET match_id = NULL, stated_bank_day = %s WHERE id = %s
 """
-_A_DAY_LATER = "UPDATE budget.transaction_entries SET settled_on = settled_on + 1 WHERE id = %s"
+_NO_LONGER_MATCHED = "DELETE FROM budget.statement_matches WHERE id = %s"
 
 #: What of a balance sheet the money is in: both sides of it, each to its total.
 _ON_A_SHEET = (
@@ -67,7 +72,8 @@ _MOVED, _HELD = ("recorded", "residue"), ("app_balance", "gap", "off_by")
 class _Purchase(NamedTuple):
     """What :data:`_PURCHASES` says of one."""
 
-    id: int
+    side: int
+    match: int | None
     account: int
     day: date
     amount: Decimal
@@ -96,8 +102,8 @@ def planted(figures, records):
             and all(figures.get(name, "None") != "None" for name in compared)
             and len({figures[f"bank/{purchase.account}/{on}/off_by"] for on in days}) == 1
         ):
-            records.execute(_LET_GO_OF_ITS_LINE, (purchase.id,))
-            records.execute(_A_DAY_LATER, (purchase.id,))
+            records.execute(_A_DAY_LATER, (days[1], purchase.side))
+            records.execute(_NO_LONGER_MATCHED, (purchase.match,))
             return _becomes(figures, purchase, *days)
     return None
 

@@ -72,7 +72,7 @@ def _purchase(purchased_on, row_id=10, amount="-25.00", period=_PERIOD):
 def _proposal(rows, line=None, day_gap=None):
     """Return a match of one line to *rows*, as a tier would offer it."""
     return MatchProposal(
-        lines=(line if line is not None else _line(),), rows=tuple(rows),
+        line=line if line is not None else _line(), rows=tuple(rows),
         day_gap=day_gap,
     )
 
@@ -339,7 +339,7 @@ class TestThePageAndTheDoorAgree:
         """Accept a match of *line* to *rows* through the real door."""
         return statement_match.accept_match(
             MatchSubmission(
-                lines=frozenset({statement_match.as_reviewed_line(line)}),
+                line=statement_match.as_reviewed_line(line),
                 rows=frozenset(
                     statement_match.as_reviewed(row) for row in rows
                 ),
@@ -404,7 +404,7 @@ class TestThePageAndTheDoorAgree:
         purchase, line = self._staged(seed_user)
         typed = event(purchase.ref).happened_on
         [proposal] = statement_match.review_set(a_scope(seed_user)).proposals
-        accepted = self._accept(seed_user, proposal.rows, proposal.lines[0])
+        accepted = self._accept(seed_user, proposal.rows, proposal.line)
         db.session.commit()
 
         statement_match.release_match(

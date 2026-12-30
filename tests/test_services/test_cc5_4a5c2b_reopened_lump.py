@@ -48,7 +48,6 @@ from tests._test_helpers import (
     an_entered_day,
     generate_row_of,
     make_expense_template,
-    typed,
     undo_payment,
 )
 
@@ -69,7 +68,7 @@ def _reopened_lump(seed_user, home, tender):
     )
     db.session.commit()
     settle_transaction(
-        envelope, submitted=typed(Decimal("120.00")),
+        envelope, submitted=Decimal("120.00"),
         settle_day=an_entered_day(bank_day), tender_account_id=tender.id,
     )
     db.session.commit()
@@ -79,7 +78,7 @@ def _reopened_lump(seed_user, home, tender):
     )
     db.session.commit()
     scope = a_scope(seed_user, tender)
-    accept_match(a_submission(scope, lines=[lump_line], transactions=[envelope]), scope)
+    accept_match(a_submission(scope, line=lump_line, transactions=[envelope]), scope)
     db.session.commit()
     assert payment_of(envelope).side.account_id == tender.id, (
         "precondition: the lump left *tender*"

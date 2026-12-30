@@ -35,8 +35,8 @@ door's own precondition, asked before the sequence starts.
    refused before anything is written, its popover redrawn under ruling
    **R-CC128**.
 1. **The postings were reversed here until task#3097**, while
-   ``journal_entries.transaction_entry_id`` still linked them to their
-   movements (``ON DELETE SET NULL``, the movements deleted next).  From
+   ``journal_entries`` still linked them to their
+   movements.  From
    task#2557 (**ruling#2564**) the one removal act of step 2 did it
    for every movement it was handed, then re-checked the anchor corrections
    once the records were gone; task#3097 deleted the reversal and

@@ -11,12 +11,9 @@ The transfer rules are CLAUDE.md's (the end of its Architecture section).  A
 transfer is one row: no transaction can name one, the transactions table
 having no transfer column since plan step ``balance:X-bi-6-5``, and the
 database refuses the states its
-sides' payment records may not reach (the side keys, and the deferred rules in
-``app/side_band_infrastructure.py`` and
-``app/deleted_row_infrastructure.py``).  A settled transfer's amount is
-stored once, on the transfer (``settled_figure``, plan step
-``balance:X-bi-6-4d-2``), and the side-band rule's figure arm ties it to the
-records and the status at commit.  The one rule the database cannot refuse is
+payment may not reach (its event's own keys, and the deferred rules in
+``app/event_infrastructure.py``).  A settled transfer's amount is stored once, on
+its event's one share (step#7254).  The one rule the database cannot refuse is
 kept here: every write of a transfer goes through this package.  Plan step
 ``balance:X-eu`` makes it structural.
 
@@ -70,8 +67,7 @@ What a tick will book on a transfer LEG is its transfer's answer from
 ``transaction_service.settle_amounts_by_key`` (**ruling#1983**: a leg is
 offered at its parent's answer, the one composition the verb books through),
 for the screens that must display the figure the verb is about to record (the
-reconcile panel's offer and the statement matcher's);
-:func:`record_leg_clearing` records which statement showed one.
+reconcile panel's offer and the statement matcher's).
 ``leg_settle_amount`` published it here, a twin of that composition, until
 the ruling's settle fold.  The verb itself
 answers whether a human's figure was booked, so the panel's count and the
@@ -158,9 +154,6 @@ from app.services.transfer_service._restore import (
     restore_transfer,
 )
 from app.services.transfer_service._side_days import SideDay
-from app.services.transfer_service._settle import (
-    record_leg_clearing,
-)
 from app.services.transfer_service._typed_balance import (
     PaymentAnswer,
     PaymentAsked,
@@ -241,7 +234,6 @@ __all__ = [
     "record_balance_answer",
     "record_payment_answers",
     "restore_transfer",
-    "record_leg_clearing",
     "reject_unmodeled_source",
     "settle_as_said",
     "settle_transfer",

@@ -1,21 +1,16 @@
-"""The settlement a status change carries, a payment kept as the app kept one before
-step#6229, and a matched record whose stored day and amount are not its bank line's.
+"""The settlement a status change carries, and a matched record whose stored day and amount are
+not its bank line's.
 """
 
 from sqlalchemy import text
 
-from app import ref_cache
-from app.enums import StatusEnum
 from app.extensions import db
-from app.models.transfer import Transfer
 from app.services.cash_ledger import derived_amount_basis
 from app.services.status_seam import Settlement
 from app.services.transaction_service import settle_amounts_by_key, settles_from_entries
-from app.utils.balance_predicates import enters_settled_band
-from tests._settle_days import typed
+from app.utils.balance_predicates import enters_settled_band, settled_status_ids
 
 from ._prices_and_rules import priced_alone
-from ._step_downs import step_down_through_the_payment_rule
 
 
 def settlement_if_settling(txn, new_status_id, submitted=None):
@@ -32,14 +27,12 @@ def settlement_if_settling(txn, new_status_id, submitted=None):
     ``transaction_service._settle.settle_transaction`` and
     ``transfer_service._settle.settle``:
 
-      * an ENVELOPE (``settles_from_entries``) records the ``purchases`` basis
-        and stores NO figure -- its own entries state it.  Taking the
-        ``derived`` arm here stored the PLAN instead, so
-        ``row_valuation.settled_figure`` answered a stored column for every
-        fixture-built settled envelope where the app answers from its children;
+      * an ENVELOPE (``settles_from_entries``) states NO figure -- its own
+        purchases do.  Stating the PLAN here instead made every fixture-built
+        settled envelope hold a payment no door gives one;
       * the ECHO rule (finding **N-231**): a *submitted* figure equal to what
-        the row would book anyway is not a correction, so it records
-        ``derived`` rather than manufacturing a human's figure nobody typed.
+        the row would book anyway is not a correction, so nobody is said to
+        have stated it.
 
     ``None`` for a move that does not ENTER the settled band, which the seam
     requires: a record offered beside a Projected / Cancelled status is
@@ -51,11 +44,8 @@ def settlement_if_settling(txn, new_status_id, submitted=None):
     ``estimated_amount`` column.  It WAS that column
     until plan step balance:X-au-e, on the stated ground that "such rows own
     their plan, so the two agree" -- true while a generated row stored a figure
-    and false the moment one stopped.  A generated row is DERIVED now and its
-    column is NULL, so the old spelling handed the seam
-    ``Settlement(amount=None, source=None)`` and every fixture that settles a
-    generated row died on the record's own refusal: *a 'derived' settlement
-    must state the figure that moved*.  Reading the rule instead is what makes
+    and false the moment one stopped, since a generated row is DERIVED now and
+    its column is NULL.  Reading the rule instead is what makes
     this helper's promise -- that it answers ARM FOR ARM the way the real verbs
     do -- true again rather than true of the rows fixtures happened to build.
 
@@ -71,7 +61,7 @@ def settlement_if_settling(txn, new_status_id, submitted=None):
     if not enters_settled_band(txn, new_status_id):
         return None
     if settles_from_entries(txn):
-        return Settlement(amount=None, source=None)
+        return Settlement(amount=None)
     # ONE basis for the whole act, exactly as ``settle_transaction`` builds it.
     booked = priced_alone(
         settle_amounts_by_key, txn,
@@ -80,72 +70,24 @@ def settlement_if_settling(txn, new_status_id, submitted=None):
     # A fixture's figure is a PERSON's, stated as such (plan step X-bi-3e-1,
     # ruling R-BAL69): the verbs take the figure and its writer as one value.
     correction = (
-        typed(submitted) if submitted is not None and submitted != booked
+        submitted if submitted is not None and submitted != booked
         else None
     )
     return Settlement.from_settle(booked, correction)
-
-
-def leave_a_kept_payment(item):
-    """Set a paid row or transfer back to Projected as the app did before step#6229.
-
-    An undo removes a payment now.  A revert KEPT it (ruling **R-BAL61**):
-    un-dated, its statement link released, any bank match still naming it, and
-    a transfer's ``settled_figure`` standing.  No door writes that state any
-    more and the database refuses it, so this first steps the schema down
-    through the revision that refuses it
-    (:func:`~tests._test_helpers.step_down_through_the_payment_rule`), which
-    commits what the case has staged.  For ``tests/test_models`` alone: the
-    migrations older than step#6229 must still cross the state.  A test of the
-    app sets a payment back with :func:`undo_payment`.  Planted by SQL, each
-    row's counter moved as the seam's write moved it.  Flushes; the caller
-    commits.
-
-    Args:
-        item: A settled :class:`~app.models.transaction.Transaction` or
-            :class:`~app.models.transfer.Transfer` whose payment is dated.
-    """
-    step_down_through_the_payment_rule(db.session)
-    db.session.flush()
-    is_transfer = isinstance(item, Transfer)
-    holder = (
-        "expense_transfer_id = :id OR income_transfer_id = :id" if is_transfer
-        else "transaction_id = :id"
-    )
-    kept = db.session.execute(
-        text(
-            "UPDATE budget.transaction_entries SET settled_on = NULL, "
-            "settled_day_basis_id = NULL, reconciled_by_id = NULL, "
-            "version_id = version_id + 1 "
-            f"WHERE covers_settlement AND ({holder})"
-        ),
-        {"id": item.id},
-    ).rowcount
-    assert kept == (2 if is_transfer else 1), f"{kept} payments kept"
-    released = "" if is_transfer else (
-        "settled_on = NULL, settled_day_basis_id = NULL, reconciled_by_id = NULL, "
-    )
-    db.session.execute(
-        text(
-            f"UPDATE budget.{'transfers' if is_transfer else 'transactions'} "
-            f"SET {released}status_id = :projected, version_id = version_id + 1 "
-            "WHERE id = :id"
-        ),
-        {"id": item.id, "projected": ref_cache.status_id(StatusEnum.PROJECTED)},
-    )
-    db.session.expire_all()
 
 
 def spoil_what_is_stored(record_ids, *, day=9, amount=1000, bought=None):
     """Make matched records store another day and amount than their bank line gives them.
 
     What a record stores is what was put down, which can be what its line says, so a test that
-    the line is READ has to make the two differ, whatever was put down.
+    the line is READ has to make the two differ, whatever was put down.  An amount only the line
+    gives is stored nowhere, so there is none to spoil: a case that needs one stored states it
+    before the match.
     The session forgets what it holds.  The caller commits.
 
     Args:
-        record_ids: The records' ids.
-        day: How many days later the stored day is made; ``None`` takes it away.
+        record_ids: The records' ids, each one side of money that moved.
+        day: How many days later the stored day is made; ``None`` takes the bank day away.
         amount: How many dollars are added to the stored amount, which for one side of a
             transfer is the transfer's own.
         bought: The day a purchase is stored as bought, or ``None`` to leave it.
@@ -154,25 +96,28 @@ def spoil_what_is_stored(record_ids, *, day=9, amount=1000, bought=None):
     named = {"ids": list(record_ids), "days": day, "dollars": amount, "bought": bought}
     if day is None:
         db.session.execute(text(
-            "UPDATE budget.transaction_entries SET settled_on = NULL, "
-            "settled_day_basis_id = NULL WHERE id = ANY(:ids)"
+            "UPDATE budget.financial_event_sides SET stated_bank_day = NULL WHERE id = ANY(:ids)"
         ), named)
     else:
+        # The day a payment or a transfer was made moves with it, and a purchase's stays.
         db.session.execute(text(
-            "UPDATE budget.transaction_entries SET settled_on = settled_on + :days, "
-            "purchased_on = CASE WHEN covers_settlement THEN purchased_on + :days "
-            "ELSE purchased_on END WHERE id = ANY(:ids)"
+            "UPDATE budget.financial_events e SET occurred_on = e.occurred_on + :days "
+            "WHERE e.id IN (SELECT event_id FROM budget.financial_event_sides "
+            "WHERE id = ANY(:ids)) AND NOT EXISTS (SELECT FROM budget.financial_event_shares h "
+            "JOIN budget.transactions t ON t.id = h.transaction_id WHERE h.event_id = e.id "
+            "AND (t.closed_on IS NOT NULL OR t.status_id <> ALL(:settled)))"
+        ), {**named, "settled": list(settled_status_ids())})
+        db.session.execute(text(
+            "UPDATE budget.financial_event_sides SET stated_bank_day = stated_bank_day + :days "
+            "WHERE id = ANY(:ids)"
         ), named)
     if bought is not None:
         db.session.execute(text(
-            "UPDATE budget.transaction_entries SET purchased_on = :bought WHERE id = ANY(:ids)"
+            "UPDATE budget.financial_events SET occurred_on = :bought WHERE id IN ("
+            "SELECT event_id FROM budget.financial_event_sides WHERE id = ANY(:ids))"
         ), named)
     db.session.execute(text(
-        "UPDATE budget.transaction_entries SET amount = amount + :dollars WHERE id = ANY(:ids)"
-    ), named)
-    db.session.execute(text(
-        "UPDATE budget.transfers SET settled_figure = settled_figure + :dollars WHERE id IN ("
-        "SELECT coalesce(expense_transfer_id, income_transfer_id) "
-        "FROM budget.transaction_entries WHERE id = ANY(:ids))"
+        "UPDATE budget.financial_event_shares SET amount = amount + :dollars WHERE event_id IN ("
+        "SELECT event_id FROM budget.financial_event_sides WHERE id = ANY(:ids))"
     ), named)
     db.session.expire_all()

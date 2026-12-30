@@ -94,7 +94,7 @@ class CashAnchorFact:
 
     Attributes:
         anchor_id: The ``budget.account_anchor_history`` row's own id -- the
-            value a cleared line NAMES (``reconciled_by_id``, ruling **R-FL**),
+            value a cleared line NAMES (``in_balance_id``, ruling **R-FL**),
             so :class:`~._holding.StatementCoverage` can say WHICH assertion
             cleared a movement rather than only that one did.  It is the row's
             identity and nothing more: no rule reads it as an ordering, which is

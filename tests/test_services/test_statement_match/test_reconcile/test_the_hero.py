@@ -1,6 +1,5 @@
 """The hero reports a day both records can speak for, and a caption counts what its tab draws."""
 
-import logging
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -9,18 +8,15 @@ import pytest
 from app.extensions import db
 from app.services import bank_agreement
 from app.services.balance_at import BalanceContext
-from app.services.statement_match import Tab, reconcile_page, accepted_register
-from app.services.statement_match._accepted_view import accepted_counts
+from app.services.statement_match import Tab, reconcile_page
 from app.services.bank_agreement import AgreementDay, BankAgreement, ComparedSpan
 from app.services.statement_import import RecordedRun
-from app.services.statement_match._acts import newest_acts
 from tests._dated_books import a_row_settled_on, an_account_opened_on
-from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_by
+from tests._filed_lines import an_envelope
 from tests._review_pass import a_scope
 from tests._statement_rows import seed_import
-from tests.test_services.test_statement_match._reconcile_page import tab_counts, a_tab
+from tests.test_services.test_statement_match._reconcile_page import a_tab
 
-from tests.test_services.test_statement_match.test_reads_lineless import _planted_lineless
 
 
 class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
@@ -396,82 +392,3 @@ class TestTheHeroReportsADayBOTHRecordsCanSpeakFor:
 
         assert page.hero.to_explain == 0
         assert page.is_done is False
-
-
-class TestACaptionCountsOnlyWhatItsTabCanDraw:
-    """Finding **bank_import:N-389**, plan step ``bank_import:X-gj-1c``.
-
-    An act that names no bank line has no day, no amount and no wording, so it
-    is not a card and never was.  The two readers disagreed about it:
-    :func:`~app.services.statement_match._accepted_view.accepted_counts`
-    counted the table, and the fold that builds the cards skipped it in Python
-    -- so one such act made the Explained caption one higher than the tab could
-    deliver.  Measured on a planted act 2026-08-31 before the fix: caption
-    ``1``, rendered ``0``, withheld ``0``.
-
-    :data:`~app.services.statement_match._acts.NAMES_A_BANK_LINE` is that
-    invariant stated once, in SQL, and both readers narrow on it.
-
-    **The state needs a code defect to reach**, which is why it is planted
-    through raw SQL: ``record_match`` refuses an empty side at the one writer,
-    ``fk_statement_match_members_line_account`` refuses to remove a line a
-    match names, and migration ``e4a7c0f13b92`` deleted the acts that already
-    held none.  A case over an account with no such act grades nothing here --
-    both numbers are already equal -- so every assertion below stands beside a
-    REAL act, which is what makes the equality mean something.
-    """
-
-    def _one_real_and_one_lineless(self, seed_user):
-        """Stage one act a tab can draw, and one it cannot.
-
-        Args:
-            seed_user: The seeded user bundle.
-        """
-        envelope = an_envelope(seed_user)
-        line = an_unexplained_outflow(
-            seed_user, merchant="Walmart", amount="-12.34",
-        )
-        db.session.commit()
-        filed_by(seed_user, line, envelope, by_rule=False)
-        db.session.commit()
-        _planted_lineless(seed_user)
-
-    def test_the_caption_equals_what_the_tab_delivers(self, seed_user):
-        """FIRING CONTROL: this read ``1`` against ``0 + 0`` before the fix."""
-        self._one_real_and_one_lineless(seed_user)
-
-        page = a_tab(seed_user, Tab.EXPLAINED)
-        rendered = sum(section.count for section in page.sections)
-        withheld = sum(section.withheld for section in page.sections)
-
-        assert rendered == 1, "the REAL act must be drawn, or nothing is graded"
-        assert tab_counts(page)[Tab.EXPLAINED] == rendered + withheld
-
-    def test_the_counts_exclude_it_and_the_loader_never_yields_it(self, seed_user):
-        """One clause, asked of both readers, over a set holding both kinds."""
-        self._one_real_and_one_lineless(seed_user)
-        owner, account = seed_user["user"].id, seed_user["account"].id
-
-        counts = accepted_counts(owner, account)
-
-        assert (counts.total, counts.at_import, counts.by_hand) == (1, 0, 1)
-        assert len(newest_acts(owner, account, None)[0]) == 1
-        assert len(accepted_register(owner, account).shown) == 1
-
-    def test_reaching_one_is_an_alarm_and_not_a_silence(self, seed_user, caplog):
-        """Skipping SILENTLY was the original defect (reviews, 2026-08-20).
-
-        Such an act goes on explaining its records (``money_moved.explained``),
-        so those rows can never be matched again and no release control exists
-        to free them.  The alarm moved from the fold to the counts read with
-        the clause; what may not happen is that it stops being raised.
-        """
-        self._one_real_and_one_lineless(seed_user)
-
-        with caplog.at_level(logging.ERROR):
-            a_tab(seed_user, Tab.EXPLAINED)
-
-        assert any(
-            record.__dict__.get("event") == "statement_match_lineless"
-            for record in caplog.records
-        )

@@ -4,19 +4,18 @@
     and the way to the match, where it is undone.  `match` is a
     `money_moved.NamedMatch`. -#}
 
-{#- **A match's bank lines by day and figure alone**: "10/6 $120.00 line", or
-    "10/6 $120.00 and 10/7 $5.00 lines".  `signed` prints each as the bank states
-    it, negative for money leaving, which a purchase list needs: a refund sits
-    among the purchases there.  A paid item's page says one payment's own line,
-    and takes it unsigned as its amount box does (ruling#6495). -#}
+{#- **A match's bank line by day and figure alone**: "10/6 $120.00 line".  `signed` prints it
+    as the bank states it, negative for money leaving, which a purchase list needs: a refund
+    sits among the purchases there.  A paid item's page says one payment's own line, and takes
+    it unsigned as its amount box does (ruling#6495). -#}
 {% macro line_figures(match, signed=true) -%}
-{{ figures(match, signed) }} line{{ '' if match.lines | length == 1 else 's' }}
+{{ figures(match, signed) }} line
 {%- endmacro %}
 
 {#- The same without the word: what the link to a match is called where a page lists several.
-    A day and its figure stay on one line, since a browser breaks a line after a minus. -#}
+    The day and its figure stay on one line, since a browser breaks a line after a minus. -#}
 {% macro figures(match, signed=true) -%}
-{% for line in match.lines %}<span class="text-nowrap">{{ line.posted_on.strftime('%-m/%-d') }} {{ money(line.amount if signed else line.amount | abs) }}</span>{{ ' and ' if loop.revindex == 2 else ', ' if not loop.last }}{% endfor %}
+<span class="text-nowrap">{{ match.line.posted_on.strftime('%-m/%-d') }} {{ money(match.line.amount if signed else match.line.amount | abs) }}</span>
 {%- endmacro %}
 
 {#- **Where a match is undone**: the Reconcile page opened at it.  It is on the tab of who

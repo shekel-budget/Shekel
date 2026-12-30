@@ -69,7 +69,7 @@ def _matched_on_savings(seed_user, savings, *, offset=7):
     )
     scope = a_scope(seed_user, savings)
     accepted = statement_match.accept_match(
-        a_submission(scope, lines=[theirs], transfers=[transfer]), scope,
+        a_submission(scope, line=theirs, transfers=[transfer]), scope,
     )
     db.session.commit()
     return accepted, statement
@@ -304,8 +304,8 @@ class TestOneMatchOverTwoMadeTransfers:
     """One Savings match naming both transfers' sides keeps each record's own answer.
 
     Two -$500.00 lines on Checking, each pressed TRANSFER to Savings, make
-    two transfers, and the second is renamed.  Savings' two +$500.00 lines of
-    day 7 are then matched to both sides in ONE act.
+    two transfers, and the second is renamed.  Savings' one +$1,000.00 line of
+    day 7 is then matched to both sides in ONE act.
     """
 
     def _both_pressed_the_second_renamed(self, seed_user):
@@ -330,17 +330,13 @@ class TestOneMatchOverTwoMadeTransfers:
         _rename(transfers[1])
 
         theirs_import = an_import(seed_user, savings)
-        theirs = [
-            a_bank_line(
-                seed_user, theirs_import, amount=str(MOVED),
-                posted_on=day_of(seed_user, 7), description="ONLINE TRANSFER",
-                sequence_in_group=ordinal,
-            )
-            for ordinal in (0, 1)
-        ]
+        theirs = a_bank_line(
+            seed_user, theirs_import, amount=str(2 * MOVED),
+            posted_on=day_of(seed_user, 7), description="ONLINE TRANSFER",
+        )
         scope = a_scope(seed_user, savings)
         accepted = statement_match.accept_match(
-            a_submission(scope, lines=theirs, transfers=transfers), scope,
+            a_submission(scope, line=theirs, transfers=transfers), scope,
         )
         db.session.commit()
         db.session.expire_all()

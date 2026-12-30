@@ -129,10 +129,7 @@ class TestTheReviewPassStopsOfferingIt:
 
         review = review_set(a_scope(seed_user))
 
-        assert [
-            [bank.line_id for bank in proposal.lines]
-            for proposal in review.proposals
-        ] == [[line.id]]
+        assert [proposal.line.line_id for proposal in review.proposals] == [line.id]
 
     def test_a_line_the_day_after_is_offered(self, seed_user):
         """The other side of the boundary, so the split is not simply "all".
@@ -434,10 +431,7 @@ class TestTheGridBadgeAgreesWithTheScreen:
         counted = awaiting_review_count(
             seed_user["account"].id, BalanceContext.build(seed_user["user"].id),
         )
-        proposed_lines = {
-            line.line_id
-            for proposal in review.proposals for line in proposal.lines
-        }
+        proposed_lines = {proposal.line.line_id for proposal in review.proposals}
 
         assert review.proposals, (
             "this case is about proposals PLUS unmatched; with none staged "

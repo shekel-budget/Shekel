@@ -217,7 +217,7 @@ class TestTheReportReadsTheCashFlowSet:
         settle half of ``create_settled_transfer``, split out because the
         order decided where the POSTINGS landed.  A side's payment record
         follows its endpoint whenever the endpoint moves
-        (``fk_transaction_entries_expense_side`` is ON UPDATE CASCADE, ruling
+        (``fk_financial_event_sides_from`` is ON UPDATE CASCADE, ruling
         R-BAL168), and until task#3075 the settle also booked each
         record's postings on that record's account as it stood at the settle
         (``_posting_purchases``'s ``_ledger_account_for(entry.account_id)``),

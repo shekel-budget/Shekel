@@ -446,7 +446,7 @@ class TestTheDeletePost:
             BalanceContext.build(seed_user["user"].id), seed_user["account"].id,
         )
         statement_match.accept_match(
-            a_submission(scope, lines=[line], transactions=[txn]),
+            a_submission(scope, line=line, transactions=[txn]),
             scope,
         )
         db.session.commit()

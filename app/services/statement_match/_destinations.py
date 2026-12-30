@@ -96,13 +96,13 @@ def destinations_for(
       (:func:`~app.services.balance_at.unpaid`, step#5219), or paid; never
       deleted, and never Cancelled: ``create_entry`` refuses a purchase under a
       Cancelled plan, which expects no more spending;
-    * if it has SETTLED, it holds NO covering movement: its recorded figure
+    * if it has SETTLED, it holds NO payment: its recorded figure
       IS its purchases (or nothing, ruling **R-BAL82**).  **This is the money
       clause**, asked of the purchase doors' own rule
-      (:func:`~app.services.entry_service.purchases_are_closed`): under no
-      movement a new purchase raises what the row cost by exactly its own
-      amount and is a movement of its own, so it is recorded; under a
-      covering movement the purchase's movement would post beside the one
+      (:func:`~app.services.entry_service.purchases_are_closed`): with no
+      payment a new purchase raises what the row cost by exactly its own
+      amount and is money of its own, so it is recorded; beside a
+      payment it would count on top of the one
       that already carries the close (ruling **R-BAL80**) -- measured on a
       production clone through ``X-bi-3e``, when the row's own leg subtracted
       it from a gross that never held it: `-163.95` became `+203.67` while the
@@ -224,12 +224,12 @@ def takes_a_purchase(txn: Transaction) -> bool:
     """Return whether a bank line may become a purchase under *txn* as it stands.
 
     The Python clauses of :func:`destinations_for`'s scope -- it tracks
-    purchases, it is not income, and a settled row holds no covering movement
+    purchases, it is not income, and a settled row holds no payment
     (the money clause) -- in ONE place, for the producer and for
     :func:`current_destinations`' re-ask.
 
     Args:
-        txn: The row, with ``entries`` and ``template`` loaded.
+        txn: The row, with ``shares`` and ``template`` loaded.
 
     Returns:
         ``True`` when a purchase may be filed under it.
@@ -247,7 +247,7 @@ def current_destinations(
     """Return the *destinations* whose row, as it stands NOW, still takes a purchase.
 
     A pass derives :func:`destinations_for` once, and its own acts move rows
-    under it: a match settling an empty envelope writes a covering movement,
+    under it: a match settling an empty envelope records a payment,
     which the money clause refuses.  So the screen and the write door
     (:func:`~._container._existing_envelope`) narrow the pass's set by
     re-asking, in one statement and flushed state included, every clause of

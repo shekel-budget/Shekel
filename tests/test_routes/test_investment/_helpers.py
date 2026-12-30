@@ -284,7 +284,7 @@ def _extract_data_attr(response_data, attr_name):
 # Pre-Commit-8 the dashboard() and growth_chart() handlers each built
 # their own per-account transaction query and called
 # ``balance_calculator.calculate_balances`` directly with no
-# ``selectinload(Transaction.entries)``.  The math-layer silent-degrade
+# ``selectinload(Transaction.shares)``.  The math-layer silent-degrade
 # seam (closed in Commit 5) was the only safety net.  When an
 # investment account had a Projected expense with cleared debit
 # entries (an unusual but valid configuration; the contract is that

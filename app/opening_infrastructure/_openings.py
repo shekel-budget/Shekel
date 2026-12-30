@@ -15,15 +15,19 @@ rather than fixed (:func:`_create_opening_func_sql`).
 from __future__ import annotations
 
 from ._base import (
+    LINE_OF_A_MATCH_ARM,
     MATCHED_LINE_ARM,
     MOVEMENT_ARM,
     RECORDED_MONEY_ARM,
+    STATED_DAY_ARM,
     _BOOKS_HOLD_FUNCTION,
     _OPENED_ON_FUNCTION,
     _OPENINGS_TABLE,
 )
+from ._line_of_a_match import LINE_OF_A_MATCH_DAYS_SQL
 from ._matched_line import MATCHED_LINE_DAYS_SQL
 from ._movement import RECORDED_DAYS_SQL, SETTLED_MOVEMENTS_SQL
+from ._stated_day import STATED_DAYS_SQL
 
 _OPENING_FUNCTION = "budget.assert_books_open_before_books_movements"
 
@@ -82,13 +86,23 @@ _EARLIEST_RECORDED_SQL = f"""\
     ) AS movements WHERE account_id = p_account_id;
 """
 
+#: What :data:`STATED_DAY_ARM`'s reads.
+_EARLIEST_STATED_SQL = f"""\
+    -- The earliest day somebody said the account's money moved on, whatever became of the
+    -- plan it was for, since the balance counts each.
+    SELECT MIN(stated_on) INTO v_earliest FROM (
+        {STATED_DAYS_SQL}
+    ) AS movements WHERE account_id = p_account_id;
+"""
+
 
 def _create_opening_predicate_sql(arms: "tuple[str, ...]") -> str:
     """Return the openings side's question of recorded money, for the arm *arms* names.
 
     **Generated from the arm set, so the body follows the revision**: under
     :data:`MOVEMENT_ARM` it is byte for byte what every revision below
-    ``f0efafc440bd`` installed.
+    ``f0efafc440bd`` installed, and under :data:`RECORDED_MONEY_ARM` what each from there to
+    ``e4a91c6d7f38`` did.
 
     Args:
         arms: The arms being installed -- see :data:`ALL_ARMS`.
@@ -96,9 +110,12 @@ def _create_opening_predicate_sql(arms: "tuple[str, ...]") -> str:
     Returns:
         The ``CREATE OR REPLACE FUNCTION`` statement.
     """
-    earliest = (
-        _EARLIEST_ON_EITHER_TABLE_SQL if MOVEMENT_ARM in arms else _EARLIEST_RECORDED_SQL
-    )
+    if STATED_DAY_ARM in arms:
+        earliest = _EARLIEST_STATED_SQL
+    elif MOVEMENT_ARM in arms:
+        earliest = _EARLIEST_ON_EITHER_TABLE_SQL
+    else:
+        earliest = _EARLIEST_RECORDED_SQL
     return f"""
 CREATE OR REPLACE FUNCTION {_OPENING_PREDICATE_FUNCTION}(p_account_id INTEGER)
 RETURNS VOID AS $$
@@ -144,7 +161,50 @@ $$ LANGUAGE plpgsql
 """
 
 
-_CREATE_MATCHED_LINES_PREDICATE_SQL = f"""
+#: What :data:`MATCHED_LINE_ARM`'s predicate reads.
+_EARLIEST_MATCHED_SQL = f"""\
+    -- The earliest day the account has MATCHED a bank line on.
+    --
+    -- **This is the state the movement predicate cannot see**, and it is not
+    -- a redundant tightening.  A match settles every member on the LATEST of
+    -- its bank days, so the earliest line of a multi-day group posts strictly
+    -- before the row explaining it settles; restating the books into that gap
+    -- passes ``{_OPENING_PREDICATE_FUNCTION}`` -- the movement really is
+    -- later -- while the line's money lands inside the opening equity AND
+    -- inside a settled row.  Plan step balance:X-f3c-2b-2b measured the
+    -- import side of the same defect on a production clone and closed both
+    -- ends together.
+    SELECT MIN(posted_on) INTO v_earliest FROM (
+        {MATCHED_LINE_DAYS_SQL}
+    ) AS matched WHERE account_id = p_account_id;
+"""
+
+#: What :data:`LINE_OF_A_MATCH_ARM`'s reads.
+_EARLIEST_LINE_OF_A_MATCH_SQL = f"""\
+    -- The earliest day the account has MATCHED a bank line on.  No side holds that day: it is
+    -- read off the line, so the predicate beside this one cannot see it.
+    SELECT MIN(posted_on) INTO v_earliest FROM (
+        {LINE_OF_A_MATCH_DAYS_SQL}
+    ) AS matched WHERE account_id = p_account_id;
+"""
+
+
+def _create_matched_lines_predicate_sql(arms: "tuple[str, ...]") -> str:
+    """Return the openings side's question of matched lines, for the arm *arms* names.
+
+    Generated as :func:`_create_opening_predicate_sql` is, and for its reason.
+
+    Args:
+        arms: The arms being installed -- see :data:`ALL_ARMS`.
+
+    Returns:
+        The ``CREATE OR REPLACE FUNCTION`` statement.
+    """
+    earliest = (
+        _EARLIEST_LINE_OF_A_MATCH_SQL if LINE_OF_A_MATCH_ARM in arms
+        else _EARLIEST_MATCHED_SQL
+    )
+    return f"""
 CREATE OR REPLACE FUNCTION {_MATCHED_LINES_PREDICATE_FUNCTION}(
     p_account_id INTEGER
 )
@@ -163,21 +223,7 @@ BEGIN
         RETURN;
     END IF;
 
-    -- The earliest day the account has MATCHED a bank line on.
-    --
-    -- **This is the state the movement predicate cannot see**, and it is not
-    -- a redundant tightening.  A match settles every member on the LATEST of
-    -- its bank days, so the earliest line of a multi-day group posts strictly
-    -- before the row explaining it settles; restating the books into that gap
-    -- passes ``{_OPENING_PREDICATE_FUNCTION}`` -- the movement really is
-    -- later -- while the line's money lands inside the opening equity AND
-    -- inside a settled row.  Plan step balance:X-f3c-2b-2b measured the
-    -- import side of the same defect on a production clone and closed both
-    -- ends together.
-    SELECT MIN(posted_on) INTO v_earliest FROM (
-        {MATCHED_LINE_DAYS_SQL}
-    ) AS matched WHERE account_id = p_account_id;
-
+{earliest}
     IF v_earliest IS NOT NULL
        AND NOT {_BOOKS_HOLD_FUNCTION}(v_opened_on, v_earliest) THEN
         RAISE EXCEPTION
@@ -207,9 +253,9 @@ def _openings_predicates_for(arms: "tuple[str, ...]") -> "tuple[str, ...]":
         ``PERFORM``, empty when *arms* is.
     """
     predicates = []
-    if MOVEMENT_ARM in arms or RECORDED_MONEY_ARM in arms:
+    if {MOVEMENT_ARM, RECORDED_MONEY_ARM, STATED_DAY_ARM}.intersection(arms):
         predicates.append(_OPENING_PREDICATE_FUNCTION)
-    if MATCHED_LINE_ARM in arms:
+    if {MATCHED_LINE_ARM, LINE_OF_A_MATCH_ARM}.intersection(arms):
         predicates.append(_MATCHED_LINES_PREDICATE_FUNCTION)
     return tuple(predicates)
 

@@ -30,7 +30,7 @@ from app.utils.log_events import (
 )
 from tests._events import event, events_of, payment_of
 from tests._reconcile_ticks import balance_typed_for
-from tests._test_helpers import add_txn, LogCapture, typed
+from tests._test_helpers import add_txn, LogCapture
 
 from tests._cards import add_card
 
@@ -64,7 +64,7 @@ class TestCreditWorkflowLogging:
         """Undo payment, or a save setting Projected, logs ``credit_unmarked`` naming the card.
 
         task#3055: the two doors are one act, so the seam logs the
-        act where both reach it (``status_seam._covering._undo_payment``); the
+        act where both reach it (``status_seam._payment``); the
         row goes back to Projected with no payment, and the
         event names the card it left.
         """
@@ -73,7 +73,7 @@ class TestCreditWorkflowLogging:
             row = db.session.get(Transaction, _projected_expense.id)
             transaction_service.mark_as_credit(row)
             db.session.commit()
-            with LogCapture("app.services.status_seam._covering") as cap:
+            with LogCapture("app.services.status_seam._payment") as cap:
                 if door == "undo_payment":
                     transaction_service.undo_payment(row)
                 else:
@@ -101,7 +101,7 @@ class TestCreditWorkflowLogging:
             db.session.commit()
             transaction_service.settle_transaction(row)
             db.session.commit()
-            with LogCapture("app.services.status_seam._covering") as cap:
+            with LogCapture("app.services.status_seam._payment") as cap:
                 transaction_service.undo_payment(row)
 
             assert cap.find(EVT_CREDIT_UNMARKED) is None
@@ -121,7 +121,7 @@ class TestEntryServiceLogging:
                 transaction_id=_envelope_transaction.id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("12.50")),
+                    figure=Decimal("12.50"),
                     description="Coffee",
                     purchased_on=date(2026, 1, 15),
                 ),
@@ -146,7 +146,7 @@ class TestEntryServiceLogging:
                 transaction_id=_envelope_transaction.id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("12.50")),
+                    figure=Decimal("12.50"),
                     description="Coffee",
                     purchased_on=date(2026, 1, 15),
                 ),
@@ -155,7 +155,7 @@ class TestEntryServiceLogging:
             with LogCapture("app.services.entry_service") as cap:
                 entry_service.update_entry(
                     entry.side.id, seed_user["user"].id,
-                    figure=typed(Decimal("15.00")),
+                    figure=Decimal("15.00"),
                     description="Coffee + tip",
                 )
 
@@ -173,7 +173,7 @@ class TestEntryServiceLogging:
                 transaction_id=_envelope_transaction.id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("12.50")),
+                    figure=Decimal("12.50"),
                     description="Coffee",
                     purchased_on=date(2026, 1, 15),
                 ),
@@ -220,7 +220,7 @@ class TestReconcileServiceLogging:
                 transaction_id=_envelope_transaction.id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("12.50")),
+                    figure=Decimal("12.50"),
                     description="Coffee",
                     purchased_on=date(2026, 1, 1),
                 ),
@@ -263,7 +263,7 @@ class TestReconcileServiceLogging:
                 transaction_id=_envelope_transaction.id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("12.50")),
+                    figure=Decimal("12.50"),
                     description="Coffee",
                     purchased_on=date(2026, 1, 15),
                 ),
@@ -298,7 +298,7 @@ class TestTransactionServiceLogging:
                 transaction_id=_envelope_transaction.id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("33.00")),
+                    figure=Decimal("33.00"),
                     description="Test entry",
                     purchased_on=date(2026, 1, 10),
                 ),

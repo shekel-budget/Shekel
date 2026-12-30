@@ -334,7 +334,7 @@ class TestAnUnsettledBillIsBoundedByItsPayPeriod:
             [made_early, made_late],
         )
 
-        assert {p.lines[0].line_id: p.rows[0].row_id for p in proposals} == {
+        assert {p.line.line_id: p.rows[0].row_id for p in proposals} == {
             1: 1, 2: 2,
         }
 
@@ -429,7 +429,7 @@ class TestReconciledRowsArePairedByTheirWINDOW:
             for i, made in enumerate(self._MADE, start=1)
         ]
         return [
-            (p.lines[0].posted_on, p.rows[0].expected_on)
+            (p.line.posted_on, p.rows[0].expected_on)
             for p in _offers(lines, rows)
         ]
 

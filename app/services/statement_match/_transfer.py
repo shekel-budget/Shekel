@@ -127,7 +127,7 @@ from ._loan_month import loan_due_date, loan_month_question
 from ._offers import BankLine
 from ._payment_asks import NOTHING_CHANGED
 from ._reads import ReviewSet
-from ._resolve import load_lines
+from ._resolve import load_line
 from ._rules import is_inflow
 from ._scope import ReviewScope, future_line_refusal
 from ._subjects import CandidateRow
@@ -598,9 +598,7 @@ def _graded(
         NotFoundError: The line or the other account is not the owner's.
         ValidationError: On any designed refusal.
     """
-    line = load_lines(
-        scope.account_id, frozenset({creation.line_id}), for_write=True,
-    )[0]
+    line = load_line(scope.account_id, creation.line_id, for_write=True)
     if scope.filed.redeems_cash_back(line.merchant_id):
         raise ValidationError(f"{TRANSFER_SHUT_CASH_BACK}  Nothing was changed.")
     other = _other_account(creation.other_account_id, scope)
@@ -675,7 +673,7 @@ def make_transfer_from_line(
     accepted = record_match(
         scope,
         MatchContent(
-            lines=[movement.line], rows=[payment],
+            line=movement.line, rows=[payment],
             # **Created, and recorded as the TRANSFER** (task#5267): what
             # an undo takes back is the transfer and its definition, never
             # only this side's payment.

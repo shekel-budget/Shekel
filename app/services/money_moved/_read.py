@@ -1,14 +1,14 @@
-"""The loads: today's tables read into shares, and nothing above this names them.
+"""The loads: the event tables read into shares, and nothing above this names them.
 
-**Whose movements, in which tier, in which scenario** are the only questions a
+**Whose money, in which tier, in which scenario** are the only questions a
 load of an account's money asks, each one clause here: an account's own
-(:func:`_on_account`) or every account one owner holds (:func:`_of_owner`); seen
-by the bank (:func:`_dated`) or not (:func:`_undated`), or either; and the plan's
+(:func:`_on_account`) or every account one owner holds (:func:`_of_owner`); given
+a day (:func:`_given_a_day`) or not; and the plan's
 scenario (:func:`_in_scenario`).  :func:`shares_of` asks none of them: it reads
-again the movements a caller names.
+again the sides a caller names.
 
-**A movement hangs off a plan row or off a transfer's side**, so each load has
-two arms and joins them into one list.  A side's money always has a day, given or
+**An event is for a plan row or is a transfer's**, so each load has
+two arms and joins them into one list.  A transfer's side always has a day, given or
 worked out (:mod:`._worked_out`), so money on its way has the first arm alone.
 """
 
@@ -16,83 +16,108 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable
 from datetime import date
+from typing import NamedTuple
 
-from sqlalchemy import ColumnElement, not_, or_
+from sqlalchemy import ColumnElement, not_, or_, select
 from sqlalchemy.orm import contains_eager, joinedload
 from sqlalchemy.orm.interfaces import LoaderOption
 
 from app.extensions import db
+from app.models.financial_event import EventShare, EventSide, FinancialEvent
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
+from app.services.account_projection import pays_a_card
+from app.services.settle_day import SettleDay
 from app.services.transfer_legs import (
     PlanItem,
     TransferLeg,
     movement_parent,
     recorded_transfer_legs,
 )
-from app.services.settle_day import recorded_settle_day
 from app.utils.amount_relationships import transfer_period_load_option
 from app.utils.dates import utc_instant
 from app.utils.kinds_of_day import MovedOn
 
-from ._days import _bank_day, _happened
+from ._days import _bank_day, _bought, _paid
 from ._figure import movement_cash_leg
-from ._made import days_payments_were_made
+from ._given import days_given
 from ._share import Share, Side
 from ._worked_out import days_nobody_said
 
 
-def _on_account(account_id: int) -> ColumnElement[bool]:
-    """Return the clause of the movements ON *account_id*.
+class Recorded(NamedTuple):
+    """One share of an event as it is stored, on one account its money moved through.
 
-    **The movement's own account, never its plan's** (ruling **R-BAL75**): money
-    is counted where it moved, and a plan row's ``account_id`` is where it was
-    EXPECTED to be paid from.
+    Attributes:
+        share: How much was for the plan.
+        side: The account.
+        plan: The plan: its row, or the leg of its transfer on that account.
     """
-    return TransactionEntry.account_id == account_id
+
+    share: EventShare
+    side: EventSide
+    plan: PlanItem
+
+    @classmethod
+    def for_row(cls, share: EventShare, plan: Transaction) -> Recorded:
+        """Return a purchase or a payment recorded for a plan row, which has one side.
+
+        Args:
+            share: The share, its event reachable.
+            plan: The row.
+        """
+        (side,) = share.event.sides
+        return cls(share, side, plan)
+
+    @classmethod
+    def for_leg(cls, leg: TransferLeg) -> Recorded:
+        """Return one account's part of a paid transfer, whose one share is on both.
+
+        Args:
+            leg: The leg, its transfer's money recorded.
+        """
+        (share,) = leg.record.event.shares
+        return cls(share, leg.record, leg)
+
+
+def _on_account(account_id: int) -> ColumnElement[bool]:
+    """Return the clause of the sides ON *account_id*.
+
+    **The side's own account, never its plan's** (ruling **R-BAL75**): money
+    moved through the account the money moved through, whatever the plan was
+    filed under.
+    """
+    return EventSide.account_id == account_id
 
 
 def _of_owner(owner_id: int) -> ColumnElement[bool]:
-    """Return the clause of one owner's movements.
+    """Return the clause of one owner's sides.
 
-    **The movement's own ``owner_id``, never a plan's ``user_id``**: a transfer
-    side's record names no plan row.  The column is held to its account's owner
-    (``fk_transaction_entries_owner_account``), so these are exactly the union of
+    Held by its key to the owner of its account
+    (``fk_financial_event_sides_account``), so these are exactly the union of
     :func:`_on_account` over the accounts the owner holds.
     """
-    return TransactionEntry.owner_id == owner_id
+    return EventSide.owner_id == owner_id
 
 
 def _given_a_day() -> ColumnElement[bool]:
-    """Return the clause of the movements somebody gave a bank day.
+    """Return the clause of the sides with something that gives a bank day (ruling **R-FM**).
 
-    Its line, where one is matched, or a day put down: what
-    :func:`app.services.settle_day.recorded_settle_day` answers with, in SQL.
+    A bank line, a day its owner typed, or a tick: what :func:`~._given.days_given` answers
+    from, in SQL.  Of a plan row's money, a payment always has one and a purchase once the bank
+    has been seen to take it.  It is not asked of a transfer's side, which always has a day.
     """
     return or_(
-        TransactionEntry.settled_on.isnot(None), TransactionEntry.line_day.isnot(None),
+        EventSide.match_id.isnot(None),
+        EventSide.stated_bank_day.isnot(None),
+        EventSide.in_balance_id.isnot(None),
     )
-
-
-def _dated() -> ColumnElement[bool]:
-    """Return the clause of the movements the bank was seen to take (ruling **R-FM**).
-
-    A payment always, since it is recorded because its money moved: a transfer's side
-    nobody gave a day has one worked out.  A purchase only once it is given one.
-    """
-    return or_(TransactionEntry.covers_settlement.is_(True), _given_a_day())
-
-
-def _undated() -> ColumnElement[bool]:
-    """Return the clause of the purchases the bank has not been seen to take."""
-    return not_(_dated())
 
 
 def _in_scenario(
     plan: type[Transaction] | type[Transfer], scenario_id: int,
 ) -> ColumnElement[bool]:
-    """Return the clause of the movements whose *plan* is in *scenario_id*.
+    """Return the clause of the money whose *plan* is in *scenario_id*.
 
     **The one place money that moved is read by scenario** (the Decision on
     step#6231).  Only a baseline exists, so nothing is hidden.  Counting money
@@ -102,110 +127,132 @@ def _in_scenario(
     whole $400.00.
 
     Args:
-        plan: The table the movement hangs off.
+        plan: The table the money is for.
         scenario_id: The scenario read.
     """
     return plan.scenario_id == scenario_id
 
 
 def _share(
-    entry: TransactionEntry, plan: PlanItem, sent_on: date | None,
-    worked_out: MovedOn | None,
+    stored: Recorded, given: SettleDay | None, worked_out: MovedOn | None,
 ) -> Share:
-    """Return *entry* as the share it is: the one place a stored movement becomes one.
+    """Return *stored* as the share it is: the one place stored money becomes one.
 
     Args:
-        entry: The movement.
-        plan: What it is for: its plan row, or the transfer leg whose record it
-            is.
-        sent_on: The day its bank line says it was sent, for a payment into a card
-            (:mod:`._made`); ``None`` for every other movement.
+        stored: The money.
+        given: The day given for it (:mod:`._given`), or ``None``.
         worked_out: The day worked out for a transfer's side nobody gave one
-            (:mod:`._worked_out`); ``None`` for every other movement.
+            (:mod:`._worked_out`); ``None`` for every other side.
 
     Returns:
         The :class:`~._share.Share`.
     """
-    bank_day = _bank_day(entry, worked_out)
+    side, plan = stored.side, stored.plan
+    event = side.event
+    bank_day = _bank_day(given, worked_out)
+    of_a_leg = isinstance(plan, TransferLeg)
+    is_purchase = not of_a_leg and not plan.holds_payments
     return Share(
         side=Side(
-            id=entry.id,
-            account_id=entry.account_id,
+            id=side.id,
+            account_id=side.account_id,
             bank_day=bank_day,
-            balance_id=entry.reconciled_by_id,
-            after_balance_id=(
-                None if isinstance(plan, Transaction) else plan.after_balance_id
-            ),
-            sent_on=sent_on,
+            balance_id=side.in_balance_id,
+            after_balance_id=plan.after_balance_id if of_a_leg else None,
+            sent_on=side.line_spent_on if _arrives_on_a_card(plan) else None,
             recorded_at=(
-                None if entry.created_at is None else utc_instant(entry.created_at)
+                None if event.created_at is None else utc_instant(event.created_at)
             ),
         ),
         plan=plan,
-        amount=movement_cash_leg(plan, entry),
-        is_purchase=not entry.covers_settlement,
-        happened=_happened(entry, bank_day),
-        name=entry.description,
-        version=entry.version_id,
+        amount=movement_cash_leg(plan, stored.share),
+        is_purchase=is_purchase,
+        happened=_bought(side, bank_day) if is_purchase else _paid(bank_day),
+        name=plan.name if of_a_leg else event.description,
+        version=event.version_id,
     )
 
 
-def shares_for(recorded: Collection[tuple[TransactionEntry, PlanItem]]) -> list[Share]:
-    """Return movements as the shares they are, each handed over with what it is for.
+def _arrives_on_a_card(plan: PlanItem) -> bool:
+    """Return whether *plan* is a payment as it arrives on a card, whose line says it was sent.
 
-    **The one door to a share**, so none is built without asking the day a payment into
-    a card was sent (step#6768, :func:`~._made.days_payments_were_made`), nor without
+    The card's website drops as soon as he pays and its file posts the payment a day or more
+    later (ruling#6700), so a balance typed in between already has it.  $800.00 typed for Jan
+    17 after $200.00 was sent that day and posted Jan 18: the $800.00 had the $200.00
+    (step#6768).  The card's own line states both days.
+
+    **Only a payment into a card, and only by its own bank line.**  On every other account a
+    balance drops as the bank posts, and a purchase on a card is in a balance by its tick
+    (ruling#5060).
+
+    Args:
+        plan: What the money is for.
+    """
+    return (
+        isinstance(plan, TransferLeg) and plan.is_income
+        and pays_a_card(plan.transfer.to_account)
+    )
+
+
+def shares_for(recorded: Collection[Recorded]) -> list[Share]:
+    """Return stored money as the shares it is.
+
+    **The one door to a share**, so none is built without the day a tick gives
+    (step#7254, :func:`~._given.days_given`), nor without
     working out the day of a transfer's side nobody gave one (step#7250,
     :func:`~._worked_out.days_nobody_said`).  Each asks the database once for them all,
-    and not at all where no movement here needs it: a caller with many asks once, never one
+    and not at all where nothing here needs it: a caller with many asks once, never one
     at a time.
 
     Args:
-        recorded: Each movement with its plan row, or the transfer leg whose record it
-            is.
+        recorded: The money.
 
     Returns:
         The shares, in the order given.
     """
-    sent = days_payments_were_made(
-        plan for _, plan in recorded if isinstance(plan, TransferLeg)
-    )
+    recorded = list(recorded)
+    given = days_given(stored.side for stored in recorded)
     worked_out = days_nobody_said(
-        plan for entry, plan in recorded
-        if isinstance(plan, TransferLeg) and recorded_settle_day(entry) is None
+        stored.plan for stored, day in zip(recorded, given, strict=True)
+        if day is None and isinstance(stored.plan, TransferLeg)
     )
     return [
         _share(
-            entry, plan, sent.get(entry.id),
-            None if isinstance(plan, Transaction) else worked_out.get(plan.cell_key),
+            stored, day,
+            worked_out.get(stored.plan.cell_key)
+            if isinstance(stored.plan, TransferLeg) else None,
         )
-        for entry, plan in recorded
+        for stored, day in zip(recorded, given, strict=True)
     ]
 
 
-def shares_in_hand(entries: Iterable[TransactionEntry]) -> list[Share]:
-    """Return movements already in hand as their shares.
+def shares_in_hand(sides: Iterable[EventSide]) -> list[Share]:
+    """Return stored sides already in hand as their shares.
 
     Args:
-        entries: The movements, each with its plan row or its side's transfer reachable
+        sides: The sides, each with its event and its plan reachable
             (:func:`app.services.transfer_legs.movement_parent`).
 
     Returns:
         The shares, in the order given.
     """
-    return shares_for([(entry, movement_parent(entry)) for entry in entries])
+    return shares_for([
+        Recorded.for_leg(plan) if isinstance(plan, TransferLeg)
+        else Recorded.for_row(side.event.shares[0], plan)
+        for side, plan in ((side, movement_parent(side)) for side in sides)
+    ])
 
 
-def share_of(entry: TransactionEntry) -> Share:
-    """Return one movement already in hand as its share: :func:`shares_in_hand` of one.
+def share_of(side: EventSide) -> Share:
+    """Return one stored side already in hand as its share: :func:`shares_in_hand` of one.
 
     Args:
-        entry: The movement.
+        side: The side.
 
     Returns:
         The :class:`~._share.Share`.
     """
-    (share,) = shares_in_hand((entry,))
+    (share,) = shares_in_hand((side,))
     return share
 
 
@@ -214,25 +261,31 @@ def _row_shares(
 ) -> list[Share]:
     """Return the shares recorded against PLAN ROWS, each with its row loaded.
 
-    The row rides along on the join that scopes the query (``contains_eager``),
-    so no share costs a second SELECT for its direction or its paycheck.  The
+    The row, the event and its one side ride along on the joins that scope the query
+    (``contains_eager``), so no share costs a second SELECT for its direction, its days or its
+    paycheck.  The
     row's STATE is not asked, cancelled and deleted included (step#6230): what
     the bank did is no fact about the plan.
 
     Args:
-        *of: Which movements: this module's clauses.
+        *of: Which money: this module's clauses.
         options: What else the caller reads off each row, loaded with it.
 
     Returns:
         The shares, unordered.
     """
-    entries = (
-        db.session.query(TransactionEntry)
-        .join(Transaction, TransactionEntry.transaction_id == Transaction.id)
-        .options(contains_eager(TransactionEntry.transaction).options(*options))
+    stored = (
+        db.session.query(EventShare)
+        .join(FinancialEvent, FinancialEvent.id == EventShare.event_id)
+        .join(EventSide, EventSide.event_id == FinancialEvent.id)
+        .join(Transaction, Transaction.id == EventShare.transaction_id)
+        .options(
+            contains_eager(EventShare.event).contains_eager(FinancialEvent.sides),
+            contains_eager(EventShare.transaction).options(*options),
+        )
         .filter(*of)
     )
-    return shares_for([(entry, entry.transaction) for entry in entries])
+    return shares_for([Recorded.for_row(share, share.transaction) for share in stored])
 
 
 def _side_shares(
@@ -244,15 +297,14 @@ def _side_shares(
     transfer's state either.
 
     Args:
-        *of: Which movements: this module's clauses.
+        *of: Which money: this module's clauses.
         options: What else the caller reads off each transfer, loaded with it.
 
     Returns:
         The shares, ascending by side.
     """
     return shares_for([
-        (leg.record, leg)
-        for leg in recorded_transfer_legs(*of, options=options)
+        Recorded.for_leg(leg) for leg in recorded_transfer_legs(*of, options=options)
     ])
 
 
@@ -267,8 +319,8 @@ def _moved(whose: ColumnElement[bool], scenario_id: int) -> list[Share]:
         The shares, unordered.
     """
     return (
-        _row_shares(whose, _dated(), _in_scenario(Transaction, scenario_id))
-        + _side_shares(whose, _dated(), _in_scenario(Transfer, scenario_id))
+        _row_shares(whose, _given_a_day(), _in_scenario(Transaction, scenario_id))
+        + _side_shares(whose, _in_scenario(Transfer, scenario_id))
     )
 
 
@@ -291,9 +343,9 @@ def recorded_on(
         scenario_id: The budget scenario its plans are in.
 
     Returns:
-        One :class:`~._share.Share` per movement, ascending by side.
+        One :class:`~._share.Share` for each, ascending by side.
     """
-    whose = TransactionEntry.account_id.in_(account_ids)
+    whose = EventSide.account_id.in_(account_ids)
     return sorted(
         _row_shares(
             whose, _in_scenario(Transaction, scenario_id),
@@ -357,7 +409,7 @@ def shares_of(side_ids: Collection[int]) -> dict[int, Share]:
     """
     if not side_ids:
         return {}
-    named = TransactionEntry.id.in_(side_ids)
+    named = EventSide.id.in_(side_ids)
     return {
         share.side.id: share
         for share in _row_shares(named) + _side_shares(named)
@@ -377,7 +429,7 @@ def share_owned_by(owner_id: int, side_id: int) -> Share | None:
     Returns:
         The share as it is stored now, or ``None``.
     """
-    theirs = (TransactionEntry.id == side_id, _of_owner(owner_id))
+    theirs = (EventSide.id == side_id, _of_owner(owner_id))
     found = _row_shares(*theirs) + _side_shares(*theirs)
     return found[0] if found else None
 
@@ -388,14 +440,14 @@ def moved_on(account_id: int, scenario_id: int) -> list[Share]:
     What a balance is the sum of, over the account's opening (ruling
     **R-BAL80**): every purchase and payment with a bank day, whatever became of
     its plan, and nothing else.  It takes no window of days or paychecks, because
-    a balance over part of the movements is a balance of another account.
+    a balance over part of the money is a balance of another account.
 
     Args:
         account_id: The account the money moved through.
         scenario_id: The budget scenario its plans are in.
 
     Returns:
-        One :class:`~._share.Share` per movement, ascending by the bank's day and
+        One :class:`~._share.Share` for each, ascending by the bank's day and
         then by side.  The second key moves no figure, since a day is summed
         whole, and keeps the list the same on every read.
     """
@@ -413,7 +465,7 @@ def moved_for_owner(owner_id: int, scenario_id: int) -> list[Share]:
     """Return the money the bank was seen to take through every account of one owner.
 
     :func:`moved_on` over all of an owner's accounts in the same two statements,
-    for the worked-out ledger, which books each movement's lines and walks each
+    for the worked-out ledger, which books each share's lines and walks each
     account from one load (ruling#2623).
 
     Args:
@@ -421,7 +473,7 @@ def moved_for_owner(owner_id: int, scenario_id: int) -> list[Share]:
         scenario_id: The budget scenario the plans are in.
 
     Returns:
-        One :class:`~._share.Share` per movement, ascending by side.
+        One :class:`~._share.Share` for each, ascending by side.
     """
     return sorted(
         _moved(_of_owner(owner_id), scenario_id), key=lambda share: share.side.id,
@@ -450,9 +502,9 @@ def reached_by_transfer(
         :class:`~app.services.transfer_legs.TransferLeg`, ascending by side.
     """
     return _side_shares(
-        TransactionEntry.account_id.in_(account_ids),
-        TransactionEntry.income_transfer_id.isnot(None),
-        _in_scenario(Transfer, scenario_id), _dated(),
+        EventSide.account_id.in_(account_ids),
+        EventSide.to_transfer_id.isnot(None),
+        _in_scenario(Transfer, scenario_id),
         options=(transfer_period_load_option(),),
     )
 
@@ -460,8 +512,9 @@ def reached_by_transfer(
 def first_day_worked_out_on(account_id: int) -> date | None:
     """Return the first day money is worked out to have moved on *account_id*, or ``None``.
 
-    Of the transfers' sides there that nobody gave a day, in every scenario.  No column holds
-    their day, so what the database refuses of an opening it cannot refuse of these: the
+    Of the transfers' sides there with no bank line and no day he typed, in every scenario, a
+    tick's among them.  The database holds no such day, or for a payment ticked on a card's list
+    a later one (:mod:`._given`), so what it refuses of an opening it cannot refuse of these: the
     doors that date an account's opening ask here as well
     (``cash_ledger.earliest_recorded_movement_day``).
 
@@ -471,7 +524,10 @@ def first_day_worked_out_on(account_id: int) -> date | None:
     return min(
         (
             share.side.bank_day.civil
-            for share in _side_shares(_on_account(account_id), not_(_given_a_day()))
+            for share in _side_shares(
+                _on_account(account_id),
+                EventSide.match_id.is_(None), EventSide.stated_bank_day.is_(None),
+            )
         ),
         default=None,
     )
@@ -502,7 +558,7 @@ def on_its_way(account_id: int, scenario_id: int) -> list[Share]:
     A purchase recorded with no bank day (ruling **R-BAL77**): it happened, so no
     budget holds it back any more, and it has not left the account, so no
     balance at the bank counts it.  The forecast does.  :func:`moved_on` and this
-    split one set, so no movement is in both or in neither.
+    split one set, so no money is in both or in neither.
 
     Args:
         account_id: The account the money will leave.
@@ -514,7 +570,7 @@ def on_its_way(account_id: int, scenario_id: int) -> list[Share]:
     """
     return sorted(
         _row_shares(
-            _on_account(account_id), _undated(),
+            _on_account(account_id), not_(_given_a_day()),
             _in_scenario(Transaction, scenario_id),
         ),
         key=lambda share: share.side.id,
@@ -524,7 +580,7 @@ def on_its_way(account_id: int, scenario_id: int) -> list[Share]:
 def rows_moving_money_on(*account_ids: int) -> ColumnElement[bool]:
     """Return the clause selecting the plan rows with money on any of *account_ids*.
 
-    A row with at least one movement on one of the accounts, on its way or taken,
+    A row with some money on one of the accounts, on its way or taken,
     WHATEVER account the row is filed on: a Savings bill paid from checking has
     its money on checking.  A screen that counts an account's money loads such a
     row though it is on no account of the set (ruling#4938), so a figure its
@@ -537,4 +593,8 @@ def rows_moving_money_on(*account_ids: int) -> ColumnElement[bool]:
     Returns:
         A SQLAlchemy boolean clause over :class:`~app.models.transaction.Transaction`.
     """
-    return Transaction.entries.any(or_(*map(_on_account, account_ids)))
+    return Transaction.shares.any(
+        EventShare.event_id.in_(
+            select(EventSide.event_id).where(EventSide.account_id.in_(account_ids))
+        )
+    )

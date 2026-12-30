@@ -127,149 +127,33 @@ class StatementSourceEnum(enum.Enum):
 
 
 class SettledDayBasisEnum(enum.Enum):
-    """HOW a settled row's settle DAY is known (plan step **X-az**).
+    """HOW the day money reached or left an account is known (plan step **X-az**).
 
-    :class:`MovementFigureSourceEnum`'s twin for the DAY: that one says who
-    wrote the FIGURE a settled row's covering movement carries; this one says
-    how the day itself is known.  (Its twin was ``SettlementBasisEnum`` on
-    the row's own ``settled_basis_id`` until plan step ``balance:X-bi-4b-2``
-    deleted that column, migration ``45f10b870c8b``.)  Three writers put three
-    different kinds of fact into ``settled_on`` and nothing said which
-    (finding **N-332**):
+    A word for a reader, stored nowhere (step#7254): which of these a day is follows from what
+    gave it, a bank line, a typed balance or the owner (:mod:`app.services.money_moved`).
 
-        observed  -- a bank statement showed the money posting on this day.  It
-                     is a POINT: the bank named the day, and an observation
-                     beats a belief.
-        asserted  -- the owner asserted a BALANCE for this day and this money
-                     was inside it, so the money moved on or before it.  It is
-                     an UPPER BOUND and not a point; the true posting day may
-                     be days earlier.  A purchase ticked on a CARD's list is
-                     known the same way and stores the day it was made instead
-                     (task#2958), which is no posting day: the link names the
-                     balance that has it, and the money posted between the two.
-        entered   -- the owner's own word with no bank document behind it:
-                     the owner typed the day, or a settle door stamped the day
-                     the act happened on a plain row.  A POINT, on the owner's
-                     word.  A bill or a payment ticked on a card's list records
-                     its own date so (task#2958), the day the card counts it
-                     from ticked or not; a purchase ticked there does not
-                     (``asserted``), so on one this means he typed it.
+        observed  -- a bank statement showed the money posting on this day.  It is a POINT.
+        asserted  -- the owner said a BALANCE typed for this day had the money, so it moved on
+                     or before it: an UPPER BOUND, and the true day may be days earlier.  A
+                     purchase ticked on a CARD's list is known the same way and reads the day
+                     it was made instead (task#2958), which is no posting day: the money
+                     posted between the two.
+        entered   -- the owner's own word: they typed the day, or it is the day they marked a
+                     plain row paid.  A POINT.
 
-    **The partition is over WHO GAVE THE DAY, which is what makes it exhaustive**: a bank
-    line, a balance assertion or the owner's own word, so every writer lands in exactly one
-    member.  What separates
-    ``entered`` from ``observed`` is not confidence but provenance -- both are
-    points, and a reader that wants to rank them can, because the column now
-    says which is which.
+    **A day nobody gave has no member** (step#7250).  One side of a TRANSFER often has none: it
+    is worked out as the money is read (``money_moved._worked_out``), and ``None`` stands where
+    a member would.
 
-    **A day nobody gave is not stored, and has no member** (step#7250).  One side of a
-    TRANSFER often has none: it is worked out as the money is read, from the other side's
-    day and the day it was paid (``money_moved._worked_out``), and ``None`` stands where a
-    member would.  Until then the answer was stored on the side as a fourth kind,
-    ``borrowed`` (rulings **R-BAL142**, **R-BAL143**), and a balance typed after the save
-    was not heard (finding#6793).
-
-    **Its whole reason for existing is that the difference decides a WINDOW.**
-    ``statement_match._subjects.CandidateRow.expected_window`` bounds a purchase
-    by ``(purchased_on, settled_on)`` when the day is a bound and pins it to a
-    point when it is not, and it used to tell the two apart by testing whether
-    ``reconciled_by_id`` was populated.  That inference was exact over the three
-    writers of the day it happened to meet and blind to the third of them: a day
-    the owner typed read as a day the bank had shown.  Reading the bound as an
-    observation had already cost **50 duplicate purchases worth `$3,590.00`** on
-    the developer's dev database before ``f633d46a``, and inferring a fact from
-    another column being populated is the shape finding **N-241** deleted one
-    column over -- the row's ``settled_basis_id`` existed (X-au-c3 to
-    X-bi-4b-2) precisely so that *"which one a figure is stands in
-    ``settled_basis_id`` rather than being inferred from a column being
-    populated"*, a question the movement's ``figure_source_id`` answers now.
-
-    **It does NOT replace ``reconciled_by_id``, and the two are not the same
-    question.**  That column names WHICH statement was seen to show this money;
-    this one says what kind of day the row records.  A row whose asserted day
-    the bank later CONFIRMS keeps its link and becomes ``observed`` -- one fact
-    changed, the other did not -- which the coupled reading could not express at
-    all.
-
-    Application code resolves these via ``ref_cache.settled_day_basis_id`` and
-    compares against the integer ID -- never the string ``name`` -- matching the
-    project-wide ``ref-table: IDs for logic, strings for display only``
-    invariant.  There is deliberately no member meaning *not settled*: a row
-    that carries no day carries no basis either, and the pairing CHECK is a
-    BICONDITIONAL over the two NULL-nesses, so no ref id is frozen into the
-    schema (the reason :class:`AmountSourceEnum` has no ``own`` member).
+    **It exists because the difference decides a WINDOW** (finding **N-332**).
+    ``statement_match._subjects.CandidateRow.expected_window`` pins a purchase to a point, and
+    looks for one known by a bound anywhere from the day it was made to that bound.  Reading
+    the bound as an observation had cost 50 duplicate purchases before ``f633d46a``.
     """
 
     OBSERVED = "observed"
     ASSERTED = "asserted"
     ENTERED = "entered"
-
-
-class MovementFigureSourceEnum(enum.Enum):
-    """WHO WROTE a movement's FIGURE (plan step **X-bi-3a**, ruling **R-BAL39**).
-
-    A movement is a ``budget.transaction_entries`` row: a purchase recorded
-    against an envelope, or -- since X-bi-3a -- the COVERING MOVEMENT a settle
-    writes for a bill (and since X-bi-3b for a paycheck), the payment row that
-    records the parent's money the way a purchase already records an
-    envelope's.  Three writers put a figure on one,
-    and this catalogue says which, partitioned by the SOURCE of the figure --
-    the argument :class:`SettledDayBasisEnum` makes for the DAY one column
-    over, applied to the amount beside it:
-
-        resolved  -- the settle priced it from the PLAN at the moment of the
-                     settle (the definition's price series, the salary
-                     profile, the loan's schedule).  Not repeatable, which is
-                     why it is RECORDED.
-        typed     -- a person stated it: a hand-typed purchase, or a figure
-                     read off a statement and typed over the plan's.  A fact
-                     somebody stands behind, so a save that restates nothing
-                     leaves it as it is.
-        observed  -- the bank's own line stated it: a purchase born from a
-                     statement line, or a figure the statement matcher took
-                     from a line onto a matched row.  A match that confirms a
-                     DAY alone writes no figure and so changes nothing about
-                     who wrote it: the label follows the WRITER of the figure,
-                     never the evidence beside it (ruling **R-BAL61**, which
-                     measured the older "a confirmation raises a typed figure
-                     to observed" rule false on every row kind -- every
-                     bank-observed day ever written onto a settled row was a
-                     day-only confirmation).
-
-    **It has no other home, which is why it is a column.**  A bill's figure
-    lives on its covering movement and nowhere else since plan step
-    ``balance:X-bi-4b-2`` deleted ``transactions.settled_basis_id`` (migration
-    ``45f10b870c8b``).  No settle reads it back: until step#6229 a re-settle
-    honoured a stated figure a revert had kept, and an undo keeps none.  The
-    catalogue was NEW rather than a reuse of that column's
-    ``SettlementBasisEnum`` (``derived`` / ``corrected`` / ``purchases``,
-    retired with it) because its ``purchases``
-    member meant nothing on a movement (a movement IS a purchase) and its
-    ``corrected`` member was defined as *a human typed it*, which a bank-born
-    purchase would have to claim falsely.
-
-    **It records who last WROTE the figure.**  What only a match recorded goes
-    when the match is undone, figure and all, and a thing the match made that the
-    owner has changed stays with its figure ``typed``, no bank line being there to
-    state it (step#7253).
-    A match of money recorded already writes neither (step#7252).  A day-only
-    edit leaves the source alone; the source changes only when someone WRITES
-    the figure -- the human PATCH makes it ``typed``, a purchase recorded from a
-    bank line ``observed``, a settle ``resolved``, ``typed`` or (through the
-    matcher's transaction arm) ``observed``.  Every writer STATES it with the figure, as one value
-    (:class:`app.services.stated_figure.StatedFigure`; plan step
-    **X-bi-3e-1**, ruling **R-BAL69**); nothing infers it from the day.
-
-    Application code resolves these via ``ref_cache.movement_figure_source_id``
-    and compares against the integer ID -- never the string ``name`` -- matching
-    the project-wide ``ref-table: IDs for logic, strings for display only``
-    invariant.  NOT NULL and no default: both writers of a movement state it,
-    and a stored guess would be the shape ruling **R-IY** deletes.
-    """
-
-    RESOLVED = "resolved"
-    TYPED = "typed"
-    OBSERVED = "observed"
 
 
 class StatementBalanceEvidenceEnum(enum.Enum):

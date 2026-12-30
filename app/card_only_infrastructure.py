@@ -31,7 +31,7 @@ not exist yet; one description instantiated per table keeps each revision's
 SQL the SQL of its own day while the rule is still written once.
 
 **The fact lives on three tables, so each rule takes three attachments**, the
-lesson :mod:`app.deleted_row_infrastructure` records for two.  A card-only row
+lesson :mod:`app.event_infrastructure` records for its own.  A card-only row
 names an account, the account names its type, and the type carries the flag;
 any one can move without the others:
 

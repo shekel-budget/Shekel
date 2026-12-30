@@ -7,18 +7,18 @@ from decimal import Decimal
 
 import pytest
 
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import entry_service, statement_match, status_seam, transaction_service
 from app.services.row_valuation import settled_figure
 
-from tests._events import WhoSaid, event, payment_of, shown
+from tests._events import event, payment_of, shown
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._paid_on import paid_on
 from tests._review_pass import accepted_acts
 from tests._statement_rows import a_bank_line, an_import
-from tests._test_helpers import an_entered_day, an_observed_day, observed, typed
+from tests._test_helpers import an_entered_day, an_observed_day
 
 from ._helpers import _posted_cash_by_day, _submit
 
@@ -74,7 +74,7 @@ class TestAOneToOneMatchTakesTheBanksFigure:
         # plan step bank_import:X-gj-1b -- the near tier's own card
         # renders it as a hidden field (the stated_difference filter).
         accepted = _submit(
-            seed_user, lines=[line], transactions=[txn], residual="0.03",
+            seed_user, line=line, transactions=[txn], residual="0.03",
         )
 
         assert accepted.match_id is not None, "the match must be RECORDED"
@@ -82,37 +82,6 @@ class TestAOneToOneMatchTakesTheBanksFigure:
             "the row must book what the BANK took, not what the app guessed"
         )
         assert payment_of(txn).side.bank_day.day == bank_day
-
-    def test_the_correction_says_it_is_one(self, seed_user):
-        """A corrected figure is stored as STATED, not as resolved.
-
-        The movement's source is what makes *did the bank disagree with this
-        row* a stored answer instead of one re-derived by comparing against a
-        recomputation that may since have moved.
-        """
-        statement = an_import(seed_user)
-        bank_day = seed_user["bootstrap_period"].start_date
-        txn, line = self._geico(
-            seed_user, statement, bank_day, bank_day + timedelta(days=4),
-        )
-
-        # Stating 0.03 is what -178.29 bank against a -178.32 row comes to, and every
-        # match carries the difference it was reviewed against since
-        # plan step bank_import:X-gj-1b -- the near tier's own card
-        # renders it as a hidden field (the stated_difference filter).
-        _submit(
-            seed_user, lines=[line], transactions=[txn], residual="0.03",
-        )
-
-        assert status_seam.recorded_settlement(txn).stated
-        # And WHO wrote it: the matcher's transaction arm is the one door
-        # that states a figure as the BANK's (plan step X-bi-3e-1, ruling
-        # R-BAL61), graded end to end on the row's covering movement --
-        # ``typed`` would also read as stated, so the reading alone cannot
-        # tell the two writers apart.
-        (share,) = payment_of(txn).shares
-        assert share.amount == Decimal("178.29")
-        assert share.said_by is WhoSaid.BANK
 
     def test_a_settled_paycheck_five_cents_off_is_corrected_the_same_way(self, seed_user):
         """The income arm of finding BAL-523, on the developer's own payroll line.
@@ -143,12 +112,12 @@ class TestAOneToOneMatchTakesTheBanksFigure:
         )
 
         accepted = _submit(
-            seed_user, lines=[line], transactions=[paycheck], residual="0.05",
+            seed_user, line=line, transactions=[paycheck], residual="0.05",
         )
 
         assert accepted.match_id is not None
-        assert status_seam.recorded_settlement(paycheck) == status_seam.Settlement(
-            Decimal("2473.43"), MovementFigureSourceEnum.OBSERVED,
+        assert status_seam.recorded_settlement(paycheck) == (
+            status_seam.Settlement(Decimal("2473.43"))
         )
         assert payment_of(paycheck).amount == Decimal("2473.43")
         assert paid_on(paycheck, paycheck.account_id) == Decimal("2473.43")
@@ -170,11 +139,9 @@ class TestAOneToOneMatchTakesTheBanksFigure:
             seed_user, statement, amount="-178.32", posted_on=bank_day,
         )
 
-        _submit(seed_user, lines=[line], transactions=[txn])
+        _submit(seed_user, line=line, transactions=[txn])
 
-        assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
-            Decimal("178.32"), MovementFigureSourceEnum.RESOLVED,
-        )
+        assert status_seam.recorded_settlement(txn) == status_seam.Settlement(Decimal("178.32"))
 
     def test_the_account_reads_the_banks_figure_and_not_both(self, seed_user):
         """The money assertion: one movement, booked once, at the bank's figure.
@@ -201,7 +168,7 @@ class TestAOneToOneMatchTakesTheBanksFigure:
         # plan step bank_import:X-gj-1b -- the near tier's own card
         # renders it as a hidden field (the stated_difference filter).
         _submit(
-            seed_user, lines=[line], transactions=[txn], residual="0.03",
+            seed_user, line=line, transactions=[txn], residual="0.03",
         )
         db.session.flush()
 
@@ -231,7 +198,7 @@ class TestWhatAOneToOneMatchSTILLRefuses:
         line = a_bank_line(seed_user, statement, amount="180.00")
 
         with pytest.raises(ValidationError, match="not the same movement"):
-            _submit(seed_user, lines=[line], transactions=[txn])
+            _submit(seed_user, line=line, transactions=[txn])
 
         assert not txn.status.is_settled
 
@@ -259,7 +226,7 @@ class TestWhatAOneToOneMatchSTILLRefuses:
         )
 
         with pytest.raises(ValidationError, match="no longer available"):
-            _submit(seed_user, lines=[line], transactions=[envelope])
+            _submit(seed_user, line=line, transactions=[envelope])
 
         assert not envelope.status.is_settled
 
@@ -314,7 +281,7 @@ class TestASettledPurchaseTakesTheBanksFigure:
         # plan step bank_import:X-gj-1b -- the near tier's own card
         # renders it as a hidden field (the stated_difference filter).
         _submit(
-            seed_user, lines=[line], entries=[purchase], residual="-0.04",
+            seed_user, line=line, entries=[purchase], residual="-0.04",
         )
 
         assert event(purchase.ref).amount == Decimal("121.16"), (
@@ -325,13 +292,10 @@ class TestASettledPurchaseTakesTheBanksFigure:
     @pytest.mark.parametrize("stated_as", [
         None, an_entered_day, an_observed_day,
     ], ids=["no_day", "an_entered_day", "an_observed_day"])
-    def test_a_typed_figure_lands_as_typed(self, seed_user, stated_as):
+    def test_a_typed_figure_lands(self, seed_user, stated_as):
         """The owner's own correction, whatever day is sent beside it.
 
-        The last case is the one that matters: a person's figure beside the
-        BANK's day is still a person's, so the figure's source is read off the
-        figure and never off the day (ruling **R-BAL69**).  Each was refused
-        until **ruling#4901**.  That case's purchase was matched to the bank's
+        Each was refused until **ruling#4901**.  The last case's purchase was matched to the bank's
         own `-$121.12` and the match undone, which leaves the bank's day on it,
         and the save hands its day back as the edit form does.  While the match
         stands its amount is the bank's and the save is refused (ruling#563).
@@ -350,25 +314,9 @@ class TestASettledPurchaseTakesTheBanksFigure:
 
         entry_service.update_entry(
             purchase.ref, seed_user["user"].id,
-            figure=typed(Decimal("121.16")), **stated_day,
+            figure=Decimal("121.16"), **stated_day,
         )
         db.session.flush()
 
-        (share,) = event(purchase.ref).shares
-        assert share.amount == Decimal("121.16")
-        assert share.said_by is WhoSaid.OWNER
+        assert event(purchase.ref).amount == Decimal("121.16")
         assert settled_figure(envelope) == Decimal("121.16")
-
-    def test_the_banks_figure_lands_as_observed(self, seed_user):
-        """The same correction at the door the matcher reaches: the bank's, not typed."""
-        day = seed_user["bootstrap_period"].start_date
-        _, purchase = self._settled_envelope_with_a_purchase(seed_user, day)
-
-        entry_service.update_entry(
-            purchase.ref, seed_user["user"].id,
-            figure=observed(Decimal("121.16")),
-        )
-
-        (share,) = event(purchase.ref).shares
-        assert share.amount == Decimal("121.16")
-        assert share.said_by is WhoSaid.BANK

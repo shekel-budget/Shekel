@@ -10,9 +10,8 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.ref import Status, TransactionType
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.models.scenario import Scenario
-from app.services import status_seam
 from app.services.pay_calendar import calendar_for
 from app.services.row_valuation import settled_contribution, settled_figure
 from tests._test_helpers import (
@@ -85,9 +84,6 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
 
             db.session.refresh(txn)
             assert txn.status.name == "Paid"
-            assert status_seam.recorded_settlement(txn).source is (
-                MovementFigureSourceEnum.RESOLVED
-            )
             assert settled_figure(txn) == planned
 
     def test_cancel_transaction(self, app, auth_client, seed_user, seed_periods_today):

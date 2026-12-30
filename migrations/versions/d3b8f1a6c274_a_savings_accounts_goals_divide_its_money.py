@@ -1,7 +1,7 @@
 """a savings account's goals divide its money
 
 Revision ID: d3b8f1a6c274
-Revises: b8e3f1a6c274
+Revises: e4a91c6d7f38
 Create Date: 2026-12-30
 
 Step#7072, task#7656 (**ruling#7654**, and the card's Decisions on what a goal has and where a
@@ -37,7 +37,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "d3b8f1a6c274"
-down_revision = "b8e3f1a6c274"
+down_revision = "e4a91c6d7f38"
 branch_labels = None
 depends_on = None
 

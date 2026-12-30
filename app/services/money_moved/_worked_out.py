@@ -7,12 +7,17 @@ and this works one out each time the money is read (step#7250).
 **The rule** (``docs/design/event_model.md`` 4.2, row 6):
 
 * the other side's day, where its bank, a ticked balance or the owner gave one;
-* else the day the transfer was paid, which the paying side's record keeps
-  (:attr:`~app.models.transaction_entry.TransactionEntry.purchased_on`);
-* and never after the day either account opened, where the balance it opened with had the money
-  (step#7251's Decision): it had moved by then.  $200.00 already in the $1,000.00 savings opened
-  with on Oct 20, and Paid pressed on Oct 29, leaves checking on Oct 20; from Oct 29 checking
-  would read $200.00 too much for nine days;
+* else the day the transfer was paid, which its event keeps
+  (:attr:`~app.models.financial_event.FinancialEvent.occurred_on`);
+* and never after the day of a balance that had the money: it had moved by then.  $200.00
+  already in the $1,000.00 savings opened with on Oct 20, and Paid pressed on Oct 29, leaves
+  checking on Oct 20; from Oct 29 checking would read $200.00 too much for nine days
+  (step#7251's Decision).  A balance typed later says the same of its own account (step#7254):
+  $300.00 ticked in checking's of Mar 14 had left it by then, though Mar 16 is typed as the day
+  savings got it.  **Of the other account it says so only where that account has no bank line
+  and no day of his**: a card's website drops as soon as he pays, and checking's bank can take
+  the money days later (**ruling#6763**).  $200.00 in the card's $600.00 of Jan 2, whose line
+  posts Jan 5, leaves checking on Jan 5;
 * on a credit card, the payment's own date, never after either of those (**ruling#4906**,
   :class:`CardDate`): the other side's day says when the money left THAT account, and the card
   counts the payment from its own date;
@@ -49,7 +54,8 @@ from app.enums import SettledDayBasisEnum
 from app.models.account import Account
 from app.models.transfer import Transfer
 from app.services.account_projection import is_revolving
-from app.services.settle_day import SettleDay, recorded_settle_day
+from app.services.rule_day import taken_on_its_due_date
+from app.services.settle_day import SettleDay
 from app.services.transfer_legs import TransferLeg, preload_side_records, side_legs
 from app.services.typed_balances import (
     CashOpeningFact,
@@ -57,8 +63,9 @@ from app.services.typed_balances import (
     coverage_by_account,
     required_openings,
 )
-from app.utils.books_boundary import books_hold
 from app.utils.kinds_of_day import MovedOn
+
+from ._given import TypedFor, days_given, own_date_on_a_card, what_typed_for
 
 
 @dataclass(frozen=True)
@@ -69,7 +76,8 @@ class SaidOfATransfer:
         transfer: The transfer, its accounts loaded or loadable.
         paying: The day given for the account the money left, or ``None``.
         arriving: The day given for the account it reached, or ``None``.
-        paid_on: The day it was paid, which places it where neither side has a day.
+        sent_on: The day somebody said he paid it, or ``None`` where only a bank line or a
+            ticked balance says it was (:attr:`paid_on`).
         paying_after_balance_id: The last balance typed for the account the money left that
             it is known not to have been out of, or ``None``.
         after_balance_id: The last one typed for the account it reached that it is known not
@@ -80,7 +88,7 @@ class SaidOfATransfer:
     transfer: Transfer
     paying: SettleDay | None
     arriving: SettleDay | None
-    paid_on: date
+    sent_on: date | None
     paying_after_balance_id: int | None
     after_balance_id: int | None
     found_in: frozenset[int] = frozenset()
@@ -92,15 +100,14 @@ class SaidOfATransfer:
         Args:
             transfer: A transfer marked Paid, its payment recorded on both sides.
         """
-        paying, arriving = side_legs(transfer)
+        legs = side_legs(transfer)
+        paying, arriving = days_given(leg.record for leg in legs)
         return cls(
-            transfer=transfer,
-            paying=recorded_settle_day(paying.record),
-            arriving=recorded_settle_day(arriving.record),
-            paid_on=paying.record.purchased_on,
-            paying_after_balance_id=paying.record.after_balance_id,
-            after_balance_id=transfer.after_balance_id,
-            found_in=cls.balances_with((paying, arriving)),
+            transfer=transfer, paying=paying, arriving=arriving,
+            sent_on=transfer.event.occurred_on,
+            paying_after_balance_id=legs[0].record.after_balance_id,
+            after_balance_id=legs[1].record.after_balance_id,
+            found_in=cls.balances_with(legs),
         )
 
     @staticmethod
@@ -111,16 +118,32 @@ class SaidOfATransfer:
             legs: Sides of one transfer, each with its record or with none.
         """
         return frozenset(
-            leg.record.reconciled_by_id for leg in legs
-            if leg.record is not None and leg.record.reconciled_by_id is not None
+            leg.record.in_balance_id for leg in legs
+            if leg.record is not None and leg.record.in_balance_id is not None
         )
+
+    @property
+    def paid_on(self) -> date:
+        """Return the day it was paid, which places it where neither side has a day.
+
+        The day somebody said, else the one its bank line or its ticked balance shows; but a
+        payment a card company takes by itself was taken on its due date, where that is
+        earlier (**ruling#2889**).  Of the second kind one of its sides has a day, which is
+        what says that it was paid.
+        """
+        if self.sent_on is not None:
+            return self.sent_on
+        shown = (self.arriving if self.paying is None else self.paying).day
+        due = self.transfer.due_date
+        if due is None or due >= shown or not taken_on_its_due_date(self.transfer):
+            return shown
+        return due
 
     @property
     def by_its_dates(self) -> SaidOfATransfer:
         """Return the same with no balance it came after: what its dates alone say of it.
 
-        A balance an account opened with that had the money is one of them: it had moved by
-        that day.
+        A balance that had the money is one of them: it had moved by that day.
         """
         return replace(self, paying_after_balance_id=None, after_balance_id=None)
 
@@ -174,7 +197,7 @@ class CardDate:
     after: date | None
     held_on: date | None = None
 
-    def keeps(self, left_on: date, paid_on: date) -> date:
+    def keeps(self, left_on: date, said: SaidOfATransfer) -> date:
         """Return the day the card counts the payment from.
 
         Its own date, and never after the day the money had left the other account
@@ -189,7 +212,7 @@ class CardDate:
 
         Args:
             left_on: The day the money had left the other account by.
-            paid_on: The day Paid was pressed.
+            said: What is said of the payment, for the day it was paid.
 
         Returns:
             The day.
@@ -197,31 +220,15 @@ class CardDate:
         if self.own is not None and (
             self.after is None
             or self.own > self.after
-            or (self.held_on is not None and paid_on <= self.held_on < left_on)
+            or (self.held_on is not None and said.paid_on <= self.held_on < left_on)
         ):
             return min(self.own, left_on)
         return left_on
 
 
-def own_date_on_a_card(due: date | None, opened_on: date) -> date | None:
-    """Return the date a card keeps a payment due on *due* on, or ``None`` for none.
-
-    ``None`` for a payment with no date, and for one dated by the card's books' opening,
-    on which no money can be recorded: its side then takes the other side's day, as on every
-    other account.  That moves the day and no figure: until it is marked paid a payment is
-    inside no balance of the card's, its opening among them (step#6528), so it comes off
-    the card once either way.  The card's own list offers a payment by this date too
-    (``balance_at.tick_day_on_a_card``).
-
-    Args:
-        due: The day the payment is due, or ``None``.
-        opened_on: The day the card's books opened.
-    """
-    return due if due is not None and books_hold(opened_on, due) else None
-
-
 def worked_out_day(
-    other: SettleDay | None, paid_on: date, card: CardDate | None, moved_by: date | None,
+    said: SaidOfATransfer, other: SettleDay | None, card: CardDate | None,
+    moved_by: date | None,
 ) -> date:
     """Return the day of a side nobody has said a day for, whatever balance it came after.
 
@@ -230,16 +237,17 @@ def worked_out_day(
     on'").
 
     Args:
+        said: What is said of the transfer.
         other: The other side's own day, or ``None`` when it has none either.
-        paid_on: The day the transfer was paid.
         card: The date this side's card keeps the payment on, or ``None`` off a card.
-        moved_by: The day of an opening that already had the money, or ``None``.
+        moved_by: The day the money is known to have moved by on this side, or ``None``
+            (:meth:`WorkingOut.moved_by`).
     """
-    left_on = paid_on if other is None else other.day
+    left_on = said.paid_on if other is None else other.day
     if moved_by is not None:
         left_on = min(left_on, moved_by)
     typed = other is not None and other.basis is SettledDayBasisEnum.ENTERED
-    return left_on if card is None or typed else card.keeps(left_on, paid_on)
+    return left_on if card is None or typed else card.keeps(left_on, said)
 
 
 class PairMoved(NamedTuple):
@@ -270,17 +278,20 @@ class WorkingOut:
             whose books start where it was borrowed and not at its opening's record.
         _balances: ``{account id: the balances typed for it, and which holds what}``, of each
             card and each account a side names a balance of.
+        _had_by: ``{balance id: the account and the day it was typed for}``, of each known
+            to have had the money of a transfer with a side to work out.
     """
 
     _openings: Mapping[int, CashOpeningFact]
     _balances: dict[int, StatementCoverage]
+    _had_by: Mapping[int, TypedFor]
 
     @classmethod
     def over(cls, said: Collection[SaidOfATransfer]) -> WorkingOut:
         """Read what the sides among *said* with no day are dated against.
 
-        Their accounts' openings in one statement and the typed balances in another, and
-        neither where no such side needs them.
+        Their accounts' openings, the typed balances of a card and the days of the balances
+        that had their money, each in one statement, and none where no such side needs it.
 
         Args:
             said: What is said of each transfer, each balance it names among it.
@@ -288,12 +299,10 @@ class WorkingOut:
         # Off the RELATIONSHIPS: an account changed earlier in a save is on the relationship
         # alone until a flush.
         silent = [side for one in said for side in one.sides if side.given is None]
-        # A side with no day is dated by what the OTHER account opened with too, where that
-        # had the money.
-        dated_against = silent + [
-            side for one in said if one.found_in for side in one.sides
-            if one.paying is None or one.arriving is None
-        ]
+        # A side with no day is dated by the balances of the OTHER account too, where one had
+        # the money: what it opened with among them.
+        found = [one for one in said if one.found_in and None in (one.paying, one.arriving)]
+        dated_against = silent + [side for one in found for side in one.sides]
         opened = {
             side.account.id for side in dated_against
             if not side.account.account_type.has_amortization
@@ -305,6 +314,9 @@ class WorkingOut:
         return cls(
             _openings=required_openings(opened) if opened else {},
             _balances=coverage_by_account(dated_by) if dated_by else {},
+            _had_by=what_typed_for({
+                balance_id for one in found for balance_id in one.found_in
+            }),
         )
 
     def days_of(self, said: SaidOfATransfer) -> PairMoved:
@@ -317,28 +329,48 @@ class WorkingOut:
             said: What is said of it.
         """
         paying, arriving = said.sides
-        moved_by = self.moved_by(said)
+        left_by, reached_by = self.moved_by(said)
         return PairMoved(
-            paying=self._day_of(paying, said.arriving, said.paid_on, moved_by),
-            arriving=self._day_of(arriving, said.paying, said.paid_on, moved_by),
+            paying=self._day_of(said, paying, said.arriving, left_by),
+            arriving=self._day_of(said, arriving, said.paying, reached_by),
         )
 
-    def moved_by(self, said: SaidOfATransfer) -> date | None:
-        """Return the day one of those transfers is known to have moved by, or ``None``.
+    def moved_by(self, said: SaidOfATransfer) -> tuple[date | None, date | None]:
+        """Return the day the money of one of those transfers had moved by, on each side.
 
-        That of the first balance either account was opened with that had the money.
+        That of the first balance that had it, of those that say so of the side: one either
+        account opened with, by the day its books open, which need not be the day it was typed
+        for; one typed later for the side's own account; and one typed later for the other, only
+        where neither a bank line nor the owner dates that account (**ruling#6763**, the module
+        docstring).
 
         Args:
-            said: What is said of it, a side of it with no day.
+            said: What is said of it.
+
+        Returns:
+            For the side the money left, then the one it reached.  ``None`` where no balance
+            says, and for both where each has a day of its own: there is none to bound.
         """
-        openings = (self._openings.get(side.account.id) for side in said.sides)
-        return min((
-            opening.opened_on for opening in openings
-            if opening is not None and opening.balance_id in said.found_in
-        ), default=None)
+        if None not in (said.paying, said.arriving):
+            return None, None
+        opened = {
+            opening.balance_id: opening.opened_on for side in said.sides
+            if (opening := self._openings.get(side.account.id)) is not None
+        }
+        paying, arriving = (
+            min((
+                opened.get(balance_id, self._had_by[balance_id].day)
+                for balance_id in said.found_in
+                if balance_id in opened or other is None or other.balance_id is not None
+                or self._had_by[balance_id].account_id == side.account.id
+            ), default=None)
+            for side, other in zip(said.sides, (said.arriving, said.paying), strict=True)
+        )
+        return paying, arriving
 
     def _day_of(
-        self, side: _SideOf, other: SettleDay | None, paid_on: date, moved_by: date | None,
+        self, said: SaidOfATransfer, side: _SideOf, other: SettleDay | None,
+        moved_by: date | None,
     ) -> MovedOn:
         """Return one side's day: its own, else worked out.
 
@@ -348,7 +380,7 @@ class WorkingOut:
         """
         if side.given is not None:
             return MovedOn(side.given.day, side.given.basis)
-        day = worked_out_day(other, paid_on, self._card_date(side), moved_by)
+        day = worked_out_day(said, other, self._card_date(side), moved_by)
         opening = self._openings.get(side.account.id)
         if opening is not None:
             day = max(day, opening.opened_on)
@@ -384,9 +416,8 @@ class WorkingOut:
 def days_nobody_said(legs: Iterable[TransferLeg]) -> dict[tuple[int, int], MovedOn]:
     """Return the day of each side among *legs* that has none of its own.
 
-    What the other side says, and the day it was paid, are on the transfer's other record
-    too, so both are loaded: in one statement for them all, and in none where none is
-    missing.
+    What the other side says is on the transfer's other record, so both are loaded: in one
+    statement for them all, and in none where none is missing.
 
     Args:
         legs: Sides of transfers marked Paid, none with a day of its own.

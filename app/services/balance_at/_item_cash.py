@@ -5,7 +5,7 @@ one side of a transfer.  Its money can be on more than one account: a $500.00
 grocery envelope on checking with $165.00 of it bought on the card moves
 $335.00 through checking, and a bill put on the card with Credit moves nothing
 there.  How much is a fact about the item's MOVEMENTS
-(``transaction_entries.account_id``, ruling **R-BAL75**) and never about the
+(``financial_event_sides.account_id``, ruling **R-BAL75**) and never about the
 account its row is filed on.
 
 **One producer, two groupings** (ruling#4938, task#4808).

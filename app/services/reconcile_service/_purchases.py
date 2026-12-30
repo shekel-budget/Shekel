@@ -91,8 +91,8 @@ def _waiting(
 
     * **a purchase on its way** (``money_moved.on_its_way``) made by the
       statement's day.  One made after it cannot be inside the balance, and
-      ticking it would record a bank day before the purchase, which
-      ``ck_transaction_entries_settled_not_before_purchase`` refuses;
+      ticking it would record a bank day before the purchase, which the
+      database refuses (``app/event_infrastructure.py``);
     * **on a card, what its balance counts on top** and no statement has shown
       (:func:`_counted_on_top`), whatever day it has.  A row Credit put there is
       dated already, so a tick says which statement showed it.  One ticked since is
@@ -263,14 +263,14 @@ def record_settled_days(
     """Record that *statement* showed *entry_ids*.
 
     This arm's writer: the user ticked these purchases off a statement, so each
-    records WHICH statement showed it (``reconciled_by_id``, ruling **R-FL**), the
-    day it had moved by, and what kind of day that is.
+    records WHICH statement showed it (ruling **R-FL**), and the day it had moved by is
+    read from that (step#7254).
 
     **The day, off a card, is the statement's own, and an UPPER BOUND**: the
     purchase may have cleared a day or two earlier, and a user who wants the exact
     day edits the purchase.  Its basis says so (``asserted``, finding **N-332**);
     read as an observation, that bound cost 50 duplicate purchases worth
-    ``$3,590.00`` before ``f633d46a``.  The link is no bound: it is the
+    ``$3,590.00`` before ``f633d46a``.  The balance is no bound: it is the
     observation, and the clearing rule reads it first, since three days in
     production hold more than one assertion of Checking and no day could say which.
 
@@ -279,8 +279,8 @@ def record_settled_days(
     it was made, or the day after the card's books opened where it was made by then
     (ruling#5060).  Stamped with the statement's day, $800 bought Jan 3 and ticked
     on the Jan 20 statement left the Jan 5 one, so Jan 27 paid $0.00 and Feb 27
-    $800.00.  A row put on the card keeps the day it holds, so its tick changes the
-    link alone (ruling#5061).
+    $800.00.  A row put on the card keeps the day it holds, so its tick adds the
+    balance alone (ruling#5061).
 
     **Every id is looked for in the list as it stands now** (:func:`_waiting`)
     rather than trusted.  The ids arrive from a form, so one belonging to another
@@ -295,7 +295,7 @@ def record_settled_days(
         statement: The :class:`~._rows.Statement` being reconciled -- whose
             purchases these must be, which account, and which assertion.
             Its anchor id is what each ticked purchase records, and its
-            ``observed_on`` the day each is recorded as having settled by, off
+            ``observed_on`` the day each is read as having settled by, off
             a card.
         entry_ids: The entry ids the user ticked.  An empty set is a no-op.
 
@@ -330,9 +330,8 @@ def record_settled_days(
     }
     if not days:
         return 0
-    # The day first: a record names no balance while it has no day.
-    money_writer.state_bank_day(days)
-    recorded = len(money_writer.in_balance(days, statement.anchor.anchor_id))
+    # Each day names the balance ticked, and that is what is stored.
+    recorded = len(money_writer.state_bank_day(days))
     log_event(
         logger, logging.INFO,
         EVT_ENTRIES_SETTLED_DAY_RECORDED, BUSINESS,

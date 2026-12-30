@@ -106,7 +106,7 @@ class TestATransferIsMatchedThroughItsService:
             posted_on=bank_day,
         )
 
-        accepted = _submit(seed_user, lines=[line], transfers=[transfer])
+        accepted = _submit(seed_user, line=line, transfers=[transfer])
 
         assert accepted.settled_count == 1
         moved = event_of(transfer)
@@ -133,7 +133,7 @@ class TestATransferIsMatchedThroughItsService:
             posted_on=bank_day,
         )
 
-        accepted = _submit(seed_user, lines=[line], transfers=[transfer])
+        accepted = _submit(seed_user, line=line, transfers=[transfer])
 
         assert accepted.corrected_count == 1
         assert accepted.settled_count == 0
@@ -156,7 +156,7 @@ class TestATransferIsMatchedThroughItsService:
             posted_on=bank_day,
         )
 
-        _submit(seed_user, lines=[line], transfers=[transfer])
+        _submit(seed_user, line=line, transfers=[transfer])
 
         moved = event_of(transfer)
         assert side_on(moved, transfer.from_account_id).bank_day == BankDay(
@@ -185,7 +185,7 @@ class TestATransferIsMatchedThroughItsService:
             posted_on=bank_day,
         )
 
-        accepted = _submit(seed_user, lines=[line], transfers=[transfer])
+        accepted = _submit(seed_user, line=line, transfers=[transfer])
 
         assert accepted.corrected_count == 1
         moved = event_of(transfer)
@@ -214,7 +214,7 @@ class TestATransferIsMatchedThroughItsService:
             posted_on=bank_day,
         )
 
-        _submit(seed_user, lines=[line], transfers=[transfer])
+        _submit(seed_user, line=line, transfers=[transfer])
 
         moved = event_of(transfer)
         assert side_on(moved, transfer.from_account_id).bank_day == BankDay(
@@ -241,7 +241,7 @@ class TestATransferIsMatchedThroughItsService:
         )
 
         with pytest.raises(ValidationError, match="no longer available"):
-            _submit(seed_user, lines=[line], transfers=[parent])
+            _submit(seed_user, line=line, transfers=[parent])
 
 
 class TestAnAcceptedMatchKeepsTheBanksDay:
@@ -264,7 +264,7 @@ class TestAnAcceptedMatchKeepsTheBanksDay:
         allowance = a_transaction(
             seed_user, name="Allowance", amount="100.00", income=True,
         )
-        _submit(seed_user, lines=[line], transactions=[salary, allowance])
+        _submit(seed_user, line=line, transactions=[salary, allowance])
         refs = {payment_of(salary).ref, payment_of(allowance).ref}
 
         with pytest.raises(ValidationError, match="undo the match first"):

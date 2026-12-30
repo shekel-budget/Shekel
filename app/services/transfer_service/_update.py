@@ -23,6 +23,7 @@ Flask-isolated like the rest of the package: plain data in, ORM rows out, no
 
 import logging
 from collections.abc import Iterable
+from decimal import Decimal
 
 from app import ref_cache
 from app.enums import StatusEnum
@@ -39,6 +40,7 @@ from app.services.transfer_service._answers import (
 )
 from app.services.transfer_service._balance_answer import mark_as_sent, save_asks
 from app.services.transfer_service._card_dates import (
+    came_after_id,
     planned_day,
     say_it_is_not_in,
 )
@@ -66,7 +68,6 @@ from app.services.status_seam import (
     correction_record,
     figure_for_status,
 )
-from app.services.stated_figure import StatedFigure
 from app.services.transfer_service._side_days import (
     NO_DAYS,
     PairDays,
@@ -280,8 +281,8 @@ def _apply_remaining_fields(
     # The status half is a change that does NOT settle: a cancel, or a revert
     # out of the settled band.  Both transitions are verified before any
     # propagation, then applied
-    # through the ONE status seam, which owns the F-048 defense-in-depth
-    # ``settled_on`` synchronization and the ``status`` expire; see
+    # through the ONE status seam, which keeps each side's day in step and
+    # expires ``status``; see
     # :func:`app.services.transfer_service._status.apply_status_to_all_three`
     # for the full audit rationale.  The seam CLEARS the day on the way out of
     # the band, and there is no way in from here -- :func:`_dispatch_settle`
@@ -308,9 +309,8 @@ def _apply_remaining_fields(
     # reason the seam stays the single writer of the settlement columns.
     #
     # The record goes to the TRANSFER through ``apply_status_to_all_three``,
-    # whose arm (``status_seam.sync_side_records``) stores it once as the
-    # transfer's settled figure: a side's record holds no figure
-    # (``ck_transaction_entries_side_record_states_no_figure``).
+    # whose arm (``status_seam.sync_side_records``) stores it once, on its event: a
+    # side says no amount.
     new_status_id = updates.get("status_id", transfer.status_id)
     # The transfer's one settled figure, read off the transfer itself
     # (ruling#1983): both legs would answer it, so neither is asked.
@@ -608,7 +608,7 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False)
 
     # A caller-stated fact too: the settle below dates the card's side by it.  Before
     # the endpoint move, which lets go of a balance of the card it leaves.
-    if updates["said_of_the_card"].after_balance_id != transfer.after_balance_id:
+    if updates["said_of_the_card"].after_balance_id != came_after_id(transfer):
         say_it_is_not_in(transfer, updates["said_of_the_card"].after_balance_id)
 
     # ── from_account_id / to_account_id ────────────────────────────
@@ -706,7 +706,7 @@ def settle_transfer(
     transfer_id,
     user_id,
     *,
-    submitted: StatedFigure | None = None,
+    submitted: Decimal | None = None,
     side_days: "tuple[SideDay, ...]" = (),
     opening_answers: "tuple[BalanceAnswer, ...]" = (),
 ) -> bool:
@@ -737,9 +737,7 @@ def settle_transfer(
     Args:
         transfer_id: The transfer to settle.
         user_id: The expected owner (defense-in-depth).
-        submitted: The figure a door stated and who wrote it
-            (:class:`~app.services.stated_figure.StatedFigure`; the reconcile
-            panel's amount box, ``typed``).
+        submitted: The amount a door stated, as the reconcile panel's box does.
             ``None`` means nobody stated one, and the settle then books what
             the row is worth.
         side_days: The day the money moved on an ACCOUNT and how it is known
@@ -792,8 +790,7 @@ def update_transfer(transfer_id, user_id, **kwargs):
     transfer's figure is the TRANSFER's own since plan step
     ``balance:X-bi-6-4d-2``'s 4d-4 half (rulings **R-BAL365**,
     **R-BAL366**: ``0.00`` for a close of nothing), which the one writer
-    states; a side's record holds no figure
-    (``ck_transaction_entries_side_record_states_no_figure``).
+    states; a side says no amount.
 
     **A change that moves the transfer INTO the settled band is a SETTLE**, and
     this hands that act whole to
@@ -849,12 +846,9 @@ def update_transfer(transfer_id, user_id, **kwargs):
                           stating none lets the old account's go.
         name           -- New display name for the transfer.
         notes          -- New notes for the transfer.
-        figure         -- What MOVED and WHO WROTE the figure, as one
-                          :class:`~app.services.stated_figure.StatedFigure`
-                          (``typed`` from the transfer popover's Actual box,
-                          plan step X-bi-3e-1), stored once as the
-                          transfer's settled figure: a side's payment record
-                          holds none.
+        figure         -- What MOVED, as the transfer popover's Actual box states it
+                          (plan step X-bi-3e-1), stored once for the transfer: a
+                          side says no amount.
                           A figure arriving WITH a
                           settling ``status_id`` is the settle's own, subject to
                           its echo rule (:data:`_SETTLE_OWNED_FIELDS`).  One

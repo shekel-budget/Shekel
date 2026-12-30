@@ -3,9 +3,8 @@ Shekel Budget App -- A transfer LEG: the value, its label and its identity.
 
 The half of :mod:`app.services.transfer_legs` that holds the VALUE: the
 :class:`TransferLeg` every reader holds a transfer's side as (reading its
-:attr:`~TransferLeg.record` off the transfer's list for that side,
-:func:`side_movements`, **ruling#1984**), the one composition of a leg's
-LABEL (:func:`leg_label`), the one statement of a leg's IDENTITY beside a plan
+:attr:`~TransferLeg.record` off the transfer's event, **ruling#1984**), the one composition of
+a leg's LABEL (:func:`leg_label`), the one statement of a leg's IDENTITY beside a plan
 row's (:func:`cell_key`, :func:`key_order`, :func:`is_leg_key`, ruling
 **R-BAL87**), the one answer to which row PRICES and FILES an item
 (:func:`parent_of`, **ruling#1983**) and to which item a parent is
@@ -15,8 +14,7 @@ priced AS (:func:`item_of`, ruling#4123), and the one construction of a leg from
 sides holds (:func:`held_records`).
 The package docstring carries the argument.  The functions these definitions
 name by bare name (:func:`recorded_transfer_legs`, :func:`preload_side_records`,
-:func:`grid_transfer_legs`, :func:`movement_parent`, ``_leg_is_income``) live
-in :mod:`._records`, beside the join.
+:func:`grid_transfer_legs`, :func:`movement_parent`) live in :mod:`._records`.
 """
 
 from __future__ import annotations
@@ -28,10 +26,10 @@ from datetime import date
 from app.extensions import db
 from app.models.account import Account, AccountAnchorHistory
 from app.models.category import Category
+from app.models.financial_event import EventSide
 from app.models.pay_period import PayPeriod
 from app.models.ref import Status
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.utils.balance_predicates import is_projected
 
@@ -70,71 +68,17 @@ def leg_label(from_account: Account, to_account: Account) -> tuple[str, str]:
     )
 
 
-def side_movements_key(*, is_income: bool) -> str:
-    """Return the name of the transfer's list that holds one side's records.
-
-    ``income_movements`` for the to-side, ``expense_movements`` for the
-    from-side (plan step ``balance:X-bi-6-4d-2``, ruling **R-BAL88**): the
-    ONE statement of which relationship is a side's.  :func:`side_movements`
-    reads the list by it, and :mod:`._records`' loaders fill a list they
-    pre-load under it (``set_committed_value``), so no reader names the
-    relationship a second way.  Read off the mapped attribute rather than
-    spelled as a literal, so a renamed relationship fails at import.
-
-    Args:
-        is_income: ``True`` for the to-side, ``False`` for the from-side.
-
-    Returns:
-        The relationship's attribute name.
-    """
-    return (
-        Transfer.income_movements if is_income else Transfer.expense_movements
-    ).key
-
-
-def side_movements(
-    transfer: Transfer, *, is_income: bool,
-) -> list[TransactionEntry]:
-    """Return *transfer*'s list of one side's payment records: the ORM collection itself.
-
-    Where a side's record is STORED (plan step ``balance:X-bi-6-4d-2``): a
-    transfer holds each side's record in its own list,
-    ``Transfer.expense_movements`` / ``income_movements``, at most one each
-    (``uq_transaction_entries_one_expense_side_record`` /
-    ``..._one_income_side_record``), exactly as a plan row holds its payment
-    in ``Transaction.entries``.  Its readers: :attr:`TransferLeg.record`, the
-    one removal act's list (``_records.parent_entries``) and the write of a new
-    record (``money_writer.record``), so the list a record is appended to, taken
-    out of and read from is one list.
-
-    Reading it LOADS the collection when nothing has (``lazy="select"``,
-    which may autoflush), as reading a row's ``entries`` does; a loader that
-    reads many sides' records pre-loads them first
-    (:func:`~._records.preload_side_records`).
-
-    Args:
-        transfer: The parent transfer.
-        is_income: ``True`` for the to-side, ``False`` for the from-side.
-
-    Returns:
-        The loaded collection, not a copy: an append or a removal is the
-        transfer's own.
-    """
-    return getattr(transfer, side_movements_key(is_income=is_income))
-
-
 @dataclass(frozen=True)
 class TransferLeg:  # pylint: disable=too-many-public-methods
     """One side of a transfer, as the account on that side sees it.
 
-    Pylint: ``too-many-public-methods`` (25/20) -- each answers a question a
+    Pylint: ``too-many-public-methods`` (24/20) -- each answers a question a
     plan ROW answers (the grid's, the dashboard's, the fold's, since leaf
-    ``X-bi-6-4a`` the owner's ``user_id``, since leaf
-    ``X-bi-6-4c-1`` the statement register's ``covering_movements``, since
+    ``X-bi-6-4a`` the owner's ``user_id``, since
     **ruling#1983** the fragment renderers' ``purchases``, and since
     **ruling#1984** the side's :attr:`record`, read where it was stored,
     and since task#5093 the balance its money came after),
-    derived from the parent, its endpoints or the side's list on the parent,
+    derived from the parent, its endpoints or its event,
     so every reader asks a row and a leg the same question.  Fewer would put a
     shape branch back at each reader's site, the thing :attr:`tracks_purchases`
     says this class exists to stop.
@@ -172,49 +116,29 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
     is_income: bool
 
     @property
-    def record(self) -> TransactionEntry | None:
-        """The side's COVERING MOVEMENT, read off its transfer's list for this side, or ``None``.
+    def record(self) -> EventSide | None:
+        """The account's own side of what moved, read off its transfer's event, or ``None``.
 
-        Where and when this side's money moved -- its account and its day,
-        never a figure (the transfer stores that once,
-        :attr:`~app.models.transfer.Transfer.settled_figure`) -- written by
-        the status seam at the settle and always dated.  ``None`` when the side
-        holds none: a transfer not paid, one whose payment was undone, or one
-        closed at ``$0.00`` (ruling **R-BAL82**).
+        Where and when this account's money moved, never how much: the event's one share says
+        that (:attr:`~app.models.transfer.Transfer.settled_figure`).  ``None`` for a transfer
+        not paid, one whose payment was undone, or one closed at ``$0.00`` (ruling
+        **R-BAL82**): none of them has an event.
 
-        **Read where it is stored and stored nowhere else**
-        (**ruling#1984**, finding **BAL-649**): the transfer's list for this side
-        (:func:`side_movements`), as ``Transaction.covering_movements`` reads
-        a row's ``entries``.  Until then it was a field the loader filled, so
-        ``None`` meant both "holds none" and "the loader did not ask", and a
-        loader that forgot to ask handed every reader a side with no payment.
-        Now "not asked" is not a state a leg can hold: a read finds the list a
-        loader pre-loaded (:func:`~._records.preload_side_records`, or the
-        movement a leg was built from, ``_records._hold_side_record``) or
-        loads it, so a forgotten pre-load costs a query, never a wrong
-        answer.  And it is read live: a record the status seam appends, or the
-        one removal act takes out, is what the next read sees, with no value
-        built before the act to go stale.
-
-        Raises:
-            ValueError: When the side's list holds more than one record --
-                unstorable under ``uq_transaction_entries_one_*_side_record``,
-                so reaching it means a second was written around the status
-                seam (``status_seam.recorded_settlement`` refuses a row's
-                second the same way).
+        **Read where it is stored and stored nowhere else** (**ruling#1984**, finding
+        **BAL-649**), so "holds none" and "nobody loaded it" are never one answer: a reader of
+        many legs loads their events first (:func:`~._records.preload_side_records`), and one
+        that forgot costs a query, never a wrong answer.  And it is read live, so what the
+        writer records or removes is what the next read sees.
         """
-        movements = side_movements(self.transfer, is_income=self.is_income)
-        if not movements:
+        event = self.transfer.event
+        if event is None:
             return None
-        record, *extra = movements
-        if extra:
-            raise ValueError(
-                f"Transfer {self.transfer.id}'s "
-                f"{'to' if self.is_income else 'from'}-side holds "
-                f"{len(movements)} payment records; a settle writes exactly "
-                "one, so a second can only have reached the table around the "
-                "status seam."
-            )
+        # By the link that says which end it is.  ``side_end`` says so too, but the database
+        # works that one out, so a side made in this save has none yet.
+        (record,) = [
+            side for side in event.sides
+            if (side.to_transfer_id is not None) == self.is_income
+        ]
         return record
 
     @property
@@ -336,25 +260,29 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
     def after_balance_id(self) -> int | None:
         """The last balance typed for this leg's account that its money is not in, or ``None``.
 
-        Each side's own fact, of its own account's balance.  The account the money reaches
-        keeps it on the transfer (:attr:`~app.models.transfer.Transfer.after_balance_id`).
-        The one it leaves keeps it on its record
-        (:attr:`~app.models.transaction_entry.TransactionEntry.after_balance_id`, step#6528),
-        and on the transfer while there is none
-        (:attr:`~app.models.transfer.Transfer.paying_after_balance_id`, step#7251).  One
-        still to be paid has none, so a list of them is asked this without a read of each.
+        Each side's own fact, of its own account's balance.  Once the money moved it is kept
+        on the side (:attr:`~app.models.financial_event.EventSide.after_balance_id`), and until
+        then on the transfer, one column for each account
+        (:attr:`~app.models.transfer.Transfer.after_balance_id` for the one it is to reach and
+        :attr:`~app.models.transfer.Transfer.paying_after_balance_id` for the one it is to
+        leave).  One still to be paid has no side, so a list of them is asked this without a
+        read of each.
 
         **A bank line that dates the money before the balance it leaves answers it**: it was out
         of that balance (:func:`was_out_by_then`).  Read each time and erasing nothing
         (step#7252), as a card's own line is (``typed_balances``), so undoing the match gives
         back what he said.
         """
-        if self.is_income:
-            return self.transfer.after_balance_id
-        if is_projected(self.transfer) or self.record is None:
-            return self.transfer.paying_after_balance_id
-        said = self.record.after_balance_id
-        return None if was_out_by_then(said, self.record.line_day) else said
+        record = None if is_projected(self.transfer) else self.record
+        if record is None:
+            return (
+                self.transfer.after_balance_id if self.is_income
+                else self.transfer.paying_after_balance_id
+            )
+        said = record.after_balance_id
+        if self.is_income or not was_out_by_then(said, record.line_day):
+            return said
+        return None
 
     @property
     def tracks_purchases(self) -> bool:
@@ -376,7 +304,7 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         """``()``: a leg holds no purchase, because its transfer holds none.
 
         What ``Transaction.purchases`` answers for a plan row -- what a person
-        recorded against it, less the status seam's covering movement --
+        recorded against it, less its payment --
         asked of a leg, which has nothing recorded against it but its
         :attr:`record`.  Read off the parent (``Transfer.purchases``), the
         one statement of that fact, as every money fact of a leg is.  It is
@@ -389,19 +317,6 @@ class TransferLeg:  # pylint: disable=too-many-public-methods
         where each leg renderer passed an empty map by hand until then.
         """
         return self.transfer.purchases
-
-    @property
-    def covering_movements(self) -> tuple[TransactionEntry, ...]:
-        """The leg's covering movement as a row answers the question: ``(record,)`` or ``()``.
-
-        What ``Transaction.covering_movements`` answers for a plan row --
-        the status seam's movements -- asked of a leg, whose one possible movement
-        is its :attr:`record` (a leg holds no purchase, :attr:`tracks_purchases`).
-        So ``money_moved.payment_of`` answers a row's payment and a leg's
-        through ONE producer with no shape branch.  Empty for a leg holding no
-        movement (one never settled, or closed at ``$0.00``).
-        """
-        return () if self.record is None else (self.record,)
 
 
 #: A plan item as the display readers hold one: a plan row, or one side of a
@@ -597,8 +512,7 @@ def transfer_side_leg(transfer: Transfer, *, is_income: bool) -> TransferLeg:
     grid, the fold's plan half), :func:`recorded_transfer_legs` and
     :func:`movement_parent` from a MOVEMENT whose link names its side
     (:func:`_leg_is_income`), and the transfer service from the side ITSELF
-    (``_settle.record_leg_clearing`` since leaf ``X-bi-6-4d-1``, and the
-    status applier through :func:`side_legs`, the pair -- through
+    (the status applier through :func:`side_legs`, the pair -- through
     :func:`~._records.transfer_sides`, which loads both sides' records
     first, wherever the act reads them, since **ruling#2136**).  Either way
     the account is the endpoint on that side, so
@@ -611,11 +525,9 @@ def transfer_side_leg(transfer: Transfer, *, is_income: bool) -> TransferLeg:
     the old account until a flush, so a read keyed by that column found the
     record only when some lazy load happened to autoflush first (leaf
     ``X-bi-6-4d-1``'s adversarial review measured the miss).  The side's
-    record is read off the side's own list (:attr:`TransferLeg.record`,
-    **ruling#1984**), so no read of it names an account.  It was a
-    loader in ``_records`` running its own query per side, beside a private
-    twin of this construction, until that ruling made the record a read of
-    the transfer's list: nothing was left to it but this.
+    record is read off the transfer's event by which end it is
+    (:attr:`TransferLeg.record`, **ruling#1984**), so no read of it names an
+    account.
 
     Args:
         transfer: The parent transfer.
@@ -637,10 +549,10 @@ def side_legs(transfer: Transfer) -> tuple[TransferLeg, TransferLeg]:
     """Return *transfer*'s ``(expense, income)`` legs, loading nothing.
 
     The pair as values, each built by :func:`transfer_side_leg`: a leg reads
-    its record off its transfer's list for its side only when asked
+    its record off its transfer's event only when asked
     (:attr:`TransferLeg.record`), so building the pair costs no query.
-    :func:`~._records.transfer_sides` is this pair with both lists loaded in
-    ONE statement, for an act that reads them; the status writer builds this
+    :func:`~._records.transfer_sides` is this pair with the event loaded,
+    for an act that reads it; the status writer builds this
     one for a move that reads none (**ruling#2136**,
     ``transfer_service._status.apply_status_to_all_three``).
 
@@ -656,7 +568,7 @@ def side_legs(transfer: Transfer) -> tuple[TransferLeg, TransferLeg]:
     )
 
 
-def held_records(legs: Iterable[TransferLeg]) -> list[TransactionEntry]:
+def held_records(legs: Iterable[TransferLeg]) -> list[EventSide]:
     """Return the records *legs*' sides hold, in the order given, a side holding none skipped.
 
     The ONE read of what a transfer's sides hold (rule 14): the status
@@ -666,12 +578,12 @@ def held_records(legs: Iterable[TransferLeg]) -> list[TransactionEntry]:
     (``_withdraw_sides``) -- and the transfer popover asks it of the same pair
     to say what that close would withdraw
     (``routes/transfers/forms._payment_withdrawal``), so the preview and the
-    write read one list.  Each record is read live off its side's list
+    write read one list.  Each record is read live off the transfer's event
     (:attr:`TransferLeg.record`).
 
     Args:
         legs: The sides to read: :func:`side_legs`' pair, or
-            :func:`~._records.transfer_sides`' with both lists loaded.
+            :func:`~._records.transfer_sides`' with the event loaded.
 
     Returns:
         Each side's record, in the order of *legs*; ``[]`` when none holds one.

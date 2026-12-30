@@ -8,12 +8,7 @@ along its ``--category`` values at plan step ``balance:X-bi-6-4c-4`` (ruling
 
 from sqlalchemy.orm import Session, scoped_session
 
-from scripts._integrity_core import (
-    TRANSFER_LEG_RECORDS_JOIN,
-    CheckResult,
-    CheckSpec,
-    run_check,
-)
+from scripts._integrity_core import CheckResult, CheckSpec, run_check
 
 
 # ── Category 3: Balance Anomalies ────────────────────────────────
@@ -145,35 +140,22 @@ def check_balance_anomalies(session: scoped_session[Session]) -> list[CheckResul
         # surface.  An owner with NO periods is excluded by the join rather
         # than reported as one giant violation.
         #
-        # **A settled TRANSFER is graded by its LEGS since plan step
-        # ``balance:X-bi-6-4c-4``** (ruling **R-BAL160**), the shape DC-11's
-        # leg arm had from ``X-bi-6-4a`` until plan step
-        # ``balance:X-bi-6-4d-2`` deleted it: one row per leg naming the
-        # transfer and that leg's account, its day the leg's own movement's
-        # (ruling **R-BAL80**: the money is the movement), asked under the
-        # TRANSFER's status and ``is_deleted``.  The row arm dropped the
-        # shadows (``transfer_id IS NULL``), which it used to count as rows
-        # by their own day, until plan step ``balance:X-bi-6-5`` dropped the
-        # column; no row names a transfer since ``balance:X-bi-6-4d-2``.  The
-        # leg arm grades a MOVEMENT's day, so a side closed
-        # at ``$0.00``, which holds no movement, has no day to grade and is
-        # not listed -- where a ``$0.00``-closed ROW keeps the row day this
-        # arm's twin reads.  On the 2026-09-30 00:11 production dump no
-        # settled shadow lacked its movement or differed from its day, and no
-        # shadow's status or ``is_deleted`` differed from its transfer's, so
-        # the change listed nothing new there.  The schedule bounds are a CTE
-        # because both arms read them.
+        # **A paid row is graded by its payment's day**, else by the day it was
+        # closed on without one.  **A paid TRANSFER is graded side by side**
+        # (ruling **R-BAL160**), one line naming the transfer and each side's
+        # account; one closed at ``$0.00`` moved nothing, so it has no day to
+        # grade.  Each side's day is its bank line's, else what its owner said
+        # (``budget.side_stated_day``, the function the opening rule asks).
         #
-        # **A side nobody gave a day stores none since step#7250**, and is
-        # graded by the day the app works out for it off a card: the other
-        # side's, else the day the transfer was paid, which the paying side's
-        # record keeps (``money_moved._worked_out``, whose rule this spells
+        # **A side nobody gave a day** (step#7250) is graded by the day the app
+        # works out for it off a card: the other side's, else the day the
+        # transfer was paid (``money_moved._worked_out``, whose rule this spells
         # again because raw SQL cannot call it).  A card's side with no day is
         # not listed: it counts from the payment's own date, and the paying
         # side's line already names a transfer paid outside the schedule.
         ("BA-06", "warning",
          "Settled transactions and transfer legs whose settle day no pay "
-         "period covers", f"""
+         "period covers", """
             WITH sched AS (
                 SELECT pp.user_id,
                        MIN(pp.start_date) AS first_day,
@@ -185,41 +167,49 @@ def check_balance_anomalies(session: scoped_session[Session]) -> list[CheckResul
                     ORDER BY user_id, effective_from DESC
                 ) era ON era.user_id = pp.user_id
                 GROUP BY pp.user_id, era.cadence_days
+            ), given AS (
+                SELECT side.id, side.event_id, side.account_id, side.transfer_id,
+                       COALESCE(
+                           line.posted_on, budget.side_stated_day(side.id)
+                       ) AS day
+                FROM budget.financial_event_sides side
+                LEFT JOIN budget.statement_matches m ON m.id = side.match_id
+                LEFT JOIN budget.bank_statement_lines line ON line.id = m.bank_line_id
             )
             SELECT t.id AS transaction_id, NULL::integer AS transfer_id,
-                   COALESCE(e.account_id, t.account_id) AS account_id, p.user_id,
-                   COALESCE(e.settled_on, t.closed_on) AS settled_on,
+                   COALESCE(paid.account_id, t.account_id) AS account_id, p.user_id,
+                   COALESCE(paid.day, t.closed_on) AS settled_on,
                    sched.first_day, sched.last_day
             FROM budget.transactions t
             JOIN budget.pay_periods p ON p.id = t.pay_period_id
             JOIN ref.statuses s ON s.id = t.status_id
             JOIN sched ON sched.user_id = p.user_id
-            LEFT JOIN budget.transaction_entries e
-                   ON e.transaction_id = t.id AND e.covers_settlement
+            LEFT JOIN (
+                budget.financial_event_shares share
+                JOIN given paid ON paid.event_id = share.event_id
+            ) ON share.transaction_id = t.id AND t.closed_on IS NULL
             WHERE t.is_deleted = FALSE
               AND s.is_settled = TRUE
-              AND (COALESCE(e.settled_on, t.closed_on) < sched.first_day
-                   OR COALESCE(e.settled_on, t.closed_on) > sched.last_day)
+              AND (COALESCE(paid.day, t.closed_on) < sched.first_day
+                   OR COALESCE(paid.day, t.closed_on) > sched.last_day)
             UNION ALL
-            SELECT NULL::integer, x.id, e.account_id, x.user_id, moved.day,
+            SELECT NULL::integer, x.id, own.account_id, x.user_id, moved.day,
                    sched.first_day, sched.last_day
             FROM budget.transfers x
-            JOIN ref.statuses s ON s.id = x.status_id{TRANSFER_LEG_RECORDS_JOIN}
+            JOIN ref.statuses s ON s.id = x.status_id
+            JOIN budget.financial_events event ON event.transfer_id = x.id
+            JOIN given own ON own.event_id = event.id
             JOIN sched ON sched.user_id = x.user_id
-            JOIN budget.accounts a ON a.id = e.account_id
+            JOIN budget.accounts a ON a.id = own.account_id
             JOIN ref.account_types k ON k.id = a.account_type_id
             CROSS JOIN LATERAL (
-                SELECT COALESCE(
-                           e.settled_on, MAX(side.settled_on),
-                           MAX(side.purchased_on) FILTER (
-                               WHERE side.expense_transfer_id = x.id)
-                       ) AS day
-                FROM budget.transaction_entries side
-                WHERE x.id IN (side.expense_transfer_id, side.income_transfer_id)
+                SELECT COALESCE(own.day, MAX(either.day), event.occurred_on) AS day
+                FROM given either
+                WHERE either.event_id = event.id
             ) moved
             WHERE x.is_deleted = FALSE
               AND s.is_settled = TRUE
-              AND (e.settled_on IS NOT NULL OR NOT k.has_revolving_credit)
+              AND (own.day IS NOT NULL OR NOT k.has_revolving_credit)
               AND (moved.day < sched.first_day
                    OR moved.day > sched.last_day)
             ORDER BY transaction_id NULLS LAST, transfer_id, account_id

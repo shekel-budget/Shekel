@@ -173,7 +173,7 @@ class TestAPaymentIsItsTransfer:
 
         scope = a_scope(seed_user, card)
         statement_match.accept_match(
-            a_submission(scope, lines=[line], transfers=[transfer]), scope,
+            a_submission(scope, line=line, transfers=[transfer]), scope,
         )
         db.session.commit()
 

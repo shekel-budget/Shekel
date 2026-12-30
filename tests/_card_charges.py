@@ -18,7 +18,6 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     paycheck_holding,
-    typed,
 )
 
 
@@ -87,7 +86,7 @@ def swipe_charge(seed_user, envelope, card, item, posted_on=None):
     on_another_account = envelope.account_id != card.id
     entry_service.create_entry(
         envelope.id, seed_user["user"].id, entry_service.EntryDetails(
-            figure=typed(Decimal(item.amount)), description=item.name,
+            figure=Decimal(item.amount), description=item.name,
             purchased_on=item.on, on_card=on_another_account,
             card_account_id=card.id if on_another_account else None,
             settle_day=(

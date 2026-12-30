@@ -228,7 +228,7 @@ def definition_books_opened_on(
 
     **An account whose books start nowhere contributes no floor** -- one that
     is no configured loan and carries no opening record -- the disposition
-    ``budget.assert_movement_after_books_open`` takes for the same state:
+    ``budget.assert_side_after_books_open`` takes for the same state:
     every account gets a record at creation and a migration backfilled the
     rest, so it is a broken invariant, and the READ side already refuses it
     loudly (``cash_ledger.account_opening_fact`` raises), so it is not

@@ -8,8 +8,7 @@ The one path that brings a transfer into existence, and the
 **R-BAL166**).  This door also built two twin
 :class:`~app.models.transaction.Transaction` rows per transfer, one on each
 account, until then; since ``X-bi-6-4d-2`` nothing read a twin's status or
-day, each side's payment hangs off the transfer by its side link
-(``transaction_entries.expense_transfer_id`` / ``income_transfer_id``), and
+day, each side's payment hangs off the transfer, and
 that step's migration deleted the rows the door had built.
 
 **This leaf is the ONE holder of the W9907 status allowlist entry.**  The

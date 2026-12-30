@@ -2,7 +2,7 @@
    (`_purchase_add.html` includes it).  A phone's card has its own,
    `_phone_purchase_form.html` (ruling#7345), and the sheet a phone's Open Full
    brings up has this one at a thumb's size (components.css, A PURCHASE ON A
-   PHONE), its tick called `the_tick`, as the list's edit form calls it. #}
+   PHONE), its tick named whole there, as the list's edit form names its own. #}
 <form class="purchase-add mt-2"
       hx-post="{{ url_for('entries.create_entry', txn_id=txn.id, host=entry_list_host) }}"
       hx-target="#{{ entry_list_host_id }}"
@@ -71,7 +71,7 @@
       <input type="checkbox" name="is_credit" value="true" class="form-check-input"
              id="cc-{{ entry_list_host_id }}">
       <label class="form-check-label small" for="cc-{{ entry_list_host_id }}"
-             title="Bought on {{ tick_cards[0].name if tick_cards|length == 1 else 'a credit card' }}">{{ the_tick }}</label>
+             title="Bought on {{ tick_cards[0].name if tick_cards|length == 1 else 'a credit card' }}"><span class="d-none d-md-inline">CC</span><span class="d-md-none">Credit card</span></label>
     </div>
     {%- if tick_cards|length > 1 %}
     <select name="card_account_id" aria-label="Which card"

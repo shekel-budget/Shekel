@@ -1,5 +1,5 @@
 """What an accepted match records: a balanced one-line-one-row match, a group that must sum, no
-clearing link, releasing one, and a purchase as a movement of its own.
+clearing link, undoing a match, and a purchase as a movement of its own.
 """
 
 from datetime import timedelta
@@ -40,7 +40,7 @@ class TestABalancedMatchIsRecorded:
             status=StatusEnum.DONE, settled_on=bank_day + timedelta(days=3),
         )
 
-        accepted = _submit(seed_user, lines=[line], transactions=[txn])
+        accepted = _submit(seed_user, line=line, transactions=[txn])
 
         assert payment_of(txn).side.bank_day.day == bank_day
         assert accepted.corrected_count == 1
@@ -58,7 +58,7 @@ class TestABalancedMatchIsRecorded:
         line = a_bank_line(seed_user, statement, posted_on=bank_day)
         txn = a_transaction(seed_user, amount="180.00")
 
-        accepted = _submit(seed_user, lines=[line], transactions=[txn])
+        accepted = _submit(seed_user, line=line, transactions=[txn])
 
         assert payment_of(txn).side.bank_day.day == bank_day
         assert txn.status.is_settled
@@ -75,7 +75,7 @@ class TestABalancedMatchIsRecorded:
             status=StatusEnum.DONE, settled_on=bank_day,
         )
 
-        accepted = _submit(seed_user, lines=[line], transactions=[txn])
+        accepted = _submit(seed_user, line=line, transactions=[txn])
 
         assert (accepted.settled_count, accepted.corrected_count) == (0, 0)
 
@@ -102,7 +102,7 @@ class TestABalancedMatchIsRecorded:
         line = a_bank_line(seed_user, statement)
         txn = a_transaction(seed_user, amount="180.00")
 
-        _submit(seed_user, lines=[line], transactions=[txn])
+        _submit(seed_user, line=line, transactions=[txn])
 
         match, payment = match_on(line.id), payment_of(txn)
         assert match.line_ids == {line.id}
@@ -125,7 +125,7 @@ class TestABalancedMatchIsRecorded:
         line = a_bank_line(seed_user, statement)
         txn = a_transaction(seed_user, amount="180.00")
 
-        _submit(seed_user, lines=[line], transactions=[txn])
+        _submit(seed_user, line=line, transactions=[txn])
 
         assert match_on(line.id).filed_at_import is False
 
@@ -161,7 +161,7 @@ class TestTheGroupMustSum:
 
         with pytest.raises(ValidationError) as caught:
             _submit(
-                seed_user, lines=[line], transactions=[salary, allowance],
+                seed_user, line=line, transactions=[salary, allowance],
             )
 
         assert "0.05" in str(caught.value)
@@ -191,36 +191,12 @@ class TestTheGroupMustSum:
         )
 
         accepted = _submit(
-            seed_user, lines=[line], transactions=[salary, allowance],
+            seed_user, line=line, transactions=[salary, allowance],
         )
 
         assert accepted.settled_count == 2
         assert payment_of(salary).side.bank_day.day == bank_day
         assert payment_of(allowance).side.bank_day.day == bank_day
-
-    def test_every_member_takes_the_latest_bank_day(self, seed_user):
-        """N lines, one row: the row is not wholly moved until the last posts.
-
-        Taking the earliest would let a balance asserted between the two absorb
-        money that had not all left the account.
-        """
-        statement = an_import(seed_user)
-        first = seed_user["bootstrap_period"].start_date
-        last = first + timedelta(days=2)
-        line_a = a_bank_line(
-            seed_user, statement, amount="-100.00", posted_on=first,
-        )
-        line_b = a_bank_line(
-            seed_user, statement, amount="-80.00", posted_on=last,
-        )
-        txn = a_transaction(seed_user, amount="180.00")
-
-        accepted = _submit(
-            seed_user, lines=[line_a, line_b], transactions=[txn],
-        )
-
-        assert accepted.posts_on == last
-        assert payment_of(txn).side.bank_day.day == last
 
 
 class TestTheClearingLinkIsNotWritten:
@@ -232,7 +208,7 @@ class TestTheClearingLinkIsNotWritten:
         line = a_bank_line(seed_user, statement)
         txn = a_transaction(seed_user, amount="180.00")
 
-        _submit(seed_user, lines=[line], transactions=[txn])
+        _submit(seed_user, line=line, transactions=[txn])
 
         assert payment_of(txn).side.in_balance_id is None
 
@@ -251,7 +227,7 @@ class TestTheClearingLinkIsNotWritten:
         assert payment_of(txn).side.in_balance_id == balance.id
         line = a_bank_line(seed_user, statement, posted_on=bank_day)
 
-        _submit(seed_user, lines=[line], transactions=[txn])
+        _submit(seed_user, line=line, transactions=[txn])
 
         assert payment_of(txn).side.bank_day.day == bank_day
         assert payment_of(txn).side.in_balance_id == balance.id
@@ -269,7 +245,7 @@ class TestReleasingAMatch:
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement)
         txn = a_transaction(seed_user, amount="180.00")
-        accepted = _submit(seed_user, lines=[line], transactions=[txn])
+        accepted = _submit(seed_user, line=line, transactions=[txn])
 
         released = statement_match.release_match(
             accepted.match_id, seed_user["user"].id, seed_user["account"].id,
@@ -298,7 +274,7 @@ class TestReleasingAMatch:
             seed_user, amount="180.00",
             status=StatusEnum.DONE, settled_on=bank_day + timedelta(days=4),
         )
-        accepted = _submit(seed_user, lines=[line], transactions=[txn])
+        accepted = _submit(seed_user, line=line, transactions=[txn])
         assert payment_of(txn).side.bank_day.day == bank_day
 
         statement_match.release_match(
@@ -312,12 +288,12 @@ class TestReleasingAMatch:
         statement = an_import(seed_user)
         line = a_bank_line(seed_user, statement)
         txn = a_transaction(seed_user, amount="180.00")
-        accepted = _submit(seed_user, lines=[line], transactions=[txn])
+        accepted = _submit(seed_user, line=line, transactions=[txn])
         statement_match.release_match(
             accepted.match_id, seed_user["user"].id, seed_user["account"].id,
         )
 
-        again = _submit(seed_user, lines=[line], transactions=[txn])
+        again = _submit(seed_user, line=line, transactions=[txn])
 
         assert again.match_id != accepted.match_id
 
@@ -346,7 +322,7 @@ class TestAPurchaseIsMatchableToo:
             seed_user, statement, amount="-25.00", posted_on=bank_day,
         )
 
-        accepted = _submit(seed_user, lines=[line], entries=[purchase])
+        accepted = _submit(seed_user, line=line, entries=[purchase])
 
         assert event(purchase.ref).side.bank_day.day == bank_day
         assert accepted.settled_count == 1

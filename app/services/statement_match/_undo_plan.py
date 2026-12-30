@@ -46,13 +46,9 @@ from sqlalchemy import or_
 
 from app.extensions import db
 from app.models.account import Account
-from app.models.statement_match import (
-    StatementMatch,
-    StatementMatchCreation,
-    StatementMatchMember,
-)
+from app.models.financial_event import EventShare, EventSide
+from app.models.statement_match import StatementMatch, StatementMatchCreation
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.services.money_moved import Share, only_a_line_says_so, purchases_of
 from app.services.status_seam import undo_refusal
 from app.services.transfer_legs import TransferLeg, parent_of, preload_side_records
@@ -99,25 +95,20 @@ class _Shown:
         shown = cls(transfers={}, envelopes={}, app_closed=set())
         if not transfers and not envelopes:
             return shown
-        for match_id, envelope, sent, arrived in (
+        for match_id, envelope, transfer in (
             db.session.query(
-                StatementMatchMember.match_id, TransactionEntry.transaction_id,
-                TransactionEntry.expense_transfer_id, TransactionEntry.income_transfer_id,
+                EventSide.match_id, EventShare.transaction_id, EventSide.transfer_id,
             )
-            .join(
-                TransactionEntry,
-                TransactionEntry.id == StatementMatchMember.transaction_entry_id,
-            )
-            .filter(or_(
-                TransactionEntry.transaction_id.in_(envelopes),
-                TransactionEntry.expense_transfer_id.in_(transfers),
-                TransactionEntry.income_transfer_id.in_(transfers),
+            .join(EventShare, EventShare.event_id == EventSide.event_id)
+            .filter(EventSide.match_id.isnot(None), or_(
+                EventShare.transaction_id.in_(envelopes),
+                EventSide.transfer_id.in_(transfers),
             ))
         ):
             if envelope is not None:
                 shown.envelopes.setdefault(envelope, set()).add(match_id)
             else:
-                shown.transfers.setdefault(sent or arrived, set()).add(match_id)
+                shown.transfers.setdefault(transfer, set()).add(match_id)
         shown.app_closed.update(
             made for (made,) in db.session.query(StatementMatchCreation.transaction_id).filter(
                 StatementMatchCreation.transaction_id.in_(envelopes),
@@ -146,10 +137,7 @@ def undo_plan(
         share.plan.transfer for match in matches for share in named[match.id]
         if isinstance(share.plan, TransferLeg)
     })
-    ordered = sorted(matches, key=lambda match: (
-        min(member.line.posted_on for member in match.members if member.line is not None),
-        match.id,
-    ))
+    ordered = sorted(matches, key=lambda match: (match.line.posted_on, match.id))
     return _Undoing(ordered, named, _Shown.around(ordered, named)).plan()
 
 
@@ -201,10 +189,9 @@ class _Undoing:
         """Yield each record they name, with the record of its making where its match made it."""
         for match in self.matches:
             made = _made_by(match)
-            entries = [member.entry for member in match.members if member.entry is not None]
-            for share, entry in zip(self.named[match.id], entries, strict=True):
-                creation = made.get(_subject(share))
-                yield _item(match, share, *self._afterwards(share, entry, creation)), creation
+            for side, share in zip(match.sides, self.named[match.id], strict=True):
+                creation = made.get(_subject(side, share))
+                yield _item(match, share, *self._afterwards(share, side, creation)), creation
 
     def _envelopes(
         self, going: Collection[int | None],
@@ -236,13 +223,13 @@ class _Undoing:
         return shown.get(thing, set()) - {match.id for match in self.matches}
 
     def _afterwards(
-        self, share: Share, entry: TransactionEntry, creation: StatementMatchCreation | None,
+        self, share: Share, side: EventSide, creation: StatementMatchCreation | None,
     ) -> tuple[Afterwards, KeptBy | None]:
         """Return what becomes of one record they name (the module docstring's four).
 
         Args:
             share: The record.
-            entry: The same, as it is stored.
+            side: The same, as it is stored.
             creation: The record of its making, where its match made it.
 
         Returns:
@@ -254,7 +241,7 @@ class _Undoing:
             if creation.changed_by_hand_at is not None:
                 return Afterwards.STAYS, KeptBy.HIS_CHANGE
             return Afterwards.REMOVED, None
-        if only_a_line_says_so(entry) and not share.is_purchase:
+        if only_a_line_says_so(side) and not share.is_purchase:
             return Afterwards.UNPAID, None
         return Afterwards.BACK, None
 
@@ -305,15 +292,20 @@ class _Undoing:
 def _made_by(match: StatementMatch) -> dict[tuple, StatementMatchCreation]:
     """Return the records of what *match* made, by :func:`_subject`'s keys."""
     return {
-        (made.transaction_id, made.transaction_entry_id, made.transfer_id): made
+        (made.transaction_id, made.event_id, made.transfer_id): made
         for made in match.creations
     }
 
 
-def _subject(share: Share) -> tuple[int | None, int | None, int | None]:
-    """Return the row, purchase or transfer a record of its making would name, the others None."""
+def _subject(side: EventSide, share: Share) -> tuple[int | None, int | None, int | None]:
+    """Return the row, purchase or transfer a record of its making would name, the others None.
+
+    Args:
+        side: What a match names, as it is stored.
+        share: The same, as it is read.
+    """
     if share.is_purchase:
-        return None, share.side.id, None
+        return None, side.event_id, None
     if isinstance(share.plan, TransferLeg):
         return None, None, share.plan.transfer.id
     return share.plan.id, None, None
@@ -338,13 +330,11 @@ def _item(
     name = share.plan.name
     if share.is_purchase and share.name != name:
         name = f"{name}: {share.name}"
-    lines = sum(member.entry is None for member in match.members)
     return UndoneItem(
         afterwards=afterwards, name=name, amount=share.amount, plan=share.plan,
         purchase_id=share.side.id if share.is_purchase else None,
         matched=Matched(
-            side_id=share.side.id, reading=Reading.of(share), lines=lines,
-            shares_them=len(match.members) - lines > 1,
+            side_id=share.side.id, reading=Reading.of(share), shares_it=len(match.sides) > 1,
         ),
         kept_by=kept_by,
     )
@@ -354,16 +344,15 @@ def _lines_of(matches: Iterable[StatementMatch]) -> tuple[FreedLine, ...]:
     """Return the bank lines *matches* name, by the day each posted."""
     return tuple(sorted(
         (
-            FreedLine(line.posted_on, line.amount, line.description)
-            for match in matches for member in match.members
-            if (line := member.line) is not None
+            FreedLine(match.line.posted_on, match.line.amount, match.line.description)
+            for match in matches
         ),
         key=lambda freed: (freed.posted_on, freed.description, freed.amount),
     ))
 
 
 def _envelopes_made(
-    match: StatementMatch, named: Iterable[Share],
+    match: StatementMatch, named: Sequence[Share],
 ) -> list[StatementMatchCreation]:
     """Return the records of the envelopes *match* made for its purchases.
 
@@ -374,7 +363,7 @@ def _envelopes_made(
         match: The match.
         named: The records it names.
     """
-    items, _ = named_rows(named)
+    items, _ = named_rows(match, named)
     return [
         made for made in sorted(match.creations, key=lambda one: one.id)
         if made.transaction is not None and made.transaction_id not in items
@@ -431,17 +420,19 @@ def _another_line_rests_on(match: StatementMatch, named: Sequence[Share]) -> str
     if len(named) != 1 or isinstance(named[0].plan, Transaction):
         return None
     transfer = named[0].plan.transfer
-    if transfer.settled_figure == transfer.settled_figure_pair.figure:
+    event = transfer.event
+    (moved,) = event.shares
+    # With no amount of its own it takes what every line of it leaves.
+    if moved.amount is None or moved.amount == moved.moved:
         return None
-    sides = [side.id for side in (*transfer.expense_movements, *transfer.income_movements)]
     account = (
         db.session.query(Account.name)
         .join(StatementMatch, StatementMatch.account_id == Account.id)
-        .join(StatementMatchMember, StatementMatchMember.match_id == StatementMatch.id)
+        .join(EventSide, EventSide.match_id == StatementMatch.id)
         .filter(
-            StatementMatchMember.transaction_entry_id.in_(sides),
+            EventSide.event_id == event.id,
             StatementMatch.id != match.id,
-            StatementMatch.rest_entry_id.notin_(sides),
+            StatementMatch.rest_event_id != event.id,
         )
         .scalar()
     )
@@ -449,6 +440,6 @@ def _another_line_rests_on(match: StatementMatch, named: Sequence[Share]) -> str
         return None
     return (
         f"{transfer.name} shares a line on {account}'s bank statement with another item, and "
-        f"that line adds up only at the ${transfer.settled_figure:,.2f} this match says it "
+        f"that line adds up only at the ${moved.moved:,.2f} this match says it "
         f"moved.  Undo the match on {account}'s statement first.  Nothing was changed."
     )

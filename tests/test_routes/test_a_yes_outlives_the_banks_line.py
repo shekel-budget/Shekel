@@ -349,15 +349,13 @@ class TestADayHeTypes:
 
         assert owner.owes(17, 22) == ["800.00", "800.00"]
 
-    @pytest.mark.parametrize(("day", "owes"), [
-        pytest.param("line", "800.00", id="its bank's line"),
-        pytest.param("typed", "600.00", id="typed"),
-    ])
-    def test_a_day_the_card_borrows(self, owner, day, owes):
+    @pytest.mark.parametrize("day", ["its bank's line", "typed"])
+    def test_a_day_the_card_borrows(self, owner, day):
         """A payment with no date of its own takes checking's day on the card.
 
-        Checking's bank taking it on Jan 20 says nothing of the card's $800.00.  Jan 20 typed
-        for checking is the day he sent it, which the $800.00 cannot hold.
+        Checking's bank taking it on Jan 20 says nothing of the card's $800.00, which had it on
+        Jan 17, whoever says so: the card's website drops as he pays, and the bank can be days
+        later (ruling#6700, ruling#6763; step#7254's Decision).
         """
         owner.payment.stated_due_date = None
         db.session.commit()
@@ -367,7 +365,7 @@ class TestADayHeTypes:
         else:
             owner.matches(owner.checking, owner.line(owner.checking, posted=20))
 
-        assert owner.owes(17, 22) == ["800.00", owes]
+        assert owner.owes(17, 22) == ["800.00", "800.00"]
 
     def test_undone_and_paid_again(self, owner):
         """Undoing the payment takes the Yes with its records: 800 - 200 = $600.00 by the line."""

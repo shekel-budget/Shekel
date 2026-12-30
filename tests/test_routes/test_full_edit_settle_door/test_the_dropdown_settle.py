@@ -8,7 +8,7 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import entry_service, status_seam, transaction_service
@@ -422,8 +422,8 @@ class TestARevertTakesBackWhatTheSettleDerived:
             ).status_code == 200
             db.session.expire_all()
             resettled = db.session.get(Transaction, txn_id)
-            assert status_seam.recorded_settlement(resettled) == status_seam.Settlement(
-                Decimal("500.00"), MovementFigureSourceEnum.RESOLVED,
+            assert status_seam.recorded_settlement(resettled) == (
+                status_seam.Settlement(Decimal("500.00"))
             )
 
 

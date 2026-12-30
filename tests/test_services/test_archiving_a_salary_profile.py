@@ -31,7 +31,6 @@ import pytest
 from app import ref_cache
 from app.enums import (
     AmountSourceEnum,
-    MovementFigureSourceEnum,
     TxnTypeEnum,
 )
 from app.extensions import db
@@ -214,10 +213,10 @@ class TestArchivingFreezesWhatItWasPricing:
 
             assert settled.estimated_amount == planned
             assert planned > _VESTIGIAL
-            # The RECORD, two ways: the covering movement's figure and who
-            # wrote it, and what a balance actually folds for the row.
+            # The RECORD, two ways: what its payment records, and what a balance
+            # actually folds for the row.
             assert status_seam.recorded_settlement(settled) == status_seam.Settlement(
-                Decimal("4000.00"), MovementFigureSourceEnum.RESOLVED,
+                Decimal("4000.00"),
             )
             assert sum(
                 contributions_by_key(

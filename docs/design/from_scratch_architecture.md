@@ -253,7 +253,7 @@ happened, and `is_envelope` is the plan's kind, until `envelopes.md` (step#1101)
 what the item does with money left over. What does not:
 
 - `budget.transaction_entries` does not stay the general movement table. An event, its sides and its
-  shares replace it;
+  shares replaced it (step#7254);
 - a bill is not *the one-movement case*: it takes several payments (R-BAL374);
 - *"Paid" stops being a state anyone sets* does not hold: the owner closes a plan, and Paid records
   what remains and closes it (R-BAL374, R-BAL375). What coverage gives is what remains.

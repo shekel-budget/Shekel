@@ -7,7 +7,7 @@ arm raises ``PendingRollbackError`` out of the arm that was to answer.
 
 **The refusal is staged inside the door**: the service's act is replaced by one
 that flushes a purchase naming no row, which
-``fk_transaction_entries_transaction_id`` refuses.  No form can post one: the
+``fk_financial_event_shares_transaction`` refuses.  No form can post one: the
 door refuses each reference it is handed first, and the arm is the backstop
 behind it.
 """
@@ -15,14 +15,13 @@ behind it.
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import text
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.services import entry_service
 from app.utils.error_fragments import INVALID_REFERENCE_MSG
 
 from tests._events import all_events
-from tests._test_helpers import figure_source_columns
 
 from ._helpers import _PURCHASED_ON, _add_entry
 
@@ -50,17 +49,15 @@ def test_the_door_answers_its_list_and_a_400(
     """Add, edit and delete: a 400 saying so, over the list as it is stored: Kroger $50.00."""
     txn = seed_entry_template["transaction"]
     kroger = _add_entry(txn, "50.00", "Kroger")
-    kroger_id, owner_id, account_id = kroger.ref, txn.user_id, txn.account_id
+    kroger_id = kroger.ref
     url = f"/transactions/{txn.id}/entries{suffix.format(entry_id=kroger_id)}"
 
     def _refused_by_the_database(*_args, **_kwargs):
-        """Flush a purchase filed under no row."""
-        db.session.add(TransactionEntry(
-            **figure_source_columns(), transaction_id=_NO_ROW, account_id=account_id,
-            owner_id=owner_id, user_id=owner_id, amount=Decimal("20.00"),
-            description="Aldi", purchased_on=_PURCHASED_ON,
-        ))
-        db.session.flush()
+        """File the purchase under no row."""
+        db.session.execute(
+            text("UPDATE budget.financial_event_shares SET transaction_id = :no_row"),
+            {"no_row": _NO_ROW},
+        )
 
     monkeypatch.setattr(entry_service, act, _refused_by_the_database)
 

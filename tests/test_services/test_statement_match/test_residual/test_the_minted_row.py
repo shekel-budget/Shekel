@@ -7,8 +7,6 @@ from collections import Counter
 from datetime import timedelta
 from decimal import Decimal
 
-import pytest
-
 from app import ref_cache
 from app.enums import (
     AmountSourceEnum,
@@ -17,16 +15,16 @@ from app.enums import (
     StatusEnum,
     TxnTypeEnum,
 )
-from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services import statement_match
+from app.services.money_writer import HandEdit
 from app.services.row_valuation import settled_figure
 from app.services.statement_match._sides import MatchSides
 
 from app.services.ledger_lines import linked_key, owner_bucket_key
-from tests._events import BankDay, HowKnown, match_on, payment_of
+from tests._events import BankDay, HowKnown, match_on, payment_of, unmatched
 from tests._ledger_reads import budgeted_lines
 from tests._ledger_rows import a_transaction
 from tests._review_pass import a_scope, accepted_acts
@@ -115,14 +113,10 @@ class TestTheDifferenceBecomesARowTheOwnerAccepts:
         )
         assert resolved_amount(row) == Decimal("0.06")
         assert row.status_id == ref_cache.status_id(StatusEnum.DONE)
-        # The undo dialog names the money the release would take out of the
-        # books -- the whole family's (plan step X-bi-3a): the minted row's
-        # own leg is zero and its covering movement carries the `$0.06`, and
-        # a dialog reading the row alone said the release moved no money
-        # (adversarial review, 2026-09-16).
-        group = accepted_acts(seed_user)[0]
-        assert group.removes.moves_money is True
-        assert group.removes.cash_amount == Decimal("-0.06")
+        # The undo says what money it takes out of the books: the payment of
+        # the minted row carries the `$0.06`.
+        released = unmatched(match_on(line.id))
+        assert released.removed_cash == Decimal("-0.06")
 
     def test_it_is_named_for_the_banks_own_merchant(self, seed_user):
         """Developer's decision 2026-08-23: what it is, then who paid it."""
@@ -393,10 +387,9 @@ class TestTheMintedRowIsAMemberOfTheMatch:
     def test_releasing_the_match_removes_the_row_it_created(self, seed_user):
         """Developer ruling 2026-08-23, and the postings go with it.
 
-        A settle day survives an undo because it is a fact about money that
-        moved; a group's DIFFERENCE is a fact about the grouping, and once the
-        grouping is released it states nothing.  So the row goes and its ledger
-        legs are reversed -- the Uncategorized bucket is back where it started.
+        A group's DIFFERENCE is a fact about the grouping, and once the grouping is undone it
+        states nothing.  So the row goes and its ledger legs are reversed: the Uncategorized
+        bucket is back where it started.
         """
         line, salary, allowance = _payroll(seed_user)
         accepted = _submit(
@@ -452,13 +445,11 @@ class TestTheMintedRowIsAMemberOfTheMatch:
             seed_user, LedgerAccountClassEnum.INCOME,
         ) == Decimal("-0.05")
 
-    def test_a_created_row_the_owner_has_edited_refuses_the_undo(self, seed_user):
-        """Their record now, so this act may not take it.
+    def test_a_created_row_the_owner_has_edited_stays(self, seed_user):
+        """It is his now (Decision 6077), and the undo is not refused for it.
 
-        Deleting it would throw away their work in order to tidy a relation,
-        which is the direction the release already refuses to go for a settle
-        day.  The predicate is the row's own revision counter, so ANY edit
-        counts rather than a guessed-at list of columns.
+        Taking it would throw away what he did to it.  It keeps the $0.05, and the day the
+        line gave it, as his own.
         """
         line, salary, allowance = _payroll(seed_user)
         accepted = _submit(
@@ -466,19 +457,21 @@ class TestTheMintedRowIsAMemberOfTheMatch:
             residual="0.05",
         )
         row = _minted(seed_user)[0]
-        row.category_id = seed_user["categories"]["Groceries"].id
-        db.session.flush()
+        with HandEdit.before(row):
+            row.category_id = seed_user["categories"]["Groceries"].id
 
-        with pytest.raises(ValidationError) as caught:
-            statement_match.release_match(
-                accepted.match_id, seed_user["user"].id,
-                seed_user["account"].id,
-            )
+        released = statement_match.release_match(
+            accepted.match_id, seed_user["user"].id, seed_user["account"].id,
+        )
+        db.session.commit()
 
-        assert "you have edited that row since" in str(caught.value)
-        # And the refusal left the act standing, so nothing is half-undone.
-        assert db.session.get(Transaction, row.id) is not None
-        assert accepted_acts(seed_user)
+        assert [(item.name, item.amount) for item in released.stays] == [
+            (row.name, Decimal("0.05")),
+        ]
+        assert (payment_of(row).amount, payment_of(row).happened_on) == (
+            Decimal("0.05"), line.posted_on,
+        )
+        assert not accepted_acts(seed_user)
 
     def test_a_member_the_act_did_not_create_survives_the_undo(self, seed_user):
         """The rule is what this act CREATED, never what it named.
@@ -501,7 +494,5 @@ class TestTheMintedRowIsAMemberOfTheMatch:
         assert db.session.get(Transaction, allowance.id) is not None
         # ...and the question is restored: both are matchable again.
         review = statement_match.review_set(a_scope(seed_user))
-        # By ROW: the settle day survives the undo, so each is offered as its
-        # payment, whose ``row_id`` is the movement's.
         offered = {row.transaction_id for row in review.held_rows.unexplained}
         assert {salary.id, allowance.id} <= offered

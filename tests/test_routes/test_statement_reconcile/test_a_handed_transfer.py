@@ -1,13 +1,10 @@
-"""An act handed a Transfer's record says so on the page: task#5650, finding#5644.
+"""A transfer the button made, on the Reconcile page: whose line removes it, and what it says.
 
-Undo the line whose Transfer press made a transfer while the other account's
-line is still matched to it, and the record passes to that line's act
-(ruling#5259).  That act only matched the transfer, so its Explained card
-opens on *Matched*, and its Undo note and confirmation say the transfer was
-made by a Transfer press and goes because this is the last line matched to
-it, never that this match created it.  The act whose press made the transfer
-keeps the words it had.  The case is ``test_transfer/test_a_handed_record``'s:
-$500.00 from Checking to Savings.
+Undo the line whose Transfer press made a transfer while the other account's line is still
+matched to it, and the record passes to that line's match (ruling#5259).  From then on that line
+is the one whose Undo takes the transfer away, and it says so in the words the press's own
+Undo had (step#7253).  The case is ``test_transfer/test_a_handed_record``'s: $500.00 from
+Checking to Savings.
 """
 
 import re
@@ -21,34 +18,8 @@ from tests._match_submission import a_submission
 from tests._plans import day_of
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
+from tests._undo_question import ask, press
 from tests.test_routes._reconcile_page import reconcile_url
-
-
-#: What the press's own act says of the transfer it made: today's words.
-_MADE_NOTE = (
-    "Undo removes 1 row(s) this match created, -$500.00 of recorded money: "
-)
-_MADE_CONFIRM = (
-    'data-confirm="Undo this match? It puts 1 statement line(s) back among '
-    "the unexplained, and it REMOVES the 1 row(s) this match created, worth "
-    "-$500.00 of money the app currently records. A row of your own goes back to the "
-    "amount and days you had entered, which can change a balance. One a match marked "
-    'Paid stays Paid, on the bank\'s day."'
-)
-
-#: What the act handed the record says of the same transfer.
-_HANDED_NOTE = (
-    "Undo removes 1 transfer(s) made by a Transfer press, since this is the "
-    "last statement line still matched to each, $500.00 of recorded money: "
-)
-_HANDED_CONFIRM = (
-    'data-confirm="Undo this match? It puts 1 statement line(s) back among '
-    "the unexplained, and it REMOVES the 1 transfer(s) made by a Transfer "
-    "press, since this is the last statement line still matched to each, "
-    "worth $500.00 of money the app currently records. A row of your own goes back to the "
-    "amount and days you had entered, which can change a balance. One a match marked "
-    'Paid stays Paid, on the bank\'s day."'
-)
 
 
 def _explained(auth_client, account):
@@ -100,67 +71,51 @@ def _handed_to_savings(seed_user):
     return savings
 
 
-class TestTheActThatMadeIt:
-    """The control: the press's own act keeps the words it had."""
+def _undo_on(auth_client, account):
+    """Return the one Undo on *account*'s Explained tab: ``(where it posts, the match)``.
 
-    def test_it_opens_on_transferred_and_says_this_match_created_it(self, auth_client, seed_user):
-        """Its card, its Undo note and its confirmation, on Checking's page."""
-        _pressed(seed_user)
-        (transfer,) = transfers_of(seed_user)
+    Scraped rather than composed, as ``test_the_settled_tabs`` presses its Undo: the action
+    carries the tab, and a case that rebuilt it would grade the route while the card pointed
+    somewhere else.
+    """
+    page = _explained(auth_client, account)
+    assert '<span class="rec-ink-verb">Transferred</span>' in page
+    ((action, match_id),) = re.findall(
+        r'<form method="post" action="([^"]*release[^"]*)".*?name="match_id" value="(\d+)"', page,
+    )
+    return action.replace("&amp;", "&"), match_id
 
-        page = _explained(auth_client, seed_user["account"])
 
-        assert '<span class="rec-ink-verb">Transferred</span>' in page
-        assert f"{_MADE_NOTE}<div>{transfer.name}</div>" in page
-        assert _MADE_CONFIRM in page
-        assert "Transfer press" not in page
+def _it_goes(name):
+    """The question of an undo that takes the $500.00 transfer, called *name* there, away."""
+    return {"Removed": [(
+        name, "$500.00",
+        "The Transfer button made it and no other bank line shows it, so it goes from both "
+        "accounts.",
+    )]}
 
 
-class TestTheActHandedIt:
-    """Savings' act, holding the record now, only matched the transfer."""
+def test_the_act_that_made_it_says_what_its_undo_removes(auth_client, seed_user):
+    """The control: the press's own act, before any other line shows the transfer."""
+    savings, _ = _pressed(seed_user)
 
-    def test_it_opens_on_matched_and_says_a_press_made_it(self, auth_client, seed_user):
-        """Its card, its Undo note and its confirmation, on Savings' page."""
-        savings = _handed_to_savings(seed_user)
-        (transfer,) = transfers_of(seed_user)
+    action, match_id = _undo_on(auth_client, seed_user["account"])
 
-        page = _explained(auth_client, savings)
+    assert ask(auth_client, action, match_id=match_id).groups == _it_goes(
+        f"Transfer to {savings.name}",
+    )
 
-        assert '<span class="rec-ink-verb">Matched</span>' in page
-        assert '<span class="rec-ink-verb">Transferred</span>' not in page
-        assert f"{_HANDED_NOTE}<div>{transfer.name}</div>" in page
-        assert _HANDED_CONFIRM in page
-        assert "this match created" not in page
 
-    def test_pressing_its_undo_says_what_went_and_who_made_it(self, auth_client, seed_user):
-        """The page's own form, posted: the transfer goes and the receipt says a press made it.
+def test_the_act_handed_it_says_the_same_and_does_it(auth_client, seed_user):
+    """Savings' act, which matched the transfer and is now the last line to show it."""
+    savings = _handed_to_savings(seed_user)
+    action, match_id = _undo_on(auth_client, savings)
 
-        Scraped rather than composed, as ``test_the_settled_tabs`` presses
-        its Undo: the action carries the tab, and a case that rebuilt it
-        would grade the route while the card pointed somewhere else.
-        """
-        savings = _handed_to_savings(seed_user)
-        page = _explained(auth_client, savings)
-        action, match_id = re.search(
-            r'<form method="post" action="([^"]*release[^"]*)"'
-            r'.*?name="match_id" value="(\d+)"',
-            page,
-        ).groups()
+    asked = ask(auth_client, action, match_id=match_id)
+    assert asked.groups == _it_goes("Transfer from Checking")
+    receipt = " ".join(press(auth_client, asked).get_data(as_text=True).split())
+    db.session.expire_all()
 
-        response = auth_client.post(
-            action.replace("&amp;", "&"),
-            data={"csrf_token": "x", "match_id": match_id},
-            follow_redirects=True,
-        )
-        db.session.expire_all()
-
-        assert response.status_code == 200
-        assert transfers_of(seed_user) == EMPTY_LIST
-        assert not matches()
-        receipt = " ".join(response.get_data(as_text=True).split())
-        assert (
-            "It also removed the 1 transfer(s) made by a Transfer press, "
-            "worth +500.00: that match was the last statement line still "
-            "matched to each."
-        ) in receipt
-        assert "row(s) that match had created" not in receipt
+    assert "Match undone. Transfer from Checking ($500.00) is removed." in receipt
+    assert transfers_of(seed_user) == EMPTY_LIST
+    assert not matches()

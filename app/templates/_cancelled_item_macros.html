@@ -35,8 +35,9 @@
     `refusal`: why it may not be planned again, or none
     (`planned_rows_books.revert_refusal`).  `planned`: its own amount, and
     `carried` what an earlier envelope adds to it.  `leg_account_id`: the
-    transfer side the card was opened from, or none. -#}
-{% macro cancelled_card(item, noun, refusal, url, target_id, form_id, planned, period_label, carried=none, leg_account_id=none) %}
+    transfer side the card was opened from, or none.  `says_it_is_the_popup`: a transfer's
+    save is told where it came from (`TransferUpdateSchema.from_popup`). -#}
+{% macro cancelled_card(item, noun, refusal, url, target_id, form_id, planned, period_label, carried=none, leg_account_id=none, says_it_is_the_popup=false) %}
 {{ way_back(refusal, "Undo cancel", "status_id", STATUS_PROJECTED, url, target_id, form_id) }}
 <p class="small mb-2">
   This {{ noun }} is cancelled, so it counts for nothing.
@@ -47,10 +48,11 @@
       hx-target="#{{ target_id }}"
       hx-swap="innerHTML"
       hx-disabled-elt="#{{ form_id }} button[type=submit], button[form='{{ form_id }}']">
-  {#- The optimistic-locking pin, then that this card names no bank line, since
-      a cancelled item holds no payment: the planned card's two. -#}
+  {#- The optimistic-locking pin. -#}
   <input type="hidden" name="version_id" value="{{ item.version_id }}">
-  <input type="hidden" name="shown_lines" value="">
+  {% if says_it_is_the_popup %}
+  <input type="hidden" name="from_popup" value="true">
+  {% endif %}
   {% if leg_account_id %}
   <input type="hidden" name="leg_account_id" value="{{ leg_account_id }}">
   {% endif %}

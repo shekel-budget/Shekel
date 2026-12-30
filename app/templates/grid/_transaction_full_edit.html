@@ -2,7 +2,7 @@
 {% from "_due_date_box.html" import due_date_box %}
 {% from "_money_macros.html" import carried_in_lines, money %}
 {% from "_paid_item_macros.html" import row_undo_question, undo_control %}
-{% from "_withdrawal_macros.html" import page_refusal_banner, shown_line_ids %}
+{% from "grid/_refusal_banner.html" import page_refusal_banner %}
 {% from "grid/_grid_row_macros.html" import says_its_paycheck %}
 {# Anchored action card -- renders inside the #txn-popover container
    (rebuild decision 2, docs/design/grid_audit.md): ONE card replaces
@@ -97,7 +97,7 @@
     undo goes through: once that row is paid the undo is refused, and
     `carried_on` names a later one. -#}
 {% set undone_carry = carried_on if carried_on and carried_on.target.id == txn.rolled_into_id else none %}
-{#- The card's root carries an id because a press refused as out of date
+{#- The card's root carries an id because a delete refused as out of date
     REDRAWS it whole, retargeted here (ruling R-CC128, "Redraw all");
     `card_id` is the route's one spelling of it. -#}
 <div class="txn-full-edit-content" id="{{ card_id }}" {{ says_its_paycheck(shown_in) }}>
@@ -132,10 +132,9 @@
   {{ undo_control(
        undo, row_undo_question(txn, undo, budgets[txn.id], undone_carry, none),
        url_for('transactions.update_transaction', txn_id=txn.id),
-       cell_id, form_id, refused="undo") }}
+       cell_id, form_id) }}
   <form id="{{ form_id }}">
     <input type="hidden" name="version_id" value="{{ txn.version_id }}">
-    <input type="hidden" name="shown_lines" value="{{ shown_line_ids(undo.matched) }}">
   </form>
   {% include "grid/_unplanned_panel.html" %}
   {% elif undo %}
@@ -288,12 +287,6 @@
        txn.version_id and short-circuits with 409 when the form is
        stale (commit C-18 / F-010). #}
     <input type="hidden" name="version_id" value="{{ txn.version_id }}">
-    {#- **This card NAMES no bank line** (plan step credit_card:CC-5-4a-5,
-        rulings R-CC81 / R-CC127), and says so: only a paid row holds a
-        payment (step#6229), so nothing saved here frees one unless the page
-        is out of date, which this field's empty value is how the save
-        learns. -#}
-    <input type="hidden" name="shown_lines" value="">
     {# The DEFINITION's pin too, for a placed row: its price, name, category
        and flags are edited here and live there, so a save that touches only
        them bumps the definition's counter and not the row's (plan step

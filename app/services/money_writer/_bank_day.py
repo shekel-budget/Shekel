@@ -65,7 +65,7 @@ def state_bank_day(days: Mapping[int, SettleDay | None]) -> frozenset[int]:
             record.account_id, day.day, about=which_payment(transfer_of(record)),
         )
     for record, day in changed:
-        _write(record, day)
+        write_day(record, day)
     written = [record for record, _ in changed] + _end_the_ticks_it_denies(stated, changed)
     # After both sides: writing the second may read, and so save, the first.
     for record in written:
@@ -173,7 +173,7 @@ def _end_the_ticks_it_denies(
     return denied
 
 
-def _write(record: TransactionEntry, day: SettleDay | None) -> None:
+def write_day(record: TransactionEntry, day: SettleDay | None) -> None:
     """Write *day* on *record*, and end what it says of a balance that *day* denies.
 
     Args:

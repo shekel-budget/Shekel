@@ -21,6 +21,7 @@ from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_acts, 
 from tests._ledger_rows import a_transaction
 from tests._statement_forms import reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
+from tests._undo_question import ask
 from tests.test_routes._reconcile_page import (
     CARD_PAYMENT,
     a_skipped_line,
@@ -155,13 +156,12 @@ class TestTheOwnershipRefusalIsPairedWithTheURLStillRouting:
     def test_the_release_url_still_routes_for_the_owner(self, auth_client, seed_user):
         """The pairing: the same URL answers for the account's owner.
 
-        A body naming no match is refused by the schema and redirected with a
-        flash, which is a 302 -- what this asserts is that the URL RESOLVES,
-        which is the only thing the refusal above could otherwise be.
+        A body naming no match is told so on a page of its own, which is a 200
+        -- what this asserts is that the URL RESOLVES, which is the only thing
+        the refusal above could otherwise be.
         """
-        assert auth_client.post(
-            release_url(seed_user["account"].id), data={"csrf_token": "x"},
-        ).status_code == 302
+        asked = ask(auth_client, release_url(seed_user["account"].id))
+        assert asked.refusal is not None
 
     def test_the_unskip_door_is_404_for_an_account_that_is_not_yours(
         self, auth_client, _someone_elses_account,

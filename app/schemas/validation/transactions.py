@@ -198,13 +198,6 @@ class TransactionUpdateSchema(BaseSchema):
     # only for two or more, ruling **R-CC34**), so a one-account form posts nothing here
     # and ``_normalize_empty_inputs`` drops an empty select.
     tender_account_id = RowId()
-    # The bank lines the popover's withdrawal captions NAMED (plan step
-    # ``credit_card:CC-5-4a-5``, rulings **R-CC81** / **R-CC127**): posted on
-    # every popover Save, empty when they name none, so the act a Save reaches
-    # can refuse a press whose page was out of date.  Absent from the grid's
-    # quick edit, whose door then names nothing.  ``allow_none`` is presence:
-    # :class:`~app.schemas.validation._helpers.ShownIds` says why.
-    shown_lines = ShownIds(allow_none=True)
     # Which button was pressed (step#5160): Paid and Received save the boxes as
     # Save does, then settle the row; Credit saves them, then puts it on a
     # card; Undo takes a paid row's payment away and saves the item's boxes.
@@ -446,12 +439,10 @@ class TransactionReopenSchema(BaseSchema):
 class TransactionDeleteSchema(BaseSchema):
     """What a row's delete dialog NAMED, sent back as the DELETE's query string.
 
-    Plan step ``credit_card:CC-5-4a-5``.  The bank lines the dialog's clause
-    named (ruling **R-CC127**), and the purchases its question counted (ruling
-    **R-CC131**, developer 2026-10-04, "Refuse and redraw": *"The dialog also
-    sends back the purchases it named. At 10:02 they differ, so nothing is
-    deleted"*).  ``allow_none`` on both is presence: :class:`ShownIds` says
-    why, and a dialog naming no purchase posts the field empty.
+    The purchases its question counted (ruling **R-CC131**, developer 2026-10-04,
+    "Refuse and redraw": *"The dialog also sends back the purchases it named. At
+    10:02 they differ, so nothing is deleted"*).  ``allow_none`` is presence:
+    :class:`ShownIds` says why, and a dialog naming no purchase posts the field empty.
     """
 
     @pre_load
@@ -459,5 +450,4 @@ class TransactionDeleteSchema(BaseSchema):
         """Map an empty field to ``None``: a dialog that named nothing."""
         return _normalize_empty_inputs(self, data)
 
-    shown_lines = ShownIds(allow_none=True)
     shown_purchases = ShownIds(allow_none=True)

@@ -1,7 +1,7 @@
 """one recurring expense may take a paycheck's one-time expenses, and each says if it does
 
 Revision ID: a7c4e19d5b26
-Revises: e94b7c1d5a38
+Revises: a27c4e9b1f83
 Create Date: 2026-12-29
 
 step#6129, task#7576 (ruling#7565, ruling#7566, and the card's decisions)::
@@ -41,7 +41,7 @@ revision = "a7c4e19d5b26"
 # ``dev``'s newest when this was written, 2026-12-29 (one head).  Another lane landing a
 # revision first makes two heads, which git merges cleanly and ``flask db upgrade`` refuses:
 # re-point this at the measured head as the last edit before the pull request.
-down_revision = "e94b7c1d5a38"
+down_revision = "a27c4e9b1f83"
 branch_labels = None
 depends_on = None
 

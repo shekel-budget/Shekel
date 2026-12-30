@@ -17,7 +17,6 @@ from app.schemas.validation._helpers import (
     BaseSchema,
     PopupAct,
     RowId,
-    ShownIds,
     _NON_NEGATIVE_MONETARY,
     _normalize_empty_inputs,
     _without_the_undone_payment,
@@ -457,11 +456,10 @@ class TransferUpdateSchema(BaseSchema):
         validate=_NON_NEGATIVE_MONETARY,
     )
 
-    # The bank lines the popover's withdrawal captions NAMED (plan step
-    # ``credit_card:CC-5-4a-5``, ruling **R-CC127**): posted on every popover
-    # Save, empty when they name none.  ``allow_none`` is presence:
-    # :class:`~app.schemas.validation._helpers.ShownIds` says why.
-    shown_lines = ShownIds(allow_none=True)
+    # The popup's word that it is where the press came from, and not the grid's quick
+    # edit: a press refused because the popup was out of date, or lacked a question,
+    # is answered by drawing it again (ruling **R-CC128**).
+    from_popup = fields.Boolean()
 
     # Which button was pressed (step#5160):
     # ``TransactionUpdateSchema.act``'s twin.  No Credit: a transfer goes on no

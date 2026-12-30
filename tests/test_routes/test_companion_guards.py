@@ -494,7 +494,7 @@ class TestCompanionBlockedTransactionRoutes:
         )
         assert auth_client.post(f"/transactions/{txn.id}/mark-done").status_code == 200
         db.session.expire_all()
-        press = {"act": "undo", "version_id": str(txn.version_id), "shown_lines": ""}
+        press = {"act": "undo", "version_id": str(txn.version_id)}
         door = f"/transactions/{txn.id}"
 
         comp = sign_in_seed_companion(app)
@@ -518,7 +518,7 @@ class TestCompanionBlockedTransactionRoutes:
             f"/transfers/instance/{xfer.id}/mark-done",
         ).status_code == 200
         db.session.expire_all()
-        press = {"act": "undo", "version_id": str(xfer.version_id), "shown_lines": ""}
+        press = {"act": "undo", "version_id": str(xfer.version_id)}
         door = f"/transfers/instance/{xfer.id}"
 
         comp = sign_in_seed_companion(app)

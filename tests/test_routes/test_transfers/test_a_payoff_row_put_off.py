@@ -22,9 +22,7 @@ browser drive of this task reached the full edit alone.
 **Cancel puts the payment off.**  Only Projected rows are unpaid
 (:func:`app.services.balance_at.unpaid`), so a cancelled payoff row pays
 nothing and the next paycheck's row pays what the card still owes.  Cancel and
-Paid post what the popover's buttons post bar ``shown_lines``, which Paid sends
-through ``hx-include``: they post what the grid's one-click Mark Paid posts, the
-leg alone.
+Paid post what the grid's one-click Mark Paid posts, the leg alone.
 """
 
 from decimal import Decimal

@@ -42,7 +42,7 @@ from app.services.cash_ledger import (
     carries_by_key,
     own_amounts_by_key,
 )
-from app.services.money_moved import purchases_of
+from app.services.money_moved import NamedMatch, matches_of, purchases_of
 from app.services.pay_calendar import DerivedPeriod, FiledRow
 from app.services.paycheck_leftover_service import paycheck_answer
 from app.services.scenario_resolver import get_baseline_scenario
@@ -135,9 +135,8 @@ def render_full_edit(txn, *, page_refusal):
 
     **ONE render for the popover's GET and for its REDRAW** (plan step
     ``credit_card:CC-5-4a-5``, ruling **R-CC128**, developer 2026-10-04,
-    "Redraw all"): a press the popover sends that is refused as out of date
-    -- by the removal act over the bank lines (ruling **R-CC127**), or by the
-    row delete over its dialog's purchases (ruling **R-CC131**) -- answers
+    "Redraw all"): a delete refused as out of date, over its dialog's
+    purchases (ruling **R-CC131**), answers
     with this same card, drawn from what is true now, with the refusal above
     it, so every box and every caption on the redrawn card, and what it posts
     back, come from one moment.  Two
@@ -243,9 +242,9 @@ def render_full_edit(txn, *, page_refusal):
         page_refusal=page_refusal,
         # **What a paid row's page says of undoing it** (step#6229): what the
         # act is called, the payment it takes away, the bank line that payment is
-        # matched to, which locks its amount and day (ruling#7314), and why it would
-        # be refused where it would.  ``None`` for a row that is not paid, whose body
-        # is the planned one.
+        # matched to, which locks all of it (ruling#7314, ruling#7558), and why it
+        # would be refused where it would.  ``None`` for a row that is not paid, whose
+        # body is the planned one.
         undo=row_undo(txn, amounts.money[txn.id]),
         # **Why a cancelled row may not be planned again**, or ``None``: the
         # reason its card gives where Undo cancel would stand (ruling#6686),
@@ -344,21 +343,15 @@ def render_full_edit(txn, *, page_refusal):
         delete_refusal=transaction_service.deletion_refusal(
             txn, last_row_of_definition=last_row_of_definition,
         ),
-        # **What deleting it would take back besides the row itself**
-        # (:class:`~app.services.transaction_service.RowDeletion`): the bank
-        # lines whose matches it would empty.  The dialog NAMES them rather
-        # than counting them, because the control destroys records and *"1
-        # bank line"* over a `$793.23` ACH payment is the *"Nothing moved."*
-        # sentence this arc has already shipped once.
-        #
-        # It is the SAME function the door's own verb calls over the SAME row
-        # -- a draft read the row alone while the press also tore down its
-        # payback chain (until task#5693), and an adversarial review measured
-        # a `$200.00` card payment silently un-explained over a dialog naming
-        # no line at all.
+        # **What deleting it would take besides the row itself**
+        # (:class:`~app.services.transaction_service.RowDeletion`), by the SAME
+        # function the door's own verb calls over the SAME row.
         delete_preview=transaction_service.preview_deletion(
             txn, last_row_of_definition=last_row_of_definition,
         ),
+        # The purchases under it that a bank line is matched to, which keep it from
+        # being deleted: the reason stands in the button's place (ruling#7558).
+        matched_purchases=_matched_purchases(txn),
         # Whether a repeating item's month, once deleted, is on its item's page to bring
         # back: the question says how (**ruling#7231**), or that it is for good
         # (**ruling#7240**).
@@ -442,6 +435,45 @@ def _item_controls(txn: Transaction) -> _ItemControls:
             current_user.id, txn.category,
         ),
         card_item=None if kind is None else CARD_ITEM_WORDS[kind],
+    )
+
+
+class _MatchedPurchases(NamedTuple):
+    """The purchases under a row that a bank line is matched to.
+
+    Attributes:
+        count: How many of its purchases are.
+        matches: The matches they are in, each once, by the day their lines posted.
+    """
+
+    count: int
+    matches: tuple[NamedMatch, ...]
+
+    @property
+    def lines(self) -> int:
+        """How many bank lines those matches name."""
+        return sum(len(match.lines) for match in self.matches)
+
+
+def _matched_purchases(txn: Transaction) -> "_MatchedPurchases | None":
+    """Return which of *txn*'s purchases a bank line is matched to, or ``None``.
+
+    Args:
+        txn: The row the card is drawn for.
+
+    Returns:
+        The :class:`_MatchedPurchases`, or ``None`` where no line is matched to any.
+    """
+    found = matches_of([purchase.side.id for purchase in purchases_of(txn)])
+    if not found:
+        return None
+    each_once = {match.match_id: match for match in found.values()}
+    return _MatchedPurchases(
+        count=len(found),
+        matches=tuple(sorted(
+            each_once.values(),
+            key=lambda match: (match.lines[0].posted_on, match.match_id),
+        )),
     )
 
 

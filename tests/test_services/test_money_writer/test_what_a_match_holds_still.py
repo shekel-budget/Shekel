@@ -17,8 +17,11 @@ import pytest
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import money_writer
+from app.services.cash_ledger import account_opening_fact
 from tests._card_charges import groceries_envelope
-from tests._events import bought as purchased, event, matched, matches
+from tests._events import (
+    BankDay, HowKnown, bought as purchased, event, matched, matches, unmatched,
+)
 from tests._plans import day_of
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_entered_day, an_observed_day, typed
@@ -114,5 +117,36 @@ class TestTheDay:
         assert not money_writer.state_bank_day({
             kroger.ref: an_observed_day(day_of(seed_user, 1)),
         })
+
+        _nothing_was_written(kroger, aldi)
+
+
+class TestTheDayBeneath:
+    """``edit`` with the posting day a new bought day gives a purchase under its line."""
+
+    def test_it_is_his_day_again_once_the_match_is_undone(self, seed_user, bought):
+        """Bought and posted a day earlier than he had put down: the page says the line's day."""
+        kroger, _aldi = bought
+        earlier = day_of(seed_user, 0)
+
+        assert money_writer.edit(
+            kroger.ref, own_day=earlier, day_beneath=an_entered_day(earlier),
+        )
+
+        db.session.commit()
+        assert event(kroger.ref).side.bank_day == BankDay(day_of(seed_user, 1), HowKnown.BANK)
+        unmatched(matches()[0])
+        assert event(kroger.ref).side.bank_day == BankDay(earlier, HowKnown.OWNER)
+
+    def test_one_by_the_opening_is_refused_with_all_stated_beside_it(self, seed_user, bought):
+        """Nothing can have posted by the day the account's books opened."""
+        kroger, aldi = bought
+        opened = account_opening_fact(seed_user["account"].id).opened_on
+
+        with pytest.raises(ValidationError):
+            money_writer.edit(
+                kroger.ref, own_day=day_of(seed_user, 0), name="Kroger fuel",
+                day_beneath=an_entered_day(opened),
+            )
 
         _nothing_was_written(kroger, aldi)

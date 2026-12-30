@@ -22,7 +22,6 @@ from app.models.transaction import Transaction
 from app.routes._mobile_card import render_mobile_card
 from app.routes._purchase_form import compose_the_amount, pair_the_posting_day
 from app.routes._refused_press import answer_a_vanished_row
-from app.routes._shown_lines import read_posted
 from app.routes._typed_figure import typed_figure
 from app.enums import CardItemKindEnum
 from app.routes._render_helpers import (
@@ -35,7 +34,6 @@ from app.routes._render_helpers import (
 from app.schemas.validation import (
     EntryCreateSchema,
     EntryUpdateSchema,
-    ShownLinesSchema,
 )
 from app.services import entry_service
 from app.services.balance_at import BalanceContext
@@ -44,10 +42,9 @@ from app.services.card_item import item_kind_of_row
 from app.services.cash_ledger import money_by_key
 from app.services.grid_view_service import card_dom_id
 from app.services.movement_account import owner_accounts, purchase_choices
-from app.services.match_press import OwnerOnly, Press, Shown
 from app.services.money_moved import Share, recorded_for
 from app.services.unplanned_paycheck import unplanned_paycheck
-from app.exceptions import NotFoundError, PageOutOfDate, ValidationError
+from app.exceptions import MatchedToABankLine, NotFoundError, ValidationError
 from app.utils.auth_helpers import (
     get_accessible_transaction,
     get_accessible_transaction_or_deleted,
@@ -70,8 +67,6 @@ answer_a_vanished_row(entries_bp, ROW_NO_LONGER_EXISTS_MSG)
 # Marshmallow schema instances -- reused across requests.
 _create_schema = EntryCreateSchema()
 _update_schema = EntryUpdateSchema()
-# The X's: a DELETE, so what its confirmation named rides the query string.
-_shown_lines_schema = ShownLinesSchema()
 
 # Accepted shape of the ``host`` query param: a short lowercase id-prefix
 # token.  Today the only non-empty value the templates emit is ``tp``
@@ -134,15 +129,12 @@ class _Notice(NamedTuple):
             optimistic-lock check, commit C-18; :func:`_stale_entry_response`),
             ``error`` (why the last submission was refused, the designed
             error-fragment path; :func:`_error_entry_response`), or
-            ``page_refusal`` (:attr:`~app.exceptions.PageOutOfDate.facts`,
-            drawn above the list as it is now; ruling **R-CC128**'s shape,
-            :func:`_refused_entry_response`), or
             ``cash_back_short`` (what was saved leaves a redemption the card's
             cash back does not cover; :func:`_cash_back_notice`).
         value: ``True`` for a conflict; the sentence otherwise.
     """
 
-    name: Literal["conflict", "error", "page_refusal", "cash_back_short"]
+    name: Literal["conflict", "error", "cash_back_short"]
     value: "bool | str"
 
 
@@ -203,10 +195,8 @@ def _render_entry_list(
     # owner's cards, by the row's owner for
     # the pass's reason -- the purchase door gates against ``txn.user_id``
     # (ruling R-CC11), so a companion's refresh carries the owner's picker.
-    # What each purchase's X and CC tick would leave unexplained on the
-    # statement screen, and whether the session's user may be shown it (plan
-    # step ``credit_card:CC-5-4a-5``, rulings **R-CC80** / **R-CC132**), read
-    # off the same row the list is.
+    # The match naming each purchase, and whether the session's user may be shown it
+    # (ruling **R-CC132**), read off the same row the list is.
     purchase_list = entry_service.entry_list_view(
         what_is_drawn(txn, read_pass).part,
         money_by_key([txn], read_pass.amounts())[txn.id],
@@ -268,69 +258,31 @@ def _error_entry_response(
 
 
 def _refused_entry_response(
-    txn: Transaction, exc: ValidationError, host: str,
+    txn: Transaction, exc: ValidationError, name: str, host: str,
 ) -> ResponseReturnValue:
     """Roll back and answer a refused X or edit with the list as it is now.
 
-    :func:`_error_entry_response` for every refusal but one: a press refused
-    because its list named other bank lines than the press would free (ruling
-    **R-CC127**) is drawn with :attr:`~app.exceptions.PageOutOfDate.facts`
-    above the CURRENT list -- whose X and CC captions now name what is true
-    -- so pressing again goes ahead, where the plain sentence's "Reload the
-    page" would send the owner away from a list that is already current.
+    The exception's own words, but for a COMPANION over a purchase matched to a bank
+    line (:class:`~app.exceptions.MatchedToABankLine`): those say to undo the match,
+    which only the account owner can do, and a companion is told that instead (ruling
+    **R-CC132**; ruling#7558).
 
     Args:
         txn: The parent Transaction whose entry list is re-rendered.
         exc: What the service refused the press with.
+        name: What the purchase is called.
         host: The validated host prefix from :func:`_request_host`.
 
     Returns:
         A designed-fragment Flask response tuple at 400.
     """
-    if not isinstance(exc, PageOutOfDate):
-        return _error_entry_response(txn, str(exc), host)
-    db.session.rollback()
-    return designed_error(
-        _render_entry_list(
-            txn, host=host, notice=_Notice("page_refusal", exc.facts),
-        ),
-        400,
-    )
-
-
-def _entry_shown(
-    txn: Transaction, data: dict[str, Any], *, refusal: str,
-) -> Shown:
-    """Return what an X or an edit declares about the bank lines it frees.
-
-    Plan step ``credit_card:CC-5-4a-5``.  The OWNER's list names what each
-    press would free before it -- the X's confirmation, the edit form's CC
-    caption (ruling **R-CC80**) -- and posts those lines back for the removal
-    act to compare (ruling **R-CC127**); a request without the field named
-    none.  A COMPANION's list names no bank
-    line and never could (rulings **R-CC130** / **R-CC132**, developer
-    2026-10-04, "Refuse, shown first"), so its press may free none, refused
-    with *refusal* where it would.  Who pressed is the request's, so it is
-    read here; a companion's posted field is dropped, not read: no companion
-    surface renders it, so a request carrying one is crafted, and the owner's
-    statement is never the companion's to name.
-
-    Args:
-        txn: The purchase's row, on a request the door has already admitted.
-        data: The schema-loaded payload; its ``shown_lines`` is taken out.
-        refusal: The companion's sentence, naming the PURCHASE whose own
-            line the press would free (ruling **R-CC132**'s words): by
-            deleting it, for the X, or by the CC tick moving it onto or off a
-            card, for an edit.
-
-    Returns:
-        A :class:`~app.services.match_press.Shown` or
-        :class:`~app.services.match_press.OwnerOnly`.
-    """
-    shown = read_posted(data).shown
-    if txn.user_id == current_user.id:
-        return shown
-    return OwnerOnly(refusal=refusal)
+    message = str(exc)
+    if isinstance(exc, MatchedToABankLine) and txn.user_id != current_user.id:
+        message = (
+            f"{name} is matched to a line on the bank statement, so only the account "
+            "owner can change or delete it."
+        )
+    return _error_entry_response(txn, message, host)
 
 
 def _gone_entry_list_response(
@@ -650,8 +602,6 @@ def create_entry(txn_id):
             records_a_refund=data.pop("direction") == entry_service.REFUND,
         ),
     )
-    # **No press**: an add frees no bank line, since no match names the
-    # purchase it writes.
     try:
         # The list draws this sentence where its Add form would stand, so only
         # a stale page or a crafted post reaches it (step#1038).
@@ -686,36 +636,30 @@ def create_entry(txn_id):
 
 
 def _execute_entry_update(
-    entry_id: int, txn: Transaction, data: dict[str, Any], host: str,
-    shown: Shown,
+    entry: Share, txn: Transaction, data: dict[str, Any], host: str,
 ) -> ResponseReturnValue:
     """Run the entry update + commit, translating service outcomes to HTTP.
 
     ``StaleDataError`` at flush -> 409 conflict entry list; an
     ``IntegrityError`` -> the refused reference's 400
     (:func:`_refused_reference_response`); ``NotFoundError`` /
-    ``ValidationError`` -> 400, a list out of date drawn as it is now
-    (:func:`_refused_entry_response`).  On success, the
+    ``ValidationError`` -> 400 (:func:`_refused_entry_response`).  On success, the
     shared mutation response (refreshed entry list + OOB cell on the
     popover surface + ``balanceChanged``).  Extracted so
     ``update_entry`` keeps only its ownership guards + form validation;
     this owns the service-call/commit/error-translation tail (the
     ``transfers._execute_transfer_update`` precedent).  ``host`` is the
-    validated surface prefix from :func:`_request_host`; ``shown`` is what
-    the edit form named (:func:`_entry_shown`).
+    validated surface prefix from :func:`_request_host`.
     """
     # Read before the write: a failed flush expires the row, and the session
     # answers no read until it is rolled back.
     txn_id = txn.id
     try:
-        with Press(shown) as one_save:
-            entry_service.update_entry(
-                entry_id, current_user.id, press=one_save, **data,
-            )
+        entry_service.update_entry(entry.side.id, current_user.id, **data)
         db.session.commit()
     except StaleDataError:
         logger.info(
-            "Stale-data conflict on update_entry id=%d", entry_id,
+            "Stale-data conflict on update_entry id=%d", entry.side.id,
         )
         return _stale_entry_response(txn, host)
     except IntegrityError:
@@ -723,7 +667,7 @@ def _execute_entry_update(
     except NotFoundError as exc:
         return _error_entry_response(txn, str(exc), host, status=404)
     except ValidationError as exc:
-        return _refused_entry_response(txn, exc, host)
+        return _refused_entry_response(txn, exc, entry.name, host)
 
     return _entry_mutation_response(txn, host)
 
@@ -761,16 +705,6 @@ def update_entry(txn_id, entry_id):
         )
 
     data = _update_schema.load(request.form)
-    # What the form's CC caption named, taken out of the fields before they
-    # reach the door (plan step ``credit_card:CC-5-4a-5``).
-    shown = _entry_shown(
-        txn, data,
-        refusal=(
-            f"{entry.name} is matched to a line on the bank "
-            "statement, so only the account owner can move it onto or off a "
-            "card."
-        ),
-    )
 
     # Stale-form check (commit C-18 / F-010).
     submitted_version = data.pop("version_id", None)
@@ -787,7 +721,7 @@ def update_entry(txn_id, entry_id):
         return _error_entry_response(txn, refusal, host, status=422)
 
     pair_the_posting_day(data, entry)
-    return _execute_entry_update(entry_id, txn, data, host, shown)
+    return _execute_entry_update(entry, txn, data, host)
 
 
 @entries_bp.route(
@@ -816,54 +750,17 @@ def delete_entry(txn_id, entry_id):
     (``_refusals._reject_settlement_record``).  Each names its row and prints
     its dollars (ruling **R-CC98**; review 6, M3).
 
-    **The X names what it frees first, and sends it back** (plan step
-    ``credit_card:CC-5-4a-5``, rulings **R-CC80** / **R-CC127**): the
-    owner's confirmation names the bank lines the press would leave
-    unexplained -- the purchase's own -- and posts them as the DELETE's query string; a press
-    whose list is out of date is refused and the list drawn as it is now
-    (:func:`_refused_entry_response`).  A companion's X is withheld over a
-    purchase whose own line it would free, and a companion's press that
-    would free one anyway is refused (ruling **R-CC132**,
-    :func:`_entry_shown`).
+    A purchase matched to a bank line is one of them (ruling#7558): its list draws a
+    lock where the X stood, so a page older than the match alone reaches it
+    (:func:`_refused_entry_response`).
     """
     target = _accessible_txn_and_entry(txn_id, entry_id)
     if target is None:
         return "Not found", 404
     txn, entry = target
     host = _request_host()
-    errors = _shown_lines_schema.validate(request.args)
-    if errors:
-        return _error_entry_response(
-            txn, flatten_schema_errors(errors), host, status=422,
-        )
-    shown = _entry_shown(
-        txn, _shown_lines_schema.load(request.args),
-        refusal=(
-            f"{entry.name} is matched to a line on the bank "
-            "statement, so only the account owner can delete it."
-        ),
-    )
-    return _execute_entry_delete(entry_id, txn, host, shown)
-
-
-def _execute_entry_delete(
-    entry_id: int, txn: Transaction, host: str, shown: Shown,
-) -> ResponseReturnValue:
-    """Run the entry delete + commit, translating service outcomes to HTTP.
-
-    :func:`_execute_entry_update`'s sibling, split from :func:`delete_entry`
-    at plan step ``credit_card:CC-5-4a-5`` -- whose posted-lines read gave
-    that handler one return past pylint's ceiling -- on the same precedent:
-    the handler keeps its ownership guard and form validation, this owns the
-    service call, the commit and the error translation.  ``shown`` is what
-    the X's confirmation named (:func:`_entry_shown`).
-    """
-    # Read before the write: a failed flush expires the row, and the session
-    # answers no read until it is rolled back.
-    txn_id = txn.id
     try:
-        with Press(shown) as one_save:
-            entry_service.delete_entry(entry_id, current_user.id, press=one_save)
+        entry_service.delete_entry(entry_id, current_user.id)
         db.session.commit()
     except StaleDataError:
         logger.info(
@@ -876,6 +773,6 @@ def _execute_entry_delete(
         db.session.rollback()
         return str(exc), 404
     except ValidationError as exc:
-        return _refused_entry_response(txn, exc, host)
+        return _refused_entry_response(txn, exc, entry.name, host)
 
     return _entry_mutation_response(txn, host)

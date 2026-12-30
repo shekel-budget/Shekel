@@ -57,7 +57,6 @@ from app.services.transfer_service._ownership import (
     _get_owned_period,
 )
 from app.services.transfer_service._payoff_move import put_a_payoff_off
-from app.services.match_press import Press
 from app.services.row_valuation import settled_figure
 from app.services.status_seam import (
     correction_record,
@@ -228,8 +227,7 @@ def _dispatch_settle(
 
 
 def _apply_remaining_fields(
-    transfer: Transfer, updates: "dict[str, object]", *,
-    stated: PairDays, press: Press | None,
+    transfer: Transfer, updates: "dict[str, object]", *, stated: PairDays,
 ) -> None:
     """Apply every field a SETTLE does not own.
 
@@ -252,7 +250,6 @@ def _apply_remaining_fields(
         updates: The kwargs left for this function to apply.
         stated: The days by side this change states, as its verb admitted
             them -- empty after a settle, which consumed them.
-        press: The save's press, or ``None`` (:func:`update_transfer`).
 
     Note:
         It takes no ``user_id``: the two ownership refusals it used to make now
@@ -327,7 +324,6 @@ def _apply_remaining_fields(
     ):
         apply_status_to_all_three(
             transfer, new_status_id, stated=stated, settlement=correction,
-            press=press,
         )
 
     # ── category_id ────────────────────────────────────────────────
@@ -447,9 +443,7 @@ def _reject_unowned_references(
         _get_owned_category(updates["category_id"], user_id)
 
 
-def _apply_transfer_updates(
-    transfer_id, user_id, updates, *, settle_only=False, press=None,
-):
+def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False):
     """Apply *kwargs* to a transfer and its sides' records; report the settle's answer.
 
     **The body both public doors share** -- :func:`update_transfer`, which takes
@@ -475,8 +469,6 @@ def _apply_transfer_updates(
             returning ``False`` to say it had booked nothing.  A caller that
             genuinely means "edit these fields on a settled transfer" says so by
             calling :func:`update_transfer`.
-        press: The save's press, or ``None`` (:func:`update_transfer`); a
-            settle needs none, since it takes no payment out of a match.
     """
     transfer = _get_transfer_or_raise(transfer_id, user_id)
     # The transfer's SHAPE, read before any write for the reason the
@@ -660,12 +652,10 @@ def _apply_transfer_updates(
     else:
         remaining = updates
 
-    _apply_remaining_fields(
-        transfer, remaining, stated=stated, press=press,
-    )
+    _apply_remaining_fields(transfer, remaining, stated=stated)
     record_the_answers(transfer, updates)
     for row in put_off:
-        apply_status_to_all_three(row, updates["status_id"], press=press)
+        apply_status_to_all_three(row, updates["status_id"])
 
     # The aggregate's lock -- the transfer's counter moving when a side's
     # record or day moved and the transfer did not -- is the status seam's
@@ -783,7 +773,7 @@ def settle_transfer(
     return corrected
 
 
-def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
+def update_transfer(transfer_id, user_id, **kwargs):
     """Update a transfer and its sides' records.
 
     A side's record is written by the one writer
@@ -941,9 +931,6 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
     Args:
         transfer_id: The primary key of the transfer to update.
         user_id:     The expected owner (defense-in-depth).
-        press:       The save's press over the bank lines the door's page
-                     named, or ``None`` when it named nothing
-                     (``match_press.Press``, R-CC127, R-CC135).
         **kwargs:    The fields to update; see "Accepted kwargs" above.
                      Any key not listed there is silently ignored.
 
@@ -955,6 +942,9 @@ def update_transfer(transfer_id, user_id, *, press=None, **kwargs):
             belong to user_id.
         ValidationError: If validation fails (non-positive amount,
             wrong period owner, data integrity issues).
+        MatchedToABankLine: If a bank line is matched to either side and the update
+            would change what it says: the figure, that side's day, or that the money
+            moved.
     """
-    xfer, _ = _apply_transfer_updates(transfer_id, user_id, kwargs, press=press)
+    xfer, _ = _apply_transfer_updates(transfer_id, user_id, kwargs)
     return xfer

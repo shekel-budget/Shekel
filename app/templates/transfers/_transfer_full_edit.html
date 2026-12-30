@@ -2,7 +2,7 @@
 {% from "_cancelled_item_macros.html" import cancelled_card %}
 {% from "_due_date_box.html" import due_date_box %}
 {% from "_opening_question.html" import opening_in_popup %}
-{% from "_withdrawal_macros.html" import page_refusal_banner %}
+{% from "grid/_refusal_banner.html" import page_refusal_banner %}
 {% from "grid/_grid_row_macros.html" import says_its_paycheck %}
 {# Transfer full edit popover -- renders inside #txn-popover container.
    Contains amount, status, category, notes, and quick status action buttons.
@@ -73,7 +73,7 @@
        xfer, "transfer", set_back_refusal,
        url_for('transfers.update_transfer', xfer_id=xfer.id),
        target_id, form_id, budgets[xfer.id], period.label,
-       leg_account_id=leg_account_id) }}
+       leg_account_id=leg_account_id, says_it_is_the_popup=true) }}
   {% else %}
   <form hx-patch="{{ url_for('transfers.update_transfer', xfer_id=xfer.id) }}"
         id="{{ form_id }}"
@@ -85,10 +85,9 @@
        xfer.version_id and short-circuits with 409 when the form is
        stale (commit C-18). #}
     <input type="hidden" name="version_id" value="{{ xfer.version_id }}">
-    {#- **This card NAMES no bank line** (plan step credit_card:CC-5-4a-5,
-        ruling R-CC127), and says so: only a paid transfer holds payments
-        (step#6229). -#}
-    <input type="hidden" name="shown_lines" value="">
+    {#- This is the popup (`TransferUpdateSchema.from_popup`): a press refused
+        because it was out of date, or lacked a question, draws it again. -#}
+    <input type="hidden" name="from_popup" value="true">
 
     {# Pass leg_account_id so the transfer route handler renders the
        leg's grid cell rather than the transfers page's cell.  Only

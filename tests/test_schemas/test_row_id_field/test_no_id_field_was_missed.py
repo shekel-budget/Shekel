@@ -11,6 +11,7 @@ from marshmallow import ValidationError, fields
 
 from app.enums import BusinessDayShiftEnum
 from app.schemas.validation import (
+    TransactionDeleteSchema,
     _helpers,
     _pay_rhythm,
     accounts,
@@ -275,8 +276,8 @@ class TestNoIdFieldWasMissed:
             answer = BalanceAnswer(12, already_in)
             assert field.deserialize(answer.posted) == answer
 
-    def test_the_shown_lines_field_is_strict_about_the_ids_it_carries(self):
-        """``ShownIds`` names BANK LINES and is graded like every row id.
+    def test_the_shown_ids_field_is_strict_about_the_ids_it_carries(self):
+        """``ShownIds`` names PURCHASES and is graded like every row id.
 
         :meth:`test_the_destination_field_is_strict_about_the_id_it_carries`'s
         terms (plan step ``credit_card:CC-5-4a-5``): listed as a non-integer
@@ -284,9 +285,9 @@ class TestNoIdFieldWasMissed:
         here -- each comma-separated part is read exactly as ``RowId`` reads
         one, in any position.
 
-        It matters because the ids are what the removal act compares a press
-        against (ruling **R-CC127**): a laxer reading would let ``'007'`` name
-        line 7, so a crafted press could claim to have shown a line its page
+        It matters because the ids are what a row's delete compares its press
+        against (ruling **R-CC131**): a laxer reading would let ``'007'`` name
+        purchase 7, so a crafted press could claim to have shown one its page
         never named.
         """
         field = _helpers.ShownIds()
@@ -306,17 +307,18 @@ class TestNoIdFieldWasMissed:
         assert field.deserialize("12") == frozenset({12})
         assert field.deserialize("12,7,12") == frozenset({7, 12})
 
-    def test_an_empty_shown_lines_loads_as_present(self):
+    def test_a_dialog_that_named_nothing_loads_as_present(self):
         """``""`` is a page that named nothing -- PRESENT, as ``None`` -- and absence stays
         absence.
 
         The difference :class:`~app.schemas.validation._helpers.ShownIds`'
-        ``allow_none`` exists for (review finding H1's schema cases): a full
-        popover posts the field empty, the grid's one-click posts none, and
-        ``routes._shown_lines.read_posted`` reads the two differently.
+        ``allow_none`` exists for (review finding H1's schema cases): a
+        dialog that counted no purchase posts the field empty, a request no
+        dialog made posts none, and ``delete_transaction`` reads the two
+        differently.
         """
-        schema = _helpers.ShownLinesSchema()
-        assert schema.load({"shown_lines": ""}) == {"shown_lines": None}
+        schema = TransactionDeleteSchema()
+        assert schema.load({"shown_purchases": ""}) == {"shown_purchases": None}
         assert schema.load({}) == EMPTY_DICT
 
     def test_the_reviewed_row_field_is_strict_about_the_ids_it_carries(self):

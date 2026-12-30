@@ -67,7 +67,6 @@ from app.schemas.validation._helpers import (
     EFFECTIVE_DATE_MAX,
     EFFECTIVE_DATE_MIN,
     PopupAct,
-    ShownLinesSchema,
     form_payload,
 )
 from app.schemas.validation._leftover import (
@@ -301,7 +300,6 @@ __all__ = [
     "SalaryProfileUpdateSchema",
     "SavingsGoalCreateSchema",
     "SavingsGoalUpdateSchema",
-    "ShownLinesSchema",
     "TemplateCreateSchema",
     "TemplateLeftoverSchema",
     "TemplateUpdateSchema",

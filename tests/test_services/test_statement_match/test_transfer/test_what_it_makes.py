@@ -229,13 +229,8 @@ class TestTheMatchAndItsRecord:
         (accepted,) = accepted_acts(seed_user)
         assert accepted.match_id == made.match_id
 
-    def test_the_act_records_the_transfer_at_the_revision_it_left(self, seed_user):
-        """task#5267's record, handed the revision read after the settle's flush.
-
-        Read back after the commit: the transfer's revision now is the one
-        the record holds, so nothing after the read moved it, and the settle
-        is not mistaken for an edit.
-        """
+    def test_the_act_records_the_transfer_as_changed_by_nobody(self, seed_user):
+        """task#5267's record: paying it is the press's own write."""
         savings = a_savings(seed_user)
         line = a_transfer_line(seed_user)
 
@@ -246,26 +241,7 @@ class TestTheMatchAndItsRecord:
         (record,) = made_by(line.id)
         (transfer,) = transfers_of(seed_user)
         assert record.what == Plan(transfer.id, is_transfer=True)
-        assert record.version == transfer.version_id
-
-    def test_the_act_records_its_definitions_revision_beside_the_transfers(self, seed_user):
-        """task#5699: the one-time definition's revision as the act left it, read back.
-
-        Read after the commit, as the transfer's is: the definition's
-        revision now is the one the record holds, so nothing the act wrote
-        after the read moved it.
-        """
-        savings = a_savings(seed_user)
-
-        line = a_transfer_line(seed_user)
-
-        make_transfer(seed_user, line, savings)
-        db.session.commit()
-        db.session.expire_all()
-
-        (record,) = made_by(line.id)
-        (definition,) = definitions_of(seed_user)
-        assert record.definition_version == definition.version_id
+        assert record.by_hand_at is None
 
     def test_the_receipt_value_reads_what_was_written(self, seed_user):
         """The figure is Checking's movement, signed as its bank signs it: -500.00."""

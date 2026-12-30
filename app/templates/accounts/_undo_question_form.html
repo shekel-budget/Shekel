@@ -1,0 +1,11 @@
+{# THE BUTTON THAT DOES WHAT THE QUESTION SAID, for the dialog and the page alike: the press again,
+   to the same address, with the code of the list just read (`_undo_doors`).  An ordinary form
+   and not htmx's, since it answers with the page it came from.
+
+   Expected context: question, press, about, action. #}
+<form method="post" action="{{ action }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="{{ press.field }}" value="{{ about }}">
+  <input type="hidden" name="asked" value="{{ question.code }}">
+  <button type="submit" class="btn {{ 'btn-danger' if question.is_removal else 'btn-primary' }}">{{ question.button }}</button>
+</form>

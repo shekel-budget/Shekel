@@ -10,12 +10,14 @@ and the transfer's; ``templates/_paid_item_macros.html`` puts them in words.
 **Where the undo would be refused there is no button**, and the reason stands in
 its place: :attr:`RowUndo.refusal` / :attr:`TransferUndo.refusal`
 (``status_seam.undo_refusal``, the doors' own answer), or the bank line the
-payment shares with other items, which no act takes it out of (**ruling#563**).
+payment is matched to.
 
-**What a bank line says of the payment is locked on the page** (**ruling#7314**):
-its amount and the day it moved come from the line it is matched to, so each box
-stays where it is, turned off, and the page says which line and leads to the
-match (:attr:`RowUndo.matched` / :attr:`TransferUndo.matched`).
+**A payment matched to a bank line is the bank's until the match is undone**
+(**ruling#563**): its amount, its day, its account and its being there at all.
+So each box stays where it is, turned off, there is no Undo and no Delete, and
+one line at the top says which bank line and leads to the match, where it is
+undone (**ruling#7314**, **ruling#7558**; :attr:`RowUndo.matches` /
+:attr:`TransferUndo.matches`).
 
 Reads the item and what the caller's pass already priced, and writes nothing.
 """
@@ -28,10 +30,11 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services import match_withdrawal, transfer_legs
+from app.services import transfer_legs
 from app.services.balance_at import BalanceContext
-from app.services.match_withdrawal import MatchWithdrawal
 from app.services.money_moved import (
+    NamedMatch,
+    matches_of,
     movement_figure_for,
     payment_of,
     purchases_of,
@@ -41,7 +44,6 @@ from app.services.planned_and_spent import PlannedAndSpent
 from app.services.status_seam import (
     UndoAct,
     day_on_record,
-    pending_payment_withdrawal,
     undo_act,
     undo_refusal,
 )
@@ -54,25 +56,29 @@ class _Undo:
     Attributes:
         act: What the undo is called on this item.
         refusal: Why the item itself refuses it, or ``None`` when it does not.
-        matched: The bank lines the payment is matched to, on every account it is on, or
-            ``None`` for an item holding no payment.  One read for what the page locks, for
-            the lines the undo's question says it frees and for the field that posts them
-            back (ruling **R-CC127**).
+        matches: The match the payment is in, on each account it is on that has one: none
+            for a payment no bank line is matched to, and for an item holding none.  Two at
+            most, a transfer's, the account it left first.
     """
 
     act: UndoAct
     refusal: str | None
-    matched: MatchWithdrawal | None
-
-    @property
-    def is_shared(self) -> bool:
-        """Return whether the payment shares a bank line, so nothing takes it out."""
-        return self.matched is not None and bool(self.matched.standing)
+    matches: tuple[NamedMatch, ...]
 
     @property
     def is_offered(self) -> bool:
         """Return whether the page has an Undo to press."""
-        return self.refusal is None and not self.is_shared
+        return self.refusal is None and not self.matches
+
+    def on_account(self, account_id: int) -> NamedMatch | None:
+        """Return the match on *account_id*'s statement, or ``None`` when there is none.
+
+        Args:
+            account_id: One of the item's accounts.
+        """
+        return next(
+            (match for match in self.matches if match.account_id == account_id), None,
+        )
 
 
 @dataclass(frozen=True)
@@ -176,7 +182,7 @@ def row_undo(txn: Transaction, money: PlannedAndSpent) -> RowUndo | None:
     return RowUndo(
         act=undo_act(txn),
         refusal=undo_refusal(txn),
-        matched=pending_payment_withdrawal(txn),
+        matches=() if payment is None else tuple(matches_of([payment.side.id]).values()),
         payment=None if payment is None else RowPayment(
             amount=paid,
             moved_on=payment.side.bank_day.civil,
@@ -202,7 +208,6 @@ def transfer_undo(xfer: Transfer, ctx: BalanceContext) -> TransferUndo | None:
     """
     if not xfer.status.is_settled:
         return None
-    # The records of both sides at once: a match names one side's, on its own account.
     payments = [
         payment for leg in transfer_legs.side_legs(xfer)
         if (payment := payment_of(leg)) is not None
@@ -210,12 +215,15 @@ def transfer_undo(xfer: Transfer, ctx: BalanceContext) -> TransferUndo | None:
     days = {
         payment.side.account_id: payment.side.bank_day.civil for payment in payments
     }
+    # Both sides' at once: a match names one side's record, on its own account.
+    matches = matches_of([payment.side.id for payment in payments])
     return TransferUndo(
         act=undo_act(xfer),
         refusal=undo_refusal(xfer),
-        matched=match_withdrawal.pending_for_movements(
-            [payment.side.id for payment in payments],
-        ) if payments else None,
+        matches=tuple(
+            matches[payment.side.id] for payment in payments
+            if payment.side.id in matches
+        ),
         moved=TransferMove(
             left_on=days[xfer.from_account_id],
             reached_on=days[xfer.to_account_id],

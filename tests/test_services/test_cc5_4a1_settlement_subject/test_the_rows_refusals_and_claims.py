@@ -18,7 +18,7 @@ from app.services.statement_match import (
 from app.services.statement_match._claims import unexplained
 from app.services.transaction_service import settle_transaction
 from tests._empty import EMPTY_LIST
-from tests._events import matches
+from tests._events import matches, unmatched
 from tests._explained import lines_explained_on
 from tests._made_transfers import shown_by_the_other_statement
 from tests._match_submission import a_submission
@@ -109,13 +109,11 @@ class TestTheClaimsSeeARowThroughItsPayment:
     def test_undoing_a_matched_payment_leaves_no_act_naming_the_row(
         self, app, seed_user,
     ):
-        """The match goes with the payment, so the bill and the bank's line are both free again.
+        """Its match is undone first, so the bill and the bank's line are both free again.
 
         The bill is planned on Savings, paid from Checking and matched on
-        Checking.  While a revert kept the payment the act outlived it, and
-        the claims held the row back until the act's own Undo; since
-        step#6229 the undo withdraws the act, so nothing claims the row and
-        Savings, the account it is planned on, offers it.
+        Checking.  Once the match and then the payment are undone nothing
+        claims the row, and Savings, the account it is planned on, offers it.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -134,6 +132,8 @@ class TestTheClaimsSeeARowThroughItsPayment:
             _accept(seed_user, checking, [line], [txn])
             assert lines_explained_on(checking.id) == {line.id}
 
+            (match,) = matches()
+            unmatched(match)
             undo_payment(txn)
 
             assert not matches()

@@ -30,10 +30,8 @@ from collections.abc import Iterable
 from app.enums import MovementFigureSourceEnum
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
-from app.services.match_press import OwnerOnly, Press
-from app.services.money_moved import payment_of
+from app.services.money_moved import explained, payment_of
 from app.services.status_seam import (
-    pending_payment_withdrawal,
     recorded_settlement,
     reject_an_undo_of_nothing,
     undo_refusal,
@@ -104,9 +102,8 @@ def _payment_refusal(txn: Transaction) -> str | None:
       Credit takes no envelope (:func:`._credit.mark_as_credit`);
     * **a figure somebody stated**, where the press books the plan's;
     * **a tick in a balance the owner typed**, which the undo drops without a word;
-    * **a bank line**, one shared with another item too
-      (``MatchWithdrawal.names_a_line``): the undo refuses that one itself
-      (``money_writer._bank_line.release``), in words for the owner.
+    * **a bank line**, whose match only the owner can undo.  The undo of the
+      payment refuses it itself (``money_writer._matched``), in words for them.
 
     Args:
         txn: The settled row.
@@ -128,12 +125,9 @@ def _payment_refusal(txn: Transaction) -> str | None:
         return "was closed at an amount somebody entered"
     if payment.side.balance_id is not None:
         return "is counted in a bank balance the account owner typed"
-    if pending_payment_withdrawal(txn).names_a_line:
-        return _MATCHED
+    if explained([payment.side.id]):
+        return "is matched to the bank statement"
     return None
-
-
-_MATCHED = "is matched to the bank statement"
 
 
 def companion_reopen_refusals(
@@ -164,9 +158,6 @@ def companion_reopen_refusals(
 def reopen_for_a_companion(txn: Transaction) -> None:
     """Reopen *txn* for a companion: the one undo, where it is theirs to press.
 
-    The press names nobody's bank line (:class:`~app.services.match_press.OwnerOnly`),
-    so a line the read above could not have seen is still refused by the act.
-
     Args:
         txn: The row, already proven visible to the companion by the door.
 
@@ -180,8 +171,4 @@ def reopen_for_a_companion(txn: Transaction) -> None:
     refusal = companion_reopen_refusal(txn)
     if refusal is not None:
         raise ValidationError(refusal)
-    owners = OwnerOnly(
-        refusal=f"{txn.name} {_MATCHED}, so only the account owner can reopen it.",
-    )
-    with Press(owners) as press:
-        undo_payment(txn, press=press)
+    undo_payment(txn)

@@ -34,9 +34,8 @@ _EVENT_MODELS = frozenset({
 #: and the owner are left out: other models have them, and a name alone cannot say whose is
 #: written.
 _THEIR_COLUMNS = frozenset({
+    "changed_by_hand_at",
     "covers_settlement",
-    "created_definition_version_id",
-    "created_version_id",
     "expense_transfer_id",
     "figure_source_id",
     "income_transfer_id",
@@ -145,7 +144,7 @@ class ShekelMoneyMovedWriteChecker(BaseChecker):
             "shekel-money-moved-write",
             "A purchase, a payment, a transfer's side and what a bank line is matched to have "
             "one writer, app.services.money_writer. Its acts raise the version an open page "
-            "compares, free or keep the matched bank line, and move the balance the money "
+            "compares, refuse what a matched bank line denies, and move the balance the money "
             "was in; a bare write forgets all three. The modules that write a "
             "plan's own column of the same name are listed in the checker.",
         ),

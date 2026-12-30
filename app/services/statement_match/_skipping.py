@@ -638,13 +638,8 @@ def skipped_acts(
     is not a knob, and flexibility nobody asked for is what ``CLAUDE.md`` rule
     13 refuses.
 
-    *The bound itself replaced NO bound at all, on a reason review measured
-    false*: this step first claimed the settled tabs bound because they VALUE
-    every act they render.  :data:`~._accepted_view.REGISTER_LIMIT`'s own
-    docstring and R-GX say the opposite -- the fold reads every act either
-    way, and *what is bounded is what is RENDERED*.  A reason that is wrong
-    about the precedent it cites is worse than none, because the next tab
-    copies it.
+    *The bound itself replaced NO bound at all.*  It is on what is READ, as the settled
+    tabs' has been since step#7253.
 
     Measured 2026-09-04 on the real rendered page: a skip card costs **1,427
     bytes** marginal against about 980 for a settled act (216,637 bytes over

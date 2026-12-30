@@ -33,8 +33,7 @@ and what can be planned toward the one named
 (:func:`app.services.balance_at.statement_choices`), and plans the figure the
 pass reads now: what pays that amount in full by the due date, counting what the
 card's own payment then drops by (**ruling#4195**).  **The page sends back
-the figures it drew**, the shape rulings **R-CC81** and **R-CC127** gave a
-withdrawal's captions: what the door does is compared with what the page said,
+the figures it drew**: what the door does is compared with what the page said,
 and refused where they differ, so a page drawn before another change, and a
 second press of one form, plan nothing.  That holds for a press of any amount:
 two payments dated one day count as one of their sum, so a press lowers each

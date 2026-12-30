@@ -306,7 +306,7 @@ class TestAChargeIsFiledIntoAnEnvelopeOnChecking:
         # The $40.00 the CARD stops recording, and the envelope stays: the owner
         # made it, not the act.
         assert released.removed_cash == Decimal("-40.00")
-        assert released.removed_rows == 1
+        assert len(released.removed) == 1
 
     def test_a_checking_line_goes_into_an_envelope_on_the_card(self, seed_user, card):
         """The other way round: one budget, whichever statement shows the money."""
@@ -375,8 +375,8 @@ class TestANewEnvelopeGoesOnTheAccountThatPaysTheCard:
         )
         db.session.commit()
 
-        assert released.removed_rows == 2
-        assert released.kept_containers == 0
+        assert len(released.removed) == 2
+        assert released.stays == EMPTY_TUPLE
         assert db.session.get(Transaction, created.transaction_id) is None
         assert db.session.get(TransactionTemplate, template_id) is None
         assert _balance(seed_user, card) == _OWED

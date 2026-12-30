@@ -29,10 +29,9 @@ class TestDeleteTransfer:
     (:meth:`test_a_hidden_transfer_is_removed`): an un-archive removes those not owed.
     A PAID one is graded in two other files: ``test_transfer_posting_lifecycle.py``'s
     ``TestDeleteAndRestore::test_hard_delete_settled_reverses_and_pairs_survive_null_links``
-    (the row is gone, and its effect with it) and ``test_cc5_4a3_movement_removal.py``'s
-    ``TestEveryDoorWithdrawsTheActItself`` case
-    ``test_a_hard_transfer_delete_withdraws_the_act_naming_its_leg`` (the statement match
-    its payment was in is withdrawn).
+    (the row is gone, and its effect with it) and
+    ``test_routes/test_an_undo_waits_for_its_match.py``'s ``TestATransfer`` (refused while a
+    bank line is matched to its payment).
 
     Someone else's transfer, live or hidden, is not found, and re-read after a COMMIT
     it is still there as it was (:meth:`test_wrong_user_rejected`,

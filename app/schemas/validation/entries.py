@@ -17,7 +17,6 @@ from app.services.entry_service import CHARGE, REFUND
 from app.schemas.validation._helpers import (
     BaseSchema,
     RowId,
-    ShownIds,
     _normalize_empty_inputs,
 )
 
@@ -177,13 +176,6 @@ class EntryUpdateSchema(BaseSchema):
     # page is the safe direction, where guessing what its box meant moves
     # money).  Read here and dropped (:meth:`drop_the_declaration`).
     tick_drawn = fields.Boolean()
-    # The bank lines the edit form's CC caption NAMED (plan step
-    # ``credit_card:CC-5-4a-5``, rulings **R-CC80** / **R-CC127**): what the
-    # tick frees by moving the purchase out of a match naming it
-    # (task#3142).  Posted by the owner's edit
-    # form, empty when it names none.  ``allow_none`` is presence:
-    # :class:`~app.schemas.validation._helpers.ShownIds` says why.
-    shown_lines = ShownIds(allow_none=True)
 
     # Optimistic-locking pin (commit C-18).
     version_id = RowId(validate=validate.Range(min=1))

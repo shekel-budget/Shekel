@@ -23,6 +23,7 @@ from app.extensions import db
 from app.models.statement_import import StatementImport
 from tests import _csv_builder as build, _ofx_builder as ofx
 from tests._test_helpers import create_account_of_type
+from tests._undo_question import undo
 from tests.test_routes._statement_upload import upload_statement
 
 from ._helpers import _flash_toasts, _placed_on
@@ -234,10 +235,9 @@ class TestACheckingExportsFirstBalanceIsACentOut:
             f"/accounts/{account_id}/statements",
         ).get_data(as_text=True).split())
 
-        auth_client.post(
-            f"/accounts/{account_id}/statements/delete",
-            data={"import_id": _import_named(account_id, "wrong.csv").id},
-            follow_redirects=True,
+        undo(
+            auth_client, f"/accounts/{account_id}/statements/delete",
+            import_id=_import_named(account_id, "wrong.csv").id,
         )
         _category, message = _send("three.csv")
         assert "Nothing has confirmed its stated balance" in message

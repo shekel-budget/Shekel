@@ -4,9 +4,9 @@ Shekel Budget App -- Undo payment on a row on the card, through the doors (task#
 A paid row's page draws one button that takes its payment back (step#6229,
 ruling#6495): the row is Projected and its payment gone, so a later Paid
 leaves checking (ruling#2887).  Its question says which payment goes and what
-the row is after it, and where a match names the payment it names that bank
-line, which the press frees and posts back (rulings R-CC80, R-CC127).  A row
-on a card had a button and a door of its own, "Undo CC", until task#6502.
+the row is after it.  Where the card's bank line is matched to the payment,
+that match is undone first (**ruling#563**, **ruling#7558**).  A row on a card
+had a button and a door of its own, "Undo CC", until task#6502.
 
 **The example**: a $800.00 Groceries row on checking in the paycheck holding
 today, dated today, put on the Visa by the Credit press; the Visa's bank line
@@ -30,14 +30,13 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import transaction_service, transfer_service
 from app.services.balance_at import BalanceContext, cash_balance_at
-from app.services.statement_match import release_match
 from app.utils.dates import display_today
 from app.utils.log_events import EVT_CREDIT_UNMARKED
 from tests._cards import add_card, add_card_by_its_door
 from tests._empty import EMPTY_LIST
-from tests._events import events_of, matched as matched_to, payment_of
+from tests._events import events_of, match_on, matched, payment_of, unmatched
 from tests._explained import lines_explained_on
-from tests._review_pass import accepted_acts
+from tests._popup_presses import committed, refused
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import add_txn, an_entered_day, derived_span, LogCapture, on_both_sides
 from tests.test_routes._undo_button import said, undo_button
@@ -47,7 +46,7 @@ from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
     _popover,
     _the_save,
 )
-from tests.test_routes.test_cc5_4a3_captions import _bank_lines_said
+from tests.test_routes.test_cc5_4a3_captions import _matched_note
 
 
 _EIGHT_HUNDRED = Decimal("800.00")
@@ -134,7 +133,7 @@ def _matched_on_the_card(seed_user, card, row):
         seed_user, statement, amount="-800.00", posted_on=today, description="GROCERIES",
     )
     db.session.commit()
-    matched_to(line, row)
+    matched(line, row)
     db.session.commit()
     assert lines_explained_on(card.id) == {line.id}, "precondition: matched on the Visa"
     return line
@@ -158,69 +157,50 @@ def _question(day=None):
     )
 
 
-def _frees():
-    """What the question adds where the Visa's GROCERIES line is matched."""
-    day = display_today()
-    return (
-        f" The bank's {day.month}/{day.day} $800.00 line will be unexplained again on "
-        "your statement screen."
-    )
-
-
 class TestTheButtonSaysWhatItDoes:
-    """Undo payment, its question and the caption under the boxes."""
+    """Undo payment and its question, and what stands in its place while the Visa's line holds it.
+    """
 
-    def test_a_matched_card_line_is_named_and_posted_back(
-        self, auth_client, seed_user, seed_periods_today,
+    @pytest.mark.parametrize("lives_on", ["checking", "card"])
+    def test_a_matched_one_draws_no_button_and_names_the_cards_line(
+        self, auth_client, seed_user, seed_periods_today, lives_on,
     ):
-        """The question and the caption name the Visa's line; the button posts its id."""
-        card, row = _on_the_card(seed_user, seed_periods_today)
-        line = _matched_on_the_card(seed_user, card, row)
+        """Checking's bill put on the Visa, or the Visa's own: the same sentence."""
+        card, row = _on_the_card(
+            seed_user, seed_periods_today, account="card" if lives_on == "card" else None,
+        )
+        _matched_on_the_card(seed_user, card, row)
         day = display_today()
+
+        html = _popover(auth_client, row.id)
+
+        assert undo_button(html) is None
+        assert _matched_note(html) == (
+            f"Matched to the bank's {day.month}/{day.day} $800.00 line. To undo the payment, "
+            "delete this, or change what is locked below, undo the match first."
+        )
+
+    @pytest.mark.parametrize("lives_on", ["checking", "card"])
+    def test_an_unmatched_one_asks_what_it_does_and_does_it(
+        self, auth_client, seed_user, seed_periods_today, lives_on,
+    ):
+        """The same question for both; each is planned again on the account it lives on."""
+        card, row = _on_the_card(
+            seed_user, seed_periods_today, account="card" if lives_on == "card" else None,
+        )
+        lives_with = row.account_id
+        assert (lives_with == card.id) == (lives_on == "card"), "precondition"
 
         html = _popover(auth_client, row.id)
         button = undo_button(html)
 
         assert button.words == "Undo payment"
-        assert button.question == _question() + _frees()
-        assert button.values["shown_lines"] == str(line.id)
-        assert _bank_lines_said(html) == [
-            f"From the bank's {day.month}/{day.day} $800.00 line. To change these, undo the "
-            "match first. Another account unmatches it."
-        ]
-
-    def test_nothing_matched_names_no_line(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
-        """No match names the payment: the question stops at the plan, and no line is posted."""
-        _card, row = _on_the_card(seed_user, seed_periods_today)
-
-        html = _popover(auth_client, row.id)
-        button = undo_button(html)
-
         assert button.question == _question()
-        assert button.values["shown_lines"] == ""
-        assert not _bank_lines_said(html)
-
-    def test_a_bill_that_lives_on_the_card_is_undone_the_same_way(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
-        """The Visa's own bill, matched: the same question, its line freed, still the Visa's."""
-        card, row = _on_the_card(seed_user, seed_periods_today, account="card")
-        line = _matched_on_the_card(seed_user, card, row)
-
-        html = _popover(auth_client, row.id)
-        button = undo_button(html)
-
-        assert button.question == _question() + _frees()
-        assert button.values["shown_lines"] == str(line.id)
-        (caption,) = _bank_lines_said(html)
-        assert caption.endswith("Another account unmatches it.")
+        assert _matched_note(html) is None
         assert button.press(auth_client).status_code == 200
         after = _fresh(row.id)
         assert not events_of(after)
-        assert after.account_id == card.id
-        assert lines_explained_on(card.id) == set()
+        assert after.account_id == lives_with
 
 
 class TestARowOnTheCardCannotRecordNothing:
@@ -300,29 +280,26 @@ class TestThePageSaysWhatTheCardKeeps:
             "Without this payment Visa is $800.00 in credit."
         )
 
-    @pytest.mark.parametrize("matched", [False, True])
     def test_the_press_leaves_the_card_holding_that_figure(
-        self, auth_client, seed_user, seed_periods_today, matched,
+        self, auth_client, seed_user, seed_periods_today,
     ):
-        """Undo pressed: the Visa reads the question's $800.00, its payoff kept.
-
-        Matched, the question names the line last and the press frees it, which
-        moves nothing: the card's balance reads no match
-        (``cash_ledger.walk_cash_ledger`` walks movements, assertions and the
-        opening).
-        """
+        """Undo pressed: the Visa reads the question's $800.00, its payoff kept."""
         card, row = _paid_off_on_the_card(auth_client, seed_user, seed_periods_today)
-        line = _matched_on_the_card(seed_user, card, row) if matched else None
         button = undo_button(_popover(auth_client, row.id))
-        assert button.question.endswith(
-            " Visa will be $800.00 in credit." + (_frees() if matched else ""),
-        )
-        assert button.values["shown_lines"] == (str(line.id) if matched else "")
+        assert button.question.endswith(" Visa will be $800.00 in credit.")
 
         assert button.press(auth_client).status_code == 200
 
-        assert lines_explained_on(card.id) == set()
         assert _card_today(seed_user, card) == _EIGHT_HUNDRED
+
+    def test_a_matched_one_says_nothing_of_it(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """No act on the page takes the payment off the Visa while its line is matched."""
+        card, row = _paid_off_on_the_card(auth_client, seed_user, seed_periods_today)
+        _matched_on_the_card(seed_user, card, row)
+
+        assert "in credit" not in said(_popover(auth_client, row.id))
 
     def test_the_cards_own_bill_says_it_for_a_move_and_not_for_an_undo(
         self, auth_client, seed_user, seed_periods_today,
@@ -363,90 +340,31 @@ class TestTheUndoPress:
         assert "st-credit" not in body
         assert "paybtn" in body
 
-    def test_naming_the_line_frees_it(self, auth_client, seed_user, seed_periods_today):
-        """The line posted back: 200, the match withdrawn, the payment gone."""
-        card, row = _on_the_card(seed_user, seed_periods_today)
-        _matched_on_the_card(seed_user, card, row)
-
-        response = undo_button(_popover(auth_client, row.id)).press(auth_client)
-
-        assert response.status_code == 200
-        assert lines_explained_on(card.id) == set()
-        after = _fresh(row.id)
-        assert after.status_id == _status(StatusEnum.PROJECTED)
-        assert not events_of(after)
-
-    def test_a_page_drawn_before_the_match_is_refused_and_moves_nothing(
+    def test_a_page_drawn_before_the_match_is_refused_and_logs_nothing(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Matched in another tab since: refused for the line it did not name, nothing moved.
+        """Matched in another tab since: nothing moved, and no event says it left the card.
 
-        A match writes nothing on the payment (step#7252), so the page is out of date only in
-        what it says of the bank.
+        Once that match is undone the page of then takes it off.
         """
         card, row = _on_the_card(seed_user, seed_periods_today)
         stale = undo_button(_popover(auth_client, row.id))
         line = _matched_on_the_card(seed_user, card, row)
-
-        response = stale.press(auth_client)
-
-        assert response.status_code == 400
-        assert "this page did not mention" in response.get_data(as_text=True)
-        after = _fresh(row.id)
-        assert after.status_id == _status(StatusEnum.DONE)
-        assert [one.side.account_id for one in events_of(after)] == [card.id]
-        assert lines_explained_on(card.id) == {line.id}
-
-    def test_a_press_naming_no_line_is_redrawn_and_the_second_goes_ahead(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
-        """The line left out: nothing moved, the page redrawn naming it, and its button works."""
-        card, row = _on_the_card(seed_user, seed_periods_today)
-        line = _matched_on_the_card(seed_user, card, row)
-        button = undo_button(_popover(auth_client, row.id))
-        button.values["shown_lines"] = ""
-
-        response = button.press(auth_client)
-
-        redrawn = response.get_data(as_text=True)
-        assert response.status_code == 400
-        assert response.headers["HX-Retarget"] == f"#txn-full-edit-{row.id}"
-        assert "this page did not mention" in redrawn
-        after = _fresh(row.id)
-        assert after.status_id == _status(StatusEnum.DONE)
-        assert [one.side.account_id for one in events_of(after)] == [card.id]
-        assert lines_explained_on(card.id) == {line.id}
-
-        fresh = undo_button(redrawn)
-        assert fresh.values["shown_lines"] == str(line.id)
-        assert fresh.press(auth_client).status_code == 200
-        assert not events_of(_fresh(row.id))
-
-    def test_a_page_naming_a_line_released_since_is_refused_and_logs_nothing(
-        self, auth_client, seed_user, seed_periods_today,
-    ):
-        """The page named the Visa's line; another tab undid the match: refused, unlogged.
-
-        The undo itself frees nothing now, so it runs and owes its
-        ``credit_unmarked`` to the press, which then refuses the page for
-        naming a line it no longer frees (ruling R-CC127): the row stays Paid
-        on the card and no event says it was taken off.
-        """
-        card, row = _on_the_card(seed_user, seed_periods_today)
-        _matched_on_the_card(seed_user, card, row)
-        stale = undo_button(_popover(auth_client, row.id))
-        (act,) = accepted_acts(seed_user, card)
-        release_match(act.match_id, seed_user["user"].id, card.id)
-        db.session.commit()
 
         with LogCapture("app.services.status_seam._covering") as cap:
             response = stale.press(auth_client)
 
-        assert "Nothing was saved" in response.get_data(as_text=True)
+        refused(response, "To do that, undo the match first.")
         assert cap.find(EVT_CREDIT_UNMARKED) is None
         after = _fresh(row.id)
         assert after.status_id == _status(StatusEnum.DONE)
         assert [one.side.account_id for one in events_of(after)] == [card.id]
+        assert lines_explained_on(card.id) == {line.id}
+
+        unmatched(match_on(line.id))
+        committed()
+        assert undo_button(_popover(auth_client, row.id)).press(auth_client).status_code == 200
+        assert not events_of(_fresh(row.id))
 
 
 class TestAPageDrawnBeforeTheButton:
@@ -455,12 +373,19 @@ class TestAPageDrawnBeforeTheButton:
     def test_its_save_takes_the_row_off_the_card(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Status = Projected: 200, Projected, the payment gone, the match withdrawn."""
+        """Status = Projected: 200, Projected, the payment gone; refused while it is matched."""
         card, row = _on_the_card(seed_user, seed_periods_today)
-        _matched_on_the_card(seed_user, card, row)
         payload = _the_save(_popover(auth_client, row.id))
         assert "status_id" not in payload, "the page of today posts none"
         payload["status_id"] = str(_status(StatusEnum.PROJECTED))
+        line = _matched_on_the_card(seed_user, card, row)
+        refused(
+            auth_client.patch(f"/transactions/{row.id}", data=payload),
+            "To do that, undo the match first.",
+        )
+        assert lines_explained_on(card.id) == {line.id}
+        unmatched(match_on(line.id))
+        committed()
 
         response = auth_client.patch(f"/transactions/{row.id}", data=payload)
 
@@ -469,4 +394,3 @@ class TestAPageDrawnBeforeTheButton:
         assert after.status_id == _status(StatusEnum.PROJECTED)
         assert after.closed_on is None
         assert not events_of(after)
-        assert lines_explained_on(card.id) == set()

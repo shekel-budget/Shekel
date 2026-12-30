@@ -1,6 +1,6 @@
 {% from "_money_macros.html" import carried_in_lines, money %}
-{% from "_paid_item_macros.html" import from_the_bank, line_note_id, plan_facts, row_undo_question, undo_control %}
-{% from "_withdrawal_macros.html" import padlock, shown_line_ids %}
+{% from "_match_macros.html" import line_figures, other_items, padlock, undo_the_match %}
+{% from "_paid_item_macros.html" import matched_note_id, plan_facts, row_undo_question, undo_control %}
 {# The body of a PAID row's action card (step#6229, the panel of
    ruling#6495), included by ``grid/_transaction_full_edit.html`` in place of
    the planned row's body, and reading that card's context.
@@ -13,24 +13,29 @@
    and say how they are changed.  There is no Status box: Undo or Reopen, then
    Cancel, is how a paid row is cancelled.
 
-   **Matched to a bank line, its amount and day are the bank's** (ruling#7314):
-   each box stays where it is, turned off behind a padlock, and so is the
-   account where the line pays other items too, since nothing takes this one
-   out of it.  A box turned off posts nothing, which every door reads as "leave
-   it alone".
+   **Matched to a bank line, the payment is the bank's until its match is
+   undone** (ruling#563): each of its boxes stays where it is, turned off behind
+   a padlock (ruling#7314), there is no Undo and no Delete, and one line at the
+   top says why and leads to the match (ruling#7558).  A box turned off posts
+   nothing, which every door reads as "leave it alone".
 
    Two of the context's names are this file's alone: ``undo``
    (``routes._paid_panel.RowUndo``) and ``left_in_credit``
    (``transaction_service.payment_leaves_in_credit``).  ``undone_carry`` is that
    card's own. #}
-{#- The payment's bank line, `none` for one no line is matched to. -#}
-{% set line = undo.matched.named[0] if undo.matched and undo.matched.named else none %}
-{% set line_note = line_note_id(line) if line else none %}
-{{ undo_control(
+{#- The payment's match, `none` for one no bank line is matched to. -#}
+{% set match = undo.matches[0] if undo.matches else none %}
+{% set match_note = matched_note_id(form_id) %}
+{#- The undo and the delete are named only where the match is what stands in their
+    way: each has a reason of its own where it does not
+    (`_transaction_full_edit_delete.html`). -#}
+{% call undo_control(
      undo,
      row_undo_question(txn, undo, budgets[txn.id], undone_carry, left_in_credit),
      url_for('transactions.update_transaction', txn_id=txn.id),
-     cell_id, form_id, refused="change, undo or delete") }}
+     cell_id, form_id) -%}
+Matched to the bank's {{ line_figures(match, signed=false) }}{% if match.others %}, which it shares with {{ other_items(match) }}{% endif %}. To {% if undo.refusal is none %}{{ undo.act }}, {% endif %}{% if not delete_refusal and not matched_purchases %}delete this, {% endif %}{% if undo.refusal is none or not (delete_refusal or matched_purchases) %}or {% endif %}change what is locked below, {{ undo_the_match(match) }} first.
+{%- endcall %}
 
 <form hx-patch="{{ url_for('transactions.update_transaction', txn_id=txn.id) }}"
       id="{{ form_id }}"
@@ -41,11 +46,6 @@
   {# Optimistic-locking pins, as the planned card's: the row's, and a placed
      row's DEFINITION's, whose name, category and flags are edited here. #}
   <input type="hidden" name="version_id" value="{{ txn.version_id }}">
-  {#- **What this card NAMED** (plan step credit_card:CC-5-4a-5, rulings
-      R-CC81 / R-CC127): the lines the caption under the boxes and the Undo's
-      question both print, one read of what the payment's leaving frees.  Empty
-      for a payment no line is matched to, or one that shares its line. -#}
-  <input type="hidden" name="shown_lines" value="{{ shown_line_ids(undo.matched) }}">
   {% if txn.is_placed %}
   <input type="hidden" name="template_version_id" value="{{ txn.template.version_id }}">
   {% endif %}
@@ -67,15 +67,15 @@
   <div class="row g-1 mb-2">
     <div class="col">
       <label class="form-label mb-0 small" for="settled-amount-{{ txn.id }}">
-        {% if line %}{{ padlock() }} {% endif %}{{ 'Amount received' if txn.is_income else 'Amount paid' }}
+        {% if match %}{{ padlock() }} {% endif %}{{ 'Amount received' if txn.is_income else 'Amount paid' }}
       </label>
       <input type="number" step="0.01" inputmode="decimal"
              name="settled_amount" id="settled-amount-{{ txn.id }}"
              value="{{ settled[txn.id] }}"
              min="0" max="10000000"
-             {%- if line %}
+             {%- if match %}
              class="form-control form-control-sm bank-locked" disabled
-             aria-describedby="{{ line_note }}">
+             aria-describedby="{{ match_note }}">
              {%- else %}
              class="form-control form-control-sm"
              title="What your bank actually {{ 'received' if txn.is_income else 'took' }}. Correct it if your statement shows a different amount. Clearing the box changes nothing.">
@@ -84,12 +84,12 @@
     {%- if tender_picker %}
     <div class="col">
       <label class="form-label mb-0 small" for="tender-{{ txn.id }}">
-        {% if undo.is_shared %}{{ padlock() }} {% endif %}{{ 'Received into' if txn.is_income else 'Paid from' }}
+        {% if match %}{{ padlock() }} {% endif %}{{ 'Received into' if txn.is_income else 'Paid from' }}
       </label>
       <select name="tender_account_id" id="tender-{{ txn.id }}"
-              {%- if undo.is_shared %}
+              {%- if match %}
               class="form-select form-select-sm bank-locked" disabled
-              aria-describedby="{{ line_note }}">
+              aria-describedby="{{ match_note }}">
               {%- else %}
               class="form-select form-select-sm"
               title="The account this money moved through -- your checking account, or a credit card. Change it if it moved through a different one.">
@@ -111,29 +111,25 @@
      R-EL), the bounds the seam refuses by. #}
   <div class="mb-2">
     <label class="form-label mb-0 small" for="settled-on-{{ txn.id }}">
-      {% if line %}{{ padlock() }} {% endif %}{{ 'Money moved on' if undo.payment else 'Closed on' }}
+      {% if match %}{{ padlock() }} {% endif %}{{ 'Money moved on' if undo.payment else 'Closed on' }}
     </label>
     <input type="date" name="settled_on" id="settled-on-{{ txn.id }}"
            value="{{ undo.day.isoformat() if undo.day is not none else '' }}"
            min="{{ settle_day_min.isoformat() }}"
            max="{{ today.isoformat() }}"
-           {%- if line %}
+           {%- if match %}
            class="form-control form-control-sm bank-locked" disabled
-           aria-describedby="{{ line_note }}">
+           aria-describedby="{{ match_note }}">
            {%- else %}
            class="form-control form-control-sm"
            title="{{ ('The day your bank actually ' ~ ('received' if txn.is_income else 'took') ~ ' this. Correct it if your statement shows a different day.') if undo.payment else 'The day this was closed. Correct it if that was another day.' }} Clearing it changes nothing.">
            {%- endif %}
   </div>
 
-  {#- A payment that shares its line says so above, where its Undo would be. -#}
-  {% if line and not undo.is_shared %}
-  {{ from_the_bank(line, account=tender_picker) }}
-  {% endif %}
   {#- What the card keeps if the payment leaves it, by another "Paid from"
-      pick; the Undo's question says it for the undo (task#3095,
-      ruling#3955). -#}
-  {% if left_in_credit %}
+      pick, which a matched one's is locked against; the Undo's question says it
+      for the undo (task#3095, ruling#3955). -#}
+  {% if left_in_credit and not match %}
   <div class="form-text mb-2" id="left-in-credit-{{ txn.id }}">
     Without this payment {{ left_in_credit.card.name }} is {{ money(left_in_credit.figure) }} in credit.
   </div>

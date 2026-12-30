@@ -449,7 +449,9 @@ class TestTheCardsFileAgainstANo:
 
         While the match stands the card's day is its line's (ruling#563), so nothing is
         saved, his No among it.  It was saved until step#7250.  The page has that box
-        turned off since (ruling#7314), and the save keeps the rule for itself.
+        turned off since (ruling#7314), and the save keeps the rule for itself.  Only the
+        match had said it was paid, so once that is undone he marks it paid first
+        (step#7253).
         """
         refused = press(
             with_the_banks_boxes_open(
@@ -464,6 +466,7 @@ class TestTheCardsFileAgainstANo:
         (match,) = matches()
         unmatched(match)
         db.session.commit()
+        owner.pays_on_jan_17()
 
         owner.presses("Save", settled_on_to="2026-01-19")
 

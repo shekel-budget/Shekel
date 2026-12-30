@@ -4,10 +4,9 @@ Ruling **R-CC141** (developer 2026-10-04): *"The user should be allowed to add
 purchases from various sources to an envelope. The envelope is typically the
 sum of the purchases."*  Groceries is planned at `$120.00`, closed as ONE
 `$120.00` payment, matched to the bank's `-$120.00` line, and set back to
-Projected.  The undo takes the payment away and withdraws its match
-(step#6229), so Groceries is an envelope nobody has spent from: filing a
-`$30.00` bank line into it, or matching a `$30.00` purchase it holds, counts
-that `$30.00` once.
+Projected.  Its match is undone and then its payment (ruling#563), so
+Groceries is an envelope nobody has spent from: filing a `$30.00` bank line
+into it, or matching a `$30.00` purchase it holds, counts that `$30.00` once.
 
 Until step#6229 the revert KEPT the payment, un-dated, with the match still
 naming it, and finding **CC-385** was that state refusing the `$30.00`
@@ -38,6 +37,7 @@ from tests._events import (
     matched,
     payment_of,
     purchases_of,
+    unmatched,
 )
 from tests._filed_lines import filed_by
 from tests._match_submission import a_submission
@@ -84,11 +84,9 @@ def _reopened_lump(seed_user, home, tender):
     assert payment_of(envelope).side.account_id == tender.id, (
         "precondition: the lump left *tender*"
     )
+    unmatched(match_on(lump_line.id))
     undo_payment(envelope)
     assert not events_of(envelope), "the undo takes the lump away"
-    assert match_on(lump_line.id) is None, (
-        "the undo withdraws the match that named the lump"
-    )
     return envelope
 
 

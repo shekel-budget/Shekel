@@ -200,7 +200,7 @@ class TestUndoPaymentStateMachine:
             _walk_to(txn, status_name)
 
             resp = auth_client.patch(f"/transactions/{txn.id}", data={
-                "act": "undo", "version_id": str(txn.version_id), "shown_lines": "",
+                "act": "undo", "version_id": str(txn.version_id),
             })
 
             assert resp.status_code == 400

@@ -139,7 +139,7 @@ class _Asked:
 
     def undo(self):
         """Undo its payment."""
-        transfer_service.undo_transfer(self.transfer.id, self.transfer.user_id, press=None)
+        transfer_service.undo_transfer(self.transfer.id, self.transfer.user_id)
         db.session.commit()
 
     def refuses(self, kind, act, *args, **changes):

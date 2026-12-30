@@ -36,7 +36,7 @@ from app.services import (
     status_seam,
     transaction_service,
 )
-from app.services.match_press import Press
+from app.services.money_writer import HandEdit
 from app.exceptions import NotFoundError, ValidationError
 from app.utils.auth_helpers import require_owner
 from app.utils.balance_predicates import starts_or_stops_a_cancel
@@ -57,6 +57,7 @@ from app.routes.transactions._press import (
     Asked,
     _popup_press_on_a_gone_row,
     _refused,
+    _refused_delete,
     read_asked,
 )
 from app.routes._authored_figure import figure_was_authored
@@ -70,7 +71,6 @@ from app.routes._render_helpers import (
     render_changed_cells,
     render_transaction_cell,
 )
-from app.routes._shown_lines import read_posted
 from app.routes.transactions._helpers import (
     _door_naming_a_gone_row,
     _error_transaction_response,
@@ -90,7 +90,7 @@ from app.utils.error_fragments import flatten_schema_errors
 logger = logging.getLogger(__name__)
 
 
-def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
+def _apply_regular_update(txn, data, *, target_period, asked: Asked):
     """Apply a PATCH update to a transaction (the inline edit save).
 
     Runs the six pre-mutation gates, writes the submitted fields
@@ -137,9 +137,6 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
             :func:`_verify_owned_fks_in_update`'s answer, threaded so a
             one-off's move reads the paycheck's start off the derivation the
             FK probe already made.
-        posted: What the card said about the bank lines this save frees
-            (``routes._shown_lines.read_posted``), for the status verb's
-            removal act and for answering its refusal (ruling **R-CC128**).
         asked: What the popup's Credit or Undo asks for beside the boxes
             (:func:`~app.routes.transactions._press.read_asked`).
 
@@ -318,18 +315,14 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
     # measured over the whole suite at that task, a PATCH whose reconcile had
     # been its first flush flushes next at the commit below, inside the net.
     try:
-        # ONE press for the save (R-CC135); a field refusal abandons it.  The day a
-        # card's opening holds is asked of the row as every box leaves it: its date,
+        # The day a card's opening holds is asked of the row as every box leaves it: its date,
         # its paycheck, its answer for money left over and its status all have a say.
         # A field refusal has rolled back by then, and the row reads as it did.
-        with (
-            Press(posted.shown) as one_save,
-            transaction_service.kept_out_of_the_opening(txn),
-        ):
+        with transaction_service.kept_out_of_the_opening(txn):
             if asked.undoes:
-                transaction_service.undo_payment(txn, press=one_save)
+                transaction_service.undo_payment(txn)
             elif unlocks:
-                _apply_status(txn, data, new_status_id, one_save)
+                _apply_status(txn, data, new_status_id)
             # Write the submitted fields, flag a template row as overridden, and
             # refuse an amount the settle would discard -- three acts whose ORDER is
             # load-bearing and is documented at the helper.  Extracted so this
@@ -347,13 +340,16 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
             # as an uncaught ``IntegrityError``.  Found by adversarial review; the comment below
             # claimed the three excepts covered the whole tail, and they covered the
             # tail while the first flush had moved above it.
-            refusal = _apply_field_updates(
-                txn, data,
-                amount_authored=amount_authored, period_changed=period_changed,
-                target_period=target_period,
-            )
+            #
+            # A change by hand is of these alone (step#7253): closing or reopening an
+            # envelope changes nothing it holds.
+            with HandEdit.before(txn):
+                refusal = _apply_field_updates(
+                    txn, data,
+                    amount_authored=amount_authored, period_changed=period_changed,
+                    target_period=target_period,
+                )
             if refusal is not None:
-                one_save.abandon()
                 return refusal
             if asked.credit is not None:
                 transaction_service.mark_as_credit(
@@ -361,17 +357,16 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
                     day=asked.credit.day,
                 )
             elif not (asked.undoes or unlocks):
-                _apply_status(txn, data, new_status_id, one_save)
+                _apply_status(txn, data, new_status_id)
         db.session.commit()
     except (NotFoundError, ValidationError) as exc:
         # A "Paid from" account that is not the ROW's owner's (plan step
         # ``credit_card:CC-5-3``), or a Credit's card that is not, is the
         # security response rule's 404 (one answer for "not found" and "not
         # yours"), as the designed fragment; a domain
-        # refusal is the 400 it always was, and a card out of date is
-        # redrawn (ruling **R-CC128**).  One arm, because this handler is at
+        # refusal is the 400 it always was.  One arm, because this handler is at
         # pylint's return ceiling.
-        return _refused(txn_id, exc, posted)
+        return _refused(txn_id, exc)
     except StaleDataError:
         logger.info(
             "Stale-data conflict on update_transaction id=%d", txn_id,
@@ -396,7 +391,7 @@ def _apply_regular_update(txn, data, *, target_period, posted, asked: Asked):
     )
 
 
-def _apply_status(txn, data, new_status_id, press: Press):
+def _apply_status(txn, data, new_status_id):
     """Apply the status the payload asks for, when it asks for one.
 
     The status half of :func:`_apply_regular_update`, in one place so the
@@ -412,7 +407,6 @@ def _apply_status(txn, data, new_status_id, press: Press):
         txn: The Transaction being edited.
         data: The schema-loaded PATCH payload.
         new_status_id: The status the payload asks for, or the row's own.
-        press: The save's open press, for the verb's removal act (R-CC135).
     """
     # ``recorded`` is what makes the reading ECHO-AWARE (plan step X-az):
     # this form prefills the settle-day box, so an untouched Save re-submits
@@ -459,7 +453,6 @@ def _apply_status(txn, data, new_status_id, press: Press):
                 figure=submitted_figure,
                 tender_account_id=tender_account_id,
             ),
-            press=press,
         )
 
 
@@ -548,9 +541,6 @@ def update_transaction(txn, _target):
         )
 
     data = schema.load(request.form)
-    # Taken out here: it names no column, and the field loop below
-    # ``setattr``s every key it does not recognise.
-    posted = read_posted(data)
     act = take_act(
         data, settled_status_id=transaction_service.settled_status_id(txn),
     )
@@ -579,7 +569,7 @@ def update_transaction(txn, _target):
         return conflict
 
     return _apply_regular_update(
-        txn, data, target_period=target_period, posted=posted, asked=asked,
+        txn, data, target_period=target_period, asked=asked,
     )
 
 
@@ -588,8 +578,8 @@ def update_transaction(txn, _target):
 def delete_transaction(txn_id):
     """Remove a transaction from the books.
 
-    **The HTTP shape only.**  What a delete MEANS -- which matches it
-    withdraws and whether its item remembers the month -- is
+    **The HTTP shape only.**  What a delete MEANS -- what goes with the row
+    and whether its item remembers the month -- is
     :func:`transaction_service.delete_transaction`, the verb this route and
     ``statement_match``'s undo now share (plan step ``bank_import:X-gb``).
     The sequence was spelled here and again there, and each of its four steps
@@ -608,9 +598,8 @@ def delete_transaction(txn_id):
     Refusals (``deletion_refusal``) come back as the designed error fragment
     the card's other controls use, so a crafted request or a stale card is told
     why rather than swapping a bare string.  A dialog out of date -- it named
-    other bank lines (ruling **R-CC127**) or other purchases (ruling
-    **R-CC131**) than the row holds now -- redraws the popover instead (ruling
-    **R-CC128**).
+    other purchases (ruling **R-CC131**) than the row holds now -- redraws the
+    popover instead (ruling **R-CC128**).
 
     Optimistic locking (commit C-18 / F-010): the DELETE is version-pinned by
     SQLAlchemy.  A concurrent
@@ -623,37 +612,33 @@ def delete_transaction(txn_id):
     txn = _get_owned_transaction(txn_id)
     if txn is None:
         raise _RowGone()
-    # What the card's dialog named, which htmx sends as a DELETE's query
-    # string: the bank lines (ruling **R-CC127**) and the purchases (ruling
-    # **R-CC131**).  A request without them named none.
+    # The purchases the card's dialog named (ruling **R-CC131**), which htmx sends as a
+    # DELETE's query string.  A request without them named none, from no dialog.
     errors = _delete_dialog_schema.validate(request.values)
     if errors:
         return _error_transaction_response(
             txn_id, flatten_schema_errors(errors), status=422,
         )
     dialog = _delete_dialog_schema.load(request.values)
-    purchases_named = dialog.pop("shown_purchases", None) or frozenset()
-    posted = read_posted(dialog)
 
     try:
-        with Press(posted.shown) as one_save:
-            outcome = transaction_service.delete_transaction(
-                txn, current_user.id, press=one_save,
-                purchases_named=purchases_named,
-            )
+        outcome = transaction_service.delete_transaction(
+            txn, current_user.id,
+            purchases_named=dialog.get("shown_purchases") or frozenset(),
+        )
         db.session.commit()
     except ValidationError as exc:
-        return _refused(txn_id, exc, posted)
+        return _refused_delete(
+            txn_id, exc, from_popup="shown_purchases" in dialog,
+        )
     except StaleDataError:
         logger.info(
             "Stale-data conflict on delete_transaction id=%d", txn_id,
         )
         return _stale_transaction_response(txn_id)
     logger.info(
-        "user_id=%d deleted transaction %d (month_remembered=%s, "
-        "matches_withdrawn=%d)",
+        "user_id=%d deleted transaction %d (month_remembered=%s)",
         current_user.id, txn_id, outcome.is_remembered,
-        outcome.withdrawn.matches,
     )
     return "", 200, {"HX-Trigger": "gridRefresh"}
 

@@ -1,7 +1,7 @@
 {% from "_balance_question.html" import balance_question_fields, payer_beside_its_opening %}
+{% from "_match_macros.html" import line_figures, other_items, padlock, undo_the_match %}
 {% from "_opening_question.html" import opening_in_popup %}
-{% from "_paid_item_macros.html" import from_the_bank, line_note_id, plan_facts, transfer_undo_question, undo_control %}
-{% from "_withdrawal_macros.html" import padlock, shown_line_ids %}
+{% from "_paid_item_macros.html" import matched_note_id, plan_facts, transfer_undo_question, undo_control %}
 {# The body of a PAID transfer's popover (step#6229, the panel of
    ruling#6495), included by ``transfers/_transfer_full_edit.html`` in place of
    the planned transfer's body, and reading that popover's context.  The
@@ -14,8 +14,9 @@
    (ruling#5127).
 
    **Each side is matched on its own account's statement, or not at all**
-   (ruling#7314): either's bank line gives the one amount, and each gives the
-   day of its own side alone, so the other side's box stays open.
+   (ruling#7314): either's bank line gives the one amount and keeps the payment
+   from being undone (ruling#7558), and each gives the day of its own side alone,
+   so the other side's box stays open.
 
    ``undo`` is ``routes._paid_panel.TransferUndo``. #}
 {# Context line: what moved where, and which paycheck it is, so an act taken
@@ -25,22 +26,29 @@
   {{ period.label }} &middot; {{ xfer.status.name }}
   {%- if xfer.due_date is not none %} &middot; Due {{ xfer.due_date.strftime('%-m/%-d') }}{% endif %}
 </div>
-{{ undo_control(
+{% set names = {xfer.from_account_id: xfer.from_account.name, xfer.to_account_id: xfer.to_account.name} %}
+{% set match_note = matched_note_id(form_id) %}
+{% call undo_control(
      undo,
      transfer_undo_question(xfer, undo, settled[xfer.id]),
      url_for('transfers.update_transfer', xfer_id=xfer.id),
-     target_id, form_id, refused="change or undo") }}
-{% set lines = undo.matched.named if undo.matched else () %}
+     target_id, form_id) -%}
+Matched to the bank's {% for match in undo.matches %}{{ line_figures(match, signed=false) }}{% if undo.matches | length > 1 %} on {{ names[match.account_id] }}{% endif %}{% if match.others %}, which it shares with {{ other_items(match) }}{% endif %}{% if not loop.last %}{{ ',' if match.others }} and its {% endif %}{% endfor %}.
+{%- if undo.matches | length == 1 %} To {% if undo.refusal is none %}{{ undo.act }}, or {% endif %}change what is locked below, {{ undo_the_match(undo.matches[0]) }} first.
+{%- else %} To {% if undo.refusal is none %}{{ undo.act }} or {% endif %}change the amount, undo both matches first: {% for match in undo.matches %}{{ undo_the_match(match, "the one on " ~ names[match.account_id]) }}{{ ', ' if not loop.last }}{% endfor %}. To change one account's day, undo that account's match alone.
+{%- endif %}
+{%- endcall %}
 
 <form hx-patch="{{ url_for('transfers.update_transfer', xfer_id=xfer.id) }}"
       id="{{ form_id }}"
       hx-target="#{{ target_id }}"
       hx-swap="innerHTML"
       hx-disabled-elt="#{{ form_id }} button[type=submit], button[form='{{ form_id }}']">
-  {# Optimistic-locking pin (commit C-18), then what the caption named, then
-     the leg's account when the popover was opened from a grid cell. #}
+  {# Optimistic-locking pin (commit C-18), then that this is the popup
+     (`TransferUpdateSchema.from_popup`), then the leg's account when it was
+     opened from a grid cell. #}
   <input type="hidden" name="version_id" value="{{ xfer.version_id }}">
-  <input type="hidden" name="shown_lines" value="{{ shown_line_ids(undo.matched) }}">
+  <input type="hidden" name="from_popup" value="true">
   {% if leg_account_id %}
   <input type="hidden" name="leg_account_id" value="{{ leg_account_id }}">
   {% endif %}
@@ -51,21 +59,18 @@
      person's correction.  ``min`` / ``max`` mirror the schema's
      ``_NON_NEGATIVE_MONETARY``. #}
   <div class="mb-2">
-    <label class="form-label mb-0 small" for="settled-amount-{{ xfer.id }}">{% if lines %}{{ padlock() }} {% endif %}Amount moved</label>
+    <label class="form-label mb-0 small" for="settled-amount-{{ xfer.id }}">{% if undo.matches %}{{ padlock() }} {% endif %}Amount moved</label>
     <input type="number" step="0.01" inputmode="decimal"
            name="settled_amount" id="settled-amount-{{ xfer.id }}"
            value="{{ settled[xfer.id] }}"
            min="0" max="10000000"
-           {%- if lines %}
+           {%- if undo.matches %}
            class="form-control form-control-sm bank-locked" disabled
-           aria-describedby="{{ line_note_id(lines[0]) if lines | length == 1 else 'both-lines-' ~ xfer.id }}">
+           aria-describedby="{{ match_note }}">
            {%- else %}
            class="form-control form-control-sm"
            title="What your bank actually moved. Correct it if your statement shows a different amount. Clearing the box changes nothing.">
            {%- endif %}
-    {% if lines | length > 1 %}
-    <div class="form-text small" id="both-lines-{{ xfer.id }}">To change the amount, undo both matches first.</div>
-    {% endif %}
   </div>
   {% if balance_question %}
   {{ balance_question_fields(balance_question, "balance_answer", "settled-amount-" ~ xfer.id, paying=paying_question) }}
@@ -87,8 +92,7 @@
      close moved nothing); typing one there records it.
 
      A side matched to a bank line has its day from it, so its box is turned off
-     and says which line in place of that caption; one whose line pays other
-     items too says so above, where the Undo would be.
+     and draws no caption: the note at the top says which line.
 
      Under a side's box stands what is said of the balance its account was opened with
      (step#7251, ruling#7411).  Money that was in it has no other day to guess, so that
@@ -100,35 +104,32 @@
      ``max`` is TODAY (ruling R-EJ) and ``min`` the schedule's floor (ruling
      R-EL), the bounds the seam refuses by. #}
   {% for box in side_boxes %}
-  {% set line = undo.matched.on_account(box.account_id) if undo.matched else none %}
+  {% set match = undo.on_account(box.account_id) %}
   {% set opening = openings.get(box.account_id) %}
   {% set opening_id = 'opening-' ~ box.account_id ~ '-of-' ~ xfer.id %}
   {% set was_in_it = opening is not none and opening.already_counted %}
   <div class="mb-2">
     <label class="form-label mb-0 small" for="{{ box.field }}-{{ xfer.id }}">
-      {% if line %}{{ padlock() }} {% endif %}Money moved on, {{ box.account_name }}
+      {% if match %}{{ padlock() }} {% endif %}Money moved on, {{ box.account_name }}
     </label>
     <input type="date" name="{{ box.field }}" id="{{ box.field }}-{{ xfer.id }}"
            value="{{ box.prefill.day.isoformat() if box.prefill is not none else '' }}"
            min="{{ settle_day_min.isoformat() }}"
            max="{{ today.isoformat() }}"
-           {%- if line %}
+           {%- if match %}
            class="form-control form-control-sm bank-locked" disabled
-           aria-describedby="{{ line_note_id(line) }}">
+           aria-describedby="{{ match_note }}">
            {%- else %}
            class="form-control form-control-sm"
            {% if was_in_it %}aria-describedby="{{ opening_id }}-said"{% elif box.caption is not none %}aria-describedby="{{ box.field }}-caption-{{ xfer.id }}"{% endif %}
            title="The day your bank actually moved this on {{ box.account_name }}. Correct it if your statement shows a different day. Leaving it empty changes nothing.">
            {%- endif %}
-    {% if box.caption is not none and not line and not was_in_it %}
+    {% if box.caption is not none and not match and not was_in_it %}
     <div class="form-text small" id="{{ box.field }}-caption-{{ xfer.id }}">
       {{ box.caption }}
     </div>
     {% endif %}
   </div>
-  {% if line and not line.others %}
-  {{ from_the_bank(line, words="these" if lines | length == 1 else "this day") }}
-  {% endif %}
   {% if opening is not none %}
   {{ opening_in_popup(opening, opening_id, true) }}
   {% if paying_question and paying_question.after and not opening.arriving %}

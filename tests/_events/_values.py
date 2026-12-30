@@ -14,7 +14,7 @@ stops Paid from writing the bank's day (step#6238).
 """
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
 
@@ -239,16 +239,11 @@ class Made:
         owner_id: Whose it is.
         what: What it made: the plan, a row or a transfer, or a purchase by its
             :attr:`Event.ref`.
-        version: The counter of what it made, as the match left it: a later one means the
-            owner has edited it since.
-        definition_version: The same of a transfer's definition, or ``None`` for the rest.
-        handed_on: Whether another match made it, and passed the record on when it was undone.
+        by_hand_at: When a person first changed anything the match made, or ``None``.
     """
 
     line_ids: frozenset[int]
     account_id: int
     owner_id: int
     what: Plan | int
-    version: int
-    definition_version: int | None
-    handed_on: bool
+    by_hand_at: datetime | None

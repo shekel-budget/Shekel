@@ -26,8 +26,7 @@ from decimal import Decimal
 from app.models.account import Account
 from app.services.account_projection import is_revolving
 from app.services.card_item import CardItemWords
-from app.services.match_withdrawal import MatchWithdrawal
-from app.services.money_moved import Share, movement_figure_for
+from app.services.money_moved import NamedMatch, Share, movement_figure_for
 from app.services.movement_account import (
     OwnerAccounts,
     PurchaseChoices,
@@ -38,7 +37,7 @@ from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
 from app.services.plan_parts import PartKey, PlanPart
 from app.services.planned_and_spent import PlannedAndSpent
 
-from ._removals import PurchaseControls, purchase_controls
+from ._controls import PurchaseControls, purchase_controls
 
 
 @dataclass(frozen=True)
@@ -67,9 +66,9 @@ class PurchaseLine:  # pylint: disable=too-many-instance-attributes
         out_of_period: Whether it was made outside the paycheck its row was planned for.
             Informational, and asked of the day it was BOUGHT: which paycheck it was
             budgeted to is not a question about when the bank took the money.
-        removal: What taking it out of its matches would leave unexplained on the
-            statement screen, by its X or by its CC tick's move, which the list says
-            before the press and posts back with it (rulings **R-CC80**, **R-CC127**).
+        match: The match it is in, or ``None`` for one no bank line is matched to.  Its
+            amount, its posting day, its card and its being there at all are that line's
+            until the match is undone (**ruling#563**).
 
     Pylint: ``too-many-instance-attributes`` (12/7) -- one row of one list, read flat by
     the one template that draws it; each is a mark or a field of that row, and any split
@@ -87,7 +86,7 @@ class PurchaseLine:  # pylint: disable=too-many-instance-attributes
     account_is_card: bool
     on_a_card: bool
     out_of_period: bool
-    removal: MatchWithdrawal
+    match: NamedMatch | None
 
 
 @dataclass(frozen=True)
@@ -146,9 +145,9 @@ def build_entry_lists_dict(
     minute, and the cards past it kept their spinner.
 
     **Rows that take no purchase are left out before any question is asked** (finding#2050),
-    so a caller hands over everything it draws, transfer sides included.  What each
-    purchase's X would free is one read for the whole screen
-    (:func:`~app.services.entry_service._removals.purchase_controls`), never one an
+    so a caller hands over everything it draws, transfer sides included.  Which match each
+    purchase is in is one read for the whole screen
+    (:func:`~app.services.entry_service._controls.purchase_controls`), never one an
     envelope.
 
     Args:
@@ -199,9 +198,8 @@ def entry_list_view(
         calendar: The row's owner's pay calendar.
         choices: What the forms offer a purchase under this row, and the accounts its
             purchases were paid from.
-        controls: What the list's controls may do and say, and to whom, covering at least
-            the part's purchases: one missing from it raises, since an X that says nothing
-            over a matched purchase is the silent withdrawal ruling **R-CC80** forbids.
+        controls: What the list's controls may do and say, and to whom, read for the rows
+            these purchases are under.
 
     Returns:
         The list.
@@ -211,7 +209,7 @@ def entry_list_view(
         lines=[
             _line(
                 share, choices.by_id[share.side.account_id], planned_for,
-                controls.removals[share.side.id],
+                controls.matches.get(share.side.id),
             )
             for share in part.purchases
         ],
@@ -225,7 +223,7 @@ def entry_list_view(
 
 
 def _line(
-    share: Share, account: Account, planned_for: DerivedPeriod, removal: MatchWithdrawal,
+    share: Share, account: Account, planned_for: DerivedPeriod, match: NamedMatch | None,
 ) -> PurchaseLine:
     """Return one purchase as the line its list draws.
 
@@ -233,7 +231,7 @@ def _line(
         share: The purchase.
         account: The account it was paid from.
         planned_for: The paycheck its row was planned for.
-        removal: What taking it out of its matches would leave unexplained.
+        match: The match it is in, or ``None``.
 
     Returns:
         The line.
@@ -251,5 +249,5 @@ def _line(
         account_is_card=is_revolving(account),
         on_a_card=purchase_card(share.plan, account) is not None,
         out_of_period=not planned_for.covers(share.happened.day),
-        removal=removal,
+        match=match,
     )

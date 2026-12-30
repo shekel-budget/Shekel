@@ -9,7 +9,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.exceptions import ValidationError
+from app.exceptions import MatchedToABankLine
 from app.extensions import db
 from app.services import money_writer
 from app.services.money_writer import Joined
@@ -96,8 +96,8 @@ class TestAMatchAlwaysNamesItsOwnRecord:
         db.session.commit()
         refs = _refs(bills)
 
-        with pytest.raises(ValidationError, match="with 2 other items"):
-            money_writer.release((refs[leaving],))
+        with pytest.raises(MatchedToABankLine):
+            money_writer.remove((refs[leaving],))
 
         assert match_on(line.id).event_refs == set(refs)
         assert takes_the_rest(line.id).ref == refs[0]

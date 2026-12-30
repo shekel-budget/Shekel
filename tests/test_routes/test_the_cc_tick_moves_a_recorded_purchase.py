@@ -6,11 +6,11 @@ purchase's money went, as the add form's does (task#2930), so
 changing it MOVES the purchase -- onto the owner's card, back to its row's
 account, or between cards -- through the one write of a movement's account
 (``money_writer.move_account``): the day it ends with graded on the new account's
-books, every match naming it withdrawn under the save's press, its clearing
-link released.  The edit form names the lines a move would unmatch before the
-press and posts them back (rulings R-CC80, R-CC127); a companion's move that
-would free one is refused naming the purchase (R-CC132).  CC-380's case, a tick
-on a bank-matched purchase admitted with the match standing, is the first arm.
+books, its clearing link released.  A purchase a bank line is matched to stays on
+the account whose bank says so until its match is undone (ruling#563): its form
+draws no tick, and one sent anyway is refused, a companion told only that the
+owner can (R-CC132).  CC-380's case was a tick on a bank-matched purchase admitted
+with the match standing.
 
 What is graded is what the edit form POSTS -- read off the rendered page,
 control by control -- and what the door does with it, read back after a commit.
@@ -38,16 +38,15 @@ from app.services.cash_ledger import account_opening_fact
 from app.services.row_valuation import settled_figure
 from tests._cards import add_card
 from tests._empty import EMPTY_LIST
-from tests._events import bought, event, match_on, matched, shown, unmatched
+from tests._events import bought, event, match_on, matched, matches, shown, unmatched
 from tests._explained import lines_explained_on
+from tests._popup_presses import committed, refused
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import an_entered_day, create_account_of_type, derived_span, typed
-from tests._two_sizes import says_on_a_computer
 from tests.test_routes._undo_button import said
 from tests.test_routes.test_cc5_4a3_captions import _claimed, _day
 from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
     _KROGER_LINE,
-    _committed,
     _edit_form,
     _groceries,
     _list,
@@ -86,7 +85,7 @@ def _save(client, txn, entry, change=lambda fields: fields):
 
 def _stored(entry_id):
     """*entry_id* as committed: its account and its posting day."""
-    _committed()
+    committed()
     side = event(entry_id).side
     return side.account_id, side.bank_day.day if side.bank_day else None
 
@@ -533,43 +532,52 @@ class TestThePostingDayGoesWithTheOldAccount:
             assert _stored(kroger.ref) == (txn.account_id, None)
 
 
-class TestAMatchedPurchaseNamesItsLineFirst:
-    """CC-380's case: the move frees the purchase's line, named before the press."""
+class TestAMatchedPurchaseStaysOnItsBanksAccount:
+    """CC-380's case: a bank line says which account the money moved through (ruling#563)."""
 
-    def test_the_tick_names_the_line_and_its_save_frees_it(
-        self, app, auth_client, seed_user,
+    _UNDO_IT_FIRST = (
+        "this is matched to a line on the bank statement, so it cannot be removed or moved to "
+        "another account. To do that, undo the match first."
+    )
+
+    @pytest.mark.parametrize("on_the_card", [False, True], ids=["onto the card", "off the card"])
+    def test_a_tick_from_before_the_match_is_refused(
+        self, app, auth_client, seed_user, on_the_card,
     ):
-        """Kroger matched to its checking line: the caption names it, the save frees it."""
+        """Kroger matched on checking, then ticked; or matched on the Visa, then un-ticked."""
         with app.app_context():
             visa = add_card(seed_user, "Visa")
-            txn, kroger, line = _matched_kroger(seed_user)
-            page = _list(auth_client, txn.id, editing=kroger.ref)
-            assert (
-                f"come from the bank's {_day(seed_user):%-m/%-d} -$12.34 line."
-            ) in said(page)
-            assert (
-                "Ticking CC puts this on Visa, unmatches it from that line, and clears the "
-                "day it posted, because that day was Checking's. If you had entered a "
-                "different amount or day bought, it goes back to yours. You can type Visa's "
-                "day after you save."
-            ) in says_on_a_computer(page)
-            fields, url = _edit_form(page)
-            assert ("shown_lines", str(line.id)) in fields
+            txn = _groceries(seed_user)
+            kroger = (
+                _swipe(seed_user, txn, visa) if on_the_card
+                else _purchase(seed_user, txn, "12.34", "Kroger")
+            )
+            held_by = visa if on_the_card else seed_user["account"]
+            fields, url = _edit_form(_list(auth_client, txn.id, editing=kroger.ref))
+            line = a_bank_line(
+                seed_user, an_import(seed_user, held_by), amount="-12.34",
+                posted_on=_day(seed_user), description=_KROGER_LINE,
+            )
+            db.session.commit()
+            matched(line, kroger)
+            db.session.commit()
+            before = event(kroger.ref), matches()
 
-            response = auth_client.patch(url, data=MultiDict(_ticked(fields)))
+            response = auth_client.patch(
+                url, data=MultiDict((_unticked if on_the_card else _ticked)(fields)),
+            )
 
-            assert response.status_code == 200, response.get_data(as_text=True)
-            assert _stored(kroger.ref)[0] == visa.id
-            assert not _claimed(seed_user, line)
+            refused(response, self._UNDO_IT_FIRST)
+            assert (event(kroger.ref), matches()) == before
+            assert lines_explained_on(held_by.id) == {line.id}
 
-    @pytest.mark.parametrize(("typed_over", "owes_from"), [(None, 3), (1, 1)])
-    def test_the_card_owes_what_he_entered_from_the_day_he_bought_it(
-        self, app, auth_client, seed_user, typed_over, owes_from,
+    def test_its_form_draws_no_tick_until_the_match_is_undone(
+        self, app, auth_client, seed_user,
     ):
         """Bought day 3 for $12.34 by his word; checking's line made and posted it day 2, $13.84.
 
-        The page shows the bank's day 2 and $13.84, and the form posts day 2 back with the
-        tick.  The Visa owes $12.34 from day 3, or from the day he types in that same save.
+        Undone, the form has its tick and his own day and figure back, so the Visa owes
+        $12.34 from day 3.
         """
         with app.app_context():
             first = _day(seed_user)
@@ -581,29 +589,26 @@ class TestAMatchedPurchaseNamesItsLineFirst:
                 difference=Decimal("-1.50"),
             )
             db.session.commit()
-            fields, url = _edit_form(_list(auth_client, txn.id, editing=kroger.ref))
-            assert ("purchased_on", (first + timedelta(days=2)).isoformat()) in fields
-            if typed_over is not None:
-                fields = [
-                    (name, (first + timedelta(days=typed_over)).isoformat())
-                    if name == "purchased_on" else (name, value) for name, value in fields
-                ]
+            matched_form, _url = _edit_form(_list(auth_client, txn.id, editing=kroger.ref))
+            assert "is_credit" not in dict(matched_form)
+            unmatched(matches()[0])
+            db.session.commit()
 
-            response = auth_client.patch(url, data=MultiDict(_ticked(fields)))
+            response = _save(auth_client, txn, kroger, _ticked)
 
             assert response.status_code == 200, response.get_data(as_text=True)
-            _committed()
+            committed()
             ctx = BalanceContext.build(seed_user["user"].id, as_of=first + timedelta(days=5))
             assert [
                 cash_balance_at(visa, ctx, first + timedelta(days=day)) for day in range(5)
             ] == [
-                Decimal("-12.34") if day >= owes_from else Decimal("0.00") for day in range(5)
+                Decimal("-12.34") if day >= 3 else Decimal("0.00") for day in range(5)
             ]
 
     def test_an_untouched_save_of_a_matched_purchase_keeps_its_match(
         self, app, auth_client, seed_user,
     ):
-        """The caption's lines posted with no move: no match step is reached, so none is graded."""
+        """What its form still posts asks for no move, so nothing is refused."""
         with app.app_context():
             add_card(seed_user, "Visa")
             txn, kroger, line = _matched_kroger(seed_user)
@@ -611,29 +616,6 @@ class TestAMatchedPurchaseNamesItsLineFirst:
             response = _save(auth_client, txn, kroger)
 
             assert response.status_code == 200, response.get_data(as_text=True)
-            account_id, _posted = _stored(kroger.ref)
-            assert account_id == txn.account_id
-            assert _claimed(seed_user, line)
-
-    def test_a_form_drawn_before_the_match_is_refused_and_nothing_moves(
-        self, app, auth_client, seed_user,
-    ):
-        """The form named no line; the move would free one: out of date, nothing saved."""
-        with app.app_context():
-            add_card(seed_user, "Visa")
-            txn, kroger, line = _matched_kroger(seed_user)
-            fields, url = _edit_form(_list(auth_client, txn.id, editing=kroger.ref))
-            stale = [
-                ("shown_lines", "") if name == "shown_lines" else (name, value)
-                for name, value in _ticked(fields)
-            ]
-
-            response = auth_client.patch(url, data=MultiDict(stale))
-
-            assert response.status_code == 400
-            assert "Nothing was saved: this page was out of date." in (
-                response.get_data(as_text=True)
-            )
             account_id, _posted = _stored(kroger.ref)
             assert account_id == txn.account_id
             assert _claimed(seed_user, line)
@@ -651,53 +633,19 @@ class TestAMatchedPurchaseNamesItsLineFirst:
             matched(line, kroger)
             db.session.commit()
             page = _list(companion_client, txn.id, editing=kroger.ref)
-            assert all(name != "is_credit" for name, _value in _edit_form(page)[0])
-            assert _KROGER_LINE not in page and "unmatches" not in page
+            assert "is_credit" not in dict(_edit_form(page)[0])
+            assert _KROGER_LINE not in page and "undo" not in said(page)
             fields, url = _edit_form(before)
-            assert all(name != "shown_lines" for name, _value in fields)
 
-            response = companion_client.patch(url, data=MultiDict(_ticked(fields)))
-
-            assert response.status_code == 400
-            assert (
-                "Kroger is matched to a line on the bank statement, so only "
-                "the account owner can move it onto or off a card."
-                in html_lib.unescape(response.get_data(as_text=True))
+            refused(
+                companion_client.patch(url, data=MultiDict(_ticked(fields))),
+                "Kroger is matched to a line on the bank statement, so only the account owner "
+                "can change or delete it.",
             )
+
             account_id, _posted = _stored(kroger.ref)
             assert account_id == txn.account_id
             assert _claimed(seed_user, line)
-
-    def test_un_ticking_a_purchase_matched_on_the_card_names_the_cards_line(
-        self, app, auth_client, seed_user,
-    ):
-        """A Visa purchase matched to the Visa's line: moving it off the Visa frees that line."""
-        with app.app_context():
-            visa = add_card(seed_user, "Visa")
-            txn = _groceries(seed_user)
-            swipe = _swipe(seed_user, txn, visa)
-            line = a_bank_line(
-                seed_user, an_import(seed_user, visa), amount="-12.34",
-                posted_on=_day(seed_user), description=_KROGER_LINE,
-            )
-            db.session.commit()
-            matched(line, swipe)
-            db.session.commit()
-            page = _list(auth_client, txn.id, editing=swipe.ref)
-            assert (
-                "Moving this off Visa, by un-ticking CC, unmatches it from that line, and "
-                "clears the day it posted, because that day was Visa's. If you had entered a "
-                "different amount or day bought, it goes back to yours. You can type "
-                "Checking's day after you save."
-            ) in says_on_a_computer(page)
-            fields, url = _edit_form(page)
-            assert ("shown_lines", str(line.id)) in fields
-
-            response = auth_client.patch(url, data=MultiDict(_unticked(fields)))
-
-            assert response.status_code == 200, response.get_data(as_text=True)
-            assert _stored(swipe.ref)[0] == txn.account_id
-            assert line.id not in lines_explained_on(visa.id)
 
 
 class TestTheMoveIsOneWrite:

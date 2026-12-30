@@ -52,7 +52,7 @@ from tests.test_routes.test_a_row_on_the_card_is_drawn_as_credit import (
     _the_save,
 )
 from tests.test_routes.test_archived_rows_bound_the_books import _restate_directly
-from tests.test_routes.test_cc5_4a3_captions import _bank_lines_said
+from tests.test_routes.test_cc5_4a3_captions import _matched_note
 
 _AGREES = (Decimal("960.00"), Decimal("0.00"))
 
@@ -80,7 +80,7 @@ def _ticked(seed_user, periods, *, name="Electric", amount="40.00", typed="960.0
 
 
 def _undo_its_match():
-    """Undo the match :func:`_ticked` made: the payment keeps the line's day, and its tick."""
+    """Undo the match :func:`_ticked` made: the payment stays, and so does its tick."""
     (match,) = matches()
     unmatched(match)
     db.session.commit()
@@ -111,6 +111,7 @@ def _saved_at(auth_client, row_id, figure, **also):
 def test_zero_is_refused_and_checking_still_agrees(auth_client, seed_user, seed_periods_today):
     """400 naming the undo; Electric is still $40.00, still ticked, and nothing is unexplained."""
     row_id = _ticked(seed_user, seed_periods_today)
+    _undo_its_match()
     before = events_of(_fresh(row_id))
     assert _on_the_page(seed_user) == _AGREES, "precondition: the two agree"
 
@@ -130,6 +131,7 @@ def test_a_deposit_is_named_as_one(auth_client, seed_user, seed_periods_today):
     row_id = _ticked(
         seed_user, seed_periods_today, name="Refund", typed="1040.00", income=True,
     )
+    _undo_its_match()
 
     response = _saved_at(auth_client, row_id, "0.00")
 
@@ -180,6 +182,8 @@ def test_the_way_out_it_names_works(auth_client, seed_user, seed_periods_today):
     """
     row_id = _ticked(seed_user, seed_periods_today)
 
+    _undo_its_match()
+
     assert undo_button(_popover(auth_client, row_id)).press(auth_client).status_code == 200
     settled = auth_client.post(
         f"/transactions/{row_id}/mark-done", data={"settled_amount": "0.00"},
@@ -191,15 +195,15 @@ def test_the_way_out_it_names_works(auth_client, seed_user, seed_periods_today):
     assert _on_the_page(seed_user) == (Decimal("1000.00"), Decimal("-40.00"))
 
 
-def test_the_line_under_the_boxes_does_not_offer_it(auth_client, seed_user, seed_periods_today):
+def test_a_matched_ones_page_does_not_offer_it(auth_client, seed_user, seed_periods_today):
     """The bank's line is named, and nothing of $0.00 is said: its amount box is turned off."""
     row_id = _ticked(seed_user, seed_periods_today)
     yesterday = display_today() - timedelta(days=1)
 
-    assert _bank_lines_said(_popover(auth_client, row_id)) == [
-        f"From the bank's {yesterday.month}/{yesterday.day} $40.00 line. To change these, "
-        "undo the match first."
-    ]
+    assert _matched_note(_popover(auth_client, row_id)) == (
+        f"Matched to the bank's {yesterday.month}/{yesterday.day} $40.00 line. To undo the "
+        "payment, delete this, or change what is locked below, undo the match first."
+    )
 
 
 def test_a_later_day_he_gives_ends_the_tick_and_the_refusal(

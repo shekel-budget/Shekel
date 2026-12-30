@@ -182,6 +182,7 @@ from app.schemas.validation.salary import (
     state_certificate_refusal,
 )
 from app.schemas.validation.savings import (
+    GoalMoneyMoveSchema,
     SavingsGoalCreateSchema,
     SavingsGoalUpdateSchema,
 )
@@ -298,6 +299,7 @@ __all__ = [
     "SalaryPayEntryRemoveSchema",
     "SalaryProfileCreateSchema",
     "SalaryProfileUpdateSchema",
+    "GoalMoneyMoveSchema",
     "SavingsGoalCreateSchema",
     "SavingsGoalUpdateSchema",
     "TemplateCreateSchema",

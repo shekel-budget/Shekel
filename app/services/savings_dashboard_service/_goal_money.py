@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from app.extensions import db
+from app.models.account import Account
 from app.models.goal_split import GoalSplit
 from app.models.savings_goal import SavingsGoal
 from app.models.transfer_template import TransferTemplate
@@ -36,7 +37,7 @@ from app.services import balance_at, obligations_aggregator
 from app.services.balance_at import BalanceContext
 from app.services.definition_accounts import accounts_of, moves_money_in
 from app.services.goal_splits import shares, side_split_id, splits_of
-from app.services.savings_dashboard_service._tile import TileReading
+from app.services.savings_dashboard_service._tile import TileReading, tile_reading_on
 from app.utils.money import ZERO, round_money
 
 
@@ -46,6 +47,7 @@ class AccountGoals:
 
     Attributes:
         reading: The account's balance as its tile shows it, and the day it is as of.
+        goals: Its active goals.
         has: What each active goal has, by its id.  Any can be below zero: the goal with the
             rest, once the account holds less than the others have, and another once more has
             left it than it had.
@@ -53,8 +55,25 @@ class AccountGoals:
     """
 
     reading: TileReading
+    goals: tuple[SavingsGoal, ...]
     has: dict[int, Decimal]
     left: Decimal
+
+    @property
+    def the_rest(self) -> SavingsGoal | None:
+        """The goal with everything no other has, or ``None`` where none takes it."""
+        return next((goal for goal in self.goals if goal.takes_the_rest), None)
+
+    @property
+    def version(self) -> str:
+        """Which goals these are and each one's version, as a form that moves money carries it.
+
+        Another once any of them was saved, one was deleted or one was added, so a form drawn
+        before that, a second press of its button included, can be told from one drawn since.
+        """
+        return ",".join(
+            f"{goal.id}:{goal.version_id}" for goal in sorted(self.goals, key=lambda goal: goal.id)
+        )
 
     @property
     def over(self) -> Decimal:
@@ -64,6 +83,50 @@ class AccountGoals:
         and -400.00 is 400.00 over.
         """
         return -sum((has for has in (*self.has.values(), self.left) if has < ZERO), ZERO)
+
+
+def goal_money_of(
+    accounts: Iterable[Account], ctx: BalanceContext,
+) -> dict[int, AccountGoals]:
+    """Return the money of each of *accounts* divided between its active goals, by its id.
+
+    :func:`divided` for a caller that holds neither the goals nor the balances: the goal form,
+    and the acts on a goal's money.
+
+    Args:
+        accounts: Accounts of the pass's owner, none a debt.
+        ctx: The read pass.
+    """
+    readings = {
+        account.id: tile_reading_on(account, ctx, ctx.as_of) for account in accounts
+    }
+    if not readings:
+        return {}
+    return divided(
+        db.session.query(SavingsGoal).filter(
+            SavingsGoal.user_id == ctx.user_id,
+            SavingsGoal.account_id.in_(readings),
+            SavingsGoal.is_active.is_(True),
+        ).order_by(SavingsGoal.id),
+        readings, ctx,
+    )
+
+
+def apart_from_transfers(goal: SavingsGoal, money: AccountGoals, ctx: BalanceContext) -> Decimal:
+    """Return what *goal* has that no transfer naming it brought.
+
+    What it must hold as put in by hand to go on showing the figure it shows, once it no longer
+    has the rest: $1,207.16 of which $200.00 came by transfers marked for it is 1,007.16.
+
+    Args:
+        goal: One of the goals of *money*.
+        money: Its account's money, read in *ctx* with nothing changed since.
+        ctx: The read pass.
+    """
+    brought = _brought_by_transfers(
+        goal.account, money.reading, splits_of([goal.account_id]), ctx,
+    )
+    return round_money(money.has[goal.id] - brought.get(goal.id, ZERO))
 
 
 def divided(
@@ -90,7 +153,9 @@ def divided(
         has, left = _divide(
             reading.held, its_goals, _own_money(its_goals, reading, splits, ctx),
         )
-        money[account_id] = AccountGoals(reading=reading, has=has, left=left)
+        money[account_id] = AccountGoals(
+            reading=reading, goals=tuple(its_goals), has=has, left=left,
+        )
     return money
 
 
@@ -115,10 +180,27 @@ def _own_money(
     own = {goal.id: goal.put_in_by_hand for goal in goals}
     if all(goal.takes_the_rest for goal in goals):
         return own
-    for move in balance_at.transfer_moves(goals[0].account, reading.on, ctx):
+    brought = _brought_by_transfers(goals[0].account, reading, splits, ctx)
+    return {
+        goal_id: own.get(goal_id, ZERO) + brought.get(goal_id, ZERO)
+        for goal_id in own.keys() | brought.keys()
+    }
+
+
+def _brought_by_transfers(
+    account: Account, reading: TileReading, splits: Mapping[int, GoalSplit], ctx: BalanceContext,
+) -> dict[int, Decimal]:
+    """Return what the transfers naming each goal of *account* moved, by *reading*'s day.
+
+    Returns:
+        ``{goal id: money}``, less than nothing where more left it than came, and nothing for a
+        goal no transfer names.
+    """
+    brought: dict[int, Decimal] = defaultdict(Decimal)
+    for move in balance_at.transfer_moves(account, reading.on, ctx):
         for goal_id, share in shares(move.amount, splits.get(move.split_id)).items():
-            own[goal_id] = own.get(goal_id, ZERO) + share
-    return own
+            brought[goal_id] += share
+    return dict(brought)
 
 
 def monthly_by_goal(goals: Iterable[SavingsGoal], ctx: BalanceContext) -> dict[int, Decimal]:

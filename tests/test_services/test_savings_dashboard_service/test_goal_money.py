@@ -17,36 +17,26 @@ from app.services import savings_dashboard_service
 from app.services.balance_at import BalanceContext, balance_at
 from app.services.savings_dashboard_service._goal_money import divided
 from app.services.savings_dashboard_service._tile import tile_reading_on
-from tests._goal_splits import a_goal, a_named_goal, a_split
-from tests._test_helpers import (
-    create_savings_account,
-    create_settled_transfer,
-    freeze_today,
-    make_transfer_template,
-)
+from tests._goal_splits import READ_ON, a_goal, a_named_goal, a_split, shared_savings
+from tests._test_helpers import create_settled_transfer, make_transfer_template
 
-_TODAY = date(2026, 3, 1)
 _ZERO = Decimal("0.00")
 
 
 @pytest.fixture(name="savings")
 def _savings(monkeypatch, request, seed_user):
     """The account the goals share: $900.00 since 2026-01-02."""
-    freeze_today(monkeypatch, _TODAY)
-    request.getfixturevalue("seed_periods")
-    return create_savings_account(
-        seed_user, db.session, "Savings", Decimal("900.00"), observed_on=date(2026, 1, 2),
-    )
+    return shared_savings(monkeypatch, request, seed_user)
 
 
 def _shown(user_id):
     """Each goal's record by its name, which the savings page and the dashboard must agree on."""
     db.session.commit()
     page = savings_dashboard_service.compute_dashboard_data(
-        BalanceContext.build(user_id, as_of=_TODAY),
+        BalanceContext.build(user_id, as_of=READ_ON),
     )["goal_data"]
     track = savings_dashboard_service.compute_goal_progress(
-        BalanceContext.build(user_id, as_of=_TODAY),
+        BalanceContext.build(user_id, as_of=READ_ON),
     )
     on_the_page, on_the_track = (
         [(goal.goal.name, goal.current_balance, goal.monthly_contribution) for goal in goals]
@@ -64,8 +54,8 @@ def _has(user_id):
 def _account_goals(account, *goals):
     """The account's whole division, as the pages will draw it."""
     db.session.commit()
-    ctx = BalanceContext.build(account.user_id, as_of=_TODAY)
-    return divided(goals, {account.id: tile_reading_on(account, ctx, _TODAY)}, ctx)[account.id]
+    ctx = BalanceContext.build(account.user_id, as_of=READ_ON)
+    return divided(goals, {account.id: tile_reading_on(account, ctx, READ_ON)}, ctx)[account.id]
 
 
 class TestWhatEachGoalHas:
@@ -96,7 +86,7 @@ class TestWhatEachGoalHas:
             "Emergency": Decimal("900.00"), "Trip": Decimal("250.00"),
         }
         assert shown["Trip"].progress_pct == Decimal("25.00")
-        ctx = BalanceContext.build(seed_user["user"].id, as_of=_TODAY)
+        ctx = BalanceContext.build(seed_user["user"].id, as_of=READ_ON)
         assert balance_at(savings, ctx, date(2026, 3, 12)) == Decimal("1150.00")
 
     def test_money_naming_no_goal_is_the_rests(self, seed_user, seed_periods, savings):

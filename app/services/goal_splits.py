@@ -3,8 +3,8 @@ Shekel Budget App -- Goal Splits: which goals of an account a transfer's money i
 
 A transfer and its definition each name a split for each side, or none
 (:mod:`app.models.goal_split`, step#7072, **ruling#7654**), and this module reads them: which
-one a side names (:func:`side_split_id`), an account's splits (:func:`splits_of`), and what each
-goal gets of an amount (:func:`shares`).
+one a side names (:func:`side_split_id`), an account's splits (:func:`splits_of`), whether any
+was made for a goal (:func:`has_named`), and what each goal gets of an amount (:func:`shares`).
 
 **One function shares out an amount**, whatever the amount is: what a transfer moved, what one
 still planned will move, and what a repeat puts in each month.  A goal the split does not name
@@ -19,7 +19,8 @@ from collections.abc import Iterable
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.goal_split import GoalSplit
+from app.models.goal_split import GoalSplit, GoalSplitPart
+from app.models.savings_goal import SavingsGoal
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.utils.money import ZERO
@@ -56,6 +57,11 @@ def splits_of(account_ids: Iterable[int]) -> dict[int, GoalSplit]:
         split.id: split for split in
         db.session.query(GoalSplit).filter(GoalSplit.account_id.in_(wanted))
     }
+
+
+def has_named(goal: SavingsGoal) -> bool:
+    """Whether any split was ever made with a part for *goal*, so a transfer was marked for it."""
+    return db.session.query(GoalSplitPart.id).filter_by(goal_id=goal.id).first() is not None
 
 
 def shares(amount: Decimal, split: GoalSplit | None) -> dict[int, Decimal]:

@@ -1,10 +1,25 @@
 """Goals of one savings account, and splits saying which of them a transfer's money is for."""
 
+from datetime import date
 from decimal import Decimal
 
 from app.extensions import db
 from app.models.goal_split import GoalSplit, GoalSplitPart
 from app.models.savings_goal import SavingsGoal
+from tests._test_helpers import create_savings_account, freeze_today
+
+#: The day :func:`shared_savings` is read on, in the fifth of ``seed_periods``' ten paychecks,
+#: 2026-02-27 to 03-12.
+READ_ON = date(2026, 3, 1)
+
+
+def shared_savings(monkeypatch, request, seed_user):
+    """The account the goals share, for a fixture: $900.00 since 2026-01-02, read on READ_ON."""
+    freeze_today(monkeypatch, READ_ON)
+    request.getfixturevalue("seed_periods")
+    return create_savings_account(
+        seed_user, db.session, "Savings", Decimal("900.00"), observed_on=date(2026, 1, 2),
+    )
 
 
 def a_goal(account, name, **said):

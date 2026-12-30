@@ -56,7 +56,8 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
   test's time limit. **Do not hold a run back for a peer's, and do not lower `-n` for one.** A run
   starts one worker for each 10 tests it names (`tests/_worker_count.py`), so no `-n` is needed
   either. The wrapper names the other runs it can see, by their folder. Two runs share nothing
-  else: each has a cluster of its own.
+  else: each has a cluster of its own. **The computer's first two cores are left to Josh's own
+  programs** by every program a session starts and by its tests' databases (`scripts/desktop_cores.py`).
 - **Zero tolerance:** every batch must end in `<N> passed`. Any `failed`,
   `errors`, or unexpected `xfailed` blocks a "done" report -- investigate, do not
   dismiss as "pre-existing" (rule 4). Show the actual pass/fail summary as evidence.

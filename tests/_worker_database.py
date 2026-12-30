@@ -24,6 +24,10 @@ the worker, loudly.
 """
 
 import os
+import socket
+import struct
+from collections.abc import Iterator
+from pathlib import Path
 from urllib.parse import urlparse, urlunparse
 
 import psycopg
@@ -363,6 +367,23 @@ else:
     WORKER_DB_NAME = None
     WORKER_ADMIN_URL = None
     ADMIN_CONNECTION = None
+
+
+def server_processes() -> Iterator[int]:
+    """Yield the process ids of this run's database server: its first process, then that one's.
+
+    The kernel names the process that listens at the other end of the admin connection's unix
+    socket, by the id it has here though the server runs in a container.  The first starts
+    another for each connection, so its own are read only once the caller has had the first.
+    """
+    with socket.socket(fileno=os.dup(ADMIN_CONNECTION.fileno())) as connection:
+        listener, _user, _group = struct.unpack(
+            "3i",
+            connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")),
+        )
+    yield listener
+    started = Path(f"/proc/{listener}/task/{listener}/children").read_text(encoding="ascii")
+    yield from map(int, started.split())
 
 
 def database_exists(name):

@@ -42,6 +42,7 @@ from typing import IO
 
 import pytest
 
+from scripts.desktop_cores import leave_cores_free
 from tests._fixture_profile import _FIXTURE_PROFILE_ENABLED, _profile_print_summary
 from tests._machine_slots import slots_folder, take_slot
 from tests._shard import SHARD_ENV, apply_shard, parse_shard
@@ -50,6 +51,7 @@ from tests._worker_database import (
     ADMIN_CONNECTION,
     BOOTSTRAP_RESULT,
     drop_worker_database,
+    server_processes,
 )
 
 # The environment is set here, before any ``app`` module is imported.  Importing
@@ -136,6 +138,11 @@ def runs_tests(config):
 def pytest_configure(config):
     """Take a slot to start in, then load the suite's fixtures, once their environment is set.
 
+    First the process that starts the run leaves two cores to the computer's owner
+    (:mod:`scripts.desktop_cores`), for itself, its workers and the database server.  It holds
+    the admin connection that names the server, though it may run no test: only a worker carries
+    the variable by which the bootstrap means to skip it.
+
     The slot is held through the collection (:func:`pytest_collection_finish`): importing the
     app and collecting keep a processor as busy as a test does.
 
@@ -146,6 +153,9 @@ def pytest_configure(config):
     ``conftest.py`` at the top of the repository alone: any other holding it stops the run if
     pytest reads it once the run has started.
     """
+    if "PYTEST_XDIST_WORKER" not in os.environ:
+        leave_cores_free([os.getpid()])
+        leave_cores_free(server_processes())
     if runs_tests(config):
         config.stash[_START_SLOT] = take_slot(_SLOTS)
     for name in _FIXTURE_MODULES:

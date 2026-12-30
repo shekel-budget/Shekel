@@ -6,9 +6,9 @@ seconds of processor time before its first test, so twelve of them for a file of
 tests cost more than the tests.  A number typed after ``-n`` wins, and CI types its own.
 
 The count is of what the files say, before anything is imported: a parametrized test counts
-once, and ``-k`` and ``-m`` are not read.  A wrong count makes a run a few seconds longer or
-starts a worker it did not need, and never changes a result.  The measurements are in
-``docs/testing-standards.md``, Test Run Guidelines.
+once, and ``-k`` and ``-m`` are not read.  A wrong count starts a worker the run did not need, or
+makes it longer (nine seconds, for 51 of the slowest tests), and never changes a result.  The
+measurements are in ``docs/testing-standards.md``, Test Run Guidelines.
 """
 
 import ast

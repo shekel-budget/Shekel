@@ -138,6 +138,15 @@ mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/`
     tests 50 s, where alone they took 7 s and 21 s. A program of the desktop's, one thread's
     arithmetic, took 12 ms against 9 on a quiet machine. The same three runs without the slots kept
     the processor 100% busy and it took 51 ms, with one more session testing at the time.
+  - **Two cores are left to Josh's own programs** (`scripts/desktop_cores.py`). Twelve tests keep a
+    thread of nearly every core busy, and a program that shares its core with a test is slower. So
+    the hook that starts a session moves the session off the computer's first two cores, and all it
+    runs stays off them. A run of the tests moves itself too, and its database server, which docker
+    starts. With this the same program took 9.4 ms beside three full runs, and 9.4 with eight pylint
+    processes of a session's beside those; with the pylint processes left free it took 15.9. It
+    costs a run about 5%: 3,825 tests took 93 s at the mean of three runs, against 89. Ten slots in
+    place of twelve gave the program 10.8 ms and took 97 s. All measured 2026-12-29. A computer of
+    fewer than eight cores, as CI's runners are, leaves none.
   - The wrapper names the other runs it can see, with their folders. A tree from before the slots
     takes none, and runs beside the twelve.
 

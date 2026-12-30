@@ -47,11 +47,12 @@ and the switch takes a stub out of pricing.
   decomposition item 2: typed once as a check, never stored), worded beside
   an exact gross for the two slips an amount taxed but not paid to you
   invites (**ruling#5392**, :func:`app.services.pay_stub_gross.net_refusal`);
-* a missing or impossible year-to-date figure: the gross's and each tax's are
-  required on every save, a new stub's and an edited one's alike (step#2637,
-  ruling#5249), none may be below the figure for this paycheck it includes,
-  and no tax's may be above the year-to-date gross
-  (:mod:`app.services.pay_stub_year_to_date`);
+* a missing or impossible year-to-date figure: the gross's, each tax's
+  (step#2637, ruling#5249) and each pre-tax deduction's (step#7663,
+  ruling#7701, :func:`year_to_date_lines`) are required on every save, a new
+  stub's and an edited one's alike, none may be below the figure for this
+  paycheck it includes, and no tax's or deduction's may be above the
+  year-to-date gross (:mod:`app.services.pay_stub_year_to_date`);
 * a one-off named like one of the profile's paycheck lines or a tax, or like
   another one-off on the same stub (ruling **R-SAL45**, compared ignoring
   capitals and extra spaces, **R-SAL51** (b)) -- the line and tax clash asked
@@ -124,10 +125,13 @@ from app.services.pay_stub_year_to_date import year_to_date_refusals
 from app.services.paycheck_calculator import (
     StubTotals,
     one_offs_change_taxes,
+    records_gross_and_taxes,
     records_year_to_date,
     stub_totals,
 )
 from app.services.salary_paydays import paycheck_on, payday_refusal_for_door
+from app.services.tax_withholding_service import year_paydays
+from app.utils.money import ZERO
 
 if TYPE_CHECKING:
     from app.services.balance_at import BalanceContext
@@ -142,16 +146,18 @@ class LineComparison:
 
     Fork 2, "Taxes only": "When you enter a stub, the app lists any line that
     disagrees with it so you can fix one side."  ``None`` on a side means that
-    side does not have the line on this payday -- the stub does not print it,
-    or the app does not take it.  Since ruling **R-SAL58** the kind is compared
+    side carries no money on the line this payday -- the stub does not print
+    it, or prints a year to date alone (step#7663), or the app does not take
+    it: a line worth ``$0.00`` is not on a paycheck, as the engine's own "same
+    lines" reads it.  Since ruling **R-SAL58** the kind is compared
     too: the stub records the kind it prints the line under, and one that
     differs from the paycheck line's is listed like a figure that differs.
 
     Attributes:
         name: The paycheck line's name.
         kind: The paycheck line's own kind.
-        stub_kind: The kind the stub prints it under, or ``None`` when the
-            stub does not print it.
+        stub_kind: The kind the stub prints it under, its year to date alone
+            included, or ``None`` when the stub does not print it.
         on_stub: The stub's figure, or ``None``.
         in_app: What the app prices the line at that payday, or ``None``.
     """
@@ -207,10 +213,9 @@ class StubReport:
         totals: What the stub's figures add up to.
         app_base_pay: The salary's base pay that payday, or ``None`` when the
             app holds no paycheck there any longer (the pay record moved).
-        base_gap: The stub's base pay less the salary's (fork 5, "The app's
-            salary": the entry screen shows the gap), or ``None`` with it.
-        lines: Every paycheck line the stub prints or the app takes that
-            payday, in the profile's line order.
+        lines: Every paycheck line that carries money on the stub or in the
+            app that payday, and any the stub prints under another kind, in
+            the profile's line order.
         one_offs: The one-offs, in the order they were entered.
         one_off_changes_taxes: Whether a one-off changes the stub's taxes,
             so that it prices a paycheck only when no SWITCHED-ON stub of that
@@ -218,20 +223,32 @@ class StubReport:
             answer (:func:`app.services.paycheck_calculator.one_offs_change_taxes`,
             ruling **R-SAL123**), which the page states rather than restating
             the rule (plan step salary:S11-c-2c), in **R-SAL126**'s words.
-        year_to_date_entered: Whether the stub records its year-to-date
-            gross and every tax's year to date (step#2637): the engine's own
-            answer (:func:`app.services.paycheck_calculator
-            .records_year_to_date`), which decides whether the year's count
-            starts from the stub.  Only a stub saved before the column
-            existed records none, and the page says so.
+        gross_and_taxes_entered: Whether the stub records its year-to-date
+            gross and every tax's (step#2637).
+        year_to_date_entered: Whether it records those and each pre-tax
+            deduction's (step#7663): the engine's own answer
+            (:func:`app.services.paycheck_calculator.records_year_to_date`),
+            which decides whether the year's count starts from the stub.
+            Only a stub saved before one of the columns existed lacks any,
+            and the page says which are missing.
     """
     totals: StubTotals
     app_base_pay: Decimal | None
-    base_gap: Decimal | None
     lines: tuple[LineComparison, ...]
     one_offs: tuple[OneOffRow, ...]
     one_off_changes_taxes: bool
+    gross_and_taxes_entered: bool
     year_to_date_entered: bool
+
+    @property
+    def base_gap(self) -> Decimal | None:
+        """The stub's base pay less the salary's, or ``None`` with no paycheck to compare.
+
+        Fork 5, "The app's salary": the entry screen shows the gap.
+        """
+        if self.app_base_pay is None:
+            return None
+        return self.totals.pay.base_pay - self.app_base_pay
 
     @property
     def disagreements(self) -> int:
@@ -263,12 +280,17 @@ class FormLines:
 
     Ruling **R-SAL50**, "Pick the payday first": "the form lists the paycheck
     lines the app takes that payday ..., the lines it doesn't take that payday
-    under their own heading".
+    under their own heading"; and before both, since ruling#7701, the pre-tax
+    deductions, each with its year-to-date box beside it.
 
     Attributes:
-        taken: The lines the app prices on the payday, in line order.
+        pre_tax: The lines whose year to date the stub must state
+            (:func:`year_to_date_lines`), taken that payday or not, in line
+            order.
+        taken: The other lines the app prices on the payday, in line order.
         not_taken: Every other line of the profile, in line order.
     """
+    pre_tax: tuple[PaycheckLine, ...]
     taken: tuple[PaycheckLine, ...]
     not_taken: tuple[PaycheckLine, ...]
 
@@ -331,24 +353,75 @@ def stub_on(profile: SalaryProfile, day: date) -> PayStub | None:
     )
 
 
-def form_lines(profile: SalaryProfile, ctx: "BalanceContext", day: date) -> FormLines:
-    """Split the profile's lines into those the app takes on *day* and the rest.
+def form_lines(
+    profile: SalaryProfile, ctx: "BalanceContext", day: date, printed: Mapping[int, int],
+) -> FormLines:
+    """Split the profile's lines into its pre-tax deductions, those the app takes, and the rest.
 
     Args:
         profile: The owned salary profile.
         ctx: The route's :class:`~app.services.balance_at.BalanceContext`.
         day: The payday the form is for: one :func:`payday_refusal`
             accepted, a saved stub's, or a refused form's re-rendered date.
+        printed: ``{line id: kind id}`` for each line the form states a
+            figure for, as :func:`year_to_date_lines` takes it.
 
     Returns:
         The :class:`FormLines`.  With no paycheck on *day* (a saved stub whose
-        payday the record no longer holds) every line is "not taken".
+        payday the record no longer holds) no line is "taken".
     """
     priced = _app_paycheck(profile, ctx, day)
     taken_ids = priced[1].keys() if priced is not None else set()
+    pre_tax = year_to_date_lines(profile, ctx, day, printed)
+    others = [line for line in profile.lines if line not in pre_tax]
     return FormLines(
-        taken=tuple(line for line in profile.lines if line.id in taken_ids),
-        not_taken=tuple(line for line in profile.lines if line.id not in taken_ids),
+        pre_tax=pre_tax,
+        taken=tuple(line for line in others if line.id in taken_ids),
+        not_taken=tuple(line for line in others if line.id not in taken_ids),
+    )
+
+
+def year_to_date_lines(
+    profile: SalaryProfile, ctx: "BalanceContext", day: date, printed: Mapping[int, int],
+) -> tuple[PaycheckLine, ...]:
+    """Return the paycheck lines whose YEAR TO DATE a stub of *day* must state (ruling#7701).
+
+    Each pre-tax deduction the stub prints, and each one the app takes on any
+    paycheck of the stub's year up to *day* (step#7663's decision): a stub
+    prints a deduction's year to date on a paycheck that did not take it, a
+    month's third paycheck among them, and after it has ended, until the year
+    turns.  So one that ended last year is not asked for, nor one that starts
+    on a later paycheck.
+
+    A line is pre-tax by the kind the STUB prints it under (**R-SAL58**), and
+    by its own where the stub states nothing for it.
+
+    Args:
+        profile: The owned salary profile.
+        ctx: The route's :class:`~app.services.balance_at.BalanceContext`,
+            whose calendar holds the year's paydays and whose pricer reads
+            each line's cadence.
+        day: The stub's payday.
+        printed: ``{line id: kind id}`` for each line the stub states a
+            figure for.
+
+    Returns:
+        The lines, in the profile's line order.
+    """
+    pre_tax = paycheck_line_kinds.pre_tax_kind_ids()
+    basis = ctx.paychecks().for_profile(profile).basis
+    paydays = [
+        period.start_date for period in year_paydays(ctx.calendar(), day.year)
+        if period.start_date <= day
+    ]
+    return tuple(
+        line for line in profile.lines
+        if printed.get(line.id, line.paycheck_line_kind_id) in pre_tax
+        and (
+            line.id in printed
+            or line.is_active
+            and any(basis.line_applies_on(line, payday) for payday in paydays)
+        )
     )
 
 
@@ -359,7 +432,9 @@ def figures_of(stub: PayStub) -> StubFigures:
         base_pay=stub.base_pay,
         ytd_gross=stub.ytd_gross,
         line_amounts={
-            row.paycheck_line_id: LineFigure(row.paycheck_line_kind_id, row.amount)
+            row.paycheck_line_id: LineFigure(
+                row.paycheck_line_kind_id, row.amount, row.ytd_amount,
+            )
             for row in stub.line_amounts
         },
         withholdings={
@@ -367,11 +442,18 @@ def figures_of(stub: PayStub) -> StubFigures:
             for row in stub.withholdings
         },
         one_offs=tuple(
-            OneOffFigure(row.name, row.paycheck_line_kind_id, row.amount)
+            OneOffFigure(row.name, row.paycheck_line_kind_id, row.amount, row.ytd_amount)
             for row in sorted(stub.one_offs, key=lambda row: row.id)
         ),
         notes=stub.notes,
     )
+
+
+def printed_kinds(figures: StubFigures) -> dict[int, int]:
+    """Return ``{line id: kind id}`` for each paycheck line *figures* states something for."""
+    return {
+        line_id: line.paycheck_line_kind_id for line_id, line in figures.line_amounts.items()
+    }
 
 
 def totals_of(profile: SalaryProfile, figures: StubFigures) -> StubTotals:
@@ -419,15 +501,17 @@ def stub_report(profile: SalaryProfile, stub: PayStub, ctx: "BalanceContext") ->
     figures = figures_of(stub)
     priced = _app_paycheck(profile, ctx, stub.payday)
     app_base, app_lines = priced if priced is not None else (None, {})
-    lines = tuple(
+    compared = (
         _compare(line, figures.line_amounts.get(line.id), app_lines.get(line.id))
         for line in profile.lines
-        if line.id in figures.line_amounts or line.id in app_lines
+    )
+    lines = tuple(
+        line for line in compared
+        if line.on_stub is not None or line.in_app is not None or not line.kind_agrees
     )
     return StubReport(
         totals=totals_of(profile, figures),
         app_base_pay=app_base,
-        base_gap=(figures.base_pay - app_base) if app_base is not None else None,
         lines=lines,
         one_offs=tuple(
             OneOffRow(
@@ -436,16 +520,20 @@ def stub_report(profile: SalaryProfile, stub: PayStub, ctx: "BalanceContext") ->
             for one_off in figures.one_offs
         ),
         one_off_changes_taxes=one_offs_change_taxes(figures.one_offs),
-        year_to_date_entered=records_year_to_date(
-            figures.ytd_gross, (tax.ytd for tax in figures.withholdings.values()),
-        ),
+        gross_and_taxes_entered=records_gross_and_taxes(stub),
+        year_to_date_entered=records_year_to_date(stub),
     )
 
 
 def _compare(
     line: PaycheckLine, on_stub: LineFigure | None, in_app: Decimal | None,
 ) -> LineComparison:
-    """Set one paycheck line's stub figure beside the app's price for it that payday."""
+    """Set one paycheck line's stub figure beside the app's price for it that payday.
+
+    Each side by the money it carries (:func:`_carried`): a deduction the
+    stub prints a year to date alone for and the app does not take that
+    payday agrees, and so does a line its yearly cap has used up.
+    """
     return LineComparison(
         name=line.name,
         kind=ref_cache.paycheck_line_kind_member(line.paycheck_line_kind_id),
@@ -453,9 +541,14 @@ def _compare(
             ref_cache.paycheck_line_kind_member(on_stub.paycheck_line_kind_id)
             if on_stub is not None else None
         ),
-        on_stub=on_stub.amount if on_stub is not None else None,
-        in_app=in_app,
+        on_stub=_carried(on_stub.amount) if on_stub is not None else None,
+        in_app=_carried(in_app),
     )
+
+
+def _carried(amount: Decimal | None) -> Decimal | None:
+    """Return *amount*, or ``None`` where there is none or it is ``$0.00``: no money moved."""
+    return amount if amount != ZERO else None
 
 
 def _app_paycheck(
@@ -515,7 +608,8 @@ def record_stub(
     if not errors and stub_on(profile, figures.payday) is not None:
         errors["payday"] = held_payday_refusal(figures.payday)
     # A new stub holds no one-off yet: every one it prints is one it adds.
-    _refuse(profile, figures, printed, errors, held=frozenset())
+    errors.update(_one_off_errors(profile, figures.one_offs, held=frozenset()))
+    _refuse(profile, figures, printed, ctx, errors)
     stub = PayStub(salary_profile_id=profile.id, payday=figures.payday,
                    base_pay=figures.base_pay, notes=figures.notes)
     db.session.add(stub)
@@ -561,7 +655,8 @@ def edit_stub(
     # R-SAL57: read BEFORE the write replaces them, so the clash check knows
     # which of the submitted one-offs the stub already holds.
     held = frozenset(name_key(one_off.name) for one_off in stub.one_offs)
-    _refuse(profile, figures, printed, errors, held=held)
+    errors.update(_one_off_errors(profile, figures.one_offs, held))
+    _refuse(profile, figures, printed, ctx, errors)
     _write(stub, figures)
     db.session.flush()
     return stub
@@ -606,17 +701,18 @@ def _payday_errors(ctx: "BalanceContext", day: date, today: date) -> dict[str, s
 
 def _refuse(
     profile: SalaryProfile, figures: StubFigures, printed: PrintedTotals,
-    errors: dict[str, str], *, held: frozenset[str],
+    ctx: "BalanceContext", errors: dict[str, str],
 ) -> None:
-    """Add the tax, one-off, gross, year-to-date and net refusals to *errors*; raise if any.
+    """Add the tax, gross, year-to-date and net refusals to *errors*; raise if any.
 
     Args:
         profile: The owned profile.
         figures: The stub's figures.
         printed: The gross and net the stub prints.
-        errors: The refusals found so far (the payday's), added to.
-        held: The :func:`name_key` of every one-off the stub already holds --
-            empty for a new stub -- for :func:`_one_off_errors`.
+        ctx: The route's :class:`~app.services.balance_at.BalanceContext`,
+            for the deductions the year to date is asked of.
+        errors: The refusals found so far (the payday's, the one-offs' names),
+            added to.
 
     Raises:
         NotFoundError: An id the owner does not hold (a tampered form).
@@ -628,15 +724,18 @@ def _refuse(
         if kind_id not in figures.withholdings:
             errors[f"tax-{kind_id}"] = f"Enter the stub's {label} ($0.00 if none)."
             missing_tax = True
-    errors.update(_one_off_errors(profile, figures.one_offs, held))
     totals = totals_of(profile, figures)
     errors.update(gross_refusals(
         figures.base_pay, totals, printed,
         includes_after_tax=profile.stub_gross_includes_after_tax,
     ))
-    errors.update(year_to_date_refusals(
-        figures, printed, gross_checked="printed_gross" not in errors,
-    ))
+    asked = year_to_date_lines(profile, ctx, figures.payday, printed_kinds(figures))
+    for field, message in year_to_date_refusals(
+        figures, printed, asked, gross_checked="printed_gross" not in errors,
+    ).items():
+        # A one-off's row holds one message, and a name that clashes is
+        # what its owner must put right first.
+        errors.setdefault(field, message)
     # The net is checked only over a COMPLETE set of taxes: without one, the
     # lines' sum leaves it out and the check would blame figures that are right.
     if not missing_tax and totals.net != printed.net:
@@ -748,12 +847,13 @@ def _sync_all(stub: PayStub, figures: StubFigures) -> bool:
             changed = True
     changed |= _sync(
         stub.line_amounts, "paycheck_line_id",
-        {line_id: (line.paycheck_line_kind_id, line.amount)
-         for line_id, line in figures.line_amounts.items()},
+        {line_id: (line.paycheck_line_kind_id, line.amount, line.ytd)
+         for line_id, line in figures.line_amounts.items() if not line.is_nothing},
         lambda key, value: PayStubLineAmount(
             paycheck_line_id=key, paycheck_line_kind_id=value[0], amount=value[1],
+            ytd_amount=value[2],
         ),
-        fields=("paycheck_line_kind_id", "amount"),
+        fields=("paycheck_line_kind_id", "amount", "ytd_amount"),
     )
     changed |= _sync(
         stub.withholdings, "withholding_kind_id",
@@ -766,12 +866,12 @@ def _sync_all(stub: PayStub, figures: StubFigures) -> bool:
     one_offs = {one_off.name: one_off for one_off in figures.one_offs}
     changed |= _sync(
         stub.one_offs, "name",
-        {name: (one_off.paycheck_line_kind_id, one_off.amount)
+        {name: (one_off.paycheck_line_kind_id, one_off.amount, one_off.ytd)
          for name, one_off in one_offs.items()},
         lambda key, value: PayStubOneOff(
-            name=key, paycheck_line_kind_id=value[0], amount=value[1],
+            name=key, paycheck_line_kind_id=value[0], amount=value[1], ytd_amount=value[2],
         ),
-        fields=("paycheck_line_kind_id", "amount"),
+        fields=("paycheck_line_kind_id", "amount", "ytd_amount"),
     )
     return changed
 
@@ -864,10 +964,12 @@ __all__ = [
     "line_delete_refusal",
     "name_key",
     "payday_refusal",
+    "printed_kinds",
     "record_stub",
     "set_use_for_pricing",
     "stub_on",
     "stub_report",
     "stub_summaries",
     "totals_of",
+    "year_to_date_lines",
 ]

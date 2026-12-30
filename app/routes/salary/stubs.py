@@ -81,6 +81,7 @@ from app.services import (
     stub_pay_offer, withholding_kinds,
 )
 from app.services.balance_at import BalanceContext
+from app.services.paycheck_calculator import records_year_to_date
 from app.utils.auth_helpers import get_or_404, get_owned_via_parent, require_owner
 from app.utils.db_errors import is_unique_violation
 from app.utils.dates import display_today
@@ -99,10 +100,19 @@ _one_off_schema = PayStubOneOffSchema()
 _BLANK_ONE_OFF_ROWS = 2
 
 #: The one-off rows' parallel form lists.
-_ONE_OFF_FIELDS = ("one_off_name", "one_off_kind", "one_off_amount")
+_ONE_OFF_FIELDS = ("one_off_name", "one_off_kind", "one_off_amount", "one_off_ytd")
 
 #: How a one-off row's refused field is worded in its row's message.
-_ONE_OFF_LABELS = {"name": "Name", "paycheck_line_kind_id": "Kind", "amount": "Amount"}
+_ONE_OFF_LABELS = {
+    "name": "Name", "paycheck_line_kind_id": "Kind", "amount": "Amount",
+    "ytd_amount": "Year to date",
+}
+
+#: A deduction's figure where the stub took nothing: what an amount left blank
+#: beside a year to date is worth, since the stub prints the year's figure for
+#: a deduction it did not take (ruling#7701), and what a saved stub's page
+#: shows for one it holds no figure of.
+_NOT_TAKEN = "0.00"
 
 #: The unique key a second record of one payday meets (R-SAL52's race arm).
 _STUB_PAYDAY_UNIQUE_CONSTRAINT = "uq_pay_stubs_profile_payday"
@@ -148,8 +158,7 @@ def new_stub(profile_id: int) -> ResponseReturnValue:
         ), 422
     return render_template(
         "salary/stub_form.html",
-        **_form_page(profile, ctx, payday),
-        **_entry_values({"payday": payday.isoformat()}),
+        **_form_page(profile, ctx, payday, _entry_values({"payday": payday.isoformat()})),
     )
 
 
@@ -162,8 +171,9 @@ def view_stub(stub_id: int) -> ResponseReturnValue:
     ctx = BalanceContext.build(current_user.id)
     return render_template(
         "salary/stub_form.html",
-        **_form_page(profile, ctx, stub.payday, stub),
-        **_entry_values(_values_of(pay_stub_service.figures_of(stub))),
+        **_form_page(
+            profile, ctx, stub.payday, _entry_values(_saved_values(profile, stub, ctx)), stub,
+        ),
     )
 
 
@@ -212,8 +222,7 @@ def record_stub(profile_id: int) -> ResponseReturnValue:
     payday = _posted_payday(figures)
     return render_template(
         "salary/stub_form.html",
-        **_form_page(profile, ctx, payday),
-        **_entry_values(request.form, errors),
+        **_form_page(profile, ctx, payday, _entry_values(request.form, errors)),
         # R-SAL52: a payday entered elsewhere while this form was open is
         # refused, and the refusal links to the stub that holds it.
         held_stub=pay_stub_service.stub_on(profile, payday) if payday else None,
@@ -270,8 +279,7 @@ def edit_stub(stub_id: int) -> ResponseReturnValue:
             return _stub_page(stub_id).to_response()
     return render_template(
         "salary/stub_form.html",
-        **_form_page(profile, ctx, stub.payday, stub),
-        **_entry_values(request.form, errors),
+        **_form_page(profile, ctx, stub.payday, _entry_values(request.form, errors), stub),
         # An edit refused for moving onto a held payday links to that stub.
         held_stub=(
             pay_stub_service.stub_on(profile, figures.payday)
@@ -392,7 +400,7 @@ def _read_form(
     another profile's line is simply not read.  A blank input means the stub
     does not print that line or tax; that every tax is present is the
     service's refusal, not this reader's, and so is that every year-to-date
-    figure is (ruling#5249): a blank one is read as ``None``.
+    figure is (ruling#5249, ruling#7701): a blank one is read as ``None``.
 
     Returns:
         ``(figures, printed, errors)`` -- ``figures`` is a
@@ -424,35 +432,55 @@ def _read_form(
 def _read_lines(
     form: MultiDict, profile: SalaryProfile, errors: dict[str, str],
 ) -> dict[int, pay_stub_service.LineFigure]:
-    """``{line id: LineFigure}`` for each of the profile's lines the form filled.
+    """``{line id: LineFigure}`` for each of the profile's lines the form filled."""
+    read = {line.id: _read_line(form, line.id, errors) for line in profile.lines}
+    return {line_id: figure for line_id, figure in read.items() if figure is not None}
 
-    Each filled line's amount is read with the kind beside it (ruling
-    **R-SAL58**): the form pre-sets the kind, so a submission missing it is a
-    malformed one and is refused on that field rather than given a kind the
-    owner never saw.
+
+def _read_line(
+    form: MultiDict, line_id: int, errors: dict[str, str],
+) -> pay_stub_service.LineFigure | None:
+    """Return what the form states for one of the profile's lines, or ``None`` for nothing.
+
+    A line is filled when its amount is, or its year to date alone (step#7663,
+    ruling#7701): a stub prints a deduction's year to date on a paycheck that
+    did not take it, and the blank amount beside it is ``$0.00``.
+
+    A filled line is read with the kind beside it (ruling **R-SAL58**): the
+    form pre-sets the kind, so a submission missing it is a malformed one and
+    is refused on that field rather than given a kind the owner never saw.
+    A year to date is kept under a pre-tax kind alone: the box of a line
+    moved off one asks for a figure nothing reads.
+
+    Args:
+        form: The posted form.
+        line_id: The line.
+        errors: The field-error map to add to; a line refused here is
+            ``None`` too, and the save stops on its message.
     """
-    line_amounts = {}
-    for line in profile.lines:
-        field = f"line-{line.id}"
-        raw = form.get(field, "").strip()
-        if not raw:
-            continue
-        kind_field = f"line-kind-{line.id}"
-        try:
-            loaded = _line_schema.load(
-                {"amount": raw, "paycheck_line_kind_id": form.get(kind_field, "")},
-            )
-        except SchemaValidationError as exc:
-            messages = _first_messages(exc.messages)
-            if "amount" in messages:
-                errors[field] = messages["amount"]
-            if "paycheck_line_kind_id" in messages:
-                errors[kind_field] = messages["paycheck_line_kind_id"]
-            continue
-        line_amounts[line.id] = pay_stub_service.LineFigure(
-            loaded["paycheck_line_kind_id"], loaded["amount"],
-        )
-    return line_amounts
+    field, kind_field = f"line-{line_id}", f"line-kind-{line_id}"
+    ytd_field = pay_stub_year_to_date.line_field(line_id)
+    raw, ytd_raw = form.get(field, "").strip(), form.get(ytd_field, "").strip()
+    if not raw and not ytd_raw:
+        return None
+    ytd = _load_figure(ytd_field, ytd_raw, errors) if ytd_raw else None
+    try:
+        loaded = _line_schema.load({
+            "amount": raw or _NOT_TAKEN,
+            "paycheck_line_kind_id": form.get(kind_field, ""),
+        })
+    except SchemaValidationError as exc:
+        messages = _first_messages(exc.messages)
+        if "amount" in messages:
+            errors[field] = messages["amount"]
+        if "paycheck_line_kind_id" in messages:
+            errors[kind_field] = messages["paycheck_line_kind_id"]
+        return None
+    kind_id = loaded["paycheck_line_kind_id"]
+    return pay_stub_service.LineFigure(
+        kind_id, loaded["amount"],
+        ytd if kind_id in paycheck_line_kinds.pre_tax_kind_ids() else None,
+    )
 
 
 def _read_taxes(
@@ -487,19 +515,24 @@ def _read_one_offs(
 
     The index counts filled rows only -- the numbering the service's refusals
     use (its index into ``StubFigures.one_offs``) and the one the re-rendered
-    form lists them in -- so an error lands on the row it is about.
+    form lists them in -- so an error lands on the row it is about.  A year to
+    date is kept under a pre-tax kind alone, as a line's is.
     """
     one_offs = []
+    pre_tax = paycheck_line_kinds.pre_tax_kind_ids()
     for index, row in enumerate(_filled_one_off_rows(form)):
         loaded = _load(
             _one_off_schema,
             {"name": row["one_off_name"], "paycheck_line_kind_id": row["one_off_kind"],
-             "amount": row["one_off_amount"].strip()},
+             "amount": row["one_off_amount"].strip(),
+             "ytd_amount": row["one_off_ytd"].strip() or None},
             errors, key=f"one_off:{index}",
         )
         if loaded is not None:
+            kind_id = loaded["paycheck_line_kind_id"]
             one_offs.append(pay_stub_service.OneOffFigure(
-                loaded["name"], loaded["paycheck_line_kind_id"], loaded["amount"],
+                loaded["name"], kind_id, loaded["amount"],
+                loaded["ytd_amount"] if kind_id in pre_tax else None,
             ))
     return tuple(one_offs)
 
@@ -576,23 +609,77 @@ def _values_of(figures: pay_stub_service.StubFigures) -> dict[str, Any]:
     for line_id, line in figures.line_amounts.items():
         values[f"line-{line_id}"] = f"{line.amount:.2f}"
         values[f"line-kind-{line_id}"] = str(line.paycheck_line_kind_id)
+        if line.ytd is not None:
+            values[pay_stub_year_to_date.line_field(line_id)] = f"{line.ytd:.2f}"
     for kind_id, tax in figures.withholdings.items():
         values[f"tax-{kind_id}"] = f"{tax.amount:.2f}"
         if tax.ytd is not None:
             values[pay_stub_year_to_date.tax_field(kind_id)] = f"{tax.ytd:.2f}"
     values["one_offs"] = [
         {"one_off_name": one_off.name, "one_off_kind": str(one_off.paycheck_line_kind_id),
-         "one_off_amount": f"{one_off.amount:.2f}"}
+         "one_off_amount": f"{one_off.amount:.2f}",
+         "one_off_ytd": f"{one_off.ytd:.2f}" if one_off.ytd is not None else ""}
         for one_off in figures.one_offs
     ]
     return values
 
 
+def _saved_values(
+    profile: SalaryProfile, stub: PayStub, ctx: BalanceContext,
+) -> dict[str, Any]:
+    """A saved stub's field values, a deduction it holds no figure for shown as ``0.00``.
+
+    A stub that records its year to date holds a row for each deduction that
+    carried money this year, and none for one typed as ``$0.00``
+    (:attr:`~app.services.pay_stub_figures.LineFigure.is_nothing`), which is
+    what the year's count reads.  So each such box is filled with that, as the
+    owner left it, and only a stub still missing its deductions shows theirs
+    empty.
+    """
+    figures = pay_stub_service.figures_of(stub)
+    values = _values_of(figures)
+    if records_year_to_date(stub):
+        printed = pay_stub_service.printed_kinds(figures)
+        for line in pay_stub_service.year_to_date_lines(profile, ctx, stub.payday, printed):
+            values.setdefault(pay_stub_year_to_date.line_field(line.id), _NOT_TAKEN)
+    return values
+
+
+def _stated_kinds(profile: SalaryProfile, entry: Mapping[str, Any]) -> dict[int, int]:
+    """``{line id: kind id}`` for each line the form states a figure for, or was refused one.
+
+    Which kind each is printed under is what puts a line with its year-to-date
+    box (:func:`~app.services.pay_stub_service.year_to_date_lines`), so it is
+    read off the form's own values: a saved stub's, or the ones a refused
+    form posted.  A line whose missing year to date was refused is one too,
+    whatever payday the page is drawn for, so its message has a box to stand
+    under.
+
+    Args:
+        profile: The owned profile.
+        entry: The form's values and errors (:func:`_entry_values`).
+    """
+    values, errors = entry["values"], entry["errors"]
+    stated = {}
+    for line in profile.lines:
+        ytd_field = pay_stub_year_to_date.line_field(line.id)
+        if (
+            values.get(f"line-{line.id}", "").strip()
+            or values.get(ytd_field, "").strip()
+            or ytd_field in errors
+        ):
+            stated[line.id] = (
+                parse_row_id(values.get(f"line-kind-{line.id}"))
+                or line.paycheck_line_kind_id
+            )
+    return stated
+
+
 def _form_page(
     profile: SalaryProfile, ctx: BalanceContext, payday: date | None,
-    stub: PayStub | None = None,
+    entry: Mapping[str, Any], stub: PayStub | None = None,
 ) -> dict[str, Any]:
-    """The stub form's page context: the line split, the report, the options.
+    """The stub form's page context: its values, the line split, the report, the options.
 
     ``gross_counts`` words everything the printed-gross check may add on this
     job (ruling **R-SAL102**; **ruling#5392**'s amounts taxed but not paid to
@@ -606,13 +693,19 @@ def _form_page(
         ctx: The request's :class:`~app.services.balance_at.BalanceContext`.
         payday: The payday the form's line split is for, or ``None`` when a
             refused form's date did not load (every line is then "not taken").
+        entry: The form's values, one-off rows and errors
+            (:func:`_entry_values`).
         stub: The saved stub being edited, or ``None`` for a new one.
     """
     lines = (
-        pay_stub_service.form_lines(profile, ctx, payday) if payday is not None
-        else pay_stub_service.FormLines(taken=(), not_taken=tuple(profile.lines))
+        pay_stub_service.form_lines(profile, ctx, payday, _stated_kinds(profile, entry))
+        if payday is not None
+        else pay_stub_service.FormLines(
+            pre_tax=(), taken=(), not_taken=tuple(profile.lines),
+        )
     )
     return {
+        **entry,
         "profile": profile,
         "stub": stub,
         "report": (
@@ -636,6 +729,9 @@ def _entry_values(
 ) -> dict[str, Any]:
     """The stub form's field values, its one-off rows and its errors.
 
+    Each one-off row carries whether it asks a year to date
+    (``asks_year_to_date``): a pre-tax kind's does (step#7663).
+
     Args:
         values: A saved stub's values (:func:`_values_of`), the posted form, or
             a new stub's payday alone.
@@ -646,4 +742,9 @@ def _entry_values(
     else:
         rows = list(values.get("one_offs", []))
     rows += [{name: "" for name in _ONE_OFF_FIELDS} for _ in range(_BLANK_ONE_OFF_ROWS)]
+    pre_tax = paycheck_line_kinds.pre_tax_kind_ids()
+    rows = [
+        {**row, "asks_year_to_date": parse_row_id(row["one_off_kind"]) in pre_tax}
+        for row in rows
+    ]
     return {"values": values, "one_off_rows": rows, "errors": errors or {}}

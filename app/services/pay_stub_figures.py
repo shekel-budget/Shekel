@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from app.utils.money import ZERO
+
 
 @dataclass(frozen=True)
 class LineFigure:
@@ -23,10 +25,31 @@ class LineFigure:
     Attributes:
         paycheck_line_kind_id: The kind the stub prints it under, which may
             differ from the paycheck line's own.
-        amount: Its figure, ``>= 0``.
+        amount: Its figure for this paycheck, ``>= 0``; ``$0.00`` for a
+            pre-tax deduction this paycheck did not take, which a stub still
+            prints a year to date for.
+        ytd: The year-to-date figure printed beside it, this paycheck's
+            included (step#7663, ruling#7701), or ``None``: under a kind that
+            is not pre-tax, of which none is asked, and on a stub saved
+            before the column existed.  The door refuses ``None`` under a
+            pre-tax kind on every save.
     """
     paycheck_line_kind_id: int
     amount: Decimal
+    ytd: Decimal | None = None
+
+    @property
+    def is_nothing(self) -> bool:
+        """Whether the stub states ``$0.00`` for this paycheck AND for the year.
+
+        A deduction the app takes and the employer never did: the door asks
+        for it, since a blank is not a figure, and ``$0.00`` answers it.  It
+        is on the stub no more than one never asked for, so no row is stored:
+        a row would name the line on the stub, and a paycheck line a stub
+        names cannot be deleted (fork 10), which is what the owner of a line
+        entered by mistake has to do.
+        """
+        return self.amount == ZERO and self.ytd == ZERO
 
 
 @dataclass(frozen=True)
@@ -53,11 +76,14 @@ class OneOffFigure:
     Attributes:
         name: The name as printed, outer spaces trimmed.
         paycheck_line_kind_id: Which of the paycheck-line kinds it is.
-        amount: Its figure, ``>= 0``.
+        amount: Its figure for this paycheck, ``>= 0``.
+        ytd: A pre-tax one-off's year to date, as :attr:`LineFigure.ytd` is
+            a paycheck line's.
     """
     name: str
     paycheck_line_kind_id: int
     amount: Decimal
+    ytd: Decimal | None = None
 
 
 @dataclass(frozen=True)

@@ -36,6 +36,13 @@ seven paychecks so far (01-02 to 03-27) had printed this one's figures:
     state     = 7 x  100.00 =   700.00
     SS        = 7 x  180.00 =  1260.00
     Medicare  = 7 x   42.00 =   294.00
+    Health    = 7 x  280.00 =  1960.00
+    Dental    = 7 x   35.00 =   245.00
+    Vision    = $0.00: the app takes it, the stub never did
+
+The three deductions' are the pre-tax lines the app takes on a paycheck of the
+year up to 03-27 (step#7663, ruling#7701); Roth is after tax, so none is asked
+of it.
 """
 
 import dataclasses
@@ -60,6 +67,13 @@ PAYDAY = date(2026, 3, 27)
 NET = Decimal("2102.62")
 GROSS = Decimal("2999.62")
 YTD_GROSS = Decimal("20997.34")
+
+#: Each pre-tax line's year to date on the 03-27 stub, by the world's key.
+LINE_YTDS = {
+    "health": Decimal("1960.00"),
+    "vision": Decimal("0.00"),
+    "dental": Decimal("245.00"),
+}
 
 #: Each tax's two figures on the 03-27 stub: this paycheck's, and the year's.
 TAXES = {
@@ -94,8 +108,10 @@ def example_figures(world, *, payday=PAYDAY, roth="110.00", one_offs=None, base=
     lines = world["lines"]
 
     def printed(key, amount):
-        """The stub's figure for one line, under the line's own kind."""
-        return LineFigure(lines[key].paycheck_line_kind_id, Decimal(amount))
+        """The stub's figures for one line, under the line's own kind."""
+        return LineFigure(
+            lines[key].paycheck_line_kind_id, Decimal(amount), LINE_YTDS.get(key),
+        )
 
     return StubFigures(
         payday=payday,
@@ -103,6 +119,7 @@ def example_figures(world, *, payday=PAYDAY, roth="110.00", one_offs=None, base=
         ytd_gross=YTD_GROSS,
         line_amounts={
             lines["health"].id: printed("health", "280.00"),
+            lines["vision"].id: printed("vision", "0.00"),
             lines["dental"].id: printed("dental", "35.00"),
             lines["roth"].id: printed("roth", roth),
             lines["phone"].id: printed("phone", "60.00"),
@@ -129,12 +146,15 @@ def printed_under(world: dict, figures: StubFigures, **kinds) -> StubFigures:
             prints under a heading other than the line's own.
 
     Returns:
-        A copy of *figures*; each named line keeps its amount.
+        A copy of *figures*; each named line keeps its amount and its year
+        to date.
     """
     line_amounts = dict(figures.line_amounts)
     for key, member in kinds.items():
         line_id = world["lines"][key].id
-        line_amounts[line_id] = LineFigure(kind_id(member), line_amounts[line_id].amount)
+        line_amounts[line_id] = dataclasses.replace(
+            line_amounts[line_id], paycheck_line_kind_id=kind_id(member),
+        )
     return dataclasses.replace(figures, line_amounts=line_amounts)
 
 

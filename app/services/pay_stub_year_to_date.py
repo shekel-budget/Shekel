@@ -1,11 +1,13 @@
 """Shekel Budget App -- the pay stub entry door's YEAR-TO-DATE check.
 
-A pay stub prints a year-to-date column beside its current one: the gross and
-each tax counted from the year's first paycheck through this one.  Step#2637
-records it on the stub (ruling#5247, "A stub's year-to-date figures live on
-the pay stub alone"), because the employer counts the year's Social Security
-limit and Medicare surtax threshold by it.  This module is what the entry door
-asks of those five figures; :func:`year_to_date_refusals` is called from
+A pay stub prints a year-to-date column beside its current one: the gross,
+each tax and each deduction counted from the year's first paycheck through
+this one.  Step#2637 records the gross's and the taxes' on the stub
+(ruling#5247, "A stub's year-to-date figures live on the pay stub alone"),
+because the employer counts the year's Social Security limit and Medicare
+surtax threshold by them, and step#7663 each PRE-TAX deduction's (ruling#7701),
+because the year's taxable wages are its gross less those.  This module is
+what the entry door asks of them; :func:`year_to_date_refusals` is called from
 :mod:`app.services.pay_stub_service`'s ``_refuse`` beside the printed-gross
 and printed-net checks, and is held in its own module as the gross check is
 (:mod:`app.services.pay_stub_gross`), so that one stays under pylint's
@@ -13,23 +15,29 @@ and printed-net checks, and is held in its own module as the gross check is
 
 **What it refuses, each under the box it is about:**
 
-* **a missing figure** -- all five are required on every save, a new stub's
-  and an edited one's alike (ruling#5249, "The five year-to-date boxes are
-  required on each stub saved").  A stub saved before the column existed
-  holds none, and its next save asks for them;
+* **a missing figure** -- the gross's and the taxes' are required on every
+  save, a new stub's and an edited one's alike (ruling#5249, "The five
+  year-to-date boxes are required on each stub saved"), and so is each
+  pre-tax deduction's (ruling#7701), one this paycheck did not take included:
+  a stub prints its year to date all the same.  Which paycheck lines those
+  are is the caller's to say (:func:`app.services.pay_stub_service
+  .year_to_date_lines`); a one-off of a pre-tax kind is always one.  A stub
+  saved before a column existed holds none of it, and its next save asks;
 * **a figure below this paycheck's** -- the year to date includes this
-  paycheck, so the gross's is never below the gross the stub prints, and a
-  tax's never below the tax.  The gross is compared only once the printed
-  gross has passed its own check: a gross typed wrong would otherwise be
-  blamed on the year to date beside it;
-* **a tax above the year-to-date gross** -- no tax is withheld from more pay
-  than was paid.
+  paycheck, so the gross's is never below the gross the stub prints, a
+  tax's never below the tax and a deduction's never below the deduction.
+  The gross is compared only once the printed gross has passed its own
+  check: a gross typed wrong would otherwise be blamed on the year to date
+  beside it;
+* **a tax or a deduction above the year-to-date gross** -- neither is taken
+  from more pay than was paid.
 
-The database holds the first two as backstops on each row
+The database holds the second as a backstop on each row
 (``ck_pay_stubs_ytd_gross_covers_base_pay``,
-``ck_pay_stub_withholdings_ytd_covers_amount``), the gross's against its base
-pay, which the printed gross holds; the third spans two tables, so only this
-door states it.  A tax the stub is missing altogether is the service's own
+``ck_pay_stub_withholdings_ytd_covers_amount`` and its twins on the line
+amounts and the one-offs), the gross's against its base pay, which the
+printed gross holds; the third spans two tables, so only this door states
+it.  A tax the stub is missing altogether is the service's own
 refusal (``Enter the stub's ... ($0.00 if none)``), so its year to date is not
 asked here.
 
@@ -39,13 +47,26 @@ totals, and returns words.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from decimal import Decimal
 
+from app.models.paycheck_line import PaycheckLine
 from app.services import withholding_kinds
-from app.services.pay_stub_figures import PrintedTotals, StubFigures, TaxFigure
+from app.services.pay_stub_figures import (
+    LineFigure,
+    OneOffFigure,
+    PrintedTotals,
+    StubFigures,
+    TaxFigure,
+)
+from app.services.paycheck_line_kinds import pre_tax_kind_ids
 
 #: The year-to-date gross's form field, which its refusal is filed under.
 GROSS_FIELD = "ytd_gross"
+
+#: What each figure asked for is, as its refusal words it.
+_TAX = "tax"
+_DEDUCTION = "deduction"
 
 
 def tax_field(kind_id: int) -> str:
@@ -53,20 +74,28 @@ def tax_field(kind_id: int) -> str:
     return f"tax-ytd-{kind_id}"
 
 
+def line_field(line_id: int) -> str:
+    """The form field of one paycheck line's year-to-date figure, its refusal's too."""
+    return f"line-ytd-{line_id}"
+
+
 def year_to_date_refusals(
-    figures: StubFigures, printed: PrintedTotals, *, gross_checked: bool,
+    figures: StubFigures, printed: PrintedTotals, asked: Iterable[PaycheckLine], *,
+    gross_checked: bool,
 ) -> dict[str, str]:
     """Return why the stub's year-to-date figures cannot be saved: empty when they can.
 
     Args:
         figures: The stub's figures as the form states them.
         printed: The gross and net the stub prints.
+        asked: The paycheck lines whose year to date the stub must state.
         gross_checked: Whether the printed gross passed its own check, so
             that the year-to-date gross may be compared with it.
 
     Returns:
-        ``{field: message}`` -- :data:`GROSS_FIELD` and :func:`tax_field`'s
-        names -- for each refused figure.
+        ``{field: message}`` -- :data:`GROSS_FIELD`, :func:`tax_field`'s and
+        :func:`line_field`'s names, and ``one_off:<index>``, the key every
+        refusal of a one-off's row is filed under -- for each refused figure.
     """
     errors = {}
     ytd_gross = figures.ytd_gross
@@ -76,33 +105,55 @@ def year_to_date_refusals(
         errors[GROSS_FIELD] = _below(
             "gross", ytd_gross, "this paycheck's gross", printed.gross,
         )
-    for kind_id, label in withholding_kinds.kind_options():
-        tax = figures.withholdings.get(kind_id)
-        if tax is None:
-            continue
-        message = _tax_refusal(label, tax, ytd_gross)
+    pre_tax = pre_tax_kind_ids()
+    # A tax the stub is missing is the service's own refusal, so its year to
+    # date is not asked; a line it is missing is not one, so its is.
+    rows = [
+        (tax_field(kind_id), label, figures.withholdings[kind_id], _TAX)
+        for kind_id, label in withholding_kinds.kind_options()
+        if kind_id in figures.withholdings
+    ] + [
+        (line_field(line.id), line.name, figures.line_amounts.get(line.id), _DEDUCTION)
+        for line in asked
+    ] + [
+        (f"one_off:{index}", one_off.name, one_off, _DEDUCTION)
+        for index, one_off in enumerate(figures.one_offs)
+        if one_off.paycheck_line_kind_id in pre_tax
+    ]
+    for field, label, figure, noun in rows:
+        message = _refusal(label, figure, ytd_gross, noun)
         if message is not None:
-            errors[tax_field(kind_id)] = message
+            errors[field] = message
     return errors
 
 
-def _tax_refusal(label: str, tax: TaxFigure, ytd_gross: Decimal | None) -> str | None:
-    """Why one tax's year-to-date figure is refused, or ``None`` when it stands.
+def _refusal(
+    label: str, figure: TaxFigure | LineFigure | OneOffFigure | None,
+    ytd_gross: Decimal | None, noun: str,
+) -> str | None:
+    """Why one tax's or deduction's year-to-date figure is refused, or ``None`` when it stands.
 
     Args:
-        label: The tax's name (:data:`~app.services.withholding_kinds.LABELS`).
-        tax: Its two figures.
+        label: Its name: the tax's
+            (:data:`~app.services.withholding_kinds.LABELS`), the paycheck
+            line's or the one-off's.
+        figure: Its two figures, or ``None`` for a line the stub states
+            nothing for.
         ytd_gross: The stub's year-to-date gross, or ``None`` when it is
             missing (refused on its own box, so nothing is compared with it).
+        noun: :data:`_TAX` or :data:`_DEDUCTION`.  A deduction's box is asked
+            for one the stub may not print at all, so its refusal says what
+            to type then.
     """
-    if tax.ytd is None:
-        return f"Enter the stub's year-to-date {label}."
-    if tax.ytd < tax.amount:
-        return _below(label, tax.ytd, f"this paycheck's {label}", tax.amount)
-    if ytd_gross is not None and tax.ytd > ytd_gross:
+    if figure is None or figure.ytd is None:
+        none = "" if noun == _TAX else " ($0.00 if none)"
+        return f"Enter the stub's year-to-date {label}{none}."
+    if figure.ytd < figure.amount:
+        return _below(label, figure.ytd, f"this paycheck's {label}", figure.amount)
+    if ytd_gross is not None and figure.ytd > ytd_gross:
         return (
-            f"The year-to-date {label}, ${tax.ytd:,.2f}, is more than the "
-            f"year-to-date gross, ${ytd_gross:,.2f}.  No tax is taken from more "
+            f"The year-to-date {label}, ${figure.ytd:,.2f}, is more than the "
+            f"year-to-date gross, ${ytd_gross:,.2f}.  No {noun} is taken from more "
             f"pay than was paid, so check both against the stub."
         )
     return None
@@ -117,4 +168,4 @@ def _below(what: str, ytd: Decimal, against: str, figure: Decimal) -> str:
     )
 
 
-__all__ = ["GROSS_FIELD", "tax_field", "year_to_date_refusals"]
+__all__ = ["GROSS_FIELD", "line_field", "tax_field", "year_to_date_refusals"]

@@ -12,8 +12,10 @@
    heading).  The printed gross and net are typed once as checks and never
    saved.  The stub's year-to-date column is saved (step#2637, ruling#5247):
    each figure's box sits beside the figure the stub prints it beside, the
-   gross's beside the gross and each tax's beside the tax, and all five are
-   required on every save (ruling#5249). #}
+   gross's beside the gross, each tax's beside the tax and each pre-tax
+   deduction's beside the deduction (step#7663, ruling#7701, whose picture
+   the "Pre-tax deductions" group is), and every one is required on every
+   save (ruling#5249, ruling#7701). #}
 {% block content %}
 {% set payday = values.get('payday', '') %}
 <div class="row justify-content-center">
@@ -41,8 +43,16 @@
            (step#2637).  Until it does, the year's count passes over it: from
            the latest earlier stub of its year used for pricing that records
            one, plus the app's paychecks since, else from the year's first
-           paycheck (paycheck_calculator._stubs.YearToDate). #}
-        {% if not report.year_to_date_entered %}
+           paycheck (paycheck_calculator._stubs.YearToDate).  One saved
+           before its pre-tax deductions' column existed (step#7663) is
+           passed over the same way, and is told which of its figures are
+           missing: only a stub used for pricing can start the year. #}
+        {% if report.gross_and_taxes_entered and not report.year_to_date_entered %}
+        <p class="mb-3"><i class="bi bi-info-circle"></i>
+          The year-to-date figures of this stub's pre-tax deductions aren't
+          entered yet.  Copy them from the stub's year-to-date column into the
+          boxes below{% if stub.use_for_pricing %}, and the Taxes tab can work out your {{ stub.payday.year }} refund{% endif %}.</p>
+        {% elif not report.year_to_date_entered %}
         <p class="mb-3"><i class="bi bi-info-circle"></i>
           This stub's year-to-date figures aren't entered yet.  Copy them from
           the stub's year-to-date column into the boxes below the next time you
@@ -136,12 +146,12 @@
               <td>
                 {% if line.agrees %}
                 <i class="bi bi-check"></i> agrees
+                {% elif line.on_stub == line.in_app %}
+                <i class="bi bi-exclamation-triangle"></i> kind differs
                 {% elif line.on_stub is none %}
                 <i class="bi bi-exclamation-triangle"></i> not on the stub
                 {% elif line.in_app is none %}
                 <i class="bi bi-exclamation-triangle"></i> not taken this payday
-                {% elif not line.kind_agrees and line.on_stub == line.in_app %}
-                <i class="bi bi-exclamation-triangle"></i> kind differs
                 {% elif not line.kind_agrees %}
                 <i class="bi bi-exclamation-triangle"></i> kind and figure differ
                 {% else %}
@@ -234,50 +244,25 @@
       {% set field = 'line-' ~ line.id %}
       {% set kind_field = 'line-kind-' ~ line.id %}
       {% set chosen_kind = values.get(kind_field) or line.paycheck_line_kind_id|string %}
-      <div class="col-md-6 mb-2">
-        <label for="{{ field }}" class="form-label">{{ line.name }}</label>
-        <div class="input-group has-validation">
-          <select name="{{ kind_field }}" aria-label="{{ line.name }}: the heading the stub prints it under"
-                  class="form-select{% if errors[kind_field] %} is-invalid{% endif %}">
-            {% for kind_id, label in kind_options|sort(attribute=1) %}
-            <option value="{{ kind_id }}"{% if chosen_kind == kind_id|string %} selected{% endif %}>{{ label }}</option>
-            {% endfor %}
-          </select>
-          <span class="input-group-text">$</span>
-          <input type="number" step="0.01" min="0" id="{{ field }}" name="{{ field }}"
-                 class="form-control{% if errors[field] %} is-invalid{% endif %}"
-                 value="{{ values.get(field, '') }}">
-          {% if errors[kind_field] %}<div class="invalid-feedback">{{ errors[kind_field] }}</div>{% endif %}
-          {% if errors[field] %}<div class="invalid-feedback">{{ errors[field] }}</div>{% endif %}
-        </div>
+      <label for="{{ field }}" class="form-label">{{ line.name }}</label>
+      <div class="input-group has-validation">
+        <select name="{{ kind_field }}" aria-label="{{ line.name }}: the heading the stub prints it under"
+                class="form-select{% if errors[kind_field] %} is-invalid{% endif %}">
+          {% for kind_id, label in kind_options|sort(attribute=1) %}
+          <option value="{{ kind_id }}"{% if chosen_kind == kind_id|string %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <span class="input-group-text">$</span>
+        <input type="number" step="0.01" min="0" id="{{ field }}" name="{{ field }}"
+               class="form-control{% if errors[field] %} is-invalid{% endif %}"
+               value="{{ values.get(field, '') }}">
+        {% if errors[kind_field] %}<div class="invalid-feedback">{{ errors[kind_field] }}</div>{% endif %}
+        {% if errors[field] %}<div class="invalid-feedback">{{ errors[field] }}</div>{% endif %}
       </div>
       {% endmacro %}
 
-      <h6 class="mt-3">Paycheck lines the app takes on this payday</h6>
-      <p class="text-muted small">Copy each figure from the stub.  Leave a line blank if the stub does not print it.
-        Each line's kind starts as the heading this stub was saved with, or your paycheck line's where it has none; change it only where the stub prints the line under a different heading.
-        A stub often marks both pre-tax kinds the same way; there, pick the one your paycheck line has.</p>
-      {% if lines.taken %}
-      <div class="row">
-        {% for line in lines.taken %}{{ line_input(line) }}{% endfor %}
-      </div>
-      {% else %}
-      <p class="text-muted">None.</p>
-      {% endif %}
-
-      {% if lines.not_taken %}
-      <details class="mb-3"{% for line in lines.not_taken if values.get('line-' ~ line.id, '') %}{% if loop.first %} open{% endif %}{% endfor %}>
-        <summary>Your other paycheck lines ({{ lines.not_taken|length }})</summary>
-        <p class="text-muted small mt-2">The app does not take these on this payday.  Enter one only if the stub prints it.</p>
-        <div class="row">
-          {% for line in lines.not_taken %}{{ line_input(line) }}{% endfor %}
-        </div>
-      </details>
-      {% endif %}
-
-      {# A figure's box and its year-to-date box, side by side as the stub
-         prints them.  Both required: the year to date on every save
-         (ruling#5249). #}
+      {# One required figure's box: a tax's, and every year-to-date figure's,
+         beside the figure it is printed beside (ruling#5249, ruling#7701). #}
       {% macro figure_input(field, label) %}
       <label for="{{ field }}" class="form-label">{{ label }}</label>
       <div class="input-group has-validation">
@@ -288,6 +273,43 @@
         {% if errors[field] %}<div class="invalid-feedback">{{ errors[field] }}</div>{% endif %}
       </div>
       {% endmacro %}
+
+      {# The deductions whose year to date the stub must state
+         (pay_stub_service.year_to_date_lines): the ones this paycheck did not
+         take are here too, because the stub prints their year to date. #}
+      {% if lines.pre_tax %}
+      <h6 class="mt-3">Pre-tax deductions</h6>
+      <p class="text-muted small">Copy each one and, beside it, the figure in the stub's year-to-date column.
+        A stub prints the year to date even when it takes nothing this payday; leave the first box blank then.</p>
+      {% for line in lines.pre_tax %}
+      <div class="row mb-2">
+        <div class="col-md-6">{{ line_input(line) }}</div>
+        <div class="col-md-6">{{ figure_input('line-ytd-' ~ line.id, line.name ~ ', year to date') }}</div>
+      </div>
+      {% endfor %}
+      {% endif %}
+
+      <h6 class="mt-3">{{ 'Your other paycheck lines' if lines.pre_tax else 'Paycheck lines the app takes' }} on this payday</h6>
+      <p class="text-muted small">Copy each figure from the stub.  Leave a line blank if the stub does not print it.
+        Each line's kind starts as the heading this stub was saved with, or your paycheck line's where it has none; change it only where the stub prints the line under a different heading.
+        A stub often marks both pre-tax kinds the same way; there, pick the one your paycheck line has.</p>
+      {% if lines.taken %}
+      <div class="row">
+        {% for line in lines.taken %}<div class="col-md-6 mb-2">{{ line_input(line) }}</div>{% endfor %}
+      </div>
+      {% else %}
+      <p class="text-muted">None.</p>
+      {% endif %}
+
+      {% if lines.not_taken %}
+      <details class="mb-3"{% for line in lines.not_taken if values.get('line-' ~ line.id, '') %}{% if loop.first %} open{% endif %}{% endfor %}>
+        <summary>Your other paycheck lines{% if lines.pre_tax %} the app does not take that day{% endif %} ({{ lines.not_taken|length }})</summary>
+        <p class="text-muted small mt-2">The app does not take these on this payday.  Enter one only if the stub prints it.</p>
+        <div class="row">
+          {% for line in lines.not_taken %}<div class="col-md-6 mb-2">{{ line_input(line) }}</div>{% endfor %}
+        </div>
+      </details>
+      {% endif %}
 
       <h6 class="mt-3">Taxes</h6>
       <p class="text-muted small">Copy each tax and, beside it, the figure in the stub's year-to-date column.</p>
@@ -325,6 +347,21 @@
                    class="form-control" value="{{ row.one_off_amount }}">
           </div>
         </div>
+        {# A pre-tax one-off's year to date (step#7663), asked once its kind
+           is known: the save is refused by name and the row comes back with
+           this box.  Every row posts the field, so the four lists the route
+           reads by position stay in step. #}
+        {% if row.asks_year_to_date %}
+        <div class="col-md-6 offset-md-6">
+          <div class="input-group">
+            <span class="input-group-text">Year to date $</span>
+            <input type="number" step="0.01" min="0" name="one_off_ytd" aria-label="One-off year to date"
+                   class="form-control" value="{{ row.one_off_ytd }}">
+          </div>
+        </div>
+        {% else %}
+        <input type="hidden" name="one_off_ytd" value="">
+        {% endif %}
         {% if row_error %}<div class="col-12"><div class="invalid-feedback d-block">{{ row_error }}</div></div>{% endif %}
       </div>
       {% endfor %}

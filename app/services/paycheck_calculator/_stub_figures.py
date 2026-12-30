@@ -48,13 +48,16 @@ door's module imports the engine and the engine may not import it back.
 **Which stubs the year's count starts from, and what each prints for the
 year to date,** are here too (:func:`year_to_date_stubs`,
 :func:`printed_year_to_date`, step#2637): the engine's count and the Taxes
-tab's measured side read the same answer.
+tab's measured side read the same answer.  A stub starts it only when it
+records ALL of its year to date, its pre-tax deductions' with its gross and
+taxes (:func:`records_year_to_date`, step#7663): the tab takes the first off
+the second, and one rule for both readers is what keeps them on one stub.
 
 Imports :mod:`._breakdown`.  :mod:`._stubs` and :mod:`._pricing` read
 it, and the package re-exports the names a caller outside it reads
 (:class:`StubTotals`, :func:`stub_totals`, :func:`one_offs_change_taxes`,
-:func:`records_year_to_date`, :func:`year_to_date_stubs`,
-:func:`printed_year_to_date`).
+:func:`records_gross_and_taxes`, :func:`records_year_to_date`,
+:func:`year_to_date_stubs`, :func:`printed_year_to_date`).
 """
 
 from collections.abc import Iterable
@@ -64,7 +67,7 @@ from decimal import Decimal
 
 from app import ref_cache
 from app.enums import WithholdingKindEnum
-from app.services.paycheck_line_kinds import TAXED_KINDS
+from app.services.paycheck_line_kinds import TAXED_KINDS, pre_tax_kind_ids
 from app.utils.money import ZERO
 
 from ._breakdown import PayTotals, pay_totals
@@ -187,26 +190,64 @@ def one_offs_change_taxes(one_offs) -> bool:
     return bool(_taxed(one_offs))
 
 
-def records_year_to_date(ytd_gross: Decimal | None, tax_ytds: Iterable[Decimal | None]) -> bool:
-    """Whether a stub records its year-to-date column: the gross's and every tax's (step#2637).
+def _pre_tax_rows(stub) -> list:
+    """Return what *stub* prints under a pre-tax kind: its line amounts, then its one-offs.
 
-    The entry door writes all five or refuses (ruling#5249), so a stub
-    without them is one saved before the column existed; a mix is reachable
-    only past the door and counts as none.  The year's count
-    (:class:`~._stubs.YearToDate`) starts from a stub only when this holds,
-    and the stub page's sentence saying the app counts the year from its own
-    paychecks (:attr:`app.services.pay_stub_service.StubReport
-    .year_to_date_entered`) reads it too, so the page cannot say what the
-    count does not do.
+    By the kind the STUB records each under (**R-SAL58**), as every figure of
+    a stub is read; the kinds are
+    :func:`~app.services.paycheck_line_kinds.pre_tax_kind_ids`.  A deduction
+    this paycheck did not take is here too, at ``$0.00`` with its year to
+    date (step#7663).
+    """
+    pre_tax = pre_tax_kind_ids()
+    return [
+        row for row in (*stub.line_amounts, *stub.one_offs)
+        if row.paycheck_line_kind_id in pre_tax
+    ]
+
+
+def records_gross_and_taxes(stub) -> bool:
+    """Whether a saved stub records its year-to-date gross and every tax's (step#2637).
+
+    The five figures the entry door has required since step#2637
+    (ruling#5249).  A stub that holds these and no more was saved between
+    that step and step#7663, which added the deductions'
+    (:func:`records_year_to_date`): what the stub page's note asks for, and
+    what the Taxes tab can still show of the year, are read off the
+    difference between the two.
 
     Args:
-        ytd_gross: The stub's year-to-date gross, or ``None``.
-        tax_ytds: Each of its taxes' year to date, ``None`` where it has none.
+        stub: A saved pay stub.
 
     Returns:
-        ``True`` when none of them is ``None``.
+        ``True`` when none of the five is ``None``.
     """
-    return ytd_gross is not None and all(ytd is not None for ytd in tax_ytds)
+    return stub.ytd_gross is not None and all(
+        row.ytd_amount is not None for row in stub.withholdings
+    )
+
+
+def records_year_to_date(stub) -> bool:
+    """Whether a saved stub records ALL of its year to date: gross, taxes, pre-tax deductions.
+
+    The year's taxable wages are its gross less its pre-tax deductions, so a
+    year measured from a stub needs both (step#7663, ruling#7701).  The entry
+    door writes them all or refuses, so a stub without them is one saved
+    before their columns existed; a mix is reachable only past the door and
+    counts as none.  The year's count (:class:`~._stubs.YearToDate`) and the
+    Taxes tab's measured side start from a stub only when this holds
+    (:func:`year_to_date_stubs`), and the stub page says what is missing by
+    it, so the page cannot say what the count does not do.
+
+    Args:
+        stub: A saved pay stub.
+
+    Returns:
+        ``True`` when no figure of its year to date is ``None``.
+    """
+    return records_gross_and_taxes(stub) and all(
+        row.ytd_amount is not None for row in _pre_tax_rows(stub)
+    )
 
 
 def year_to_date_stubs(stubs, year: int) -> dict:
@@ -234,7 +275,7 @@ def year_to_date_stubs(stubs, year: int) -> dict:
     return {
         stub.payday: stub for stub in stubs
         if stub.use_for_pricing and stub.payday.year == year
-        and records_year_to_date(stub.ytd_gross, (row.ytd_amount for row in stub.withholdings))
+        and records_year_to_date(stub)
     }
 
 

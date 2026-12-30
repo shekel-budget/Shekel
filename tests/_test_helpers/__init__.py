@@ -295,6 +295,7 @@ from ._amount_bases_and_stubs import (
     build_pay_stub_world,
     add_test_pay_stub,
     record_test_pay_stub_year_to_date,
+    empty_pay_stub_deductions_year_to_date,
     empty_pay_stub_year_to_date,
     _stub_line_amount,
 )

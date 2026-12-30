@@ -13,12 +13,12 @@
    This is a thin wrapper around the ``render_one_card`` macro so the
    route and the page share one card producer.  All required context
    (``rk``, ``part``, ``shown_in``, ``entry_sums``, ``budgets``,
-   ``payment_notes``, ``can_edit``, ``id_prefix``, ``entry_lists``,
+   ``payment_notes``, ``bill_marks``, ``can_edit``, ``id_prefix``, ``entry_lists``,
    ``today``, ``reopen_refusals``, ``is_open``) is supplied by the route.
    ``error`` (optional) is a rejection message: the card re-renders
    with current data plus a danger banner (see ``render_one_card``).
 #}
 {% from "grid/_grid_row_macros.html" import render_one_card %}
-{{ render_one_card(rk, part, shown_in, entry_sums, budgets, payment_notes, can_edit, id_prefix, entry_lists, today,
+{{ render_one_card(rk, part, shown_in, entry_sums, budgets, payment_notes, bill_marks, can_edit, id_prefix, entry_lists, today,
                    error=error if error is defined else none,
                    reopen_refusals=reopen_refusals, is_open=is_open) }}

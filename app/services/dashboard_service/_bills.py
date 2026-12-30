@@ -14,7 +14,6 @@ apart.
 Pure aggregation -- no Flask imports, no database writes.
 """
 
-from datetime import date
 from decimal import Decimal
 
 from sqlalchemy.orm import joinedload
@@ -28,6 +27,7 @@ from app.services.cash_flow_set import (
     PlanScope,
     load_plan_items,
 )
+from app.services.hand_paid_bills import HandPaidMark
 from app.services.money_moved import purchases_of, recorded_load
 from app.services.planned_and_spent import PlannedAndSpent
 from app.services.transfer_legs import PlanItem, cell_key, parent_of
@@ -137,7 +137,7 @@ def _query_unpaid_expense_rows(
 
 
 def txn_to_bill_dict(
-    txn: PlanItem, today: date, contribution: Decimal, money: PlannedAndSpent,
+    txn: PlanItem, mark: HandPaidMark | None, contribution: Decimal, money: PlannedAndSpent,
 ) -> dict:
     """Build a bill dict for the dashboard bills template from a plan item.
 
@@ -177,7 +177,9 @@ def txn_to_bill_dict(
 
     Args:
         txn: The row or transfer leg to convert.
-        today: The reference date used to compute days_until_due.
+        mark: How it stands for its owner to pay by hand, from
+            :func:`~app.services.hand_paid_bills.mark_of`, which the Budget grid asks too;
+            ``None`` for an item they do not, which a page never calls out (step#7066).
         contribution: What this row contributes, from the caller's
             :func:`~app.services.cash_ledger.contributions_by_key` map --
             ``0`` for a row that contributes nothing, the entered
@@ -194,11 +196,8 @@ def txn_to_bill_dict(
 
     Returns:
         Dict matching the bills template contract, including the
-        entry progress fields from _entry_progress_fields.  ``can_be_late`` is
-        false of the money set aside for one-time expenses alone: nobody is owed
-        it, so a page never calls it overdue (step#6129).
+        entry progress fields from _entry_progress_fields.
     """
-    days_until = (txn.due_date - today).days if txn.due_date else None
     bill = {
         "id": cell_key(txn),
         "name": txn.name,
@@ -206,8 +205,7 @@ def txn_to_bill_dict(
         "due_date": txn.due_date,
         "category_group": txn.category.group_name if txn.category else None,
         "category_item": txn.category.item_name if txn.category else None,
-        "days_until_due": days_until,
-        "can_be_late": not parent_of(txn).takes_one_time_expenses,
+        "mark": mark,
     }
     bill.update(_entry_progress_fields(txn, money))
     return bill

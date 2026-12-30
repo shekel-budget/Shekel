@@ -194,3 +194,11 @@ maskable safe zone the manifest's `"any maskable"` purpose requires (the old 192
 crops of the full logo with the wordmark running off the tile edge). The manifest `background_color`
 was aligned to the `--shekel-header-bg` token value. With no live reference left, the gold
 `shekel_logo.png` was deleted; it remains recoverable from git history as the bake source.
+
+### Follow-up: how many bills are to pay (step#7066, 2026-12-30)
+
+Budget carries the number of bills Josh pays by hand that are to pay now (ruling#7687), a link of
+its own to the one due longest ago; Budget's own link is unchanged. It sits on the corner of the
+item and of a phone's menu button, and at the end of Budget's line in the drawer, so nothing beside
+it moves when it arrives. With none to pay there is no number. Its rules are in `to_pay.css`, and
+`grid_audit.md` says the rest.

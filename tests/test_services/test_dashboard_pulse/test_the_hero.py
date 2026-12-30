@@ -15,6 +15,7 @@ from app.services import cash_ledger, dashboard_service
 from app.services.dashboard_service import _pulse
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
+from app.services.hand_paid_bills import HandPaid, HandPaidMark
 from tests._events import bought
 from tests._test_helpers import (
     account_never_asserted,
@@ -463,7 +464,7 @@ class TestOneClockPerRender:
 
     Three of them resolved ``date.today()`` for themselves before pay-calendar
     plan step **C2-f2e** -- the hero's staleness count, the street band's
-    "Today" marker, and each bill's ``days_until_due`` -- so a render crossing
+    "Today" marker, and how late each bill is -- so a render crossing
     midnight could count staleness against one day, place the marker on the
     next, and label a bill against either.  Ledger row **P55** names the class.
 
@@ -509,17 +510,18 @@ class TestOneClockPerRender:
                 box["day"] for box in later["street"]
             ]
 
-    def test_days_until_due_counts_from_the_pass_day(self, app, seed_user, seed_periods):
-        """A bill's ``days_until_due`` counts from the pass's day.
+    def test_a_bill_is_late_by_the_pass_day(self, app, seed_user, seed_periods):
+        """A bill its owner pays is late by the pass's day.
 
-        A $50.00 bill due 2026-03-24 in the current period: 11 days out from a
-        pass pinned to 2026-03-13, 4 days out from one pinned to 2026-03-20.
+        A $50.00 bill due 2026-03-18 in the current period: to pay on a pass
+        pinned to 2026-03-13, 2 days late on one pinned to 2026-03-20.
         """
         with app.app_context():
-            add_txn(
+            water = add_txn(
                 db.session, seed_user, seed_periods[_CURRENT_IDX], "Water Bill", "50.00",
-                due_date=date(2026, 3, 24),
+                due_date=date(2026, 3, 18),
             )
+            water.template.paid_by_hand = True
             db.session.commit()
 
             def _water(as_of):
@@ -531,8 +533,9 @@ class TestOneClockPerRender:
                     if bill["name"] == "Water Bill"
                 )
 
-            assert _water(date(2026, 3, 13))["days_until_due"] == 11
-            assert _water(_TODAY)["days_until_due"] == 4
+            due = date(2026, 3, 18)
+            assert _water(date(2026, 3, 13))["mark"] == HandPaidMark(HandPaid.TO_PAY, due)
+            assert _water(_TODAY)["mark"] == HandPaidMark(HandPaid.LATE, due, days_ago=2)
 
     @pytest.mark.usefixtures("seed_periods")
     def test_anchor_staleness_counts_from_the_pass_day(self, app, seed_user):

@@ -68,7 +68,7 @@ class TestBillRowSingleBase:
         return generate_row_of(template, period)
 
     @staticmethod
-    def _bill(seed_user, txn, today):
+    def _bill(seed_user, txn):
         """Build ``txn``'s bill dict, pricing it the way the producer does.
 
         ``txn_to_bill_dict`` takes the row's contribution as an argument since
@@ -89,7 +89,7 @@ class TestBillRowSingleBase:
         contributions = cash_ledger.contributions_by_key([txn], basis)
         money = cash_ledger.money_by_key([txn], basis)
         return dashboard_service.txn_to_bill_dict(
-            txn, today, contributions[txn.id], money[txn.id],
+            txn, None, contributions[txn.id], money[txn.id],
         )
 
     @staticmethod
@@ -108,7 +108,7 @@ class TestBillRowSingleBase:
             )
             db.session.commit()
 
-            plain_bill = self._bill(seed_user, plain, date(2026, 1, 1))
+            plain_bill = self._bill(seed_user, plain)
 
             assert plain_bill["is_tracked"] is False
             assert plain_bill["amount"] == Decimal("75.00")
@@ -136,8 +136,8 @@ class TestBillRowSingleBase:
             self._add_entries(under, "40.00")
             db.session.commit()
 
-            over_bill = self._bill(seed_user, overspent, date(2026, 1, 1))
-            under_bill = self._bill(seed_user, under, date(2026, 1, 1))
+            over_bill = self._bill(seed_user, overspent)
+            under_bill = self._bill(seed_user, under)
 
             assert over_bill["amount"] == Decimal("100.00")
             assert over_bill["entry_total"] == Decimal("130.00")

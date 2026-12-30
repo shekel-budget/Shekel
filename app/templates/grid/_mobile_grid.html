@@ -21,8 +21,13 @@
                           contribution, accrual)
      row_flags         -- GridRowFlags for the visible window
      low_balance_threshold -- int/Decimal
+     to_pay            -- what is to pay by hand now (grid/_to_pay_macros.html)
 #}
+{% from "grid/_to_pay_macros.html" import to_pay_line %}
 <div class="d-md-none" id="mobile-grid">
+
+  {# How many bills are to pay now, or when the next is due (grid/_to_pay.html). #}
+  <div id="to-pay-phone">{{ to_pay_line(to_pay) }}</div>
 
   {# --- Tab Navigation: This Period / Plan ---
      Bootstrap nav-pills tab container. "This Period" is the default

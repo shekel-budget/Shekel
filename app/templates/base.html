@@ -4,13 +4,16 @@
    previously repeated each request.path predicate twice (class + aria),
    which could silently drift.  ``active`` is the pre-evaluated boolean.
    ``li_class`` adds responsive utilities to the row (the Settings item
-   renders in the drawer only; the gear icon covers md+). #}
-{% macro nav_link(href, icon, label, active, li_class='') -%}
+   renders in the drawer only; the gear icon covers md+).  ``beside`` is the
+   id of an empty element after the link, for what is filled in later: the
+   number of bills to pay, which is a link of its own. #}
+{% macro nav_link(href, icon, label, active, li_class='', beside='') -%}
             <li class="nav-item{{ ' ' + li_class if li_class else '' }}">
               <a class="nav-link{{ ' active' if active else '' }}" href="{{ href }}"
                  {% if active %}aria-current="page"{% endif %}>
                 <i class="bi {{ icon }}"></i> {{ label }}
               </a>
+              {%- if beside %}<span id="{{ beside }}"></span>{% endif %}
             </li>
 {%- endmacro %}
 <!DOCTYPE html>
@@ -105,6 +108,9 @@
   <link href="{{ url_for('static', filename='css/base.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/components.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/grid.css') }}" rel="stylesheet">
+  {# to_pay.css follows grid.css: its marks tie with that file's chip rules
+     and are to win (step#7066). #}
+  <link href="{{ url_for('static', filename='css/to_pay.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/dashboard.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/accounts.css') }}" rel="stylesheet">
   {# reconcile.css was accounts.css's tail (step#1035): it loads straight
@@ -136,6 +142,7 @@
       <button class="navbar-toggler" type="button" data-bs-toggle="offcanvas" data-bs-target="#mainOffcanvas"
               aria-controls="mainOffcanvas" aria-expanded="false" aria-label="Toggle navigation">
         <span class="navbar-toggler-icon"></span>
+        {%- if current_user.role_id != COMPANION_ROLE_ID %}<span id="to-pay-button"></span>{% endif %}
       </button>
       {# Bootstrap 5.3 ships .navbar-expand-md .offcanvas overrides at
          min-width: 768px (position:static, visibility:visible, transform:none),
@@ -159,7 +166,7 @@
             {{ nav_link(url_for('dashboard.page'), 'bi-speedometer2', 'Dashboard',
                         request.path == '/' or request.path == '/dashboard') }}
             {{ nav_link(url_for('grid.index'), 'bi-grid-3x3', 'Budget',
-                        request.path.startswith('/grid')) }}
+                        request.path.startswith('/grid'), li_class='to-pay-nav', beside='to-pay-menu') }}
             {{ nav_link(url_for('templates.list_templates'), 'bi-arrow-repeat', 'Recurring',
                         request.path.startswith('/templates')) }}
             {{ nav_link(url_for('savings.dashboard'), 'bi-wallet2', 'Accounts',
@@ -289,6 +296,20 @@
      reads, never a second spelling of it. #}
   {% set past_the_hold = current_user.is_authenticated and current_user.has_two_factor %}
 
+  {# --- How many bills are to pay now ---
+     Asked for once the page is drawn and again after every change, and put
+     beside Budget in the menu and on a phone's menu button (step#7066,
+     grid/_to_pay.html); the grid's own block names its two places too.  Not on
+     the held setup page (above), which htmx would be sent back to for ever,
+     and not on a companion's: they are the owner's bills. #}
+  {% if past_the_hold and current_user.role_id != COMPANION_ROLE_ID %}
+  <div id="to-pay-read" hidden
+       hx-get="{% block to_pay_address %}{{ url_for('grid.to_pay') }}{% endblock to_pay_address %}"
+       hx-trigger="load, balanceChanged from:body"
+       hx-swap="none"
+       hx-sync="this:replace"></div>
+  {% endif %}
+
   {# --- Security-event "was this you?" Banner ---
      Rendered first, so a fresh security-relevant change (password
      rotation, MFA enrolment, backup-code regeneration) surfaces above
@@ -412,6 +433,7 @@
   <script src="{{ url_for('static', filename='js/balance_question.js') }}"></script>
   <script src="{{ url_for('static', filename='js/opening_question.js') }}"></script>
   <script src="{{ url_for('static', filename='js/command_palette.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/to_pay.js') }}"></script>
   <script src="{{ url_for('static', filename='js/mobile_grid.js') }}"></script>
   <script src="{{ url_for('static', filename='js/items_read.js') }}"></script>
   <script src="{{ url_for('static', filename='js/progress_bar.js') }}"></script>

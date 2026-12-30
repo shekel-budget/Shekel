@@ -1,10 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Budget Grid -- Shekel{% endblock title %}
+{# The number of bills to pay stands in the table's corner and above a phone's tabs too,
+   so it is asked for with both.  Drawn here at once, as it is known by now. #}
+{% block to_pay_address %}{{ url_for('grid.to_pay', on_grid=1) }}{% endblock to_pay_address %}
 
 {% block content %}
 {% from "grid/_grid_row_macros.html" import render_row_cells, mstart %}
 {% from "_leftover_macros.html" import leftover_select with context %}
 {% from "grid/_unplanned_answer_macros.html" import asked_again %}
+{% from "grid/_to_pay_macros.html" import to_pay_line %}
 {# --- Scenario Controls (Phase 7) --- #}
 <div class="d-none" id="scenario-controls-slot">{# Phase 7: Scenario controls will go here. This row will contain: (1) a scenario selector dropdown, (2) a "Compare" mode toggle button, and (3) when compare mode is active, a second scenario selector for the comparison target. This row is separate from period navigation to avoid crowding the header. #}</div>
 {# --- Anchor Balance Display --- #}
@@ -238,7 +242,7 @@
          gets month landmarks across a wide window.  Pure display
          grouping over the period start dates. #}
       <tr class="month-band-row">
-        <th class="sticky-col month-band-corner" aria-hidden="true"></th>
+        <th class="sticky-col month-band-corner"><div id="to-pay-corner">{{ to_pay_line(to_pay) }}</div></th>
         {% set mb = namespace(label=none, span=0, first=true) %}
         {% for period in periods %}
           {% set lbl = period.start_date.strftime('%b')|upper
@@ -346,7 +350,7 @@
 
         {{ render_row_cells(rk, periods, matched_by_row_period,
                              entry_sums, budgets,
-                             credit_opens_popover, payment_notes,
+                             credit_opens_popover, payment_notes, bill_marks,
                              TXN_TYPE_INCOME, account, today,
                              current_period_id=current_period.period_id,
                              band=ns.band % 2) }}
@@ -411,7 +415,7 @@
 
         {{ render_row_cells(rk, periods, matched_by_row_period,
                              entry_sums, budgets,
-                             credit_opens_popover, payment_notes,
+                             credit_opens_popover, payment_notes, bill_marks,
                              TXN_TYPE_EXPENSE, account, today,
                              current_period_id=current_period.period_id,
                              band=ns2.band % 2) }}

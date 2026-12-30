@@ -51,6 +51,7 @@ from app.routes.grid._rows import (
     _drawn_items,
 )
 from app.routes.grid._shared import _resolve_visible_window, _waiting_payments
+from app.routes.grid.to_pay import what_is_to_pay
 
 logger = logging.getLogger(__name__)
 
@@ -466,6 +467,9 @@ def index():
             )
         ),
         waiting_payments=_waiting_payments(ctx.account, ctx.balance_ctx),
+        # The number in the table's corner and above a phone's tabs (step#7066), which
+        # ``GET /grid/to-pay`` draws again after a change.
+        to_pay=what_is_to_pay(ctx.balance_ctx, ctx.current_period),
         anchor_balance=(
             figures.anchor.balance if figures.anchor is not None
             else Decimal("0.00")

@@ -386,7 +386,9 @@ class TestTheMapIsRequired:
             with pytest.raises(
                 jinja2.exceptions.UndefinedError, match="credit_opens_popover",
             ):
-                template.render(part=still_unpaid(txn), budgets={1: Decimal("1200.00")})
+                template.render(
+                    part=still_unpaid(txn), budgets={1: Decimal("1200.00")}, bill_marks={},
+                )
 
 
 class TestTheMapOverMixedRows:

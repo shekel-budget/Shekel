@@ -298,3 +298,18 @@ other, the click opens the one it is level with.
 was clicked, and the second press then landed on its Paid or its Cancel. That press now does nothing
 there, on the phone's sheet too. A separate second click still reaches a card that covers its cell:
 where the card opens is a step of its own (step#7135), since it is Josh's to pick.
+
+## The way to "Can I afford it?" (step#7085, 2026-12-30): the audit and Loop A
+
+Read on the app at `9514714a0`, over a copy of production made the same day.
+
+| Surface | What it holds | What it should hold | Verdict |
+|---|---|---|---|
+| The buttons that add, top right | Add Transaction, Add Transfer; on a phone, their icons alone | The same two, and before them the way to the page that tries a purchase before it is added | Add |
+| The paycheck buttons, All Rows, Ctrl K | What the grid shows | The same | Leave |
+| The grid | The plan as it is | The same: nothing being tried is ever drawn in it | Leave |
+
+**Josh's pick (ruling#7679):** a button beside Add Transaction, plain where Add Transaction is
+colored, since it adds nothing. On a phone it is the first of the small buttons, and its icon says
+its name to a screen reader. The row holds all of it on one line from about 1,500 px wide, and wraps
+to two below that, as it did below about 1,350 px before.

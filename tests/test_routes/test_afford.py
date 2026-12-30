@@ -9,6 +9,7 @@ Jan 30 paycheck.  Checking holds $1,000.00, his Low Balance Threshold is $500, a
 paycheck saved ends May 21, so an answer looks at every day from Feb 5 to then.
 """
 
+import re
 from datetime import date
 
 import pytest
@@ -22,6 +23,7 @@ from tests._card_payments import worked_out_payment
 from tests._card_terms import a_visa
 from tests._cards import add_savings
 from tests._carried_envelopes import spend_on_payday
+from tests._form_controls import rendered_form_controls
 from tests._owner_trying import TODAY, OwnerTrying
 from tests._test_helpers import freeze_today
 from tests._unplanned import set_aside
@@ -317,6 +319,27 @@ class TestOnACard:
             "The Visa payment that pays for it comes after May 21, so no balance here has it in. "
         ) in asks(amount="300.00", day="2026-04-06", account_id=card.id).answer
 
+    def test_part_covered_and_paid_past_the_last_day(self, seed_user, owner, asks):
+        """$350.00 on Apr 6, $300.00 of it out of Unplanned, on a plan already $250.00 short.
+
+        1000 - 300 - 950 = -$250.00 on Mar 27.  Bought on the card, it is paid on May 27, so no
+        balance looked at is worse, and Unplanned still does not cover the purchase.
+        """
+        card = a_visa(seed_user)
+        worked_out_payment(
+            seed_user, card, CardPaymentModeEnum.STATEMENT_BALANCE, on_due_dates=True,
+        )
+        set_aside(seed_user, owner.periods[6], amount="300.00")
+        owner.adds(owner.checking, "950.00", _MAR_3)
+
+        page = asks(amount="350.00", day="2026-04-06", account_id=card.id)
+        answer = page.switch().answer
+
+        assert "It comes out of the Mar 27 paycheck's Unplanned money, $300.00 left." in page.says
+        assert "No Your plan is already short without this. " in answer
+        assert "Unplanned covers" not in answer
+        assert "The Visa payment that pays for it comes after May 21" in answer
+
     def test_a_shortage_it_puts_off_is_still_a_no(self, seed_user, owner, asks, card):
         """1000 - 1050 = -$50.00 on Feb 6 as the plan is, and $30.00 with $80.00 of it on the card.
 
@@ -411,6 +434,41 @@ class TestTheForm:
         assert page.status == 422
         assert "Pick checking or a card. Nothing is bought from this one." in page.says
         assert "Savings" not in page.says
+
+
+class TestWhereItOpensFrom:
+    """The dashboard and the Budget page (ruling#7679)."""
+
+    def test_the_dashboards_box_opens_it_answered(self, auth_client, asks):
+        """The box sends an amount alone, and the page fills in today and checking."""
+        dashboard = auth_client.get("/dashboard").get_data(as_text=True)
+        assert rendered_form_controls(dashboard, "/afford#afford-answer") == {"amount": [""]}
+
+        page = asks(amount="250.00")
+
+        assert page.answer.startswith("This purchase, $250.00 on Feb 5, from Checking Yes ")
+        assert page.boxes == {
+            "what": "", "amount": "250.00", "day": "2026-02-05",
+            "account_id": page.boxes["account_id"],
+        }
+
+    @pytest.mark.usefixtures("owner")
+    def test_the_box_is_still_there_once_a_balance_changes(self, auth_client):
+        """The part of the dashboard htmx draws again after a save holds it too."""
+        section = auth_client.get(
+            "/dashboard/pulse", headers={"HX-Request": "true"},
+        ).get_data(as_text=True)
+
+        assert rendered_form_controls(section, "/afford#afford-answer") == {"amount": [""]}
+
+    def test_the_budget_pages_button_opens_it_unanswered(self, auth_client, asks):
+        """One link, named on a phone too, where only its icon shows."""
+        grid = auth_client.get("/grid").get_data(as_text=True)
+
+        assert re.findall(r'<a href="(/afford[^"]*)"[^>]*aria-label="([^"]*)"', grid) == [
+            ("/afford", "Can I afford it?"),
+        ]
+        assert asks().answer is None
 
 
 class TestWhoMayAsk:

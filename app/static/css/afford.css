@@ -4,7 +4,8 @@
    .pulse-chip* / .pulse-chart from dashboard.css, and a chip's caption line
    from card.css); the afford-* classes below add only what is new here: the
    page's width, the verdict, the words beside the chips, the key of the
-   chart's two lines and the line under it.
+   chart's two lines and the line under it.  .afford-ask is the dashboard's
+   box, which opens the page (dashboard/_pulse.html, ruling#7679).
    ============================================= */
 .afford {
   max-width: 70rem;
@@ -73,6 +74,11 @@
   border-top: 2px dashed var(--shekel-text-muted);
 }
 
+.afford-ask {
+  width: 13.25rem;
+  border-color: var(--shekel-accent);
+}
+
 .afford-foot {
   padding: 0.625rem 1.375rem;
   border-top: 1px solid var(--shekel-border-subtle);
@@ -81,6 +87,12 @@
 }
 
 @media (max-width: 767.98px) {
+  /* First of the row, and as wide as it. */
+  .afford-ask {
+    order: -1;
+    width: 100%;
+  }
+
   .afford-chips {
     flex-basis: 100%;
   }

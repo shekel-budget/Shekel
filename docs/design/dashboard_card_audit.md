@@ -867,3 +867,20 @@ Two PRESENTATIONAL deviations from the locked anatomy, deliberate -- developer r
    mockup's tick was decorative incoherence (principle 2: a figure and its caption never
    disagree). The target date lives in the destination text ("target Mar 2027") and the pace
    pill carries the verdict.
+
+## "Can I afford it?" on the dashboard (step#7085, 2026-12-30): the audit and Loop A
+
+The page "Can I afford it?" (`app/templates/afford/`) answers one purchase over the plan the chart
+draws. Read on the app at `9514714a0`, over a copy of production made the same day.
+
+| Surface | What it shows | What it should show | Verdict |
+|---|---|---|---|
+| Sky, the hero | What this paycheck ends with | The same | Leave |
+| Sky, the stat row | Still due this period, Lowest point ahead, Highest point ahead | The same three, and a box beside them that takes an amount and asks | Add |
+| Sky, "Open Grid" | The way to the Budget page | The same | Leave |
+| Chart, street, position tracks | The plan as it is | The same: a purchase being tried is drawn on its own page and never here | Leave |
+
+**Josh's pick (ruling#7679):** opened from here and from the Budget page, not from the menu. The box
+is the last of the row on a wide screen, and the first of it on a phone, where the row is a stack
+and the question is what he came for. It holds an amount alone: Check opens the page with today and
+the account this page is about filled in, and the answer drawn.

@@ -179,6 +179,11 @@
 
   {# --- Add buttons (all screen sizes) --- #}
   <div class="d-flex align-items-center gap-2">
+    {# Before he adds it, whether he can afford it: a page of its own (ruling#7679). #}
+    <a href="{{ url_for('afford.page') }}" class="btn btn-sm btn-outline-secondary"
+       aria-label="Can I afford it?">
+      <i class="bi bi-bag-check" aria-hidden="true"></i><span class="d-none d-sm-inline"> Can I afford it?</span>
+    </a>
     <a href="#" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal"
        data-bs-target="#addTransactionModal">
       <i class="bi bi-plus-circle"></i><span class="d-none d-sm-inline"> Add Transaction</span>

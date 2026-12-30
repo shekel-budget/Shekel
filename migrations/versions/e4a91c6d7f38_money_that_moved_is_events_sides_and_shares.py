@@ -36,14 +36,32 @@ six triggers to keep the three saying one thing.
      their triggers, the new keys and rules holding both; then the old columns and the four
      tables.
 
-**No figure moves**, and no act changes: each is read from the bank's line where one is matched,
-as it was, else from what somebody put down.
+**No figure of production's moves**: each is read from the bank's line where one is matched, as
+it was, else from what somebody put down.  One thing reads otherwise than it did, by three
+Decisions on the card: a transfer ticked in a typed balance, where a bank line or a typed day
+dates its other account.  The tick was a day; now it is the latest one the money can have moved.
+Production has no transfer ticked.
 
 **The downgrade works every record back** under its own id.  It refuses while an event is of a
 shape the old table cannot hold.
 
 **An image from before this revision reads the tables it drops**, so undoing the release that
 carries it is a restore of the dump its deploy took, never the older image on this database.
+
+**Measured** on production's own copy of 2026-12-30, 2:08 AM EST, by the deploy step of each
+version (``dev`` at ``766c06323`` against this branch at ``29d23e74d``):
+
+* 670 records went forward to 625 events, 670 sides and 625 shares, in under a second.  A reader
+  written apart from this revision and from the app read each back whole: its account, amount,
+  bank day, day it happened, plan, match and typed balance.  615 matches each name their one
+  line, and every other row of the 98 tables is as it was.
+* 0 of 150,664 figures differ on the copy's day, and 0 of 112,285 forty-five days on: every
+  balance on every day, every page, statement and card (``tools.rehearsal.figures``).
+* Back again, every record is there under its id, and the older revision's 2,272 rules with it,
+  but for the names PostgreSQL gave one renamed column's NOT NULL.  30 values come back
+  otherwise, all on transfers: the 28 :mod:`migrations._money_that_moved_rows` names, and one
+  side's day, which held none and comes back as its bank line's, as every balance read it.
+* Forward a second time, all 8,304 rows and 2,284 rules equal the first time's.
 
 Review: PENDING, and the pull request waits on it: Josh approves the drops on their measurement.
 """

@@ -61,7 +61,7 @@ def _stored_terms(profile):
 # ── C8: retirement projection uses the canonical entries-aware producer ─
 #
 # Pre-Commit-8 ``_project_retirement_accounts`` built per-account
-# transaction queries with no ``selectinload(Transaction.entries)``
+# transaction queries with no ``selectinload(Transaction.shares)``
 # and called ``balance_calculator.calculate_balances`` directly.  When
 # a retirement / investment account had a Projected envelope expense
 # with cleared debit entries -- unusual but a valid configuration that

@@ -1,37 +1,23 @@
 """
-Shekel Budget App -- A leg's RECORD: the one join to its side's payment.
+Shekel Budget App -- What moved for a transfer: its event, and each leg's side of it.
 
-The half of :mod:`app.services.transfer_legs` that reaches a leg's RECORD --
-the payment a transfer side holds, filed under the TRANSFER by one of the
-entry's two side links since plan step ``balance:X-bi-6-4d-2`` (ruling
-**R-BAL88**).  :func:`_side_records` is the ONE join's root,
-:func:`_movement_link` its correlated link, :func:`_links_any` the same link
-over transfer ids, and :func:`_leg_is_income` says which side.  Every loader in
-this package that asks the join lives here -- the settled half's
-:func:`transfer_movement_rows` / :func:`recorded_transfer_legs`, the pre-load
-of many sides' records (:func:`preload_side_records`, which
-:func:`transfer_sides` calls for one transfer's two) and what a transfer's
-delete takes off with it (:func:`held_transfer_entries`) -- beside
-:func:`movement_parent`, the join's Python twin over one loaded movement, and
-:func:`parent_entries`, the list that movement's parent loaded it into.  A
-leg's record is READ off its transfer's list for its side
-(:attr:`~TransferLeg.record`, **ruling#1984**), which these loaders fill; one
-side's lazy read goes through the list's relationship, whose join is the same
-side link.  Plan step ``balance:X-bi-6-4d-2`` moved the join off the shadows
-HERE, once, for every reader built on it.  :func:`unpaid_leg`, one unpaid transfer
-asked again by its id, lives here too: a still-Projected transfer's side holds no
-record (the status-band rule, :mod:`app.side_band_infrastructure`), so it reads the
-transfer alone.
+The half of :mod:`app.services.transfer_legs` that LOADS.  A paid transfer has one event with a
+side on each of its accounts and one share (step#7254), and a leg reads its own side off that
+event (:attr:`~TransferLeg.record`, **ruling#1984**).  Every loader here fills the event on the
+transfer, so the read costs no query of its own:
 
-**This module names the movement table's columns because it stands below the one
-reader of money that moved** (:mod:`app.services.money_moved`, step#6231), which
-loads a transfer's sides through :func:`recorded_transfer_legs`, and below the doors
-that write a side's record.  What a balance, the ledger or a loan asks of that money
-it asks the reader.
+* :func:`recorded_transfer_legs`, the legs whose side a caller's clauses select;
+* :func:`preload_side_records`, the events of transfers already in hand;
+* :func:`transfer_sides`, one transfer's two legs;
+* :func:`movement_parent`, the plan of one side in hand, and :func:`movement_parent_loads`,
+  what it reads.
 
-**"The module docstring" in the definitions below means the PACKAGE's**
-(:mod:`app.services.transfer_legs`): they were written when this was one
-module.
+:func:`unpaid_leg`, one unpaid transfer asked again by its id, lives here too.  It has no event,
+so it reads the transfer alone.
+
+**This module names the event tables because it stands below the one reader of money that
+moved** (:mod:`app.services.money_moved`, step#6231).  What a balance, the ledger or a loan asks
+of that money it asks the reader.
 """
 
 from __future__ import annotations
@@ -39,23 +25,23 @@ from __future__ import annotations
 from collections.abc import Iterable
 
 from sqlalchemy import inspect, or_
-from sqlalchemy.orm import Query, joinedload
+from sqlalchemy.orm import Load, joinedload
 from sqlalchemy.orm.attributes import set_committed_value
-from sqlalchemy.sql.expression import ColumnElement
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
+from app.models.financial_event import EventShare, EventSide, FinancialEvent
 from app.models.transfer import Transfer
 from app.services.transfer_legs._leg import (
     PlanItem,
     TransferLeg,
     leg_of,
     side_legs,
-    side_movements,
-    side_movements_key,
     transfer_side_leg,
 )
 from app.utils.balance_predicates import is_projected_clause
+
+#: The relationship a transfer holds its event in, by its name.
+_EVENT = Transfer.event.key
 
 
 def unpaid_leg(transfer_id: int, account_id: int) -> TransferLeg | None:
@@ -82,412 +68,148 @@ def unpaid_leg(transfer_id: int, account_id: int) -> TransferLeg | None:
     return None if transfer is None else leg_of(transfer, account_id)
 
 
-def _side_records() -> Query:
-    """Return the query of every transfer side's RECORD: the ONE join's root.
+def _whole_event(event: Load) -> Load:
+    """Return *event*'s loader path with its sides and its shares loaded in the same statement.
 
-    **A transfer's payment record hangs off the TRANSFER** (plan step
-    ``balance:X-bi-6-4d-2``, ruling **R-BAL88**): a movement filed under one
-    side names it by :func:`_movement_link`'s two side keys, and a movement
-    filed under a plan row names that row and no transfer
-    (``ck_transaction_entries_one_parent``).  Every loader of legs' records
-    narrows this -- the pre-load (:func:`preload_side_records`), every
-    settled-half reader through
-    :func:`transfer_movement_rows`, and the transfer's delete through
-    :func:`held_transfer_entries` -- so the join is stated once, here.
-
-    **There is no record test and no covering test, because the schema
-    answers both.**  Through ``X-bi-6-4c`` a movement hung off a shadow row,
-    and three questions had to be asked of the join: is it covering (a
-    shadow could in principle hold a purchase), is the shadow live (a shadow
-    soft-deleted around the service left its movement no leg's), and which
-    transfer.  A side link is a record by
-    ``ck_transaction_entries_side_link_is_a_record`` (so ``_is_covering``,
-    finding **BAL-551**'s second spelling of the seam's mark,
-    is deleted), and a linked record under a hidden transfer is unstorable by
-    the deleted-row rule's transfer arm (``app/deleted_row_infrastructure``:
-    one cannot arrive under a hidden transfer, and a transfer holding one
-    cannot be hidden), so ``_leg_is_record`` is deleted too.  Each reader
-    narrows by :func:`_movement_link` (rooted at ``Transfer``) or by a
-    transfer id (:func:`_links_any`).
-
-    Returns:
-        A query rooted at :class:`~app.models.transaction_entry.TransactionEntry`
-        -- built, not executed, and not yet narrowed to any transfer.
-    """
-    return db.session.query(TransactionEntry)
-
-
-def _movement_link():
-    """Return the SQL truth of "this movement is a side record of this transfer".
-
-    The join's ON clause, correlated to ``Transfer``, stated once so no reader
-    can name a different link: the from-side's key or the to-side's
-    (``fk_transaction_entries_expense_side`` / ``..._income_side``, ruling
-    **R-BAL88**).  An ``OR`` over the two columns rather than a
-    ``coalesce``, so each arm reaches its side's index.
-    """
-    return or_(
-        TransactionEntry.expense_transfer_id == Transfer.id,
-        TransactionEntry.income_transfer_id == Transfer.id,
-    )
-
-
-def _links_any(transfer_ids) -> ColumnElement:
-    """Return the SQL truth of "this movement is a side record of one of *transfer_ids*".
-
-    :func:`_movement_link` for a reader holding transfer IDS rather than a
-    correlated ``Transfer``, in the same per-side shape.
-    """
-    ids = list(transfer_ids)
-    return or_(
-        TransactionEntry.expense_transfer_id.in_(ids),
-        TransactionEntry.income_transfer_id.in_(ids),
-    )
-
-
-def _leg_is_income():
-    """Return the SQL truth of "this side record is its transfer's to-side".
-
-    The SIDE is which link column is set (ruling **R-BAL88**:
-    ``income_transfer_id`` keyed to the to-account, ``expense_transfer_id`` to
-    the from-account), never inferred from the account.
-    """
-    return TransactionEntry.income_transfer_id.isnot(None)
-
-
-def _side_of(movement: TransactionEntry) -> "tuple[Transfer, bool] | None":
-    """Return ``(transfer, is_income)`` for a loaded side record, else ``None``.
-
-    The Python twin of the side links (:func:`_movement_link`) and of
-    :func:`_leg_is_income` over one loaded movement, for
-    :func:`movement_parent` and :func:`parent_entries`. Read off the link
-    COLUMNS, which the status seam sets at construction
-    (``status_seam._side``), and the relationship beside each for the row.
-    """
-    if movement.income_transfer_id is not None:
-        return movement.income_transfer, True
-    if movement.expense_transfer_id is not None:
-        return movement.expense_transfer, False
-    return None
-
-
-def transfer_movement_rows(*filters):
-    """Return every transfer leg's covering movement WITH its transfer and side.
-
-    **The settled half's ONE loader** (leaf ``X-bi-6-4a``, ruling
-    **R-BAL106**): each row is ``(movement, transfer, is_income)`` --
-    the :class:`~app.models.transaction_entry.TransactionEntry`, its parent
-    :class:`~app.models.transfer.Transfer` and its side -- over
-    :func:`_side_records`' join, narrowed by the caller's *filters*.  A reader
-    takes a movement's period, scenario, status, soft-delete and direction
-    from the TRANSFER and the SIDE, so the fold, the ledger oracle, the
-    savings metric and every later reader of a paid transfer's money moved
-    off the shadows in one place when ``X-bi-6-4d-2`` moved the join onto the
-    side links.  A LOADER, not
-    a producer: it selects and returns, and every figure is the caller's
-    (``cash_ledger.movement_cash_leg`` for the fold, the oracle's own sign).
+    A transfer's event has two sides and one share, so the rows only double.
 
     Args:
-        *filters: The caller's clauses over ``TransactionEntry`` and the joined
-            ``Transfer`` -- the movement's account and day, the parent's
-            scenario, status and soft-delete.
-
-    Returns:
-        An unexecuted ``Query`` of ``(TransactionEntry, Transfer, bool)``
-        rows, ordered by the movement's id so a caller that emits in load
-        order is deterministic.
+        event: A ``joinedload`` of an event.
     """
-    return (
-        _side_records()
-        .join(Transfer, _movement_link())
-        .add_entity(Transfer)
-        .add_columns(_leg_is_income())
-        .filter(*filters)
-        .order_by(TransactionEntry.id)
-    )
+    return event.options(joinedload(FinancialEvent.sides), joinedload(FinancialEvent.shares))
+
+
+def _hold(transfer: Transfer, event: FinancialEvent | None) -> None:
+    """Mark *transfer*'s event loaded with *event*, where nothing has loaded it.
+
+    **It fills only what the database would answer, and leaves the rest to load.**  An event
+    already loaded is the session's own truth: it is one the writer has just made, or is gone
+    because the writer took it off.  And one staged for delete fills nothing: the read then
+    loads it, whose autoflush lands the delete first.
+
+    Args:
+        transfer: The transfer.
+        event: What the database holds for it, or ``None`` for nothing.
+    """
+    if _EVENT not in inspect(transfer).unloaded:
+        return
+    if event is not None and event in db.session.deleted:
+        return
+    set_committed_value(transfer, _EVENT, event)
 
 
 def recorded_transfer_legs(*filters, options=()) -> list[TransferLeg]:
-    """Return a :class:`TransferLeg` per matching covering movement, its record held.
+    """Return a :class:`TransferLeg` for each side of a transfer the clauses select.
 
-    :func:`transfer_movement_rows` as legs: the value the grid and the plan
-    half already hold a transfer's side as, carrying its movement as
-    :attr:`~TransferLeg.record` (leaf ``X-bi-6-4a``).  A leg is its parent,
-    so everything :func:`app.services.cash_ledger.movement_cash_leg` asks of a
-    movement's parent -- its type, soft-delete and status -- the leg answers
-    off the transfer.
+    One statement, each leg's whole event with it, so neither :attr:`~TransferLeg.record` nor
+    what the transfer moved costs another.  A LOADER, not a producer: it selects and returns,
+    and every figure is the caller's.
 
     Args:
-        *filters: As :func:`transfer_movement_rows`.
+        *filters: The caller's clauses over :class:`~app.models.financial_event.EventSide` and
+            the joined :class:`~app.models.transfer.Transfer`.
         options: Loads the caller's own reads of the transfers cost.
 
-    Each side's list is marked loaded with the movement the row carries
-    (:func:`_hold_side_record`), so a reader of :attr:`~TransferLeg.record`
-    costs no query (**ruling#1984**).
-
     Returns:
-        The legs in movement-id order; ``[]`` when none match.
+        The legs in the order of their sides' ids; ``[]`` when none match.
     """
     legs = []
-    for movement, transfer, is_income in (
-        transfer_movement_rows(*filters).options(*options)
+    for side, transfer in (
+        db.session.query(EventSide, Transfer)
+        .join(Transfer, EventSide.transfer_id == Transfer.id)
+        .filter(*filters)
+        .order_by(EventSide.id)
+        .options(_whole_event(joinedload(EventSide.event)), *options)
     ):
-        _hold_side_record(transfer, is_income=is_income, movement=movement)
-        legs.append(transfer_side_leg(transfer, is_income=is_income))
+        _hold(transfer, side.event)
+        legs.append(transfer_side_leg(transfer, is_income=side.to_transfer_id is not None))
     return legs
 
 
-def _hold_side_record(
-    transfer: Transfer, *, is_income: bool, movement: TransactionEntry,
-) -> None:
-    """Mark *transfer*'s list for one side loaded with *movement*, the record a leg is built FROM.
-
-    For the loaders that start from a MOVEMENT (:func:`recorded_transfer_legs`,
-    :func:`movement_parent`): the movement in hand IS its side's whole list,
-    because a side holds at most one record
-    (``uq_transaction_entries_one_*_side_record``) and the movement's link
-    names the side, so the list is filled without a query
-    (``set_committed_value``, SQLAlchemy's way to attach what a separate
-    query loaded) and a reader of :attr:`~TransferLeg.record` reads it.
-
-    **It fills only what the database would answer, and leaves the rest to
-    load.**  A list already loaded is the session's own truth -- it holds a
-    record the status seam appended, and lacks one the removal act took out,
-    before either flushes -- so it is left as it is.  A movement the database
-    does not hold as the session sees it -- one not yet flushed, or one staged
-    for delete -- fills nothing either: the read then loads the list, whose
-    autoflush lands the pending write first, so it answers what is stored.
-
-    Args:
-        transfer: The movement's transfer.
-        is_income: The movement's side (its link column, ruling **R-BAL88**).
-        movement: The side's record.
-    """
-    key = side_movements_key(is_income=is_income)
-    if key not in inspect(transfer).unloaded:
-        return
-    if not inspect(movement).persistent or movement in db.session.deleted:
-        return
-    set_committed_value(transfer, key, [movement])
-
-
 def preload_side_records(transfers: Iterable[Transfer]) -> None:
-    """Load both sides' lists of every one of *transfers* in ONE statement.
+    """Load what moved for every one of *transfers* in ONE statement.
 
-    What a reader of many legs' records calls before it reads them
-    (**ruling#1984**: loaders that read records pre-load them, as row loaders
-    pre-load ``entries``): one statement over :func:`_side_records` narrowed
-    to the transfers named, and every list found unloaded filled with what it
-    holds (``set_committed_value``, an empty list for a side holding none) --
-    the batch form of the lazy load one :attr:`~TransferLeg.record` read runs,
-    so a page that draws many legs reads their records in one round trip rather
-    than one per side.  A list already loaded is left as it is, for
-    :func:`_hold_side_record`'s reason.
+    What a reader of many legs' sides or of many transfers' settled figures calls before it
+    reads them (**ruling#1984**): each event found unloaded is filled, with ``None`` for a
+    transfer that has none.  The batch form of the lazy load one read runs, for transfers the
+    caller has ALREADY loaded, which no loader option can take.
 
-    ONE statement where SQLAlchemy's ``selectinload`` over the two
-    relationships is two, and it takes transfers the caller has ALREADY
-    loaded, which a loader option cannot: the Spending report's items
-    are loaded by the plan-item loader's query
-    (``cash_flow_set.load_plan_items``).
-    It replaced ``covering_movements_by_leg``, a ``{(transfer id, account
-    id): record}`` map built beside the transfer's own lists, statement for
-    statement.
-
-    **Called by a reader that READS records, and by no other**
-    (**ruling#2136**): the plan-item loader for a screen that asks
-    (``cash_flow_set.load_plan_items``' ``side_records``, which the Spending
-    report's items in ``spending_analysis`` ask for), the reconcile
-    writer's ticked transfers, whose settles read them
-    (``reconcile_service._transfers``), the transfer popover and its PATCH
-    (``routes/transfers``) and, for one transfer's two sides,
-    :func:`transfer_sides`.  A loader whose readers read none -- the
-    grid's :func:`grid_transfer_legs` -- loads none, where it spent this
-    statement on every grid, dashboard, pulse and calendar render until that
-    ruling.
+    **Called by a reader that READS them, and by no other** (**ruling#2136**): a list of
+    transfers still to be paid has no event to read.
 
     Args:
-        transfers: The parents whose sides' records are about to be read.
-            Those whose lists are all loaded cost nothing, and none at all
-            costs no query.
+        transfers: The transfers whose sides or figure are about to be read.  Those whose event
+            is loaded cost nothing, and none at all costs no query.
     """
-    unloaded: dict[tuple[int, bool], tuple[Transfer, str]] = {}
-    for transfer in transfers:
-        loaded_not = inspect(transfer).unloaded
-        for is_income in (False, True):
-            key = side_movements_key(is_income=is_income)
-            if key in loaded_not:
-                unloaded[(transfer.id, is_income)] = (transfer, key)
+    unloaded = {
+        transfer.id: transfer for transfer in transfers
+        if _EVENT in inspect(transfer).unloaded
+    }
     if not unloaded:
         return
-    held: dict[tuple[int, bool], list[TransactionEntry]] = {
-        side: [] for side in unloaded
+    held = {
+        event.transfer_id: event
+        for event in db.session.query(FinancialEvent)
+        .filter(FinancialEvent.transfer_id.in_(unloaded))
+        .options(joinedload(FinancialEvent.sides), joinedload(FinancialEvent.shares))
     }
-    for movement in (
-        _side_records()
-        .filter(_links_any({transfer_id for transfer_id, _side in unloaded}))
-        .order_by(TransactionEntry.id)
-    ):
-        side = (
-            (movement.income_transfer_id, True)
-            if movement.income_transfer_id is not None
-            else (movement.expense_transfer_id, False)
-        )
-        if side in held:
-            held[side].append(movement)
-    for side, (transfer, key) in unloaded.items():
-        set_committed_value(transfer, key, held[side])
+    for transfer_id, transfer in unloaded.items():
+        _hold(transfer, held.get(transfer_id))
 
 
-def held_transfer_entries(*filters: ColumnElement) -> Query:
-    """Return every entry the transfers matching *filters* hold, each with its transfer.
+def movement_parent(side: EventSide) -> PlanItem:
+    """Return what the money on *side* was for: its plan row, or its transfer's LEG.
 
-    The transfer's delete (``transfer_service._delete``) hands the one removal
-    act every record its transfer holds: any record on either side, the scope
-    the side keys (NO ACTION, ruling **R-CC64**) would refuse the delete for.
-    The doors that asked whether a transfer holds one at all read its status
-    instead since step#6229: only a settled transfer does.  Unordered: the
-    delete states its own order.
+    **The ONE resolution of a stored side's plan** (leaf ``X-bi-6-4a``, ruling **R-BAL106**).
+    A transfer's leg reads this very side back as its :attr:`~TransferLeg.record`.
 
     Args:
-        *filters: Clauses over ``Transfer``.
+        side: A side with its event reachable.
 
     Returns:
-        An unexecuted ``Query`` of
-        :class:`~app.models.transaction_entry.TransactionEntry` with its
-        transfer joined as :class:`~app.models.transfer.Transfer`.
+        The plan row its event's one share is for, or the :class:`TransferLeg` it is the side
+        of.
     """
+    event = side.event
+    if event.transfer_id is None:
+        # One event is for one plan until step#6240's splits: no door records another share.
+        (share,) = event.shares
+        return share.transaction
+    _hold(event.transfer, event)
+    return transfer_side_leg(event.transfer, is_income=side.to_transfer_id is not None)
+
+
+def movement_parent_loads() -> tuple[Load, ...]:
+    """Return the loader options :func:`movement_parent` reads, rooted at ``EventSide``.
+
+    For a reader that resolves MANY loaded sides' plans and must not load one for each: the
+    side's event whole, the plan row its share is for, and its transfer, whose endpoints and
+    status ride it (``lazy="joined"``).  Chain it under the caller's path with ``Load.options``.
+    """
+    event = joinedload(EventSide.event)
     return (
-        _side_records()
-        .join(Transfer, _movement_link())
-        .filter(*filters)
+        event.options(
+            joinedload(FinancialEvent.sides),
+            joinedload(FinancialEvent.shares).joinedload(EventShare.transaction),
+            joinedload(FinancialEvent.transfer),
+        ),
     )
-
-
-def movement_parent(movement: TransactionEntry) -> PlanItem:
-    """Return what *movement* records money FOR: its plan row, or its transfer's LEG.
-
-    **The ONE resolution of a loaded movement's parent** (leaf ``X-bi-6-4a``,
-    its second half, ruling **R-BAL106**): a plan row, or for a transfer
-    movement the LEG, whose period, owner, scenario, contributing gate and
-    side are its TRANSFER's (:class:`TransferLeg`), never the shadow row's.
-    The one reader of what was recorded asks it (:mod:`app.services.money_moved`),
-    for every door.
-
-    **Read off the movement's side links** (plan step ``balance:X-bi-6-4d-2``,
-    :func:`_side_of`), the Python twin of :func:`_movement_link` and
-    :func:`_leg_is_income`: a side record is its leg's record, always (the
-    schema's two rules :func:`_side_records` names), so its leg reads it --
-    its side's list marked loaded with it (:func:`_hold_side_record`,
-    **ruling#1984**), so a walk over many movements reads no list by a query;
-    any other movement is filed under its plan row.
-    ``tests/test_services/test_transfer_legs/test_the_settled_half.py`` pins the twin against
-    :func:`transfer_movement_rows`.
-
-    Args:
-        movement: A ``budget.transaction_entries`` row with its parent
-            reachable -- its side's transfer, or its row.
-
-    Returns:
-        The movement's plan row, or the :class:`TransferLeg` it is booked
-        under.
-    """
-    side = _side_of(movement)
-    if side is None:
-        return movement.transaction
-    transfer, is_income = side
-    _hold_side_record(transfer, is_income=is_income, movement=movement)
-    return transfer_side_leg(transfer, is_income=is_income)
-
-
-def movement_parent_loads() -> tuple:
-    """Return the loader options :func:`movement_parent` reads, rooted at ``TransactionEntry``.
-
-    For a reader that resolves MANY loaded movements' parents -- the
-    statement register folds every act on an account (leaf
-    ``X-bi-6-4c-1``; the loan posting probe, ``loan_posting_service._sync``,
-    named the transfer of every stale movement it found from leaf
-    ``X-bi-6-4d-1`` until task#3093 deleted it) -- and must not
-    lazy-load one transfer per member:
-    the movement's plan row, or its side's transfer, whose endpoints and
-    status ride it (``lazy="joined"``).  Published HERE rather than spelled
-    by the reader because which relationships :func:`movement_parent` walks
-    is this module's to name.  Chain it under the caller's path with
-    ``Load.options``.
-
-    Returns:
-        A tuple of loader options.
-    """
-    return (
-        joinedload(TransactionEntry.transaction),
-        joinedload(TransactionEntry.expense_transfer),
-        joinedload(TransactionEntry.income_transfer),
-    )
-
-
-def parent_entries(movement: TransactionEntry) -> list[TransactionEntry]:
-    """Return the loaded list of movements *movement*'s parent holds, it among them.
-
-    The list the one removal act takes a movement out of after deleting it
-    (``money_writer.remove``), so a reconcile that
-    walks the parent's movements later in the same request -- the settle
-    verbs', the entry door's re-derivation -- never meets one that is gone.
-    **Asked here since leaf ``X-bi-6-4c-4``** because a transfer's payment
-    has no row: since plan step ``balance:X-bi-6-4d-2`` its list is its
-    side's collection on the TRANSFER (:func:`~._leg.side_movements`, the
-    list :attr:`~TransferLeg.record` reads since **ruling#1984**, so the
-    act takes the movement out of the very list its leg reads), and a plan
-    row's movement's is the row's ``entries``.  The act's contract is THAT collection, never a
-    copy and never a union built over two of them: a list the parent did not
-    load would take the movement out of itself and leave it in the parent's,
-    which is the stale walk this act exists to prevent
-    (``test_cc5_4a3_movement_removal``'s
-    ``TestTheRemovedMovementLeavesItsParentsLoadedList``).  Both collections
-    have the same shape (no delete cascade, ``passive_deletes="all"``), so
-    the act's "deleted AND removed emits the ``DELETE`` alone" holds of a
-    side's list as of a row's
-    (``test_a_transfer_side_s_payment_hangs_off_the_transfer``).
-
-    Reading it LOADS the collection (``lazy="select"``, which may autoflush),
-    and that is the order the act needs: the list is read before the
-    movement's ``DELETE`` is staged, so a lazy load cannot land the delete
-    first and load a list the movement is no longer in.
-
-    Args:
-        movement: A ``budget.transaction_entries`` row with its parent
-            reachable -- its side's transfer, or its row.
-
-    Returns:
-        The parent's loaded collection itself, not a copy -- the
-        same object on every call while it stays loaded (an expire, such as
-        a commit's, discards it, and the next read loads a new one).
-    """
-    side = _side_of(movement)
-    if side is None:
-        return movement.transaction.entries
-    transfer, is_income = side
-    return side_movements(transfer, is_income=is_income)
 
 
 def transfer_sides(transfer: Transfer) -> "tuple[TransferLeg, TransferLeg]":
-    """Return *transfer*'s ``(expense, income)`` legs, both sides' records loaded in ONE statement.
+    """Return *transfer*'s ``(expense, income)`` legs, what moved for it loaded.
 
-    The transfer writer's view of the pair for an act that reads both sides'
-    records (**ruling#2136**): the status applier's seam pass on a move
-    that touches the settled band (``transfer_service._status``, behind Mark
-    Paid, a settle, a revert and statement match's accept; a cancel reads no
-    record and builds :func:`~._leg.side_legs`) builds them here, so the two
-    lists load together (:func:`preload_side_records`) where each side's lazy read was a
-    query of its own.  A list the session already holds is left as it is, so
-    an act that runs after another in the same request reads what that one
-    wrote, and a batch whose writer pre-loaded every transfer's records first
-    (the reconcile writer's ticks) fetches nothing here.
+    The transfer writer's view of the pair for an act that reads both sides
+    (**ruling#2136**): a move that touches the settled band (``transfer_service._status``,
+    behind Mark Paid, a settle, a revert and statement match's accept).  An event the session
+    already holds is left as it is, so an act that runs after another in the same request reads
+    what that one wrote.
 
     Args:
         transfer: The parent transfer.
 
     Returns:
-        ``(expense leg, income leg)``, as :func:`~._leg.side_legs` builds
-        them.
+        ``(expense leg, income leg)``, as :func:`~._leg.side_legs` builds them.
     """
     preload_side_records((transfer,))
     return side_legs(transfer)
@@ -496,7 +218,7 @@ def transfer_sides(transfer: Transfer) -> "tuple[TransferLeg, TransferLeg]":
 def grid_transfer_legs(
     transfers: Iterable[Transfer], shown_accounts,
 ) -> list[TransferLeg]:
-    """Return the legs a grid draws for *transfers*, their records NOT loaded.
+    """Return the legs a grid draws for *transfers*, loading nothing.
 
     The grid-window loader (leaf ``X-bi-6-1``, ruling **R-BAL87**): for each
     transfer, one :class:`TransferLeg` per account *shown_accounts* names for
@@ -506,21 +228,10 @@ def grid_transfer_legs(
     from the balance line's side (ruling **R-CC23**) -- taken as a function
     so this loader states no set of its own.
 
-    **It loads no record, because the grid reads none**
-    (**ruling#2136**): the grid, the dashboard's bills and pulse, the calendar
-    and a leg's fragments draw a leg off its transfer, and the only records
-    they meet are the cash fold's, which fills its own
-    (:func:`recorded_transfer_legs`).  It pre-loaded every side's list until
-    that ruling, one statement per render that nothing read.  The one reader
-    that DOES read a record has it pre-loaded by the loader it reaches this
-    through: the Spending report's items by
-    ``cash_flow_set.load_plan_items``' ``side_records``, which
-    ``spending_analysis`` asks for.
-
     Args:
-        transfers: The parents in the window, loaded by the caller with the
-            relationships its render will read (the pricing chain, the
-            endpoints, the category).
+        transfers: The parents in the window, loaded by the caller with what its render will
+            read: the pricing chain, the endpoints, the category and, for paid ones, what moved
+            (:func:`app.services.money_moved.recorded_load`).
         shown_accounts: ``transfer -> the account ids whose leg to draw``.
 
     Returns:

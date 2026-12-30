@@ -5,11 +5,18 @@ none of them but these:
 
 * **the card** ``?open=<line_id>`` **names** (plan step ``bank_import:X-gi-1``, ruling
   **bank_import:R-KA**), which is how the tab is reached with scripting off;
-* **a match the press just refused for want of an answer** (ruling#6760).  One press records
-  many cards, so a match that did not say whether a card's balance already had a payment is
-  refused alone, and its card comes back open with what was ticked, what was answered, and
-  the question.  One refused for anything else comes back as a fresh page draws it, and the
-  receipt says why.
+* **a match the press just refused for want of something only its owner can say**.  One press
+  records many cards, so such a match is refused alone, and its card comes back open with what
+  was ticked, what was said, and what is still asked:
+
+  * whether a card's balance already had a payment (ruling#6760);
+  * what to do with the difference, where its two sides do not agree (task#7669).  An edit
+    states a card's act (ruling#7666), so one left half done is submitted as an ordinary thing
+    and has to come back as it was left.  *It came back shut until then, by step#6528's
+    comments 4480 and 4539, which this departs from.*
+
+  One refused for anything else, a row that changed under the page or a pair the door would
+  never record, comes back as a fresh page draws it, and the receipt says why.
 
 **Never every card's**: rendering them all was measured at 143,298 bytes of a 238,645-byte
 page (plan step ``bank_import:X-gj-1b``).
@@ -53,10 +60,13 @@ class OpenedPanes:
             Apply form carries on in its address so a refused press comes back to it;
             else ``None``.
         panes: Every pane drawn, by bank line id.
+        came_back: The lines of those whose match the press just refused, which their
+            cards are told (:func:`~._card_sections.matches_came_back`).
     """
 
     asked: int | None
     panes: "Mapping[int, OpenedMatch]"
+    came_back: "frozenset[int]"
 
     def of(self, line_id: int) -> "OpenedMatch | None":
         """Return the pane drawn for *line_id*'s card, or ``None`` for a card with none."""
@@ -98,12 +108,16 @@ def opened_panes(
         if pane is not None:
             asked = echo.opened.line_id
             panes[asked] = pane
+    refused = set()
     for match in echo.refused_matches:
+        refused |= match.line_ids
         for line_id in sorted(held.intersection(match.line_ids) - panes.keys()):
             pane = _pane(scope, review, line_id, match, echo.reach)
-            if pane is not None and pane.owes_an_answer:
+            if pane is not None and (pane.owes_an_answer or pane.owes_an_agreement):
                 panes[line_id] = pane
-    return OpenedPanes(asked=asked, panes=panes)
+    return OpenedPanes(
+        asked=asked, panes=panes, came_back=frozenset(refused & panes.keys()),
+    )
 
 
 def _pane(
@@ -141,10 +155,7 @@ def _pane(
             # header, so it keeps the form's day (task#5055).
             submitted=(
                 proposed_submission(subject) if submitted is None
-                else replace(
-                    submitted,
-                    lines=frozenset({as_reviewed_line(subject.line)}),
-                )
+                else replace(submitted, line=as_reviewed_line(subject.line))
             ),
             query="",
             reach=reach,

@@ -34,7 +34,6 @@ from tests._test_helpers import (
     derived_span,
     generate_row_of,
     make_expense_template,
-    typed,
 )
 
 #: The paycheck ``seed_periods_today`` puts today in.
@@ -82,7 +81,7 @@ def mark_paid(row, day, *, figure=None, card=None):
     """Mark *row* paid on *day*, at *figure* and on *card* where named; commit and return it."""
     transaction_service.settle_transaction(
         row, settle_day=an_entered_day(day),
-        submitted=None if figure is None else typed(Decimal(figure)),
+        submitted=None if figure is None else Decimal(figure),
         tender_account_id=None if card is None else card.id,
     )
     db.session.commit()
@@ -120,7 +119,7 @@ def one_paid(kind, seed_user, periods):
         db.session.commit()
         transaction_service.apply_requested_status(
             row, row.status_id,
-            stated=transaction_service.StatedRecord(figure=typed(Decimal("120.00"))),
+            stated=transaction_service.StatedRecord(figure=Decimal("120.00")),
         )
         db.session.commit()
         assert payment_of(row).side.account_id == card.id

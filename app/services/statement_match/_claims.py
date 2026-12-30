@@ -29,9 +29,9 @@ def unexplained(rows: Iterable[CandidateRow]) -> "list[CandidateRow]":
 
     **The ONE statement of "an already-matched row is not offerable"**, applied
     by the screen to all it could offer and by each write door to the rows an act
-    names.  ``uq_statement_match_members_*`` would refuse a second act on one
-    anyway; narrowing here is what stops the screen offering a row whose
-    acceptance is guaranteed to fail, and what stops one press matching two lines
+    names.  A record names one match (``EventSide.match_id``), so a second act on
+    one would take it from the first without a word; narrowing here is what stops the
+    screen offering such a row, and what stops one press matching two lines
     to the same record.
 
     **It is asked of the RECORD, never of the plan it belongs to**: a match names

@@ -93,7 +93,7 @@ class StatementUploadSchema(BaseSchema):
 #: offers.
 #:
 #: **43 ms is an AVERAGE over acts naming one to four rows, not a bound on
-#: one.**  An item may name any number of lines and rows, so a hostile pass is
+#: one.**  An item may name any number of rows, so a hostile pass is
 #: bounded by ``MAX_CONTENT_LENGTH`` (512 KB, ``app/config.py``), the one bound
 #: on a request body (ruling **R-BAL218**), rather than by this.  *Through
 #: Werkzeug 3.1.8 Flask's ``MAX_FORM_MEMORY_SIZE`` (500,000) was the tighter
@@ -345,7 +345,7 @@ class ReviewedDifferenceField(fields.Field):
 
 
 class StatementMatchSchema(BaseSchema):
-    """Validate ONE accepted match: its bank lines, and its reviewed rows.
+    """Validate ONE accepted match: its bank line, and its reviewed rows.
 
     **The door still re-derives everything it WRITES**, inside the same
     transaction, so a stale page cannot commit a number the database no longer
@@ -363,18 +363,19 @@ class StatementMatchSchema(BaseSchema):
     array, whose halves a crafted body desynchronises by submitting different
     lengths.  One token per row cannot be desynchronised from itself.
 
-    Both lists are ``required=False`` with an empty default: which is populated
-    depends on R-FS's shape, and the door's own ``_reject_empty_side`` is what
+    Both are ``required=False`` with an empty default: the door's own
+    ``_reject_empty_side`` is what
     refuses a submission naming nothing.  A schema arm refusing it too would be
-    a second statement of one rule -- and the wrong one, because "at least one
-    line AND at least one row" is a relation between two fields rather than a
+    a second statement of one rule -- and the wrong one, because "a line
+    AND at least one row" is a relation between two fields rather than a
     fact about either.
 
-    **``lines`` REPLACED ``line_ids`` at plan step ``bank_import:X-f6b-2``**
+    **The line is ONE value since step#7254**: a match names one bank line.
+    **It carries what the screen showed since plan step ``bank_import:X-f6b-2``**
     (ruling **bank_import:R-BI14**, finding **N-338**), on ``rows``' own
     terms one side over: a line and the day the screen showed the bank
     saying it was made are one fact, so they travel as one
-    :class:`ReviewedLineField` token and the ids are derived from it.  The
+    :class:`ReviewedLineField` token and the id is derived from it.  The
     id inside the token goes through the same
     :func:`~app.utils.digit_strings.parse_row_id` every id on this screen
     does (plan step X-ae, finding **N-141**: ``Integer`` reads ``'١٢'``,
@@ -390,9 +391,9 @@ class StatementMatchSchema(BaseSchema):
     act and reach the same door.
     """
 
-    #: **NEITHER LIST CARRIES A LENGTH CEILING**, and its absence is plan step
+    #: **THE ROWS CARRY NO LENGTH CEILING**, and its absence is plan step
     #: ``bank_import:X-go`` (developer, 2026-09-06).  ``_MAX_MATCH_MEMBERS =
-    #: 100`` stood on both until then, justified as stopping a crafted
+    #: 100`` stood on them until then, justified as stopping a crafted
     #: submission asking "the accept door to re-derive and settle an account's
     #: whole history in one request".  Both halves of that were already false:
     #:
@@ -400,8 +401,8 @@ class StatementMatchSchema(BaseSchema):
     #:   :func:`~app.services.statement_match._resolve.resolve_rows` looks
     #:   every submitted row up among the pass's own free offers and
     #:   refuses anything else BY NAME, and
-    #:   :func:`~app.services.statement_match._resolve.load_lines` does the
-    #:   same for lines.  A body cannot reach an account's history at all; it
+    #:   :func:`~app.services.statement_match._resolve.load_line` does the
+    #:   same for the line.  A body cannot reach an account's history at all; it
     #:   reaches at most what this pass offered, which the server derived;
     #: * the RESOURCE bound exists where the body does, and it is
     #:   ``MAX_CONTENT_LENGTH`` -- **524,288 bytes, ``app/config.py``, the ONE
@@ -459,10 +460,8 @@ class StatementMatchSchema(BaseSchema):
     #: figure the deleted block quoted -- 44,600 ticks in 0.36 s -- was
     #: measured against the retired ``match-<i>-rows`` wire shape and is not
     #: any of these.*
-    #: Both lists, and the note above governs the pair: neither carries a
-    #: ceiling, for one reason, so they are spelled the same way.
-    lines = fields.List(ReviewedLineField(), required=False, load_default=list)
     rows = fields.List(ReviewedRowField(), required=False, load_default=list)
+    line = ReviewedLineField(required=False, load_default=None)
     #: What was said of each payment into a card among the rows (ruling#6760).
     answers = fields.List(
         fields.Nested(MatchedPaymentAnswerSchema),
@@ -525,7 +524,7 @@ class StatementMatchSchema(BaseSchema):
     #: gave.**  That version said a bound was unnecessary because the
     #: difference is "bounded by the ``Numeric(12, 2)`` columns it is summed
     #: from", which is arithmetically false -- a match may name any number of
-    #: them per side.  The bound lives at the
+    #: rows.  The bound lives at the
     #: DOOR instead
     #: (``app.services.statement_match._variance._reject_unstorable``), where
     #: the sum it must bound actually exists; a bound here could only refuse a
@@ -692,7 +691,7 @@ class StatementPurchaseSchema(BaseSchema):
     )
     category_id = RowId(required=False, load_default=None)
     #: The line as the card showed it, and the rows the owner was shown and
-    #: answered are not it, as :class:`StatementMatchSchema` carries ``lines``
+    #: answered are not it, as :class:`StatementMatchSchema` carries ``line``
     #: and ``rows``.  **Neither is required, and the door judges what is
     #: missing**: refused here, one card's unticked box would refuse every other
     #: act in the pass.  An absent one loads as absent, and the creation's own
@@ -777,8 +776,8 @@ class StatementTransferSchema(BaseSchema):
     card or loan the money would leave are facts about the database, and a
     nested error here would refuse the ENTIRE pass -- the failure mode
     :class:`StatementPurchaseSchema` records having cost 124 proposals and 90
-    creations once.  A card OK'd on TRANSFER with no account picked never
-    reaches here: its reader reports it as a card with no act chosen.
+    creations once.  A card on TRANSFER with no account picked never
+    reaches here: its reader reports it as one with nothing picked.
     """
 
     line_id = RowId(

@@ -131,7 +131,7 @@ statement_import_table_args = (
 
 
 bank_statement_line_table_args = (
-    # The SUPERKEY ``statement_match_members`` and
+    # The SUPERKEY ``statement_matches`` and
     # ``statement_line_sightings`` name to prove their own ``account_id``
     # is this line's (plan step ``bank_import:X-f6a-2``).  It constrains
     # nothing -- ``id`` is already the primary key, so this key can reject

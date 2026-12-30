@@ -17,30 +17,24 @@ from app.services.cash_ledger import (
     earliest_recorded_movement_day,
     reject_books_open_on_or_after_matched_lines,
 )
-from tests._test_helpers import refused_by_database_rule
+from tests._test_helpers import match_a_line, refused_by_database_rule
 
-from ._helpers import _an_account_with_no_movement, _match_a_group
+from ._helpers import _an_account_with_no_movement
 
 
 class TestAMatchedLineBoundsTheBooksToo:
     """The fourth arm (plan step balance:X-f3c-2b-2b, ruling **R-IH**).
 
-    **The window this closes is INSIDE the movement bound rather than beside
-    it**, which is why every case here uses an account that records no settled
-    movement at all: with one, the movements predicate answers first and these
-    cases would pass against an arm that does nothing.
-    ``statement_match._accept.record_match`` settles every member on the
-    LATEST of the match's bank days, so a group's earliest line posts strictly
-    before the row explaining it settles, and every day in between is one the
-    movement bound calls legal.
+    A day only a bank line gives is stored on no record of his, so no bound on the days he
+    gave can see it.  Every case here matches a line to money he gave no bank day, on an
+    account that records nothing else: with a day of his there, the bound beside this one
+    would answer first and these cases would pass against an arm that does nothing.
     """
 
     def test_the_reader_returns_the_earliest_matched_day(self, app, seed_user, seed_periods):
-        """Two lines, one match: the bound is the earlier of them.
+        """Two lines, each matched: the bound is the earlier of them, matched last.
 
-        The LATER day is the one a movement would carry, so a reader that
-        returned it would agree with the movement bound and close nothing.
-        The ``None`` assertion before the match is what makes the second one
+        The ``None`` assertion before the matches is what makes the second one
         mean something.
         """
         with app.app_context():
@@ -51,20 +45,17 @@ class TestAMatchedLineBoundsTheBooksToo:
             assert earliest_matched_line_day(account.id) is None
 
             early = opened + timedelta(days=10)
-            _match_a_group(
-                seed_user, account,
-                early, early + timedelta(days=10),
-            )
+            match_a_line(seed_user, account, early + timedelta(days=10))
+            match_a_line(seed_user, account, early)
 
             assert earliest_matched_line_day(account.id) == early
 
     def test_the_door_refuses_a_restatement_into_the_window(self, app, seed_user, seed_periods):
         """FIRING CONTROL, and the whole reason this arm exists.
 
-        The account records NO movement, so
+        Nobody gave the money a bank day, so
         ``reject_books_open_on_or_after_movements`` returns without counting
-        anything -- and the day chosen sits BETWEEN the group's two lines,
-        which is exactly where a real match leaves the gap.
+        anything -- and the day chosen is after the line's.
         """
         with app.app_context():
             opened = seed_periods[0].start_date
@@ -72,10 +63,7 @@ class TestAMatchedLineBoundsTheBooksToo:
                 seed_user, "Matched Window", opened,
             )
             early = opened + timedelta(days=10)
-            _match_a_group(
-                seed_user, account,
-                early, early + timedelta(days=10),
-            )
+            match_a_line(seed_user, account, early)
             assert earliest_recorded_movement_day(account.id) is None, (
                 "this case isolates the MATCHED-LINE arm; a movement would "
                 "make the bound beside it answer first"
@@ -98,10 +86,7 @@ class TestAMatchedLineBoundsTheBooksToo:
                 seed_user, "Matched Below", opened,
             )
             early = opened + timedelta(days=10)
-            _match_a_group(
-                seed_user, account,
-                early, early + timedelta(days=10),
-            )
+            match_a_line(seed_user, account, early)
 
             reject_books_open_on_or_after_matched_lines(
                 account.id, early - timedelta(days=1),
@@ -120,22 +105,19 @@ class TestAMatchedLineBoundsTheBooksToo:
                 seed_user, "Matched Boundary", opened,
             )
             early = opened + timedelta(days=10)
-            _match_a_group(
-                seed_user, account,
-                early, early + timedelta(days=10),
-            )
+            match_a_line(seed_user, account, early)
 
             with pytest.raises(ValidationError, match="matched a bank line"):
                 reject_books_open_on_or_after_matched_lines(account.id, early)
 
-    def test_the_database_refuses_a_member_the_books_cannot_hold(
+    def test_the_database_refuses_a_match_the_books_cannot_hold(
         self, app, seed_user, seed_periods,
     ):
         """The structural half, on the client with no door.
 
         Raw SQL on purpose, exactly as ``test_the_database_trigger.py``'s
         :class:`TestTheDatabaseSeesWhatTheOrmCannot` argues: an ORM call
-        would prove only that the service refusal fires.  A match member is
+        would prove only that the service refusal fires.  A match is
         written by ``money_writer.attach`` today, and the whole
         point of the constraint is the writer nobody enumerated.
         """
@@ -151,10 +133,7 @@ class TestAMatchedLineBoundsTheBooksToo:
             # discrimination the case four down deliberately buys.  Only
             # ``assert_matched_line_holds_books`` names a bank statement line.
             with refused_by_database_rule("bank statement line"):
-                _match_a_group(
-                    seed_user, account, opened,
-                    opened + timedelta(days=10),
-                )
+                match_a_line(seed_user, account, opened)
             db.session.rollback()
 
     def test_the_database_refuses_the_restatement_past_a_matched_line(
@@ -163,7 +142,7 @@ class TestAMatchedLineBoundsTheBooksToo:
         """The other direction, and the one no write door can see.
 
         Moving the books FORWARD is how an account acquires a pre-opening
-        matched line without anybody writing a member row -- the same argument
+        matched line without anybody writing a match -- the same argument
         the movement arm's own forward case makes, over the second row set.
         """
         with app.app_context():
@@ -172,10 +151,7 @@ class TestAMatchedLineBoundsTheBooksToo:
                 seed_user, "Matched Forward", opened,
             )
             early = opened + timedelta(days=10)
-            _match_a_group(
-                seed_user, account,
-                early, early + timedelta(days=10),
-            )
+            match_a_line(seed_user, account, early)
 
             db.session.add(AccountOpening(
                 account_id=account.id,
@@ -198,7 +174,7 @@ class TestAMatchedLineBoundsTheBooksToo:
     ):
         """THE EVASION, and the control the repair that closed it owes.
 
-        The members trigger grades a day that lives on ANOTHER table, so a
+        The matches trigger grades a day that lives on ANOTHER table, so a
         rule attached there alone let ``UPDATE budget.bank_statement_lines SET
         posted_on = ...`` on an already-matched line commit cleanly into the
         forbidden state -- against a module docstring claiming no client could
@@ -215,17 +191,14 @@ class TestAMatchedLineBoundsTheBooksToo:
                 seed_user, "Matched Day Moves", opened,
             )
             early = opened + timedelta(days=10)
-            _match_a_group(
-                seed_user, account,
-                early, early + timedelta(days=10),
-            )
+            match_a_line(seed_user, account, early)
 
             db.session.execute(sa.text(
                 "UPDATE budget.bank_statement_lines SET posted_on = :d "
                 "WHERE account_id = :a AND posted_on = :was"
             ), {"d": opened, "a": account.id, "was": early})
             # The matched-line predicate's own wording, for the reason the
-            # member case above states: "books open" is shared by both arms.
+            # match case above states: "books open" is shared by both arms.
             with refused_by_database_rule("bank statement line"):
                 db.session.commit()
             db.session.rollback()
@@ -245,10 +218,7 @@ class TestAMatchedLineBoundsTheBooksToo:
                 seed_user, "Matched Day Legal", opened,
             )
             early = opened + timedelta(days=10)
-            _match_a_group(
-                seed_user, account,
-                early, early + timedelta(days=10),
-            )
+            match_a_line(seed_user, account, early)
             moved_to = early + timedelta(days=1)
 
             db.session.execute(sa.text(

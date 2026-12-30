@@ -64,7 +64,7 @@
 {% endif %}
 {% endmacro %}
 
-{% macro merchant_answer_cell(row, idx, directory, categories) %}
+{% macro merchant_answer_cell(row, idx, directory) %}
 <div class="row g-2 align-items-center" data-rule-row>
   <div class="col-12 col-lg-5">
     <select class="form-select form-select-sm"
@@ -130,22 +130,20 @@
          shape this file's own note above says the package has closed four
          times -- and the fifth would be this one. #}
       {% if not row.takes_only_never %}
+      {# A STORED income answer whose category has been ARCHIVED, rendered
+         for the reason the stale template above is, and as it is, among the
+         names it sorts with: without an option carrying the stored value the
+         select shows -- and submits -- its FIRST, so a Save aimed at another
+         merchant would silently restate this one as something the owner never
+         chose. #}
+      {% set stale = [(row.rule.income_category_id, row.unofferable.income_category ~ " -- archived")]
+                     if row.unofferable.income_category else [] %}
       <optgroup label="Money coming IN from this merchant">
-        {% for category in categories %}
-        <option value="i:{{ category.id }}"{% if row.rule and row.rule.income_category_id == category.id %} selected{% endif %}>
-          income: {{ category.display_name }}
+        {% for category_id, category_name in (directory.categories|list + stale)|sort(attribute=1) %}
+        <option value="i:{{ category_id }}"{% if row.rule and row.rule.income_category_id == category_id %} selected{% endif %}>
+          income: {{ category_name }}
         </option>
         {% endfor %}
-        {# A STORED income answer whose category has been ARCHIVED, rendered
-           for the reason the stale template above is: without an option
-           carrying the stored value the select shows -- and submits -- its
-           FIRST, so a Save aimed at another merchant would silently restate
-           this one as something the owner never chose. #}
-        {% if row.unofferable.income_category %}
-        <option value="i:{{ row.rule.income_category_id }}" selected>
-          income: {{ row.unofferable.income_category }} -- archived
-        </option>
-        {% endif %}
       </optgroup>
       {% endif %}
       {# THE FOURTH ANSWER (ruling R-GS).  Asked through its own property
@@ -186,9 +184,6 @@
          nobody chose. #}
       {% set answered = row.rule.new_envelope.category_id if row.rule and row.rule.is_new_envelope else None %}
       <option value=""{% if not answered %} selected{% endif %}>-- choose a category --</option>
-      {% for category in categories %}
-      <option value="{{ category.id }}"{% if answered == category.id %} selected{% endif %}>{{ category.display_name }}</option>
-      {% endfor %}
       {# A STORED answer whose category has been ARCHIVED, for the reason the
          stale TEMPLATE option above exists: the picker renders active
          categories only, so without an option of its own the select carries no
@@ -199,11 +194,11 @@
          category_has_usage now produces where a permanent delete used to
          cascade the rule away, so this is live state rather than a
          hypothetical (plan step bank_import:X-gd-2). #}
-      {% if row.unofferable.category %}
-      <option value="{{ row.rule.new_envelope.category_id }}" selected>
-        {{ row.unofferable.category }} -- archived
-      </option>
-      {% endif %}
+      {% set stale = [(answered, row.unofferable.category ~ " -- archived")]
+                     if row.unofferable.category else [] %}
+      {% for category_id, category_name in (directory.categories|list + stale)|sort(attribute=1) %}
+      <option value="{{ category_id }}"{% if answered == category_id %} selected{% endif %}>{{ category_name }}</option>
+      {% endfor %}
     </select>
   </div>
 </div>

@@ -17,7 +17,6 @@ from app.extensions import db
 from tests._cards import add_card
 from tests._events import event, events_of, paid, purchases_of
 from tests._test_helpers import (
-    typed,
     generate_row_of,
     make_expense_template,
     make_income_template,
@@ -42,7 +41,7 @@ class TestCreateEntry:
                 transaction_id=txn.id,
                 user_id=user.id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("50.00")),
+                    figure=Decimal("50.00"),
                     description="Kroger",
                     purchased_on=date(2026, 1, 5),
                 ),
@@ -72,7 +71,7 @@ class TestCreateEntry:
                 transaction_id=txn.id,
                 user_id=user.id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("75.00")),
+                    figure=Decimal("75.00"),
                     description="Amazon order",
                     purchased_on=date(2026, 1, 6),
                     on_card=True,
@@ -91,7 +90,7 @@ class TestCreateEntry:
                 transaction_id=txn.id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("10.00")),
+                    figure=Decimal("10.00"),
                     description="Test",
                     purchased_on=date(2026, 1, 5),
                 ),
@@ -114,7 +113,7 @@ class TestCreateEntry:
                     transaction_id=txn.id,
                     user_id=seed_user["user"].id,
                     details=entry_service.EntryDetails(
-                        figure=typed(Decimal("50.00")),
+                        figure=Decimal("50.00"),
                         description="Test",
                         purchased_on=date(2026, 1, 5),
                     ),
@@ -152,7 +151,7 @@ class TestCreateEntry:
                     transaction_id=txn.id,
                     user_id=seed_user["user"].id,
                     details=entry_service.EntryDetails(
-                        figure=typed(Decimal("50.00")),
+                        figure=Decimal("50.00"),
                         description="Test",
                         purchased_on=date(2026, 1, 5),
                     ),
@@ -170,7 +169,7 @@ class TestCreateEntry:
                     transaction_id=txn.id,
                     user_id=other_user.id,
                     details=entry_service.EntryDetails(
-                        figure=typed(Decimal("50.00")),
+                        figure=Decimal("50.00"),
                         description="Test",
                         purchased_on=date(2026, 1, 5),
                     ),
@@ -184,7 +183,7 @@ class TestCreateEntry:
                     transaction_id=999999,
                     user_id=seed_user["user"].id,
                     details=entry_service.EntryDetails(
-                        figure=typed(Decimal("50.00")),
+                        figure=Decimal("50.00"),
                         description="Test",
                         purchased_on=date(2026, 1, 5),
                     ),
@@ -209,7 +208,7 @@ class TestCreateEntry:
                     transaction_id=txn_id,
                     user_id=user_id,
                     details=entry_service.EntryDetails(
-                        figure=typed(Decimal("50.00")),
+                        figure=Decimal("50.00"),
                         description="Test",
                         purchased_on=date(2026, 1, 5),
                     ),
@@ -247,7 +246,7 @@ class TestCreateEntry:
                     transaction_id=txn_id,
                     user_id=user_id,
                     details=entry_service.EntryDetails(
-                        figure=typed(Decimal("42.50")),
+                        figure=Decimal("42.50"),
                         description="Late posting purchase",
                         purchased_on=date(2026, 1, 10),
                     ),
@@ -263,7 +262,7 @@ class TestCreateEntry:
                 transaction_id=seed_entry_template["transaction"].id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("0.01")),
+                    figure=Decimal("0.01"),
                     description="Penny item",
                     purchased_on=date(2026, 1, 5),
                 ),
@@ -277,7 +276,7 @@ class TestCreateEntry:
                 transaction_id=seed_entry_template["transaction"].id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("9999999999.99")),
+                    figure=Decimal("9999999999.99"),
                     description="Expensive item",
                     purchased_on=date(2026, 1, 5),
                 ),
@@ -292,7 +291,7 @@ class TestCreateEntry:
                 transaction_id=seed_entry_template["transaction"].id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("10.00")),
+                    figure=Decimal("10.00"),
                     description=desc,
                     purchased_on=date(2026, 1, 5),
                 ),
@@ -309,7 +308,10 @@ class TestCompanionAccess:
     def test_create_entry_as_companion_on_linked_owner(
         self, app, seed_entry_template, seed_companion,
     ):
-        """Companion can create entries on their linked owner's transactions."""
+        """Companion can record a purchase on their linked owner's envelope: it is the owner's.
+
+        The one case where who recorded it is not whose it is (ruling **R-CC11**).
+        """
         with app.app_context():
             txn = seed_entry_template["transaction"]
             companion = seed_companion["user"]
@@ -318,14 +320,15 @@ class TestCompanionAccess:
                 transaction_id=txn.id,
                 user_id=companion.id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("35.00")),
+                    figure=Decimal("35.00"),
                     description="Companion purchase",
                     purchased_on=date(2026, 1, 5),
                 ),
             )
 
             assert entry.side.id is not None
-            assert event(entry.side.id).record.recorded_by_id == companion.id
+            record = event(entry.side.id).record
+            assert (record.owner_id, record.recorded_by_id) == (txn.user_id, companion.id)
 
     @pytest.mark.usefixtures("seed_second_user", "seed_entry_template")
     def test_create_entry_as_companion_on_different_owner(
@@ -359,7 +362,7 @@ class TestCompanionAccess:
                     transaction_id=txn.id,
                     user_id=companion.id,
                     details=entry_service.EntryDetails(
-                        figure=typed(Decimal("50.00")),
+                        figure=Decimal("50.00"),
                         description="Unauthorized",
                         purchased_on=date(2026, 1, 5),
                     ),

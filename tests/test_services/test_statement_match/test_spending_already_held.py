@@ -49,10 +49,10 @@ import pytest
 
 from app.enums import StatusEnum
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.services.statement_match import MatchCandidates, RowKind, review_set, DAY_WINDOW
 
 from tests._empty import EMPTY_TUPLE
+from tests._events import numbered
 from tests._filed_lines import an_envelope
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._review_pass import a_scope
@@ -104,7 +104,7 @@ def _the_fact_for(seed_user, line):
             return item.already_held
     raise AssertionError(
         f"line {line.id} is not creatable in this pass: "
-        f"proposals={[p.lines[0].line_id for p in review.proposals]}"
+        f"proposals={[p.line.line_id for p in review.proposals]}"
     )
 
 
@@ -254,14 +254,6 @@ class TestAPurchaseAndABillMayShareAnId:
     Each test numbers its purchase after its bill.
     """
 
-    @staticmethod
-    def _numbered_after(purchase, bill):
-        """Give *purchase* the id *bill* has in its own table."""
-        db.session.query(TransactionEntry).filter_by(id=purchase.ref).update(
-            {"id": bill.id}, synchronize_session=False,
-        )
-        db.session.expire_all()
-
     def test_both_are_named_and_counted(self, seed_user):
         """A bill named for Food Lion, and a purchase only the envelope finds."""
         groceries = an_envelope(seed_user)
@@ -269,7 +261,7 @@ class TestAPurchaseAndABillMayShareAnId:
             seed_user, groceries, amount="50.00", description="weekly shop",
         )
         bill = a_transaction(seed_user, name="Food Lion club", amount="30.00")
-        self._numbered_after(shop, bill)
+        numbered(shop, bill.id)
         a_rule(seed_user, MERCHANT, template_id=groceries.template_id)
         line = _a_swipe(seed_user, an_import(seed_user))
 
@@ -288,7 +280,7 @@ class TestAPurchaseAndABillMayShareAnId:
             description=MERCHANT,
         )
         bill = a_transaction(seed_user, name="Food Lion club", amount="30.00")
-        self._numbered_after(bought, bill)
+        numbered(bought, bill.id)
         statement = an_import(seed_user)
         shell = _a_swipe(
             seed_user, statement, amount="-50.00", merchant="Shell",
@@ -571,7 +563,7 @@ class TestWhatIsNotSpendingTheBooksHold:
 
         [proposal] = [
             p for p in review.proposals
-            if exact.id in {line.line_id for line in p.lines}
+            if p.line.line_id == exact.id
         ]
         assert [row.label for row in proposal.rows] == ["Groceries: Food Lion"]
         assert _the_fact_for(seed_user, other) is None

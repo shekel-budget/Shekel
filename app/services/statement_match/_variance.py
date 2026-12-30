@@ -113,6 +113,7 @@ import logging
 from decimal import Decimal
 
 from app.exceptions import ValidationError
+from app.models.statement_import import BankStatementLine
 from app.services.pay_calendar import DerivedPeriod
 from app.utils.log_events import (
     BUSINESS,
@@ -141,14 +142,8 @@ _logger = logging.getLogger(__name__)
 _NAME_PREFIX: str = "Statement difference"
 
 
-def _named_for(lines) -> str:
-    """Return what to call the row that closes *lines*' gap.
-
-    The merchant of the LATEST line, which is the line whose day the whole
-    match posts on (:attr:`~._offers.MatchDays.posts_on`) -- so the row's name
-    and the row's day name the same movement.  Ties broken by id, because a
-    name that depends on which of two same-day lines a query happened to return
-    first is a name that changes without the record changing.
+def _named_for(line: BankStatementLine) -> str:
+    """Return what to call the row that closes *line*'s gap.
 
     :func:`~._offers.merchant_label` is what supplies it, and it is total: the
     bank's own merchant where the source names one, else the whole description.
@@ -162,14 +157,12 @@ def _named_for(lines) -> str:
     package calls a root cause rather than a belt.
 
     Args:
-        lines: The match's bank lines, at least one.
+        line: The match's bank line.
 
     Returns:
         The composed name, uncut.
     """
-    latest = max(lines, key=lambda line: (line.posted_on, line.id))
-    named = merchant_label(latest.merchant_name, latest.description)
-    return f"{_NAME_PREFIX}: {named}"
+    return f"{_NAME_PREFIX}: {merchant_label(line.merchant_name, line.description)}"
 
 
 #: The last clause of every refusal this module writes.  One spelling, because
@@ -214,7 +207,7 @@ def _reject_unstorable(sides: MatchSides) -> None:
 
     **A door that SUMS is not bounded by the columns it sums.**  Every figure
     here descends from a ``Numeric(12, 2)`` column, but a match may name ANY
-    NUMBER per side since ``bank_import:X-go`` deleted the schema's member cap,
+    NUMBER of rows since ``bank_import:X-go`` deleted the schema's member cap,
     so the total can leave the domain any one of them lives in and this is its
     ONLY bound.  Both remedies this module offers then write an unstorable
     figure: :func:`~._landing.corrected_figure` onto the row a match names, and
@@ -241,7 +234,7 @@ def _reject_unstorable(sides: MatchSides) -> None:
         if abs(figure) > MONEY_COLUMN_MAX:
             raise ValidationError(
                 f"These figures come to {figure:+,.2f}, which is larger than "
-                f"this app can record.  Match fewer lines at a time."
+                f"this app can record.  Match fewer rows at a time."
                 + _NOTHING
             )
 
@@ -443,7 +436,10 @@ def _reject_unaccepted_difference(
     of 2026-08-30 working, not a casualty of this step.  **The refusal is
     what states it** since plan step ``bank_import:X-gi-2a``: the page
     re-draws the pane from the submitted form, rows ticked and the acts
-    offered, so the next press can carry the consent this gate compares.
+    offered, so the next press can carry the consent this gate compares.  With
+    a script running it does the same for every match refused here (task#7669,
+    :func:`difference_refusal`), so no sentence of this gate says to reload the
+    page: that would shut the card and lose the ticks it came back with.
 
     Args:
         sides: What the two halves come to.
@@ -462,8 +458,8 @@ def _reject_unaccepted_difference(
         if accepted is not None and accepted != difference:
             raise ValidationError(
                 f"This match was reviewed against a difference of "
-                f"{accepted:+,.2f} and now adds up exactly.  Reload the page "
-                f"to review it against what your records hold now." + _NOTHING
+                f"{accepted:+,.2f} and now adds up exactly.  Press Match "
+                f"again to record it." + _NOTHING
             )
         return
     if accepted is None:
@@ -474,11 +470,11 @@ def _reject_unaccepted_difference(
             # the refusal does not mention teaches the owner that the app has
             # fewer answers than it has.  Since ``X-gp`` two of the three are
             # options of ONE control, and the sentence says so.
-            "correct the one you know is wrong, or choose what to do with "
-            "the difference: write it to the row it belongs to, or record it "
-            "as a row with no category that you can categorise later"
+            "Either correct the one you know is wrong, or choose what to do "
+            "with the difference: write it to the row it belongs to, or record "
+            "it as a row with no category that you can categorise later"
             if rows != 1
-            else "tick the box to write your bank's figure to it"
+            else "Tick the box to write your bank's figure to it"
         )
         subject = (
             f"the {rows} rows you picked come to" if rows != 1
@@ -487,15 +483,41 @@ def _reject_unaccepted_difference(
         raise ValidationError(
             f"These do not add up.  Your bank shows {sides.bank:+,.2f} and "
             f"{subject} {sides.app:+,.2f}, a difference of "
-            f"{difference:+,.2f}.  Either {remedy}." + _NOTHING
+            f"{difference:+,.2f}.  {remedy}." + _NOTHING
         )
     if accepted != difference:
         raise ValidationError(
             f"This match was reviewed against a difference of "
-            f"{accepted:+,.2f} and now comes to {difference:+,.2f}.  Reload "
-            f"the page to review it against what your records hold now."
-            + _NOTHING
+            f"{accepted:+,.2f} and now comes to {difference:+,.2f}.  Choose "
+            f"again what to do with the difference." + _NOTHING
         )
+
+
+def difference_refusal(
+    sides: MatchSides, rows: int, accepted: "Decimal | None",
+) -> "str | None":
+    """Return why the door would refuse this difference as it was agreed to, or ``None``.
+
+    :func:`_reject_unaccepted_difference` stays the ONE statement of the rule;
+    this is that refusal read as a sentence, as :func:`landing_refusal` reads
+    another.  A page drawn again after a press asks it of each match the press
+    refused, since a difference is the owner's to agree to and the card has to
+    come back showing it (task#7669).
+
+    Args:
+        sides: What the two halves come to.
+        rows: How many app rows the match names.
+        accepted: The figure the submission states it was reviewed against, or
+            ``None`` where it states none.
+
+    Returns:
+        The door's own sentence, or ``None`` where it would refuse nothing here.
+    """
+    try:
+        _reject_unaccepted_difference(sides, rows, accepted)
+    except ValidationError as exc:
+        return str(exc)
+    return None
 
 
 def _reject_unrepresentable_landing(
@@ -536,7 +558,7 @@ def _reject_unrepresentable_landing(
     **A PURCHASE is asked only about ZERO**, because it stores a SIGNED amount
     since ruling **R-II** -- a refund is a negative purchase -- so either
     direction is representable and only *worth nothing* is not
-    (``ck_transaction_entries_positive_amount``, now ``amount <> 0``).
+    (``ck_financial_event_shares_amount_real_nonzero``).
 
     Args:
         landing: Where this match's difference goes.
@@ -681,7 +703,7 @@ def mint(
     difference: Decimal,
     period: DerivedPeriod,
     scope: ReviewScope,
-    lines,
+    line: BankStatementLine,
     days: MatchDays,
 ) -> MintedRow:
     """Record the movement a group's rows do not account for.
@@ -713,8 +735,8 @@ def mint(
             reason :func:`~._uncategorized.mint_uncategorized` states.
         scope: The pass, which is the ONE statement of whose account and whose
             baseline scenario this row belongs to.
-        lines: The match's bank lines, for the row's name.
-        days: The days the match's lines state, derived once for the whole act.
+        line: The match's bank line, for the row's name.
+        days: The days it states, derived once for the whole act.
 
     Returns:
         The new row as :func:`~._uncategorized.mint_uncategorized` returns it.
@@ -725,7 +747,7 @@ def mint(
     """
     minted = mint_uncategorized(
         MovementToRecord(
-            name=_named_for(lines),
+            name=_named_for(line),
             signed_amount=difference,
             period=period,
             posts_on=days.posts_on,
@@ -741,6 +763,5 @@ def mint(
         pay_period_id=period.period_id,
         amount=str(difference),
         posts_on=days.posts_on.isoformat(),
-        line_count=len(lines),
     )
     return minted

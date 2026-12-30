@@ -32,7 +32,7 @@ from sqlalchemy import or_
 
 from app.extensions import db
 from app.models.transfer import Transfer
-from app.services.money_moved import Share, reached_by_transfer
+from app.services.money_moved import Share, holds_money, reached_by_transfer
 from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
 from app.services.transfer_legs import TransferLeg, transfer_side_leg
 from app.utils.amount_relationships import transfer_period_load_option
@@ -201,7 +201,7 @@ def _closed_at_nothing(
             ~Transfer.status_id.in_(balance_excluded_status_ids()),
             ~is_projected_clause(Transfer),
             or_(
-                Transfer.settled_figure == ZERO,
+                ~holds_money(Transfer),
                 ~Transfer.status_id.in_(settled_ids),
             ),
         )

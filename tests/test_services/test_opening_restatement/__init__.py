@@ -20,7 +20,7 @@ stacked on the figure it names.
   surface can render.
 * ``test_the_two_tiers.py``'s :class:`TestTheTwoTiersAgree` -- that equality,
   graded rather than asserted in prose.  Both tiers read ONE SQL statement
-  (:data:`app.opening_infrastructure.RECORDED_DAYS_SQL`); these cases plant
+  (:data:`app.opening_infrastructure.STATED_DAYS_SQL`); these cases plant
   the rows the two could most plausibly disagree about -- a SOFT-DELETED
   row, its payment taken off and the day it was paid kept (which neither
   counts), and a posted PURCHASE -- and pin that they do not.

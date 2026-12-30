@@ -173,13 +173,13 @@ class TestTheCashFigureBesideTheBookedOne:
 
             db.session.expire_all()
             settled = db.session.get(Transaction, txn.id)
-            assert settled.covering_movements == EMPTY_LIST
+            assert settled.payments == EMPTY_LIST
             assert paid_on(settled, settled.account_id) == Decimal("0.00")
             assert sum(
                 (
-                    cash_ledger.movement_cash_leg(settled, entry)
-                    for entry in settled.entries
-                    if entry.account_id == settled.account_id
+                    cash_ledger.movement_cash_leg(settled, share)
+                    for share in settled.shares
+                    if share.event.sides[0].account_id == settled.account_id
                 ),
                 Decimal("0.00"),
             ) == -offered_cash

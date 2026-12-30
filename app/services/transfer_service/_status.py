@@ -15,11 +15,10 @@ This is that change.  The split is by responsibility rather than by line count:
 these functions are the ONLY place a transfer's status is written, and each
 side's record and settle day move with it here on every status move.  The
 acts that move no status have a side's record written elsewhere: a delete takes it
-off the books (``_delete``, through ``money_writer.remove``); a reconcile
-marks it cleared by a statement (``_settle.record_leg_clearing``, through
-``money_writer.in_balance``); and an answer to which typed balance had it is
-kept (``_balance_answer.record_answer`` and ``_paying_balance.record_paying_answer``,
-through ``in_balance`` and ``not_in_balance``).  Plan step
+off the books (``_delete``, through ``money_writer.remove``); and an answer to which
+typed balance had it is kept (``_balance_answer.record_answer`` and
+``_paying_balance.record_paying_answer``, through ``in_balance`` and
+``not_in_balance``).  Plan step
 X-f2-c3 then made ``transfer_service`` a PACKAGE (**N-152** / **N-156**) and
 this module a leaf of it; the responsibility is unchanged and the file moved from
 ``app/services/_transfer_status.py``.
@@ -66,17 +65,16 @@ from app.services.cash_ledger import (
     account_opening_fact,
     reject_movement_before_books_open,
 )
-from app.services.money_moved import PairMoved, SaidOfATransfer, WorkingOut
+from app.services.money_moved import PairMoved, SaidOfATransfer, WorkingOut, days_given
 from app.services.old_card_payment import is_an_old_payment
 from app.services.planned_rows_books import reject_revert_below_the_books
-from app.services.settle_day import recorded_settle_day
+from app.services.rule_day import taken_on_its_due_date
 from app.services.state_machine import verify_transition
 from app.services.transfer_legs import TransferLeg, side_legs, transfer_sides
 from app.services.transfer_service._card_dates import (
     DatedPayment,
     balance_it_came_after,
     say_it_is_not_in,
-    taken_on_its_due_date,
 )
 from app.services.transfer_service._opening_reach import reject_one_planned_later
 from app.services.transfer_service._side_days import (
@@ -96,17 +94,21 @@ class _DaysLeft:
     """What an act leaves a paid transfer saying of when its money moved.
 
     Attributes:
-        given: The day each side has been given: what the records hold.
+        given: The day each side has been given: what the records are to say.
+        sent_on: The day it was paid, where that is to be kept (:func:`_sent_on`).
         paid_on: The day it was paid, which places a side nobody gave one.
         after: The last balance typed for the account the money reached that it is not in,
             or ``None``.
-        moved_by: The day of an opening he says had the money already, or ``None``.
+        moved_by: The day the money is known to have moved by on the account it left, and
+            on the one it reached, each ``None`` where no balance says
+            (``money_moved.WorkingOut.moved_by``).
     """
 
     given: PairDays
+    sent_on: date | None
     paid_on: date
     after: CashAnchorFact | None
-    moved_by: date | None
+    moved_by: tuple[date | None, date | None]
 
 
 #: What a transfer the act leaves unpaid says of when it moved: nothing.
@@ -137,15 +139,14 @@ def _days_left(
     Returns:
         The :class:`_DaysLeft`, for a pair in or entering the settled band.
     """
-    held = _held_days(legs)
-    given = given_days(held, stated)
+    given = given_days(_held_days(legs), stated)
     said = _said_of(legs, given, stated)
     working_out = WorkingOut.over((said,))
     by_date = working_out.days_of(said.by_its_dates)
     after = balance_it_came_after(DatedPayment(
         transfer=said.transfer, settlement=settlement,
         recorded=legs[0].record is not None,
-        before=held, given=given, by_date=by_date,
+        given=given, by_date=by_date,
         # A Yes and the card's own list each state a day a person gave
         # (``_balance_answer.mark_as_sent``, ``reconcile_service._transfers``);
         # the card's bank line is ``observed``, and a Yes goes beside its day.
@@ -154,15 +155,14 @@ def _days_left(
             and stated.income.basis is not SettledDayBasisEnum.OBSERVED
         ),
     ))
-    return _DaysLeft(given, said.paid_on, after, working_out.moved_by(said))
+    return _DaysLeft(given, said.sent_on, said.paid_on, after, working_out.moved_by(said))
 
 
 def _held_days(legs: "tuple[TransferLeg, TransferLeg]") -> PairDays:
     """Return the day each side's record holds, ``None`` for one with no day or no record."""
-    return PairDays(*(
-        None if leg.record is None else recorded_settle_day(leg.record)
-        for leg in legs
-    ))
+    if legs[0].record is None:
+        return NO_DAYS
+    return PairDays(*days_given(leg.record for leg in legs))
 
 
 def _said_of(
@@ -170,25 +170,73 @@ def _said_of(
 ) -> SaidOfATransfer:
     """Return what is said of a transfer that *given* leaves its sides dated by.
 
-    The balances it names are those it holds already, which a save's answer is written to
-    before its days are worked out (``._balance_answer``), but for the ones its accounts were
-    opened with, whose answer is written after (:mod:`._opening_question`).
+    The balances it names are those the act leaves it in (:func:`_balances_with`), which a
+    save's answer is written to before its days are worked out (``._balance_answer``), but for
+    the ones its accounts were opened with, whose answer is written after
+    (:mod:`._opening_question`).
 
     Args:
         legs: The ``(expense, income)`` legs with their records.
         given: The day each side has been given.
         stated: What the act states, with what it was told of the openings.
     """
-    transfer, paying = legs[0].transfer, legs[0].record
+    dating = given.dating
     return SaidOfATransfer(
-        transfer=transfer, paying=given.expense, arriving=given.income,
-        paid_on=_fallback_day(transfer) if paying is None else paying.purchased_on,
+        transfer=legs[0].transfer, paying=dating.expense, arriving=dating.income,
+        sent_on=_sent_on(legs, stated),
         paying_after_balance_id=legs[0].after_balance_id,
-        after_balance_id=transfer.after_balance_id,
-        found_in=(
-            SaidOfATransfer.balances_with(legs) - stated.told_of
-        ) | stated.told_in,
+        after_balance_id=legs[1].after_balance_id,
+        found_in=(_balances_with(legs, given) - stated.told_of) | stated.told_in,
     )
+
+
+def _balances_with(
+    legs: "tuple[TransferLeg, TransferLeg]", given: PairDays,
+) -> frozenset[int]:
+    """Return the balances an act leaves saying they had a transfer's money.
+
+    Those its sides are ticked in, each unless the day the act gives that side ends the tick
+    (``money_writer.owner_denies``), and those the act ticks it in.
+
+    Args:
+        legs: The ``(expense, income)`` legs with their records.
+        given: The day the act leaves each side.
+    """
+    ended = {
+        leg.record.in_balance_id for leg, day in zip(legs, given[:2], strict=True)
+        if leg.record is not None and day is not None and day.is_his
+        and money_writer.owner_denies(leg.record.in_balance_id, day.day)
+    }
+    ticked = {
+        day.balance_id for day in given[:2] if day is not None and day.balance_id is not None
+    }
+    return (SaidOfATransfer.balances_with(legs) - ended) | ticked
+
+
+def _sent_on(
+    legs: "tuple[TransferLeg, TransferLeg]", stated: PairDays,
+) -> date | None:
+    """Return the day an act leaves a transfer saying it was paid, or ``None`` for none.
+
+    The day he types for the account it left is his word for when he sent it, and one already
+    paid keeps the day it has.  **None is stored of a payment whose bank line or whose tick is
+    what says it was made**: that shows when, and the day this was entered is no part of it
+    (step#7254).  Otherwise it is the day he pressed Paid (:func:`_fallback_day`).
+
+    Args:
+        legs: The ``(expense, income)`` legs with their records.
+        stated: What the act states.
+    """
+    left_on = stated.expense
+    if left_on is not None and left_on.is_his:
+        return left_on.day
+    transfer = legs[0].transfer
+    if legs[0].record is not None:
+        return transfer.event.occurred_on
+    shown = stated.income if left_on is None else left_on
+    if shown is not None and not shown.is_his:
+        return None
+    return _fallback_day(transfer)
 
 
 def days_by_date(legs: "tuple[TransferLeg, TransferLeg]") -> PairMoved:
@@ -232,14 +280,15 @@ def _reject_a_day_inside_an_opening(
             where that has him asked.
     """
     transfer, (paying, arriving) = legs[0].transfer, (leg.record for leg in legs)
-    for account, record, came_after, given, other in (
+    left_by, reached_by = days.moved_by
+    for account, record, came_after, given, other, moved_by in (
         (
             transfer.from_account, paying, legs[0].after_balance_id,
-            days.given.expense, days.given.income,
+            days.given.expense, days.given.income, left_by,
         ),
         (
             transfer.to_account, arriving, days.after,
-            days.given.income, days.given.expense,
+            days.given.income, days.given.expense, reached_by,
         ),
     ):
         if given is not None:
@@ -247,18 +296,18 @@ def _reject_a_day_inside_an_opening(
         # What a balance typed since says counts it once too: from the day he says it was not
         # in, or in the balance it was found in.
         if came_after is not None or (
-            record is not None and record.reconciled_by_id is not None
+            record is not None and record.in_balance_id is not None
         ):
             continue
         if stated.in_a_balance and account is transfer.to_account:
             continue
         if account_opening_fact(account.id).balance_id in stated.told_of:
             continue
-        # In what the other account opened with, it had left this one by that day, whenever
-        # Paid was pressed: an opening nobody typed for a later day leaves it out already.
+        # In a balance of the other account, it had left this one by that day, whenever Paid
+        # was pressed: an opening nobody typed for a later day leaves it out already.
         moved_on = days.paid_on if other is None else other.day
-        if days.moved_by is not None:
-            moved_on = min(moved_on, days.moved_by)
+        if moved_by is not None:
+            moved_on = min(moved_on, moved_by)
         reject_one_planned_later(transfer, account, moved_on)
         reject_movement_before_books_open(
             account.id, moved_on, about=money_writer.which_payment(transfer),
@@ -268,8 +317,8 @@ def _reject_a_day_inside_an_opening(
 def _fallback_day(transfer: Transfer) -> date:
     """Return the day a transfer is paid on where this act records its payment.
 
-    What places both sides where nobody gives either a day, kept on the paying side's
-    record.  **The one derivation every door that states no day reaches** -- the
+    What places both sides where nobody gives either a day, kept on the payment's event.
+    **The one derivation every door that states no day reaches** -- the
     grid's Paid, which the keyboard and the palette post, the phone's Mark
     Paid, the popover's Paid and its Status dropdown -- for a pair
     entering the band: the day Paid was pressed, the owner's today, save for
@@ -286,7 +335,7 @@ def _fallback_day(transfer: Transfer) -> date:
       Pressed before the date, it is today.  Decided under ruling **R-BAL207**,
       revisitable: the card's worked-out scheduled payment and a fixed one set
       up as a plain recurring transfer alike
-      (:func:`~._card_dates.taken_on_its_due_date`).  Any other payment into a
+      (:func:`~app.services.rule_day.taken_on_its_due_date`).  Any other payment into a
       card, one of these the owner moved among them (step#6885), is sent by hand:
       it leaves the paying account on the click day, and the card keeps the
       payment's own date (``money_moved``, **ruling#4906**).
@@ -475,11 +524,11 @@ def apply_status_to_all_three(
             opening's balance its caller stores, once the records are written.
         settlement: WHAT moved, when this change records a settle
             (:class:`app.services.status_seam.Settlement`) -- its figure stored
-            once, on the transfer, while each side's record takes its day (a
-            ``$0.00`` figure leaves neither side a record).  **A move INTO the
+            once, on the payment's event, while each side takes its day (a
+            ``$0.00`` figure leaves no event).  **A move INTO the
             settled band must carry one**, which the arm refuses otherwise.
-            ``None`` on a correction of a settled pair keeps the transfer's
-            figure, and a move out of the band releases it with the records.
+            ``None`` on a correction of a settled pair keeps the
+            figure, and a move out of the band removes it with the event.
 
     Raises:
         ValidationError: If the transfer's transition is illegal (propagated
@@ -526,7 +575,7 @@ def apply_status_to_all_three(
         # the owner said about the plan, not about the payment, and the next
         # Paid reads it (step#6229's first Decision).
         say_it_is_not_in(transfer, None if days.after is None else days.after.anchor_id)
-        says = status_seam.SideDays((days.given.expense, days.given.income), days.paid_on)
+        says = status_seam.SideDays((days.given.expense, days.given.income), days.sent_on)
     # The sides BEFORE the transfer's status, so the arm reads the status the
     # act is leaving.
     status_seam.sync_side_records(

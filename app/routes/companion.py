@@ -111,7 +111,6 @@ def _build_partial_context(
     all_categories = (
         db.session.query(Category)
         .filter_by(user_id=owner_id)
-        .order_by(Category.group_name, Category.item_name)
         .all()
     )
     income_row_keys = grid_view_service.build_row_keys(
@@ -160,7 +159,7 @@ def _build_partial_context(
         # Which closed envelope is theirs to reopen, or why it is not
         # (step#7082, ruling#7345).
         "reopen_refusals": transaction_service.companion_reopen_refusals(
-            transactions,
+            transactions, money,
         ),
         # The USER's civil day, never the process's.  This reaches
         # ``grid/_transaction_entries.html``'s date pickers as their ``max``,

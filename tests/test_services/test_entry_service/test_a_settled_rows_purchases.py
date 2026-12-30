@@ -2,7 +2,7 @@
 settled guards its own precondition.
 """
 
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -14,9 +14,8 @@ from app.extensions import db
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
 from tests._empty import EMPTY_LIST
-from tests._events import WhoSaid, event, paid, planted, purchases_of, share_for
+from tests._events import event, paid, purchases_of
 from tests._test_helpers import (
-    typed,
     account_never_asserted,
     an_entered_day,
     reassert_balance_on,
@@ -171,7 +170,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
     def test_a_typed_re_price_moves_the_rows_figure(self, app, seed_user, seed_entry_template):
         """A `$50.00` purchase corrected to `$500.00` makes the row `$500.00`.
 
-        Refused until **ruling#4901**.  The figure says a person typed it.
+        Refused until **ruling#4901**.
         """
         with app.app_context():
             txn = db.session.get(
@@ -182,53 +181,13 @@ class TestASettledRowsPurchasesFollowItsFigure:
             assert settled_figure(txn) == Decimal("50.00")
 
             entry_service.update_entry(
-                entry.ref, seed_user["user"].id, figure=typed(Decimal("500.00")),
+                entry.ref, seed_user["user"].id, figure=Decimal("500.00"),
             )
             db.session.flush()
 
-            corrected = event(entry.ref)
-            assert corrected.amount == Decimal("500.00")
-            assert share_for(corrected, txn).said_by is WhoSaid.OWNER
+            assert event(entry.ref).amount == Decimal("500.00")
             assert settled_figure(txn) == Decimal("500.00")
-            assert txn.covering_movements == EMPTY_LIST
-
-    @pytest.mark.parametrize("change", [
-        {"figure": typed(Decimal("60.00"))},
-        {"settle_day": an_entered_day(display_today())},
-        {"description": "Food Lion"},
-    ], ids=["amount", "bank_day", "description"])
-    def test_a_fixed_figure_refuses_every_change(
-        self, app, seed_user, seed_entry_template, change,
-    ):
-        """A purchase beside a `$500.00` fixed figure, which no door files.
-
-        Built past the doors, since the add door refuses it
-        (``test_a_row_closed_at_a_fixed_figure_refuses_a_late_purchase``): the
-        edit door asks the same rule, so nothing about such a purchase can be
-        changed while the row stands settled.
-        """
-        with app.app_context():
-            txn = db.session.get(
-                Transaction, seed_entry_template["transaction"].id,
-            )
-            self._close(txn)
-            assert settled_figure(txn) == Decimal("500.00")
-            entry = planted(
-                txn, Decimal("50.00"), date(2026, 1, 5), description="Kroger",
-                reason="the app adds no purchase to a bill paid at a fixed figure",
-            )
-
-            with pytest.raises(ValidationError, match="records a fixed figure"):
-                entry_service.update_entry(
-                    entry.ref, seed_user["user"].id, **change,
-                )
-
-            # No rollback: the guard runs BEFORE anything is staged.  The read flushes first,
-            # so a change that was staged would show.
-            left = event(entry.ref)
-            assert left.amount == Decimal("50.00")
-            assert left.side.bank_day is None
-            assert left.description == "Kroger"
+            assert txn.payments == EMPTY_LIST
 
     def test_delete_of_an_undated_purchase_is_admitted(self, app, seed_user, seed_entry_template):
         """An UNDATED purchase CAN be removed from a settled ``purchases`` row.
@@ -276,7 +235,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
                     transaction_id=txn.id,
                     user_id=seed_user["user"].id,
                     details=entry_service.EntryDetails(
-                        figure=typed(Decimal("50.00")),
+                        figure=Decimal("50.00"),
                         description="Late purchase",
                         purchased_on=display_today(),
                     ),
@@ -354,7 +313,7 @@ class TestASettledRowsPurchasesFollowItsFigure:
             entry_service.update_entry(
                 entry.ref, seed_user["user"].id,
                 settle_day=an_entered_day(posted_on),
-                figure=typed(Decimal("55.00")),
+                figure=Decimal("55.00"),
             )
             db.session.flush()
 

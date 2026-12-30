@@ -88,9 +88,7 @@ class TestTheNewEnvelopeArm:
             envelope = db.session.get(Transaction, recorded.transaction_id)
             assert envelope.status.is_settled
             assert envelope.closed_on == day
-            assert status_seam.recorded_settlement(envelope) == status_seam.Settlement(
-                None, None,
-            )
+            assert status_seam.recorded_settlement(envelope) == status_seam.Settlement(None)
 
     def test_it_lands_in_the_period_of_the_day_it_was_made(self, app, seed_user):
         """The budget clock places the row, not the clearing day.

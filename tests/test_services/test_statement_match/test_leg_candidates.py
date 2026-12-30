@@ -31,12 +31,10 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import or_
 
 from app.enums import SettledDayBasisEnum, StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.services import (
     account_service,
     statement_match,
@@ -64,11 +62,7 @@ from tests._match_submission import a_submission
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
-    a_later_period,
-    an_entered_day,
-    create_transfer,
-    on_both_sides,
-    typed,
+    a_later_period, an_entered_day, create_transfer, on_both_sides, transfer_side_record,
     undo_payment,
 )
 
@@ -88,28 +82,6 @@ def _a_transfer(seed_user, savings=None, amount=_AMOUNT):
     )
     db.session.flush()
     return transfer
-
-
-def _side_records(transfer, account_id):
-    """Return the records *transfer*'s side on *account_id* holds, by id.
-
-    Read by this file's own SQL over the side links (ruling **R-BAL167**
-    class 4: never through the producer under test): a side's record hangs
-    off the transfer since plan step ``balance:X-bi-6-4d-2`` (ruling
-    **R-BAL88**), where it hung off the side's shadow row until then.
-    """
-    return (
-        db.session.query(TransactionEntry)
-        .filter(
-            or_(
-                TransactionEntry.expense_transfer_id == transfer.id,
-                TransactionEntry.income_transfer_id == transfer.id,
-            ),
-            TransactionEntry.account_id == account_id,
-        )
-        .order_by(TransactionEntry.id)
-        .all()
-    )
 
 
 def _offered(seed_user, account_id):
@@ -226,9 +198,9 @@ class TestAStillPlannedTransferIsOfferedAsItsLeg:
         )
         scope = a_scope(seed_user)
         statement_match.accept_match(
-            a_submission(scope, lines=[line], transfers=[transfer]), scope,
+            a_submission(scope, line=line, transfers=[transfer]), scope,
         )
-        (payment,) = _side_records(transfer, seed_user["account"].id)
+        payment = transfer_side_record(db.session, transfer.id, seed_user["account"].id)
         leg = CandidateRow(
             kind=RowKind.LEG, row_id=payment.id, name="Transfer to Savings",
             cash_amount=-_AMOUNT, bank_day=None, version_id=1,
@@ -284,8 +256,8 @@ class TestAPaidSideIsItsLegsRecord:
         (into,) = _of_transfer(_offered(seed_user, savings.id).rows, transfer)
 
         moved = event_of(transfer)
-        out_movement = _side_records(transfer, checking.id)[0]
-        into_movement = _side_records(transfer, savings.id)[0]
+        out_movement = transfer_side_record(db.session, transfer.id, checking.id)
+        into_movement = transfer_side_record(db.session, transfer.id, savings.id)
         assert (out.kind, out.row_id) == (RowKind.SETTLEMENT, out_movement.id)
         assert (into.kind, into.row_id) == (
             RowKind.SETTLEMENT, into_movement.id,
@@ -301,7 +273,7 @@ class TestAPaidSideIsItsLegsRecord:
             assert side.bank_day.civil == side_on(moved, account).bank_day.day
             assert side.bank_day.basis is SettledDayBasisEnum.ENTERED
             assert side.is_settled
-            assert side.version_id == movement.version_id + transfer.version_id
+            assert side.version_id == movement.event.version_id + transfer.version_id
 
     def test_row_and_leg_payments_are_one_run_by_recorded_day(self, seed_user):
         """A leg's payment takes its day's place among the rows' payments."""
@@ -403,7 +375,7 @@ class TestAcceptingALeg:
         scope = a_scope(seed_user)
 
         accepted = statement_match.accept_match(
-            a_submission(scope, lines=[line], transfers=[transfer]), scope,
+            a_submission(scope, line=line, transfers=[transfer]), scope,
         )
         db.session.flush()
 
@@ -413,8 +385,8 @@ class TestAcceptingALeg:
         assert side_on(moved, seed_user["account"]).bank_day.day == bank_day
         assert side_on(moved, savings).bank_day.day == bank_day
         assert moved.amount == _AMOUNT
-        out = _side_records(transfer, seed_user["account"].id)[0]
-        into = _side_records(transfer, savings.id)[0]
+        out = transfer_side_record(db.session, transfer.id, seed_user["account"].id)
+        into = transfer_side_record(db.session, transfer.id, savings.id)
         assert explained({out.id, into.id}) == {out.id}
 
     def test_one_of_several_legs_is_accepted_alone(self, seed_user):
@@ -429,7 +401,7 @@ class TestAcceptingALeg:
         scope = a_scope(seed_user)
 
         accepted = statement_match.accept_match(
-            a_submission(scope, lines=[line], transfers=[named]), scope,
+            a_submission(scope, line=line, transfers=[named]), scope,
         )
         db.session.flush()
 
@@ -447,7 +419,7 @@ class TestAcceptingALeg:
         )
         scope = a_scope(seed_user)
         statement_match.accept_match(
-            a_submission(scope, lines=[line], transfers=[transfer]), scope,
+            a_submission(scope, line=line, transfers=[transfer]), scope,
         )
         db.session.flush()
 
@@ -479,12 +451,14 @@ class TestAcceptingALeg:
         )
         scope = a_scope(seed_user)
         statement_match.accept_match(
-            a_submission(scope, lines=[line], transfers=[transfer]), scope,
+            a_submission(scope, line=line, transfers=[transfer]), scope,
         )
         db.session.flush()
         (act,), _ = newest_acts(seed_user["user"].id, checking.id, None)
 
-        assert named_rows(shares_named((act,))[act.id]) == ({(transfer.id, checking.id)}, set())
+        assert named_rows(act, shares_named((act,))[act.id]) == (
+            {(transfer.id, checking.id)}, set(),
+        )
         (group,) = accepted_register(
             seed_user["user"].id, checking.id, limit=None,
         ).shown
@@ -504,7 +478,7 @@ class TestAcceptingALeg:
         )
         scope = a_scope(seed_user)
         statement_match.accept_match(
-            a_submission(scope, lines=[line], transfers=[transfer]), scope,
+            a_submission(scope, line=line, transfers=[transfer]), scope,
         )
         checking_id = seed_user["account"].id
 
@@ -512,7 +486,7 @@ class TestAcceptingALeg:
         on_savings = unexplained(_offered(seed_user, savings.id).rows)
 
         assert _of_transfer(still, transfer) == EMPTY_LIST
-        (payment,) = _side_records(transfer, savings.id)
+        payment = transfer_side_record(db.session, transfer.id, savings.id)
         assert [(r.kind, r.row_id) for r in _of_transfer(on_savings, transfer)] == [
             (RowKind.SETTLEMENT, payment.id),
         ]
@@ -544,7 +518,7 @@ class TestASettledTransferHoldingNoRecordOffersNothing:
         """
         transfer = _a_transfer(seed_user)
         transfer_service.settle_transfer(
-            transfer.id, seed_user["user"].id, submitted=typed(Decimal("0.00")),
+            transfer.id, seed_user["user"].id, submitted=Decimal("0.00"),
         )
         db.session.flush()
         assert transfer.status.is_settled and not events_of(transfer), (
@@ -572,9 +546,7 @@ class TestAStaleFormIsRefused:
         scope = a_scope(seed_user)
         (leg,) = _of_transfer(scope.candidates.rows, transfer)
         submission = MatchSubmission(
-            lines=frozenset({
-                ReviewedLine(line_id=line.id, happened_on=line.days.made_on),
-            }),
+            line=ReviewedLine(line_id=line.id, happened_on=line.days.made_on),
             rows=frozenset({as_reviewed(leg)}),
         )
         _settle(seed_user, transfer)
@@ -631,9 +603,7 @@ class TestAStaleFormIsRefused:
         with pytest.raises(ValidationError, match="no longer available"):
             statement_match.accept_match(
                 MatchSubmission(
-                    lines=frozenset({
-                        ReviewedLine(line_id=line.id, happened_on=line.days.made_on),
-                    }),
+                    line=ReviewedLine(line_id=line.id, happened_on=line.days.made_on),
                     rows=frozenset({forged}),
                 ),
                 scope,

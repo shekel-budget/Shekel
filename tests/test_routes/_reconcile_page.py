@@ -18,7 +18,13 @@ from app.services.statement_match import skip_line
 from app.services.transfer_service import BalanceAnswer
 from tests._filed_lines import an_envelope, an_unexplained_outflow
 from tests._ledger_rows import a_transaction
-from tests._statement_forms import card_markup, reconcile_form_fields, reconcile_offerable
+from tests._statement_forms import (
+    card_markup,
+    choosing,
+    pressing,
+    reconcile_form_fields,
+    reconcile_offerable,
+)
 from tests._statement_rows import a_bank_line, a_rule, an_import
 
 #: What SECU files a card payment under, which ruling **R-GJ** reads.
@@ -71,26 +77,6 @@ def reconcile_page(auth_client, seed_user, tab=None):
     return response.get_data(as_text=True)
 
 
-def choosing(fields, name, value):
-    """Return *fields* with *name* set to *value*, replacing what was there.
-
-    **Replacing rather than appending**, because a browser sends one value per
-    control and ``request.form.get`` keeps the FIRST: a case that appended its
-    choice beside the page's own default would post the default and grade the
-    do-nothing arm while claiming to grade the act.  Found by running it.
-
-    Args:
-        fields: What the page rendered.
-        name: The control to set.
-        value: What the owner picked.
-
-    Returns:
-        The fields, in document order, with that one control replaced.
-    """
-    replaced = [pair for pair in fields if pair[0] != name]
-    return replaced + [(name, value)]
-
-
 def _apply_url(seed_user, page, *, opened=None, account=None):
     """Return the URL an Apply press from *page* posts to.
 
@@ -127,20 +113,18 @@ def press_apply(auth_client, seed_user, fields, page, pane=None, **where):
     """Post *fields* to Apply, refusing anything the owner could not have sent.
 
     **The refusal is the point, and it is structural rather than a rule to
-    remember.**  Every acting case here appended ``("ok", str(line.id))`` to
-    what it had scraped, and that value is one a browser could not produce for
-    most cards: the ``ok-<line>`` checkbox is rendered only where a card
-    suggests a verb whose door exists, so 31 of the developer's 248 cards
-    carried a panel button pointing at an element that was not in the
-    document -- a primary control, dead in a browser, with every server test
-    green.  A helper that accepts whatever a caller appends turns a faithful
-    scrape back into a hand-picked payload, and the next author in a hurry
-    re-abuses it; this one cannot be.
+    remember.**  Every acting case here once appended a consent to what it had
+    scraped, and for most cards a browser could not have produced it: its
+    checkbox was rendered only where a card suggested a verb whose door exists,
+    so 31 of the developer's 248 cards carried a panel button pointing at an
+    element that was not in the document -- a primary control, dead in a
+    browser, with every server test green.  A helper that accepts whatever a
+    caller appends turns a faithful scrape back into a hand-picked payload, and
+    the next author in a hurry re-abuses it; this one cannot be.
 
-    **It is asked as a PAIR for a checkbox or radio.**  ``ok`` is one name
-    shared by every card and keyed by its value, so a check that only asked
-    whether the page renders ``ok`` anywhere would pass exactly the payload
-    that hid the defect.
+    **It is asked as a PAIR for a checkbox or radio**, which can send its own
+    value alone: a card whose ADD is shut renders ``act-<line>`` and no ``add``
+    for it, and a check on the name would pass an ADD no browser could send.
 
     A case that genuinely needs to post an unrendered control -- a crafted
     body, a stale page -- posts through ``auth_client`` directly and says so,
@@ -558,16 +542,15 @@ class ReconcilePage:
         return words_of(card_markup(self.page, line.id))
 
     def applies(self, *lines, script=True, **said):
-        """OK *lines* on MATCH with *said* chosen, press Apply, and hold what answers.
+        """Press Match on *lines* with *said* chosen, then Apply, and hold what answers.
 
         Returns:
             What the page says.
         """
         fields = reconcile_form_fields(self.page)
         for line in lines:
-            fields = self._choose(fields, f"verb-{line.id}", "match")
-            assert ("ok", str(line.id)) in reconcile_offerable(self.page)
-            fields.append(("ok", str(line.id)))
+            assert (f"act-{line.id}", "match") in reconcile_offerable(self.page)
+            fields = pressing(fields, line.id, "match")
         for name, value in said.items():
             fields = self._choose(fields, name.replace("__", "-"), value)
         response = self.client.post(

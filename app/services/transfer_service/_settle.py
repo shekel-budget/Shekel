@@ -66,12 +66,13 @@ Architecture (``CLAUDE.md``):
   - All monetary arithmetic uses :class:`~decimal.Decimal`.
 """
 
+from decimal import Decimal
+
 from app.models.transfer import Transfer
 from app.services.balance_at import BalanceContext
-from app.services.stated_figure import StatedFigure
-from app.services import money_writer, transaction_service
+from app.services import transaction_service
 from app.services.status_seam import Settlement
-from app.services.transfer_legs import TransferLeg, cell_key, item_of
+from app.services.transfer_legs import cell_key, item_of
 from app.services.transfer_service._side_days import PairDays
 from app.services.transfer_service._status import apply_status_to_all_three
 
@@ -118,7 +119,7 @@ def settle(
     transfer: Transfer,
     new_status_id: int,
     *,
-    submitted: StatedFigure | None,
+    submitted: Decimal | None,
     stated: PairDays,
 ) -> bool:
     """Settle a transfer -- both legs and the parent -- and say whose figure it booked.
@@ -150,11 +151,11 @@ def settle(
        CORRECTING a day (``apply_settle_day_correction``, deleted at plan step
        ``balance:X-bi-6-4c-3``), so every tick wrote ``settled_on`` twice and
        the intermediate value was a day the money did not move.  The side
-       nobody stated for borrows the stated side's day (ruling **R-BAL142**).
+       nobody stated for has its day worked out as it is read (step#7250).
        The figure rides in the same call
-       (``status_seam.Settlement``) and is stored once, on the transfer; each
-       side's record takes its day and no figure (a ``$0.00`` close keeps
-       none).
+       (``status_seam.Settlement``) and is stored once, on the transfer's event;
+       each side takes its day and says no amount (a ``$0.00`` close keeps
+       neither).
 
     **It was THREE acts until plan step X-au-c3**, the third being a separate
     write of the figure into ``actual_amount`` after the seam.  One call is what
@@ -163,15 +164,9 @@ def settle(
     settled band with no record -- and it is why a refused transition can no
     longer leave a money column written by a settle that did not happen.
 
-    **An ECHO is not recorded as a correction.**  The reconcile panel PREFILLS
+    **An ECHO is not counted as a correction.**  The reconcile panel PREFILLS
     its amount box, so an untouched tick posts the figure the row would book
-    anyway; recording it as ``corrected`` would destroy the only stored signal
-    that says a human read a number off a statement (ruling **R-FB**'s
-    production measurement, "11 of 93 settled bills carry a hand-typed
-    correction", is made of exactly that signal).  The figure is still RECORDED
-    either way -- on the ``derived`` basis -- which is the difference from the
-    world before this step, where an uncorrected settle recorded nothing and
-    every reader fell back to the row's plan.
+    anyway, and nobody corrected anything.  What moved is RECORDED either way.
 
     **A settle never CLEARS the record.**  A ``figure`` beside a status that
     settles nothing is REFUSED unless it echoes what the pair records
@@ -186,12 +181,8 @@ def settle(
     **The figure lands in the row's OWN settlement record, and that is what
     closed finding N-241.**  It went to ``actual_amount`` -- a column ruling
     **R-FH** reserves for a figure a HUMAN supplied -- so a machine-derived
-    freeze written there manufactured a correction nobody made.  A record
-    that says WHO wrote its figure (the transfer's
-    ``settled_figure_source_id`` since plan step ``balance:X-bi-6-4d-2``; a
-    covering movement's ``figure_source_id`` from ``balance:X-bi-4b-1``; the
-    row's ``settled_basis_id`` through ``X-bi-4a``) leaves the freeze nothing to
-    overwrite, and the column it was hiding in is gone.
+    freeze written there manufactured a correction nobody made.  That column is
+    gone, and nothing says who wrote what moved (step#7254).
 
     **It takes no press** (step#6229): a transfer it can move is unpaid and
     holds no payment, so a settle takes nothing out of a match.
@@ -208,18 +199,15 @@ def settle(
         new_status_id: The settled status the transfer moves to, as the DOOR
             asked for it.  Verified by
             :func:`~app.services.transfer_service._status.apply_status_to_all_three`.
-        submitted: The figure a caller stated and who wrote it
-            (:class:`~app.services.stated_figure.StatedFigure`; every caller
-            today is a person's door, so ``typed``), or ``None`` when nobody
-            stated one.
+        submitted: The amount a caller stated, or ``None`` when nobody stated one.
         stated: The days the caller states, by side
             (:class:`~app.services.transfer_service._side_days.PairDays`) --
             the reconcile tick's statement day on the ``asserted`` basis, the
             matcher's bank day on ``observed``, each for the side on the
             statement's account.  A settle entering the band admits every
-            stated day.  Empty derives both: each side borrows the writer's
-            fallback day (``_status._fallback_day``: the owner's today, or a
-            due date), as a Paid press does.
+            stated day.  Empty for a Paid press, which places both sides by the
+            writer's fallback day (``_status._fallback_day``: the owner's today,
+            or a due date).
 
     Returns:
         Whether this settle booked a figure the caller supplied NOW -- what the
@@ -276,7 +264,7 @@ def settle(
     # ONE act: the status, each side's day, and what the transfer RECORDS as
     # having moved.  ``Settlement.from_settle`` states the "a human's figure
     # beats the derivation" rule once for both settle verbs, and the seam's
-    # Transfer arm stores the figure once, on the transfer: each side's record
+    # Transfer arm stores the figure once, on the payment's event: each side
     # says where and when its money moved, not how much.
     #
     # **The figure goes to the row's OWN record, not to a column reserved for a
@@ -284,10 +272,7 @@ def settle(
     # ``actual_amount`` -- which ruling **R-FH** reserves for a figure somebody
     # read off a statement, and which three subsystems read the NULL-ness of as
     # meaning exactly that -- so every derive-mode loan settle manufactured a
-    # correction nobody had made.  The two are different facts now, and which
-    # one a figure is stands in the record's SOURCE (the transfer's
-    # ``settled_figure_source_id``, plan step balance:X-bi-6-4d-2) rather than
-    # being inferred from a column being populated.
+    # correction nobody had made.
     #
     # Nothing an earlier settle recorded is read: setting the pair back to
     # Projected undid that payment, so there is none (step#6229).
@@ -312,40 +297,4 @@ def settle(
     # its predicate, its ``log_events`` registration and its integration test
     # rather than being kept as a green check that measures nothing.
     #
-    # What it recorded is not lost: the record says whether a booked figure
-    # was the app's own resolution or a human's correction (the transfer's
-    # ``settled_figure_source_id`` since ``balance:X-bi-6-4d-2``; a covering
-    # movement's ``figure_source_id`` before it, and the row's
-    # ``settled_basis_id`` through ``X-bi-4a``), for every settle rather than
-    # for the subset a predicate
-    # happened to select (plan step X-au-c3).
     return correction is not None
-
-
-def record_leg_clearing(leg: TransferLeg, anchor_id: int) -> None:
-    """Record WHICH statement showed *leg* (ruling **R-FL**), on the side's record.
-
-    The reconcile panel's tick, which holds legs, records the link AFTER the
-    settle verb returns -- the verb is shared with the grid's Mark Paid, which
-    no statement has shown.  The side's record is read as it stands now (the
-    settle just wrote and flushed it) and linked by the writer
-    (``money_writer.in_balance``): per SIDE and never mirrored to the
-    other side, whose account's statement nobody read in this act; a side
-    closed at ``$0.00`` holds no record and keeps no link (ruling
-    **R-BAL141**).  Until plan step ``balance:X-bi-6-4d-2`` it linked the
-    side's twin row and that row's covering movement.  *leg* is passed as it
-    is: a leg reads its record live off its transfer's list for the side
-    (**ruling#1984**), so the record the settle just wrote is what it
-    reads, where this rebuilt the same leg from its transfer and side.
-
-    Issues no flush and no commit -- the caller owns the session boundary.
-
-    Args:
-        leg: The leg on the account whose statement was read, resolved
-            through that account's own offer scope
-            (``reconcile_service._transfers``), so it is this owner's and on
-            this account by construction.  Its transfer has just settled.
-        anchor_id: The ``budget.account_anchor_history`` row the statement is.
-    """
-    if leg.record is not None:
-        money_writer.in_balance([leg.record.id], anchor_id)

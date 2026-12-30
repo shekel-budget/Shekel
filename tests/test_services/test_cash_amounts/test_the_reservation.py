@@ -204,7 +204,7 @@ class TestTheEntryAwareReservation:
             assert _entry_aware_amount(txn, _basis(txn)) == Decimal("1200.00")
 
 
-class TestTheEntriesRelationshipIsNotASeam:
+class TestTheSharesRelationshipIsNotASeam:
     """The reduction applies whether or not the caller pre-loaded entries.
 
     The structural fix for CRIT-01 / F-009 / E-25, and the reason
@@ -212,7 +212,7 @@ class TestTheEntriesRelationshipIsNotASeam:
     ($160 on the grid against $114.29 on ``/savings`` for one row) was exactly
     this seam, where the rule returned ``effective_amount`` whenever the
     consuming query had not issued the eager load.  The rule now reads
-    ``txn.entries`` through the relationship descriptor, which lazy-loads on
+    ``txn.shares`` through the relationship descriptor, which lazy-loads on
     demand, so the value is a function of the DATA and not of the caller's
     query plan.
     """
@@ -223,7 +223,7 @@ class TestTheEntriesRelationshipIsNotASeam:
         est=500, uncleared_debit=0, credit=300.
         max(500 - 0 - 300, 0) = 200.  (Was: 5000 - 200 = 4800.)
 
-        The instance is expired first so ``entries`` is genuinely absent from
+        The instance is expired first so ``shares`` is genuinely absent from
         its ``__dict__``, which is the state a caller that skipped the eager
         load produces.  Pre-E-25 that state returned 500.00.
         """
@@ -233,12 +233,12 @@ class TestTheEntriesRelationshipIsNotASeam:
                 [("300.00", True, None)],
             )
             db.session.expire(txn)
-            assert "entries" not in txn.__dict__
+            assert "shares" not in txn.__dict__
 
             assert _entry_aware_amount(txn, _basis(txn)) == Decimal("200.00")
 
     def test_the_silent_degrade_seam_is_absent_from_source(self):
-        """C5-8: the ``'entries' not in __dict__`` short-circuit is not in source.
+        """C5-8: the ``'shares' not in __dict__`` short-circuit is not in source.
 
         The static half of the guard above: the test beside it proves the rule
         BEHAVES correctly today, and this one proves the shape that broke it
@@ -287,7 +287,7 @@ class TestTheEntriesRelationshipIsNotASeam:
             f"{[s.name for s in packages['balance_at']]}"
         )
 
-        forbidden_patterns = ("not in txn.__dict__", "'entries' not in")
+        forbidden_patterns = ("not in txn.__dict__", "'shares' not in", '"shares" not in')
         for sources in packages.values():
             for source_path in sources:
                 source = source_path.read_text(encoding="utf-8")

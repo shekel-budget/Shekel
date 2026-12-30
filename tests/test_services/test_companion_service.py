@@ -535,7 +535,7 @@ class TestEntryEagerLoading:
         """Entries are eagerly loaded via selectinload.
 
         After closing the session's identity map (expunging all),
-        accessing txn.entries should still work because they were
+        accessing txn.shares should still work because they were
         loaded during the query, not lazily.  We verify by checking
         that entries are populated on the returned objects.
         """
@@ -550,9 +550,9 @@ class TestEntryEagerLoading:
         txns = _page_of(companion.id, period_id=seed_periods_today[0].id).transactions
         assert len(txns) == 1
         # Access entries -- they should be loaded already.
-        assert len(txns[0].entries) == 1
-        assert txns[0].entries[0].amount == Decimal("42.50")
-        assert txns[0].entries[0].description == "Kroger"
+        (share,) = txns[0].shares
+        assert share.amount == Decimal("42.50")
+        assert share.event.description == "Kroger"
 
 
 # ── Entry Data Computation ───────────────────────────────────────────
@@ -583,7 +583,7 @@ class TestEntryDataComputation:
         companion = seed_companion["user"]
         txns = _page_of(companion.id, period_id=seed_periods_today[0].id).transactions
         assert len(txns) == 1
-        assert len(txns[0].entries) == 2
+        assert len(txns[0].shares) == 2
 
         # Verify the service functions produce correct values.
         # The row is DERIVED: its budget is what the amount model says, which

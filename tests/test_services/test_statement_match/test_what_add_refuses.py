@@ -41,7 +41,7 @@ from tests._ledger_rows import a_purchase, a_transaction
 from tests._match_submission import a_submission
 from tests._review_pass import a_scope, as_shown
 from tests._statement_rows import a_bank_line, a_rule, a_sighting, an_import
-from tests._test_helpers import a_later_period, state_template_price, typed
+from tests._test_helpers import a_later_period, state_template_price
 
 
 MERCHANT = "Food Lion"
@@ -301,7 +301,7 @@ class TestWhatChangedSinceThePageWasDrawn:
         )
 
     @pytest.mark.parametrize("edit", [
-        {"figure": typed(Decimal("51.00"))},
+        {"figure": Decimal("51.00")},
         {"description": "Food Lion, big shop"},
     ])
     def test_a_row_edited_since_is_asked_about_again(
@@ -449,7 +449,7 @@ class TestOnePress:
         )
         line = _a_charge(seed_user, statement, sequence_in_group=1)
         match = a_submission(
-            a_scope(seed_user), lines=[exact], entries=[logged],
+            a_scope(seed_user), line=exact, entries=[logged],
         )
         return exact, _into(groceries, line), match
 

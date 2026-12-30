@@ -42,9 +42,9 @@ from app.models.deleted_occurrence import DeletedOccurrence
 from app.models.scenario import Scenario
 from app.models.transaction_template import TransactionTemplate
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer_template import TransferTemplate
 from app.models.transfer import Transfer
+from app.models.financial_event import EventShare, EventSide, FinancialEvent
 from app.models.unexplained_drop_answer import UnexplainedDropAnswer
 from app.models.template_amount_version import TemplateAmountVersion
 from app.models.leftover_answer_change import LeftoverAnswerChange
@@ -76,11 +76,8 @@ from app.models.statement_import import (
     BankStatementLine,
     StatementImport,
 )
-from app.models.statement_match import (
-    StatementMatch,
-    StatementMatchMember,
-)
-from app.models import _line_word  # what a matched line says, put on the two records it names
+from app.models.statement_match import StatementMatch, StatementMatchCreation
+from app.models import _line_word  # what a matched line says, put on the two models it names
 from app.models.statement_line_skip import StatementLineSkip
 from app.models.line_source_id import LineSourceId
 from app.models.coverage_withdrawal import CoverageWithdrawal
@@ -133,9 +130,11 @@ __all__ = [
     "Scenario",
     "TransactionTemplate",
     "Transaction",
-    "TransactionEntry",
     "TransferTemplate",
     "Transfer",
+    "EventShare",
+    "EventSide",
+    "FinancialEvent",
     "UnexplainedDropAnswer",
     "TemplateAmountVersion",
     "LeftoverAnswerChange",
@@ -163,7 +162,7 @@ __all__ = [
     "BankStatementLine",
     "StatementImport",
     "StatementMatch",
-    "StatementMatchMember",
+    "StatementMatchCreation",
     "StatementLineSkip",
     "LineSourceId",
     "CoverageWithdrawal",

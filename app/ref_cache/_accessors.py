@@ -38,10 +38,8 @@ from app.enums import (
     GoalModeEnum,
     IncomeUnitEnum,
     LoanAnchorSourceEnum,
-    MovementFigureSourceEnum,
     RaiseTypeEnum,
     RoleEnum,
-    SettledDayBasisEnum,
     StatementSourceEnum,
     StatusEnum,
     TxnTypeEnum,
@@ -66,6 +64,24 @@ def status_id(member):
     """
     require_init()
     return cache().enum_ids[StatusEnum][member]
+
+
+def settled_status_ids() -> frozenset[int]:
+    """Return the status IDs that say a plan's money has moved: Paid and Received.
+
+    **The one home of "is this plan settled" by id.**  The rows with ``is_settled=True`` in
+    ``app/ref_seeds.py``, which ``TestSettledStatusIds`` holds this set to; a reader holding
+    the status row itself reads ``status.is_settled``.  Here and not in
+    :mod:`app.utils.balance_predicates`, which gives it out too, because the models ask it
+    (``Transaction.payments``) and that module reads the models.
+
+    Exactly the two type-specific settle targets since plan step X-am (ruling
+    **balance:R-HA**), so ``transaction_service.settled_status_member`` is total over it.
+
+    Raises:
+        RuntimeError: If the cache has not been initialized.
+    """
+    return frozenset({status_id(StatusEnum.DONE), status_id(StatusEnum.RECEIVED)})
 
 
 def txn_type_id(member):
@@ -584,71 +600,6 @@ def statement_source_id(member):
     """
     require_init()
     return cache().enum_ids[StatementSourceEnum][member]
-
-
-def settled_day_basis_id(member):
-    """Return the integer primary key for a SettledDayBasisEnum member.
-
-    The settle DAY's discriminator (plan step **X-az**): HOW a settled row's
-    ``settled_on`` is known -- a bank observation, a balance assertion's upper
-    bound, or the owner's own entry.  Stamped on
-    ``budget.transaction_entries.settled_day_basis_id`` by the settle doors and
-    read by the statement matcher's window rule
-    (``statement_match._subjects.CandidateRow.expected_window``) -- always via the
-    integer ID, never the string ``name``.  Matches the project-wide
-    IDs-for-logic invariant.
-
-    **There is deliberately no accessor for the NOT-SETTLED state**, for the
-    reason :func:`amount_source_id` states about OWN: it is not a member but
-    the ABSENCE of one, so "does this row carry a settle day" is a NULL test
-    on ``settled_on`` and needs no cache read -- and no ref id is frozen into
-    the schema.  The two NULL-nesses are welded by a BICONDITIONAL check
-    constraint on each table, so the absence is exact rather than conventional.
-
-    Args:
-        member: A ``SettledDayBasisEnum`` member
-                (e.g. ``SettledDayBasisEnum.OBSERVED``).
-
-    Returns:
-        int -- the ``ref.settled_day_bases.id`` value.
-
-    Raises:
-        RuntimeError: If the cache has not been initialized.
-        KeyError: If *member* is not a valid SettledDayBasisEnum member.
-    """
-    require_init()
-    return cache().enum_ids[SettledDayBasisEnum][member]
-
-
-def movement_figure_source_id(member):
-    """Return the integer primary key for a MovementFigureSourceEnum member.
-
-    WHO WROTE a movement's FIGURE (plan step **X-bi-3a**, ruling **R-BAL39**):
-    the settle pricing it from the plan (``resolved``), a person (``typed``) or
-    the bank's own line (``observed``).  Stamped on
-    ``budget.transaction_entries.figure_source_id`` by the two writers of a
-    movement -- ``entry_service``'s purchase doors and the status seam's
-    covering-movement writer -- and read by the seam when a settle is reverted
-    or repeated: a ``resolved`` figure is re-priced, a stated one is honoured.
-    Always via the integer ID, never the string ``name``.
-
-    There is no accessor for an ABSENT source because there is no absent state:
-    the column is NOT NULL with no default, so a movement that states no source
-    is unstorable rather than conventionally "typed".
-
-    Args:
-        member: A ``MovementFigureSourceEnum`` member
-                (e.g. ``MovementFigureSourceEnum.RESOLVED``).
-
-    Returns:
-        int -- the ``ref.movement_figure_sources.id`` value.
-
-    Raises:
-        RuntimeError: If the cache has not been initialized.
-        KeyError: If *member* is not a valid MovementFigureSourceEnum member.
-    """
-    require_init()
-    return cache().enum_ids[MovementFigureSourceEnum][member]
 
 
 def card_payment_mode_id(member):

@@ -19,7 +19,7 @@ Split out of the single ``status_seam`` module at plan step **X-au-c3**; see
 
 Mutates the passed row in place and does NOT commit -- the caller owns the
 session boundary.  It flushes EXPLICITLY only a payment the same save made,
-which has no id until then (``_covering``); a lazy load of ``row.entries`` may autoflush
+which has no id until then (``_payment``); a lazy load of ``row.shares`` may autoflush
 outside a caller's ``no_autoflush``.  No Flask imports.
 """
 
@@ -35,13 +35,13 @@ from app.services import pay_period_service
 from app.services.planned_rows_books import reject_revert_below_the_books
 from app.services.settle_day import SettleDay, submitted_settle_day
 from app.services.state_machine import verify_transition
-from app.services.stated_figure import StatedFigure
+from app.services.status_seam._payment import payment_ids, sync_payment
 from app.services.status_seam._record import (
     Settlement,
+    card_paid_on,
     day_on_record,
     is_put_on_a_card,
 )
-from app.services.status_seam._covering import sync_covering_movement
 from app.services.status_seam._refusals import (
     StatusBearingRow,
     reject_cancelling_held_purchases,
@@ -215,9 +215,9 @@ def settle_day_for_status(
 def figure_for_status(
     row: StatusBearingRow,
     new_status_id: int,
-    submitted: Optional[StatedFigure],
+    submitted: Optional[Decimal],
     recorded: Optional[Decimal],
-) -> Optional[StatedFigure]:
+) -> Optional[Decimal]:
     """Return the figure a SUBMISSION means, or refuse a real conflict.
 
     **The figure's half of what :func:`settle_day_for_status` does for the day,
@@ -254,16 +254,11 @@ def figure_for_status(
         new_status_id: The ``ref.statuses.id`` the row is moving to -- the
             SUBMITTED status when the form carried one, else the row's own (an
             edit that changes only the figure is an identity transition).
-        submitted: The figure the form submitted and who wrote it
-            (:class:`~app.services.stated_figure.StatedFigure`), or ``None``
-            when it submitted none.  Only the FIGURE is graded here; the
-            source rides through untouched, because an echo is decided by
-            the number and a refusal by the status.
+        submitted: The figure the form submitted, or ``None`` when it submitted none.
         recorded: What the row RECORDS as having moved
             (:func:`app.services.row_valuation.settled_figure`), which is what
             the box was prefilled from -- so equality here is exactly "the user
-            did not touch the box".  For a transfer it is the figure the
-            transfer stores, the same function asked of the transfer.
+            did not touch the box".
 
     Returns:
         *submitted* when the row is settling or staying settled; ``None`` when
@@ -276,7 +271,7 @@ def figure_for_status(
     if submitted is None:
         return None
     if new_status_id not in settled_status_ids():
-        if submitted.amount == recorded:
+        if submitted == recorded:
             return None
         reject_figure_without_settled_status(row, new_status_id)
     return submitted
@@ -345,8 +340,8 @@ def _day_of(
     Args:
         row: The row, before the act writes anything on it.
         stated: The day a door stated, or ``None``.
-        entering: Whether the act settles it.  An open row has no day on record, so its
-            entries are not read for one.
+        entering: Whether the act settles it.  An open row has no day on record, so what
+            moved for it is not read for one.
 
     Returns:
         The day.
@@ -395,12 +390,11 @@ def apply_status_change(
          (:func:`~._refusals.reject_cancelling_held_purchases`,
          **ruling#2033**).
       2. assign ``status_id``.
-      3. maintain the SETTLEMENT RECORD -- the COVERING MOVEMENT that carries
+      3. maintain the SETTLEMENT RECORD -- the PAYMENT that carries
          what moved and its day, or, on a row that holds none, the day it was
          closed (``closed_on``) -- as ONE act (see the *settle_day* and
-         *settlement* args).  **Transactions only**: a transfer's figure is its
-         own and each side's day and link are that side's payment record's,
-         both written by the seam's Transfer arm (``_side.sync_side_records``)
+         *settlement* args).  **Transactions only**: what moved for a transfer is
+         written by the seam's Transfer arm (``_side.sync_side_records``)
          before the transfer writer calls this, so a transfer settle still
          records what moved and when.
       4. ``db.session.expire(row, ["status"])`` so a pre-commit reader (a cell
@@ -447,8 +441,8 @@ def apply_status_change(
             BALANCE was asserted for and so an UPPER BOUND (``asserted``), and
             an edit box writes the owner's own (``entered``).  ``settled_on``
             carried all three with nothing saying which, and the matcher told
-            the panel's apart by testing whether ``reconciled_by_id`` was
-            populated -- exact over those three writers, blind to the third of
+            the panel's apart by testing whether a balance was
+            named -- exact over those three writers, blind to the third of
             them, and one new writer from wrong.  Packaging the day WITH its
             basis is what leaves no default to get wrong: a caller cannot pass
             a day without saying what kind it is.
@@ -492,15 +486,12 @@ def apply_status_change(
             untouched Save a no-op instead of a re-dating.
 
         settlement: WHAT moved, when this change RECORDS a settle
-            (:class:`Settlement`).  Written as the row's COVERING MOVEMENT
-            (``status_seam._covering.sync_covering_movement``) in the same act
+            (:class:`Settlement`).  Written as the row's PAYMENT
+            (``status_seam._payment.sync_payment``) in the same act
             as the day above, so one call states everything a settle knows,
             the row a carried envelope rolled into among it
-            (:attr:`Settlement.rolled_into`, written as the row's link);
-            the movement carries the figure and who wrote it, and it is the
-            record's ONE home since plan step ``balance:X-bi-4b-2`` deleted
-            the row's own ``settled_amount`` / ``settled_basis_id`` (ruling
-            **R-BAL80**).  The settle DAY is its own argument, because a
+            (:attr:`Settlement.rolled_into`, written as the row's link).
+            The settle DAY is its own argument, because a
             correction may state either without the other.
 
             **A row ENTERING the settled band must supply one**, and that
@@ -588,7 +579,7 @@ def apply_status_change(
     reject_settlement_without_settled_status(new_status_id, settlement)
 
     # A deleted row takes no money (ruling **R-CC89**): the record is what the
-    # covering writer below turns into a payment under the row, so it is
+    # payment writer below turns into a payment under the row, so it is
     # refused here, ahead of any mutation like the three above.  **It reads
     # ``is_deleted`` as the request's owner lock left it** (plan step
     # ``balance:X-bn``, ruling **R-CC106**): the popover's Actual correction
@@ -610,11 +601,10 @@ def apply_status_change(
     if isinstance(row, Transaction):
         # The purchases ARE the figure (ruling **R-BAL78**, plan step
         # ``balance:X-bi-4a``): a stated figure beside real purchases would be
-        # mirrored as a second movement over the same money.  Refused here,
+        # recorded as a second payment of the same money.  Refused here,
         # ahead of any mutation like the four above it, so every door that
         # hands over a record inherits it; only a ``Transaction`` can hold
-        # purchases (a transfer side holds its payment record alone:
-        # ``ck_transaction_entries_side_link_is_a_record``).
+        # purchases.
         reject_stated_figure_over_purchases(row, settlement)
 
         # A $0.00 record books no payment, and the one it would take away may be all
@@ -633,10 +623,8 @@ def apply_status_change(
             f"Transaction {row.id} is entering the settled band with no "
             "settlement record. A settle states what moved as well as when: "
             "pass settlement=Settlement(...). Writing the status alone would "
-            "leave the row settled with no covering movement, which every "
-            "reader values as a close of nothing (ruling R-BAL82) -- and "
-            "before plan step X-au-c3 it was worse, because the reader fell "
-            "back to the row's PLAN and published a forecast as a fact."
+            "leave the row settled with no payment, which every "
+            "reader values as a close of nothing (ruling R-BAL82)."
         )
 
     verify_transition(row, new_status_id)
@@ -656,26 +644,26 @@ def apply_status_change(
         reject_revert_of_a_spent_carry(row, new_status_id)
         # Spending under a plan is not cancelled away (**ruling#2033**).
         reject_cancelling_held_purchases(row, new_status_id)
-    # Read BEFORE the assignment, for the covering movement below: whether
+    # Read BEFORE the assignment, for the payment below: whether
     # this act moves the row's record at all is a question about the status
     # the row is LEAVING as well as the one it enters.  A move with neither
     # end in the settled band (the cancel of a Projected row, the restore of
-    # a Cancelled one) moves none, so the covering arm is not called and reads
-    # no entries: the one predicate the transfer's arm and
+    # a Cancelled one) moves none, so the payment's writer is not called and what moved
+    # is not read: the one predicate the transfer's arm and
     # status writer ask (task#2139).
-    touches_band = touches_settled_band(row, new_status_id)
-    # Read BEFORE the assignment too, and for the same reason: whether this
-    # revert takes a row OFF THE CARD is a question about the status it is
-    # leaving (task#3055).  A row put on the card is stored Paid
-    # with its payment on the card and drawn Credit, so the covering arm below
-    # logs ``credit_unmarked`` when it takes the payment away, whichever door
-    # asked.
-    off_the_card = (
-        isinstance(row, Transaction)
-        and new_status_id not in settled_status_ids()
-        and is_put_on_a_card(row)
-    )
-    day = None
+    touches_band = isinstance(row, Transaction) and touches_settled_band(row, new_status_id)
+    day, held, off_card_id = None, [], None
+    if touches_band:
+        # Read BEFORE the assignment too: the row's own state is what tells its payment from a
+        # purchase, so an undone one would seem to hold none (:mod:`._payment`).
+        held = payment_ids(row)
+        # And whether this revert takes a row OFF THE CARD is a question about the status it
+        # is leaving (task#3055).  A row put on the card is stored Paid
+        # with its payment on the card and drawn Credit, so the payment's undo
+        # logs ``credit_unmarked`` when it takes the payment away, whichever door
+        # asked.
+        if new_status_id not in settled_status_ids() and is_put_on_a_card(row):
+            off_card_id = card_paid_on(row).id
     if isinstance(row, Transaction):
         if new_status_id in settled_status_ids():
             day = _day_of(row, settle_day, entering)
@@ -691,7 +679,7 @@ def apply_status_change(
             row.rolled_into = None
     row.status_id = new_status_id
 
-    # Skipped whole for a Transfer: each side's payment record carries its own day, written
+    # Skipped whole for a Transfer: what moved for it is written
     # by the seam's Transfer arm (``_side``), and nothing carries on from one.
     if isinstance(row, Transaction):
         # **THE CARRY IS THE SETTLE'S OWN ACT, so its link is written here**, once the
@@ -705,7 +693,7 @@ def apply_status_change(
             row.rolled_into = settlement.rolled_into
         # **WHAT MOVED GOES WITH THE ASSERTION** (step#6229, ruling#2030).
         # Leaving the band says the money did not move, so the record of it --
-        # the COVERING MOVEMENT written below, its day and its balance with it --
+        # the PAYMENT written below, its day and its balance with it --
         # is taken away, and the next Paid prices from the plan.
         #
         # From plan step X-au-c3 until then a revert kept what moved, because
@@ -715,27 +703,21 @@ def apply_status_change(
         # fact is corrected in place now, so the one act left on this path is
         # taking back a payment that never happened, and nothing is kept for it.
         #
-        # The row's own ``settled_amount`` / ``settled_basis_id`` were written
-        # here beside the movement from X-au-c3 until plan step
-        # ``balance:X-bi-4b-2`` deleted them (ruling **R-BAL80**, migration
-        # ``45f10b870c8b``): the same fact in two homes is two sources.
-        #
-        # **The record's home** (plan step **X-bi-3a**, ruling **R-BAL39**):
-        # a settle on the manual branch is recorded as ONE covering movement,
-        # the payment row that records a bill's money the way a purchase
+        # **The record's home** (ruling **R-BAL39**):
+        # a settle on the manual branch is recorded as ONE payment,
+        # which records a bill's money the way a purchase
         # records an envelope's, and leaving the band takes it off the books.
         # Written LAST, once the row says what it is after this act.
         # The rule and the lifecycle are
-        # :mod:`app.services.status_seam._covering`'s; it covers every kind
-        # of row (expense since 3a, income since 3b), and a transfer's sides
-        # are the Transfer arm's (``_side``) since plan step
-        # ``balance:X-bi-6-4d-2``.
+        # :mod:`app.services.status_seam._payment`'s; it covers every kind
+        # of row, and a transfer's sides are the Transfer arm's (``_side``).
         if touches_band:
-            sync_covering_movement(
+            sync_payment(
                 row,
+                held,
                 day=day,
                 settlement=settlement,
-                off_the_card=off_the_card,
+                off_card_id=off_card_id,
             )
 
     db.session.expire(row, ["status"])

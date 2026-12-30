@@ -105,7 +105,7 @@ from app.routes.transactions._helpers import _error_transaction_response
 #: reader asking which fields a seam owns should find all five in one place.
 #:
 #: ``tender_account_id`` joined at plan step ``credit_card:CC-5-3``: it names
-#: WHICH ACCOUNT the money moved through -- the covering movement's, never a
+#: WHICH ACCOUNT the money moved through -- the payment's, never a
 #: column of the row -- so a ``setattr`` would land it nowhere the model
 #: declares, and it reaches the record only through
 #: ``apply_requested_status`` beside the figure it belongs with.

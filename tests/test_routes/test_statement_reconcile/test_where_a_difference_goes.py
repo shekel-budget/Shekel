@@ -14,11 +14,16 @@ from app.services.row_valuation import settled_figure
 from tests._empty import EMPTY_LIST
 from tests._events import matches
 from tests._ledger_rows import a_transaction
-from tests._statement_forms import consent_options, reconcile_form_fields, reconcile_offerable
+from tests._statement_forms import (
+    choosing,
+    consent_options,
+    pressing,
+    reconcile_form_fields,
+    reconcile_offerable,
+)
 from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes._reconcile_page import (
     a_payroll_deposit,
-    choosing,
     press_apply,
     priced_pane,
     reconcile_page,
@@ -264,10 +269,10 @@ class TestThePaneOffersWHEREADifferenceGoes:
             pair for pair in reconcile_offerable(pane)
             if pair == (f"consent-{line.id}", f"0.05@{salary_token}")
         )
-        fields = choosing(
+        fields = pressing(
             reconcile_form_fields(page) + reconcile_form_fields(pane),
-            f"verb-{line.id}", "match",
-        ) + [consent, ("ok", str(line.id))]
+            line.id, "match",
+        ) + [consent]
 
         response = press_apply(auth_client, seed_user, fields, page, pane=pane)
 
@@ -302,10 +307,10 @@ class TestThePaneOffersWHEREADifferenceGoes:
             pair for pair in reconcile_offerable(pane)
             if pair == (f"consent-{line.id}", "0.05")
         )
-        fields = choosing(
+        fields = pressing(
             reconcile_form_fields(page) + reconcile_form_fields(pane),
-            f"verb-{line.id}", "match",
-        ) + [consent, ("ok", str(line.id))]
+            line.id, "match",
+        ) + [consent]
 
         response = press_apply(auth_client, seed_user, fields, page, pane=pane)
 
@@ -457,12 +462,11 @@ class TestThePaneOffersWHEREADifferenceGoes:
         # The pane's own figure, at a row it never offered.
         figure = consent_options(pane, line.id)[0]
         assert "@" not in figure, "the first option must be the figure alone"
-        crafted = choosing(
+        crafted = pressing(choosing(
             reconcile_form_fields(page) + reconcile_form_fields(pane),
             f"consent-{line.id}",
             f"{figure}@transaction:{foreign.id}:2473.38:{foreign.version_id}",
-        ) + [("ok", str(line.id))]
-        crafted = choosing(crafted, f"verb-{line.id}", "match")
+        ), line.id, "match")
 
         # POSTED DIRECTLY, not through ``press_apply``: this body names a control
         # value the page could never have rendered, which is the whole point,

@@ -235,57 +235,27 @@ def check_data_consistency(session: scoped_session[Session]) -> list[CheckResult
 
     # DC-11: A settled row whose money no reader can see (critical).
     #
-    # A settled row says its day ONCE (step#6236): its payment's, or ``closed_on`` where it
-    # holds none.  One that says neither was closed on a day no page can show, and may be money
-    # the balance leaves out, since the cash fold reads payments and purchases alone (ruling
-    # **R-BAL80**).  One that says both has two days for one item.  It is no door's: the
-    # status seam writes the status and the day in one act.  The database cannot hold it, since
-    # it spans two tables; the other half, that only a settled row says either, it does
-    # (``fk_transactions_closed_is_settled`` and the row arm of
-    # ``app.side_band_infrastructure``).  A hidden row is asked too: one deleted while paid
+    # A settled row says its day ONCE (step#6236): its payment's, or ``closed_on`` where it was
+    # closed without one.  What is recorded for a row that names no such day IS its payment
+    # (``Transaction.holds_payments``), so one that names none and holds nothing was paid on a
+    # day no page can show, with money the balance leaves out; and one that holds two has a
+    # page that cannot say which paid it.  It is no door's: the status seam writes the status,
+    # the day and the payment in one act.  The database cannot hold it, since it spans two
+    # tables; the other half, that only a settled row names a day, it does
+    # (``fk_transactions_closed_is_settled``).  A hidden row is asked too: one hidden while paid
     # keeps the day it was paid.
-    # **A settled TRANSFER's money is not graded here since plan step
-    # ``balance:X-bi-6-4d-2``**, which deleted the LEG arm (one row per
-    # un-dated side record under a settled, live transfer, from leaf
-    # ``X-bi-6-4a``, ruling **R-BAL106**).  The database refuses that state at
-    # COMMIT since ``X-bi-6-4d-2``: the deferred side-band rule
-    # (``app.side_band_infrastructure``) rejects a settled transfer holding an
-    # un-dated side record, firing when a record is written or re-dated and
-    # when a transfer's status moves, so this sweep, which reads only what
-    # was committed, could not meet it.  What the rule cannot see is an
-    # owner's or superuser's edit beneath the application: a trigger bypass
-    # (``session_replication_role = 'replica'``) or a status flipped into the
-    # settled band in ``ref.statuses``, which no attachment watches and which
-    # every other band rule trusts too.
-    # **The row arm grades no SHADOW since plan step ``balance:X-bi-6-4d-2``**
-    # (``t.transfer_id IS NULL`` over the whole arm; it graded a shadow's own
-    # missing day until then).  From that step a shadow held no money -- its
-    # side's record hangs off the transfer, which the side-band rule holds to
-    # the transfer's status -- and no reader read a shadow's status or day:
-    # the status seam's Transfer arm wrote the transfer and each side's
-    # record and left the twins as they were.  So a shadow's day was no fact
-    # the fold could miss, and grading it would have been wrong as well as
-    # idle: a transfer CREATED settled built its twins in
-    # its settled status with no day (the create door stated none, and the arm
-    # dates the side records instead), which this arm read as CRITICAL money
-    # the fold cannot see.  The twins themselves went at ``X-bi-6-4d-2``
-    # (ruling **R-BAL166**), with DC-12, and the arm's
-    # ``t.transfer_id IS NULL`` went with the column at plan step
-    # ``balance:X-bi-6-5``.
     results.append(run_check(session, CheckSpec(
         "DC-11", "consistency", "critical",
-        "Settled rows that say no day, or say two",
+        "Settled rows that say no day, or hold two payments",
         """
         SELECT t.id AS transaction_id,
-               t.account_id, s.name AS status, t.is_deleted, t.closed_on,
-               COUNT(e.id) AS covering_movements
+               t.account_id, s.name AS status, COUNT(share.id) AS payments
         FROM budget.transactions t
         JOIN ref.statuses s ON s.id = t.status_id
-        LEFT JOIN budget.transaction_entries e
-               ON e.transaction_id = t.id AND e.covers_settlement
-        WHERE s.is_settled
+        LEFT JOIN budget.financial_event_shares share ON share.transaction_id = t.id
+        WHERE s.is_settled AND t.closed_on IS NULL
         GROUP BY t.id, s.id
-        HAVING (t.closed_on IS NULL) = (COUNT(e.id) = 0)
+        HAVING COUNT(share.id) <> 1
         ORDER BY t.id
         """,
     )))

@@ -235,7 +235,7 @@ def drawn_status(item: GridItem) -> DrawnStatus | None:
     status written earlier in the transaction leaves behind.
 
     Args:
-        item: A row or a leg, with a row's ``entries`` loaded or loadable.
+        item: A row or a leg, with a row's purchases loaded or loadable.
 
     Returns:
         The :class:`DrawnStatus`; ``None`` only for a status id no
@@ -369,9 +369,9 @@ def build_row_keys(
             ``companion_service.get_visible_transactions``) to avoid
             per-row lazy fetches; the rule ``recurs`` reads rides on the
             template's own joined load.
-        categories: list of Category objects, already ordered by
-            (group_name, item_name).  Used to map category_id -> Category
-            for sort keys and for the empty-cell template.
+        categories: list of Category objects, in any order.  Used to map
+            category_id -> Category for sort keys and for the empty-cell
+            template.
         is_income_section: bool -- True to collect income transactions,
             False for expense transactions.
 

@@ -101,7 +101,7 @@ def _create_small_loan(seed_user, db_session, name="Test Loan",
 # ── Commit 6: canonical entries-aware producer routing ─────────────
 #
 # Pre-Commit-6 the savings dashboard built its own transaction query
-# without ``selectinload(Transaction.entries)`` and called the engine
+# without ``selectinload(Transaction.shares)`` and called the engine
 # directly.  When an envelope expense had cleared debit entries, the
 # silent-degrade seam in ``cash_ledger._amounts._entry_aware_amount``
 # (removed at the math layer by Commit 5) returned

@@ -38,7 +38,6 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
 from app.models.transfer import Transfer
 from app.services import (
     account_service,
@@ -47,7 +46,7 @@ from app.services import (
 )
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
-from tests._events import BankDay, HowKnown, Plan, event_of, events_of
+from tests._events import BankDay, HowKnown, event_of
 from tests._reconcile_ticks import OBSERVED_ON, panel_typed_for, tick_and_save
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import (
@@ -55,8 +54,6 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     open_books_before_the_first_assertion,
-    refused_by_database_rule,
-    settle_day_columns,
 )
 
 
@@ -198,90 +195,42 @@ class TestALegIsKeyedApartFromARow:
             assert db.session.get(Transfer, transfer.id).status_id != projected
 
 
-class TestWhichTransfersThePanelOffers:
-    """The owner's unpaid ones in a paycheck begun by the balance's day; a save's, the ticked."""
+def test_the_window_the_ticks_and_the_owner_each_exclude(
+    app, seed_user, seed_second_user, seed_periods,
+):
+    """A paycheck the statement's day has not reached, one not ticked, another owner's read.
 
-    def test_the_window_the_ticks_and_the_owner_each_exclude(
-        self, app, seed_user, seed_second_user, seed_periods,
-    ):
-        """A paycheck the statement's day has not reached, one not ticked, another owner's read.
+    A balance typed for period 1's payday offers the transfers of periods 0 and 1 and
+    not period 2's.  A save ticking periods 1 and 2 settles period 1's alone, and the
+    same ticks under another owner's calendar settle nothing.
 
-        A balance typed for period 1's payday offers the transfers of periods 0 and 1 and
-        not period 2's.  A save ticking periods 1 and 2 settles period 1's alone, and the
-        same ticks under another owner's calendar settle nothing.
-        """
-        with app.app_context():
-            savings, checking = _savings(seed_user), seed_user["account"].id
-            transfers = [
-                create_transfer(seed_user, seed_user["account"], savings, period)
-                for period in seed_periods[:3]
-            ]
-            db.session.commit()
-            first, second, later = (transfer.id for transfer in transfers)
-            typed_on = seed_periods[1].start_date
+    The owner's unpaid ones in a paycheck begun by the balance's day; a save's, the ticked.
+    """
+    with app.app_context():
+        savings, checking = _savings(seed_user), seed_user["account"].id
+        transfers = [
+            create_transfer(seed_user, seed_user["account"], savings, period)
+            for period in seed_periods[:3]
+        ]
+        db.session.commit()
+        first, second, later = (transfer.id for transfer in transfers)
+        typed_on = seed_periods[1].start_date
 
-            offered = outstanding_set_of(panel_typed_for(seed_user, observed_on=typed_on))
-            assert [group.key for group in offered.groups] == [
-                (first, checking), (second, checking),
-            ]
+        offered = outstanding_set_of(panel_typed_for(seed_user, observed_on=typed_on))
+        assert [group.key for group in offered.groups] == [
+            (first, checking), (second, checking),
+        ]
 
-            theirs = panel_typed_for(
-                seed_user, observed_on=typed_on, owner_id=seed_second_user["user"].id,
-            )
-            assert tick_and_save(theirs, transfers=[second, later]) == 0
-            assert tick_and_save(
-                panel_typed_for(seed_user, observed_on=typed_on), transfers=[second, later],
-            ) == 1
-            assert [transfer.status.is_settled for transfer in transfers] == [
-                False, True, False,
-            ]
-
-    def test_a_dated_record_under_a_projected_transfer_is_refused_at_commit(
-        self, app, seed_user, seed_periods,
-    ):
-        """A side's dated record under a Projected transfer is refused at commit (R-BAL79's state).
-
-        The loader offered savings' side alone: checking's dated movement
-        meant its money had moved.  **The state is REFUSED at commit since
-        plan step ``balance:X-bi-6-4d-2``** (ruling **R-BAL167** class 2):
-        the movement hung off the Checking shadow, which no reader reads
-        since, and the side's own DATED record under a Projected transfer
-        (ruling **R-BAL88**) is what the status-band rule refuses -- so the
-        record is staged on the Checking side, stating no figure (a side's
-        record states none since that step's 4d-4 half; the transfer stores
-        it), and the commit asserted refused.  The loader's answers on it
-        (Checking's side withheld, savings' offered) are not asserted: no
-        commit can leave the state they were asked of.
-        """
-        with app.app_context():
-            savings = _savings(seed_user)
-            transfer = create_transfer(
-                seed_user, seed_user["account"], savings,
-                seed_periods[0], amount=Decimal("75.00"),
-            )
-            db.session.commit()
-            transfer_id = transfer.id
-            day = seed_periods[0].start_date
-            db.session.add(TransactionEntry(
-                expense_transfer_id=transfer_id,
-                account_id=seed_user["account"].id,
-                owner_id=transfer.user_id,
-                user_id=transfer.user_id,
-                description="Drift record",
-                purchased_on=day,
-                covers_settlement=True,
-                **settle_day_columns(day),
-            ))
-            db.session.flush()
-
-            with refused_by_database_rule(
-                r"is not settled but holds 1 payment record",
-            ) as caught:
-                db.session.commit()
-            db.session.rollback()
-
-            assert f"transfer {transfer_id} " in str(caught.value)
-            assert not events_of(Plan(transfer_id, is_transfer=True))
+        theirs = panel_typed_for(
+            seed_user, observed_on=typed_on, owner_id=seed_second_user["user"].id,
+        )
+        assert tick_and_save(theirs, transfers=[second, later]) == 0
+        assert tick_and_save(
+            panel_typed_for(seed_user, observed_on=typed_on), transfers=[second, later],
+        ) == 1
+        assert [transfer.status.is_settled for transfer in transfers] == [
+            False, True, False,
+        ]
 
 
 class TestATickStatesItsOwnSide:

@@ -16,7 +16,6 @@ from tests._empty import EMPTY_LIST
 from tests._events import event, events_of, paid, payment_of, planted, purchases_of
 from tests._paid_on import paid_on
 from tests._test_helpers import (
-    typed,
     an_entered_day,
 )
 
@@ -82,14 +81,14 @@ class TestASettledRowMayStillGAINAPurchase:
             )
             _make_entry(txn, amount="50.00")
             self._close(txn)
-            assert txn.covering_movements == EMPTY_LIST
+            assert txn.payments == EMPTY_LIST
             recorded_before = settled_figure(txn)
 
             entry_service.create_entry(
                 transaction_id=txn.id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("30.00")),
+                    figure=Decimal("30.00"),
                     description="Food Lion",
                     purchased_on=display_today(),
                     settle_day=an_entered_day(display_today()),
@@ -140,7 +139,7 @@ class TestASettledRowMayStillGAINAPurchase:
                 transaction_id=txn.id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("30.00")),
+                    figure=Decimal("30.00"),
                     description="Food Lion",
                     purchased_on=display_today(),
                     settle_day=an_entered_day(display_today()),
@@ -181,7 +180,7 @@ class TestASettledRowMayStillGAINAPurchase:
                     transaction_id=txn.id,
                     user_id=seed_user["user"].id,
                     details=entry_service.EntryDetails(
-                        figure=typed(Decimal("600.00")),
+                        figure=Decimal("600.00"),
                         description="BJs",
                         purchased_on=display_today(),
                         settle_day=an_entered_day(display_today()),
@@ -197,7 +196,7 @@ class TestASettledRowMayStillGAINAPurchase:
         """A ``$0.00`` close holds no covering movement, so nothing doubles.
 
         Ruling **R-BAL82** (plan step ``balance:X-bi-4b-1``): the rule reads
-        the covering movement, and ``ck_transaction_entries_positive_amount``
+        the covering movement, and ``ck_financial_event_shares_amount_real_nonzero``
         admits no movement of nothing -- so a row closed at a typed ``$0.00``
         is a close with no entries, the door ADMITS a later purchase, the row
         then records exactly that purchase (``settled_figure``), the family
@@ -212,7 +211,7 @@ class TestASettledRowMayStillGAINAPurchase:
             self._close(txn)
             transaction_service.apply_requested_status(
                 txn, txn.status_id,
-                stated=transaction_service.StatedRecord(figure=typed(Decimal("0.00"))),
+                stated=transaction_service.StatedRecord(figure=Decimal("0.00")),
             )
             db.session.flush()
             assert not events_of(txn)
@@ -227,7 +226,7 @@ class TestASettledRowMayStillGAINAPurchase:
                 transaction_id=txn.id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("12.00")),
+                    figure=Decimal("12.00"),
                     description="Late fee after all",
                     purchased_on=display_today(),
                     settle_day=an_entered_day(display_today()),
@@ -261,9 +260,8 @@ class TestASettledRowMayStillGAINAPurchase:
         own movement is counted BESIDE it (ruling **R-BAL80**), `$600.00` of
         spending the close never held.  Every reader of the family -- the fold
         (``money_moved.moved_on``) and the worked-out ledger -- sees the double
-        count; the row's own valuation does not move (ruling **R-BAL81**: it
-        is worth its covering movement, still `-500.00`), which is why the
-        matcher alone would be blind to it.
+        count.  The reader of the row's own payment, which every screen of the row asks,
+        finds two and answers neither.
 
         Through plan step ``balance:X-bi-4a``'s first cut the composition
         under test was the row's OWN leg, which read the whole illegal
@@ -280,7 +278,7 @@ class TestASettledRowMayStillGAINAPurchase:
             # it (R-BAL81) and the family moves it.
             assert paid_on(txn, txn.account_id) == Decimal("-500.00")
             assert sum(
-                (cash_ledger.movement_cash_leg(txn, entry) for entry in txn.entries),
+                (cash_ledger.movement_cash_leg(txn, share) for share in txn.shares),
                 Decimal("0.00"),
             ) == Decimal("-500.00")
             facts_before = sum(
@@ -300,16 +298,16 @@ class TestASettledRowMayStillGAINAPurchase:
             # fold reads the same: the illegal purchase's own fact beside the
             # covering movement's.
             assert sum(
-                (cash_ledger.movement_cash_leg(txn, entry) for entry in txn.entries),
+                (cash_ledger.movement_cash_leg(txn, share) for share in txn.shares),
                 Decimal("0.00"),
             ) == Decimal("-1100.00")
             assert sum(
                 (fact.amount for fact in money_moved.moved_on(account_id, scenario_id)),
                 Decimal("0.00"),
             ) == facts_before - Decimal("600.00")
-            # ...while the row's own valuation is untouched, so only a reader
-            # of the family can see the double count.
-            assert paid_on(txn, txn.account_id) == Decimal("-500.00")
+            # ...while what the row was paid is no longer one payment.
+            with pytest.raises(ValueError, match="expected 1, got 2"):
+                money_moved.payment_of(txn)
 
     def test_an_undated_purchase_is_admitted_on_a_closed_row_and_is_in_flight(
         self, app, seed_user, seed_entry_template,
@@ -338,7 +336,7 @@ class TestASettledRowMayStillGAINAPurchase:
                 transaction_id=txn.id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("30.00")),
+                    figure=Decimal("30.00"),
                     description="Food Lion",
                     purchased_on=display_today(),
                 ),
@@ -390,7 +388,7 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
                 transaction_id=txn.id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("30.00")),
+                    figure=Decimal("30.00"),
                     description="Food Lion",
                     purchased_on=posted - timedelta(days=2),
                     settle_day=an_entered_day(posted),
@@ -414,7 +412,7 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
                 transaction_id=txn.id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("30.00")),
+                    figure=Decimal("30.00"),
                     description="Food Lion",
                     purchased_on=display_today(),
                 ),
@@ -428,7 +426,7 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
     ):
         """Money cannot leave the account before it is spent.
 
-        ``ck_transaction_entries_settled_not_before_purchase`` is the backstop;
+        ``ck_financial_events_spent_by_its_stated_day`` is the backstop;
         this is the door, so the user gets both dates rather than a 500 from an
         ``IntegrityError``.  Shown to FIRE: without the call the insert reaches
         the CHECK.
@@ -444,7 +442,7 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
                     transaction_id=txn.id,
                     user_id=seed_user["user"].id,
                     details=entry_service.EntryDetails(
-                        figure=typed(Decimal("30.00")),
+                        figure=Decimal("30.00"),
                         description="Food Lion",
                         purchased_on=display_today(),
                         settle_day=an_entered_day(display_today() - timedelta(days=1)),
@@ -467,7 +465,7 @@ class TestAPurchaseMayBeBornCarryingItsPostingDay:
                     transaction_id=txn.id,
                     user_id=seed_user["user"].id,
                     details=entry_service.EntryDetails(
-                        figure=typed(Decimal("30.00")),
+                        figure=Decimal("30.00"),
                         description="Food Lion",
                         purchased_on=display_today(),
                         settle_day=an_entered_day(display_today() + timedelta(days=1)),

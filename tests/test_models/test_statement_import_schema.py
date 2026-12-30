@@ -50,7 +50,7 @@ from app.models.account import Account
 from app.models.ref import AccountType, StatementSource
 from app.models.user import User
 from app.services import account_service, auth_service
-from tests._test_helpers import a_match_of_one_purchase, load_migration_module
+from tests._test_helpers import load_migration_module
 
 _MIGRATION = load_migration_module("3f408018a71c_the_bank_says_what_happened.py")
 
@@ -363,35 +363,6 @@ class TestALineGoesWithItsLastSighting:
         db.session.expunge_all()
 
         assert _line_exists(line_id) is False
-
-    def test_a_line_an_accepted_match_names_refuses_to_go(self, seed_user):
-        """``fk_statement_match_members_line_account`` stands in the trigger's way.
-
-        The delete door releases such matches first
-        (``statement_import.delete_import``); a writer that does not is
-        refused by the key rather than stranding a match with no line.
-        """
-        statement = _an_import(seed_user)
-        line = _a_line(statement)
-        db.session.execute(sqlalchemy.text(
-            "INSERT INTO budget.statement_match_members "
-            "  (match_id, account_id, bank_statement_line_id) "
-            "VALUES (:m, :a, :l)"
-        ), {
-            "m": a_match_of_one_purchase(seed_user).id, "a": line.account_id,
-            "l": line.id,
-        })
-        db.session.flush()
-
-        with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            db.session.execute(
-                sqlalchemy.text(
-                    "DELETE FROM budget.statement_imports WHERE id = :i",
-                ),
-                {"i": statement.id},
-            )
-
-        assert "fk_statement_match_members_line_account" in str(caught.value)
 
 
 class TestTheImportsOwnCheckConstraints:

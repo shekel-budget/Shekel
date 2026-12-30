@@ -17,12 +17,17 @@ from tests._events import all_events, share_for
 from tests._filed_lines import a_one_off_envelope, an_envelope, an_unexplained_outflow
 from tests._ledger_rows import a_transaction
 from tests._review_pass import as_shown
-from tests._statement_forms import form_fields, reconcile_form_fields
+from tests._statement_forms import (
+    choosing,
+    form_fields,
+    pressing,
+    reconcile_form_fields,
+    reconcile_offerable,
+)
 from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
 from tests._test_helpers import a_later_period
 from tests.test_routes._reconcile_page import (
     a_swipe_a_rule_files,
-    choosing,
     press_apply,
     reconcile_page,
     reconcile_url,
@@ -66,7 +71,7 @@ class TestARuleNamingAOneOffEnvelopePlacesItsRowFromThisPage:
         assert "placed in this paycheck" in page
 
         response = press_apply(
-            auth_client, seed_user, fields + [("ok", str(line.id))], page,
+            auth_client, seed_user, pressing(fields, line.id), page,
         )
 
         assert response.status_code == 200
@@ -101,7 +106,7 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
             f"destination-{line.id}", str(envelope.id),
         )
         response = press_apply(
-            auth_client, seed_user, chosen + [("ok", str(line.id))], page,
+            auth_client, seed_user, pressing(chosen, line.id), page,
         )
         assert response.status_code == 200
         return response.get_data(as_text=True)
@@ -193,12 +198,10 @@ class TestTheReceiptOffersOneStandingRulePerMerchant:
         page = reconcile_page(auth_client, seed_user)
         fields = reconcile_form_fields(page)
         for line in (first, second):
-            fields = choosing(
+            fields = pressing(choosing(
                 fields, f"destination-{line.id}", str(envelope.id),
-            )
-        response = press_apply(auth_client, seed_user, fields + [
-            ("ok", str(first.id)), ("ok", str(second.id)),
-        ], page)
+            ), line.id)
+        response = press_apply(auth_client, seed_user, fields, page)
 
         body = response.get_data(as_text=True)
         assert body.count(f'name="rule_merchant-{merchant_id}"') == 1, (
@@ -263,13 +266,11 @@ class TestTheROUTEHandsTheOfferWhatTheDoorAPPLIED:
             reconcile_url(seed_user["account"].id),
             data=MultiDict([
                 ("csrf_token", "x"),
-                ("ok", str(lands.id)),
                 (f"line-{lands.id}", as_shown(lands).token),
-                (f"verb-{lands.id}", "add"),
+                (f"act-{lands.id}", "add"),
                 (f"destination-{lands.id}", str(envelope.id)),
-                ("ok", str(far.id)),
                 (f"line-{far.id}", as_shown(far).token),
-                (f"verb-{far.id}", "add"),
+                (f"act-{far.id}", "add"),
                 (f"destination-{far.id}", "new"),
                 (f"envelope_name-{far.id}", "Faraway"),
                 (f"category_id-{far.id}", str(category.id)),
@@ -374,8 +375,8 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
     ):
         """**Why R-HQ is not breached by putting this line in the inbox.**
 
-        MATCH is open, so the card has an act and the ``ok`` checkbox has to be
-        in the document for it -- the same reason a parked card payment keeps
+        MATCH is open, so the card has an act and what states it has to be in
+        the document -- the same reason a parked card payment keeps
         one.  And unlike that line this one has an answer worth changing, so
         the panel names the merchants page.
         """
@@ -385,7 +386,7 @@ class TestANeverAnswerReturnsItsLineToTheInbox:
 
         page = reconcile_page(auth_client, seed_user)
 
-        assert f'name="ok" value="{line.id}"' in page, (
+        assert (f"act-{line.id}", "match") in reconcile_offerable(page), (
             "a line whose only shut door is ADD must still be matchable"
         )
         assert "Change what you have said about Foundation Donation" in page

@@ -19,11 +19,7 @@ from unittest.mock import patch
 import pytest
 
 from app import ref_cache
-from app.enums import (
-    MovementFigureSourceEnum,
-    StatusEnum,
-    TxnTypeEnum,
-)
+from app.enums import StatusEnum, TxnTypeEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -31,6 +27,7 @@ from app.services import pay_period_service, status_seam
 from app.utils.balance_predicates import settled_status_ids
 from app.utils.dates import display_today
 from tests._empty import EMPTY_LIST
+from tests._events import payment_of
 from tests._test_helpers import (
     an_entered_day,
     one_off_row_of,
@@ -780,15 +777,15 @@ class TestAnUndatedCloseOfNothingTakesADay:
     def test_a_day_alone_on_a_recordless_settled_row_dates_it(self, app, seed_user, seed_periods):
         """The shape that used to be refused: settled, no record, asked for a day.
 
-        The day lands and no movement is written -- a movement of nothing is
-        not one (``ck_transaction_entries_positive_amount``) -- so the row
+        The day lands and no payment is written -- a payment of nothing is
+        not one (``ck_financial_event_shares_amount_real_nonzero``) -- so the row
         reads ``$0.00`` on that day.
         """
         with app.app_context():
             # Its status laid by hand (``_make_txn``), so it says no day and holds no payment.
             txn = _make_txn(seed_user, seed_periods[0], status=StatusEnum.DONE)
             assert _settled_day(txn) is None
-            assert txn.covering_movements == EMPTY_LIST
+            assert txn.payments == EMPTY_LIST
 
             status_seam.apply_status_change(
                 txn, txn.status_id, settle_day=an_entered_day(display_today()),
@@ -796,10 +793,8 @@ class TestAnUndatedCloseOfNothingTakesADay:
             db.session.flush()
 
             assert _settled_day(txn) == display_today()
-            assert txn.covering_movements == EMPTY_LIST
-            assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
-                None, None,
-            )
+            assert txn.payments == EMPTY_LIST
+            assert status_seam.recorded_settlement(txn) == status_seam.Settlement(None)
 
     def test_the_same_day_with_a_record_writes_the_movement_on_that_day(
         self, app, seed_user, seed_periods,
@@ -811,19 +806,13 @@ class TestAnUndatedCloseOfNothingTakesADay:
 
             status_seam.apply_status_change(
                 txn, txn.status_id, settle_day=an_entered_day(display_today()),
-                settlement=status_seam.Settlement(
-                    amount=Decimal("50.00"),
-                    source=MovementFigureSourceEnum.TYPED,
-                ),
+                settlement=status_seam.Settlement(Decimal("50.00")),
             )
             db.session.flush()
 
             assert _settled_day(txn) == display_today()
-            (movement,) = txn.covering_movements
-            assert movement.settled_on == display_today()
-            assert status_seam.recorded_settlement(txn) == status_seam.Settlement(
-                Decimal("50.00"), MovementFigureSourceEnum.TYPED,
-            )
+            assert payment_of(txn).happened_on == display_today()
+            assert status_seam.recorded_settlement(txn) == status_seam.Settlement(Decimal("50.00"))
 
     def test_an_ordinary_day_correction_is_untouched_by_the_guard(
         self, app, seed_user, seed_periods,
@@ -840,10 +829,7 @@ class TestAnUndatedCloseOfNothingTakesADay:
             )
             status_seam.apply_status_change(
                 txn, ref_cache.status_id(StatusEnum.DONE),
-                settlement=status_seam.Settlement(
-                    amount=Decimal("50.00"),
-                    source=MovementFigureSourceEnum.RESOLVED,
-                ),
+                settlement=status_seam.Settlement(Decimal("50.00")),
             )
             db.session.flush()
             yesterday = display_today() - timedelta(days=1)

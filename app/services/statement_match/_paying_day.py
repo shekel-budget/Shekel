@@ -103,7 +103,7 @@ def _unmoved(creation: StatementMatchCreation, scope: ReviewScope) -> bool:
     as a match leaves every other.
 
     Args:
-        creation: The record of the act that made it, whose lines are the pressed one.
+        creation: The record of the act that made it, whose line is the pressed one.
         scope: The pass, whose calendar says which paycheck holds a day.
 
     Returns:
@@ -112,9 +112,7 @@ def _unmoved(creation: StatementMatchCreation, scope: ReviewScope) -> bool:
     if creation.changed_by_hand_at is None:
         return True
     transfer = creation.transfer
-    pressed_on = MatchDays.of([
-        member.line.days for member in creation.match.members if member.line is not None
-    ]).posts_on
+    pressed_on = creation.match.line.posted_on
     if transfer.due_date != pressed_on:
         return False
     period = scope.calendar.period_containing(pressed_on)

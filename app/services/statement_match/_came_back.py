@@ -1,4 +1,4 @@
-"""An ADD that was refused, drawn again as the owner left it.
+"""An act that was refused, drawn again as the owner left it.
 
 Card step#4856, under ruling **bank_import:R-BI3**: a form that answers a press
 gives back what was submitted wherever it is still on offer.  An ADD is refused
@@ -12,10 +12,11 @@ answered as they left it.  What it asks reads a loan's record, so the page
 asks it (:func:`~._transfer.transfers_came_back`) and the cards are handed
 the answer.
 
-**A MATCH comes back where it still needs an answer** (ruling#6760): one press
-records many cards, so one that did not say whether a card's balance already had
-a payment is refused alone, and its card is drawn open on MATCH with its ticks,
-what was answered, and the question (:mod:`._opened_panes`).
+**A MATCH comes back where it waits for something only its owner can say**: one
+press records many cards, so one that did not say whether a card's balance
+already had a payment (ruling#6760), or what to do with a difference
+(task#7669), is refused alone, and its card is drawn open on MATCH with its
+ticks, what was said, and what is still asked (:mod:`._opened_panes`).
 
 **What was submitted can have become something else by the time it is drawn.**
 Two lines filed under one new envelope reach one envelope: the first makes it

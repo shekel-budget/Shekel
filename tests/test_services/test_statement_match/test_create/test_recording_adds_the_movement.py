@@ -12,7 +12,7 @@ from app.extensions import db
 from app.services import balance_at, statement_match
 from app.services.balance_at import BalanceContext
 
-from tests._events import WhoSaid, event, events_of, match_on, payment_of, share_for
+from tests._events import event, events_of, match_on, payment_of
 from tests._review_pass import a_scope, accepted_acts
 from tests._statement_rows import a_bank_line, an_import
 
@@ -141,32 +141,6 @@ class TestRecordingALineAddsTheMovement:
             assert bought.side.bank_day.day == posted
             assert bought.happened_on == posted - timedelta(days=3)
             assert recorded.made_on == posted - timedelta(days=3)
-
-    def test_the_purchase_says_the_bank_wrote_its_figure(self, app, seed_user):
-        """Ruling **R-BAL61**, at the one site that states ``observed``.
-
-        The born-purchase builder (``_create._born_purchase``) is one of the
-        two places in the app that state a figure as the bank's, and the
-        door no longer infers it from the ``observed`` day beside it (plan
-        step X-bi-3e-1) -- so the label is graded here, through the review
-        screen's own create path, on the stored column.  Change the builder
-        to say ``typed`` and this fails while every day assertion still
-        passes.
-        """
-        with app.app_context():
-            envelope = _closed_from_purchases(seed_user)
-            statement = an_import(seed_user)
-            posted = seed_user["bootstrap_period"].start_date + timedelta(days=5)
-            line = a_bank_line(
-                seed_user, statement, amount="-57.96", posted_on=posted,
-            )
-
-            recorded = _record(seed_user, line, transaction_id=envelope.id)
-            db.session.flush()
-
-            bought = event(recorded.entry_id)
-            assert bought.amount == Decimal("57.96")
-            assert share_for(bought, envelope).said_by is WhoSaid.BANK
 
     def test_a_line_stating_no_made_day_takes_the_posting_day(self, app, seed_user):
         """179 of 361 lines state none, so this is the majority arm.

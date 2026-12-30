@@ -114,7 +114,7 @@ def _row(kind=RowKind.TRANSACTION, row_id=ENVELOPE_ID, parent_id=None):
 
 def _proposal(row):
     """Return a proposal naming *row* for this line."""
-    return MatchProposal(lines=(_line(),), rows=(row,), day_gap=0)
+    return MatchProposal(line=_line(), rows=(row,), day_gap=0)
 
 
 def _bounds(**pass_facts):

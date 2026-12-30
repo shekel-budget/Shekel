@@ -68,7 +68,7 @@ class Side:
             (:attr:`app.services.transfer_legs.TransferLeg.after_balance_id`);
             ``None`` for every other side.
         sent_on: The day the card's own bank line says a payment into it was sent
-            (step#6768, :mod:`._made`); ``None`` for a payment no line of the card's
+            (step#6768); ``None`` for a payment no line of the card's
             shows, and for every other side.
         recorded_at: The moment its record was made, aware-UTC.  It dates no money: what a
             balance typed on checking is compared with is all that asks it

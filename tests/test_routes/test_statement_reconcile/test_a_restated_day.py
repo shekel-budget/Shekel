@@ -36,8 +36,8 @@ from app.services import entry_service
 from tests import _ofx_builder as ofx
 from tests._events import event, matches
 from tests._ledger_rows import a_transaction
-from tests._statement_forms import reconcile_form_fields
-from tests._test_helpers import create_account_of_type, typed
+from tests._statement_forms import pressing, reconcile_form_fields
+from tests._test_helpers import create_account_of_type
 from tests.test_routes._reconcile_page import (
     PaneSpan,
     apply_action,
@@ -118,7 +118,7 @@ class TestTheDayMovesUnderAnOpenCard:
         purchase = entry_service.create_entry(
             groceries.id, seed_user["user"].id,
             entry_service.EntryDetails(
-                figure=typed(Decimal("40.00")),
+                figure=Decimal("40.00"),
                 description="Corner Market",
                 purchased_on=shown_on + timedelta(days=3),
                 on_card=True,
@@ -179,7 +179,7 @@ class TestTheDayMovesUnderAnOpenCard:
         answered = auth_client.post(
             action,
             data=MultiDict(
-                reconcile_form_fields(page) + [("ok", str(line.id))],
+                pressing(reconcile_form_fields(page), line.id),
             ),
         )
         assert answered.status_code == 200

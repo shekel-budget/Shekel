@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
 from app.services.cash_ledger import movement_cash_leg, walk_cash_ledger
@@ -13,8 +14,8 @@ from app.services.row_valuation import settled_figure
 from app.enums import StatusEnum, TxnTypeEnum
 from app.exceptions import ValidationError
 from app.extensions import db
+from app.models.financial_event import EventSide
 from app.models.scenario import Scenario
-from app.models.transaction_entry import TransactionEntry
 from app.services.ledger_lines import linked_key
 from app.services.transfer_legs import TransferLeg
 from app.utils.dates import display_today
@@ -26,6 +27,7 @@ from tests._paid_on import paid_on
 from tests._settle_days import display_instant
 from tests._test_helpers import (
     add_txn,
+    constraint_name_from,
     create_account_of_type,
     create_envelope_txn,
     create_savings_account,
@@ -33,7 +35,6 @@ from tests._test_helpers import (
     create_settled_transfer,
     freeze_today,
     one_off_row_of,
-    refused_by_database_rule,
 )
 
 from ._helpers import _opened_at, _money_facts, _running_balance
@@ -318,8 +319,8 @@ class TestTheWalkSeesOnlyItsOwnRows:
         **Since plan step ``balance:X-bi-6-4d-2`` the state is STAGED inside
         the save and refused at its commit** (ruling **R-BAL167** class 2):
         the delete door takes the payments off (ruling
-        **credit_card:R-CC75**) and the deleted-row rule's transfer arm
-        refuses a transfer hidden holding one.  The transfer is hidden by
+        **credit_card:R-CC75**), and the key from what moved to a transfer
+        that is not deleted refuses one hidden holding it.  The transfer is hidden by
         SQL with the payments left on, the Checking leg -- its transfer and
         its side's record -- is valued inside the save, and the commit is
         then refused.
@@ -351,28 +352,21 @@ class TestTheWalkSeesOnlyItsOwnRows:
         leg = TransferLeg(
             transfer=xfer, account_id=account.id, is_income=False,
         )
-        # Read off the transfer's list (ruling#1984), checked by its own
-        # SQL rather than handed to the leg.
-        assert leg.record is db.session.query(TransactionEntry).filter(
-            TransactionEntry.expense_transfer_id == xfer.id,
+        # Checked by its own SQL rather than handed to the leg.
+        assert leg.record is db.session.query(EventSide).filter(
+            EventSide.from_transfer_id == xfer.id,
         ).one()
 
         assert leg.is_deleted is True
         assert paid_on(leg, leg.account_id) == Decimal("-80.00")
-        assert leg.covering_movements, (
-            "the leg must carry its payment or this grades nothing"
-        )
-        assert {
-            movement_cash_leg(leg, entry) for entry in leg.covering_movements
-        } == {Decimal("-80.00")}
+        [share] = xfer.event.shares
+        assert movement_cash_leg(leg, share) == Decimal("-80.00")
         assert _running_balance(account, scenario) == Decimal("920.00")
 
-        with refused_by_database_rule(
-            "was deleted while it still holds a recorded payment",
-        ) as caught:
+        with pytest.raises(IntegrityError) as caught:
             db.session.commit()
         db.session.rollback()
-        assert f"transfer {xfer.id} " in str(caught.value)
+        assert constraint_name_from(caught.value) == "fk_financial_events_transfer_not_deleted"
 
     def test_another_scenarios_rows_do_not_enter_the_walk(self, seed_user, seed_periods):
         """Assertions are per-ACCOUNT; settled rows are per-SCENARIO.

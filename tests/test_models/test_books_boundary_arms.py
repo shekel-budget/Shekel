@@ -29,32 +29,53 @@ exist:
 from __future__ import annotations
 
 import ast
-import importlib.util
-from datetime import timedelta
-from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import AccountOpeningSourceEnum
-from app.extensions import db
-from app.models.account_opening import AccountOpening
-
 from app.opening_infrastructure import (
     ALL_ARMS,
+    LINE_OF_A_MATCH_ARM,
     LOAN_ORIGINATION_ARM,
     MATCHED_LINE_ARM,
     MOVEMENT_ARM,
+    NAMED_BALANCE_ARM,
     RECORDED_MONEY_ARM,
+    STATED_DAY_ARM,
     apply_opening_functions,
     apply_opening_infrastructure,
     remove_opening_infrastructure,
 )
 from tests._empty import EMPTY_LIST
 from tests._repo_root import REPO_ROOT
-from tests._test_helpers import account_never_asserted, append_only_guard_lifted, match_two_lines
 
 _MIGRATIONS = REPO_ROOT / "migrations" / "versions"
+
+#: What the last revision below step#7254's installed: the two arms over the tables it drops, and
+#: the two head keeps.
+_BEFORE_THE_EVENTS = (
+    RECORDED_MONEY_ARM, MATCHED_LINE_ARM, LOAN_ORIGINATION_ARM, NAMED_BALANCE_ARM,
+)
+
+#: What each of head's two arms creates that the arm it replaced did not (step#7254).
+_STATED_DAY_OBJECTS = (
+    "budget.side_stated_day",
+    "budget.assert_side_after_books_open",
+    "ck_side_after_books_open",
+)
+_LINE_OF_A_MATCH_OBJECTS = (
+    "budget.assert_match_after_books_open",
+    "ck_match_after_books_open",
+)
+
+#: What each pair of arms shares: the two halves of an opening's own rule, and a matched line's
+#: day.
+_SHARED_WITH_THE_OLDER_ARMS = (
+    "budget.assert_account_books_hold_its_movements",
+    "budget.assert_matched_line_holds_books",
+    "budget.assert_line_day_after_books_open",
+    "budget.assert_account_books_hold_its_matched_lines",
+    "ck_line_day_after_books_open",
+)
 
 #: The matched-line arm's own object names, as they appear in emitted SQL.
 _MATCHED_LINE_OBJECTS = (
@@ -87,7 +108,7 @@ _LOAN_ORIGINATION_OBJECTS = (
 
 #: The revision that declares every arm the module knows, which the two
 #: scripts' :data:`ALL_ARMS` must equal.
-_HEAD_ARMS_REVISION = "b41f7e29d6c8_an_opening_names_the_balance_he_typed.py"
+_HEAD_ARMS_REVISION = "e4a91c6d7f38_money_that_moved_is_events_sides_and_shares.py"
 
 #: The books day, as the CREATE that installs its body names it.
 _BOOKS_DAY_CREATE = (
@@ -200,7 +221,7 @@ class TestAnArmSetInstallsExactlyItself:
             assert name in created, f"{name} missing from a MOVEMENT install"
 
     def test_recorded_money_is_asked_of_no_bill_row(self):
-        """FIRING CONTROL for finding#3058: head's arm neither reads nor watches a bill's row.
+        """FIRING CONTROL for finding#3058: the arm neither reads nor watches a bill's row.
 
         The row said its payment's day on its OWN account until step#6236, so a bill of
         checking paid from a card was held to the day CHECKING opened.
@@ -240,7 +261,10 @@ class TestAnArmSetInstallsExactlyItself:
         does not exist -- "function does not exist" on every settle and every
         restatement.  Nothing else in this file would have failed.
         """
-        for arms in ((MOVEMENT_ARM,), (MATCHED_LINE_ARM,), ALL_ARMS):
+        for arms in (
+            (MOVEMENT_ARM,), (MATCHED_LINE_ARM,), (STATED_DAY_ARM,), (LINE_OF_A_MATCH_ARM,),
+            ALL_ARMS,
+        ):
             created = " ".join(_creates(_statements(arms)))
             for name in _BASE_OBJECTS:
                 assert name in created, f"{name} missing for arms={arms}"
@@ -252,22 +276,36 @@ class TestAnArmSetInstallsExactlyItself:
         ``budget.books_hold``.  Dropping it there would be the "function does
         not exist" failure the frozen-copy removal traded away.
         """
-        for arms in ((MOVEMENT_ARM,), (MATCHED_LINE_ARM,)):
+        for arms in (
+            (MOVEMENT_ARM,), (MATCHED_LINE_ARM,), (STATED_DAY_ARM,), (LINE_OF_A_MATCH_ARM,),
+        ):
             dropped = " ".join(_drops(_statements(arms)))
             for name in _BASE_OBJECTS:
                 assert name not in dropped, (
                     f"{name} is BASE and was dropped for arms={arms}"
                 )
 
-    def test_every_arm_creates_every_arms_objects(self):
-        """The head configuration the two scripts materialise."""
+    @pytest.mark.parametrize("arms, objects", [
+        (_BEFORE_THE_EVENTS, _MOVEMENT_OBJECTS + _MATCHED_LINE_OBJECTS),
+        (ALL_ARMS, (
+            *_STATED_DAY_OBJECTS, *_LINE_OF_A_MATCH_OBJECTS, *_SHARED_WITH_THE_OLDER_ARMS,
+        )),
+    ], ids=["below step#7254", "at head"])
+    def test_every_arm_creates_every_arms_objects(self, arms, objects):
+        """The configuration each side of step#7254's revision, head's the two scripts' too."""
+        created = " ".join(_creates(_statements(arms)))
+
+        for name in objects + _LOAN_ORIGINATION_OBJECTS:
+            assert name in created, f"{name} missing from a full install"
+
+    def test_heads_arms_name_neither_table_the_revision_drops(self):
+        """FIRING CONTROL: a body naming one is stored whole, and fails at the first COMMIT."""
         created = " ".join(_creates(_statements(ALL_ARMS)))
 
-        for name in (
-            _MOVEMENT_OBJECTS + _MATCHED_LINE_OBJECTS
-            + _LOAN_ORIGINATION_OBJECTS
-        ):
-            assert name in created, f"{name} missing from a full install"
+        for table in ("budget.transaction_entries", "budget.statement_match_members"):
+            assert table not in created
+        assert "budget.financial_event_sides" in created
+        assert "budget.statement_matches" in created
 
     def test_without_the_loan_arm_the_books_day_reads_no_loan_terms(self):
         """FIRING CONTROL for the BODY axis on the books day (task#3960).
@@ -397,7 +435,8 @@ class TestTheStatementIsTotalRatherThanAdditive:
 
         assert dispatcher_create < predicate_drop
 
-    def test_each_predicate_is_created_before_the_dispatcher(self):
+    @pytest.mark.parametrize("arms", [_BEFORE_THE_EVENTS, ALL_ARMS])
+    def test_each_predicate_is_created_before_the_dispatcher(self, arms):
         """The create-side ordering ``apply_opening_functions`` calls
         load-bearing.
 
@@ -406,7 +445,7 @@ class TestTheStatementIsTotalRatherThanAdditive:
         is exactly why a reader would not notice the order being lost, and why
         it is asserted rather than trusted.
         """
-        statements = _statements(ALL_ARMS)
+        statements = _statements(arms)
         dispatcher = next(
             i for i, s in enumerate(statements)
             if "CREATE OR REPLACE FUNCTION "
@@ -457,9 +496,28 @@ class TestTheStatementIsTotalRatherThanAdditive:
             for s in statements
         )
 
-    def test_a_full_install_drops_no_function(self):
-        """Naming every arm withdraws none of them."""
-        assert _drops(_statements(ALL_ARMS)) == EMPTY_LIST
+    @pytest.mark.parametrize("arms, withdrawn", [
+        (_BEFORE_THE_EVENTS, {
+            "budget.side_stated_day", "budget.assert_side_after_books_open",
+            "budget.assert_match_after_books_open",
+        }),
+        (ALL_ARMS, {
+            "budget.assert_movement_after_books_open",
+            "budget.assert_match_member_after_books_open",
+        }),
+    ], ids=["below step#7254", "at head"])
+    def test_a_full_install_drops_the_other_sides_functions_alone(self, arms, withdrawn):
+        """``e4a91c6d7f38`` each way: the two arms it replaces, or puts back, and none it names."""
+        statements = _statements(arms)
+        dropped = {
+            name for name in withdrawn
+            for statement in _drops(statements) if f"{name}(" in statement
+        }
+
+        assert dropped == withdrawn
+        assert len(_drops(statements)) == len(withdrawn)
+        created = " ".join(_creates(statements))
+        assert [name for name in withdrawn if f"{name}(" in created] == EMPTY_LIST
 
 
 class TestTheArmSetIsValidated:
@@ -626,7 +684,7 @@ class TestAFromScratchDatabaseMatchesAMigratedOne:
             "cannot grade what it names"
         )
         assert declared == {
-            "RECORDED_MONEY_ARM", "MATCHED_LINE_ARM", "LOAN_ORIGINATION_ARM",
+            "STATED_DAY_ARM", "LINE_OF_A_MATCH_ARM", "LOAN_ORIGINATION_ARM",
             "NAMED_BALANCE_ARM",
         }, declared
         assert len(declared) == len(ALL_ARMS), (
@@ -714,15 +772,15 @@ class TestTheDowngradeNeedsNoFrozenBodies:
 class TestRemoveTakesEverything:
     """``remove_opening_infrastructure`` is the no-boundary-at-all door."""
 
-    def test_it_drops_both_arms_and_the_base(self):
+    def test_it_drops_every_arm_and_the_base(self):
         """``d3b6f1c8a274``'s downgrade, which withdraws the whole thing."""
         emitted = []
         remove_opening_infrastructure(emitted.append)
         text = " ".join(emitted)
 
         for name in (
-            _MOVEMENT_OBJECTS + _MATCHED_LINE_OBJECTS
-            + _LOAN_ORIGINATION_OBJECTS
+            _MOVEMENT_OBJECTS + _MATCHED_LINE_OBJECTS + _STATED_DAY_OBJECTS
+            + _LINE_OF_A_MATCH_OBJECTS + _LOAN_ORIGINATION_OBJECTS
         ):
             assert name in text, f"{name} survives a full removal"
         assert "budget.books_hold" in text
@@ -737,139 +795,25 @@ class TestRemoveTakesEverything:
         assert "budget.books_hold" in drops[-1]
 
 
-class TestTheCensusRefusesAnUpgradeItCannotMake:
-    """``d1f6a83c9e47`` counts the violating members BEFORE installing the arm.
+def test_the_census_of_the_matched_line_arm_hands_over_a_query_that_still_runs():
+    """FIRING CONTROL for a diagnostic that dies with its transaction.
 
-    A constraint trigger validates WRITES, not existing rows, so applying an
-    arm over a database whose rows already break it succeeds -- and then aborts
-    the next COMMIT touching one of those accounts, which is the failure mode
-    furthest from where it can be diagnosed.  That is what finding **N-400**
-    records about the assertion arm this same module had to withdraw.
-
-    Neither arm of this was exercised: the census is new code that can stop a
-    production deploy, and a typo in its ``WHERE`` would have installed the
-    constraint over a violating database while reporting success.  Found by
-    adversarial test review 2026-08-31.
+    ``migrations/env.py`` wraps the whole chain in ONE transaction, so the
+    ``RuntimeError`` rolls back the ``CREATE FUNCTION budget.books_hold``
+    this revision issued moments earlier -- on every retry.  The message
+    therefore may not name that function: an operator pasting it into psql
+    would get ``function budget.books_hold(date, date) does not exist``,
+    which is a dead end dressed as a diagnostic.
     """
+    source = (
+        _MIGRATIONS
+        / "d1f6a83c9e47_a_matched_bank_line_cannot_predate_the_books.py"
+    ).read_text()
+    raise_block = source[source.index("raise RuntimeError("):]
+    message_text = raise_block[:raise_block.index("\n    )")]
 
-    def _revision(self):
-        """Load the revision module.
-
-        ``migrations/versions`` has no ``__init__.py``, so it is loaded the way
-        alembic loads it and the way this repo's other migration tests do.
-
-        Returns:
-            The imported module.
-        """
-        path = (
-            _MIGRATIONS
-            / "d1f6a83c9e47_a_matched_bank_line_cannot_predate_the_books.py"
-        )
-        spec = importlib.util.spec_from_file_location(path.stem, str(path))
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return module
-
-    @pytest.mark.usefixtures("seed_user")
-    def test_a_clean_database_is_allowed_through(self, app):
-        """The census runs its real SQL against the real schema.
-
-        Not a formality: it is the arm that catches a census whose query does
-        not PARSE or whose columns have moved, which would otherwise surface
-        as a failed deploy.
-        """
-        with app.app_context():
-            assert self._revision()._reject_existing_violations(
-                db.session.connection(),
-            ) is None
-
-    def test_a_violating_member_stops_the_upgrade_and_is_named(self, app, seed_user, seed_periods):
-        """FIRING CONTROL: the refusal, and what it must tell an operator.
-
-        The state is built by lifting the very constraint the census exists to
-        precede -- which is the only way to reach it, and is exactly the state
-        a database upgrading from below ``d1f6a83c9e47`` can already be in.
-        """
-        with app.app_context():
-            account = account_never_asserted(
-                seed_user, db.session, name="Census Offender",
-            )
-            db.session.flush()
-            opened = seed_periods[0].start_date
-            db.session.add(AccountOpening(
-                account_id=account.id,
-                opened_on=opened,
-                opening_equity=Decimal("10.00"),
-                source_id=ref_cache.account_opening_source_id(
-                    AccountOpeningSourceEnum.USER_DECLARED,
-                ),
-            ))
-            db.session.commit()
-
-            early = opened + timedelta(days=10)
-            match_two_lines(
-                seed_user, account,
-                early, early + timedelta(days=10),
-            )
-
-            # Restate the books PAST the matched line.  Both guards have to
-            # come off: the append-only arms refuse the write, and the books
-            # boundary refuses the state.
-            db.session.execute(db.text(
-                "ALTER TABLE budget.account_openings "
-                "DISABLE TRIGGER ck_books_open_before_movements"
-            ))
-            with append_only_guard_lifted(
-                db.session, "budget.account_openings",
-            ):
-                db.session.add(AccountOpening(
-                    account_id=account.id,
-                    opened_on=early + timedelta(days=1),
-                    opening_equity=Decimal("10.00"),
-                    source_id=ref_cache.account_opening_source_id(
-                        AccountOpeningSourceEnum.USER_DECLARED,
-                    ),
-                ))
-                db.session.commit()
-            db.session.execute(db.text(
-                "ALTER TABLE budget.account_openings "
-                "ENABLE TRIGGER ck_books_open_before_movements"
-            ))
-            db.session.commit()
-
-            with pytest.raises(RuntimeError) as caught:
-                self._revision()._reject_existing_violations(
-                    db.session.connection(),
-                )
-
-            message = str(caught.value)
-            assert "cannot install the matched-line books boundary" in message
-            # The operator needs the ACCOUNT, its books day and the offending
-            # line -- the two ways out are theirs to choose between.
-            assert f"account {account.id}" in message
-            assert "Census Offender" in message
-            assert early.isoformat() in message
-
-    @pytest.mark.usefixtures("seed_user")
-    def test_the_refusal_hands_over_a_query_that_still_runs(self):
-        """FIRING CONTROL for a diagnostic that dies with its transaction.
-
-        ``migrations/env.py`` wraps the whole chain in ONE transaction, so the
-        ``RuntimeError`` rolls back the ``CREATE FUNCTION budget.books_hold``
-        this revision issued moments earlier -- on every retry.  The message
-        therefore may not name that function: an operator pasting it into psql
-        would get ``function budget.books_hold(date, date) does not exist``,
-        which is a dead end dressed as a diagnostic.
-        """
-        source = (
-            _MIGRATIONS
-            / "d1f6a83c9e47_a_matched_bank_line_cannot_predate_the_books.py"
-        ).read_text()
-        raise_block = source[source.index("raise RuntimeError("):]
-        message_text = raise_block[:raise_block.index("\n    )")]
-
-        assert "budget.books_hold" not in message_text, (
-            "the refusal hands the operator a query calling a function its "
-            "own rollback removes"
-        )
-        assert "posted_on <=" in message_text
+    assert "budget.books_hold" not in message_text, (
+        "the refusal hands the operator a query calling a function its "
+        "own rollback removes"
+    )
+    assert "posted_on <=" in message_text

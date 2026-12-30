@@ -1,46 +1,31 @@
 """
-Tests for a transfer's settled figure: its ONE home, stated and released.
+Tests for a transfer's settled figure: what its one event says moved, and gone with it.
 
-Plan step ``balance:X-bi-6-4d-2``'s 4d-4 half (rulings **R-BAL365**,
-**R-BAL366**).  A settled transfer stores what its money moved and who wrote
-the figure on the TRANSFER (``settled_figure`` / ``settled_figure_source_id``),
-written by the status seam's Transfer arm alone.  These cases grade the
-figure's lifetime at the stored columns, through the service doors: stated by
-a settle and a correction, ``0.00`` for a close of nothing, and released when
-the payment is undone (step#6229; R-BAL365 for a close of nothing: "Reverting a
-$0.00 close clears it, so a re-settle re-prices").
+Rulings **R-BAL365**, **R-BAL366**.  These cases grade the figure's lifetime
+through the service doors: said by a settle and a correction, ``0.00`` for a
+close of nothing, and gone when the payment is undone (step#6229; R-BAL365 for a
+close of nothing: "Reverting a $0.00 close clears it, so a re-settle
+re-prices").
 """
 
 from decimal import Decimal
 
-from sqlalchemy import text
-
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
+from app.models.transfer import Transfer
 from app.services import transfer_service
 from tests._events import Plan, events_of
 from tests._test_helpers import (
     create_savings_account,
     create_settled_transfer,
-    typed,
 )
 
 
-def _stored(transfer_id):
-    """Return a transfer's stored ``(settled_figure, source member)``, read off the columns."""
-    figure, source_id = db.session.execute(
-        text(
-            "SELECT settled_figure, settled_figure_source_id "
-            "FROM budget.transfers WHERE id = :t"
-        ),
-        {"t": transfer_id},
-    ).one()
-    members = {
-        ref_cache.movement_figure_source_id(member): member
-        for member in MovementFigureSourceEnum
-    }
-    return figure, (None if source_id is None else members[source_id])
+def _figure(transfer_id):
+    """Return what a transfer says its money moved, read again from the database."""
+    db.session.expire_all()
+    return db.session.get(Transfer, transfer_id).settled_figure
 
 
 def _moved(transfer_id):
@@ -70,34 +55,28 @@ def _move(transfer_id, user_id, member, **kwargs):
 
 
 class TestTheFigureIsStatedOnce:
-    """A settle and a correction state the figure and who wrote it, on the transfer."""
+    """A settle and a correction state the figure."""
 
     def test_a_settle_then_a_typed_correction(self, app, seed_user, seed_periods):
-        """``$120.00`` resolved at the settle; ``$118.40`` typed after the correction."""
+        """``$120.00`` at the settle; ``$118.40`` after the correction."""
         with app.app_context():
             xfer_id = _settled(seed_user, seed_periods)
-            assert _stored(xfer_id) == (
-                Decimal("120.00"), MovementFigureSourceEnum.RESOLVED,
-            )
+            assert _figure(xfer_id) == Decimal("120.00")
             transfer_service.update_transfer(
-                xfer_id, seed_user["user"].id, figure=typed(Decimal("118.40")),
+                xfer_id, seed_user["user"].id, figure=Decimal("118.40"),
             )
             db.session.commit()
-            assert _stored(xfer_id) == (
-                Decimal("118.40"), MovementFigureSourceEnum.TYPED,
-            )
+            assert _figure(xfer_id) == Decimal("118.40")
 
     def test_a_close_of_nothing_stores_zero(self, app, seed_user, seed_periods):
-        """A typed ``$0.00`` stores ``0.00`` and who typed it, with no record either side."""
+        """A typed ``$0.00`` reads ``0.00``, with nothing moved on either side."""
         with app.app_context():
             xfer_id = _settled(seed_user, seed_periods)
             transfer_service.update_transfer(
-                xfer_id, seed_user["user"].id, figure=typed(Decimal("0")),
+                xfer_id, seed_user["user"].id, figure=Decimal("0"),
             )
             db.session.commit()
-            assert _stored(xfer_id) == (
-                Decimal("0.00"), MovementFigureSourceEnum.TYPED,
-            )
+            assert _figure(xfer_id) == Decimal("0.00")
             assert not _moved(xfer_id)
 
 
@@ -107,7 +86,7 @@ class TestAnUndo:
     def test_an_undo_clears_a_typed_figure_and_the_next_settle_books_the_plan(
         self, app, seed_user, seed_periods,
     ):
-        """Typed ``$118.40``, undone: no figure, no record; paid again: the plan's ``$120.00``.
+        """Typed ``$118.40``, undone: no figure, nothing moved; paid again: ``$120.00``.
 
         step#6229's first Decision.  A revert kept the ``$118.40`` and the
         re-settle booked it again until then (ruling R-BAL61).
@@ -116,16 +95,14 @@ class TestAnUndo:
             user_id = seed_user["user"].id
             xfer_id = _settled(seed_user, seed_periods)
             transfer_service.update_transfer(
-                xfer_id, user_id, figure=typed(Decimal("118.40")),
+                xfer_id, user_id, figure=Decimal("118.40"),
             )
             db.session.commit()
             _move(xfer_id, user_id, StatusEnum.PROJECTED)
-            assert _stored(xfer_id) == (None, None)
+            assert _figure(xfer_id) is None
             assert not _moved(xfer_id)
             _move(xfer_id, user_id, StatusEnum.DONE)
-            assert _stored(xfer_id) == (
-                Decimal("120.00"), MovementFigureSourceEnum.RESOLVED,
-            )
+            assert _figure(xfer_id) == Decimal("120.00")
             assert _moved(xfer_id)
 
     def test_a_reverted_close_of_nothing_is_cleared_and_reprices(
@@ -136,19 +113,16 @@ class TestAnUndo:
         Ruling **R-BAL365**'s own sentence: "Reverting a $0.00 close clears
         it, so a re-settle re-prices at $500.00, as today" (here the plan is
         ``$120.00``).  A figure kept across this revert would be honoured by
-        the re-settle as a TYPED ``$0.00`` -- a payment the owner withdrew
-        re-booked at nothing.
+        the re-settle: a payment the owner withdrew, re-booked at nothing.
         """
         with app.app_context():
             user_id = seed_user["user"].id
             xfer_id = _settled(seed_user, seed_periods)
             transfer_service.update_transfer(
-                xfer_id, user_id, figure=typed(Decimal("0")),
+                xfer_id, user_id, figure=Decimal("0"),
             )
             db.session.commit()
             _move(xfer_id, user_id, StatusEnum.PROJECTED)
-            assert _stored(xfer_id) == (None, None)
+            assert _figure(xfer_id) is None
             _move(xfer_id, user_id, StatusEnum.DONE)
-            assert _stored(xfer_id) == (
-                Decimal("120.00"), MovementFigureSourceEnum.RESOLVED,
-            )
+            assert _figure(xfer_id) == Decimal("120.00")

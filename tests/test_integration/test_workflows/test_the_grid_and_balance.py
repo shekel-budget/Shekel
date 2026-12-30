@@ -32,7 +32,6 @@ from app.models.amount_ownership import AmountOwnership
 from app.utils.balance_predicates import is_projected
 from tests._test_helpers import (
     make_its_typed_balance_set_it,
-    typed,
     make_cadence_rule,
     make_every_period_rule,
     one_off_row_of,
@@ -356,7 +355,7 @@ class TestFullBudgetWorkflow:
                 datetime(2026, 1, 2, 17, tzinfo=timezone.utc), tick=False,
             ):
                 transaction_service.settle_transaction(
-                    txn1, submitted=typed(Decimal("1195.00")),
+                    txn1, submitted=Decimal("1195.00"),
                 )
                 db.session.commit()
 

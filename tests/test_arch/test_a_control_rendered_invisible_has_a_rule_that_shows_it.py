@@ -5,8 +5,8 @@ Plan step **bank_import:X-gj-1b**.
 What the property is
 --------------------
 
-The Reconcile page renders two families of control that a browser cannot see
-until something else acts:
+The Reconcile page renders controls that a browser cannot see until something
+else acts:
 
 * **scripted-only controls** -- the page footer's keyboard hints and the
   panel's Close.  Both are emitted with ``hidden``, because the affordance
@@ -17,6 +17,9 @@ until something else acts:
 * **the panel's primary button** -- one per OPEN verb, all `display: none`
   until the verb radio its tab belongs to is checked.
   ``static/css/reconcile.css`` reveals the right one;
+* **what says a card's ACT** -- the pressed control on its summary and the
+  panel's sentence, one per OPEN verb, all `display: none` until the card's
+  act is that verb (step#1928);
 * **the merchant-rule control's new-envelope fields** (plan step
   ``bank_import:X-gj-1c``, finding **N-403**) -- the name and category boxes
   that belong to ONE option of the answer select, `display: none` until that
@@ -237,6 +240,52 @@ class TestThePanelsPrimaryButtonHasARuleThatShowsIt:
                 f"the page renders a {verb!r} button and reconcile.css carries "
                 f"no rule that shows it, so that verb's tab offers nothing"
             )
+
+
+class TestWhatSaysACardsActHasARuleThatShowsIt:
+    """ruling#7666: a card says what Apply will do with it, by CSS over its own act.
+
+    With no rule for a verb, a card edited into it shows neither its OK nor what
+    stands in the OK's place, and Apply still does it.
+    """
+
+    @staticmethod
+    def _verbs(page, marker, attribute):
+        """Return the verb of every tag of *page* carrying *marker*, off *attribute*."""
+        found = (
+            re.search(rf'{attribute}="([a-z]+)"', tag)
+            for tag in _TAG.findall(page) if marker in tag
+        )
+        return {one.group(1) for one in found if one}
+
+    @pytest.mark.parametrize("name", ("rec-told", "rec-will"))
+    def test_the_page_draws_one_for_every_act(self, auth_client, seed_user, name):
+        """The pairing is by the verb's value, so each act has a sign of its own."""
+        page = _reconcile_page(auth_client, seed_user)
+
+        acts = self._verbs(page, "data-rec-act", "value")
+        assert len(acts) > 1, "the page draws no card with two acts to choose from"
+        assert self._verbs(page, name, "data-verb") == acts
+
+    @pytest.mark.parametrize(("name", "scope"), [
+        ("rec-told", r'\[data-rec-act\]\[value="{verb}"\]:checked\s*~\s*'),
+        ("rec-will", r'\.rec-card:has\(\[data-rec-act\]\[value="{verb}"\]:checked\)\s+'),
+    ])
+    def test_the_stylesheet_hides_them_all_and_shows_the_acts_own(
+        self, auth_client, seed_user, name, scope,
+    ):
+        """`display: none` for the class, and a rule for every verb the page draws."""
+        page = _reconcile_page(auth_client, seed_user)
+        css = _RECONCILE_CSS.read_text(encoding="utf-8")
+
+        verbs = self._verbs(page, name, "data-verb")
+        assert verbs, "no verb was rendered, so this arm grades nothing"
+        assert re.search(rf"\.{name}\b[^{{}}]*\{{\s*display:\s*none", css)
+        for verb in sorted(verbs):
+            assert re.search(
+                scope.format(verb=verb) + rf'\.{name}\[data-verb="{verb}"\]'
+                r'[^{}]*\{\s*display:\s*(?!none)', css,
+            ), f"no rule of reconcile.css shows {name} on a card whose act is {verb!r}"
 
 
 def _merchants_page(auth_client, seed_user):

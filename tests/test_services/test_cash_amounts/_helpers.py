@@ -75,9 +75,9 @@ def _envelope(db_session, seed_user, period, estimated, entries=()):
     The shared setup for the reservation tests.  Each moved test built ~50
     lines of template + transaction + entry construction inline and then
     re-queried with ``selectinload``; the re-query is not reproduced because
-    the rule under test reads ``txn.entries`` through the relationship
+    the rule under test reads ``txn.shares`` through the relationship
     descriptor, which resolves either way -- a property
-    ``test_the_reservation.py``'s :class:`TestTheEntriesRelationshipIsNotASeam`
+    ``test_the_reservation.py``'s :class:`TestTheSharesRelationshipIsNotASeam`
     pins explicitly rather
     than leaving it implied in 18 setups.
 

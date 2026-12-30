@@ -26,7 +26,7 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from app.services import transfer_service
 from app.services.money_moved import moved_on, payment_of, share_of
-from app.services.statement_match import accept_match, release_match
+from app.services.statement_match import release_match
 from app.services.transfer_legs import leg_of
 from tests._card_charges import post_charge
 from tests._card_payments import (
@@ -41,9 +41,8 @@ from tests._card_terms import a_visa
 from tests._cards import add_savings
 from tests._events import match_on, matched, unmatched
 from tests._made_transfers import make_transfer
-from tests._match_submission import a_submission
 from tests._recurring_items import row_answering
-from tests._review_pass import a_scope, accepted_acts
+from tests._review_pass import accepted_acts
 from tests._statement_rows import a_bank_line, a_sighting, an_import
 from tests._test_helpers import (
     an_entered_day,
@@ -244,20 +243,6 @@ class TestAPaymentTheLinePays:
 
         assert _owes(seed_user, card, 17, 18, 22) == ["1000.00", "0.00", "0.00"]
 
-    def test_two_lines_for_one_payment(self, seed_user, seed_periods, card):
-        """$150.00 sent Jan 16 and $50.00 sent Jan 18, posted 18 and 19: sent by the first."""
-        payment = one_off_payment(seed_user, card, seed_periods[1], "200.00", _JAN[17])
-        true_up_card(card, "800.00", _JAN[17])
-        lines = [
-            _line(seed_user, card, sent=16, posted=18, amount="150.00"),
-            _line(seed_user, card, sent=18, posted=19, amount="50.00"),
-        ]
-        scope = a_scope(seed_user, card)
-        accept_match(a_submission(scope, lines=lines, transfers=[payment]), scope)
-        db.session.commit()
-
-        assert _owes(seed_user, card, 17, 19, 22) == ["800.00", "800.00", "800.00"]
-
     def test_one_the_transfer_button_makes(self, seed_user, card):
         """Not in the app until its line is pressed: dated Jan 18 by the bank, not by a plan."""
         true_up_card(card, "800.00", _JAN[17])
@@ -293,7 +278,10 @@ def test_an_account_that_is_no_card_goes_by_its_bank(seed_user, seed_periods):
 
 
 def test_the_lines_are_read_once_for_every_payment(seed_user, seed_periods, card):
-    """One query for the card's two payments, and none for the account that paid them."""
+    """One query for the card's two payments, and one for the account that paid them.
+
+    And one beside it on each for what moved under a bill or an envelope.
+    """
     for sent, amount in ((16, "200.00"), (17, "150.00")):
         payment = one_off_payment(seed_user, card, seed_periods[1], amount, _JAN[17])
         settle_payment(payment, _JAN[17])
@@ -301,9 +289,9 @@ def test_the_lines_are_read_once_for_every_payment(seed_user, seed_periods, card
     scenario_id = seed_user["scenario"].id
 
     def lines_read(account):
-        """``(days a balance has each payment from, queries that load bank lines)``.
+        """``(days a balance has each payment from, queries that read bank lines)``.
 
-        The records' own SELECT reads a matched line's day and amount and loads none.
+        The records' own SELECT reads a matched line's day and amount, for all of them at once.
         """
         db.session.expire_all()
         account_id = account.id
@@ -312,8 +300,8 @@ def test_the_lines_are_read_once_for_every_payment(seed_user, seed_periods, card
         )
         return (
             [share.side.in_balances_from for share in shares if not share.is_purchase],
-            sum("AS budget_bank_statement_lines_id" in sql for sql, _ in statements),
+            sum("budget.bank_statement_lines" in sql for sql, _ in statements),
         )
 
-    assert lines_read(card) == ([_JAN[3], _JAN[16], _JAN[17]], 1)
-    assert lines_read(seed_user["account"])[1] == 0
+    assert lines_read(card) == ([_JAN[3], _JAN[16], _JAN[17]], 2)
+    assert lines_read(seed_user["account"])[1] == 2

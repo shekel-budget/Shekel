@@ -10,13 +10,12 @@ from app.models.statement_line_skip import StatementLineSkip
 from app.services.statement_match import REGISTER_LIMIT, skip_line
 from tests._events import matches
 from tests._filed_lines import an_envelope, an_unexplained_outflow
-from tests._statement_forms import reconcile_form_fields
+from tests._statement_forms import pressing, reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes._reconcile_page import (
     a_skipped_line,
     a_swipe_a_rule_files,
     unskip_url,
-    choosing,
     press_apply,
     reconcile_page,
     reconcile_url,
@@ -265,11 +264,11 @@ class TestTheSkippedTabIsWhereASkipIsFoundAndUndone:
         # is an ENDPOINT NAME that ``url_for`` never renders -- the bytes carry
         # the path, which is this page's own GET URL -- ``data-rec-sweep`` is
         # already withheld for every tab but the inbox by ``reconcile_page``,
-        # and ``name="ok"`` is unreachable because rendering ``line_card`` over
+        # and a card's own act is unreachable because rendering ``line_card`` over
         # a ``SkipCard`` raises on the undefined ``card.line`` and ``reconcile_page``'s
         # own status assertion fires first.
         assert "data-rec-form" not in page
-        assert "data-rec-ok-count" not in page
+        assert "data-rec-apply" not in page
 
     def test_an_empty_tab_renders_no_card_and_no_undo_prose(self, auth_client, seed_user):
         """The empty state, and no paragraph about a control nothing draws.
@@ -451,18 +450,16 @@ class TestTheSKIPVerbIsPressableFromTheRenderedPage:
     ``skips`` list and ``skip_line``'s door have no compile-time relationship,
     so this scrapes the page and posts exactly what a browser would.
 
-    **The verb radio is the act**, which is what makes the scrape meaningful
-    here: the four tabs are one radio group per card, so leaving a card on
-    SKIP and ticking OK is the whole submission -- there is no destination and
+    Pressing SKIP's button is the whole submission -- there is no destination and
     no row list to pick, because a skip takes no argument.
     """
 
     def test_the_page_renders_a_selectable_skip_radio(self, auth_client, seed_user):
         """FIRING CONTROL for the two cases below.
 
-        Both post ``verb-<line>=skip`` through :func:`choosing`, which is what
-        clicking the SKIP tab does; if the template stopped rendering that
-        radio they would be hand-picked payloads no browser could produce --
+        Both post ``act-<line>=skip`` through :func:`pressing`, which is what
+        going to the SKIP tab and pressing its button does; if the template
+        stopped rendering either they would be hand-picked payloads no browser could produce --
         the defect ``press_apply`` exists to refuse, and the one that left a primary
         control dead on 31 of 248 cards.
 
@@ -477,11 +474,12 @@ class TestTheSKIPVerbIsPressableFromTheRenderedPage:
 
         page = reconcile_page(auth_client, seed_user)
 
-        assert f'id="verb-{line.id}-skip"' in page, (
+        assert f'id="tab-{line.id}-skip"' in page, (
             "the card renders no SKIP tab, so nothing below posts what a "
             "browser would"
         )
-        assert (f"verb-{line.id}", "add") in reconcile_form_fields(page), (
+        assert f'id="act-{line.id}-skip"' in page, "SKIP's button has nothing to press"
+        assert (f"tab-{line.id}", "add") in reconcile_form_fields(page), (
             "the card does not open on ADD, so switching to SKIP is not what "
             "the two cases below are simulating"
         )
@@ -491,12 +489,10 @@ class TestTheSKIPVerbIsPressableFromTheRenderedPage:
         _, line = a_swipe_a_rule_files(seed_user)
         transactions_before = db.session.query(Transaction).count()
         page = reconcile_page(auth_client, seed_user)
-        fields = choosing(
-            reconcile_form_fields(page), f"verb-{line.id}", "skip",
-        )
 
         response = press_apply(
-            auth_client, seed_user, fields + [("ok", str(line.id))], page,
+            auth_client, seed_user,
+            pressing(reconcile_form_fields(page), line.id, "skip"), page,
         )
 
         assert response.status_code == 200
@@ -517,13 +513,13 @@ class TestTheSKIPVerbIsPressableFromTheRenderedPage:
         """
         _, line = a_swipe_a_rule_files(seed_user)
         page = reconcile_page(auth_client, seed_user)
-        fields = choosing(
-            reconcile_form_fields(page), f"verb-{line.id}", "skip",
+        press_apply(
+            auth_client, seed_user,
+            pressing(reconcile_form_fields(page), line.id, "skip"), page,
         )
-        press_apply(auth_client, seed_user, fields + [("ok", str(line.id))], page)
 
         inbox = reconcile_page(auth_client, seed_user)
-        assert f"verb-{line.id}" not in inbox, (
+        assert f"act-{line.id}" not in inbox, (
             "the skipped line is still being asked about on the inbox"
         )
         assert _skipped_tab_count(inbox) == 1

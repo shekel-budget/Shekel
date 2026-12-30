@@ -351,7 +351,7 @@ class TestTheUndoPress:
         stale = undo_button(_popover(auth_client, row.id))
         line = _matched_on_the_card(seed_user, card, row)
 
-        with LogCapture("app.services.status_seam._covering") as cap:
+        with LogCapture("app.services.status_seam._payment") as cap:
             response = stale.press(auth_client)
 
         refused(response, "To do that, undo the match first.")

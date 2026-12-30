@@ -10,7 +10,7 @@ an override or a rule-less envelope, which it counts.  Plan step
 on 2026-09-29, closed the deletion before this step began: the lock
 classifier calls a paycheck holding any payment or purchase
 ``HOLDS_MOVEMENT`` -- a hard lock, ahead of the discard count, so no
-confirmation reaches it -- and ``fk_transaction_entries_transaction_id`` no
+confirmation reaches it -- and ``fk_financial_event_shares_plan`` no
 longer cascades.  Measured on dev ``5b6a18f1``, all seven were refused and
 deleted nothing.  :class:`TestPC524AllSevenAreRefused` keeps them, through
 the routes, posting what the forms emit.

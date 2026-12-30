@@ -20,7 +20,8 @@ the ceiling on its own.
 a purchase into a container the owner picks between, or records an income row
 against no container at all -- two doors, two controls -- so
 :class:`AddTab` names WHICH, and no template asks a bank line's sign.  MATCH
-offers rows, which its pane asks for itself (:class:`MatchCandidates`).
+offers rows, which its pane asks for itself (:class:`MatchCandidates`), and
+:class:`MatchTab` holds what the card knows of it before then.
 TRANSFER offers the accounts the money may have moved to or from
 (:class:`~._transfer_ends.TransferTab`, task#5274 of step#5047).  SKIP has a
 door that takes no ARGUMENT (plan step ``bank_import:X-gj-4b``), so it carries
@@ -71,6 +72,7 @@ from typing import TYPE_CHECKING
 
 from ._creations import NEW_ENVELOPE
 from ._rules import is_inflow
+from ._sentence import for_added_income
 from ._verbs import Verb, VerbOffer
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
@@ -85,6 +87,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._placement import Placement
     from ._reads import ReviewSet
     from ._scope import ReviewScope
+    from ._sentence import Span
     from ._subjects import CandidateRow
     from ._submission import ReviewedRow
     from ._transfer_ends import TransferTab
@@ -288,6 +291,16 @@ class AddTab:
         return _SEPARATE_WORDS[self.act]
 
     @property
+    def says(self) -> "tuple[Span, ...] | None":
+        """Return what the card says once ADD is its act and there is nothing to pick.
+
+        Returns:
+            The spans for money coming in; ``None`` for a purchase, whose sentence is
+            its envelope's (:func:`~._said.said_of_each_pick`).
+        """
+        return None if self.records_a_purchase else for_added_income(self)
+
+    @property
     def records_a_purchase(self) -> bool:
         """Return whether ADD would file a purchase into a container.
 
@@ -359,6 +372,31 @@ class AddTab:
 
 
 @dataclass(frozen=True)
+class MatchTab:
+    """What the panel's MATCH tab holds for one line, before its rows are asked for.
+
+    **No ROW is here but a suggestion's.**  It carried every candidate until plan
+    step ``bank_import:X-gj-1b``: they were derived for all 248 of the developer's
+    cards and rendered on none, since the pane is fetched when its tab is first
+    shown and asks :class:`MatchCandidates` for itself.
+
+    Attributes:
+        proposal: The match a tier offers for this line
+            (:class:`~._offers.MatchProposal`), or ``None``.  Its rows arrive
+            TICKED, which is ruling **R-HS**'s justified pre-fill.
+        asks: Whether :attr:`proposal` pays a card and waits to be told whether
+            the card's balance already had it
+            (:func:`~._payment_asks.proposals_that_ask`, ruling#6760).
+        came_back: Whether the last press refused this line's MATCH and its pane
+            is drawn again as it was left (:mod:`._opened_panes`).
+    """
+
+    proposal: "MatchProposal | None" = None
+    asks: bool = False
+    came_back: bool = False
+
+
+@dataclass(frozen=True)
 class VerbPanel:
     """The opened card: all four verbs, and what each of them offers.
 
@@ -380,33 +418,17 @@ class VerbPanel:
             nothing (:attr:`~._bars.BarredLine.answer_door`).
         add: What ADD offers (:class:`AddTab`), or ``None`` where this line's
             mechanism offers no ADD act at all.
-        proposal: The match a tier offers for this line
-            (:class:`~._offers.MatchProposal`), or ``None``.  Its rows arrive
-            TICKED, which is ruling **R-HS**'s justified pre-fill.
-
-            **It carried a ``MatchTab`` holding this plus the card's candidate
-            ROWS until plan step ``bank_import:X-gj-1b``.**  Those rows were
-            derived for all 248 of the developer's cards and rendered on none:
-            the panel's row list is lazy-loaded, so the fragment asks
-            :class:`MatchCandidates` for itself and the card never needed
-            them.  Deleting the field left the tab a one-field wrapper, so the
-            wrapper went too -- what MATCH offers that is a fact about the
-            LINE is exactly this one thing, and the rest is a fact about the
-            PASS that the pane reads directly.
+        match: What MATCH holds (:class:`MatchTab`), which every line has.
         transfer: What TRANSFER offers (:class:`~._transfer_ends.TransferTab`),
             or ``None`` where the verb is shut for this line.
-        proposal_asks: Whether :attr:`proposal` pays a card and waits to be told
-            whether the card's balance already had it
-            (:func:`~._payment_asks.proposals_that_ask`, ruling#6760).
     """
 
     offers: "tuple[VerbOffer, ...]"
     notes: "tuple[str, ...]"
     answer_door: "str | None"
     add: "AddTab | None"
-    proposal: "MatchProposal | None"
+    match: MatchTab
     transfer: "TransferTab | None"
-    proposal_asks: bool = False
 
     def offer_for(self, verb: Verb) -> VerbOffer:
         """Return this line's offer for one verb.

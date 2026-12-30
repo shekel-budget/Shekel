@@ -200,7 +200,7 @@ def rows_holding_owner_records(existing) -> set[int]:
     **The ENTRIES and the carries are asked in ONE query, not one per row.**
     A regeneration considers every future row of a template -- 505 of them
     across the live templates on a production clone -- so reading
-    ``row.entries`` in the classifier would issue a query per row on the hot
+    each row's purchases in the classifier would issue a query per row on the hot
     path of every template edit.
 
     **The entries are the whole answer for money that MOVED, and that is
@@ -212,13 +212,12 @@ def rows_holding_owner_records(existing) -> set[int]:
 
     **A STATEMENT LINK counts too, and it needs no condition of its own** --
     which plan step R10-b measured, correcting what R10-a's own adversarial
-    review concluded here.  A link is on an entry
-    (``transaction_entries.reconciled_by_id``; the row's own copy of its
-    payment's went at step#6236), and the query above holds every row that has
-    one.  R10-b's argument was about the ACCOUNT-MOVE half of the retention
-    rule -- a link is scoped by account, so a linked row must not be moved --
-    and that half is retired for this engine at plan step
-    ``credit_card:CC-5-2`` (ruling **R-CC36**): a moved row LEAVES its purchases where
+    review concluded here.  A link is on what moved
+    (``financial_event_sides.in_balance_id`` and ``match_id``), and the query above holds every
+    row that has one.  R10-b's argument was about the ACCOUNT-MOVE half of the retention rule
+    -- a link is scoped by account, so a linked row must not be moved -- and that half is
+    retired for this engine at plan step ``credit_card:CC-5-2`` (ruling **R-CC36**): a moved
+    row LEAVES its purchases where
     their money moved -- a `$60` card swipe stays on the card when its Groceries envelope
     moves from Checking to Second Checking -- and a purchase's link is scoped by the
     PURCHASE's own account, which its row moving never touches.  What this set still

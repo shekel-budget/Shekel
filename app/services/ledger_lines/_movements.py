@@ -2,8 +2,8 @@
 
 **The movement rule, stated once for the worked-out read**
 (task#2526).  Every dated movement -- a purchase
-the bank was seen to take, a bill's or a paycheck's covering movement, a
-transfer side's record -- books ONE balanced pair: its cash leg on the
+the bank was seen to take, a bill's or a paycheck's payment, a
+transfer's side -- books ONE balanced pair: its cash leg on the
 account its money moved through, and its counter leg on its PARENT's category
 line (in the parent's class) or, for a transfer leg, on the owner's Transfers
 in transit (rulings **R-FM**, **R-BAL35**, **R-BAL45**, **R-BAL101**).
@@ -100,15 +100,15 @@ def purchase_target(share: Share) -> dict[ChartKey, Decimal]:
     writer's private ``_posting_purchases._purchase_target`` until
     task#2526 moved it here, beside the read that sums it.
     A purchase against an envelope books ``{cash: -amount, category:
-    +amount}`` exactly as it did; a paycheck's covering movement books
+    +amount}`` exactly as it did; a paycheck's payment books
     ``{cash: +amount, category: -amount}`` into an INCOME-class counter
     account.  The direction was spelled here as ``-amount`` until that step,
     so an income parent could not be covered before it.
 
     **The counter leg is dispatched by the PARENT's shape, and that is the
     whole of what a transfer adds** (plan step ``balance:X-bi-6-3``, rulings
-    **R-BAL45** and **R-BAL101**).  A transfer LEG's covering movement
-    books its cash leg on the movement's account -- ``-figure`` on the
+    **R-BAL45** and **R-BAL101**).  A transfer's side
+    books its cash leg on its own account -- ``-figure`` on the
     from-side, ``+figure`` on the to-side, the side the leg's (leaf
     ``X-bi-6-4a``; the shadow's type through ``X-bi-6-3``), through the same
     producer -- against the owner's Transfers-in-transit

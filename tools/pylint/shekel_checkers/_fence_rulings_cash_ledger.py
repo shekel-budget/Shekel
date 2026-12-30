@@ -262,7 +262,7 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # (``settled_cash_leg`` -- the SETTLED per-row rule, plan step X-a, moved
     # here from ``posting_service._signed_cash_leg`` -- stood here as a
     # non-producer until plan step ``balance:X-bi-4a`` deleted it under
-    # ruling **R-BAL81**: a settled row is worth what its covering movement
+    # ruling **R-BAL81**: a settled row is worth what its payment
     # moves, ``money_moved.payment_of``, and the walk and the ledger
     # read movements alone.  The two terms below outlive it for the reconcile
     # panel.)

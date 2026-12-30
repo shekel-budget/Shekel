@@ -5,7 +5,7 @@ Shekel Budget App -- Undo payment takes the row off the card (task#3055, task#65
 (task#2929), stored Paid with its payment on the card and drawn Credit
 (task#3054).  Undo payment says no such payment was made, so it sets the row
 back to Projected and the status seam takes its payment away
-(``status_seam._covering._undo_payment``, step#6229; it kept the payment and
+(``status_seam._payment._undo_payment``, step#6229; it kept the payment and
 moved it onto the row's own account until then): a later Paid leaves
 checking, and a later Credit puts it back on the card.  It was "Undo CC", a
 verb of its own for a row on a card, until task#6502; a row paid from checking
@@ -33,10 +33,10 @@ from app.services.ledger_lines import linked_key
 from tests._card_payments import checking_and_card
 from tests._card_terms import a_visa
 from tests._cards import DRAWN_CREDIT, DRAWN_PAID
-from tests._events import WhoSaid, event, event_of, events_of, payment_of, share_for
+from tests._events import event, event_of, events_of, payment_of
 from tests._ledger_reads import ledger_net
 from tests._reconcile_ticks import panel_of, tick_and_save
-from tests._test_helpers import an_entered_day, typed
+from tests._test_helpers import an_entered_day
 from tests._typed_balances import true_up_card
 from tests.test_services.test_credit_puts_the_row_on_the_card import _groceries, _press
 
@@ -148,7 +148,7 @@ class TestUndoPaymentTakesTheRowOffTheCard:
         row = _press(_groceries(seed_user, seed_periods[0]))
         transaction_service.apply_requested_status(
             row, row.status_id,
-            stated=transaction_service.StatedRecord(figure=typed(Decimal("812.00"))),
+            stated=transaction_service.StatedRecord(figure=Decimal("812.00")),
         )
         db.session.commit()
 
@@ -158,7 +158,6 @@ class TestUndoPaymentTakesTheRowOffTheCard:
         assert (payment.side.account_id, payment.amount) == (
             seed_user["account"].id, _EIGHT_HUNDRED,
         )
-        assert share_for(payment, row).said_by is WhoSaid.PLAN
         assert checking_and_card(seed_user, card, _JAN_10, _JAN_10) == (Decimal("200.00"), _ZERO)
 
     def test_a_payment_the_cards_statement_cleared_is_taken_away(

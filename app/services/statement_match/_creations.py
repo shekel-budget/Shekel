@@ -482,8 +482,7 @@ class CreatedPurchase:  # pylint: disable=too-many-instance-attributes
     -- nothing asks for the container alone.
 
     Attributes:
-        entry_id: The ``budget.transaction_entries`` row now holding the
-            movement.
+        entry_id: The purchase now holding the money (``money_moved.Side.id``).
         transaction_id: The budget line that contains it.
         match_id: The ``budget.statement_matches`` act recording that this line
             IS that purchase, so the line stops being unexplained and a
@@ -495,8 +494,8 @@ class CreatedPurchase:  # pylint: disable=too-many-instance-attributes
         amount: The purchase's own figure, SIGNED -- what the bank took, and
             NEGATIVE for a refund, which is what the bank gave back.  **It
             said POSITIVE until plan step ``bank_import:X-gj-2b-3``**, which
-            was true only while ``ck_transaction_entries_positive_amount``
-            said ``amount > 0``; ruling **bank_import:R-II** relaxed it and
+            was true only while the database refused a negative purchase;
+            ruling **bank_import:R-II** relaxed it and
             :func:`~._create._born_purchase` negates the line unconditionally,
             so an inflow of ``+28.29`` is stored as ``-28.29``.
         records_a_refund: Whether this act filed money ARRIVING (ruling

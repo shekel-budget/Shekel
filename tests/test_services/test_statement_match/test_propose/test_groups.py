@@ -339,7 +339,7 @@ class TestTheGroupSearchSaysWhatItSkipped:
     def test_an_unsettled_purchase_joins_the_day_it_was_made(self):
         """The other kind's window is one day, not a span.
 
-        ``transaction_entries.purchased_on`` is NOT NULL, so a purchase is
+        A purchase always holds the day it was made (``financial_events.occurred_on``), so it is
         never truly undated (ruling **R-FW**): it belongs to the bucket for the
         day it was made and to no other.
         """

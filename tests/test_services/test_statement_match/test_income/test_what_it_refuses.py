@@ -219,9 +219,9 @@ class TestWhichConsentReachesThisDoor:
                 # ``__post_init__`` before anything reads the item.
                 matches=(
                     MatchSubmission(
-                        lines=frozenset({ReviewedLine(
+                        line=ReviewedLine(
                             line_id=1, happened_on=date(2024, 1, 5),
-                        )}),
+                        ),
                         rows=frozenset(),
                     ),
                 ),

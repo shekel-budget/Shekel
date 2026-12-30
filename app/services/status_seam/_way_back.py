@@ -79,7 +79,7 @@ def undo_act(row: StatusBearingRow) -> UndoAct:
     payment, and undoing it takes that away.
 
     Args:
-        row: The settled row or transfer, a row's ``entries`` loaded or
+        row: The settled row or transfer, what moved for a row loaded or
             loadable.
 
     Returns:
@@ -87,7 +87,7 @@ def undo_act(row: StatusBearingRow) -> UndoAct:
     """
     if isinstance(row, Transfer):
         return UndoAct.PAYMENT
-    if not row.covering_movements and (row.tracks_purchases or row.purchases):
+    if not row.payments and (row.tracks_purchases or row.purchases):
         return UndoAct.REOPEN
     return UndoAct.DEPOSIT if row.is_income else UndoAct.PAYMENT
 
@@ -215,7 +215,7 @@ def _zero_is_refused(row: Transaction) -> bool:
     step#1041 refuses $0.00 for every payment, and ends this.
 
     Args:
-        row: The transaction, with ``entries`` loaded or loadable.
+        row: The transaction, what moved for it loaded or loadable.
 
     Returns:
         Whether it is refused.  ``False`` for a row holding no payment, which has none to lose.
@@ -238,8 +238,8 @@ def reject_nothing_moved(row: Transaction, settlement: Optional[Settlement]) -> 
     the page draws no button for it, so the delete is named, with why.
 
     Args:
-        row: The row being written, its status not yet changed, with
-            ``entries`` loaded or loadable.
+        row: The row being written, its status not yet changed, what moved for it
+            loaded or loadable.
         settlement: The record this call writes, or ``None``.
 
     Raises:

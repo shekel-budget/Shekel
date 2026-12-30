@@ -27,7 +27,7 @@ from app.models.statement_import import (
     StatementLineSighting,
 )
 from app.models.statement_line_skip import StatementLineSkip
-from app.models.statement_match import StatementMatchMember
+from app.models.statement_match import StatementMatch
 
 from ._adapters import (
     adapter_for,
@@ -175,14 +175,10 @@ def matches_by_import(account_id: int) -> "dict[int, list[int]]":
     """
     sole = StatementLineSighting.sole_import_of_each_line(account_id)
     rows = (
-        db.session.query(sole.c.import_id, StatementMatchMember.match_id)
-        .join(
-            StatementMatchMember,
-            StatementMatchMember.bank_statement_line_id == sole.c.line_id,
-        )
-        .filter(StatementMatchMember.account_id == account_id)
-        .distinct()
-        .order_by(sole.c.import_id, StatementMatchMember.match_id)
+        db.session.query(sole.c.import_id, StatementMatch.id)
+        .join(StatementMatch, StatementMatch.bank_line_id == sole.c.line_id)
+        .filter(StatementMatch.account_id == account_id)
+        .order_by(sole.c.import_id, StatementMatch.id)
         .all()
     )
     by_import: "dict[int, list[int]]" = {}

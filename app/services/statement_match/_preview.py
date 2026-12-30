@@ -68,7 +68,7 @@ from ._cash_back_lines import leftover_refusal, reject_not_a_redemption
 from ._offers import MatchDays
 from ._payment_asks import DrawnAsks, drawn_asks
 from ._subjects import CandidateRow
-from ._resolve import resolve_lines, resolve_rows
+from ._resolve import resolve_line, resolve_rows
 from ._scope import ReviewScope
 from ._submission import MatchSubmission, ReviewedDifference, as_reviewed
 from ._sides import MatchSides
@@ -253,7 +253,7 @@ class HandTotals:
 
     @property
     def bank(self) -> Decimal:
-        """Return what the ticked statement lines come to, signed."""
+        """Return what the statement line comes to, signed."""
         return self.sides.bank
 
     @property
@@ -286,6 +286,17 @@ class HandTotals:
             which submits no figure and renders none.
         """
         return bool(self.options)
+
+    @property
+    def states_an_act(self) -> bool:
+        """Return whether Apply has a match to record here, agreed to or not.
+
+        Returns:
+            ``False`` where a side has nothing ticked and where the selection is
+            refused whatever the owner picked, neither of which offers a figure to
+            agree to.
+        """
+        return self.remedy in (AGREES, DIFFERS)
 
     @property
     def offers_a_choice(self) -> bool:
@@ -336,7 +347,7 @@ class HandTotals:
 def preview_hand_build(
     submission: MatchSubmission, scope: ReviewScope,
 ) -> HandTotals:
-    """Return what the ticked lines and rows come to, and what Apply would do.
+    """Return what the line and the ticked rows come to, and what Apply would do.
 
     Args:
         submission: What the form currently holds -- the same value
@@ -357,7 +368,7 @@ def preview_hand_build(
     Returns:
         The :class:`HandTotals`.
     """
-    if not submission.line_ids and not submission.rows:
+    if submission.line is None and not submission.rows:
         return HandTotals.untouched()
     # **The consent goes before anything is priced**, so a stale pointer
     # posted with a legal untick is not answered with a refusal written for a
@@ -367,8 +378,8 @@ def preview_hand_build(
     try:
         # **NOT locked**: this is the preview, and a query request runs
         # in a READ ONLY transaction where PostgreSQL refuses every row
-        # lock.  See :func:`~._resolve.load_lines`' ``for_write``.
-        lines = resolve_lines(ticked, scope.account_id, for_write=False)
+        # lock.  See :func:`~._resolve.load_line`'s ``for_write``.
+        line = resolve_line(ticked, scope.account_id, for_write=False)
         rows = resolve_rows(ticked, scope)
     except ValidationError as exc:
         # A line another match has claimed, a line whose day the bank has
@@ -377,8 +388,8 @@ def preview_hand_build(
         # now rather than letting the press discover it.
         return HandTotals.refused(str(exc))
 
-    sides = MatchSides.of(lines, rows)
-    if not lines or not rows:
+    sides = MatchSides.of(line, rows)
+    if line is None or not rows:
         # **One side ticked shows its total and offers NOTHING**, which is the
         # honest answer rather than the empty one: the owner has picked
         # something and the panel says what it comes to, but a match needs both
@@ -408,7 +419,7 @@ def preview_hand_build(
         # would now make the preview refuse every agreeing match.  It would
         # not; the claim was written against a version of the gate that did
         # require a figure at zero, and was not revisited when that changed.)
-        reject_not_a_redemption(lines, rows, scope)
+        reject_not_a_redemption(line, rows, scope)
         reject_unrecordable(rows, sides, sides.difference)
     except ValidationError as exc:
         return HandTotals.refused(str(exc), sides)
@@ -421,12 +432,10 @@ def preview_hand_build(
     # because there is nothing for an owner to consent to, and a non-zero one
     # is the control whose options say what each act would write.
     options = () if not sides.difference else tuple(
-        _options(sides, rows, leftover_refusal(lines, scope)),
+        _options(sides, rows, leftover_refusal(line, scope)),
     )
     # The door's own days, so a question drawn is one the door waits for.
-    asks = drawn_asks(
-        scope, rows, MatchDays.of([line.days for line in lines]), options, submission,
-    )
+    asks = drawn_asks(scope, rows, MatchDays.of(line.days), options, submission)
     if not options:
         return HandTotals(
             sides=sides, remedy=AGREES, asks=asks,

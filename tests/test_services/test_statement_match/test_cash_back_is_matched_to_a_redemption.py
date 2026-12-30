@@ -160,7 +160,7 @@ def _match(seed_user, card, **members):
 def _suggested(seed_user, card, line):
     """Return the subjects the page suggests for *line*, or ``None``."""
     for proposal in review_set(a_scope(seed_user, card)).proposals:
-        if proposal.lines[0].line_id == line.id:
+        if proposal.line.line_id == line.id:
             return [(row.kind, row.row_id) for row in proposal.rows]
     return None
 
@@ -196,7 +196,7 @@ class TestTheMoney:
 
         assert _suggested(seed_user, card, line) is None
         with pytest.raises(ValidationError) as refused:
-            _match(seed_user, card, lines=(line,), transactions=(row,))
+            _match(seed_user, card, line=line, transactions=(row,))
 
         assert str(refused.value) == (
             "This card's statement calls this line cash back, so it can be "
@@ -233,7 +233,7 @@ class TestTheMoney:
             _by_hand(seed_user, card, "10.00", on=_LINE_DAY)
             for _ in range(2)
         )
-        members = {"lines": (line,), "entries": (first, second)}
+        members = {"line": line, "entries": (first, second)}
 
         with pytest.raises(ValidationError) as refused:
             _match(seed_user, card, **members, residual="5.00")
@@ -260,7 +260,7 @@ class TestTheMoney:
         )
 
         with pytest.raises(ValidationError) as refused:
-            _match(seed_user, card, lines=(line,), entries=entries)
+            _match(seed_user, card, line=line, entries=entries)
 
         assert "Put it on one of the rows you ticked." in str(refused.value)
         assert "no category" not in str(refused.value)
@@ -275,7 +275,7 @@ class TestTheMoney:
             for amount in ("10.00", "15.00")
         )
 
-        _match(seed_user, card, lines=(line,), entries=entries)
+        _match(seed_user, card, line=line, entries=entries)
 
         assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("5.00"))
 
@@ -291,7 +291,7 @@ class TestTheMoney:
         scope = a_scope(seed_user, card)
 
         options = statement_match.preview_hand_build(
-            a_submission(scope, lines=(line,), entries=entries), scope,
+            a_submission(scope, line=line, entries=entries), scope,
         ).options
 
         assert [option.corrects is None for option in options] == [
@@ -312,7 +312,7 @@ class TestTheMoney:
         scope = a_scope(seed_user, card)
 
         totals = statement_match.preview_hand_build(
-            a_submission(scope, lines=(line,), transactions=(row,)), scope,
+            a_submission(scope, line=line, transactions=(row,)), scope,
         )
 
         assert totals.options == EMPTY_TUPLE
@@ -348,7 +348,7 @@ class TestARedemptionIsStillItsMatch:
         assert _suggested(seed_user, card, line) == [
             (RowKind.PURCHASE, entry.ref),
         ]
-        _match(seed_user, card, lines=(line,), entries=(entry,))
+        _match(seed_user, card, line=line, entries=(entry,))
 
         assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("5.00"))
 
@@ -399,7 +399,7 @@ class TestARedemptionIsStillItsMatch:
         assert _suggested(seed_user, card, line) == [
             (RowKind.PURCHASE, entry.ref),
         ]
-        _match(seed_user, card, lines=(line,), entries=(entry,))
+        _match(seed_user, card, line=line, entries=(entry,))
 
         assert _reads(seed_user, card) == (Decimal("25.00"), Decimal("5.00"))
 
@@ -416,30 +416,12 @@ class TestARedemptionIsStillItsMatch:
 
         assert _suggested(seed_user, card, line) is None
         with pytest.raises(ValidationError, match='"Water" is not'):
-            _match(seed_user, card, lines=(line,), transactions=(bill,))
+            _match(seed_user, card, line=line, transactions=(bill,))
 
         entry = _by_hand(seed_user, card, "-25.00", on=_LINE_DAY)
         assert _suggested(seed_user, card, line) == [
             (RowKind.PURCHASE, entry.ref),
         ]
-
-    def test_one_cash_back_line_holds_a_match_of_several_to_the_rule(
-        self, seed_user, card,
-    ):
-        """$25.00 of cash back and a $15.00 refund are not one $40.00 income row."""
-        row = _income(seed_user, card, "40.00")
-        lines = (
-            _line(seed_user, card),
-            _line(seed_user, card, "15.00", merchant="Hardware Store"),
-        )
-
-        with pytest.raises(ValidationError) as refused:
-            _match(seed_user, card, lines=lines, transactions=(row,))
-
-        assert str(refused.value).startswith(
-            "This card's statement calls one of these lines cash back, so it "
-            "can be matched only to cash back"
-        )
 
 
 class TestWhatTheMatchTabSays:

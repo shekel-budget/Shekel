@@ -42,8 +42,12 @@
   <div class="card-body">
     {% if outcome.moved_nothing %}
     <p class="mb-0 text-body-secondary">
+      {% if outcome.applied_count %}
       Nothing moved. Everything that was applied confirmed a day you already
       had.
+      {% else %}
+      Nothing was applied.
+      {% endif %}
     </p>
     {% else %}
     <ul class="mb-0 small">

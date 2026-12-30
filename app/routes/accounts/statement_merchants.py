@@ -190,10 +190,10 @@ def _derived(
     Args:
         account: The owned, attached account.
         asked: What this render was asked for.
-        categories: This owner's ACTIVE categories, already read for the open
-            row's picker.  **The one read serves both**, so the phrase a closed
-            row prints and the options its open row offers come from one list
-            rather than two that could disagree inside one render.
+        categories: This owner's ACTIVE categories.  **The one read serves
+            both**, so the phrase a closed row prints and the options its open
+            row offers come from one list rather than two that could disagree
+            inside one render.
 
     Returns:
         The :class:`~app.services.statement_match._directory.MerchantDirectory`.
@@ -210,7 +210,6 @@ def _merchants_context(
     account: Account,
     directory: MerchantDirectory,
     asked: DirectoryAsk,
-    categories: "list[Category]",
     outcome: RuleOutcome | None = None,
 ) -> "dict[str, object]":
     """Assemble what the directory body renders, for the page and the POST.
@@ -231,8 +230,6 @@ def _merchants_context(
         directory: What to render (:func:`_derived`).
         asked: What this render was asked for, so the filter bar, the search
             box and every link on the page carry the view forward.
-        categories: The picker the NEW-ENVELOPE answer needs, in the ordering
-            every category picker in the app shares.
         outcome: What the door did
             (:class:`~._statement_rules.RuleOutcome`), or ``None`` on a plain
             render.  **The door's own value travels whole rather than being
@@ -247,7 +244,6 @@ def _merchants_context(
         "account": account,
         "directory": directory,
         "asked": asked,
-        "categories": categories,
         # **EVERY URL ON THIS PAGE IS BUILT HERE**, which is the rule
         # :func:`~.statement_reconcile._chip_href` states for the same shape:
         # a service may not build a URL, and a template composing one would be
@@ -514,7 +510,7 @@ def statement_merchants(account_id):
         abort(404)
     return render_template(
         "accounts/statement_merchants.html",
-        **_merchants_context(account, directory, asked, categories),
+        **_merchants_context(account, directory, asked),
     )
 
 
@@ -560,9 +556,7 @@ def answer_for_merchant(account_id):
         return designed_error(
             render_template(
                 _BODY,
-                **_merchants_context(
-                    account, before, asked, categories, outcome,
-                ),
+                **_merchants_context(account, before, asked, outcome),
             ),
             400,
         )
@@ -574,7 +568,6 @@ def answer_for_merchant(account_id):
     return render_template(
         _BODY,
         **_merchants_context(
-            account, _derived(account, settled, categories), settled,
-            categories, outcome,
+            account, _derived(account, settled, categories), settled, outcome,
         ),
     )

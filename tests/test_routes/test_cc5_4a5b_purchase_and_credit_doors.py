@@ -35,7 +35,7 @@ from tests._events import event, match_on, matched, purchases_of, undone_by, unm
 from tests._popup_presses import committed, refused
 from tests._statement_forms import ReconcileFormReader
 from tests._statement_rows import a_bank_line, an_import
-from tests._test_helpers import generate_row_of, make_expense_template, typed
+from tests._test_helpers import generate_row_of, make_expense_template
 from tests.test_routes._undo_button import said
 from tests.test_routes.test_cc5_4a3_captions import (
     _claimed,
@@ -65,7 +65,7 @@ def _purchase(seed_user, txn, amount, description):
     """Record a purchase on *txn* through the add door."""
     entry = entry_service.create_entry(
         txn.id, seed_user["user"].id, entry_service.EntryDetails(
-            figure=typed(Decimal(amount)), description=description,
+            figure=Decimal(amount), description=description,
             purchased_on=_day(seed_user),
         ),
     )

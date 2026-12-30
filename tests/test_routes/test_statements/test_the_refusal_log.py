@@ -98,8 +98,7 @@ class TestARefusedReconcilePressIsLogged:
             response = auth_client.post(
                 f"/accounts/{account_id}/statements/reconcile",
                 data={
-                    "ok": str(line.id),
-                    f"verb-{line.id}": Verb.ADD.value,
+                    f"act-{line.id}": Verb.ADD.value,
                     f"destination-{line.id}": NEW_ENVELOPE,
                     f"envelope_name-{line.id}": "Coffee",
                     f"category_id-{line.id}": str(

@@ -25,14 +25,13 @@ Architecture: no Flask imports; reads the row, its payment and the matches namin
 it; mutates through :func:`._undo.undo_payment` only; does not commit.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
-from app.enums import MovementFigureSourceEnum
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
 from app.services.money_moved import explained, payment_of
+from app.services.planned_and_spent import PlannedAndSpent
 from app.services.status_seam import (
-    recorded_settlement,
     reject_an_undo_of_nothing,
     undo_refusal,
 )
@@ -40,7 +39,7 @@ from app.services.transaction_service._undo import undo_payment
 from app.utils.balance_predicates import settled_status_ids
 
 
-def companion_reopen_refusal(txn: Transaction) -> str | None:
+def companion_reopen_refusal(txn: Transaction, money: PlannedAndSpent) -> str | None:
     """Return why a companion may not reopen closed *txn*, or ``None`` where they may.
 
     Asked in this order, what the row itself says first and the queries last:
@@ -63,8 +62,10 @@ def companion_reopen_refusal(txn: Transaction) -> str | None:
     closed again it comes out the same, since its purchases are its record.
 
     Args:
-        txn: A row that is settled, its ``entries`` and ``template`` loaded or
+        txn: A row that is settled, what moved for it and its ``template`` loaded or
             loadable.
+        money: What it was to cost and what was spent on it
+            (``cash_ledger.money_by_key``).
 
     Returns:
         The sentence the card shows and the door refuses with, naming the row, or
@@ -81,9 +82,9 @@ def companion_reopen_refusal(txn: Transaction) -> str | None:
         return (
             f"{txn.name} was closed when its paycheck was carried forward, {theirs}"
         )
-    if not txn.entries:
+    if not txn.shares:
         return f"Nothing is spent in {txn.name}, {theirs}"
-    reason = _payment_refusal(txn)
+    reason = _payment_refusal(txn, money)
     if reason is not None:
         return f"{txn.name} {reason}, {theirs}"
     if undo_refusal(txn) is not None:
@@ -91,7 +92,7 @@ def companion_reopen_refusal(txn: Transaction) -> str | None:
     return None
 
 
-def _payment_refusal(txn: Transaction) -> str | None:
+def _payment_refusal(txn: Transaction, money: PlannedAndSpent) -> str | None:
     """Return what *txn*'s payment says that a companion's press cannot, or ``None``.
 
     Their press names no account and no amount, and shows them no bank balance and
@@ -100,13 +101,15 @@ def _payment_refusal(txn: Transaction) -> str | None:
 
     * **another account**, savings the owner paid it from say.  Never a card:
       Credit takes no envelope (:func:`._credit.mark_as_credit`);
-    * **a figure somebody stated**, where the press books the plan's;
+    * **a figure somebody stated**, where the press books the plan's, so one that is not the
+      plan's (step#7254's Decision);
     * **a tick in a balance the owner typed**, which the undo drops without a word;
     * **a bank line**, whose match only the owner can undo.  The undo of the
       payment refuses it itself (``money_writer._matched``), in words for them.
 
     Args:
         txn: The settled row.
+        money: As :func:`companion_reopen_refusal` takes it.
 
     Returns:
         The clause that follows the row's name, or ``None`` for a row holding no
@@ -121,7 +124,7 @@ def _payment_refusal(txn: Transaction) -> str | None:
         return None
     if payment.side.account_id != txn.account_id:
         return "was paid from another account"
-    if recorded_settlement(txn).source is not MovementFigureSourceEnum.RESOLVED:
+    if money.spent != money.planned:
         return "was closed at an amount somebody entered"
     if payment.side.balance_id is not None:
         return "is counted in a bank balance the account owner typed"
@@ -131,7 +134,7 @@ def _payment_refusal(txn: Transaction) -> str | None:
 
 
 def companion_reopen_refusals(
-    rows: Iterable[Transaction],
+    rows: Iterable[Transaction], money: Mapping[int, PlannedAndSpent],
 ) -> dict[int, str | None]:
     """Return :func:`companion_reopen_refusal` of each closed row in *rows*, by its id.
 
@@ -140,6 +143,8 @@ def companion_reopen_refusals(
 
     Args:
         rows: The rows a companion's page shows.
+        money: What each was to cost and what was spent on it, as the page priced them
+            (``cash_ledger.money_by_key``).
 
     Returns:
         ``{row id: the refusal, or None where they may reopen it}``.
@@ -150,16 +155,17 @@ def companion_reopen_refusals(
     """
     closed = settled_status_ids()
     return {
-        row.id: companion_reopen_refusal(row)
+        row.id: companion_reopen_refusal(row, money[row.id])
         for row in rows if row.status_id in closed
     }
 
 
-def reopen_for_a_companion(txn: Transaction) -> None:
+def reopen_for_a_companion(txn: Transaction, money: PlannedAndSpent) -> None:
     """Reopen *txn* for a companion: the one undo, where it is theirs to press.
 
     Args:
         txn: The row, already proven visible to the companion by the door.
+        money: As :func:`companion_reopen_refusal` takes it.
 
     Raises:
         ValidationError: When *txn* is not closed, or is not theirs to reopen
@@ -168,7 +174,7 @@ def reopen_for_a_companion(txn: Transaction) -> None:
         UnsupportedStateError: From :func:`companion_reopen_refusal`.
     """
     reject_an_undo_of_nothing(txn)
-    refusal = companion_reopen_refusal(txn)
+    refusal = companion_reopen_refusal(txn, money)
     if refusal is not None:
         raise ValidationError(refusal)
     undo_payment(txn)

@@ -105,7 +105,7 @@ class DerivedRowFields(NamedTuple):
             and its purchases STAY where their money moved, each on the
             account of its own (**R-BAL76**).  Through ``CC-5-1`` a row
             holding records was RETAINED on an account move instead, because
-            ``fk_transaction_entries_parent_account`` dragged its purchases
+            a key of the day dragged its purchases
             with it and invalidated any statement link they carried; that key
             is gone and every reader asks the movement's own account, so the
             arm has nothing left to protect.

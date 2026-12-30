@@ -59,7 +59,7 @@ class TestAMatchedPaymentMovesToNoOtherAccount:
                 posted_on=bank_day, description="GROCERIES",
             )
             db.session.commit()
-            _accept(seed_user, checking, [line], [txn])
+            _accept(seed_user, checking, line, [txn])
 
             [match] = matches()
 
@@ -106,7 +106,7 @@ class TestAMatchedPaymentMovesToNoOtherAccount:
                 seed_user, an_import(seed_user), amount="-200.00", posted_on=bank_day,
             )
             db.session.commit()
-            _accept(seed_user, checking, [line], [hotel, other])
+            _accept(seed_user, checking, line, [hotel, other])
             match = match_on(line.id)
             assert match.line_ids == {line.id}
             assert match.event_refs == {_payment(hotel).ref, _payment(other).ref}
@@ -155,7 +155,7 @@ class TestABillWhosePaymentIsMatchedOnAnotherAccountIsNotDeleted:
                 posted_on=bank_day, description="GROCERIES",
             )
             db.session.commit()
-            _accept(seed_user, card, [line], [txn])
+            _accept(seed_user, card, line, [txn])
 
             [match] = matches()
 
@@ -196,7 +196,7 @@ class TestTheBankAgreementReadsAPaymentsClaimThroughTheMovement:
                 (-_HOTEL, False),
             ]
 
-            _accept(seed_user, card, [line], [txn])
+            _accept(seed_user, card, line, [txn])
 
             after = bank_agreement.day_detail(
                 card, BalanceContext.build(seed_user["user"].id), bank_day,

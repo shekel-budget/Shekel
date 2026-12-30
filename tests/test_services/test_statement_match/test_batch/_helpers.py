@@ -46,7 +46,7 @@ def _batch(seed_user, matches=(), creations=(), incomes=(), skips=()):
     )
 
 
-def _match(seed_user, lines=(), transactions=(), entries=(), residual=None):
+def _match(seed_user, line=None, transactions=(), entries=(), residual=None):
     """Return one match item naming exactly these subjects.
 
     **The reviewed state comes off a freshly derived pass**, exactly as the
@@ -58,7 +58,7 @@ def _match(seed_user, lines=(), transactions=(), entries=(), residual=None):
     """
     return a_submission(
         a_scope(seed_user),
-        lines=lines, transactions=transactions, entries=entries,
+        line=line, transactions=transactions, entries=entries,
         residual=residual,
     )
 
@@ -80,14 +80,13 @@ def _what_moved():
 
     Returns:
         A sorted list, one tuple of texts an event: the plan it was for, what it is and
-        is called, how much and who said so, and the days and balance the tables hold
-        for it.
+        is called, how much, and the days and balance the tables hold for it.
     """
     names = {txn.id: txn.name for txn in db.session.query(Transaction)}
     return sorted(
         (
             names[share.plan.id], one.kind.value, one.description,
-            str(share.amount), share.said_by.value, str(one.held_happened_on),
+            str(share.amount), str(one.held_happened_on),
             str(one.side.held_bank_day), str(one.side.in_balance_id),
         )
         for one in all_events() for share in one.shares

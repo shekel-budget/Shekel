@@ -24,9 +24,10 @@ from datetime import date
 from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services.card_today import card_today_of_repeating_row, rule_day_of_row
+from app.services.card_today import card_today_of_repeating_row
 from app.services.one_off import RowToMove, day_kept_by_a_move
 from app.services.pay_calendar import DerivedPeriod
+from app.services.rule_day import rule_day_of_row
 from app.utils.due_days import day_on_a_card
 
 

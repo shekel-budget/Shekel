@@ -263,12 +263,12 @@ class TestTheRemoveDoor:
         event = removed[0]
         assert (
             event.user_id, event.account_id, event.line_id, event.posted_on,
-            event.imports, event.match_released, event.freed_lines,
+            event.imports, event.match_released,
             event.rows_removed, event.cash_removed, event.skip_forgotten,
             event.anchors_released, event.merchants_forgotten,
         ) == (
             seed_user["user"].id, account_id, doomed, "2026-03-02",
-            1, False, 0, 0, "0.00", False, 1, 0,
+            1, False, 0, "0.00", False, 1, 0,
         )
         assert not hasattr(event, "description")
         assert not hasattr(event, "amount")

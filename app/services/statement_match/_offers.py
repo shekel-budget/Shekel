@@ -25,7 +25,8 @@ SUBJECT, not the import graph -- a review screen is about both.
 ruling **balance:R-IR**), on the same argument: a :class:`CandidateRow` is
 one of the app's three matchable subjects as the app holds it, and knows no
 bank line; what stays here is the bank's side (:class:`BankLine`) and the
-correspondence itself (:class:`MatchDays`, :class:`MatchProposal`).
+correspondence itself (:class:`MatchDays`, :class:`Correspondence`,
+:class:`MatchProposal`).
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): frozen dataclasses,
 no Flask import, no query, no clock read.
@@ -33,7 +34,6 @@ no Flask import, no query, no clock read.
 
 from __future__ import annotations
 
-from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING
@@ -41,12 +41,7 @@ from decimal import Decimal
 
 from app.enums import SettledDayBasisEnum
 from app.services.settle_day import SettleDay
-from app.utils.bank_line_days import (
-    BankDays,
-    first_day_made,
-    first_day_sent,
-    is_refuted,
-)
+from app.utils.bank_line_days import BankDays, is_refuted
 
 from ._sides import MatchSides
 from ._subjects import CandidateRow, RowKind
@@ -62,8 +57,8 @@ def merchant_label(merchant: "str | None", description: str) -> str:
     description.  **Two consumers, and both need a string rather than an
     answer**: the new-envelope name box on the review screen, and the
     description :func:`~._create.create_purchase_from_line` gives the purchase
-    it writes.  ``transactions.name`` and ``transaction_entries.description``
-    are both NOT NULL, and neither door goes through a schema that would supply
+    it writes.  A row and a purchase must each have a name, and neither door goes
+    through a schema that would supply
     a default, so the fallback is what makes those writes total.
 
     **It is a LABEL and never a key**, which is the whole distinction plan step
@@ -242,13 +237,12 @@ def as_bank_line(row: "BankStatementLine") -> BankLine:
 
 @dataclass(frozen=True)
 class MatchDays:
-    """The two days a match shows, derived once from its lines.
+    """The two days a match shows, derived once from its line.
 
     Ruling **R-FV** gave a match one day to show and **R-FW** gives it a
     second, because a purchase carries two clocks and the bank states both.
-    They are ONE value because they are derived from one set of lines and must
-    not be re-derived per member: a match taking ``max(posted_on)`` for one row
-    and recomputing it for the next would be two answers to one question.
+    They are ONE value because they are derived from one line and must
+    not be re-derived per member, which would be two answers to one question.
 
     **It lives here, beside the values, because two modules ask it** -- the
     accept door, which marks a plan Paid on them, and :class:`MatchProposal`,
@@ -257,31 +251,17 @@ class MatchDays:
     money rule.
 
     Attributes:
-        posts_on: The day every member row records the money as having moved --
-            the LATEST of the match's bank days, for the reason
-            :attr:`MatchProposal.posts_on` states.
-        happened_on: The EARLIEST day the bank says any of these lines was
-            MADE, which is what a matched purchase's ``purchased_on`` may be
-            corrected to.  **Earliest against latest, and the asymmetry is the
-            point**: a row is not wholly moved until its last line posts, and a
-            purchase the bank split across several lines was made no later than
-            the first of them.
-        posted_first: The EARLIEST day any of these lines posted, which is what
-            REFUTES a recorded purchase day (:func:`corrected_purchase_day`).
-            A third day rather than a reuse of :attr:`posts_on`, for the same
-            reason ``happened_on`` is one: money cannot leave before it is
-            spent, so a purchase explained by lines posted 06-01 and 06-10 was
-            made on or before 06-01 -- and testing a purchase recorded 06-05
-            against 06-10 leaves an impossibility uncorrected, which
-            ``update_entry``'s own check (against the LATEST day) would not
-            catch either.  Found by adversarial design review 2026-08-18.
-        sent_on: The day a payment into a card the lines show was sent, which says what
+        posts_on: The day every member row records the money as having moved: the day the
+            line posted.  Money cannot leave before it is spent, so it also REFUTES a
+            purchase day after it (:func:`corrected_purchase_day`).
+        happened_on: The day the bank says the line was MADE, which is what a matched
+            purchase's ``purchased_on`` may be corrected to.
+        sent_on: The day a payment into a card the line shows was sent, which says what
             balances typed for the card already had it (step#6768).
     """
 
     posts_on: date
     happened_on: date
-    posted_first: date
     sent_on: date
 
     @property
@@ -292,20 +272,17 @@ class MatchDays:
         )
 
     @classmethod
-    def of(cls, lines: Collection[BankDays]) -> "MatchDays":
-        """Return the days *lines* state.
+    def of(cls, line: BankDays) -> "MatchDays":
+        """Return the days a match of one line shows.
 
         Args:
-            lines: The days of the match's bank lines, at least one.
+            line: The two days the match's bank line states.
 
         Returns:
             Its :class:`MatchDays`.
         """
         return cls(
-            posts_on=max(days.posted_on for days in lines),
-            happened_on=first_day_made(lines),
-            posted_first=min(days.posted_on for days in lines),
-            sent_on=first_day_sent(lines),
+            posts_on=line.posted_on, happened_on=line.made_on, sent_on=line.sent_on,
         )
 
 
@@ -340,21 +317,21 @@ def corrected_purchase_day(
 
     **Only a PURCHASE has this second day.**  A payment's bank day is its only
     clock, and its plan's pay period -- not a date column -- is what says when
-    it was budgeted (a bill's stored ``purchased_on`` IS its settle day, ruling **R-BAL39**,
-    and the row's door moves both together; a transfer keeps the day Paid was pressed there,
+    it was budgeted (a bill happened the day its bank took it, ruling **R-BAL39**;
+    a transfer keeps the day it was sent,
     which no match corrects).
 
     Args:
         row: The member being moved.
-        days: The days the match's lines state.
+        days: The days the match's line states.
 
     Returns:
         The day the bank gives in its place, or ``None`` when the bank
         contradicts nothing and the purchase reads its own.
     """
     # ``expected_on is None`` is UNREACHABLE for a purchase and is stated
-    # anyway: ``transaction_entries.purchased_on`` is NOT NULL and
-    # ``_valuation.recorded_rows`` always fills the field, so the test can
+    # anyway: every purchase has a day it was bought (``money_moved.Share.happened``)
+    # and ``_valuation.recorded_rows`` always fills the field, so the test can
     # refuse no row today -- and without it a hand-built candidate would reach
     # a ``None`` comparison and raise ``TypeError`` from inside a money path
     # rather than declining.  Named by adversarial
@@ -362,7 +339,7 @@ def corrected_purchase_day(
     # no test.
     if row.kind is not RowKind.PURCHASE or row.expected_on is None:
         return None
-    if not is_refuted(row.expected_on, days.posted_first):
+    if not is_refuted(row.expected_on, days.posts_on):
         return None
     # Refuted.  The bank's own stated day where it has one, else the day it
     # posted -- the tightest day the owner's own assertion supports.  It is NOT
@@ -374,31 +351,20 @@ def corrected_purchase_day(
 
 
 @dataclass(frozen=True)
-class MatchProposal:
-    """A candidate correspondence the app OFFERS, never applies.
+class Correspondence:
+    """A bank line and app rows said to be one movement, and what recording that would do.
 
-    Ruling **R-FP**: *a match is a PROPOSAL, never a silent apply*.  Nothing
-    here is written anywhere; :func:`~._accept.accept_match` takes a
-    :class:`~._submission.MatchSubmission` built from the owner's own
-    choice.
+    What a proposal and the rows an owner has ticked have in common, so a card's
+    sentence (:func:`~._sentence.for_proposal`) says the one as it says the other.
 
     Attributes:
-        lines: The bank lines this proposal explains.  One for R-FS's first
-            two shapes; several where N lines sum to one row.
+        line: The bank line this explains.
         rows: The app rows it names.  One, or several where the app splits one
             movement.
-        day_gap: The distance in days between the member rows' recorded
-            bank day and the day this proposal would move them to, or
-            ``None`` when no member carries a day at all.  It is the field a
-            reviewer scans: 0 confirms what the app already held, 8 corrects
-            it, and ``None`` says the app never recorded the money as having
-            moved -- three different acts, and a first draft collapsed the
-            third into the first by reading "no distance" as "no difference".
     """
 
-    lines: "tuple[BankLine, ...]"
+    line: BankLine
     rows: "tuple[CandidateRow, ...]"
-    day_gap: "int | None"
 
     @property
     def _sides(self) -> "MatchSides":
@@ -410,7 +376,7 @@ class MatchProposal:
         and a proposal whose screen figure disagreed with the door's by a
         cent would be an Accept the owner did not review.
         """
-        return MatchSides.of(self.lines, self.rows)
+        return MatchSides.of(self.line, self.rows)
 
     @property
     def bank_amount(self) -> Decimal:
@@ -450,10 +416,70 @@ class MatchProposal:
 
         The template's own question, answered here rather than as a
         ``difference != 0`` test in a Jinja condition -- the rule
-        :attr:`review_class` states for the partition it heads, applied to the
-        term that partition now turns on.
+        :attr:`MatchProposal.review_class` states for the partition it heads,
+        applied to the term that partition now turns on.
         """
         return self.difference != 0
+
+    @property
+    def days(self) -> MatchDays:
+        """Return the two days accepting this proposal would show.
+
+        The SAME derivation the accept door runs, so the screen cannot promise
+        one thing and the match do another.
+        """
+        return MatchDays.of(self.line.days)
+
+    @property
+    def redated_purchases(self) -> "tuple[CandidateRow, ...]":
+        """Return the member purchases whose PURCHASE day accepting would move.
+
+        Asked by the card's sentence (:func:`~._sentence.for_proposal`), which
+        says the move before the press, and by
+        :attr:`MatchProposal.review_class`, which keeps it out of a sweep that
+        does not (finding#4861).  Answered by
+        :func:`corrected_purchase_day`, the rule a matched purchase is read
+        by, so the page before the press and the pages after it cannot part.
+
+        Empty for every proposal that only moves a posting day, which is most
+        of them: measured on the developer's own statement, 3 of the 44
+        purchases in today's proposals are re-dated and 41 are not.
+        """
+        days = self.days
+        return tuple(
+            row for row in self.rows
+            if corrected_purchase_day(row, days) is not None
+        )
+
+    @property
+    def made_on(self) -> date:
+        """Return the day a re-dated purchase would be moved to.
+
+        Meaningful only when :attr:`redated_purchases` is non-empty.
+        """
+        return self.days.happened_on
+
+
+@dataclass(frozen=True)
+class MatchProposal(Correspondence):
+    """A candidate correspondence the app OFFERS, never applies.
+
+    Ruling **R-FP**: *a match is a PROPOSAL, never a silent apply*.  Nothing
+    here is written anywhere; :func:`~._accept.accept_match` takes a
+    :class:`~._submission.MatchSubmission` built from the owner's own
+    choice.
+
+    Attributes:
+        day_gap: The distance in days between the member rows' recorded
+            bank day and the day this proposal would move them to, or
+            ``None`` when no member carries a day at all.  It is the field a
+            reviewer scans: 0 confirms what the app already held, 8 corrects
+            it, and ``None`` says the app never recorded the money as having
+            moved -- three different acts, and a first draft collapsed the
+            third into the first by reading "no distance" as "no difference".
+    """
+
+    day_gap: "int | None"
 
     @property
     def confirms(self) -> bool:
@@ -521,54 +547,8 @@ class MatchProposal:
         return "confirm" if self.day_gap == 0 else "correct"
 
     @property
-    def days(self) -> MatchDays:
-        """Return the two days accepting this proposal would show.
-
-        The SAME derivation the accept door runs, so the screen cannot promise
-        one thing and the match do another.
-        """
-        return MatchDays.of([line.days for line in self.lines])
-
-    @property
-    def redated_purchases(self) -> "tuple[CandidateRow, ...]":
-        """Return the member purchases whose PURCHASE day accepting would move.
-
-        Asked by the card's sentence (:func:`~._sentence.for_proposal`), which
-        says the move before the press, and by :attr:`review_class`, which
-        keeps it out of a sweep that does not (finding#4861).  Answered by
-        :func:`corrected_purchase_day`, the rule a matched purchase is read
-        by, so the page before the press and the pages after it cannot part.
-
-        Empty for every proposal that only moves a posting day, which is most
-        of them: measured on the developer's own statement, 3 of the 44
-        purchases in today's proposals are re-dated and 41 are not.
-        """
-        days = self.days
-        return tuple(
-            row for row in self.rows
-            if corrected_purchase_day(row, days) is not None
-        )
-
-    @property
-    def made_on(self) -> date:
-        """Return the day a re-dated purchase would be moved to.
-
-        Meaningful only when :attr:`redated_purchases` is non-empty; it is the
-        earliest day the bank states for this proposal's lines.
-        """
-        return self.days.happened_on
-
-    @property
     def posts_on(self) -> date:
-        """Return the day every member row would take.
-
-        **The LATEST of the proposal's bank days**, and the choice matters
-        where several lines sum to one row.  A row is not wholly moved until
-        its last line posts, so the earliest day would let a balance asserted
-        between the two absorb money that had not all left the account --
-        which is the class of double-count ``dated_deltas``' day partition
-        exists to make unspellable.  With one line, which is every proposal
-        this app offers automatically, the two rules agree.
+        """Return the day every member row would take: the day the line posted.
 
         **It DELEGATES rather than restating the rule.**  The template renders
         this property and the accept door dates by :attr:`MatchDays.posts_on`, so

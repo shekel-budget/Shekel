@@ -29,8 +29,8 @@ from app.services.cash_flow_set import (
     load_plan_items,
 )
 from app.services.money_moved import purchases_of, recorded_load
-from app.services.planned_and_spent import planned_and_spent
-from app.services.transfer_legs import PlanItem, cell_key
+from app.services.planned_and_spent import PlannedAndSpent
+from app.services.transfer_legs import PlanItem, cell_key, parent_of
 
 
 # ── Shared bill query and render-ready bill dict ───────────────────
@@ -137,7 +137,7 @@ def _query_unpaid_expense_rows(
 
 
 def txn_to_bill_dict(
-    txn: PlanItem, today: date, contribution: Decimal, budget: Decimal,
+    txn: PlanItem, today: date, contribution: Decimal, money: PlannedAndSpent,
 ) -> dict:
     """Build a bill dict for the dashboard bills template from a plan item.
 
@@ -163,7 +163,8 @@ def txn_to_bill_dict(
     the ``amount`` field is set from the row's resolved BUDGET so it shares
     the same declared base as ``entry_over_budget`` (built from the same
     figure in :func:`_entry_progress_fields`).  Non-entry-tracked rows show what
-    the row CONTRIBUTES.
+    the row CONTRIBUTES, and the money set aside for one-time expenses what is LEFT of
+    it (:func:`_amount_listed`).
 
     **That contribution arrives as an ARGUMENT** (plan step X-au-c2).  It
     read ``txn.effective_amount``, a model property that could not answer
@@ -183,33 +184,56 @@ def txn_to_bill_dict(
             figure a SETTLED row RECORDED as moved, else the row's resolved
             amount.  Read only for a non-entry-tracked row; an envelope
             answers on its E-21 budget base instead.
-        budget: What the row's amount RESOLVES to, from the caller's
-            :func:`~app.services.cash_ledger.amounts_by_key` map -- the E-21
-            declared base.  An ARGUMENT rather than a read of
-            ``txn.estimated_amount`` since plan step X-au-c2b, for the reason
+        money: What the row's amount RESOLVES to, the E-21 declared base, and
+            what was used of it, from the caller's
+            :func:`~app.services.cash_ledger.money_by_key` map.  An ARGUMENT rather
+            than a read of ``txn.estimated_amount`` since plan step X-au-c2b, for the reason
             the contribution beside it is one: under the amount model a derived
             row stores no figure in that column, and this is the second of the
             two questions a caller must resolve for a whole row set at once.
 
     Returns:
         Dict matching the bills template contract, including the
-        entry progress fields from _entry_progress_fields.
+        entry progress fields from _entry_progress_fields.  ``can_be_late`` is
+        false of the money set aside for one-time expenses alone: nobody is owed
+        it, so a page never calls it overdue (step#6129).
     """
     days_until = (txn.due_date - today).days if txn.due_date else None
     bill = {
         "id": cell_key(txn),
         "name": txn.name,
-        "amount": budget if txn.tracks_purchases else contribution,
+        "amount": _amount_listed(txn, contribution, money),
         "due_date": txn.due_date,
         "category_group": txn.category.group_name if txn.category else None,
         "category_item": txn.category.item_name if txn.category else None,
         "days_until_due": days_until,
+        "can_be_late": not parent_of(txn).takes_one_time_expenses,
     }
-    bill.update(_entry_progress_fields(txn, budget))
+    bill.update(_entry_progress_fields(txn, money))
     return bill
 
 
-def _entry_progress_fields(txn: PlanItem, budget: Decimal) -> dict:
+def _amount_listed(
+    txn: PlanItem, contribution: Decimal, money: PlannedAndSpent,
+) -> Decimal:
+    """Return the amount a due list draws for one bill.
+
+    An envelope is listed at its budget, with what was bought of it beside that.  The
+    money set aside for one-time expenses is listed at what is left of it alone
+    (ruling#7572): the expenses that came out of it stand in the same list under their own
+    names, so its whole amount beside theirs would be the same money twice.
+
+    Args:
+        txn: The row or transfer leg.
+        contribution: What it contributes, for one that takes no purchases.
+        money: The row's figures.
+    """
+    if parent_of(txn).takes_one_time_expenses:
+        return money.left
+    return money.planned if txn.tracks_purchases else contribution
+
+
+def _entry_progress_fields(txn: PlanItem, money: PlannedAndSpent) -> dict:
     """Build the spending half of a bill dict: what was bought, and whether it is too much.
 
     ``entry_over_budget`` is read off the row's
@@ -221,25 +245,27 @@ def _entry_progress_fields(txn: PlanItem, budget: Decimal) -> dict:
     Args:
         txn: The row or transfer leg to inspect, what was recorded for it loaded
             by the caller; a leg tracks no purchases.
-        budget: The row's resolved amount -- the E-21 base, resolved once for
-            the whole row set by the caller, never the column, which a derived
-            row leaves NULL.
+        money: The row's figures, its resolved amount the E-21 base, worked out
+            once for the whole row set by the caller.
 
     Returns:
         ``is_tracked`` (whether the item takes purchases in its paycheck),
         ``entry_total`` (what was spent on it) and ``entry_over_budget``.  The
         total is ``None`` where the item takes no purchases or holds none, which
         an envelope closed on one payment does not either: the page then shows
-        the bill's amount alone.
+        the bill's amount alone, as it does for the money set aside for one-time
+        expenses, whose amount is already what is left.
     """
     is_tracked = txn.tracks_purchases
-    if not is_tracked or not purchases_of(txn):
+    if (
+        not is_tracked or not purchases_of(txn)
+        or parent_of(txn).takes_one_time_expenses
+    ):
         return {
             "is_tracked": is_tracked,
             "entry_total": None,
             "entry_over_budget": False,
         }
-    money = planned_and_spent(txn, budget)
     return {
         "is_tracked": True,
         "entry_total": money.spent,

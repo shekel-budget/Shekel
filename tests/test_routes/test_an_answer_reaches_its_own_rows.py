@@ -32,6 +32,7 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     make_income_template,
+    row_to_place,
 )
 from tests.test_routes._row_cards import placed_one_off, submit_row_card
 from tests.test_routes.test_card_repeating_row_dated_when_it_came_on import (
@@ -319,7 +320,7 @@ class TestAOneTimeItemOnACard:
     ):
         """An item answers one day once, so Jan 2's and Jan 16's cannot both be due today."""
         earlier = place_row_of(
-            groceries.template, derived_span(seed_periods[0]),
+            groceries.template, derived_span(seed_periods[0]), row_to_place(),
             scenario_id=seed_user["scenario"].id,
         )
         db.session.commit()

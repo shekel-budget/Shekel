@@ -41,6 +41,7 @@ from app.services.cash_ledger import (
     own_amounts_by_key,
     own_amounts_by_key_or_none,
     planned_deltas,
+    whole_amounts_by_key,
 )
 from app.services.cash_ledger._inputs import _load_inputs
 from app.services.transfer_legs import parent_of
@@ -49,6 +50,7 @@ from app.services.cash_ledger._input_graph import (
     OWN_PRICING,
     PRICING,
     PROJECTION,
+    SETTLEMENT,
     VALUATION,
     _inputs_missing,
     _load_options,
@@ -99,6 +101,11 @@ def _load_for_the_plan(items):
     _load_inputs([parent_of(item) for item in items], PROJECTION)
 
 
+def _load_for_what_was_used(items):
+    """The load of a door that answers what was used of each too, alone (:data:`SETTLEMENT`)."""
+    _load_inputs([parent_of(item) for item in items], SETTLEMENT)
+
+
 def _load_for_the_settle(items):
     """The settle door's own load, alone, with its refusal."""
     load_settlement_inputs(
@@ -128,6 +135,7 @@ _DOORS = {
         _load_for_the_settle,
     ),
     "plan": (planned_deltas, _load_for_the_plan),
+    "whole": (whole_amounts_by_key, _load_for_what_was_used),
 }
 
 

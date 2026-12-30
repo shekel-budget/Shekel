@@ -17,9 +17,10 @@ from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.models.amount_ownership import AmountOwnership
 from app.models.ref import AccountType
+from app.models.transaction import Transaction
 from app.services import account_service, transfer_service
 from app.utils.dates import display_today
-from tests._events import bought
+from tests._events import bought, paid
 from tests._test_helpers import (
     one_off_row_of,
     last_covered_day,
@@ -32,6 +33,7 @@ from tests._test_helpers import (
     make_expense_template,
     restate_opening_equity,
 )
+from tests._unplanned import bought_once, set_aside
 
 
 def _the_pages_day(seed_user):
@@ -523,6 +525,36 @@ class TestDashboardPulseRendering:
                 "Late": ("overdue", True), "Now": ("soon", False),
                 "Third": ("soon", False), "Fourth": ("later", False),
             }
+
+    @pytest.mark.usefixtures("seed_periods_today")
+    def test_the_money_set_aside_for_one_time_expenses_is_never_overdue(
+        self, auth_client, seed_user,
+    ):
+        """Due the same day as a late bill: "overdue" is over the bill alone (step#6129).
+
+        The $10.00 bill and an $80.00 order came out of its $350.00, so it is listed at
+        350 - 10 - 80 = $260.00 and that alone.
+        """
+        cur, yesterday = (
+            current_pay_period(seed_user["user"].id), _the_pages_day(seed_user) - timedelta(days=1)
+        )
+        _item, (row,) = set_aside(seed_user, cur)
+        row.stated_due_date = yesterday
+        _add_txn(db.session, seed_user, cur, "Late", "10.00", due_date=yesterday)
+        bought_once(seed_user, cur, "Order", "80.00", planned="80.00")
+        paid(db.session.query(Transaction).filter_by(name="Order").one())
+        db.session.commit()
+
+        drawn = re.findall(
+            r'<div class="street__due street__due--(\w+)">(.*?)</div>',
+            auth_client.get("/dashboard").data.decode(), flags=re.DOTALL,
+        )
+        says = [(state, " ".join(re.sub(r"<[^>]+>", " ", due).split())) for state, due in drawn]
+
+        late, unplanned = says
+        assert (late[0], unplanned[0]) == ("overdue", "later")
+        assert late[1].startswith("overdue") and late[1].endswith("Late $10.00")
+        assert "overdue" not in unplanned[1] and unplanned[1].endswith("Unplanned $260.00")
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_an_envelope_spent_past_its_budget_is_marked(self, app, auth_client, seed_user):

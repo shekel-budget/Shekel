@@ -38,7 +38,7 @@ Two questions this file does NOT answer, and their homes:
 
 The rule under test: only rows the shared ``is_projected`` predicate admits
 move the plan; income counts UP at
-:func:`~app.services.cash_ledger._amounts._contribution_of` and expense DOWN at the
+:func:`~app.services.cash_ledger._amount_source._contribution_of` and expense DOWN at the
 entries-aware reservation, and the direction follows the transaction TYPE.
 A transfer's planned LEG is gated on its PARENT's status, worth the
 transfer's resolved amount (:func:`~app.services.cash_ledger._amount_source._resolve_amount`)

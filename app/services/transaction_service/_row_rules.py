@@ -99,6 +99,11 @@ def settles_from_entries(parent: PlanParent) -> bool:
     reader rather than hand-rolled here).  ``tracks_purchases`` is the ONE
     accessor for a ROW's kind (rulings **R-JQ**, **R-BAL85**).
 
+    **The money set aside for one-time expenses derives it too, holding a
+    purchase or none** (step#6129).  What came out of it is on those expenses,
+    each a row of its own, so closing it with nothing bought under it records
+    nothing: `$350.00` booked there would be money that never moved.
+
     **Asked of a parent, a row or a transfer** (**ruling#1983**): what a
     settle books is one question about a parent
     (:func:`~._settle.settle_amounts_by_key`), and a transfer answers it as a
@@ -109,12 +114,13 @@ def settles_from_entries(parent: PlanParent) -> bool:
 
     Args:
         parent: The row or transfer.  A row reads its ``entries``
-            relationship through ``purchases``; a transfer reads nothing.
+            relationship through ``purchases``, and its definition where it
+            holds none; a transfer reads nothing.
 
     Returns:
         True when a settle takes the ``sum(purchases)`` branch.
     """
-    return bool(parent.purchases)
+    return bool(parent.purchases) or parent.takes_one_time_expenses
 
 
 def deletion_refusal(

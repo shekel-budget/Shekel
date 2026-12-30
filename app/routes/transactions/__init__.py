@@ -24,6 +24,8 @@ Module map:
   they answer with live in :mod:`app.routes._mobile_card`, shared with the
   transfer routes.
 * :mod:`app.routes.transactions.forms` -- read-only GET HTMX partials.
+* :mod:`app.routes.transactions.answer_to_add` -- what an expense being added will
+  say of Unplanned money, asked again as its form changes (step#6129).
 * :mod:`app.routes.transactions.create` -- create handlers.
 * :mod:`app.routes.transactions.mutations` -- PATCH/DELETE edit + the
   mark-done / cancel status workflow (co-located so their shared
@@ -51,6 +53,7 @@ from app.routes.transactions._bp import transactions_bp
 # the unused-import / out-of-order-import warnings that would otherwise
 # fire on what is, by design, a deferred-import side-effect registration.
 from app.routes.transactions import forms  # noqa: F401, E402
+from app.routes.transactions import answer_to_add  # noqa: F401, E402
 from app.routes.transactions import create  # noqa: F401, E402
 from app.routes.transactions import mutations  # noqa: F401, E402
 from app.routes.transactions import credit  # noqa: F401, E402

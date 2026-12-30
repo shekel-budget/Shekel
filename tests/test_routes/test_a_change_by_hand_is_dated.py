@@ -17,6 +17,7 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.balance_at import BalanceContext
 from app.services.one_off import place_row_of
+from app.services.one_time_answer import NOT_ASKED
 from app.services.statement_match import IncomeCreation, NewEnvelope, PurchaseCreation
 from tests._events import all_made, event
 from tests._filed_lines import a_purchase_in_a_minted_envelope, add_income, add_purchase
@@ -24,6 +25,7 @@ from tests._form_controls import enabled_form_controls, press
 from tests._made_transfers import a_savings, a_transfer_line, make_transfer, transfers_of
 from tests._popups import bills_popup
 from tests._statement_rows import a_bank_line, an_import
+from tests._test_helpers import row_to_place
 
 
 def _dated():
@@ -76,6 +78,7 @@ def _shared(seed_user, seed_periods, deposit):
     calendar = BalanceContext.build(seed_user["user"].id).calendar()
     place_row_of(
         deposit.template, calendar.period_by_id(seed_periods[1].id),
+        row_to_place(terms=NOT_ASKED),
         scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()

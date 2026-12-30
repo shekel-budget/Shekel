@@ -4,7 +4,8 @@
 
    The question says where the money left goes, off the figures the card shows.
    Nothing bought is another act with another answer: the whole plan is recorded as
-   spent, so it has words of its own.
+   spent, so it has words of its own.  The money set aside for one-time expenses is
+   never asked that: they are what it goes on, so it always says what is left.
 
    `_mobile_card_actions.html` includes this in Mark Paid's place, and says how the
    answer swaps in.  The form posts the two figures the question is worded from, and
@@ -38,7 +39,7 @@
       <input type="hidden" name="render" value="mobile_card">
       <input type="hidden" name="card_prefix" value="{{ _prefix }}">
       <input type="hidden" name="plan" value="{{ budgets[cell_key(txn)] }}">
-      <input type="hidden" name="spent" value="{{ es.total if es is not none else '' }}">
+      <input type="hidden" name="spent" value="{{ es.used if es is not none else '' }}">
       <div class="col-6 d-grid">
         <button type="button" class="btn btn-outline-secondary text-body btn-touch-44" data-bs-toggle="collapse"
                 data-bs-target="#{{ _close_id }}" aria-controls="{{ _close_id }}">Keep it open</button>

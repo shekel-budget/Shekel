@@ -1,5 +1,5 @@
 {% from "_money_macros.html" import money %}
-{% from "grid/_grid_row_macros.html" import payment_markers, says_its_paycheck %}
+{% from "grid/_grid_row_macros.html" import payment_markers, says_its_paycheck, set_aside_detail, set_aside_figure, set_aside_words %}
 {# Transaction cell -- displays amount with status badge.
    Clicking anywhere in its cell but the check opens its action card.
 
@@ -106,7 +106,10 @@
     the Plan row too. -#}
 {% set blank = draws_blank(t, display_amount) %}
 {% set es = entry_sums.get(part.key) if entry_sums is defined else none %}
-{% set show_progress = es is not none and t.status_id == STATUS_PROJECTED %}
+{#- The money set aside for one-time expenses, drawn in words of its own, open or
+    closed (`set_aside_words`, ruling#7572). -#}
+{% set line = es if es is not none and es.set_aside and t.status_id != STATUS_CANCELLED else none %}
+{% set show_progress = es is not none and not line and t.status_id == STATUS_PROJECTED %}
 {% if show_progress %}
   {% set over_budget = es.over_budget %}
 {% endif %}
@@ -152,7 +155,7 @@
      ONCE (polyglot audit TPLB/TPL-10).  aria-label additionally prefixes
      the txn name for screen readers, and the two conflict prefixes differ
      only in punctuation, so those stay inline. #}
-  {% set detail %}{% if show_progress %}{{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ money(display_amount) }}{% if recorded is not none and recorded != est_display %} (est: {{ money(est_display) }}){% endif %}{% if drawn %} -- {{ drawn.name }}{% endif %}{% if t.notes %} -- {{ t.notes }}{% endif %}{% endif %}{% endset %}
+  {% set detail %}{% if line %}{{ set_aside_detail(line, recorded) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% if t.notes %} -- {{ t.notes }}{% endif %}{% elif show_progress %}{{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ money(display_amount) }}{% if recorded is not none and recorded != est_display %} (est: {{ money(est_display) }}){% endif %}{% if drawn %} -- {{ drawn.name }}{% endif %}{% if t.notes %} -- {{ t.notes }}{% endif %}{% endif %}{% endset %}
   {#- What the C key and the palette's Credit do here: the route's answer,
       `none` where Credit is not offered (task#3114). -#}
   {% set opens_popover = credit_opens_popover[key] %}
@@ -190,6 +193,8 @@
        zeros. #}
     {% if cancelled %}
       <span class="cancelled-word">{{ drawn.name }}</span>
+    {% elif line %}
+      <span class="font-mono">{{ set_aside_figure(line, recorded) }}</span>
     {% elif show_progress %}
       <span class="font-mono{% if over_budget %} text-danger fw-semibold{% endif %}">
         {{ money(es.total, cents=false) }} / {{ money(es.budget, cents=false) }}
@@ -262,8 +267,12 @@
      at, LEFT of it (ruling#7121), so it stays after `.txn-open` here.  The
      response replaces this cell's wrapper content in place.  A LEG's
      door is the transfer's own (transfers.mark_done), told which cell
-     asked by `leg_account_id` so it renders this leg back. #}
-  {% if t.status_id == STATUS_PROJECTED %}
+     asked by `leg_account_id` so it renders this leg back.
+
+     The money set aside for one-time expenses has none (step#6129): Paid is not
+     what closing it does, and one press unasked would give back what is left of
+     the paycheck's.  Its popup says so and does it. #}
+  {% if t.status_id == STATUS_PROJECTED and not line %}
   <button type="button" class="paybtn"
           {% if is_leg %}hx-post="{{ url_for('transfers.mark_done', xfer_id=t.transfer.id) }}"
           hx-vals='{"leg_account_id": "{{ t.account_id }}"}'{% else %}hx-post="{{ url_for('transactions.mark_done', txn_id=t.id) }}"{% endif %}
@@ -274,6 +283,7 @@
           title="Mark paid">&#10003;</button>
   {% endif %}
 </div>
+{% if line %}{{ set_aside_words(line, recorded) }}{% endif %}
 {# Due date indicator: `grid_view_service.due_caption` says whether this item's
    due date says anything the payday of the paycheck it is in does not, and
    this draws the answer. #}

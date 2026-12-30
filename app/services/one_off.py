@@ -112,6 +112,7 @@ from app.models.transfer import Transfer
 from app.services import template_amount_service
 from app.services.amount_ownership import declare_derived
 from app.services.card_row_dates import RowDates
+from app.services.one_time_answer import OneTimeTerms, columns_of
 from app.services.pay_calendar import DerivedPeriod
 from app.services.recurrence_engine import unruled_row_fields
 from app.utils.due_days import day_a_row_shows
@@ -190,6 +191,27 @@ class PlacedDates:
     def shown_in(self, payday: date) -> date:
         """Return the day a row holding these is due, in the paycheck beginning *payday*."""
         return day_a_row_shows(self.stated, payday, self.on_card_from)
+
+
+@dataclass(frozen=True)
+class RowToPlace:
+    """What the door that adds a one-time row says of the row itself.
+
+    Beside :class:`OneOffToPlace`, which is what it says of the item.
+
+    Attributes:
+        terms: What the row says of its paycheck's Unplanned money (step#6129), with no
+            default, so a door cannot leave it unsaid:
+            :mod:`app.services.one_time_answer` says which each door's is.
+        dates: The day the owner or the bank gave it, and the day it came onto its card:
+            today, for a row its owner adds to a card with no date
+            (:func:`~app.services.card_today.today_on_a_card`, **ruling#2965**).  Neither
+            for any other: a bank line's row on a card states the day the line posted,
+            since a line can be weeks old, and no card counts from an envelope's date.
+    """
+
+    terms: OneTimeTerms
+    dates: PlacedDates = PlacedDates(None, None)
 
 
 @dataclass(frozen=True)
@@ -565,10 +587,9 @@ def restate_price(row: Transaction, amount: Decimal) -> None:
 def place_row_of(
     definition: TransactionTemplate,
     period: DerivedPeriod,
+    says: RowToPlace,
     *,
     scenario_id: int,
-    due_date: "date | None" = None,
-    on_card_from: "date | None" = None,
 ) -> Transaction:
     """Place a row of the rule-less *definition* in *period*.
 
@@ -592,29 +613,26 @@ def place_row_of(
             Flushed, so ``definition.id`` is set.
         period: The paycheck to place the row in, as the owner's calendar
             derived it.
+        says: What the door says of the row (:class:`RowToPlace`).
         scenario_id: The scenario the row is placed in.
-        due_date: The day the owner or the bank gave it, or ``None`` where nobody did.
-        on_card_from: Today, for a row its owner adds to a card with no date
-            (:func:`~app.services.card_today.today_on_a_card`, **ruling#2965**).
-            ``None`` for any other: a bank line's row on a card states the day the line
-            posted, since a line can be weeks old, and no card counts from an envelope's
-            date.
 
     Returns:
         The placed, flushed :class:`~app.models.transaction.Transaction`.
     """
+    given = says.dates.stated
     row = Transaction(
         **unruled_row_fields(
             definition,
             RowDates(
-                due_date, on_card_from, None,
-                off_a_card=period.start_date if due_date is None else due_date,
+                given, says.dates.on_card_from, None,
+                off_a_card=period.start_date if given is None else given,
             ),
         ).columns(),
+        **columns_of(says.terms),
         user_id=definition.user_id,
         template_id=definition.id,
         pay_period_id=period.period_id,
-        occurs_on=due_date,
+        occurs_on=given,
         series_number=template_amount_service.current_series(definition),
         scenario_id=scenario_id,
         status_id=ref_cache.status_id(StatusEnum.PROJECTED),
@@ -629,10 +647,9 @@ def place_row_of(
 def place_one_off(
     spec: OneOffToPlace,
     period: DerivedPeriod,
+    says: RowToPlace,
     *,
     scenario_id: int,
-    due_date: "date | None" = None,
-    on_card_from: "date | None" = None,
 ) -> Transaction:
     """Mint a one-off's definition and place its row in *period*.
 
@@ -654,11 +671,10 @@ def place_one_off(
             derived it -- the :class:`~app.services.pay_calendar.DerivedPeriod`
             the caller already resolved, so the paycheck's start is read off
             one derivation rather than re-resolved from an id.
+        says: What the door says of the row, as :func:`place_row_of` takes it.
         scenario_id: The scenario the ROW is placed in -- the submitted one
             at the grid, the baseline for a bank-born row.  The definition
             carries none (**R-BAL26**).
-        due_date: As :func:`place_row_of` takes it.
-        on_card_from: Likewise.
 
     Returns:
         The placed, flushed :class:`~app.models.transaction.Transaction`;
@@ -676,16 +692,14 @@ def place_one_off(
     db.session.add(definition)
     db.session.flush()
     template_amount_service.open_series(definition, spec.amount)
-    return place_row_of(
-        definition, period, scenario_id=scenario_id,
-        due_date=due_date, on_card_from=on_card_from,
-    )
+    return place_row_of(definition, period, says, scenario_id=scenario_id)
 
 
 __all__ = [
     "OneOffToPlace",
     "PlacedDates",
     "RowToMove",
+    "RowToPlace",
     "another_row_answers",
     "dates_after_move",
     "day_answered",

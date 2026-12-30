@@ -14,9 +14,12 @@ from app.extensions import db
 from app.services import spending_analysis, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_flow_set import AttributionSpan, CashFlowSet, Paychecks, PlanBand
-from app.services.cash_ledger import amounts_by_key, derived_amount_basis
+from app.services.cash_ledger import (
+    amounts_by_key,
+    derived_amount_basis,
+    money_by_key,
+)
 from app.services.money_moved import payment_of, spent_on
-from app.services.planned_and_spent import planned_and_spent
 from app.services.transfer_legs import cell_key, leg_of, parent_of
 from app.services.spending_report_service import SpendingWindow, compute_spending_report
 from app.services.spending_report_service._surprises import _build_surprises
@@ -439,10 +442,7 @@ class TestATransferIsALegOfItsParent:
             settled_leg = leg_of(settled, checking.id)
             planned_leg = leg_of(planned, checking.id)
 
-            money = planned_and_spent(
-                parent_of(settled_leg),
-                priced_alone(amounts_by_key, parent_of(settled_leg), basis),
-            )
+            money = priced_alone(money_by_key, parent_of(settled_leg), basis)
             assert (money.planned, money.spent, money.variance) == (
                 Decimal("250.00"), Decimal("240.00"), Decimal("-10.00"),
             )

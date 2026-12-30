@@ -200,6 +200,23 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # for a contribution.  Its leg twin ``leg_amounts_by_key`` (leaf
     # X-bi-6-1) was ruled here until ruling#1983 folded the two.
     "amounts_by_key",
+    # The same batch with what was used beside each amount (step#6129): one
+    # plan's own three figures, for a reader that shows what is left of it.
+    # Non-producer on the same ground: nothing is folded across an account's
+    # items, dated or anchored.
+    "money_by_key",
+    # And those of ONE row as they will stand once others are closed with it (step#6129),
+    # for Carry Forward's window.  Non-producer on the same ground.
+    "money_once_closed",
+    # One of those figures taken apart (step#6129): what each one-time expense took
+    # from ONE row, for the list on that row's popup.  Non-producer on the same ground.
+    "taken_by",
+    # And which rows those are that an expense comes out of (step#6129), before it is
+    # said to.  It answers rows and no figure.
+    "set_aside_for",
+    # And whether a row is such an expense, for the Spending report, which measures them
+    # together (step#6129).  It answers yes or no.
+    "comes_out_of_set_aside",
     # The PER-ITEM forms of the two batches (ruling#4557): the same
     # body, one load for the set, and a refused item answers ``None`` alone
     # where its batch refuses the set.  Non-producers on their batches'

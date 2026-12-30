@@ -22,11 +22,13 @@ from app.services.card_item import card_item_for, held_item
 from app.services.entry_service import update_entry
 from app.services.one_off import place_row_of
 from app.services.stated_figure import StatedFigure
+from app.services.one_time_answer import NOT_ASKED
 from tests._events import bought, paid, purchases_of
 from tests._review_pass import a_scope
 from tests._test_helpers import (
     derived_span,
     load_migration_module,
+    row_to_place,
     run_migration_callable,
 )
 
@@ -99,7 +101,7 @@ def charged_under(
     first_on = charges[0][1]
     period = [one for one in periods if one.start_date <= first_on][-1]
     row = place_row_of(
-        card_item_for(card, kind), derived_span(period),
+        card_item_for(card, kind), derived_span(period), row_to_place(terms=NOT_ASKED),
         scenario_id=seed_user["scenario"].id,
     )
     db.session.flush()

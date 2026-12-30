@@ -134,7 +134,8 @@
         <span class="text-nowrap">{{ box.day.strftime('%a %-d') }}</span></span>
       {% for bills in box.due %}
       {% set until = bills[0].days_until_due %}
-      {% set state = 'overdue' if until < 0 else ('soon' if until <= 3 else 'later') %}
+      {% set state = 'later' if not bills[0].can_be_late
+         else ('overdue' if until < 0 else ('soon' if until <= 3 else 'later')) %}
       <div class="street__due street__due--{{ state }}">
         {# Of every bill under it, so it heads them: after the last it read as that
            one's own (polish audit P-DB6). #}

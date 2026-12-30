@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 
 from app.exceptions import AmountUnresolvable
-from app.services.cash_ledger import _amounts, contributions_by_key
+from app.services.cash_ledger import _amount_source, contributions_by_key
 from app.services.cash_ledger._amounts import _entry_aware_amount
 from tests._test_helpers import priced_alone
 
@@ -136,9 +136,9 @@ class TestTheProjectedValuation:
         ``is_projected`` exactly once, so a reordered guard makes this count 1.
         """
         calls = []
-        real = _amounts.is_projected
+        real = _amount_source.is_projected
         monkeypatch.setattr(
-            _amounts, "is_projected",
+            _amount_source, "is_projected",
             lambda row: (calls.append(row), real(row))[1],
         )
 

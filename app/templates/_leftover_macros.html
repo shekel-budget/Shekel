@@ -16,7 +16,11 @@
    **No control here is drawn `disabled`** (step#4991): after the browser's Back,
    Chromium puts no choice back into a control that is off when it looks, so the
    script alone turns one off.  Drawn `off`, the answers are not `required`
-   either: a box asked for and not seen would stop every save of an income. #}
+   either: a box asked for and not seen would stop every save of an income.
+
+   **Money set aside for one-time expenses is never "Unpaid until paid"** (step#6129):
+   it is no bill.  Its controls are drawn with `set_aside=true`, which leaves that answer
+   out and says of the other two what each does for such money, its `set_aside`. #}
 
 {% set NOTHING_PICKED = 'What should happen to money you planned and did not spend?' %}
 
@@ -38,11 +42,11 @@
    that paycheck with today's answer takes the change back.  Closed, the script
    turns its select off and it posts nothing, which starts the answer with this
    paycheck; as drawn it posts this paycheck, which says the same. #}
-{% macro leftover_choices(state, off=false) %}
+{% macro leftover_choices(state, off=false, set_aside=false) %}
 {% call _setting(off, 'form-section') %}
   <h6 class="form-section__title" id="leftover-title">Money left over</h6>
   <div role="radiogroup" aria-labelledby="leftover-title">
-    {% for choice in LEFTOVER_CHOICES|sort(attribute='name') %}
+    {% for choice in LEFTOVER_CHOICES|sort(attribute='name') if choice.set_aside or not set_aside %}
     <label class="leftover-choice" for="leftover-{{ choice.id }}">
       <input type="radio" class="form-check-input" id="leftover-{{ choice.id }}"
              name="leftover_answer_id" value="{{ choice.id }}"
@@ -50,7 +54,7 @@
              {{- ' checked' if choice.id == state.in_force else '' }}>
       <span>
         <span class="leftover-choice__name">{{ choice.name }}</span>
-        <span class="leftover-choice__says">{{ choice.says }}</span>
+        <span class="leftover-choice__says">{{ choice.set_aside if set_aside else choice.says }}</span>
       </span>
     </label>
     {% endfor %}
@@ -113,7 +117,7 @@
 {# The grid's: a dropdown, and under it what the one picked does.
    `small` is the popover's size.  `explained=false` leaves the line out, for
    the box in an empty cell, which has no room for it. #}
-{% macro leftover_select(id, selected=none, small=false, explained=true, class='mb-3') %}
+{% macro leftover_select(id, selected=none, small=false, explained=true, class='mb-3', set_aside=false) %}
 {% call _setting(false, class) %}
   <label class="{{ ('form-label mb-0 small' if small else 'form-label') if explained else 'visually-hidden' }}"
          for="{{ id }}">Money left over</label>
@@ -126,15 +130,15 @@
       {{- 'Choose one' if explained else 'Money left over...' -}}
     </option>
     {% endif %}
-    {% for choice in LEFTOVER_CHOICES|sort(attribute='name') %}
-    <option value="{{ choice.id }}" data-says="{{ choice.says }}"
+    {% for choice in LEFTOVER_CHOICES|sort(attribute='name') if choice.set_aside or not set_aside %}
+    <option value="{{ choice.id }}" data-says="{{ choice.set_aside if set_aside else choice.says }}"
             {{- ' selected' if choice.id == selected else '' }}>{{ choice.name }}</option>
     {% endfor %}
   </select>
   {% if explained %}
   <div class="form-text" id="{{ id }}-says" data-leftover-says>
     {%- if selected is none %}{{ NOTHING_PICKED }}{% endif %}
-    {%- for choice in LEFTOVER_CHOICES if choice.id == selected %}{{ choice.says }}{% endfor -%}
+    {%- for choice in LEFTOVER_CHOICES if choice.id == selected %}{{ choice.set_aside if set_aside else choice.says }}{% endfor -%}
   </div>
   {% endif %}
 {% endcall %}
@@ -219,7 +223,7 @@ This paycheck only. It normally {{ usual.normally }}.
   <ul class="dropdown-menu" hx-target="#recurring-body" hx-swap="innerHTML"
       data-focus-after="{{ words_id }}">
     <li><h6 class="dropdown-header">Money left over, from this paycheck on</h6></li>
-    {% for choice in LEFTOVER_CHOICES|sort(attribute='name') %}
+    {% for choice in LEFTOVER_CHOICES|sort(attribute='name') if choice.set_aside or not item.takes_one_time_expenses %}
     <li>
       <button type="button" name="leftover_answer_id" value="{{ choice.id }}"
               class="dropdown-item{{ ' active' if choice.id == answer_id else '' }}"

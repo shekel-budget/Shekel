@@ -22,7 +22,7 @@ undone (**ruling#7314**, **ruling#7558**; :attr:`RowUndo.matches` /
 Reads the item and what the caller's pass already priced, and writes nothing.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
@@ -38,7 +38,6 @@ from app.services.money_moved import (
     movement_figure_for,
     payment_of,
     purchases_of,
-    spent_on,
 )
 from app.services.old_card_payment import what_an_undo_leaves
 from app.services.planned_and_spent import PlannedAndSpent
@@ -156,14 +155,14 @@ class TransferUndo(_Undo):
     leaves_it: str | None
 
 
-def row_undo(txn: Transaction, budget: Decimal) -> RowUndo | None:
+def row_undo(txn: Transaction, money: PlannedAndSpent) -> RowUndo | None:
     """Return what *txn*'s page says of undoing it, or ``None`` when it is not paid.
 
     Args:
         txn: The row the page is drawn for, with ``entries`` loaded or
             loadable.
-        budget: Its whole planned amount, carried money included, as the
-            page's own pass priced it (``RenderAmounts.budgets``).
+        money: What it was to cost, carried money included, and what was used of
+            it, as the page's own pass priced it (``RenderAmounts.money``).
 
     Returns:
         The :class:`RowUndo`, or ``None``.
@@ -192,7 +191,7 @@ def row_undo(txn: Transaction, budget: Decimal) -> RowUndo | None:
         day=None if settled is None else settled.day,
         purchases=len(purchases_of(txn)),
         # The undo takes the payment and keeps the purchases.
-        held_back=PlannedAndSpent(budget, spent_on(txn) - paid).left,
+        held_back=replace(money, spent=money.spent - paid).left,
     )
 
 

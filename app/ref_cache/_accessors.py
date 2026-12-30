@@ -32,6 +32,7 @@ from app.enums import (
     FilingStatusEnum,
     InterestAccrualConventionEnum,
     LeftoverAnswerEnum,
+    OneTimeAnswerEnum,
     PaycheckLineKindEnum,
     EmployerContributionTypeEnum,
     GoalModeEnum,
@@ -787,3 +788,37 @@ def leftover_answer_is_pooled(answer_id: int | None) -> bool:
     """
     require_init()
     return answer_id in cache().pooled_leftover_answer_ids
+
+
+def one_time_answer_id(member: OneTimeAnswerEnum) -> int:
+    """Return the integer primary key for a OneTimeAnswerEnum member.
+
+    Whether a one-time expense comes out of the paycheck's Unplanned money
+    (step#6129), stamped on ``budget.transactions.one_time_answer_id``.
+
+    Args:
+        member: A ``OneTimeAnswerEnum`` member.
+
+    Returns:
+        The ``ref.one_time_answers.id`` value.
+
+    Raises:
+        RuntimeError: If the cache has not been initialized.
+        KeyError: If *member* is not a valid OneTimeAnswerEnum member.
+    """
+    require_init()
+    return cache().enum_ids[OneTimeAnswerEnum][member]
+
+
+def one_time_answer_member(answer_id: int | None) -> OneTimeAnswerEnum | None:
+    """Return the OneTimeAnswerEnum member for a stored or submitted id.
+
+    Args:
+        answer_id: A ``ref.one_time_answers`` primary key, what a form posted as
+            one, or ``None`` for a row that says nothing of Unplanned.
+
+    Returns:
+        The member, or ``None`` when no row carries that id.
+    """
+    require_init()
+    return cache().enum_members[OneTimeAnswerEnum].get(answer_id)

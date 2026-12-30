@@ -12,6 +12,7 @@ blueprint packages.  Follows the package-level shared-helper convention
 of ``app/routes/_commit_helpers.py``.
 """
 
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, NamedTuple
@@ -31,6 +32,7 @@ from app.services.card_payment_notes import payment_notes_by_key
 from app.services.cash_ledger import (
     AmountBasis,
     amounts_by_key,
+    money_by_key,
     settled_amounts_by_key,
 )
 from app.services.account_resolver import resolve_cash_flow_set
@@ -41,6 +43,7 @@ from app.services.entry_service import build_entry_sums_dict
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay, settle_day_of
 from app.services.plan_parts import PlanPart, plan_parts
+from app.services.planned_and_spent import PlannedAndSpent, planned_amounts
 from app.services.transaction_service import (
     credit_opens_the_popover_by_key,
 )
@@ -81,8 +84,9 @@ class RenderAmounts:
     grid page keys its prices.
 
     Attributes:
-        budgets: ``{cell_key: what the item's amount IS}`` --
-            :func:`~app.services.cash_ledger.amounts_by_key`.
+        money: ``{cell_key: what the item was to cost and what was used of it}`` --
+            :func:`~app.services.cash_ledger.money_by_key`.  :attr:`budgets` is what its
+            amount IS, read off it.
         settled: ``{cell_key: what its money DID}``, ``None`` per item that
             has not settled --
             :func:`~app.services.cash_ledger.settled_amounts_by_key`.  It read a TOTAL twin
@@ -96,8 +100,13 @@ class RenderAmounts:
             typing the real figure is still the repair.
     """
 
-    budgets: "dict[int | tuple[int, int], Decimal]"
+    money: "dict[int | tuple[int, int], PlannedAndSpent]"
     settled: "dict[int | tuple[int, int], Decimal | None]"
+
+    @property
+    def budgets(self) -> "dict[int | tuple[int, int], Decimal]":
+        """``{cell_key: what the item's amount IS}``."""
+        return planned_amounts(self.money)
 
 
 def fragment_basis(item: PlanItem) -> AmountBasis:
@@ -265,7 +274,7 @@ def amounts_against(item: PlanItem, basis: AmountBasis) -> RenderAmounts:
         BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
     """
     return RenderAmounts(
-        budgets=amounts_by_key([item], basis),
+        money=money_by_key([item], basis),
         settled=settled_amounts_by_key([item]),
     )
 
@@ -743,32 +752,66 @@ def render_transaction_cell(item: PlanItem, **extra: Any) -> str:
         BaselineMissingError: The owner has no baseline scenario (ruling R-BW).
     """
     read_pass = fragment_pass(item)
-    return _draw_cell(what_is_drawn(item, read_pass), read_pass, **extra)
+    return _draw_cells([what_is_drawn(item, read_pass)], read_pass, **extra)
 
 
-def _draw_cell(drawn: Drawn, read_pass: BalanceContext, **extra: Any) -> str:
-    """Draw one cell, with everything the partial reads.
+def _draw_cells(
+    drawn: Sequence[Drawn], read_pass: BalanceContext, **extra: Any,
+) -> str:
+    """Draw some cells of one owner's, with everything the partial reads.
+
+    What each item is worth, and what the rest of its cell says, is asked once for them
+    all.
 
     Args:
-        drawn: What the item has there, and the paycheck of the cell on the page.
-        read_pass: The pass it was read on.
-        **extra: :func:`render_transaction_cell`'s.
+        drawn: What each item has there, and the paycheck of its cell on the page.
+        read_pass: The pass they were read on.
+        **extra: :func:`render_transaction_cell`'s, for each.
     """
-    item = drawn.part.item
-    budgets = amounts_by_key([item], read_pass.amounts())
-    owner = owner_accounts(item.user_id)
-    return render_template(
-        "grid/_transaction_cell.html",
-        part=drawn.part,
-        shown_in=drawn.shown_in,
+    parts = [cell.part for cell in drawn]
+    items = [part.item for part in parts]
+    money = money_by_key(items, read_pass.amounts())
+    owner = owner_accounts(read_pass.user_id)
+    context = {
         # What the C key and the palette's Credit do on this cell, from the
         # producer the grid page asks (task#3114): read off the
         # OWNER's accounts, the ones ``credit_cards`` takes.
-        credit_opens_popover=credit_opens_the_popover_by_key([item], owner),
-        budgets=budgets,
-        entry_sums=build_entry_sums_dict([drawn.part], budgets, owner),
-        payment_notes=payment_notes_by_key([item], read_pass),
+        "credit_opens_popover": credit_opens_the_popover_by_key(items, owner),
+        "budgets": planned_amounts(money),
+        "entry_sums": build_entry_sums_dict(parts, money, owner),
+        "payment_notes": payment_notes_by_key(items, read_pass),
         **extra,
+    }
+    return "".join(
+        render_template(
+            "grid/_transaction_cell.html",
+            part=cell.part, shown_in=cell.shown_in, **context,
+        )
+        for cell in drawn
+    )
+
+
+def render_cells_in(
+    items: Iterable[PlanItem], paycheck_ids: Collection[int], read_pass: BalanceContext,
+) -> str:
+    """Render every cell *items* have in some paychecks, out of band.
+
+    For the grid's read that draws again the money set aside for one-time expenses
+    (``grid.partials.unplanned_cells``): a change to any of them moves what is left in a
+    cell the door that made it knows nothing of.
+
+    Args:
+        items: Rows and transfer sides of the pass's owner, each once.
+        paycheck_ids: The paychecks the page shows.
+        read_pass: The read pass.
+    """
+    return _draw_cells(
+        [
+            Drawn(part, part.paycheck.period_id)
+            for part in plan_parts(items, read_pass)
+            if part.paycheck.period_id in paycheck_ids
+        ],
+        read_pass, wrap_div=True, wrap_oob=True,
     )
 
 
@@ -834,14 +877,14 @@ def render_changed_cells(
     Raises:
         AmountUnresolvable: As :func:`render_transaction_cell`.
     """
-    cells = [_draw_cell(what_is_drawn(txn, read_pass), read_pass, **extra)]
+    cells = [_draw_cells([what_is_drawn(txn, read_pass)], read_pass, **extra)]
     target = carried_into
     while target is not None:
         # In its own paycheck, never the one the request came from, which is
         # the changed envelope's.
         part = plan_parts([target], read_pass)[0]
-        cells.append(_draw_cell(
-            Drawn(part, part.paycheck.period_id), read_pass,
+        cells.append(_draw_cells(
+            [Drawn(part, part.paycheck.period_id)], read_pass,
             wrap_div=True, wrap_oob=True,
         ))
         target = target.rolled_into

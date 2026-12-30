@@ -145,6 +145,9 @@ data-sort-next="{{ row.next_date.isoformat() if row.next_date else '' }}"
             {% endif %}
             {# Income has no money left over to say anything about. #}
             {% if not t.is_income %}{{ leftover_words(t, payday) }}{% endif %}
+            {% if t.takes_one_time_expenses %}
+            <small class="text-muted d-block">One-time expenses come out of it</small>
+            {% endif %}
           </td>
           <td>{{ t.category.display_name if t.category else '--' }}</td>
           <td class="text-end font-mono">{{ money(row.amount) }}</td>

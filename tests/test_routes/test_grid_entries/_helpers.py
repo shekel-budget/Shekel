@@ -8,7 +8,7 @@ from decimal import Decimal
 from app.extensions import db
 from app.models.ref import TransactionType
 from app.routes._render_helpers import fragment_basis
-from app.services.cash_ledger import amounts_by_key
+from app.services.cash_ledger import money_by_key
 from app.services.movement_account import OwnerAccounts, owner_accounts
 from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
 from app.services.pay_calendar import calendar_for
@@ -30,22 +30,25 @@ def _owners_accounts(rows):
     return owner_accounts(rows[0].user_id) if rows else OwnerAccounts({})
 
 
-def _budgets(rows):
-    """Return what each of *rows* is planned at, by its key, priced as a fragment prices one."""
-    budgets = {}
+def _money(rows):
+    """Return what each of *rows* was to cost and what was used of it, by its key.
+
+    Priced as a fragment prices one.
+    """
+    money = {}
     for row in rows:
-        budgets.update(amounts_by_key([row], fragment_basis(row)))
-    return budgets
+        money.update(money_by_key([row], fragment_basis(row)))
+    return money
 
 
 def _sums(rows):
-    """``build_entry_sums_dict`` with the budget map its caller must supply.
+    """``build_entry_sums_dict`` with the map of figures its caller must supply.
 
-    The builder takes ``{transaction_id: resolved amount}`` since plan step
+    The builder takes ``{transaction_id: its figures}`` since plan step
     X-au-c2b -- it read ``txn.estimated_amount``, the COLUMN a derived row does
     not carry -- so every route that renders a cell resolves its rows once and
     hands the map down.  These tests resolve through the app's own door
-    (:func:`_budgets`) rather than passing a literal, so the figures they assert
+    (:func:`_money`) rather than passing a literal, so the figures they assert
     are the ones the app would show.
 
     Args:
@@ -54,12 +57,12 @@ def _sums(rows):
     Returns:
         ``{txn_id: sums}``: each row here has a part in one paycheck alone.
     """
-    sums = build_entry_sums_dict(parts_of(*rows), _budgets(rows), _owners_accounts(rows))
+    sums = build_entry_sums_dict(parts_of(*rows), _money(rows), _owners_accounts(rows))
     return {part.plan: figures for part, figures in sums.items()}
 
 
 def _lists(rows):
-    """``build_entry_lists_dict`` with the same budget map (see :func:`_sums`).
+    """``build_entry_lists_dict`` with the same map of figures (see :func:`_sums`).
 
     Args:
         rows: The rows to build entry-list contexts for.
@@ -70,7 +73,7 @@ def _lists(rows):
     if not rows:
         return {}
     lists = build_entry_lists_dict(
-        parts_of(*rows), _budgets(rows), calendar_for(rows[0].user_id),
+        parts_of(*rows), _money(rows), calendar_for(rows[0].user_id),
         _owners_accounts(rows),
         # The owner is looking, as on the grid (plan step CC-5-4a-5).
         rows[0].user_id,

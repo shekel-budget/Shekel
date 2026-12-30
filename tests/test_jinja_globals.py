@@ -154,8 +154,10 @@ def test_register_ref_id_globals_is_idempotent(app):
         # ``PLACEMENT_CONTAINING_DATE`` name the line a new form opens on, which
         # was whichever line came first.  42 since step#6530 added
         # ``LEFTOVER_CARRIES_OVER``: ``_leftover_macros.html`` reads it to say, on an
-        # envelope's card, that marking it Paid carries nothing.
-        assert len(registered_keys) == 42, (
+        # envelope's card, that marking it Paid carries nothing.  45 since step#6129 added
+        # ``ONE_TIME_COMES_OUT``, ``ONE_TIME_ON_TOP`` and ``ONE_TIME_LEFT_OUT``: the line on
+        # a one-time expense (``grid/_unplanned_answer.html``) draws an answer for each.
+        assert len(registered_keys) == 45, (
             "the ID-derived globals changed count -- update this number "
             "deliberately, and check the template that reads the new or "
             "removed constant"

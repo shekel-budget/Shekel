@@ -19,6 +19,7 @@ from tests._test_helpers import (
     resolved_amount,
     leftover_answer_for,
     is_an_envelope,
+    row_to_place,
 )
 from tests.test_routes._row_cards import placed_one_off, row_card, submit_row_card
 
@@ -114,7 +115,7 @@ class TestTheItemIsEditedOnTheDefinition:
                     name="Uncategorised", amount=Decimal("9.99"),
                     category_id=None,
                 ),
-                derived_span(seed_periods_today[0]),
+                derived_span(seed_periods_today[0]), row_to_place(),
                 scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()

@@ -34,7 +34,9 @@ purchases' links are written here, as those writers wrote them: the payback a
 PROJECTED EXPENSE in the paycheck after its source's, in the owner's "Credit
 Card: Payback" category, named ``CC Payback: <source>``, owning its figure,
 linked by ``credit_payback_for_id``; each flagged purchase linked to it by
-``credit_payback_id`` (:func:`sync_old_payback`).
+``credit_payback_id`` (:func:`sync_old_payback`).  **Its payment is planted too**
+(:func:`pay_old_payback`): the Paid door asks a row's definition whether closing it
+records only its purchases (step#6129), and a payback names none.
 
 **Below step#1034's column drop, and by SQL where a dropped column is
 written or read.**  Migration ``b7bf7238c785`` dropped ``is_credit``,
@@ -46,6 +48,7 @@ since ``ck_transactions_one_pricing_link`` refuses a row naming no definition
 unless the same statement names its source.
 """
 
+from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import text
@@ -61,8 +64,9 @@ from app.services import entry_service
 from app.services.amount_ownership import state_own_amount
 from app.services.cash_ledger import amounts_by_key, derived_amount_basis
 from app.services.pay_calendar import FiledRow, calendar_for
+from app.services.status_seam import Settlement, apply_status_change
 from app.utils.balance_predicates import is_projected
-from tests._test_helpers import priced_alone
+from tests._test_helpers import an_entered_day, priced_alone, typed
 
 #: The category the deleted writers filed every CC Payback under.
 PAYBACK_GROUP = "Credit Card"
@@ -224,6 +228,29 @@ def plant_old_credit(txn: Transaction) -> Transaction:
         derived_amount_basis(txn.account.user_id, txn.scenario_id),
     )
     return _new_payback(txn, amount)
+
+
+def pay_old_payback(
+    payback: Transaction, on: date, figure: Decimal | None = None,
+) -> None:
+    """Mark *payback* Paid on *on*, as the Paid door did while a row could name no definition.
+
+    The door's last act: Paid, on the day the owner gave, at the payback's own figure, or at
+    *figure* as he typed it where that is another.  A payback held no purchases, so nothing
+    else chose what it recorded.
+
+    Args:
+        payback: The Projected payback.
+        on: The day the owner said it was paid.
+        figure: What he typed, or ``None`` for the payback's own figure.
+    """
+    planned = payback.estimated_amount
+    apply_status_change(
+        payback, ref_cache.status_id(StatusEnum.DONE), settle_day=an_entered_day(on),
+        settlement=Settlement.from_settle(
+            planned, None if figure in (None, planned) else typed(figure),
+        ),
+    )
 
 
 def sync_old_payback(txn: Transaction) -> Transaction:

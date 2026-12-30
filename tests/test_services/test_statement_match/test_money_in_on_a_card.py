@@ -24,7 +24,6 @@ from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
 from app.services import balance_at, statement_match
 from app.services.balance_at import BalanceContext
-from app.services.planned_and_spent import planned_and_spent
 from app.services.statement_match import (
     CreationBar,
     IncomeCreation,
@@ -49,7 +48,7 @@ from tests._match_submission import a_submission
 from tests._review_pass import a_scope, an_answers
 from tests._statement_rows import a_bank_line, a_rule, a_statement, an_import
 from tests._the_only import the_only
-from tests._test_helpers import create_account_of_type, create_transfer
+from tests._test_helpers import create_account_of_type, create_transfer, money_of
 
 #: Capital One's own names, off the three real files.
 _PAYMENT = "CAPITAL ONE MOBILE PYMT"
@@ -539,8 +538,8 @@ class TestARefundGoesBackToAnEnvelope:
         refund = event(created.entry_id)
         assert refund.amount == Decimal("-35.00")
         assert refund.side.account_id == card.id
-        assert planned_and_spent(
-            db.session.get(Transaction, envelope.id), _BUDGET,
+        assert money_of(
+            db.session.get(Transaction, envelope.id),
         ).left == Decimal("235.00")
         assert _balance(seed_user, card) == Decimal("-765.00")
         assert _balance(seed_user, checking) == held

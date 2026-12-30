@@ -21,6 +21,7 @@ from tests._test_helpers import (
     make_income_template,
     one_off_row_of,
     leftover_answer_for,
+    row_to_place,
 )
 
 from ._helpers import _grid_route_source
@@ -377,7 +378,7 @@ class TestTheGridGroupsAOneOffsRowsByName:
         }
         fields.update(spec)
         return place_one_off(
-            OneOffToPlace(**fields), derived_span(period),
+            OneOffToPlace(**fields), derived_span(period), row_to_place(),
             scenario_id=seed_user["scenario"].id,
         )
 

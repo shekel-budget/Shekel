@@ -65,11 +65,8 @@ from app.services.transfer_legs import PlanItem, PlanParent, parent_of
 from app.services.unpaid_item import UnpaidSide
 from app.utils.balance_predicates import is_projected
 
-from ._amount_source import AmountBasis
-from ._amounts import (
-    _contribution_of,
-    _entry_aware_amount,
-)
+from ._amount_source import AmountBasis, _contribution_of
+from ._amounts import _entry_aware_amount
 from ._input_graph import PROJECTION
 from ._inputs import _load_inputs
 
@@ -105,7 +102,7 @@ def planned_deltas(
       :class:`~app.services.transfer_legs.TransferLeg` saved for it, is
       priced as its PARENT (**ruling#1983**): an income
       item moves the account UP by what the parent contributes
-      (:func:`~._amounts._contribution_of`), an expense DOWN by what it holds
+      (:func:`~._amount_source._contribution_of`), an expense DOWN by what it holds
       back (:func:`~._amounts._entry_aware_amount`, the envelope
       reservation, which for a row with no purchase and for every transfer
       is the same contribution).  Only the DIRECTION is asked of the item,

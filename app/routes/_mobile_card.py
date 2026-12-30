@@ -30,12 +30,13 @@ from app.routes._render_helpers import (
 )
 from app.services import grid_view_service, transaction_service
 from app.services.card_payment_notes import payment_notes_by_key
-from app.services.cash_ledger import amounts_by_key
+from app.services.cash_ledger import money_by_key
 from app.services.entry_service import (
     build_entry_lists_dict,
     build_entry_sums_dict,
 )
 from app.services.movement_account import owner_accounts
+from app.services.planned_and_spent import planned_amounts
 from app.services.transfer_legs import PlanItem
 from app.utils.dates import display_today
 
@@ -184,7 +185,7 @@ def render_mobile_card(
     owns_it = owner_id == current_user.id
     read_pass = fragment_pass(item)
     part, shown_in = what_is_drawn(item, read_pass)
-    budgets = amounts_by_key([item], read_pass.amounts())
+    money = money_by_key([item], read_pass.amounts())
     # The purchase list, drawn for an item that TRACKS PURCHASES and for no
     # other: the builder's own filter (``build_entry_lists_dict`` emits an
     # entry only for such an item) and this guard read the one predicate.
@@ -216,7 +217,7 @@ def render_mobile_card(
     entry_lists = {}
     if item.tracks_purchases:
         entry_lists = build_entry_lists_dict(
-            [part], budgets, read_pass.calendar(), accounts,
+            [part], money, read_pass.calendar(), accounts,
             # The SESSION's user decides whether the card's purchase list may
             # name the owner's bank lines, never ``can_edit`` below, which the
             # browser posts back (plan step ``credit_card:CC-5-4a-5``).
@@ -227,9 +228,9 @@ def render_mobile_card(
         rk=row_keys[0],
         part=part,
         shown_in=shown_in,
-        budgets=budgets,
+        budgets=planned_amounts(money),
         payment_notes=payment_notes_by_key([item], read_pass),
-        entry_sums=build_entry_sums_dict([part], budgets, accounts),
+        entry_sums=build_entry_sums_dict([part], money, accounts),
         entry_lists=entry_lists,
         can_edit=can_edit,
         id_prefix=card_prefix,

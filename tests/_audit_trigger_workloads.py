@@ -55,6 +55,7 @@ from app.utils.dates import display_today
 from tests._test_helpers import (
     make_every_period_rule,
     rhythm_of,
+    row_to_place,
     state_template_price,
     leftover_answer_for,
 )
@@ -367,7 +368,10 @@ class Insert(Workload):
 
     def act(self):
         for paycheck in self.paychecks:
-            place_row_of(self.definition, paycheck, scenario_id=self.scenario_id)
+            place_row_of(
+                self.definition, paycheck,
+                row_to_place(), scenario_id=self.scenario_id,
+            )
         db.session.flush()
 
 
@@ -410,7 +414,10 @@ class Update(Workload):
         ]
         for paycheck in _paychecks_of(owner):
             for definition in definitions:
-                place_row_of(definition, paycheck, scenario_id=self.scenario_id)
+                place_row_of(
+                    definition, paycheck,
+                    row_to_place(), scenario_id=self.scenario_id,
+                )
         db.session.commit()
         self.note = None
 
@@ -452,7 +459,7 @@ class Delete(Workload):
         self.batch += 1
         definition = _rule_less_definition(self.owner, name=self._batch_name())
         for paycheck in self.paychecks:
-            place_row_of(definition, paycheck, scenario_id=self.scenario_id)
+            place_row_of(definition, paycheck, row_to_place(), scenario_id=self.scenario_id)
         db.session.commit()
 
     def act(self):
@@ -925,11 +932,27 @@ def audit_triggers_off():
 #   insert      5.4 -  14.6 %      base 24.0-39.9 ms  (52 rows)
 #   update    149.2 - 183.8 %      base  4.8-5.6 ms   (260 rows)
 #   delete     24.3 -  37.7 %      base  4.6-5.5 ms   (52 rows)
+#
+# 2026-12-29, FIVE runs (load average 2.3-4.7 over the minute before each run;
+# no other pytest live), PostgreSQL 19.0 (the test image), after step#6129
+# added ``one_time_answer_id`` and ``comes_out_of_period_id`` to
+# ``budget.transactions`` (migration ``a7c4e19d5b26``): the first holds an
+# answer on the rows insert, update and delete place, and NULL on the
+# repeating ones, and the second is NULL on every row.  Against the block
+# above, delete stays inside it, insert starts 5.9 points below it and ends
+# inside it, and generate, regenerate and update top out 1.5, 2.2 and 10.2
+# points above it:
+#
+#   generate    4.6 -   9.3 %      base 22.3-29.8 ms  (25 rows)
+#   regenerate  8.2 -  16.6 %      base 25.4-28.9 ms  (25 rows)
+#   insert     -0.5 -  10.1 %      base 27.3-39.2 ms  (52 rows)
+#   update    154.5 - 194.0 %      base  5.3-6.5 ms   (260 rows)
+#   delete     32.2 -  35.9 %      base  4.8-5.9 ms   (52 rows)
 
 #: :func:`fingerprint_of` the :func:`cost_surface` of the database the
-#: 2026-12-26 block above was measured on, the test image (PostgreSQL 19.0).
+#: 2026-12-29 block above was measured on, the test image (PostgreSQL 19.0).
 #: Of what the surface reads, the columns that block names change only the
-#: audited table's column list, by five lines.  A PostgreSQL upgrade that
+#: audited table's column list, by two lines.  A PostgreSQL upgrade that
 #: re-renders the catalogue's text moves the fingerprint too, and a re-measure
 #: is the right answer then as well.
-PINNED_COST_FINGERPRINT = "a16697d529d07eeb327600b5c376d92d967e77e29c556f952f74518a790ca871"
+PINNED_COST_FINGERPRINT = "707a461b7492d36cfa6924e1bf6ec235b2c8cd94e5e7995ba636e8935588dcf5"

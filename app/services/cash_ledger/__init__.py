@@ -16,6 +16,7 @@ where do books open?            :mod:`._books_start`      (no loan analog)
 what day may they hold?         :mod:`._books`            (no loan analog)
 what IS the amount?             :mod:`._amount_source`    (see below)
 what was carried into it?       :mod:`._carry`            (no loan analog)
+what came out of it?            :mod:`._set_aside`        (no loan analog)
 what would a row be worth?      :mod:`._definition_cash`  (see below)
 what does a pass derive live?   :mod:`._amount_basis`     (no loan analog)
 what does a loan payment cost?  :mod:`._loan_pricing`     (no loan analog)
@@ -36,7 +37,9 @@ the app must be told (ruling **R-FL**) rather than one it can compute.
 step X-au-b, ruling **R-FI**).  :mod:`._amount_source` answers *where does this
 row's amount come from* -- the figure the amount COLUMN holds or would hold,
 by a total dispatch over the five rules a row's amount can follow (the
-members of :class:`._amount_rule.AmountRule`).
+members of :class:`._amount_rule.AmountRule`), and what is left of it once what
+was used is taken off, since an envelope's leftover is part of the next one's
+amount (:func:`money_by_key`), and which one-time expenses used it (:func:`taken_by`).
 :mod:`._amounts` answers *what is this row worth to checking*, which composes
 that amount with an entered actual, an excluded status and an envelope's
 purchases.  The arrow runs one way: the second consumes the first.  The loan
@@ -242,10 +245,15 @@ from ._definition_cash import (
 # ruling#4123): a caller prices a set, one row being a set of one,
 # through the doors below, each loading what it prices first.  The one-row
 # forms (``_amount_source._resolve_amount`` and its two table arms,
-# ``_amounts._contribution_of``) were re-exported here until that step.
+# ``_amount_source._contribution_of``) were re-exported here until that step.
 from ._amount_source import (
     amounts_by_key,
     amounts_by_key_or_none,
+    comes_out_of_set_aside,
+    money_by_key,
+    money_once_closed,
+    set_aside_for,
+    taken_by,
 )
 from ._amounts import (
     ReconciledThrough,
@@ -337,6 +345,7 @@ __all__ = [
     "carried_on",
     "carries_by_key",
     "cash_anchor_facts",
+    "comes_out_of_set_aside",
     "coverage_for",
     "contributed_amount",
     "contributions_by_key",
@@ -349,6 +358,8 @@ __all__ = [
     "elsewhere_purchase_sum",
     "load_definition_inputs",
     "load_settlement_inputs",
+    "money_by_key",
+    "money_once_closed",
     "derive_cash",
     "cash_leg_of",
     "movement_cash_leg",
@@ -371,6 +382,8 @@ __all__ = [
     "settled_amounts_by_key",
     "stated_prices",
     "statement_coverage",
+    "set_aside_for",
+    "taken_by",
     "walk_cash_ledger",
     "whole_amounts_by_key",
 ]

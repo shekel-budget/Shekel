@@ -317,6 +317,41 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 </span>
 {%- endmacro %}
 
+{#- **The money set aside for one-time expenses says what is LEFT of it**
+    (ruling#7572, step#6129), where any other envelope says what was spent: what
+    comes out of it has rows of its own, so a "$230 / $350" here would count them
+    twice down the column.
+
+    `es` is its `entry_sums` record, `recorded` what the row recorded itself once it
+    is closed, else none.  Drawn alike by the table's cell, a phone's card and the
+    Plan tab. -#}
+{% macro set_aside_figure(es, recorded) -%}
+{{ money(es.left if recorded is none else recorded, cents=false) }}
+{%- endmacro %}
+
+{#- The words under that figure: how much of how much.  An open one that nothing has
+    used is the whole amount, and says nothing.  Where refunds came to more than was
+    bought it holds more than was set aside, and used none of it.  They wrap: a cell of
+    the one- and two-year table is narrower than "$100 of $350 used", and would cut it. -#}
+{% macro set_aside_words(es, recorded) -%}
+{% if es.over_budget -%}
+<small class="d-block fs-mini fw-semibold text-danger text-wrap">{{ money(es.over, cents=false) }} over {{ money(es.budget, cents=false) }}</small>
+{%- elif recorded is not none -%}
+<small class="cell-caption d-block fs-mini text-wrap">{{ 'none' if es.used < 0 else money(es.used, cents=false) }} of {{ money(es.budget, cents=false) }} used</small>
+{%- elif es.is_used -%}
+<small class="cell-caption d-block fs-mini text-wrap">left {{ 'with refunds' if es.used < 0 else 'of ' ~ money(es.budget, cents=false) }}</small>
+{%- endif %}
+{%- endmacro %}
+
+{#- The same, to the cent and in one line, for a title and a screen reader. -#}
+{% macro set_aside_detail(es, recorded) -%}
+{% if es.over_budget %}{{ money(es.over) }} over {{ money(es.budget) }}
+{%- elif recorded is not none %}{{ 'none' if es.used < 0 else money(es.used) }} of {{ money(es.budget) }} used
+{%- else %}{{ money(es.left) }} left of {{ money(es.budget) }}{{ ', with refunds' if es.used < 0 }}{% endif %}
+{%- if es.count %} -- {{ money(es.total) }} bought straight from it{% endif %}
+{%- if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}
+{%- endmacro %}
+
 {% macro card_heading(rk, part, entry_sums, budgets, payment_notes, id_prefix='', oob=False, is_open=False, can_edit=True) -%}
 {#- The line of a phone's card that shows before it is opened: its name, its
     marks and its figure.
@@ -367,18 +402,27 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
   {#- Why a card payment asks what it does (`payment_markers`), or nothing. -#}
   {% set notes = payment_notes[key] if is_leg and not cancelled else () %}
   {% set es = entry_sums.get(part.key) if entry_sums is defined else none %}
-  {% set show_progress = es is not none and txn.status_id == STATUS_PROJECTED %}
+  {#- The money set aside for one-time expenses, in the words of its own
+      (`set_aside_words`).  A companion's open one says what is left as each of
+      their envelopes does. -#}
+  {% set line = es if es is not none and es.set_aside and not cancelled
+     and (can_edit or recorded is not none) else none %}
+  {% set show_progress = es is not none and es.is_used and not line
+     and txn.status_id == STATUS_PROJECTED %}
   {% if show_progress %}
     {% set over_budget = es.over_budget %}
   {% endif %}
   {% set _card_id = card_dom_id(txn, id_prefix or "") %}
   <li id="{{ _card_id | replace("card-", "card-heading-", 1) }}"{% if oob %} hx-swap-oob="true"{% endif %}
       class="list-group-item d-flex justify-content-between align-items-center py-2 px-3 mobile-txn-card"
-      {% if is_leg %}data-mobile-leg="{{ txn.transfer.id }}-{{ txn.account_id }}"{% else %}data-mobile-txn-id="{{ txn.id }}"{% endif %}
+      {% if opens_its_popup(txn, can_edit) %}data-txn-id="{{ txn.id }}" aria-haspopup="dialog"
+      {%- elif is_leg %}data-mobile-leg="{{ txn.transfer.id }}-{{ txn.account_id }}"{% else %}data-mobile-txn-id="{{ txn.id }}"{% endif %}
       role="button" tabindex="0"
+      {%- if not opens_its_popup(txn, can_edit) %}
       aria-expanded="{{ 'true' if is_open else 'false' }}"
       aria-controls="{{ _card_id | replace("card-", "card-expansion-", 1) }}"
-      aria-label="{% if show_progress and not can_edit %}{{ txn.name }}: {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} left of{% endif %} {{ money(es.budget) }}{% elif show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}">
+      {%- endif %}
+      aria-label="{% if line %}{{ txn.name }}: {{ set_aside_detail(line, recorded) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% elif show_progress and not can_edit %}{{ txn.name }}: {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} left of{% endif %} {{ money(es.budget) }}{% elif show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}">
     <span class="text-truncate me-2{% if cancelled %} text-muted{% endif %}">
       {{ rk.display_name }}
       {% if drawn %}
@@ -397,6 +441,11 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     </span>
     {% if cancelled %}
     <span class="cancelled-word text-nowrap">{{ drawn.name }}</span>
+    {% elif line %}
+    <span class="text-end text-nowrap ms-2">
+      <span class="d-block font-mono fw-semibold">{{ set_aside_figure(line, recorded) }}</span>
+      {{ set_aside_words(line, recorded) }}
+    </span>
     {% elif show_progress and not can_edit %}
     {{ what_is_left(es) }}
     {% else %}
@@ -431,7 +480,8 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
   {#- Why a card payment asks what it does (`payment_markers`), or nothing. -#}
   {% set notes = payment_notes[key] if txn is transfer_leg and txn.status_id != STATUS_CANCELLED else () %}
   {% set es = entry_sums.get(part.key) if entry_sums is defined else none %}
-  {% set show_progress = es is not none and txn.status_id == STATUS_PROJECTED %}
+  {% set show_progress = es is not none and es.is_used and txn.status_id == STATUS_PROJECTED
+     and not opens_its_popup(txn, can_edit) %}
   {% if show_progress %}
     {% set over_budget = es.over_budget %}
   {% endif %}
@@ -635,6 +685,12 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
        grows or shrinks after a swap, the collapse's auto-height
        (CSS `height: auto` when `.show` is applied) naturally
        reflows without recomputing the transition. #}
+    {% if opens_its_popup(txn, can_edit) %}
+    {#- The money set aside for one-time expenses opens its popup, where they are
+        listed, and has no panel of its own.  What a change draws again finds its
+        place all the same. -#}
+    {{ card_detail(part, entry_sums, payment_notes, id_prefix, can_edit=can_edit) }}
+    {% else %}
     <div class="collapse mobile-card-expansion{% if is_open %} show{% endif %}" id="{{ _aid }}">
       {{ card_detail(part, entry_sums, payment_notes, id_prefix, can_edit=can_edit) }}
       {# Inline entries list for envelope-template transactions.  Owner
@@ -681,10 +737,11 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
       {% endif %}
       {% include "grid/_mobile_card_actions.html" with context %}
     </div>
+    {% endif %}
   </div>
 {%- endmacro %}
 
-{% macro render_row_static(rk, period, matched_by_row_period, budgets, payment_notes) -%}
+{% macro render_row_static(rk, period, matched_by_row_period, entry_sums, budgets, payment_notes) -%}
 {#- Mobile Plan tab static row.  Emits zero or more non-interactive
     `<li class="list-group-item">` rows, one per matched part
     for the given (rk, period) cell.  Used exclusively by the read-
@@ -750,6 +807,10 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
       (task#3698, `draws_blank`), which a screen reader still reads, since
       this row has no label of its own. -#}
   {% set blank = draws_blank(txn, display_amount) %}
+  {#- The money set aside for one-time expenses says what is left of it here too: one
+      its owner said comes out of a later paycheck's has used some already. -#}
+  {% set es = entry_sums.get(part.key) %}
+  {% set line = es if es is not none and es.set_aside else none %}
   <li class="list-group-item d-flex justify-content-between align-items-center py-2 px-3">
     <span class="text-truncate me-2">
       {{ rk.display_name }}
@@ -765,6 +826,12 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
         {{ payment_markers(payment_notes[key]) }}
       {% endif %}
     </span>
+    {% if line %}
+    <span class="text-end text-nowrap ms-2">
+      <span class="d-block font-mono fw-semibold">{{ set_aside_figure(line, recorded) }}</span>
+      {{ set_aside_words(line, recorded) }}
+    </span>
+    {% else %}
     <span class="font-mono fw-semibold text-nowrap">
       {%- if blank %}
       <span class="visually-hidden">{{ money(display_amount, cents=false) }}</span>
@@ -772,6 +839,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
       {{ money(display_amount, cents=false) }}
       {%- endif %}
     </span>
+    {% endif %}
   </li>
 {% endfor %}
 {%- endmacro %}

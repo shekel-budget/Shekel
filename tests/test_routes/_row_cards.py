@@ -13,7 +13,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.one_off import OneOffToPlace, place_one_off
 from tests._statement_forms import form_fields
-from tests._test_helpers import derived_span, leftover_answer_for
+from tests._test_helpers import derived_span, leftover_answer_for, row_to_place
 
 
 def placed_one_off(seed_user, period, *, due_date=None, is_envelope=False, **item):
@@ -32,9 +32,8 @@ def placed_one_off(seed_user, period, *, due_date=None, is_envelope=False, **ite
             leftover_answer_id=leftover_answer_for(is_envelope=is_envelope),
             **{**stated, "amount": Decimal(stated["amount"])},
         ),
-        derived_span(period),
+        derived_span(period), row_to_place(due_date=due_date),
         scenario_id=seed_user["scenario"].id,
-        due_date=due_date,
     )
     db.session.commit()
     assert row.is_placed is True

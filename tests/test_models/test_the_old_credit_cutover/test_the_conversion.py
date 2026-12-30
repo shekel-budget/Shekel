@@ -37,13 +37,12 @@ from app.services.grid_view_service import drawn_status
 from app.services.row_valuation import settled_figure
 from tests._cards import DRAWN_CREDIT, add_card
 from tests._empty import EMPTY_LIST
+from tests._legacy_credit import pay_old_payback
 from tests._test_helpers import (
-    an_entered_day,
     append_balance_assertion,
     load_migration_module,
     run_migration_callable,
     step_down_through_the_old_credit_drop,
-    typed,
 )
 
 from ._helpers import (
@@ -150,10 +149,7 @@ class TestACreditRow:
         """
         card = add_card(seed_user)
         old, payback = old_credit(seed_user, seed_periods[0])
-        transaction_service.settle_transaction(
-            payback, submitted=typed(Decimal("812.40")),
-            settle_day=an_entered_day(_JAN_20),
-        )
+        pay_old_payback(payback, _JAN_20, Decimal("812.40"))
         db.session.commit()
         payment_id = _payment_id(payback.id)
         balance = append_balance_assertion(
@@ -408,9 +404,7 @@ class TestTheDowngrade:
         owner_id = seed_user["user"].id
         old_credit(seed_user, seed_periods[0])
         _, paid = old_credit(seed_user, seed_periods[0])
-        transaction_service.settle_transaction(
-            paid, submitted=typed(Decimal("812.40")), settle_day=an_entered_day(_JAN_20),
-        )
+        pay_old_payback(paid, _JAN_20, Decimal("812.40"))
         db.session.commit()
         balance = append_balance_assertion(
             db.session, seed_user["account"], "1000.00",

@@ -19,10 +19,11 @@ row's.  Typed for an item that several share they stay on it whichever row goes,
 none of them.
 
 **The doors a person changes such a thing through** (censused 2026-12-29): the purchase list,
-whose every change is :func:`~._event.edit`; the bill's popup and the transfer's; and the two
-pages an item is edited on.  A popup writes its fields inside ``with HandEdit.before(row):``.  A
-page, which commits part way down, asks :meth:`HandEdit.before` before its first write and
-:meth:`HandEdit.record` after its last.
+whose every change is :func:`~._event.edit`; the bill's popup and the transfer's; a one-time
+expense's tick in the average beside Unplanned; and the two pages an item is edited on.  A popup
+and a tick write their fields inside ``with HandEdit.before(row):``.  A page, which commits part
+way down, asks :meth:`HandEdit.before` before its first write and :meth:`HandEdit.record` after
+its last.
 """
 
 from dataclasses import dataclass

@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING
 
 from ._bars import CreationBar
 from ._came_back import aimed_again
-from ._panel import AddAct, AddTab, VerbPanel
+from ._panel import AddAct, AddTab, MatchTab, VerbPanel
 from ._rules import is_inflow
 from ._sentence import NAMED_ROW_LIMIT, Span, choose
 from ._sentence import for_card_payment, for_income_placement
@@ -272,9 +272,10 @@ class LineCard:
         **Nor where the books may already hold the line** (ruling#5151): what
         one click would add could be money counted twice, and the rows it could
         be are in the panel, beside the box that answers for them.  **Nor on a
-        card that came back**: its sentence is the rule's suggestion and its
-        control holds what the owner picked, which can be somewhere else, or
-        another verb altogether (a refused TRANSFER, task#5524).
+        card that came back**: its sentence is the app's suggestion and its
+        control holds what the owner picked, which can be somewhere else, other
+        rows (a refused MATCH, task#7669), or another verb altogether (a refused
+        TRANSFER, task#5524).
 
         **Nor where the verb suggested is TRANSFER** (task#5274): its act
         names the account at the other end, and nothing justifies one the
@@ -295,28 +296,29 @@ class LineCard:
             return False
         if self.came_back or self.suggested is Verb.TRANSFER:
             return False
-        if self.panel.proposal_asks:
+        if self.panel.match.asks:
             return False
         return self.panel.offer_for(self.suggested).is_open
 
     @property
     def came_back(self) -> bool:
-        """Return whether this card is an ADD or a TRANSFER the last press refused.
+        """Return whether this card is an act the last press refused, drawn again.
 
         It is drawn open, as its owner left it (:mod:`._came_back`).  Only a
         line that can still be added comes back on ADD, and what such a line
         suggests, if anything, is ADD, so :attr:`opens_on` needs no arm for
         it.  A TRANSFER comes back where its line still offers one
-        (task#5524), whatever the line suggests, so it has one.
+        (task#5524) and a MATCH where it waits for its owner (task#7669),
+        whatever the line suggests, so each has one.
 
         Returns:
-            Whether its ADD tab or its TRANSFER tab holds one.  One press
-            submits one verb a line, so never both.
+            Whether its ADD, its TRANSFER or its MATCH is one.  One press
+            submits one verb a line, so never two.
         """
         add, transfer = self.panel.add, self.panel.transfer
-        return (add is not None and add.refused is not None) or (
-            transfer is not None and transfer.came_back is not None
-        )
+        return self.panel.match.came_back or (
+            add is not None and add.refused is not None
+        ) or (transfer is not None and transfer.came_back is not None)
 
     @property
     def takes_ok(self) -> bool:
@@ -360,8 +362,9 @@ class LineCard:
           only act they have behind a tab.
 
         A TRANSFER the last press refused opens on TRANSFER before either
-        (task#5524): the owner pressed it, and an ADD a rule suggests is not
-        what they left the card on.
+        (task#5524), and a MATCH it refused on MATCH (task#7669): the owner
+        pressed it, and an ADD a rule suggests is not what they left the card
+        on.
 
         Returns:
             The :class:`~._verbs.Verb` whose tab opens.  A card with NO open
@@ -374,6 +377,8 @@ class LineCard:
         transfer = self.panel.transfer
         if transfer is not None and transfer.came_back is not None:
             return Verb.TRANSFER
+        if self.panel.match.came_back:
+            return Verb.MATCH
         if self.suggested is not None:
             return self.suggested
         open_verbs = self.panel.open_verbs
@@ -543,7 +548,7 @@ def proposal_card(
         proposal: The proposal, which names exactly one line -- every tier
             constructs ``lines=(line,)``.
         asks: Whether it waits for an answer about a payment into a card
-            (:attr:`~._panel.VerbPanel.proposal_asks`).
+            (:attr:`~._panel.MatchTab.asks`).
 
     Returns:
         The :class:`LineCard`.
@@ -571,9 +576,8 @@ def proposal_card(
             # was worked out for it -- which is exactly what
             # :data:`~._verbs.ADD_SHUT_BY_A_PROPOSAL` says on the tab.
             add=None,
-            proposal=proposal,
+            match=MatchTab(proposal=proposal, asks=asks),
             transfer=offers.transfer,
-            proposal_asks=asks,
         ),
     )
 
@@ -642,7 +646,7 @@ def creatable_card(
             ),
             answer_door=None,
             add=AddTab.for_purchase(creatable, refused),
-            proposal=None,
+            match=MatchTab(),
             transfer=offers.transfer,
         ),
     )
@@ -753,7 +757,7 @@ def inflow_card(
                     refused=refused,
                 )
             ),
-            proposal=None,
+            match=MatchTab(),
             transfer=offers.transfer,
         ),
     )
@@ -802,7 +806,7 @@ def _barred_panel(
         # destination is resolved, so there is nothing for the tab to offer
         # beyond the refusal its own offer carries.
         add=None,
-        proposal=None,
+        match=MatchTab(),
         transfer=offers.transfer,
     )
 

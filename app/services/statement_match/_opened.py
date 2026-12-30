@@ -113,6 +113,7 @@ from ._panel import MatchCandidates
 from ._preview import preview_hand_build
 from ._sentence import for_proposal
 from ._submission import MatchSubmission, as_reviewed, as_reviewed_line
+from ._variance import difference_refusal
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._dating import RowDays
@@ -324,6 +325,20 @@ class OpenedMatch:
             ) is not None
             for ask in self._asks
         )
+
+    @property
+    def owes_an_agreement(self) -> bool:
+        """Return whether Apply would refuse this for what was agreed to about its difference.
+
+        By the door's own rule (:func:`~._variance.difference_refusal`): nothing was
+        agreed to, or a figure the ticked rows no longer come to was.
+        """
+        if self.totals is None or not self.totals.states_an_act:
+            return False
+        return difference_refusal(
+            self.totals.sides, len(self.submitted.rows),
+            None if self.consent is None else self.consent.figure,
+        ) is not None
 
     @property
     def openings_asked(self) -> "tuple[OpeningAsk, ...]":

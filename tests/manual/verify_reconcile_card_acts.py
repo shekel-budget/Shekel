@@ -483,6 +483,39 @@ class TestTheKeys:
             assert cards.sentence(_RULED) == "Skip this line"
 
 
+def test_a_match_refused_for_its_difference_comes_back_to_be_finished(cards):
+    """task#7669: rows ticked and left are sent, and the card that comes back holds them.
+
+    The $80.00 bill for the $35.72 charge a rule files: -35.72 less -80.00 is 44.28.
+    """
+    cards.open(_RULED)
+    cards.shows(_RULED, "match")
+    bill = cards.card(_RULED).locator(".rec-row-pick", has_text="Water bill").locator("input")
+    bill.first.click()
+    cards.settle()
+    cards.applies()
+
+    # Open, on MATCH, the bill still ticked, and nothing Apply would do with it yet.
+    assert not matches()
+    assert cards.card(_RULED).get_attribute("open") is not None
+    assert bill.first.is_visible() and bill.first.is_checked()
+    assert cards.says(_RULED) == _UNTOLD
+    # "OK all" is for what the rules suggest, so it reaches the other card alone.
+    cards.page.locator("[data-rec-sweep]").first.click()
+    assert (cards.act(_RULED), cards.act(_RULED_TOO)) == ("", "add")
+    cards.page.locator("[data-rec-sweep]").first.click()
+
+    cards.card(_RULED).locator('input[name^="consent-"]').first.click()
+    cards.settle()
+    assert cards.says(_RULED) == _told("match", "Match")
+    assert cards.sentence(_RULED) == "Match Water bill off by $44.28"
+    assert cards.apply_says() == "Apply 1 card"
+    cards.applies()
+
+    assert len(matches()) == 1
+    assert cards.card(_RULED).count() == 0
+
+
 def test_nothing_moves_and_nothing_overflows(cards):
     """The amounts stay in one column whatever each card's last one holds, and the page fits."""
     cards.card(_RULED).locator(".rec-ok-btn").click()

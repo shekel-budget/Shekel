@@ -543,6 +543,12 @@ round 4 of the mockup is the reference and this section wins where they differ.
   act and what was picked for it ("**Add** to a new envelope Snacks"), or what is still missing
   ("**Add** with no envelope picked yet"). A card edited and then left out says what its OK would
   now do; one with no OK says **Choose** again.
+- **A card Apply refuses, since 2026-12-30** (task#7669), comes back open on the tab it was left on
+  where it waits for something only its owner can say: a refused Add or Transfer, and a Match whose
+  difference nobody said what to do with, or whose payment may already be in a typed balance. It
+  holds what was picked, sends nothing until it is edited or its button is pressed again, and has no
+  OK, since its sentence is the app's suggestion. A Match refused for anything else is drawn as a
+  fresh page draws it.
 - **The receipt** is the existing pass receipt, unchanged in content: what landed, every refusal in
   the service's words, per-item undo.
 - **Amber** appears on a card only where money is at risk (a suggested Add whose envelope already

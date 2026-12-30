@@ -24,6 +24,7 @@ from app.services.statement_match import (
     BankLine,
     CandidateRow,
     MatchProposal,
+    MatchTab,
     NewEnvelope,
     Placement,
     PlacementKind,
@@ -465,7 +466,7 @@ class TestTheOKControlFollowsTheDOORAndNotTheSentence:
             sentence=choose(), already_held=None, risk_class=None,
             panel=VerbPanel(
                 offers=offers, notes=(), answer_door=None, add=None,
-                proposal=None, transfer=None,
+                match=MatchTab(), transfer=None,
             ),
         )
 
@@ -574,7 +575,7 @@ class TestNoSweptCardCarriesASentenceOrMoneyAtRisk:
                     records_a_refund=False,
                     income_category=None,
                 ),
-                proposal=None, transfer=None,
+                match=MatchTab(), transfer=None,
             ),
         )
 
@@ -609,7 +610,7 @@ class TestNoSweptCardCarriesASentenceOrMoneyAtRisk:
                     skip_waits=None,
                 ),
                 notes=(), answer_door=None, add=None,
-                proposal=None, transfer=None,
+                match=MatchTab(), transfer=None,
             ),
         )
         assert card.sweep_class is None

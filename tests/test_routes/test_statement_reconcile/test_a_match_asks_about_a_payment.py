@@ -571,14 +571,18 @@ class TestAnAutomaticPayment:
         assert _holds(seed_user, card) == (Decimal("700.00"), Decimal(owes))
 
     def test_with_the_difference_left_open(self, client, seed_user, payoff):
-        """Refused for the $500.00 between them: its question was never asked, so it is shut."""
+        """Refused for the $500.00 between them: back open, its question waiting as it was.
+
+        It came back shut until step#1928's decision of 2026-12-30 on task#7669.
+        """
         line = _line(seed_user, "-300.00")
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-800.00")
         said = page.applies(line)
 
         assert "1 refused" in said
         assert _UNANSWERED not in said
-        assert f'id="rec-card-{line.id}"\n         open' not in page.page
+        assert f'id="rec-card-{line.id}"\n         open' in page.page
+        assert f'data-shown-by="consent-{line.id}-1" hidden disabled>' in page.pane(line)
         assert is_projected(payoff)
 
 

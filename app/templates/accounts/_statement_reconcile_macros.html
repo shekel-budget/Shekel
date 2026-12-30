@@ -132,7 +132,7 @@ under <strong>{{ add.income_category }}</strong>.
        hx-target="this"
        hx-swap="outerHTML"
        hx-disabled-elt="unset">
-    {% if card.panel.proposal %}
+    {% if card.panel.match.proposal %}
     {# WHAT A TIER PROPOSED, CARRIED UNTIL THE PANE ARRIVES AND RENDERS IT.
        Its rows arrive TICKED (R-HS) -- a suggestion the app can justify is
        pre-filled, and OK plus Apply are the consent -- and the difference it
@@ -154,13 +154,13 @@ under <strong>{{ add.income_category }}</strong>.
        and a change bubbles to ancestors only, so unticking one reached no
        trigger at all: the panel went on stating a difference that was no
        longer true, and the door then refused the press. #}
-    {% for row in card.panel.proposal.rows %}
+    {% for row in card.panel.match.proposal.rows %}
     <input type="hidden" name="rows-{{ card.line.line_id }}"
            value="{{ row | reviewed_token }}">
     {% endfor %}
     {{ pane_says(card.sentence) }}
     <input type="hidden" name="consent-{{ card.line.line_id }}"
-           value="{{ card.panel.proposal | stated_difference }}">
+           value="{{ card.panel.match.proposal | stated_difference }}">
     {# THE CONSENT NAMES NO MEMBER HERE, and that is the value's meaning
        rather than an omission (plan steps bank_import:X-gj-3a and X-gp).
        The FIGURE always travels, because R-IA requires every match to state
@@ -471,7 +471,7 @@ under <strong>{{ add.income_category }}</strong>.
 {% macro line_card(account, card, categories, item_choices, tab, opened) %}
 {#- ONE bank line, as one card.  `opened` is its own MATCH pane where the page draws it in
     the document, else none: the card `?open=` named, or a match the last press refused for
-    want of an answer (ruling#6760), which opens on MATCH the same way. -#}
+    want of something only its owner can say (ruling#6760, task#7669). -#}
 {# THE CARD `?open=` NAMED RENDERS OPEN, ON MATCH, AND CARRIES AN ANCHOR
    (plan step bank_import:X-gi-1, ruling R-KA).  The scriptless link says it
    "opens this card on the page"; a details element with no `open`, no id and
@@ -601,9 +601,9 @@ under <strong>{{ add.income_category }}</strong>.
        opened on TRANSFER and the rows were drawn but hidden (adversarial review
        2026-09-05).
 
-       A CARD THAT CAME BACK FROM A REFUSED ADD OPENS ON ADD, and one from a
-       refused TRANSFER on TRANSFER, even where the link opened it: its owner
-       has moved off MATCH since they followed it. #}
+       A CARD THAT CAME BACK OPENS ON THE VERB THAT WAS REFUSED, even where
+       the link opened it: its owner may have moved off MATCH since they
+       followed it. #}
     {% set on_match = opened and not card.came_back %}
     {% for offer in card.panel.offers %}
     <input class="rec-verb" type="radio"

@@ -89,6 +89,7 @@ from typing import TYPE_CHECKING
 from ._accepted_view import REGISTER_LIMIT, accepted_counts, accepted_register
 from ._card_sections import (
     act_sections,
+    matches_came_back,
     skip_sections,
     to_explain_sections,
 )
@@ -338,7 +339,8 @@ class ReconcilePage:  # pylint: disable=too-many-instance-attributes
         opened: The MATCH panes drawn in the document
             (:class:`~._opened_panes.OpenedPanes`): the card
             ``?open=<line_id>`` named, and each match just refused for want of
-            an answer.  Every other card's pane is a fragment htmx fetches.
+            something only its owner can say.  Every other card's pane is a
+            fragment htmx fetches.
         item_choices: The card's own Interest and Fees items, as places ADD
             can put a line (:class:`~._item_lines.ItemChoice`; step#1247,
             ruling#6720), empty on an account that is no credit card, which is
@@ -641,8 +643,8 @@ def reconcile_page(
             (:class:`~._came_back.FormEcho`).  Its refused ADDs and TRANSFERs
             are drawn again as they were left, a TRANSFER with what its account
             asks, which this asks of the pass (task#5524).  Each MATCH it
-            refused is drawn again where it still needs an answer
-            (:mod:`._opened_panes`).  Its ``opened`` is
+            refused is drawn again where it still waits for its owner to say
+            something (:mod:`._opened_panes`).  Its ``opened`` is
             the bank line whose MATCH pane renders IN the document
             rather than behind a fetch, with what the request's form holds
             for it (:class:`~._opened.OpenedAsk`), or ``None``.  Ruling
@@ -772,6 +774,8 @@ def reconcile_page(
     to_explain = sum(len(section.cards) for section in inbox)
 
     kind, sections = _tab_sections(scope, tab, transfers, inbox, limit)
+    opened = opened_panes(scope, review, sections, echo)
+    sections = matches_came_back(sections, opened.came_back)
     return ReconcilePage(
         tab=tab,
         # **The kind comes back FROM the builder**, so the page cannot claim a
@@ -792,7 +796,7 @@ def reconcile_page(
         # deleted (**R-HU**), whose count is the union of two tabs.
         chips=_chips(review, transfers),
         books_bound=review.bounds.books,
-        opened=opened_panes(scope, review, sections, echo),
+        opened=opened,
         counts=(
             TabCount(tab=Tab.TO_EXPLAIN, count=to_explain),
             TabCount(tab=Tab.EXPLAINED, count=counts.by_hand),

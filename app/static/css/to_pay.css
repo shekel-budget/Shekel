@@ -36,6 +36,12 @@
   font-weight: 700;
 }
 
+/* Why a card payment asks for more or less, beside the amount. */
+.txn-chip.bill-to-pay .text-accent,
+.txn-chip.bill-late .text-accent {
+  color: var(--shekel-page-bg);
+}
+
 .txn-chip.bill-sent {
   background-color: transparent;
   border: 1px dashed var(--shekel-done);

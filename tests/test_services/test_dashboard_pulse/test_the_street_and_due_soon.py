@@ -115,10 +115,11 @@ class TestTheStreet:
     def test_the_bills_he_pays_stand_apart_from_the_others_of_their_day(
         self, seed_user, seed_periods,
     ):
-        """All seven due the payday, a week ago: his two late, his two with no day, the rest.
+        """All seven on the payday, a week ago: his three late, his one with no day, the rest.
 
-        The cleaner repeats every paycheck and the jar was given no day, so both wait to be
-        paid and are never late (step#7066).  "Aunt", "Lunch" and "Zoo" are left alone.
+        The cleaner repeats every paycheck, so it is due its payday; nobody gave the jar a day,
+        so it waits to be paid and is never late (step#7066).  "Aunt", "Lunch" and "Zoo" are
+        left alone.
         """
         period = seed_periods[_CURRENT_IDX]
         rows = {
@@ -137,7 +138,7 @@ class TestTheStreet:
 
         assert _held(_boxes(seed_user)) == {
             date(2026, 3, 13): [
-                ["Phone", "Water"], ["Cleaner", "Jar"], ["Aunt", "Lunch", "Zoo"],
+                ["Cleaner", "Phone", "Water"], ["Jar"], ["Aunt", "Lunch", "Zoo"],
             ],
         }
 

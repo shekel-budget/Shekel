@@ -18,5 +18,5 @@ href="{{ bill.address }}" data-to-pay data-cell="{{ bill.cell_id }}" data-card="
 {#- What the grid says in the table's corner and above a phone's tabs. -#}
 {% macro to_pay_line(to_pay) -%}
 {% if to_pay.bill %}<a class="to-pay-line" {{ to_the_bill(to_pay.bill) }}><span class="to-pay-count">{{ to_pay.count }}</span> to pay</a>
-{%- elif to_pay.next_day %}<span class="to-pay-line to-pay-line--clear"><i class="bi bi-check-circle" aria-hidden="true"></i> Nothing to pay until {{ to_pay.next_day.strftime('%-m/%-d') }}</span>{% endif %}
+{%- elif to_pay.next_day %}<span class="to-pay-line to-pay-line--clear"><i class="bi bi-check-circle" aria-hidden="true"></i> Nothing to pay. Next: {{ to_pay.next_day.strftime('%-m/%-d') }}</span>{% endif %}
 {%- endmacro %}

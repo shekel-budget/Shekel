@@ -16,10 +16,11 @@ one it leaves, and income, which nobody pays.
 
 **It answers from what is read already**: what is unpaid
 (:func:`app.services.balance_at.unpaid`), what each comes to, and what was recorded for a paid one,
-which says whether the bank has shown it.  A bill never costs a statement of its own.
+which says whether the bank has shown it.  The bills of a page and of the count are read together;
+only the next one to come is looked for one at a time.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): no Flask symbol, no write, and no clock:
-a caller passes the owner's day (:func:`app.utils.dates.display_today`).
+a caller passes the day its page is drawn on.
 """
 
 from __future__ import annotations
@@ -29,8 +30,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from enum import Enum
 
-from app import ref_cache
-from app.enums import RecurrenceUnitEnum, SettledDayBasisEnum
+from app.enums import SettledDayBasisEnum
 from app.models.transaction import Transaction
 from app.services.balance_at import BalanceContext, Unpaid, unpaid
 from app.services.bank_file_coverage import covered_runs
@@ -69,7 +69,7 @@ class HandPaidMark:
     Attributes:
         state: How it stands.
         day: The day it is due; for one sent, the day it was paid.  ``None`` for an unpaid one
-            with no day of its own (:func:`_day_of_its_own`).
+            nobody gave a day (:func:`_day_given`).
         days_ago: How many days ago that was, for one late or sent; ``0`` for any other, and for
             one sent today.
     """
@@ -112,7 +112,7 @@ def mark_of(plan: PlanItem, held: Unpaid, today: date) -> HandPaidMark | None:
     """Return how an unpaid bill its owner pays by hand stands on *today*.
 
     **To pay now** once the paycheck it is in has begun, or from 7 days before it is due.
-    **Late** the day after its due day, for one that has a day of its own.
+    **Late** the day after it is due.  One nobody gave a day is due on none.
 
     Args:
         plan: A row, or one side of a transfer.
@@ -126,12 +126,12 @@ def mark_of(plan: PlanItem, held: Unpaid, today: date) -> HandPaidMark | None:
     item = held.of(plan) if _is_paid_by_hand(plan) else None
     if item is None:
         return None
-    day = _day_of_its_own(item)
+    day = _day_given(item)
     if day is not None and day < today:
         return HandPaidMark(HandPaid.LATE, day, (today - day).days)
     is_now = (
         item.paychecks.now_in.start_date <= today
-        or item.days.due_date <= today + _AHEAD_OF_ITS_DAY
+        or (day is not None and day <= today + _AHEAD_OF_ITS_DAY)
     )
     return HandPaidMark(HandPaid.TO_PAY if is_now else HandPaid.AHEAD, day)
 
@@ -206,22 +206,17 @@ def _is_paid_by_hand(plan: PlanItem) -> bool:
     return definition is not None and definition.paid_by_hand and plan.is_expense
 
 
-def _day_of_its_own(item: UnpaidItem) -> date | None:
-    """Return the day *item* is due, or ``None`` where it only has its payday.
+def _day_given(item: UnpaidItem) -> date | None:
+    """Return the day *item* is due, or ``None`` where nobody gave it one.
 
-    Every item shows a due day, the first day of its paycheck where nobody gave one.  **One that
-    repeats every paycheck has none of its own**: its schedule gives it the payday.  Any other
-    repeat names a day, and an item that does not repeat has one when somebody gave it.
+    Every item shows a due day, the first day of its paycheck where nobody gave one.  A repeat
+    always gives one, its payday where it repeats every paycheck: a card paid off each payday is
+    due that day (ruling#7700).  An item that does not repeat has one when somebody gave it.
 
     Args:
         item: A bill of an item that is paid by hand.
     """
-    if not item.definition.recurs:
-        return item.record.stated_due_date
-    unit_id = item.definition.recurrence_rule.newest.unit_id
-    if unit_id == ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD):
-        return None
-    return item.days.due_date
+    return item.days.due_date if item.definition.recurs else item.record.stated_due_date
 
 
 def _with_a_payment_to_make(

@@ -164,8 +164,8 @@ class TestWhatItSays:
         assert _said_on_the_grid(auth_client) == {
             "to-pay-menu": _NOTHING,
             "to-pay-button": _NOTHING,
-            "to-pay-corner": _Said("Nothing to pay until 2/20"),
-            "to-pay-phone": _Said("Nothing to pay until 2/20"),
+            "to-pay-corner": _Said("Nothing to pay. Next: 2/20"),
+            "to-pay-phone": _Said("Nothing to pay. Next: 2/20"),
         }
 
     def test_with_nothing_ticked_it_says_nothing(self, auth_client, seed_user, calendar):

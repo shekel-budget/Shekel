@@ -5,7 +5,7 @@ step#7066 (:mod:`app.services.hand_paid_bills`).  The rules graded here are the 
 decisions, each at the day it turns:
 
 * **to pay now** from the day its paycheck begins, or from 7 days before it is due;
-* **late** the day after its due day, and never where it has no day of its own;
+* **late** the day after it is due, which one nobody gave a day never is;
 * **sent** once paid, until its bank shows it or its files reach 7 days past the day paid.
 
 **The calendar** is ``seed_periods``': paydays Jan 2, Jan 16, Jan 30, Feb 13 and fortnightly on,
@@ -57,6 +57,7 @@ from tests._test_helpers import (
     make_transfer_template,
 )
 
+_JAN_16 = date(2026, 1, 16)
 _JAN_20 = date(2026, 1, 20)
 _JAN_22 = date(2026, 1, 22)
 
@@ -135,35 +136,40 @@ class TestWhenABillIsToPay:
 
         assert _mark(rent, today) == HandPaidMark(state, date(2026, 1, 29))
 
-    @pytest.mark.parametrize("today, state", [
-        (date(2026, 1, 8), HandPaid.AHEAD),
-        (date(2026, 1, 9), HandPaid.TO_PAY),
-        (date(2026, 1, 17), HandPaid.TO_PAY),
-        (date(2026, 2, 20), HandPaid.TO_PAY),
+    @pytest.mark.parametrize("today, mark", [
+        # A week before Jan 16 is Jan 9.
+        (date(2026, 1, 8), HandPaidMark(HandPaid.AHEAD, _JAN_16)),
+        (date(2026, 1, 9), HandPaidMark(HandPaid.TO_PAY, _JAN_16)),
+        (_JAN_16, HandPaidMark(HandPaid.TO_PAY, _JAN_16)),
+        (date(2026, 1, 17), HandPaidMark(HandPaid.LATE, _JAN_16, 1)),
+        # 15 days left of January and 20 of February.
+        (date(2026, 2, 20), HandPaidMark(HandPaid.LATE, _JAN_16, 35)),
     ])
-    def test_one_that_repeats_every_paycheck_is_never_late(
-        self, seed_user, seed_periods, today, state,
+    def test_one_that_repeats_every_paycheck_is_due_its_payday(
+        self, seed_user, seed_periods, today, mark,
     ):
-        """Its row says Jan 16, its payday, which is no due day of its own (ruling#7694)."""
+        """A card paid off each payday is due that day, as Josh was shown it (ruling#7700)."""
         cleaner = _each_paycheck(seed_user, seed_periods[_FROM_JAN_16], name="Cleaner")
-        assert cleaner.due_date == date(2026, 1, 16)
 
-        assert _mark(cleaner, today) == HandPaidMark(state, None)
+        assert _mark(cleaner, today) == mark
 
-    @pytest.mark.parametrize("due_date, mark", [
-        (_JAN_20, HandPaidMark(HandPaid.LATE, _JAN_20, 2)),
-        (None, HandPaidMark(HandPaid.TO_PAY, None)),
+    @pytest.mark.parametrize("due_date, today, mark", [
+        (_JAN_20, _JAN_22, HandPaidMark(HandPaid.LATE, _JAN_20, 2)),
+        # Due on no day, so it has no week ahead of one: its paycheck's first day, Jan 16.
+        (None, date(2026, 1, 15), HandPaidMark(HandPaid.AHEAD, None)),
+        (None, _JAN_16, HandPaidMark(HandPaid.TO_PAY, None)),
+        (None, date(2026, 2, 20), HandPaidMark(HandPaid.TO_PAY, None)),
     ])
     def test_a_one_time_transfer_is_late_where_somebody_gave_it_a_day(
-        self, seed_user, seed_periods, due_date, mark,
+        self, seed_user, seed_periods, due_date, today, mark,
     ):
-        """On Jan 22: due Jan 20 it is 2 days late, and with no day it is only to pay."""
+        """Due Jan 20 it is 2 days late on Jan 22; with no day it is only ever to pay."""
         sent = _one_time_transfer(
             seed_user, add_savings(seed_user), seed_periods[_FROM_JAN_16], due_date=due_date,
         )
         leaves, _reaches = side_legs(sent)
 
-        assert _mark(leaves, _JAN_22) == mark
+        assert _mark(leaves, today) == mark
 
 
 class TestWhatHasNoMark:
@@ -185,13 +191,13 @@ class TestWhatHasNoMark:
         assert _count(seed_user, _JAN_22) == ([], None)
 
     def test_the_account_a_transfer_reaches(self, seed_user, seed_periods):
-        """$200.00 to savings each paycheck is to pay where it leaves, and once in the count."""
+        """$200.00 to savings, due Jan 16: late where it leaves, and once in the count."""
         template = make_transfer_template(db.session, seed_user, add_savings(seed_user))
         template.paid_by_hand = True
         sent = generate_transfer_of(template, seed_periods[_FROM_JAN_16])
 
         assert _marks(*side_legs(sent), today=_JAN_22) == [
-            HandPaidMark(HandPaid.TO_PAY, None), None,
+            HandPaidMark(HandPaid.LATE, _JAN_16, 6), None,
         ]
         assert _count(seed_user, _JAN_22) == (["Transfer to Savings"], None)
 
@@ -219,7 +225,7 @@ class TestTheCount:
 
     @pytest.mark.usefixtures("phone")
     def test_they_come_by_the_day_each_is_due(self, seed_user, seed_periods):
-        """On Jan 22: water is 12 days late, the phone 2, the cleaner has no day; rent is ahead."""
+        """On Jan 22: water is 12 days late, the cleaner 6 and the phone 2; rent is ahead."""
         _each_paycheck(seed_user, seed_periods[_FROM_JAN_16], name="Cleaner")
         monthly_bill(seed_user, seed_periods[_FROM_JAN_30], 10, name="Rent")
         monthly_bill(seed_user, seed_periods[_FROM_JAN_2], 10, name="Water")

@@ -18,6 +18,7 @@ here each is read off the pages that draw it: the table, a phone's cards and its
 import json
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -25,15 +26,23 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
+from app.services.one_time_transfer import (
+    OneTimeTransferToPlace,
+    SaidOnItsForm,
+    place_one_time_transfer,
+)
 from tests._cards import add_savings
 from tests._empty import EMPTY_LIST
-from tests._events import paid
+from tests._events import bought, paid
 from tests._grid_reads import read_address
 from tests._hand_paid_bills import monthly_bill
 from tests._statement_rows import an_import
 from tests._test_helpers import (
+    derived_span,
     freeze_today,
+    generate_row_of,
     generate_transfer_of,
+    make_expense_template,
     make_transfer_template,
 )
 from tests._the_only import the_only
@@ -262,12 +271,13 @@ class TestATransfer:
         return made
 
     def test_it_is_lit_where_the_money_leaves(self, auth_client, sent):
-        """Amber on checking's grid, with no day since it has none of its own; not on savings'."""
+        """Due its payday, Jan 16, it is red on checking's grid six days on; not on savings'."""
         leaves = _cells(_html(auth_client, _GRID))
         reaches = _cells(_html(auth_client, f"{_GRID}&account_id={sent.to_account_id}"))
 
         assert leaves == {
-            ("Transfer to Savings", "$200.00 -- Projected -- to pay"): _Drawn("to-pay"),
+            ("Transfer to Savings", "$200.00 -- Projected -- 6 days late, due 1/16"):
+                _Drawn("late", "6 days late"),
         }
         assert reaches == {("Transfer from Checking", "$200.00 -- Projected"): _Drawn(None)}
 
@@ -285,8 +295,109 @@ class TestATransfer:
         ]
 
 
+def test_one_nobody_gave_a_day_is_lit_and_says_none(
+    monkeypatch, auth_client, seed_user, seed_periods,
+):
+    """A one-time transfer, $80.00 to savings with no due day: to pay, and no word of a day."""
+    freeze_today(monkeypatch, _TODAY)
+    place_one_time_transfer(
+        OneTimeTransferToPlace(
+            user_id=seed_user["user"].id, from_account_id=seed_user["account"].id,
+            to_account_id=add_savings(seed_user).id, name="Roof fund",
+            amount=Decimal("80.00"), category_id=None, said=SaidOnItsForm(paid_by_hand=True),
+        ),
+        derived_span(seed_periods[_THIS_ONE]), scenario_id=seed_user["scenario"].id,
+    )
+    db.session.commit()
+
+    html = _html(auth_client, _GRID)
+
+    assert _cells(html) == {
+        ("Transfer to Savings", "$80.00 -- Projected -- to pay"): _Drawn("to-pay"),
+    }
+    assert _lines(html) == {"Transfer to Savings": _Drawn("to-pay", has_paid_button=True)}
+
+
+def _coloured(html, row):
+    """Every colour named inside *row*'s cell in *html*, its state's own aside."""
+    cell = the_only([
+        one for one in _every(parsed(html))
+        if (one.attributes.get("id") or "").startswith(f"txn-cell-{row.id}-")
+    ])
+    return sorted({
+        name for one in _every(the_only(list(cell.inside("txn-open")))) for name in one.classes
+        if name in ("text-danger", "text-warning", "text-info", "text-muted")
+    })
+
+
+def _saved_from_an_old_page(client, row, was, typed):
+    """The cell answered to *typed*, from a page drawn before another tab typed $51.00 over *was*.
+
+    Returns:
+        The status, and the cell in the element the page holds it in.
+    """
+    drawn = {
+        "version_id": row.version_id, "shown_in": row.pay_period_id,
+        "estimated_amount_as_rendered": was,
+    }
+    first, answer = (
+        client.patch(
+            f"/transactions/{row.id}", data={**drawn, "estimated_amount": amount},
+            headers={"HX-Request": "true"},
+        )
+        for amount in ("51.00", typed)
+    )
+    assert first.status_code == 200, first.get_data(as_text=True)[:300]
+    cell = answer.get_data(as_text=True)
+    return answer.status_code, f'<div id="txn-cell-{row.id}-">{cell}</div>'
+
+
+class TestALitCellsInk:
+    """Nothing in a lit cell keeps a colour of its own, which would not show on the fill."""
+
+    def test_an_envelope_over_its_budget(
+        self, monkeypatch, auth_client, seed_user, seed_periods,
+    ):
+        """$80.00 bought of $50.00 is in red, but for the one its owner pays, on a red cell."""
+        freeze_today(monkeypatch, _TODAY)
+        rows = {}
+        for name in ("Car tax", "Groceries"):
+            template = make_expense_template(
+                db.session, seed_user, name=name, amount="50.00", is_envelope=True,
+            )
+            template.paid_by_hand = name == "Car tax"
+            rows[name] = generate_row_of(template, seed_periods[_THIS_ONE])
+            bought(rows[name], Decimal("80.00"), date(2026, 1, 20))
+        db.session.commit()
+
+        html = _html(auth_client, _GRID)
+
+        assert {name: _coloured(html, row) for name, row in rows.items()} == {
+            "Car tax": EMPTY_LIST, "Groceries": ["text-danger"],
+        }
+
+    @pytest.mark.parametrize("typed, refusal", [
+        ("52.00", (409, "bi-exclamation-triangle", "text-warning")),
+        ("fifty", (422, "bi-exclamation-octagon", "text-danger")),
+    ])
+    def test_a_save_that_is_refused(self, auth_client, bills, typed, refusal):
+        """One another tab changed first, and one refused: its mark, and the pencil beside it."""
+        status, icon, colour = refusal
+        phone, internet = (
+            _saved_from_an_old_page(auth_client, bills[name], was, typed)
+            for name, was in (("Phone", "50.00"), ("Internet", "60.00"))
+        )
+
+        assert (phone[0], internet[0]) == (status, status)
+        assert icon in phone[1] and icon in internet[1]
+        assert _coloured(phone[1], bills["Phone"]) == EMPTY_LIST
+        assert _coloured(internet[1], bills["Internet"]) == sorted([colour, "text-info"])
+
+
 def test_the_money_set_aside_has_no_paid_button(monkeypatch, auth_client, seed_user, seed_periods):
     """Ticked, $350.00 for one-time expenses is lit, and no press on its line closes it.
+
+    No form offers it the tick, so this is what the page draws of a state nobody can make.
 
     Paid is not what closing it does: what is left would go back to the paycheck (step#6129).
     """
@@ -295,7 +406,7 @@ def test_the_money_set_aside_has_no_paid_button(monkeypatch, auth_client, seed_u
     item.paid_by_hand = True
     db.session.commit()
 
-    assert _lines(_html(auth_client, _GRID)) == {"Unplanned": _Drawn("to-pay")}
+    assert _lines(_html(auth_client, _GRID)) == {"Unplanned": _Drawn("late", "6 days late")}
 
 
 def test_with_nothing_ticked_nothing_is_lit(auth_client, bills):

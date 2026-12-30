@@ -267,7 +267,7 @@ under <strong>{{ add.income_category }}</strong>.
       {% set minted = card.panel.add.new_envelope %}
       <input class="form-control form-control-sm mb-2" type="text"
              name="envelope_name-{{ card.line.line_id }}" maxlength="200"
-             value="{{ minted.name if minted else card.line.merchant_label }}"
+             value="{{ (minted.name or '') if minted else card.line.merchant_label }}"
              aria-label="Name for the new envelope">
       <select class="form-select form-select-sm"
               name="category_id-{{ card.line.line_id }}"

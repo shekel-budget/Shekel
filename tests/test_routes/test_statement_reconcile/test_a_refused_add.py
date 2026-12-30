@@ -187,6 +187,21 @@ class TestWhatElseComesBack:
         assert (f"category_id-{line.id}", rent) in came_back
         assert db.session.query(Transaction).filter_by(name="Shop").count() == 0
 
+    def test_a_name_left_blank_comes_back_blank(self, auth_client, seed_user, line):
+        """Refused for having no name: pressed again it must not make an envelope called None."""
+        rent = str(seed_user["categories"]["Rent"].id)
+        page = reconcile_page(auth_client, seed_user)
+        fields = _filed_in(page, line, "new")
+        for name, value in (("envelope_name", ""), ("category_id", rent)):
+            fields = choosing(fields, f"{name}-{line.id}", value)
+
+        answered = _pressed(auth_client, seed_user, fields, page)
+
+        assert "A new envelope needs both a name and a category" in " ".join(answered.split())
+        came_back = reconcile_form_fields(_card(answered, line.id))
+        assert (f"envelope_name-{line.id}", "") in came_back
+        assert (f"category_id-{line.id}", rent) in came_back
+
     def test_a_box_ticked_over_every_row_still_listed_stays_ticked(
         self, auth_client, seed_user, groceries, line,
     ):

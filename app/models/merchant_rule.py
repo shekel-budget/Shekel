@@ -246,7 +246,7 @@ class MerchantRule(db.Model):
         # item, sets none of these columns, so it stands under the last shape,
         # and ``ck_merchant_rules_card_item_alone`` below is what keeps it
         # alone.)  A count-the-NULLs form
-        # (``ck_statement_match_members_one_subject``'s) cannot say this:
+        # (``ck_statement_match_creations_one_subject``'s) cannot say this:
         # answer (2) sets TWO columns and answers (3) and (4) set none, so what
         # has to be constrained is which COMBINATIONS are legal rather than how
         # many columns are filled.
@@ -373,8 +373,7 @@ class MerchantRule(db.Model):
     # are.
     merchant_id = db.Column(db.Integer, nullable=False)
     # No direct single-column keys on either arm: both are reached through a
-    # composite key that also holds the owner or the account equal.  Same
-    # shape, same reason, as ``statement_match_members``' two subject keys.
+    # composite key that also holds the owner or the account equal.
     template_id = db.Column(db.Integer)
     envelope_name = db.Column(db.String(200))
     category_id = db.Column(db.Integer)
@@ -415,12 +414,7 @@ class MerchantRule(db.Model):
     #
     # **The composite key is NOT the reason**, and this comment said it was
     # until plan step ``bank_import:X-gf-2``: a composite-key relationship is
-    # perfectly expressible and its sibling
-    # :class:`~app.models.statement_match.StatementMatchMember` carries two
-    # of them, joined on ``(subject_id, account_id)`` and loaded whole
-    # with the act.  What that step ALSO did was delete ``_reads._by_id``,
-    # which this comment cited as the shape it followed -- so the argument was
-    # refuted and its citation resolved to nothing in the same commit.
+    # perfectly expressible, and this package's models carry several.
 
     def __repr__(self):
         answer = (

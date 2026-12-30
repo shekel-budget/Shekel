@@ -99,14 +99,7 @@ from app.migration_runner import upgrade_to_head
 from app.sighting_infrastructure import apply_sighting_infrastructure
 from app.pay_stub_infrastructure import apply_pay_stub_infrastructure
 from app.pay_entry_infrastructure import apply_pay_entry_infrastructure
-from app.deleted_row_infrastructure import (
-    ALL_ARMS as DELETED_ROW_ARMS,
-    apply_deleted_row_infrastructure,
-)
-from app.side_band_infrastructure import (
-    ALL_ARMS as SIDE_BAND_ARMS,
-    apply_side_band_infrastructure,
-)
+from app.event_infrastructure import apply_event_infrastructure
 from app.extensions import db
 from app.opening_infrastructure import ALL_ARMS, apply_opening_infrastructure
 from app.ref_seeds import seed_reference_data
@@ -322,11 +315,8 @@ def _populate_template(app: Flask) -> None:
        deleted and never moved (plan step salary:S11-a), and
        ``apply_pay_entry_infrastructure``: a salary profile holds at least
        one pay entry (task#3167), the same contract.
-    9. ``apply_deleted_row_infrastructure``: a deleted row takes no money
-       (plan step credit_card:CC-5-4a-4), and
-       ``apply_side_band_infrastructure``: a payment record stands only
-       under a paid transfer or row (plan step
-       balance:X-bi-6-4d-2, step#6229), and ``apply_card_only_rule``: a card
+    9. ``apply_event_infrastructure``: what no key can hold of money that
+       moved (step#7254), and ``apply_card_only_rule``: a card
        payment's card, and a Cash back item's, is a credit card (plan step
        credit_card:CC-6, step#1038), the same contract.  Steps 4-9 are each a rule
        a FIXTURE can trip -- steps 4-6, 8 and 9 refuse a write, step 7
@@ -347,8 +337,7 @@ def _populate_template(app: Flask) -> None:
         coincide in a clone (ruling ``balance:R-BAL356``).
 
     The audit, append-only, level, sighting, pay-stub, pay-entry,
-    deleted-row and side-record band trigger families are counted by one
-    list,
+    event and card-only trigger families are counted by one list,
     :func:`scripts.build_test_db_image.template_checks`: in the baked image,
     and on a first boot by
     ``tests/test_scripts/test_init_database_one_transaction.py``.  The
@@ -439,21 +428,11 @@ def _populate_template(app: Flask) -> None:
         )
         db.session.commit()
 
-        # A deleted row takes no money (plan step credit_card:CC-5-4a-4):
-        # idempotent re-application of EVERY arm, the opening rule's HEAD
-        # contract, and a rule a FIXTURE can trip -- one that stages a
-        # movement under a hidden row or transfer.
-        apply_deleted_row_infrastructure(
-            lambda statement: db.session.execute(db.text(statement)),
-            arms=DELETED_ROW_ARMS,
-        )
-        db.session.commit()
-
-        # A payment record stands only under a paid transfer or row (plan step
-        # balance:X-bi-6-4d-2, step#6229): the same HEAD contract.
-        apply_side_band_infrastructure(
-            lambda statement: db.session.execute(db.text(statement)),
-            arms=SIDE_BAND_ARMS,
+        # What no key can hold of money that moved (step#7254): idempotent
+        # re-application, same contract, and rules a FIXTURE can trip -- one
+        # that stores money for no plan, or on no day.
+        apply_event_infrastructure(
+            lambda statement: db.session.execute(db.text(statement))
         )
         db.session.commit()
 

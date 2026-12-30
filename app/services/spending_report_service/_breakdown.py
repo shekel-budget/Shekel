@@ -58,10 +58,10 @@ def _totals_by_category(
         cat_id = txn.category_id if txn.category_id is not None else 0
         # **SIGNED, and the ``abs()`` that stood here was a MONEY defect**
         # (ruling **bank_import:R-II**, plan step ``bank_import:X-gj-2b``).
-        # It was a provable no-op while ``ck_transaction_entries_positive_amount``
+        # It was a provable no-op while the database
         # said ``amount > 0``: an envelope's figure is the sum of its
         # purchases, so an expense's contribution could not be negative.  That
-        # step relaxed the CHECK to ``amount <> 0`` so a merchant refund files
+        # step relaxed that to ``amount <> 0`` so a merchant refund files
         # as a NEGATIVE purchase, and the no-op became a SIGN FLIP -- measured
         # at ``-86.67 -> +86.67``, reporting `$86.67` of spending for a period
         # in which the account RECEIVED `$86.67`.
@@ -189,7 +189,7 @@ def _group_row(
     # NOWHERE**: that bucket is synthesised by
     # ``spending_analysis.category_names`` for a null-category row and is not a
     # table row at all, so the constraint cannot see it -- and
-    # ``CategoryCreateSchema`` bounds ``group_name`` only by length, so an owner
+    # ``CategorySchema`` bounds ``group_name`` only by length, so an owner
     # may create a real ``Uncategorized: Uncategorized`` and sit two rows with
     # one key in one group. ``category_id`` is the identity and closes it
     # outright; ``item_name`` stays ahead of it so the visible order is still

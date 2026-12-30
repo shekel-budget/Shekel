@@ -23,13 +23,7 @@ deleted both pages, which left those two readers with no caller in ``app/``
 (finding **bank_import:BI-479**); ``bank_import:X-gi-3`` deleted them.  Every
 case here now drives the LIVE readers,
 :func:`~app.schemas.validation.statement_reconcile.reconcile_payload` and
-:func:`~app.schemas.validation.statement_reconcile.reconcile_match_payload`
--- with ONE declared exception, ``TestAMatchMayNameAsManyRowsAsThePassOFFERS
-.test_a_match_naming_more_than_a_hundred_lines_loads_too``, which hand-builds
-its payload because no reader can produce it: ``reconcile_match_payload``
-emits exactly one ``line_ids`` member on every path there is.  It grades the
-shape ``bank_import:X-gn`` will make submittable, and it is named here rather
-than left to contradict this paragraph silently.
+:func:`~app.schemas.validation.statement_reconcile.reconcile_match_payload`.
 
 **The split was not the deletion BI-479 prescribed, and the difference is
 measured.**  That row said the classes reaching the schemas THROUGH the two
@@ -137,8 +131,8 @@ def _load(form):
         form: The request's ``MultiDict``.
 
     Returns:
-        The loaded payload.  The reader's second return value -- the OK'd
-        cards that named no act -- is
+        The loaded payload.  The reader's second return value -- the cards
+        pressed with nothing picked -- is
         ``test_statement_reconcile.TestAPressIsNeverLeftUnanswered``'s subject
         and is dropped here.
 
@@ -382,29 +376,27 @@ class TestWhatTheDestinationSelectNAMES:
     **It was ``TestTheDestinationSelectIsTheTick`` until plan step
     ``bank_import:X-gi-3``**, and the rename is a correction rather than
     tidying: on the retired review queue the select WAS the tick, and on the
-    Reconcile page it is not -- the OK checkbox is
-    (:data:`~app.schemas.validation.statement_reconcile._OK_FIELD`).  The case
+    Reconcile page it is not -- the card's act is
+    (:data:`~app.schemas.validation.statement_reconcile._ACT_PREFIX`).  The case
     that graded the select-is-the-tick half went with that reader, because
-    ``test_statement_reconcile.TestNothingIsAnActWithoutItsOwnOK`` grades the
+    ``test_statement_reconcile.TestACardDoesWhatItsActSays`` grades the
     live spelling of it.  A class named for a rule its own subject no longer
     implements is the shape adversarial review 2026-09-06 named.
     """
 
     @staticmethod
     def _line_fields(line_id, destination, name="Walmart", category="3"):
-        """Return exactly what one OK'd ADD card submits.
+        """Return exactly what one card pressed on ADD submits.
 
-        **The OK checkbox and the VERB radio travel with it** since plan step
-        ``bank_import:X-gi-3`` re-pointed this class at the live reader: on the
-        Reconcile page the tick is the checkbox and the act is the radio, where
-        on the retired review queue the destination select was both.  That
-        difference is ``test_statement_reconcile``'s own subject; what this
-        class grades is what the SCHEMA does with the destination once a card
-        is OK'd, which is unchanged.
+        **Its ACT travels with it** since plan step ``bank_import:X-gi-3``
+        re-pointed this class at the live reader, where on the retired review
+        queue the destination select was the act too.  That difference is
+        ``test_statement_reconcile``'s own subject; what this class grades is
+        what the SCHEMA does with the destination once a card is pressed,
+        which is unchanged.
         """
         return [
-            ("ok", str(line_id)),
-            (f"verb-{line_id}", "add"),
+            (f"act-{line_id}", "add"),
             (f"destination-{line_id}", destination),
             (f"envelope_name-{line_id}", name),
             (f"category_id-{line_id}", category),
@@ -508,7 +500,7 @@ class TestThePassIsBounded:
 
     @staticmethod
     def _matches(count, first_line=1):
-        """Return *count* OK'd MATCH cards, as a browser submits them.
+        """Return *count* pressed MATCH cards, as a browser submits them.
 
         Args:
             count: How many cards.
@@ -521,15 +513,14 @@ class TestThePassIsBounded:
         for index in range(count):
             line = str(first_line + index)
             pairs += [
-                ("ok", line),
-                (f"verb-{line}", "match"),
+                (f"act-{line}", "match"),
                 (f"rows-{line}", f"transaction:{first_line + index}:1.00:1"),
             ]
         return pairs
 
     @staticmethod
     def _creations(count, first_line):
-        """Return *count* OK'd ADD cards, as a browser submits them.
+        """Return *count* pressed ADD cards, as a browser submits them.
 
         Args:
             count: How many cards.
@@ -542,8 +533,7 @@ class TestThePassIsBounded:
         for index in range(count):
             line = str(first_line + index)
             pairs += [
-                ("ok", line),
-                (f"verb-{line}", "add"),
+                (f"act-{line}", "add"),
                 (f"destination-{line}", NEW_ENVELOPE),
                 (f"envelope_name-{line}", "X"),
                 (f"category_id-{line}", "3"),
@@ -582,8 +572,15 @@ class TestThePassIsBounded:
         assert "600 things to apply" in str(raised.value)
 
 
-class TestAMatchMayNameAsManyRowsAsThePassOFFERS:
-    """Plan step ``bank_import:X-go``: the schema stopped capping members.
+#: Comfortably past the deleted ceiling, and past any real group: ruling
+#: **R-FS**'s largest measured shape is a payroll deposit against three.
+_PAST_THE_OLD_CAP = 150
+
+
+def test_a_match_naming_more_than_a_hundred_rows_loads():
+    """The ceiling is gone, asserted where it used to fire.
+
+    Plan step ``bank_import:X-go``: the schema stopped capping members.
 
     **The FIRING CONTROL for that deletion.**  ``_MAX_MATCH_MEMBERS = 100``
     stood on both of :class:`~app.schemas.validation.statements
@@ -621,40 +618,14 @@ class TestAMatchMayNameAsManyRowsAsThePassOFFERS:
     controls this schema would refuse -- ruling **R-HW**'s *a control that
     cannot succeed*.
     """
+    form = _form([
+        (f"rows-{_LINE}", f"transaction:{index}:-1.00:1")
+        for index in range(1, _PAST_THE_OLD_CAP + 1)
+    ])
 
-    #: Comfortably past the deleted ceiling, and past any real group: ruling
-    #: **R-FS**'s largest measured shape is a payroll deposit against three.
-    _PAST_THE_OLD_CAP = 150
+    loaded = _load_one_card(form)
 
-    def test_a_match_naming_more_than_a_hundred_rows_loads(self):
-        """The ceiling is gone, asserted where it used to fire."""
-        form = _form([
-            (f"rows-{_LINE}", f"transaction:{index}:-1.00:1")
-            for index in range(1, self._PAST_THE_OLD_CAP + 1)
-        ])
-
-        loaded = _load_one_card(form)
-
-        assert len(loaded["rows"]) == self._PAST_THE_OLD_CAP
-
-    def test_a_match_naming_more_than_a_hundred_lines_loads_too(self):
-        """Both lists carried the cap, so both are asserted.
-
-        ``lines`` is one member per card today (each a reviewed-line token
-        since plan step ``bank_import:X-f6b-2``), and ``bank_import:X-gn``
-        is the step that lets a match name a second bank line -- so a cap
-        here would bound that step's own shape rather than anything the wire
-        carries now.
-        """
-        loaded = StatementBatchSchema().load({
-            "matches": [{
-                "lines": [f"{index}:2026-06-10" for index in
-                          range(1, self._PAST_THE_OLD_CAP + 1)],
-                "rows": ["transaction:1:-1.00:1"],
-            }],
-        })
-
-        assert len(loaded["matches"][0]["lines"]) == self._PAST_THE_OLD_CAP
+    assert len(loaded["rows"]) == _PAST_THE_OLD_CAP
 
 
 class TestTheBatchSchemaRefusesWhatItDoesNotDeclare:

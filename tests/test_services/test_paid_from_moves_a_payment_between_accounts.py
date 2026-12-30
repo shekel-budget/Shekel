@@ -45,7 +45,6 @@ from tests._test_helpers import (
     create_account_of_type,
     generate_row_of,
     make_expense_template,
-    typed,
 )
 from tests.test_services.test_credit_puts_the_row_on_the_card import _card_opened_on
 
@@ -133,7 +132,7 @@ def _facts(row_id):
         },
         payment.sides, payment.held_happened_on,
         (payment.record.owner_id, payment.record.recorded_by_id),
-        [(share.amount, share.said_by) for share in payment.shares],
+        [share.amount for share in payment.shares],
     )
 
 
@@ -263,7 +262,7 @@ def _matched(seed_user, row, account):
     )
     db.session.commit()
     scope = a_scope(seed_user, account)
-    accept_match(a_submission(scope, lines=[line], transactions=[row]), scope)
+    accept_match(a_submission(scope, line=line, transactions=[row]), scope)
     db.session.commit()
     assert lines_explained_on(account.id) == {line.id}, "precondition: matched"
     return line
@@ -417,13 +416,13 @@ class TestAPurchaseNamesACard:
         db.session.commit()
         owner_id = seed_user["user"].id
         bought = EntryDetails(
-            figure=typed(Decimal("30.00")), description="Market",
+            figure=Decimal("30.00"), description="Market",
             purchased_on=_JAN_3,
         )
         create_entry(row.id, owner_id, bought)
         transaction_service.settle_transaction(row)
         db.session.commit()
-        twenty = replace(bought, figure=typed(Decimal("20.00")))
+        twenty = replace(bought, figure=Decimal("20.00"))
 
         create_entry(row.id, owner_id, replace(twenty, account_id=card.id))
         create_entry(row.id, owner_id, replace(twenty, on_card=True))

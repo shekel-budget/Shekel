@@ -427,7 +427,7 @@ class TestASettledEnvelopesUndatedPurchasePostsNothing:
             transaction_service.settle_transaction(txn)
             db.session.commit()
             assert txn.status.is_settled
-            assert txn.covering_movements == EMPTY_LIST
+            assert txn.payments == EMPTY_LIST
             (purchase,) = purchases_of(txn)
             assert purchase.side.bank_day is None
 

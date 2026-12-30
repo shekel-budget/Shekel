@@ -14,7 +14,6 @@ from app.exceptions import ValidationError
 from app.extensions import db
 from tests._empty import EMPTY_DICT
 from tests._events import event
-from tests._test_helpers import typed
 
 
 # ── Schema Tests ──────────────────────────────────────────────────
@@ -265,7 +264,7 @@ class TestNeitherHandDoorTakesATypedSign:
                     transaction_id=txn.id,
                     user_id=user.id,
                     details=entry_service.EntryDetails(
-                        figure=typed(Decimal("0.00")),
+                        figure=Decimal("0.00"),
                         description="Nothing",
                         purchased_on=date(2026, 1, 5),
                     ),
@@ -275,7 +274,7 @@ class TestNeitherHandDoorTakesATypedSign:
                 transaction_id=txn.id,
                 user_id=user.id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("10.00")),
+                    figure=Decimal("10.00"),
                     description="Real purchase",
                     purchased_on=date(2026, 1, 5),
                 ),
@@ -284,7 +283,7 @@ class TestNeitherHandDoorTakesATypedSign:
 
             with pytest.raises(ValidationError, match="cannot be zero"):
                 entry_service.update_entry(
-                    entry.side.id, user.id, figure=typed(Decimal("0.00")),
+                    entry.side.id, user.id, figure=Decimal("0.00"),
                 )
 
     def test_a_refund_round_trips_through_the_service_door(
@@ -304,7 +303,7 @@ class TestNeitherHandDoorTakesATypedSign:
                 transaction_id=txn.id,
                 user_id=user.id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("-28.29")),
+                    figure=Decimal("-28.29"),
                     description="Amazon refund",
                     purchased_on=date(2026, 1, 5),
                 ),

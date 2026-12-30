@@ -133,6 +133,48 @@ class TestThePostingDayTheOwnerTypes:
         assert _owed(card, (_JAN_20, _JAN_21, _JAN_22, _JAN_23)) == ["305.00"] * 4
 
 
+class TestWhatTakesItOutOfTheBalance:
+    """He says that balance had not got it, and then it is on top of what he typed again."""
+
+    @pytest.mark.parametrize("posted", [None, _JAN_19], ids=["the_ticks_day", "a_day_he_typed"])
+    def test_its_day_cleared(self, seed_user, seed_periods, posted):
+        """Not seen at the bank after all: on top of each balance typed, 250 + 55 and 305 + 55."""
+        card, purchase = _ticked(seed_user, seed_periods)
+        if posted is not None:
+            _saved(seed_user, purchase, posted=posted)
+
+        entry_service.update_entry(purchase.ref, seed_user["user"].id, settle_day=None)
+        db.session.commit()
+
+        side = event(purchase.ref).side
+        assert (side.bank_day, side.in_balance_id) == (None, None)
+        assert _owed(card) == ["55.00", "305.00", "305.00", "360.00"]
+
+    def test_a_day_past_the_balance(self, seed_user, seed_periods):
+        """Posted Jan 22, and the $305.00 was typed Jan 20: 305 + 55 = $360.00 from Jan 22."""
+        card, purchase = _ticked(seed_user, seed_periods)
+
+        _saved(seed_user, purchase, posted=_JAN_22)
+
+        side = event(purchase.ref).side
+        assert (side.bank_day, side.in_balance_id) == (BankDay(_JAN_22, HowKnown.OWNER), None)
+        assert _owed(card, (_JAN_20, _JAN_21, _JAN_22)) == ["305.00", "305.00", "360.00"]
+
+    def test_and_a_corrected_amount_does_not(self, seed_user, seed_periods):
+        """CONTROL: $56.00 and not $55.00.  Still in the $305.00, and on top of the $250.00."""
+        card, purchase = _ticked(seed_user, seed_periods)
+        ticked_in = event(purchase.ref).side.in_balance_id
+
+        entry_service.update_entry(
+            purchase.ref, seed_user["user"].id, figure=Decimal("56.00"),
+        )
+        db.session.commit()
+
+        assert ticked_in is not None
+        assert event(purchase.ref).side.in_balance_id == ticked_in
+        assert _owed(card) == ["56.00", "306.00", "306.00", "305.00"]
+
+
 class TestTheTicksOwnDay:
     """With no posting day typed, the day is the purchase's date and its tick stays exact."""
 

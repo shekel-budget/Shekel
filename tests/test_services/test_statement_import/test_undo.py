@@ -128,7 +128,7 @@ def _match(seed_user, line, txn):
     """
     scope = a_scope(seed_user)
     return statement_match.accept_match(
-        a_submission(scope, lines=[line], transactions=[txn]),
+        a_submission(scope, line=line, transactions=[txn]),
         scope,
     )
 
@@ -476,40 +476,6 @@ class TestItReleasesRatherThanOrphans:
 
         assert payment_of(txn) is None
         assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
-        assert lines_explained_on(seed_user["account"].id) == frozenset()
-
-    def test_a_match_spanning_two_imports_is_released_whole(self, seed_user):
-        """The other import's line becomes unexplained again, and stays recorded.
-
-        A group is one movement; releasing half of it is not a smaller group,
-        it is a broken one.  So the other import's line survives the delete --
-        it belongs to an import nobody removed -- and is simply unmatched.
-        """
-        first = an_import(seed_user)
-        second = an_import(seed_user)
-        posted = seed_user["bootstrap_period"].start_date
-        kept = a_bank_line(
-            seed_user, first, amount="-80.00", posted_on=posted,
-            description="ONE",
-        )
-        going = a_bank_line(
-            seed_user, second, amount="-100.00", posted_on=posted,
-            description="TWO",
-        )
-        txn = a_transaction(seed_user, amount="180.00")
-        scope = a_scope(seed_user)
-        statement_match.accept_match(
-            a_submission(
-                scope, lines=[kept, going], transactions=[txn],
-            ),
-            scope,
-        )
-
-        removal = _undo(seed_user, second.id)
-
-        assert removal.matches_released == 1
-        assert not matches()
-        assert _rows("budget.bank_statement_lines", "id", kept.id) == 1
         assert lines_explained_on(seed_user["account"].id) == frozenset()
 
 

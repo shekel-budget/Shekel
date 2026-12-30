@@ -22,9 +22,9 @@ budget.statement_imports``, a psql session, or a writer nobody enumerated
 would leave the strandings the door was remembering to prevent.  An ``AFTER
 DELETE`` row trigger on the sighting fires for every sighting the cascade
 removes, whatever removed it, and deletes the line exactly when the sighting
-it just lost was the last.  ``budget.statement_match_members`` still refuses
+it just lost was the last.  ``budget.statement_matches`` still refuses
 the delete of a line an accepted match names
-(``fk_statement_match_members_line_account``, NO ACTION) and
+(``fk_statement_matches_bank_line``, NO ACTION) and
 ``budget.statement_line_skips`` still goes with its line by cascade, so what a
 line's removal means is unchanged by who removes it.
 
@@ -37,17 +37,9 @@ to nothing that references the sightings -- they are gone -- and to the
 line's own dependants, which is the disposal the import's cascade performed
 by itself while it owned the line.
 
-**One ordering fact worth knowing when an ACCOUNT is deleted.**  The line
-carries a direct ``accounts`` key now, so during an account delete the
-line cascade and the match-member cascade are queued in the same round of
-referential-integrity triggers, and ``fk_statement_match_members_line_
-account`` (NO ACTION) passes only because the members' cascade fires
-before the lines' check -- PostgreSQL fires same-level RI triggers in name
-order, and ``bank_statement_lines_account_id_fkey`` was created after
-``statement_matches``' account key.  Under the old schema the line check sat
-one cascade level deeper and was safe in any order.  ``test_statement_match_
-schema::test_deleting_the_account_still_cascades_everything`` pins it; a
-migration that recreates ``statement_matches``' account key would flip it.
+**An ACCOUNT whose lines are matched is not deleted at all**: a match names
+money recorded on it, and ``fk_financial_event_sides_account`` (RESTRICT)
+refuses the account's delete while it holds any.
 
 **Three callers must produce identical infrastructure**, the contract
 :mod:`app.append_only_infrastructure` states: the Alembic revision that

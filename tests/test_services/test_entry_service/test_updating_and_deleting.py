@@ -10,7 +10,6 @@ from app.exceptions import NotFoundError, ValidationError
 from app.utils.dates import display_today
 from tests._cards import add_card
 from tests._events import event, events_of
-from tests._test_helpers import typed
 
 from ._helpers import _make_entry
 
@@ -28,7 +27,7 @@ class TestUpdateEntry:
             entry = _make_entry(txn, amount="50.00")
 
             entry_service.update_entry(
-                entry.ref, seed_user["user"].id, figure=typed(Decimal("75.00")),
+                entry.ref, seed_user["user"].id, figure=Decimal("75.00"),
             )
 
             assert event(entry.ref).amount == Decimal("75.00")
@@ -85,7 +84,7 @@ class TestUpdateEntry:
             card = add_card(seed_user)
             entry_service.update_entry(
                 entry.ref, seed_user["user"].id,
-                figure=typed(Decimal("99.99")),
+                figure=Decimal("99.99"),
                 description="Updated",
                 on_card=True,
             )
@@ -125,7 +124,7 @@ class TestUpdateEntry:
             with pytest.raises(NotFoundError):
                 entry_service.update_entry(
                     entry.ref, seed_second_user["user"].id,
-                    figure=typed(Decimal("99.00")),
+                    figure=Decimal("99.00"),
                 )
 
     def test_update_entry_nonexistent(self, app, seed_user):
@@ -133,7 +132,7 @@ class TestUpdateEntry:
         with app.app_context():
             with pytest.raises(NotFoundError):
                 entry_service.update_entry(
-                    999999, seed_user["user"].id, figure=typed(Decimal("10.00")),
+                    999999, seed_user["user"].id, figure=Decimal("10.00"),
                 )
 
 
@@ -171,7 +170,7 @@ class TestAFutureEntryDateIsRefused:
                     transaction_id=txn.id,
                     user_id=seed_user["user"].id,
                     details=entry_service.EntryDetails(
-                        figure=typed(Decimal("150.00")),
+                        figure=Decimal("150.00"),
                         description="Costco run I have not made",
                         purchased_on=tomorrow,
                     ),
@@ -200,7 +199,7 @@ class TestAFutureEntryDateIsRefused:
                 transaction_id=txn.id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("42.87")),
+                    figure=Decimal("42.87"),
                     description="Walmart",
                     purchased_on=today,
                 ),
@@ -224,7 +223,7 @@ class TestAFutureEntryDateIsRefused:
                 transaction_id=txn.id,
                 user_id=seed_user["user"].id,
                 details=entry_service.EntryDetails(
-                    figure=typed(Decimal("101.06")),
+                    figure=Decimal("101.06"),
                     description="Walmart, logged late",
                     purchased_on=long_ago,
                 ),
@@ -280,7 +279,7 @@ class TestAFutureEntryDateIsRefused:
             entry = _make_entry(txn, amount="50.00", purchased_on=display_today())
 
             entry_service.update_entry(
-                entry.ref, seed_user["user"].id, figure=typed(Decimal("75.00")),
+                entry.ref, seed_user["user"].id, figure=Decimal("75.00"),
             )
 
             now = event(entry.ref)

@@ -35,7 +35,7 @@ from tests._made_transfers import (
     transfers_of,
 )
 from tests._plans import day_of
-from tests._statement_forms import reconcile_form_fields
+from tests._statement_forms import choosing, pressing, reconcile_form_fields
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
@@ -44,7 +44,7 @@ from tests._test_helpers import (
     LoanSpec,
     transfer_amount,
 )
-from tests.test_routes._reconcile_page import choosing, press_apply, reconcile_page
+from tests.test_routes._reconcile_page import press_apply, reconcile_page
 
 
 #: The loan case's dates (``test_transfer/test_into_a_loan.py``'s worked
@@ -82,13 +82,12 @@ def _options(page, line):
 
 
 def _pressed(page, line, other_id, pane=None):
-    """Return the page's own fields with TRANSFER picked, *other_id* named and OK'd."""
+    """Return the page's own fields with *other_id* named and TRANSFER's button pressed."""
     fields = reconcile_form_fields(page)
     if pane is not None:
         fields += reconcile_form_fields(pane)
-    fields = choosing(fields, f"verb-{line.id}", Verb.TRANSFER.value)
     fields = choosing(fields, f"other_account-{line.id}", str(other_id))
-    return fields + [("ok", str(line.id))]
+    return pressing(fields, line.id, Verb.TRANSFER.value)
 
 
 class TestThePickerOffersTheAccountsATransferMayName:

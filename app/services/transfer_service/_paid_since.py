@@ -22,11 +22,9 @@ Flask-isolated, and it writes nothing.
 
 from collections.abc import Sequence
 
-from app.enums import SettledDayBasisEnum
 from app.models.account import Account
 from app.services.cash_ledger import CashAnchorFact, coverage_for
-from app.services.money_moved import Share, reached_by_transfer
-from app.services.settle_day import recorded_settle_day
+from app.services.money_moved import Share, day_given, reached_by_transfer
 from app.services.transfer_legs import TransferLeg, transfer_sides
 
 
@@ -65,7 +63,7 @@ def _a_day_was_given(share: Share) -> bool:
     Args:
         share: What a paid payment moved on the card.
     """
-    paying = recorded_settle_day(transfer_sides(share.plan.transfer)[0].record)
+    paying = day_given(transfer_sides(share.plan.transfer)[0].record)
     return share.side.bank_day.basis is not None or (
-        paying is not None and paying.basis is SettledDayBasisEnum.ENTERED
+        paying is not None and paying.is_his
     )

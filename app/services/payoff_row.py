@@ -28,7 +28,7 @@ wrote a row is its place in the line
 
 **Which day its card keeps it on** when it is marked after a true-up (**ruling#4906**) is
 asked of every payment into the card the owner sends himself, a payoff row one of them
-(``transfer_service._card_dates.taken_on_its_due_date``, step#6885).
+(``rule_day.taken_on_its_due_date``, step#6885).
 
 It never reads who typed the figure, so a payoff row typed over is one.  A leaf: it
 writes nothing and imports no Flask.

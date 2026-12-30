@@ -101,6 +101,7 @@ from app.enums import StatusEnum
 from app.models.account import AccountAnchorHistory
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
+from app.ref_cache import settled_status_ids
 
 
 def balance_excluded_status_ids() -> frozenset[int]:
@@ -128,54 +129,6 @@ def balance_excluded_status_ids() -> frozenset[int]:
     return frozenset({ref_cache.status_id(StatusEnum.CANCELLED)})
 
 
-def settled_status_ids() -> frozenset[int]:
-    """Return the cached set of status IDs that represent a settled transaction.
-
-    Per ``app/ref_seeds.py`` the rows with ``is_settled=True`` are
-    exactly ``Paid`` (``StatusEnum.DONE``) and ``Received`` -- the two
-    statuses whose real-world money movement has completed.
-    This is the ID-list counterpart of the semantic ``Status.is_settled``
-    column: SQLAlchemy filters that need the set for a
-    ``status_id.in_(...)`` clause consume this accessor, while the sibling
-    sites that read ``txn.status.is_settled`` (the calendar, variance,
-    savings-metric, and balance-calculator Python loops) consult the
-    column directly. Both forms resolve to the same two rows by
-    construction, so a list drawn by the ID list can never disagree with
-    one gated on the boolean column. The
-    ``TestSettledStatusIds`` parity test derives the expected set from the
-    ``is_settled`` column itself, so adding or removing a settled status
-    in the seed matrix without updating this accessor fails that test.
-
-    **The band held THREE members until plan step X-am** (ruling
-    **balance:R-HA**, closing finding **N-177**).  The third was ``Settled``,
-    the ARCHIVE, and every reader here consumed the SET rather than the member
-    -- so the balance engine could not tell the three apart and the archive
-    contributed nothing this accessor's callers could see.  What it DID have
-    were two readers that told it apart, ``is_archived`` and
-    ``not_archived_clause``, both of them guards over a state carrying zero
-    rows; both are deleted with it.  Now that the band is exactly the two
-    type-specific settle targets, ``transaction_service.settled_status_member``
-    is TOTAL over it: every member of this set is the settled status of exactly
-    one transaction type.
-
-    Returns:
-        A ``frozenset[int]`` of the ``ref.statuses.id`` values for
-        ``StatusEnum.DONE`` and ``StatusEnum.RECEIVED``. ``frozenset``
-        (not ``set``) so the value is hashable and immutable -- callers
-        treat it as an inert lookup, never mutate it.
-
-    Raises:
-        RuntimeError: propagated from ``ref_cache.status_id`` if the
-            reference cache has not been initialized. The cache is
-            populated by ``create_app()`` after seeding; production and
-            test paths both initialize it before any service runs.
-    """
-    return frozenset({
-        ref_cache.status_id(StatusEnum.DONE),
-        ref_cache.status_id(StatusEnum.RECEIVED),
-    })
-
-
 def is_identity_move(row: Transaction | Transfer, new_status_id: int) -> bool:
     """Return whether *row* is ALREADY in *new_status_id* -- nothing to do.
 
@@ -188,9 +141,8 @@ def is_identity_move(row: Transaction | Transfer, new_status_id: int) -> bool:
     Measured before this predicate existed: a settle that booked a human's
     ``$90.00`` correction against a ``$500.00`` plan, replayed with an empty
     body, came back ``$90.00`` on the ``derived`` basis -- the figure survived
-    and the stored answer to "did a human correct this" did not
-    (the row's ``settled_basis_id`` then, the movement's ``figure_source_id``
-    now; finding **N-241**).
+    and the answer then stored to "did a human correct this" did not
+    (finding **N-241**).
 
     **A settle reads nothing an earlier one recorded** (step#6229), so without
     this a replayed settle would re-price the row from its plan and lose the
@@ -317,7 +269,7 @@ def touches_settled_band(row: Transaction | Transfer, new_status_id: int) -> boo
     writer loads the two sides' records only for a move this answers True
     for (``transfer_service._status.apply_status_to_all_three``,
     **ruling#2136**: a record is fetched only where something reads it), and
-    a row's seam calls its covering arm only for such a move
+    a row's seam calls its payment arm only for such a move
     (``status_seam._seam.apply_status_change``, task#2139), so the three
     ask this one predicate rather than each spelling it.
     Polymorphic over both status-bearing models for the reason

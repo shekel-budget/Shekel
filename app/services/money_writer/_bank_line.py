@@ -1,4 +1,4 @@
-"""A record and the bank lines that show it: joining them, and letting them go.
+"""A record and the bank line that shows it: joining them, and letting them go.
 
 **One function joins and one frees** (step#6235's Decision), and undoing the match is the one
 act that frees: no other changes or removes a record while a line is matched to it
@@ -18,16 +18,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.extensions import db
-from app.models.statement_match import (
-    StatementMatch,
-    StatementMatchCreation,
-    StatementMatchMember,
-)
-from app.models.transaction_entry import TransactionEntry
-from app.models.transfer import Transfer
+from app.models.financial_event import EventShare, EventSide
+from app.models.statement_match import StatementMatch, StatementMatchCreation
+from app.services.money_moved import only_a_line_says_so
 
-from ._line_goes import AsShown, end_the_banks_day
-from ._records import records, transfer_of
+from ._balance_link import keep_a_day
+from ._line_goes import AsShown, say_how_much
+from ._records import records, share_on
 
 
 @dataclass(frozen=True)
@@ -60,13 +57,13 @@ class Made:
 
 @dataclass(frozen=True)
 class Joined:
-    """These records are these bank lines: what one match says.
+    """These records are this bank line: what one match says.
 
     Attributes:
-        account_id: The account whose bank lines they are.
+        account_id: The account whose bank line it is.
         owner_id: Its owner.
-        line_ids: The bank lines, in the order they are to be named.
-        side_ids: The records (``money_moved.Side.id``), likewise.
+        line_id: The bank line.
+        side_ids: The records (``money_moved.Side.id``).
         filed_at_import: Whether an import did this with no press, rather than a person
             (ruling **R-GT**).  No default, so no door claims consent by leaving it out.
         made: What was brought into existence for this match.
@@ -74,25 +71,27 @@ class Joined:
 
     account_id: int
     owner_id: int
-    line_ids: tuple[int, ...]
+    line_id: int
     side_ids: tuple[int, ...]
     filed_at_import: bool
     made: tuple[Made, ...] = ()
 
 
 def attach(joined: Joined, *, rest_side_id: int) -> int:
-    """Record that these records are these bank lines.
+    """Record that these records are this bank line.
 
-    It raises no record's version: which line shows a record lives in a table of its own
-    until step#6237 stores it on the side.
+    **Where only the line says how much the record taking the rest moved, no amount is kept for
+    it** (step#7254's Decision): it is read from the line, so a purchase made from a line and a
+    bill a line paid hold none of their own.  One that shares the line beside it keeps or is
+    given its own, since the rest is worked out from that.
 
     Flushes; does not commit.
 
     Args:
         joined: What the match says.
-        rest_side_id: Which of its records takes what the others leave of the lines: the only
+        rest_side_id: Which of its records takes what the others leave of the line: the only
             one, the one the caller landed the difference on, or, where the records already
-            come to what the lines do, any of them.
+            come to what the line does, any of them.
 
     Returns:
         The match's id.
@@ -105,51 +104,68 @@ def attach(joined: Joined, *, rest_side_id: int) -> int:
         raise ValueError(
             f"Record {rest_side_id} takes the rest of a match naming only {joined.side_ids}."
         )
+    sides = records(joined.side_ids)
+    (rest_side,) = [side for side in sides if side.id == rest_side_id]
+    rest = share_on(rest_side)
     match = StatementMatch(
         account_id=joined.account_id, user_id=joined.owner_id,
-        filed_at_import=joined.filed_at_import,
-        rest_entry_id=rest_side_id,
+        filed_at_import=joined.filed_at_import, bank_line_id=joined.line_id,
+        rest_share_id=rest.id, rest_event_id=rest.event_id,
     )
     db.session.add(match)
-    # Every row below carries the match's id in a composite key.
+    # Each side below names the match by its id.
     db.session.flush()
+    for side in sides:
+        share = share_on(side)
+        if share is not rest and share.amount is None:
+            share.amount, share.amount_from_match_id = share.moved, None
+        side.match_id = match.id
+        side.event.bump_for_its_rows()
+    if rest.amount is not None and only_a_line_says_so(rest_side) and _takes_every_rest(rest_side):
+        rest.amount, rest.amount_from_match_id = None, match.id
     db.session.add_all([
-        *(
-            StatementMatchMember(
-                match_id=match.id, account_id=joined.account_id,
-                bank_statement_line_id=line_id,
-            )
-            for line_id in joined.line_ids
-        ),
-        *(
-            StatementMatchMember(
-                match_id=match.id, account_id=joined.account_id,
-                transaction_entry_id=side_id,
-            )
-            for side_id in joined.side_ids
-        ),
-        *(
-            StatementMatchCreation(
-                match_id=match.id, account_id=joined.account_id, user_id=joined.owner_id,
-                transaction_entry_id=made.side_id,
-                transaction_id=made.transaction_id,
-                transfer_id=made.transfer_id,
-            )
-            for made in joined.made
-        ),
+        StatementMatchCreation(
+            match_id=match.id, account_id=joined.account_id, user_id=joined.owner_id,
+            event_id=None if made.side_id is None else records([made.side_id])[0].event_id,
+            transaction_id=made.transaction_id,
+            transfer_id=made.transfer_id,
+        )
+        for made in joined.made
     ])
     db.session.flush()
-    _forget_what_lines_said(records(joined.side_ids))
+    _forget_what_lines_said(sides)
     return match.id
+
+
+def _takes_every_rest(side: EventSide) -> bool:
+    """Return whether every line matched to *side*'s event gives its rest to the event's share.
+
+    Not a transfer's whose other line is shared and gives its rest to another item: that one is
+    worked out from the amount the transfer keeps.
+
+    Args:
+        side: A side just matched to a line that gives it the rest.
+    """
+    share = share_on(side)
+    others = [
+        one.match_id for one in side.event.sides
+        if one is not side and one.match_id is not None
+    ]
+    return all(
+        db.session.get_one(StatementMatch, match_id).rest_share_id == share.id
+        for match_id in others
+    )
 
 
 def release(
     match_ids: Collection[int], *, hand_on: Mapping[int, int], his: Collection[int],
 ) -> None:
-    """Let these matches go: each ends, and its lines are free.
+    """Let these matches go: each ends, and its line is free.
 
     What that takes back is asked and said first, by the undo
-    (:mod:`app.services.statement_match`).
+    (:mod:`app.services.statement_match`), which then takes it back through the door of each.
+    Until it does, what only its line said happened keeps the day the line gave, so that door
+    reads a record like any other.
 
     Flushes before it returns, because a record is not removed or moved while a match names it.
 
@@ -163,40 +179,47 @@ def release(
     """
     ending = db.session.scalars(
         select(StatementMatch).where(StatementMatch.id.in_(match_ids)).options(
-            selectinload(StatementMatch.members), selectinload(StatementMatch.creations),
+            selectinload(StatementMatch.sides), selectinload(StatementMatch.creations),
         )
     ).all()
     if hand_on:
         _pass_on(ending, hand_on)
-    freed = records([
-        member.transaction_entry_id for match in ending for member in match.members
-        if member.transaction_entry_id is not None
-    ])
-    kept = [AsShown.of(record) for record in freed if record.id in his]
+    freed = [side for match in ending for side in match.sides]
+    kept = [AsShown.of(side) for side in freed if side.id in his]
+    others = [
+        (side, side.line_day if only_a_line_says_so(side) else None)
+        for side in freed if side.id not in his
+    ]
+    for side in freed:
+        say_how_much(side, match_ids)
+        side.event.bump_for_its_rows()
+    for side in freed:
+        side.match_id = None
+    # The sides let go before the matches do: nothing orders the two in one flush.
+    db.session.flush()
     for match in ending:
         db.session.delete(match)
     db.session.flush()
     _forget_what_lines_said(freed)
     for shown in kept:
         shown.write_as_his()
-    end_the_banks_day(record for record in freed if record.id not in his)
+    for side, line_day in others:
+        keep_a_day(side, line_day)
     db.session.flush()
 
 
-def _forget_what_lines_said(matched: Collection[TransactionEntry]) -> None:
-    """Have each of these records, and its transfer, read again what its bank line says.
+def _forget_what_lines_said(matched: Collection[EventSide]) -> None:
+    """Have each of these records read again what its bank line says.
 
-    A record in memory keeps the day and amount its line gave it when it was loaded
-    (:mod:`app.models._line_word`), and joining or freeing a line changes both.
+    A record in memory keeps the days and the amount its line gave it when it was loaded
+    (:mod:`app.models._line_word`), and joining or freeing a line changes them.
 
     Args:
         matched: The records a match just made or undone names.
     """
-    for record in matched:
-        db.session.expire(record, TransactionEntry.READS_OFF_ITS_LINE)
-        transfer = transfer_of(record)
-        if transfer is not None:
-            db.session.expire(transfer, Transfer.READS_OFF_ITS_LINE)
+    for side in matched:
+        db.session.expire(side, EventSide.READS_OFF_ITS_LINE)
+        db.session.expire(share_on(side), EventShare.READS_OFF_ITS_LINE)
 
 
 def _pass_on(ending: Sequence[StatementMatch], hand_on: Mapping[int, int]) -> None:

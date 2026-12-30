@@ -12,34 +12,9 @@ account's plan derives the same pair from the same parent.  Which transfers are
 still planned is the read pass's to say (:func:`app.services.balance_at.unpaid`,
 step#5219).
 
-**What it replaces.**  Until this step every balance reader loaded the two
-SHADOW rows the transfer service wrote beside each parent -- an expense
-``Transaction`` on the from-account and an income ``Transaction`` on the
-to-account -- and priced each through the TRANSFER amount rule (*a shadow is worth its
-parent*).  From this step no reader FOLDING a projection read one; the
-shadows stayed, maintained by the transfer service for the settle doors and
-the screens that rendered them, until plan step ``balance:X-bi-6-4d-2``
-stopped keeping them in step, and plan step ``balance:X-bi-6-4d-2`` deleted
-them, making a transfer one row (ruling **R-BAL258**).  The settled half
-is each side's covering MOVEMENT since plan step ``balance:X-bi-4a`` (filed
-under the side's shadow until plan step ``balance:X-bi-6-4d-2``, under the
-transfer by a side link since), so the maintenance contract that kept a
-shadow equal to its parent (Transfer Invariant 3) has no shadow left to
-keep in step.
-
-**A leg is planned exactly while its transfer is Projected** (plan step
-``balance:X-bi-6-5``'s third leaf).  The settled half reads a leg as the
-dated covering movement filed under the transfer's side on that account,
-and from plan step ``balance:X-bi-4a`` until that leaf the MOVEMENT decided
-here too, per side (ruling **R-BAL79**; ledger row **BAL-500**): a
-transfer whose parent was still Projected while one side's movement had
-been dated was emitted for the OTHER side alone, so no leg was counted by
-both halves.  Through ``X-bi-3e`` both legs were emitted off the parent's
-status and that state read ``-$500.00`` on a `$250.00` transfer.  The
-status-band rule refuses that state at commit since plan step
-``balance:X-bi-6-4d-2`` (below) -- a record is dated exactly while its
-transfer is Paid or Received -- so the status and the movement give one
-answer, and the plan half reads the status alone.
+**A leg is planned exactly while its transfer is Projected**: the plan half reads the status
+alone, and the settled half reads what moved.  The two never count one transfer twice, because a
+transfer has an event exactly while it is settled and its money moved (step#7254).
 
 **A leg is DERIVED and carries its parent, deliberately.**  It stores no
 figure, no period and no date of its own: :attr:`~TransferLeg.due_date`
@@ -55,32 +30,14 @@ this step exists to stop reading.
 ``X-bi-6-1``, ruling **R-BAL87**): a leg's identity on a grid is the pair
 ``(transfer id, the account it is on)`` -- :attr:`~TransferLeg.cell_key` --
 and its cell's doors are the transfer's own routes.  A leg answers one more
-thing: its RECORD, the covering movement the status seam wrote when the
-transfer settled (:attr:`~TransferLeg.record`), read off the transfer's list
-for that side since **ruling#1984** -- a loader whose readers read
-records pre-loads them in one statement (:func:`preload_side_records`; both
-sides of one transfer, :func:`transfer_sides`), and one whose readers read
-none loads none: the grid's draws legs and reads no record, nor does the
-fold's plan half (**ruling#2136**).
-**The record is always dated** (step#6229): a side holds one only while its
-transfer is settled, and setting the transfer back to Projected removes it.
-That movement hangs off
-the transfer by its side link since plan step ``balance:X-bi-6-4d-2`` (off
-the transfer's shadow row on that account until then), and
-:func:`preload_side_records` reaches it through ONE join, which that step
-moved once.
+thing: its RECORD, the side of the transfer's event on its account
+(:attr:`~TransferLeg.record`), read where it is stored since **ruling#1984**.  A loader whose
+readers read many loads them in one statement (:func:`preload_side_records`; one transfer's two
+legs, :func:`transfer_sides`), and one whose readers read none loads none.
 
 **A leg's LABEL is composed here** (:func:`leg_label`), from the endpoints'
 CURRENT names: "Transfer to <to-account>" on the from-side, "Transfer from
-<from-account>" on the to-side.  It is the one composition the grid's row
-label reads, and the shadow rows' name writer
-(``transfer_service._create.shadow_names``) read it too until plan step
-``balance:X-bi-6-4d-2`` deleted the shadows and its leaf 3b that writer, so a
-renamed account re-labels every leg it touches where a shadow's stored
-``name`` went stale -- one of the two visible changes 6-1 makes.  The other:
-a leg's ``notes`` are its PARENT's (a shadow was written with none and no
-writer mirrored them), so a transfer's notes show on its grid cell's title
-where the shadow's showed nothing.
+<from-account>" on the to-side, so a renamed account re-labels every leg it touches.
 
 **Why a leaf module, below both readers.**  The cash ledger prices a leg on
 either side of a transfer; the loan loaders need the legs INTO a loan (its
@@ -92,103 +49,26 @@ call-time import too.  A leaf both tiers reach is the shape
 already take, for the same reason.  It names models, the shared status
 predicates, the reference cache and the date arithmetic, and no service.
 
-**The SETTLED half reads its legs here too since leaf ``X-bi-6-4a``** (ruling
-**R-BAL106**): :func:`transfer_movement_rows` / :func:`recorded_transfer_legs`
-hand the cash fold, the ledger oracle and the savings metric each paid
-transfer's covering movement with its transfer and side, and since that
-leaf's second half the ledger books every transfer movement under its LEG:
-the worked-out ledger under the leg :func:`recorded_transfer_legs` hands it,
-as the stored ledger's writer did through :func:`movement_parent` over a
-family loader here (``transfer_family_movements``) until task#3133
-deleted the writer and task#3155 the loader.  For THOSE readers this
-module is the one place a transfer's movement is reached (through a shadow
-row until plan step ``balance:X-bi-6-4d-2``, by its side link since), and so
-it is
-since leaf ``X-bi-6-4c-1`` (rulings **R-BAL158**, **R-BAL159**) for
-statement match, which offers an unpaid transfer as its LEG and asks one it
-is about to act on again (:func:`unpaid_leg`), offers a paid one's movement as
-its leg's record
-(:func:`transfer_movement_rows` / :func:`recorded_transfer_legs`) and values
-an accepted member through :func:`movement_parent` (loaded by
-:func:`movement_parent_loads`) -- and since leaf ``X-bi-6-4c-4`` (ruling
-**R-BAL160**) for the purchase doors' payment-record refusal and the match
-withdrawal's event, which name a movement's parent through
-:func:`movement_parent`, and for the one removal act, which takes a movement
-out of the list :func:`parent_entries` answers, and since leaf
-``X-bi-6-4c-3`` (ruling **R-BAL142**, ledger row **BAL-568**) for "Remove
-earlier paychecks"' dated-money arm and the transfer popover's two day boxes,
-which read each side's own day off its movement
-(:func:`transfer_movement_rows`, and the popover's sides' records through
-:func:`preload_side_records` since **ruling#1984**), and
-since leaf ``X-bi-6-4d-1`` for the transfer service's own reads of a side's
-leg (:func:`transfer_side_leg`, keyed by side) -- the expense leg the settle
-and the update read the transfer's figures through (the echo comparison), each
-off the leg's TRANSFER and never its record since plan step
-``balance:X-bi-6-4d-2``, and since that step the side's record itself for the
-seam pass and the statement link -- for the transfer's hard
-delete, which hands the removal act every entry its transfer holds
-(:func:`held_transfer_entries`), and for the loan posting probe
-(``loan_posting_service._sync``, ledger row **BAL-579**), which loaded the
-movements it resolved through :func:`movement_parent_loads` where it spelled
-that chain inline, until task#3093 deleted it.  The loan walk's
-refusal of an un-dated settle (``loan_ledger._visible.payment_visible_on``)
-stopped reaching a movement
-through a shadow at that leaf too: it named the shadow's ``transaction_id``
-and then the transfer, until plan step ``balance:X-bi-6-5``'s third leaf
-deleted it, the status-band rule refusing a settled side's un-dated record
-at commit.
-**The last readers that reached a transfer's movement themselves moved at
-plan step ``balance:X-bi-6-4d-2``**, with the join: the integrity sweep's one
-raw-SQL leg join (``scripts/_integrity_core.TRANSFER_LEG_RECORDS_JOIN``,
-which BA-06's leg arm reads, and DC-11's did until plan step
-``balance:X-bi-6-4d-2``) spells :func:`_records._movement_link`
-again over the side links, since raw SQL cannot call it; statement match's
-``_acts.named_rows`` names a payment's parent by :func:`cell_key` over
-:func:`movement_parent` (a transfer side's record its LEG) where it read the
-record's ``transaction_id`` as a row id, and ``_candidates._claimed_rows``
-asks for a row parent, a side's record naming none.  (A third reader of that
-id, the accept door's refusal of an envelope named beside its own purchase,
-was deleted at ``credit_card:CC-5-4a-5``'s leaf 5c-2c-1, finding
-**CC-386**.)
+**The SETTLED half reads its legs here too** (leaf ``X-bi-6-4a``, ruling **R-BAL106**):
+:func:`recorded_transfer_legs` hands the one reader of money that moved each paid transfer's
+side as its leg, and :func:`movement_parent` names the plan of one side in hand.  Statement
+match offers an unpaid transfer as its leg and asks one it is about to act on again
+(:func:`unpaid_leg`).
 
 **A database VIEW for this pair was refuted at the ruling**: a derive-mode loan
 payment's leg cannot be priced without the amortization engine, so the pair
 is Python.
 
-**A PACKAGE since the X-bi-6-4 lineage brought the module to 970 of pylint's
-1000 lines** (finding **N-152**'s answer to the same ceiling: a package, never
-prose shaved off a measured claim), cut along the seam the module already had
-and moved without a byte changed in any definition.  :mod:`._leg` is the value,
-built from its parent -- :class:`TransferLeg`, its label
-(:func:`leg_label`), its identity (:func:`cell_key`, :func:`key_order`,
-:func:`is_leg_key`), its parent (:func:`parent_of`, the one answer to which
-row prices it, **ruling#1983**, and :func:`item_of`, the item a parent
-is priced as, ruling#4123), its construction
-(:func:`transfer_side_leg`, :func:`leg_of`, :func:`side_legs`) and, since
-**ruling#1984**,
-which of the transfer's lists holds a side's record
-(:func:`side_movements`), the list its :attr:`~TransferLeg.record` reads.
-:mod:`._records` holds the package's code that knows where a movement hangs
-(off a shadow row until plan step ``balance:X-bi-6-4d-2``, off the transfer by
-a side link since): the one join
-from a transfer to a leg's covering movement, its expressions, every loader in this package
-built on it (the grid's :func:`grid_transfer_legs` included, since it reads the
-join), and
-:func:`movement_parent`, the join's Python twin over one loaded movement, with
-the two added after the split that read the same parent,
-:func:`movement_parent_loads` (its loader options) and :func:`parent_entries`
-(the list its parent loaded it into) -- the half of this package whose code
-``X-bi-6-4d-2`` rewrote when the join moved off the shadows.  ``_records``
-imports ``_leg`` and never the reverse.  Every public name is re-exported
-here, so no import statement changed.
+**A package of two halves.**  :mod:`._leg` is the value, built from its parent --
+:class:`TransferLeg`, its label (:func:`leg_label`), its identity (:func:`cell_key`,
+:func:`key_order`, :func:`is_leg_key`), its parent (:func:`parent_of`, the one answer to which
+row prices it, **ruling#1983**, and :func:`item_of`, the item a parent is priced as,
+ruling#4123) and its construction (:func:`transfer_side_leg`, :func:`leg_of`,
+:func:`side_legs`).  :mod:`._records` loads what moved.  ``_records`` imports ``_leg`` and never
+the reverse.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture / B6-01): no Flask
-symbol, no writes, no clock.  It takes and hands back ORM rows, queries and
-frozen dataclasses, and one export hands back a live COLLECTION a caller
-edits: :func:`parent_entries` returns the parent's loaded list, which the
-removal act takes a movement out of.  That edit is the act's; this package
-stages no write of its own (a query or lazy load it runs may autoflush
-writes the session already holds).
+symbol, no writes, no clock.  It takes and hands back ORM rows and frozen dataclasses.
 """
 
 from app.services.transfer_legs._leg import (
@@ -207,19 +87,15 @@ from app.services.transfer_legs._leg import (
     leg_of,
     parent_of,
     side_legs,
-    side_movements,
     transfer_side_leg,
     was_out_by_then,
 )
 from app.services.transfer_legs._records import (
     grid_transfer_legs,
-    held_transfer_entries,
     movement_parent,
     movement_parent_loads,
-    parent_entries,
     preload_side_records,
     recorded_transfer_legs,
-    transfer_movement_rows,
     transfer_sides,
     unpaid_leg,
 )
@@ -234,7 +110,6 @@ __all__ = [
     "expense_legs",
     "grid_transfer_legs",
     "held_records",
-    "held_transfer_entries",
     "is_leg_key",
     "item_of",
     "key_order",
@@ -242,13 +117,10 @@ __all__ = [
     "leg_of",
     "movement_parent",
     "movement_parent_loads",
-    "parent_entries",
     "parent_of",
     "preload_side_records",
     "recorded_transfer_legs",
     "side_legs",
-    "side_movements",
-    "transfer_movement_rows",
     "transfer_side_leg",
     "transfer_sides",
     "unpaid_leg",

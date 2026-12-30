@@ -604,7 +604,7 @@ class TestOneTheOwnerRecordedByHand:
         line = _line(seed_user, card, _CHARGED, "-19.94")
 
         (proposal,) = review_set(a_scope(seed_user, card)).proposals
-        assert [one.line_id for one in proposal.lines] == [line.id]
+        assert proposal.line.line_id == line.id
         assert [row.row_id for row in proposal.rows] == [
             entry.ref for entry in purchases_of(by_hand)
         ]

@@ -33,15 +33,14 @@ from tests._ledger_rows import a_purchase, a_transaction
 from tests._match_submission import a_submission
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_rule, an_import
-from tests._test_helpers import typed
 
 
-def _submit(seed_user, lines=(), transactions=(), entries=()):
+def _submit(seed_user, line=None, transactions=(), entries=()):
     """Accept a match naming exactly these subjects."""
     scope = a_scope(seed_user)
     return statement_match.accept_match(
         a_submission(
-            scope, lines=lines, transactions=transactions, entries=entries,
+            scope, line=line, transactions=transactions, entries=entries,
         ),
         scope,
     )
@@ -77,7 +76,7 @@ class TestEveryDoorThatRemovesAnItemWaitsForItsMatch:
         """Return an accepted (line, transaction) pair on this account."""
         line = a_bank_line(seed_user, an_import(seed_user), amount="-178.32")
         txn = a_transaction(seed_user, name="Geico", amount="178.32", **kwargs)
-        _submit(seed_user, lines=[line], transactions=[txn])
+        _submit(seed_user, line=line, transactions=[txn])
         db.session.commit()
         return line, txn
 
@@ -123,8 +122,8 @@ class TestEveryDoorThatRemovesAnItemWaitsForItsMatch:
         kept_line = a_bank_line(
             seed_user, statement, amount="-10.00", posted_on=day,
         )
-        _submit(seed_user, lines=[purchase_line], entries=[purchase])
-        _submit(seed_user, lines=[kept_line], entries=[kept])
+        _submit(seed_user, line=purchase_line, entries=[purchase])
+        _submit(seed_user, line=kept_line, entries=[kept])
         db.session.commit()
 
         with pytest.raises(MatchedToABankLine, match="undo the match first"):
@@ -155,7 +154,7 @@ class TestEveryDoorThatRemovesAnItemWaitsForItsMatch:
         line = a_bank_line(
             seed_user, an_import(seed_user), amount="-50.00", posted_on=day,
         )
-        _submit(seed_user, lines=[line], entries=purchases)
+        _submit(seed_user, line=line, entries=purchases)
         db.session.commit()
         named = {one.ref for one in purchases}
 
@@ -187,7 +186,7 @@ class TestOneOfSeveralOnALine:
             )
             for n in range(3)
         ]
-        _submit(seed_user, lines=[line], transactions=rows)
+        _submit(seed_user, line=line, transactions=rows)
         return line, rows
 
     def test_one_row_of_a_group_is_not_deleted_from_under_it(self, seed_user):
@@ -242,7 +241,7 @@ class TestTheInvariantHoldsThroughADoorThatDoesNotCallTheRule:
         line = a_bank_line(
             seed_user, statement, amount="-25.00", posted_on=day,
         )
-        _submit(seed_user, lines=[line], entries=[purchase])
+        _submit(seed_user, line=line, entries=[purchase])
         assert line.id in _matched_line_ids(seed_user)
 
         # Committed first, so the rollback below undoes the refused
@@ -258,7 +257,7 @@ class TestTheInvariantHoldsThroughADoorThatDoesNotCallTheRule:
             db.session.flush()
         db.session.rollback()
 
-        assert "fk_transaction_entries_transaction_id" in str(refused.value)
+        assert "fk_financial_event_shares_plan" in str(refused.value)
         assert event(purchase_id) is not None
         assert line.id in _matched_line_ids(seed_user), (
             "the act still names its purchase, so the line stays explained"
@@ -315,7 +314,7 @@ class TestAnUndoRemovesWhatItsMatchMade:
         version_before = envelope.version_id
         hand = event(entry_service.create_entry(
             envelope.id, seed_user["user"].id, entry_service.EntryDetails(
-                figure=typed(Decimal("7.00")), description="Hand purchase",
+                figure=Decimal("7.00"), description="Hand purchase",
                 purchased_on=day,
             ),
         ).side.id)
@@ -324,7 +323,7 @@ class TestAnUndoRemovesWhatItsMatchMade:
         second_line = a_bank_line(
             seed_user, statement, amount="-7.00", posted_on=day,
         )
-        _submit(seed_user, lines=[second_line], entries=[hand])
+        _submit(seed_user, line=second_line, entries=[hand])
 
         released = statement_match.release_match(
             created.match_id, seed_user["user"].id, seed_user["account"].id,
@@ -356,9 +355,9 @@ class TestAnUndoRemovesWhatItsMatchMade:
         first = a_transaction(seed_user, name="Geico", amount="178.32")
         second = a_transaction(seed_user, name="Water", amount="95.00")
         accepted = _submit(
-            seed_user, lines=[first_line], transactions=[first],
+            seed_user, line=first_line, transactions=[first],
         )
-        _submit(seed_user, lines=[second_line], transactions=[second])
+        _submit(seed_user, line=second_line, transactions=[second])
 
         statement_match.release_match(
             accepted.match_id, seed_user["user"].id, seed_user["account"].id,
@@ -387,7 +386,7 @@ def test_a_row_that_refuses_its_own_delete_says_its_own_reason(seed_user):
     )
     a_rule(seed_user, "Rogue Equipment", template_id=row.template_id)
     line = a_bank_line(seed_user, statement, amount="-200.00")
-    _submit(seed_user, lines=[line], transactions=[row])
+    _submit(seed_user, line=line, transactions=[row])
 
     with pytest.raises(ValidationError, match="bank spending goes"):
         _delete(seed_user, row)

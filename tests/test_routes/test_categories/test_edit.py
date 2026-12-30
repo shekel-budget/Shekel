@@ -268,27 +268,6 @@ class TestCategoryEdit:
             db.session.refresh(cat)
             assert cat.item_name == "Gas"
 
-    def test_edit_category_preserves_sort_order(self, app, auth_client, seed_user):
-        """Editing name fields does not reset the sort_order column."""
-        with app.app_context():
-            cat = Category(
-                user_id=seed_user["user"].id,
-                group_name="Auto",
-                item_name="Gas",
-                sort_order=5,
-            )
-            db.session.add(cat)
-            db.session.commit()
-
-            auth_client.post(
-                f"/categories/{cat.id}/edit",
-                data={"group_name": "Auto", "item_name": "Fuel"},
-            )
-
-            db.session.refresh(cat)
-            assert cat.item_name == "Fuel"
-            assert cat.sort_order == 5
-
 
 # ── Group Dropdown Tests (5A.4-2) ──────────────────────────────────
 

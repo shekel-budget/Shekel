@@ -195,7 +195,7 @@ def reject_settle_instant(value: date | None) -> date | None:
     """
     if isinstance(value, datetime):
         raise TypeError(
-            f"settled_on must be a date, got datetime {value!r}.  A "
+            f"A settle day must be a date, got datetime {value!r}.  A "
             "settle records the CIVIL DAY its money moved, and an instant "
             "handed here is truncated by PostgreSQL on the session clock "
             "(UTC), so an evening-Eastern settle would be filed on the "

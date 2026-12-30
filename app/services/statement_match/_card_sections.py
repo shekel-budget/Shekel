@@ -28,6 +28,7 @@ and the registers arrive already derived.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
@@ -99,7 +100,7 @@ def to_explain_sections(
     """
     cards = (
         [
-            proposal_card(review, one, one.lines[0].line_id in asking)
+            proposal_card(review, one, one.line.line_id in asking)
             for one in review.proposals
         ]
         + [
@@ -131,6 +132,38 @@ def to_explain_sections(
                 CardSection(section=section, cards=mine, withheld=0),
             )
     return tuple(sections)
+
+
+def matches_came_back(
+    sections: "tuple[CardSection, ...]", lines: "frozenset[int]",
+) -> "tuple[CardSection, ...]":
+    """Return *sections* with each card told whether the last press refused its MATCH.
+
+    Apart from the builders above, which are handed a refused ADD and TRANSFER: a
+    pane is priced for a card the page holds
+    (:func:`~._opened_panes.opened_panes`), so its answer comes after the cards.
+
+    Args:
+        sections: The open tab's sections.
+        lines: The lines whose refused match is drawn again
+            (:attr:`~._opened_panes.OpenedPanes.came_back`).  Only a tab of
+            :class:`~._cards.LineCard` holds one, and most renders hold none.
+
+    Returns:
+        The sections, in their order.
+    """
+    if not lines:
+        return sections
+    return tuple(
+        replace(section, cards=tuple(
+            replace(card, panel=replace(
+                card.panel, match=replace(card.panel.match, came_back=True),
+            ))
+            if card.line.line_id in lines else card
+            for card in section.cards
+        ))
+        for section in sections
+    )
 
 
 def _newest_first(cards) -> "tuple[LineCard, ...]":

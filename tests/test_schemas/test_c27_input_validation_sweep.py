@@ -116,8 +116,8 @@ class TestMarkDoneSchema:
     def test_an_actual_amount_the_column_cannot_hold_is_rejected(self):
         """A figure at or above ``10 ** 10`` is refused at the SCHEMA tier.
 
-        The record's figure (``budget.transaction_entries.amount``, the
-        covering movement's) is ``numeric(12, 2)``, so
+        The payment's figure (``budget.financial_event_shares.amount``) is
+        ``numeric(12, 2)``, so
         anything from ``10_000_000_000.00`` up raises
         ``NumericValueOutOfRange`` (SQLSTATE 22003) at flush.  Nothing
         catches that, so before plan step X-f2-c3 it was a 500 on both

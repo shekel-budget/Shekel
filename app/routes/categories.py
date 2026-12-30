@@ -16,15 +16,14 @@ from app.utils.auth_helpers import get_or_404, require_owner
 
 from app.extensions import db
 from app.models.category import Category
-from app.schemas.validation import CategoryCreateSchema, CategoryEditSchema
+from app.schemas.validation import CategorySchema
 from app.utils import archive_helpers
 
 logger = logging.getLogger(__name__)
 
 categories_bp = Blueprint("categories", __name__)
 
-_create_schema = CategoryCreateSchema()
-_edit_schema = CategoryEditSchema()
+_schema = CategorySchema()
 
 
 @categories_bp.route("/categories")
@@ -54,13 +53,13 @@ def _create_form_error_response(
 @require_owner
 def create_category():
     """Create a new category."""
-    errors = _create_schema.validate(request.form)
+    errors = _schema.validate(request.form)
     if errors:
         return _create_form_error_response(
             errors, "Please correct the highlighted errors and try again.",
         )
 
-    data = _create_schema.load(request.form)
+    data = _schema.load(request.form)
 
     # Strip whitespace -- the schema allows it through Length(min=1).
     data["group_name"] = data["group_name"].strip()
@@ -123,12 +122,12 @@ def edit_category(category_id):
     if category is None:
         abort(404)
 
-    errors = _edit_schema.validate(request.form)
+    errors = _schema.validate(request.form)
     if errors:
         flash("Please correct the highlighted errors and try again.", "danger")
         return redirect(url_for("settings.show", section="categories"))
 
-    data = _edit_schema.load(request.form)
+    data = _schema.load(request.form)
     new_group = data["group_name"].strip()
     new_item = data["item_name"].strip()
 

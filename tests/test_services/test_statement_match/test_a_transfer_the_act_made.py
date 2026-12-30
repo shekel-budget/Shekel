@@ -24,7 +24,7 @@ from app.services.one_time_transfer import (
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import accepted_register, Verb
 from app.services.statement_match._accept import MatchContent, record_match
-from app.services.statement_match._resolve import resolve_lines, resolve_rows
+from app.services.statement_match._resolve import resolve_line, resolve_rows
 from app.services.statement_match._sentence import for_accepted
 from tests._events import Plan, made_by
 from tests._match_submission import a_submission
@@ -66,11 +66,11 @@ def _an_act_that_made(seed_user, transfer):
         posted_on=seed_user["bootstrap_period"].start_date,
     )
     scope = a_scope(seed_user)
-    submission = a_submission(scope, lines=[line], transfers=[transfer])
+    submission = a_submission(scope, line=line, transfers=[transfer])
     record_match(
         scope,
         MatchContent(
-            lines=resolve_lines(submission, checking.id, for_write=True),
+            line=resolve_line(submission, checking.id, for_write=True),
             rows=resolve_rows(submission, scope),
             created=(Made(transfer_id=transfer.id),),
         ),
@@ -135,7 +135,7 @@ class TestTheRegisterSaysTransferred:
         )
         scope = a_scope(seed_user, savings)
         statement_match.accept_match(
-            a_submission(scope, lines=[line], transfers=[transfer]), scope,
+            a_submission(scope, line=line, transfers=[transfer]), scope,
         )
         db.session.flush()
 

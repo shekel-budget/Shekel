@@ -27,17 +27,12 @@ from app.models.statement_match import StatementMatch
 from app.models.transaction import Transaction
 from app.services import money_writer, transaction_service, transfer_service
 from app.services.transaction_service import settle_transaction
+from tests._empty import EMPTY_LIST
 from tests._events import event_of, events_of, matched, matches, payment_of, unmatched
 from tests._explained import lines_explained_on
 from tests._ledger_rows import a_transaction
 from tests._statement_rows import a_bank_line, an_import
-from tests._test_helpers import (
-    an_entered_day,
-    create_account_of_type,
-    create_transfer,
-    transfer_side_record,
-    typed,
-)
+from tests._test_helpers import an_entered_day, create_account_of_type, create_transfer
 
 
 def _day(seed_user):
@@ -81,7 +76,7 @@ def _record_zero(txn):
     """The popover's Actual box re-recorded at ``$0.00``, through its door."""
     transaction_service.apply_requested_status(
         txn, txn.status_id,
-        stated=transaction_service.StatedRecord(figure=typed(Decimal("0.00"))),
+        stated=transaction_service.StatedRecord(figure=Decimal("0.00")),
     )
     db.session.commit()
 
@@ -225,7 +220,7 @@ class TestAMatchedPaymentIsNotUndone:
             match = _match(line, xfer)
             asks = {
                 "undone": {"status_id": ref_cache.status_id(StatusEnum.PROJECTED)},
-                "made nothing": {"figure": typed(Decimal("0.00"))},
+                "made nothing": {"figure": Decimal("0.00")},
             }[act]
             before = event_of(xfer)
 
@@ -249,7 +244,7 @@ def test_a_refused_removal_leaves_the_loaded_match_whole(
     """Refused before anything is written, so nothing waits for the door's rollback.
 
     Nothing is committed, rolled back or expired here.
-    The match in the session still holds its line and both payments, and neither
+    The match in the session still holds Hotel's payment, and neither
     payment is on its way out: Parking's, which is matched to nothing, among them.
     """
     with app.app_context():
@@ -257,66 +252,47 @@ def test_a_refused_removal_leaves_the_loaded_match_whole(
         parking = _settled(seed_user, "Parking", "50.00")
         _match(_line(seed_user, "-120.00", "HOTEL"), hotel)
         (act,) = db.session.query(StatementMatch).all()
-        assert len(act.members) == 2
+        named = [payment_of(hotel).ref]
+        assert [side.id for side in act.sides] == named
 
         with pytest.raises(MatchedToABankLine, match="undo the match first"):
             money_writer.remove([
                 payment_of(parking).ref, payment_of(hotel).ref,
             ])
 
-        assert len(act.members) == 2
+        assert [side.id for side in act.sides] == named
         assert not db.session.deleted and not db.session.dirty
 
 
-class TestTheRemovedMovementLeavesItsParentsLoadedList:
-    """The act's step 3: deleted, AND out of the list its parent loaded.
+class TestTheRemovedPaymentLeavesWhatItsPlanLoaded:
+    """Deleted, AND gone from what its plan had loaded.
 
-    A reconcile later in the same request walks that list -- the settle verbs',
-    the entry door's re-derivation -- so a movement deleted but left in it is
-    one the walk still meets.  Pinned for a row's payment and for a
-    transfer's, whose list was its shadow's through the interval: plan step
-    ``balance:X-bi-6-4c-4`` moved the act's reach for that list into
-    ``transfer_legs.parent_entries``, and the list it answers must stay the
-    one the parent loaded (a copy would leave the movement in the parent's).
-    Plan step ``balance:X-bi-6-4d-2`` rewrote the transfer case onto the side
-    links: the list is the transfer's ``expense_movements``.  Nothing is
-    expired between the act and the assertion.
+    A read later in the same request -- the settle verbs', the entry door's
+    re-derivation -- walks what the plan holds, so a payment deleted but left
+    there is one it still meets.  Nothing is expired between the act and the
+    assertion.
     """
 
-    def test_a_rows_payment_leaves_the_rows_entries(self, app, seed_user):
+    def test_a_rows_payment_leaves_the_rows_shares(self, app, seed_user):
         """A Paid $120.00 Hotel's payment, taken off by the act."""
         with app.app_context():
             hotel = _settled(seed_user, "Hotel", "120.00")
-            family = hotel.entries
-            (payment,) = hotel.covering_movements
-            assert payment in family
+            held = hotel.shares
+            assert len(held) == 1
 
-            money_writer.remove([payment.id])
+            money_writer.remove([payment_of(hotel).ref])
 
-            assert payment not in hotel.entries
-            assert hotel.entries is family
+            assert hotel.shares == EMPTY_LIST
+            assert hotel.shares is held
+            db.session.commit()
+            assert not events_of(hotel)
 
-    def test_a_transfers_payment_leaves_the_from_sides_movements(self, app, seed_user):
-        """A Paid $500.00 transfer's checking-side payment, taken off by the act.
-
-        Its list is the transfer's from-side collection since plan step
-        ``balance:X-bi-6-4d-2`` (ruling **R-BAL88**), where it was the
-        Checking shadow's ``entries`` until then (ruling **R-BAL167** class
-        1).  Renamed from
-        ``test_a_transfers_payment_leaves_its_shadows_entries`` at plan step
-        ``balance:X-bi-6-4d-2``'s vacuous-residue checkpoint.
-        """
+    def test_a_transfers_payment_leaves_its_transfer(self, app, seed_user):
+        """A Paid $500.00 transfer's payment, both its sides, taken off by the act."""
         with app.app_context():
             xfer = _paid_transfer(seed_user, Decimal("500.00"))
-            family = xfer.expense_movements
-            payment = transfer_side_record(
-                db.session, xfer.id, seed_user["account"].id,
-            )
-            assert payment in family
+            assert xfer.event is not None
 
-            money_writer.remove(
-                [payment.id, *(other.id for other in xfer.income_movements)],
-            )
+            money_writer.remove([side.id for side in xfer.event.sides])
 
-            assert payment not in xfer.expense_movements
-            assert xfer.expense_movements is family
+            assert xfer.event is None

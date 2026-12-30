@@ -443,16 +443,11 @@ class _MatchedPurchases(NamedTuple):
 
     Attributes:
         count: How many of its purchases are.
-        matches: The matches they are in, each once, by the day their lines posted.
+        matches: The matches they are in, each once, by the day its line posted.
     """
 
     count: int
     matches: tuple[NamedMatch, ...]
-
-    @property
-    def lines(self) -> int:
-        """How many bank lines those matches name."""
-        return sum(len(match.lines) for match in self.matches)
 
 
 def _matched_purchases(txn: Transaction) -> "_MatchedPurchases | None":
@@ -472,7 +467,7 @@ def _matched_purchases(txn: Transaction) -> "_MatchedPurchases | None":
         count=len(found),
         matches=tuple(sorted(
             each_once.values(),
-            key=lambda match: (match.lines[0].posted_on, match.match_id),
+            key=lambda match: (match.line.posted_on, match.match_id),
         )),
     )
 
@@ -604,7 +599,7 @@ def _tender_picker(txn, owner):
     (``status_seam.tender_for_status``).
 
     Args:
-        txn: The row the popover is drawn for, with ``entries`` loaded.
+        txn: The row the popover is drawn for, with what moved for it loaded.
         owner: The row OWNER's
             :class:`~app.services.movement_account.OwnerAccounts`, read once
             by :func:`render_full_edit` for this picker and the Credit press.

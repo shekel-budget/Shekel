@@ -24,7 +24,7 @@ from app.enums import StatementSourceEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.utils.dates import display_today
-from tests._statement_forms import reconcile_form_fields
+from tests._statement_forms import pressing, reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_account_of_type
 from tests.test_routes._grid_rows import row_figures
@@ -73,7 +73,7 @@ def _cash_back_recorded(auth_client, seed_user, paycheck):
     assert _CREDIT_WORDS in " ".join(page.split())
 
     answered = auth_client.post(
-        url, data=MultiDict(reconcile_form_fields(page) + [("ok", str(line_id))]),
+        url, data=MultiDict(pressing(reconcile_form_fields(page), line_id)),
     )
 
     assert answered.status_code == 200

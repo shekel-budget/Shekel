@@ -126,7 +126,7 @@ def render_mobile_card(
 
     Args:
         item: The row or transfer side just acted on, with a row's
-            ``entries`` and ``template`` accessible.  A transfer door hands
+            its purchases and ``template`` accessible.  A transfer door hands
             the side :func:`~app.services.transfer_legs.leg_of` builds after
             the act; a card reads no side's record (**ruling#2136**).
         card_prefix: The per-tab id namespace the requesting card used
@@ -153,7 +153,6 @@ def render_mobile_card(
     categories = (
         db.session.query(Category)
         .filter_by(user_id=owner_id)
-        .order_by(Category.group_name, Category.item_name)
         .all()
     )
     row_keys = grid_view_service.build_row_keys(
@@ -251,7 +250,7 @@ def render_mobile_card(
         # once, and a reopened one its form.  The owner's folds as it did.
         reopen_refusals=(
             None if owns_it
-            else transaction_service.companion_reopen_refusals([item])
+            else transaction_service.companion_reopen_refusals([item], money)
         ),
         is_open=not owns_it,
     )

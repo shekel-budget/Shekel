@@ -37,7 +37,7 @@
         <label for="category_id" class="form-label">Category</label>
         <select id="category_id" name="category_id" class="form-select" required>
           <option value="" selected disabled>Choose one</option>
-          {% for category in categories %}
+          {% for category in categories|sort(attribute='display_name') %}
           <option value="{{ category.id }}">{{ category.display_name }}</option>
           {% endfor %}
         </select>

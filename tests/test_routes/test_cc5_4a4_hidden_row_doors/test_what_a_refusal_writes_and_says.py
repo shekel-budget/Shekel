@@ -8,13 +8,10 @@ belonged to went at step#1034's task#5585 (ruling#5552).
 
 from __future__ import annotations
 
-from datetime import timedelta
-from decimal import Decimal
 
 import pytest
 from sqlalchemy import event
 
-from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
@@ -23,8 +20,7 @@ from app.services.transaction_service import (
 )
 from app.utils.hidden_row import HiddenRow
 from tests._empty import EMPTY_LIST
-from tests._events import events_of, payment_of, planted, purchases_of
-from tests._ledger_rows import a_transaction
+from tests._events import events_of, payment_of
 from tests._test_helpers import amount_basis_for
 
 from ._helpers import _occurrence, _the_hotel
@@ -161,73 +157,30 @@ class TestTheHiddenRowsWordsFlushNothing:
             db.session.rollback()
 
 
-class TestARefusedRemovalIsTheListsBanner:
-    """CC-376: the purchase delete's refusal is the list's banner, not a 500."""
+def test_a_payment_record_is_named_by_its_row(
+    app, auth_client, seed_user, seed_periods_today,
+):
+    """A Paid $120.00 Hotel's own payment record, asked to go by a crafted id.
 
-    def test_a_purchase_under_a_fixed_figure_close_stays_with_a_sentence(
-        self, app, auth_client, seed_user,
-    ):
-        """A made-up Done $300.00 Groceries close holding one $12.34 purchase.
+    The list never draws the record, so only a crafted request reaches
+    this.  Before: "Entry 1 is the payment record of transaction 1 ...".
 
-        The close records a fixed figure, so removing the purchase is refused
-        (``entry_service.closed_purchases_refusal``).  Before: that ``ValidationError``
-        had no arm in the route, a 500.
+    CC-376: the purchase delete's refusal is the list's banner, not a 500.
+    """
+    with app.app_context():
+        period = seed_periods_today[3]
+        _template, bill = _the_hotel(seed_user, period, paid=True)
+        bill_id = bill.id
+        record_id = payment_of(bill).ref
 
-        **No door puts a purchase beside a payment**: the add door refuses it with
-        this same sentence.  So the builders write the pair, to see that the delete
-        door asks the same rule.
-        """
-        with app.app_context():
-            start = seed_user["bootstrap_period"].start_date
-            envelope = a_transaction(
-                seed_user, name="Groceries", amount="300.00",
-                is_envelope=True, status=StatusEnum.DONE,
-                settled_on=start + timedelta(days=1),
-            )
-            purchase = planted(
-                envelope, Decimal("12.34"), start, bank_day=start + timedelta(days=1),
-                description="Made-up store",
-                reason="the app adds no purchase to a bill paid at a fixed figure",
-            )
-            db.session.commit()
-            envelope_id, purchase_id = envelope.id, purchase.ref
+        response = auth_client.delete(
+            f"/transactions/{bill_id}/entries/{record_id}",
+        )
 
-            response = auth_client.delete(
-                f"/transactions/{envelope_id}/entries/{purchase_id}",
-            )
-
-            body = response.get_data(as_text=True)
-            assert response.status_code == 400
-            assert response.headers.get("Shekel-Designed-Fragment") == "1"
-            assert (
-                "Groceries has settled and records a fixed figure, so no "
-                "purchase can be added to it, changed or removed"
-            ) in body
-            assert f'id="entry-list-{envelope_id}"' in body
-            assert purchase_id in [one.ref for one in purchases_of(envelope)]
-
-    def test_a_payment_record_is_named_by_its_row(
-        self, app, auth_client, seed_user, seed_periods_today,
-    ):
-        """A Paid $120.00 Hotel's own payment record, asked to go by a crafted id.
-
-        The list never draws the record, so only a crafted request reaches
-        this.  Before: "Entry 1 is the payment record of transaction 1 ...".
-        """
-        with app.app_context():
-            period = seed_periods_today[3]
-            _template, bill = _the_hotel(seed_user, period, paid=True)
-            bill_id = bill.id
-            record_id = payment_of(bill).ref
-
-            response = auth_client.delete(
-                f"/transactions/{bill_id}/entries/{record_id}",
-            )
-
-            body = response.get_data(as_text=True)
-            assert response.status_code == 400
-            assert response.headers.get("Shekel-Designed-Fragment") == "1"
-            assert "This is the payment record of Hotel" in body
-            assert f"Entry {record_id} is" not in body
-            assert "record of transaction" not in body
-            assert record_id in [one.ref for one in events_of(bill)]
+        body = response.get_data(as_text=True)
+        assert response.status_code == 400
+        assert response.headers.get("Shekel-Designed-Fragment") == "1"
+        assert "This is the payment record of Hotel" in body
+        assert f"Entry {record_id} is" not in body
+        assert "record of transaction" not in body
+        assert record_id in [one.ref for one in events_of(bill)]

@@ -22,12 +22,11 @@ from app.utils.log_events import EVT_STATEMENT_BATCH_APPLIED
 from tests._card_items import held_cash_back_item, redeemed_by_hand
 from tests._events import all_events, share_for
 from tests._ledger_rows import a_transaction
-from tests._statement_forms import consent_options, reconcile_form_fields
+from tests._statement_forms import choosing, consent_options, pressing, reconcile_form_fields
 from tests._statement_rows import a_bank_line, a_rule, an_import, the_merchant_id
 from tests._test_helpers import create_account_of_type
 from tests.test_routes._reconcile_page import (
     line_token,
-    choosing,
     match_url,
     opened_url,
     reconcile_url,
@@ -134,7 +133,7 @@ class TestWhatEachKindOfLineIsOffered:
         answered = auth_client.post(
             reconcile_url(card.id),
             data=MultiDict(
-                reconcile_form_fields(page) + [("ok", str(line.id))],
+                pressing(reconcile_form_fields(page), line.id),
             ),
         )
 
@@ -158,7 +157,7 @@ class TestWhatEachKindOfLineIsOffered:
         answered = auth_client.post(
             reconcile_url(card.id),
             data=MultiDict(
-                reconcile_form_fields(page) + [("ok", str(line.id))],
+                pressing(reconcile_form_fields(page), line.id),
             ),
         )
 
@@ -185,7 +184,7 @@ class TestWhatEachKindOfLineIsOffered:
             auth_client.post(
                 reconcile_url(card.id),
                 data=MultiDict(
-                    reconcile_form_fields(page) + [("ok", str(line.id))],
+                    pressing(reconcile_form_fields(page), line.id),
                 ),
             )
 
@@ -225,7 +224,7 @@ class TestWhatEachKindOfLineIsOffered:
         answered = auth_client.post(
             reconcile_url(account.id),
             data=MultiDict(
-                reconcile_form_fields(page) + [("ok", str(line.id))],
+                pressing(reconcile_form_fields(page), line.id),
             ),
         )
 
@@ -261,7 +260,7 @@ class TestWhatEachKindOfLineIsOffered:
         answered = auth_client.post(
             reconcile_url(card.id),
             data=MultiDict(
-                reconcile_form_fields(page) + [("ok", str(line.id))],
+                pressing(reconcile_form_fields(page), line.id),
             ),
         )
 
@@ -291,7 +290,7 @@ class TestWhatEachKindOfLineIsOffered:
         answered = auth_client.post(
             reconcile_url(card.id),
             data=MultiDict(
-                reconcile_form_fields(page) + [("ok", str(line.id))],
+                pressing(reconcile_form_fields(page), line.id),
             ),
         )
 
@@ -336,7 +335,7 @@ class TestWhatEachKindOfLineIsOffered:
         answered = auth_client.post(
             reconcile_url(account.id),
             data=MultiDict(
-                reconcile_form_fields(page) + [("ok", str(line.id))],
+                pressing(reconcile_form_fields(page), line.id),
             ),
         )
 
@@ -359,7 +358,7 @@ class TestWhatEachKindOfLineIsOffered:
         answered = auth_client.post(
             reconcile_url(card.id),
             data=MultiDict(choosing(
-                reconcile_form_fields(page) + [("ok", str(line.id))],
+                pressing(reconcile_form_fields(page), line.id),
                 f"destination-{line.id}", str(envelope.id),
             )),
         )
@@ -368,6 +367,7 @@ class TestWhatEachKindOfLineIsOffered:
         (refunded,) = all_events()
         assert share_for(refunded, envelope).amount == Decimal("-35.00")
         assert refunded.side.account_id == card.id
+        assert "as a refund in Groceries." in _said(answered.get_data(as_text=True))
 
 
 class TestTheMerchantsListSaysWhy:

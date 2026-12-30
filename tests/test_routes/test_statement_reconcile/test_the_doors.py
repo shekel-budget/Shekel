@@ -19,7 +19,7 @@ from app.services.statement_match import Tab
 from tests._events import all_events, matches, share_for
 from tests._filed_lines import an_envelope, an_unexplained_outflow, filed_acts, filed_by
 from tests._ledger_rows import a_transaction
-from tests._statement_forms import reconcile_form_fields
+from tests._statement_forms import pressing, reconcile_form_fields, reconcile_offerable
 from tests._statement_rows import a_bank_line, an_import
 from tests._undo_question import ask
 from tests.test_routes._reconcile_page import (
@@ -32,6 +32,7 @@ from tests.test_routes._reconcile_page import (
     press_apply,
     reconcile_page,
     reconcile_url,
+    words_of,
 )
 
 
@@ -323,7 +324,7 @@ class TestAnUntouchedPageWritesNothing:
     R-HS pre-fills a justified suggestion -- the destination a standing rule
     names arrives SELECTED -- and then says *an untouched card is not
     submitted*.  On the review queue's form those two cannot both hold,
-    because there the select IS the tick.  Here the OK checkbox is the tick,
+    because there the select IS the tick.  Here the card's act is the tick,
     so this posts the page's own bytes with nothing pressed and asserts the
     books did not move.
     """
@@ -342,8 +343,8 @@ class TestAnUntouchedPageWritesNothing:
         page = reconcile_page(auth_client, seed_user)
         fields = reconcile_form_fields(page)
 
-        assert not any(name == "ok" for name, _ in fields), (
-            "a card arrived OK'd, so this case cannot grade the default"
+        assert [value for name, value in fields if name.startswith("act-")] == [""], (
+            "a card arrived with its act stated, so this case cannot grade the default"
         )
         response = press_apply(auth_client, seed_user, fields, page)
 
@@ -370,7 +371,7 @@ class TestOKThenApplyIsWhatMovesMoney:
             name == f"destination-{line.id}" for name, _ in fields
         ), "the page rendered no destination for this line"
         response = press_apply(
-            auth_client, seed_user, fields + [("ok", str(line.id))], page,
+            auth_client, seed_user, pressing(fields, line.id), page,
         )
 
         assert response.status_code == 200
@@ -427,7 +428,7 @@ class TestOKThenApplyIsWhatMovesMoney:
             "the deposit's ADD tab named no arm, so this grades nothing"
         )
         response = press_apply(
-            auth_client, seed_user, fields + [("ok", str(line.id))], page,
+            auth_client, seed_user, pressing(fields, line.id), page,
         )
 
         assert response.status_code == 200
@@ -450,14 +451,16 @@ class TestOKThenApplyIsWhatMovesMoney:
         fields = reconcile_form_fields(page)
 
         response = press_apply(
-            auth_client, seed_user, fields + [("ok", str(line.id))], page,
+            auth_client, seed_user, pressing(fields, line.id), page,
         )
         body = response.get_data(as_text=True)
 
         assert response.status_code == 200
         assert not matches()
-        assert "without choosing what to do with them" in body
-        assert str(line.id) in body
+        assert (
+            f"Nothing was recorded for Public Library ({line.posted_on}): its button was "
+            "pressed with nothing picked. Open the card and pick an envelope or an account."
+        ) in words_of(body)
 
 
 class TestAVerbWithNoDoorRendersNoControl:
@@ -549,8 +552,8 @@ class TestAVerbWithNoDoorRendersNoControl:
         door, but its MATCH tab is open like any other card's -- the pass's
         unexplained rows are a fact about the PASS -- so the owner may still
         group-match a card payment against the rows it covers, and that
-        act needs the ``ok`` checkbox in the document.  Gating the checkbox on
-        the summary button is what made that act dead in a browser
+        act needs its own control in the document.  Gating the control on the
+        summary button is what made that act dead in a browser
         (:attr:`LineCard.takes_ok`).
         """
         an_envelope(seed_user)
@@ -563,12 +566,12 @@ class TestAVerbWithNoDoorRendersNoControl:
         page = reconcile_page(auth_client, seed_user, "transfers")
 
         assert "Capital One Credit Card" in page
-        assert f'for="ok-{line.id}">OK<' not in page, (
+        assert "data-rec-one-click" not in page, (
             "a parked card must not offer the one-click OK its sentence "
             "would otherwise justify"
         )
         # ...and the consent it CAN give, through the tab that has a door.
-        assert f'name="ok" value="{line.id}"' in page, (
+        assert (f"act-{line.id}", "match") in reconcile_offerable(page), (
             "a parked payment must still be group-matchable"
         )
 
@@ -696,7 +699,7 @@ class TestAMalformedOpenNeverOutLIVESTheDoor:
         """
         _envelope, line = a_swipe_a_rule_files(seed_user)
         page = reconcile_page(auth_client, seed_user)
-        fields = reconcile_form_fields(page) + [("ok", str(line.id))]
+        fields = pressing(reconcile_form_fields(page), line.id)
         assert any(
             name == f"destination-{line.id}" for name, _ in fields
         ), "the page rendered no destination, so this body writes nothing"

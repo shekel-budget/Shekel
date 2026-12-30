@@ -16,9 +16,8 @@ from datetime import (
 )
 
 import pytest
-from sqlalchemy import Column, Date, DateTime, event, inspect as sa_inspect
+from sqlalchemy import Column, event, inspect as sa_inspect
 from sqlalchemy.orm import Session
-from sqlalchemy.sql.elements import TextClause
 from sqlalchemy.sql.functions import now as sa_now
 
 
@@ -282,7 +281,7 @@ _DB_CLOCK_BOUND_ENGINES = weakref.WeakSet()
 #: A statement asking PostgreSQL what time it is, in each spelling this schema
 #: can produce, so the rule tests the QUESTION and not one way of writing it.
 #: ``now()`` and ``current_timestamp`` yield an instant; ``current_date`` yields
-#: a DATE and must be answered with one (``transaction_entries.purchased_on``).
+#: a DATE and must be answered with one.
 #:
 #: Each alternative carries only the word boundary it can actually have.  The
 #: first draft wrapped the group in ``\b...\b`` and matched nothing at all: the
@@ -293,15 +292,6 @@ _DB_CLOCK_BOUND_ENGINES = weakref.WeakSet()
 _DB_CLOCK_CALL_RX = re.compile(
     r"\bnow\s*\(\s*\)|\bcurrent_timestamp\b|\bcurrent_date\b", re.IGNORECASE,
 )
-
-
-#: The same question as :data:`_DB_CLOCK_CALL_RX`, asked of a ``server_default``
-#: written as raw SQL text rather than as a SQLAlchemy function.
-#: ``transaction_entries.purchased_on`` is ``db.text("CURRENT_DATE")``, which is a
-#: ``TextClause`` and therefore invisible to an ``isinstance(..., now)`` test --
-#: the gap this arm closes (found by plan step X-h's adversarial review, which
-#: caught the row landing on the real wall date while its siblings were frozen).
-_DB_CLOCK_TEXT_DEFAULT_RX = _DB_CLOCK_CALL_RX
 
 
 #: Statement kinds the rewriter leaves alone.  DDL legitimately mentions
@@ -379,32 +369,21 @@ def same_instant_writes():
 
 
 def _db_clock_insert_attrs(model_class):
-    """Return ``(attribute, is_date)`` for every clock-defaulted column.
+    """Return the attribute of every clock-defaulted column.
 
     DERIVED from SQLAlchemy's own mapper rather than listed by hand, which is
     the whole point: the app has 61 columns whose INSERT value comes from a
-    ``NOW()`` server default plus one from a ``CURRENT_DATE`` text default
-    (measured 2026-07-28), and a hand-written list of 62 entries is a copy that
-    goes stale the first time someone adds a model.  A bundle hand-synchronised
-    with the thing it mirrors is the same defect plan step X-r deleted from
-    ``_projections``.
-
-    **Both spellings of a default are read**, because the app uses both: a
-    SQLAlchemy ``now()`` function, and raw SQL text (``db.text("CURRENT_DATE")``
-    on ``transaction_entries.purchased_on``).  An ``isinstance(..., now)`` test
-    alone is blind to the second, which is how that column kept landing on the
-    real wall date while every timestamp beside it was frozen.
-
-    ``is_date`` carries the column's TYPE, because a ``DATE`` column must be
-    answered with a date: handing it an instant is a different value, not a
-    formatting detail.
+    ``NOW()`` server default (measured 2026-07-28), and a hand-written list of
+    61 entries is a copy that goes stale the first time someone adds a model.
+    A bundle hand-synchronised with the thing it mirrors is the same defect
+    plan step X-r deleted from ``_projections``.
 
     Args:
         model_class: A mapped model class taken off a session's unit of work.
 
     Returns:
-        A tuple of ``(attribute name, is_date)`` pairs PostgreSQL would fill if
-        the INSERT omitted them.
+        The names of the attributes PostgreSQL would fill if the INSERT omitted
+        them, each an instant.
     """
     cached = _DB_CLOCK_INSERT_ATTRS.get(model_class)
     if cached is not None:
@@ -420,19 +399,8 @@ def _db_clock_insert_attrs(model_class):
         if not isinstance(column, Column):
             continue
         default = column.server_default
-        if default is None:
-            continue
-        arg = getattr(default, "arg", None)
-        is_clock = isinstance(arg, sa_now) or (
-            isinstance(arg, TextClause)
-            and _DB_CLOCK_TEXT_DEFAULT_RX.search(str(arg)) is not None
-        )
-        if not is_clock:
-            continue
-        is_date = isinstance(column.type, Date) and not isinstance(
-            column.type, DateTime,
-        )
-        resolved.append((prop.key, is_date))
+        if isinstance(getattr(default, "arg", None), sa_now):
+            resolved.append(prop.key)
     resolved = tuple(resolved)
     _DB_CLOCK_INSERT_ATTRS[model_class] = resolved
     return resolved
@@ -443,10 +411,9 @@ def _stamp_omitted_db_defaults(session, _flush_context, _instances):
 
     The first of finding N-65's two mechanisms, and the one the statement
     rewriter below CANNOT cover: a column left unset is simply absent from the
-    INSERT, so PostgreSQL applies its ``DEFAULT NOW()`` (or ``DEFAULT
-    CURRENT_DATE``) and the clock call never appears in any SQL text to
-    rewrite.  ``AccountAnchorHistory.created_at`` -- the column N-65 names --
-    is exactly this shape.
+    INSERT, so PostgreSQL applies its ``DEFAULT NOW()`` and the clock call never appears in any
+    SQL text to rewrite.  ``AccountAnchorHistory.created_at`` -- the column N-65 names -- is
+    exactly this shape.
 
     Every clock column of one row takes the SAME stamp, so ``created_at ==
     updated_at`` on insert, exactly as the database would have written them.
@@ -461,12 +428,12 @@ def _stamp_omitted_db_defaults(session, _flush_context, _instances):
         if not attrs:
             continue
         stamp = _FROZEN_DB_CLOCK.stamp()
-        for attr, is_date in attrs:
+        for attr in attrs:
             # ``__dict__`` rather than ``getattr``: an unset column is simply
             # absent from it, and reading through the instrumented attribute
             # would emit a load for a value that does not exist yet.
             if obj.__dict__.get(attr) is None:
-                setattr(obj, attr, stamp.date() if is_date else stamp)
+                setattr(obj, attr, stamp)
 
 
 def _db_clock_literal(match, stamp):
@@ -584,17 +551,16 @@ def _freeze_db_clock(monkeypatch, frozen_instant):
 
     The structural half of finding N-65 (balance plan step X-h).  Freezing
     ``date.today()`` alone leaves PostgreSQL's clock untouched, and the
-    database answers it in several places: 61 columns take their INSERT value
-    from a ``NOW()`` server default, one from a ``CURRENT_DATE`` text default,
-    and 23 of them re-stamp on UPDATE.  So a fixture that settled a row "now"
-    stamped it months outside the pay periods the test seeded, and the balance
-    fold -- which dates every event -- replayed it outside the window entirely.
-    Nothing noticed while the shipping producers read the LATEST anchor row and
+    database answers it in several places: 61 columns take their INSERT value from a ``NOW()``
+    server default, and 23 of them re-stamp on UPDATE.  So a fixture that settled a row "now"
+    stamped it months outside the pay periods the test seeded, and the balance fold -- which
+    dates every event -- replayed it outside the window entirely. Nothing noticed while the
+    shipping producers read the LATEST anchor row and
     ignored its date; the fold made the instant load-bearing.
 
-    **One of the FOUR reaches this was written for is gone, closed
+    **One of the reaches this was written for is gone, closed
     structurally rather than contained** (plan step X-f1, ruling R-EC).
-    ``status_seam`` assigned ``db.func.now()`` to ``Transaction.settled_on``
+    ``status_seam`` assigned ``db.func.now()`` to the day a row was paid
     outright -- the one reach that was not a schema derivation, so nothing but
     this rewriter could see it.  The seam stamps ``display_today()`` into a
     ``DATE`` column now, which is a Python value the ``date.today()`` freeze

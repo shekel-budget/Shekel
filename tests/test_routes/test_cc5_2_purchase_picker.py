@@ -49,7 +49,6 @@ from tests._test_helpers import (
     create_account_of_type,
     generate_row_of,
     make_expense_template,
-    typed,
 )
 
 _CHIP = 'class="flag-chip'
@@ -115,7 +114,7 @@ def _swipe(
     recorded = entry_service.create_entry(
         row.id, user_id,
         entry_service.EntryDetails(
-            figure=typed(Decimal(amount)), description=description,
+            figure=Decimal(amount), description=description,
             purchased_on=display_today(), account_id=account_id,
             on_card=card is not None,
             card_account_id=None if card is None else card.id,
@@ -680,8 +679,7 @@ class TestTheNamesAccountReadCostsNoQuery:
     ):
         """Same render, with and without the swipe: the same statement count.
 
-        ``TransactionEntry.account`` is a lazy many-to-one (its ``joined``
-        load widened the fold's ``_movements_of`` at CC-5-1's review).  A
+        ``EventSide.account`` is a lazy many-to-one.  A
         lazy many-to-one checks the identity map first, and the card is
         already in it -- ``resolve_cash_flow_set`` and ``owner_accounts``
         loaded it for the page -- so the phone card's purchase list, which

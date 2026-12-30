@@ -202,7 +202,7 @@ class TestALockedReadHandsBackTheRowTheLockHolds:
         assert line.merchant_id is None and line.transaction_on is None
         return merchant, stated_on
 
-    def test_load_lines_returns_the_fill_not_the_hydrated_null(self, app, seed_user):
+    def test_load_line_returns_the_fill_not_the_hydrated_null(self, app, seed_user):
         """The three create-side doors' read: the instance, refreshed.
 
         FIRING CONTROL: delete ``populate_existing()`` from
@@ -213,9 +213,7 @@ class TestALockedReadHandsBackTheRowTheLockHolds:
             merchant, stated_on = self._hydrated_then_filled(seed_user, line)
             account_id = seed_user["account"].id
 
-            [read] = _resolve.load_lines(
-                account_id, frozenset({line.id}), for_write=True,
-            )
+            read = _resolve.load_line(account_id, line.id, for_write=True)
 
             assert read is line, "the locked read returned a second instance"
             assert read.merchant_id == merchant.id

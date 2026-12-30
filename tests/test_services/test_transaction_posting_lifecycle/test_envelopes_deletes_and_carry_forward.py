@@ -29,7 +29,6 @@ from tests._test_helpers import (
     reassert_balance_on,
     restate_opening_equity,
     settle_instant_on,
-    typed,
 )
 from tests._popup_presses import dialog_delete_values
 
@@ -143,7 +142,7 @@ class TestEnvelopePostingLifecycle:
             late = entry_service.create_entry(
                 txn_id, user_id,
                 EntryDetails(
-                    figure=typed(Decimal("30.00")), description="late",
+                    figure=Decimal("30.00"), description="late",
                     purchased_on=seed_periods[0].start_date,
                 ),
             )

@@ -5,13 +5,13 @@ WHEN a row's money moved and HOW that day is known, as ONE value (plan step
 **X-az**, finding **N-332**).  ``settled_on`` alone carried three different
 kinds of fact -- a day the bank showed, a day a balance was asserted for, and a
 day the owner typed -- and nothing on the row said which, so the statement
-matcher told them apart by testing whether ``reconciled_by_id`` was populated.
+matcher told them apart by testing whether a balance was named.
 
 **It is a VALUE TYPE rather than a second parameter, and that placement is the
 whole structural half of this step.**  :class:`~app.services.status_seam.Settlement`
 is its twin one column over: the figure and its basis are one fact, so they
 travel as one value and a door cannot build a malformed pair to hand over.  A
-loose ``settled_day_basis`` parameter beside ``settled_on`` would be two facts
+loose ``basis`` parameter beside the day would be two facts
 with a default between them -- and a default is exactly how a caller silently
 records the wrong provenance.  With one value there is no default to get wrong:
 a door that knows a day states how it knows it, or it passes nothing at all.
@@ -21,26 +21,18 @@ day is stated by ``status_seam`` and a purchase's by ``entry_service``, so a val
 type living in either would make the other import a package it has no other
 business with.
 
-**It writes nothing, and that is what lets everything read it** (step#6231).
-The pair is assigned by ``money_writer``, which asks the cash ledger whether the
-account's books reach the day.  It lived here until then, so
-this module imported the cash ledger, and nothing the cash ledger stands on --
-the reader of money that moved (:mod:`app.services.money_moved`), the loan
-loaders -- could decode a stored day through :func:`settle_day_from_columns`.
+**It writes nothing, and that is what lets everything read it** (step#6231).  The day is stored
+by ``money_writer`` and read back by ``money_moved``, both above this.
 
-Pure: a frozen value, one ``ref_cache`` lookup, and functions that read a row's
-two columns.  No query, no session of its own, no commit, no Flask.
+Pure: a frozen value and functions over it.  No query, no session of its own, no commit, no
+Flask.
 """
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Optional
 
-from app import ref_cache
 from app.enums import SettledDayBasisEnum
 from app.models.mixins import reject_settle_instant
-from app.models.transaction_entry import TransactionEntry
-from app.utils.bank_line_days import bought_day
 from app.utils.kinds_of_day import MovedOn
 
 
@@ -61,6 +53,10 @@ class SettleDay:
             (``transfer_service._card_dates.balance_it_came_after``) and whether to ask
             (``_matched_line.line_asks``).  Never stored: the matched line keeps it
             (step#6768).
+        balance_id: The typed balance :attr:`day` is read from, where a tick in it is what
+            says so; ``None`` for a day somebody said outright.  An act that ticks states it,
+            and the tick alone is stored: the day is read from the balance again each time
+            (step#7254).
 
     **The ``datetime`` refusal is in the constructor**, which is one layer
     earlier than it used to be reachable.  ``datetime`` subclasses ``date``, so
@@ -76,6 +72,12 @@ class SettleDay:
     day: date
     basis: SettledDayBasisEnum
     made_on: date | None = None
+    balance_id: int | None = None
+
+    @property
+    def is_his(self) -> bool:
+        """Return whether its owner said this day: not a bank line, and not a tick."""
+        return self.basis is SettledDayBasisEnum.ENTERED and self.balance_id is None
 
     def __post_init__(self) -> None:
         """Refuse a value that is not a civil day.
@@ -93,9 +95,7 @@ class SettleDay:
                 carries no :class:`SettleDay` at all -- that is what the
                 ``| None`` on every parameter typed with this means -- so a
                 ``None`` here is a caller that meant to pass no value and wrapped
-                one instead.  Left unrefused it constructs a pair with a NULL day
-                and a non-NULL basis, which every ``ck_*_settle_day_basis_pairing``
-                makes unstorable, and which the refusals raise on first.
+                one instead.
         """
         if self.day is None:
             raise ValueError(
@@ -105,19 +105,6 @@ class SettleDay:
                 "door typed 'SettleDay | None' means by it."
             )
         reject_settle_instant(self.day)
-
-    @property
-    def basis_id(self) -> int:
-        """Return the ``ref.settled_day_bases`` id for :attr:`basis`.
-
-        Returns:
-            int -- resolved through ``ref_cache.settled_day_basis_id``, which
-            is how every ref member reaches SQL in this project.
-
-        Raises:
-            RuntimeError: If the ref cache has not been initialized.
-        """
-        return ref_cache.settled_day_basis_id(self.basis)
 
 
 def submitted_settle_day(
@@ -164,8 +151,8 @@ def submitted_settle_day(
         submitted_day: The civil day the form submitted.  Never ``None`` -- a
             submission with no day is not a statement about one, and each door
             answers that case before it gets here.
-        recorded: What the row already records
-            (:func:`recorded_settle_day`), or ``None`` when it records no day.
+        recorded: What the row already says
+            (:func:`app.services.money_moved.day_given`), or ``None`` when it says no day.
 
     Returns:
         *recorded* unchanged when *submitted_day* is an echo of it; otherwise a
@@ -174,59 +161,6 @@ def submitted_settle_day(
     if recorded is not None and recorded.day == submitted_day:
         return recorded
     return SettleDay(day=submitted_day, basis=SettledDayBasisEnum.ENTERED)
-
-
-def settle_day_from_columns(
-    settled_on: "date | None", settled_day_basis_id: "int | None",
-) -> Optional[SettleDay]:
-    """Return the :class:`SettleDay` a stored PAIR of values means.
-
-    **The ONE decode, over VALUES rather than over a row.**  It had a second
-    caller holding the pair as values -- the transfer PATCH, which read the
-    pair off the income shadow in ONE query because a ``Transfer`` carries
-    neither column, and two property reads could straddle two rows and hand
-    this a half-pair (adversarial review 2026-08-22).  Plan step
-    ``balance:X-bi-6-4c-3`` gave each side its own day, read off the side's
-    own movement, which is a row (:func:`recorded_settle_day`); the values
-    shape stays because it is where the decode and its refusals live, and
-    three modules cite it as the pattern for a caller holding values.
-
-    Args:
-        settled_on: The stored day, or ``None``.
-        settled_day_basis_id: The stored ``ref.settled_day_bases`` id, or
-            ``None``.
-
-    Returns:
-        The :class:`SettleDay` the pair states, or ``None`` when both are
-        ``None``.
-
-    Raises:
-        KeyError: When *settled_day_basis_id* names no
-            :class:`~app.enums.SettledDayBasisEnum` member.  Unreachable through
-            the foreign key, which admits only the seeded rows; it is how a
-            member ADDED without this map being extended fails loudly rather
-            than silently reading as one of the three that exist.
-        ValueError: When one of the two is ``None`` and the other is not.  Both
-            halves are refused by ``ck_transaction_entries_settle_day_basis_pairing``,
-            so reaching either means something wrote around every door -- and
-            answering ``None`` for the first would hand a caller a row it could
-            not classify while claiming it had no day at all.
-    """
-    if settled_on is None and settled_day_basis_id is None:
-        return None
-    if settled_on is None or settled_day_basis_id is None:
-        raise ValueError(
-            f"A settle day and its basis are one fact: settled_on="
-            f"{settled_on!r} beside settled_day_basis_id="
-            f"{settled_day_basis_id!r} is a half-written pair that "
-            "ck_transaction_entries_settle_day_basis_pairing makes "
-            "unstorable. Something wrote around app.services.money_writer."
-        )
-    member = {
-        ref_cache.settled_day_basis_id(basis): basis
-        for basis in SettledDayBasisEnum
-    }[settled_day_basis_id]
-    return SettleDay(day=settled_on, basis=member)
 
 
 def settle_day_of(bank_day: MovedOn | None) -> "SettleDay | None":
@@ -245,53 +179,3 @@ def settle_day_of(bank_day: MovedOn | None) -> "SettleDay | None":
     if bank_day is None or bank_day.basis is None:
         return None
     return SettleDay(bank_day.civil, bank_day.basis)
-
-
-def recorded_settle_day(row: TransactionEntry) -> Optional[SettleDay]:
-    """Return the settle day *row* records, or ``None`` when it carries none.
-
-    **The day its bank line posted, while one is matched to it** (step#7250:
-    ``TransactionEntry.line_day``), which is the bank's own word and so ``observed``;
-    else the day somebody put down, off the two columns.  The one place the two are
-    chosen between.
-
-    A page or a balance asks ``money_moved`` instead, which works out the day of a
-    transfer's side that has none here.  What asks this is that reader, and the writers,
-    which carry a day forward without inventing one (``money_writer``,
-    ``transfer_service._status``).
-
-    Args:
-        row: The payment, purchase or transfer side to read.
-
-    Returns:
-        The recorded :class:`SettleDay`.  ``None`` for a purchase the bank has not been
-        seen to take, and for a transfer's side nobody gave a day.
-
-    Raises:
-        KeyError: Propagated from :func:`settle_day_from_columns`.
-        ValueError: Propagated from :func:`settle_day_from_columns`.
-    """
-    if row.line_day is not None:
-        return SettleDay(day=row.line_day, basis=SettledDayBasisEnum.OBSERVED)
-    return settle_day_from_columns(row.settled_on, row.settled_day_basis_id)
-
-
-def recorded_bought_day(purchase: TransactionEntry) -> date:
-    """Return the day *purchase* was bought: his own, unless its bank lines refute it.
-
-    :func:`recorded_settle_day` for the other day a purchase carries (step#7252): what is
-    stored is the day he gave, and a line matched to it answers in its place only where the
-    bank had taken the money before then (``bank_line_days.bought_day``).
-
-    Args:
-        purchase: The purchase to read, matched or not.
-
-    Returns:
-        The day.
-    """
-    if purchase.line_posted_first is None:
-        return purchase.purchased_on
-    return bought_day(
-        purchase.purchased_on,
-        posted_first=purchase.line_posted_first, made_on=purchase.line_spent_on,
-    )

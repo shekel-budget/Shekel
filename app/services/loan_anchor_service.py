@@ -419,12 +419,11 @@ def _earliest_payment_moved_on(account: Account) -> date | None:
       and answers ``None``, so it counts from no day at all (R-BAL155: the
       tracking-start button "stops counting $0.00 payments now").  It is the
       one settled transfer whose loan side holds none: a settled transfer
-      holds a dated record on both sides or on neither (the status-band rule,
-      :mod:`app.side_band_infrastructure`).
+      holds a payment, of two dated sides, or none.
 
-    **No amount is read, and none needs to be.**  A movement cannot carry
-    ``$0.00`` (``ck_transaction_entries_positive_amount``), so a dated
-    movement IS money that moved.  Until R-BAL155 this read each payment's
+    **No amount is read, and none needs to be.**  A payment cannot carry
+    ``$0.00`` (``ck_financial_event_shares_amount_real_nonzero``), so a dated
+    one IS money that moved.  Until R-BAL155 this read each payment's
     WALK day (:func:`app.services.loan_ledger.payment_visible_on`, through
     the date feed ``loan_ledger.payment_installments`` that
     task#3389 deleted), which dates a ``$0.00`` close by the installment it
@@ -468,8 +467,8 @@ def _earliest_payment_moved_on(account: Account) -> date | None:
     task#3076): a tracking start is a fact
     of the loan ACCOUNT and re-bases the walk in each of them, so a payment in
     any one of them contradicts it.  Read for the days alone: the producer
-    loads each transfer's pay period, its sort key, and each leg's covering
-    movement, and no loan term is read, so the answer does not depend on the
+    loads each transfer's pay period, its sort key, and each leg's side of
+    its payment, and no loan term is read, so the answer does not depend on the
     params the setup door is still writing.
 
     Args:

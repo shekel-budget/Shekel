@@ -86,7 +86,7 @@ _PROBE_MIGRATION = textwrap.dedent('''\
 #: the probe table that refuses every row, so the refusal is raised BY the
 #: deploy's one commit, after every step has run, rather than by any statement
 #: before it -- the shape of a migration's data write that a deferred rule of
-#: the schema refuses (the books-boundary, side-band and deleted-row rules are
+#: the schema refuses (the books-boundary rules and those on money that moved are
 #: all deferred).
 _REFUSED_AT_COMMIT = (
     "CREATE FUNCTION budget.xcv_probe_refuse() RETURNS trigger "

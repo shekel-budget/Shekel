@@ -366,7 +366,7 @@ class _TestRegenerateForTemplateMembers:
         is where the behaviour under test actually comes from: it runs the
         entry-capability guard, and until
         task#3097 its closing ``_resync_after_entry_change`` booked the
-        purchase's stored ledger legs.  A hand-built ``TransactionEntry``
+        purchase's stored ledger legs.  A purchase built by hand
         skipped all of that, so a suite written that way could assert nothing
         about the door -- which is exactly what an adversarial review of plan
         step R10-a found.

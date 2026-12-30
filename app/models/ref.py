@@ -34,13 +34,11 @@ __all__ = [
     "LeftoverAnswer",
     "LeftoverAnswerByType",
     "LoanAnchorSource",
-    "MovementFigureSource",
     "OneTimeAnswer",
     "PaycheckLineKind",
     "PeriodPlacement",
     "RaiseType",
     "RecurrenceUnit",
-    "SettledDayBasis",
     "StatementSource",
     "Status",
     "TransactionType",
@@ -708,78 +706,6 @@ class StatementSource(db.Model):
 
     def __repr__(self):
         return f"<StatementSource {self.name}>"
-
-
-class SettledDayBasis(db.Model):
-    """HOW a settled row's settle DAY is known (plan step **X-az**).
-
-    The catalogue behind ``budget.transaction_entries.settled_day_basis_id``.
-    (``budget.transactions`` had a copy of its payment's until step#6236.)
-
-    A row that has not settled carries NULL here and no settle day; a row that
-    HAS one carries both, and this column says which of three ways the day was
-    arrived at -- ``observed`` (a bank statement showed the money posting),
-    ``asserted`` (the owner asserted a balance for that day and this money was
-    inside it, so the day is an UPPER BOUND) or ``entered`` (the owner's own
-    record, typed or stamped by the door).
-
-    :class:`app.enums.SettledDayBasisEnum` carries what the inference this
-    replaces cost and why the difference between a bound and a point is a money
-    question rather than a label.
-
-    Application code resolves these via ``ref_cache.settled_day_basis_id`` and
-    compares against the integer ID -- never the string ``name`` -- matching the
-    project-wide ``ref-table: IDs for logic, strings for display only``
-    invariant.
-
-    ``budget.transfers`` carries no such column and needs none: a transfer's
-    money moves on its two sides, whose records each say their own day where somebody gave
-    one.
-    """
-
-    __tablename__ = "settled_day_bases"
-    __table_args__ = {"schema": "ref"}
-
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(20), unique=True, nullable=False)
-
-    def __repr__(self):
-        return f"<SettledDayBasis {self.name}>"
-
-
-class MovementFigureSource(db.Model):
-    """WHO WROTE a movement's figure (plan step **X-bi-3a**, ruling **R-BAL39**).
-
-    The catalogue behind ``budget.transaction_entries.figure_source_id`` --
-    ``resolved`` (the settle priced it from the plan), ``typed`` (a person
-    stated it) or ``observed`` (the bank's line stated it).  It is the twin of
-    :class:`SettledDayBasis` for the FIGURE beside the day, and it lives on
-    the one table that holds movements: a purchase against an envelope has
-    always been one, and since X-bi-3a a settle writes one for a bill too
-    (since X-bi-3b for a paycheck) -- the covering movement that records the
-    parent's money the way a purchase records an envelope's.  It is the ONE
-    home of a settled row's figure and its writer since plan step
-    ``balance:X-bi-4b-2`` deleted the row's own ``settled_amount`` /
-    ``settled_basis_id`` (migration ``45f10b870c8b``).
-
-    :class:`app.enums.MovementFigureSourceEnum` carries the argument: why the
-    partition is over the SOURCE, why a reader needs it, and why it is not a
-    reuse of the transaction's catalogue.
-
-    Application code resolves these via ``ref_cache.movement_figure_source_id``
-    and compares against the integer ID -- never the string ``name`` -- matching
-    the project-wide ``ref-table: IDs for logic, strings for display only``
-    invariant.
-    """
-
-    __tablename__ = "movement_figure_sources"
-    __table_args__ = {"schema": "ref"}
-
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(20), unique=True, nullable=False)
-
-    def __repr__(self):
-        return f"<MovementFigureSource {self.name}>"
 
 
 class WithholdingKind(db.Model):

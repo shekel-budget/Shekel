@@ -52,11 +52,11 @@ class TestTheReceiptSaysWhatHappened:
                 seed_user,
                 matches=[
                     _match(
-                        seed_user, lines=[settle_line],
+                        seed_user, line=settle_line,
                         transactions=[projected],
                     ),
                     _match(
-                        seed_user, lines=[correct_line], transactions=[settled],
+                        seed_user, line=correct_line, transactions=[settled],
                     ),
                 ],
                 creations=[_creation(
@@ -120,7 +120,7 @@ class TestTheReceiptSaysWhatHappened:
             outcome = _batch(
                 seed_user,
                 matches=[_match(
-                    seed_user, lines=[matched_line], transactions=[projected],
+                    seed_user, line=matched_line, transactions=[projected],
                 )],
                 creations=[
                     _creation(named, transaction_id=envelope.id),
@@ -162,7 +162,7 @@ class TestTheReceiptSaysWhatHappened:
             )
 
             outcome = _batch(seed_user, matches=[
-                _match(seed_user, lines=[line], transactions=[row]),
+                _match(seed_user, line=line, transactions=[row]),
             ])
 
             assert outcome.applied_count == 1
@@ -200,7 +200,7 @@ class TestTheReceiptSaysWhatHappened:
             # bank_import:X-gj-1b.
             outcome = _batch(seed_user, matches=[
                 _match(
-                    seed_user, lines=[line], transactions=[row],
+                    seed_user, line=line, transactions=[row],
                     residual="-0.04",
                 ),
             ])
@@ -277,6 +277,7 @@ class TestTheReceiptSaysWhichWayTheMoneyWENT:
             assert "$42.00" in item.summary
             assert "$-42.00" not in item.summary
             assert item.amount == Decimal("42.00")
+            assert item.summary.endswith(" as a refund in Amazon.")
 
     def test_an_ordinary_swipe_still_reads_as_money_the_bank_took(self, app, seed_user):
         """The control, so the verb is derived and not hard-coded."""
@@ -296,3 +297,4 @@ class TestTheReceiptSaysWhichWayTheMoneyWENT:
             assert "gave back" not in item.summary
             assert "$10.89" in item.summary
             assert item.amount == Decimal("-10.89")
+            assert item.summary.endswith(" as a purchase in Groceries.")

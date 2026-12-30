@@ -37,16 +37,16 @@ class RowKind(enum.Enum):
 
     **Two facts are tagged by one kind, and a third member is what made
     them two** (plan step ``credit_card:CC-5-4a-1``, ruling **R-CC43**).
-    WHICH TABLE the member names -- a
-    :class:`~app.models.transaction.Transaction` or a
-    :class:`~app.models.transaction_entry.TransactionEntry` -- and WHOSE
+    WHAT the candidate names -- a plan
+    (:class:`~app.models.transaction.Transaction`) or money that moved
+    (:class:`~app.models.financial_event.EventSide`) -- and WHOSE
     RECORD the candidate's figure, clock and settle door are.  The first two
     kinds agree on both: a PURCHASE is an entry stating its own figure on its
     own day, settled by the entry editor; a TRANSACTION is a row stating its
     figure over its pay period, settled by its status verb.  A SETTLEMENT
-    is an ENTRY (the covering movement the status seam writes for a settled
-    row, ``transaction_entries.covers_settlement``) whose figure, clock and
-    door are its ROW's: the member names the movement, on the account the
+    is an ENTRY (the payment the status seam records for a settled
+    row) whose figure, clock and
+    door are its ROW's: the match names the payment, on the account the
     money moved through; the price is the row's record; the window is the
     row's paycheck; a match dates it by re-settling the row.
 
@@ -63,8 +63,8 @@ class RowKind(enum.Enum):
     R-BAL87 makes a leg's identity ``(transfer, account)``, and on ONE
     account's screen the account is the scope's, so the transfer names the
     leg and the kind says it is one (R-BAL159) -- no identity test is asked
-    of the id's shape.  It names no entry: the member an accepted match
-    records is the covering movement the settle writes, a SETTLEMENT (ruling
+    of the id's shape.  It names no entry: what an accepted match
+    records is the payment the settle writes, a SETTLEMENT (ruling
     **R-CC43**).  Until this leaf a transfer was offered as its shadow, a
     TRANSACTION, which ``X-bi-6-4d`` would have left with nothing to offer.
     A PAID transfer's side is a SETTLEMENT whose parent is the transfer's
@@ -73,16 +73,13 @@ class RowKind(enum.Enum):
 
     **The MOVEMENT is the subject of every settled match** (ruling
     **R-CC43**, developer 2026-09-21): a settled row is offered as its
-    covering movement on whichever account that movement is on, a Projected
-    row as itself, and the member an accepted match records names the
-    movement the settle wrote -- never the row.  Through plan step
+    payment on whichever account that is on, a Projected
+    row as itself, and an accepted match names the
+    payment the settle recorded -- never the row.  Through plan step
     ``credit_card:CC-5-3`` a settled row was offered as a TRANSACTION on its
-    own account and priced by its movement there, which left a bill charged
-    to the card (its movement on the card, its row on checking) with no
-    subject on either screen: the card's row-member key
-    (``fk_statement_match_members_transaction_account``, dropped with its
-    column at plan step ``credit_card:CC-5-4a-2``) refused a row on another
-    account, and checking's statement never shows the money.
+    own account and priced by its payment there, which left a bill charged
+    to the card (its payment on the card, its row on checking) with no
+    subject on either screen.
 
     **It is TAGGED by the reader that produced the candidate, never derived
     downstream**, which is the rule :class:`OfferKind` states one package over
@@ -100,14 +97,14 @@ class RowKind(enum.Enum):
 
     @property
     def names_an_entry(self) -> bool:
-        """Return whether a candidate of this kind names a ``transaction_entries`` row.
+        """Return whether a candidate of this kind names money that moved on this account.
 
-        The member table's column, asked of the kind rather than spelled at
-        each writer and reader: ``transaction_entry_id`` for a PURCHASE and a
+        Asked of the kind rather than spelled at
+        each writer and reader: a side's id (``money_moved.Side.id``) for a PURCHASE and a
         SETTLEMENT.  A TRANSACTION names a ``transactions`` row and a LEG a
-        ``transfers`` row, and neither is ever a MEMBER: the accept door reads
-        each back as the covering movement its settle wrote before it records
-        the act (``_accept._as_recorded``), so every member names an entry.
+        ``transfers`` row, and no match is ever OF either: the accept door reads
+        each back as the payment its settle recorded before it records
+        the act (``_accept._as_recorded``).
 
         Returns:
             ``True`` for the two entry kinds.
@@ -237,10 +234,10 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
             No constructor builds a row whose paycheck the calendar does not
             carry (:mod:`._valuation`), so it is ``None`` for none of them.
         purchased_on: The day a PURCHASE was made, which is its budget clock
-            (``transaction_entries.purchased_on``, NOT NULL, ruling **R-FW**);
+            (``money_moved.Share.happened``, ruling **R-FW**);
             ``None`` for a transaction and for a SETTLEMENT, whose only
-            budget clock is the row's period -- a payment's stored purchase
-            day IS its settle day (ruling **R-BAL39**), so it is not a
+            budget clock is the row's period -- the day a payment
+            happened IS the day its bank took it (ruling **R-BAL39**), so it is not a
             second clock and the reader does not carry it as one.
             :attr:`expected_on` and :attr:`expected_through` are DERIVED from
             these two rather than stored beside them, so the span the matcher
@@ -466,8 +463,7 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
           day itself (task#2958), so it is a point there, as an
           unticked purchase is.  A BILL ticked the same way keeps its
           point for now, which the same passage explains;
-        * a PURCHASE is a point at ``purchased_on``.  Every purchase has one
-          -- ``transaction_entries.purchased_on`` is NOT NULL -- so "undated"
+        * a PURCHASE is a point at ``purchased_on``.  Every purchase has one, so "undated"
           is true of a purchase's CASH clock and false of the purchase.  Plan
           step ``bank_import:X-f6a-3a``, ruling **R-FW**;
         * a TRANSACTION is its PAY PERIOD, start to end.  Its ``expected_on``
@@ -520,11 +516,11 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         showed.  Two packages, one column, two meanings.
 
         **The row now SAYS which it holds** (plan step X-az, finding **N-332**).
-        This branch asked ``reconciled_by_id IS NOT NULL`` until then, which is
+        This branch asked whether a balance was named until then, which is
         a different question -- WHICH statement was seen to show this money --
         and it happened to answer the same way for the two writers it met.  It
         could not see the third: a day the owner typed carries no link, so it
-        read as a bank observation and got a point.  ``settled_day_basis_id`` is
+        read as a bank observation and got a point.  How the day is known is
         the fact itself, and the branch names the member it is about.  Measured on the
         developer's own dev database 2026-08-21: all 61 reconciled purchases on
         Checking carry the bank day ``2026-08-18``, and **59 of them sit more
@@ -546,8 +542,8 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         widening them was the same -- but the EVIDENCE was not, and neither
         was the risk.
         ``budget.transactions`` carries **zero** reconciled rows today, so that
-        arm would ship on argument alone; and a purchase's floor is a database
-        fact (``ck_transaction_entries_settled_not_before_purchase``) while a
+        arm would ship on argument alone; and a purchase's floor is a rule the
+        database holds (``app/event_infrastructure.py``) while a
         bill's is its pay-period start, which this docstring calls a budgeting
         fact and refuses to read as a point *for that very reason*.  Widening a
         bill therefore opens a span with no floor and no cost signal: a
@@ -568,8 +564,8 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         through every door today** and is kept for the reason
         :func:`corrected_purchase_day` keeps its own: a total accessor states
         its impossible case rather than trusting the callers who make it so.
-        ``ck_transaction_entries_settled_not_before_purchase`` makes
-        ``purchased_on <= settled_on`` a database fact, so no purchase can
+        A balance's day is held at or after the purchase's (:mod:`app.event_infrastructure`),
+        so no purchase can
         reach it; a pay-period ``start_date`` edit in the ``pay_calendar`` arc
         is what would.
 

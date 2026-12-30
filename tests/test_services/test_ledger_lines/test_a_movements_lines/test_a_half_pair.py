@@ -1,4 +1,4 @@
-"""A transfer holding one side's record reads that half into transit, and the band rule refuses it.
+"""A transfer holding one side's record reads that half into transit, and its keys refuse it.
 
 The one case of the store writer's fail-loud tests that graded the read: the rest refused a
 missing chart row, a ``None`` scenario or an unbalanced entry, and went with the writer at
@@ -9,6 +9,9 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+import pytest
+from sqlalchemy.exc import IntegrityError
+
 from app.extensions import db
 from app.services import transfer_service
 from app.services.ledger_lines import transit_key
@@ -16,9 +19,9 @@ from app.utils.dates import display_today
 from tests._ledger_reads import account_net, ledger_net
 from tests._test_helpers import (
     an_entered_day,
+    constraint_name_from,
     create_settled_transfer,
     on_both_sides,
-    refused_by_database_rule,
 )
 
 from ._helpers import _scenario_id
@@ -38,7 +41,7 @@ class TestAHalfPair:
         has no pair to read -- each side's movement books on its own, against
         transit -- so a pair with one side is the in-transit state: money left
         Checking and has not arrived.  The read neither refuses nor fabricates
-        the missing side; the band rule polices the pair (below).
+        the missing side; the database's keys police the pair (below).
 
         Arithmetic: a $100.00 Checking -> Savings settle, then the to-side's
         record is removed: the from-side still books {Checking -100, transit
@@ -49,7 +52,8 @@ class TestAHalfPair:
         **The half pair is STAGED inside the save since plan step
         ``balance:X-bi-6-4d-2``** (ruling **R-BAL167** class 2): the to-side's
         record hangs off the TRANSFER since that step, and a settled transfer
-        holding ONE side's record is refused at COMMIT (the band rule).  The
+        holding ONE side's record is refused at COMMIT (its event's key to each
+        of its two sides).  The
         record comes off by its side link, the read is asked inside the save,
         and the commit is then refused.  Each side is given its day first: one nobody gave
         is worked out from the other's record, and here that is gone.
@@ -75,8 +79,7 @@ class TestAHalfPair:
             # TRANSFER's, by its side link, since plan step
             # balance:X-bi-6-4d-2.  STAGED: not committed.
             db.session.execute(db.text(
-                "DELETE FROM budget.transaction_entries "
-                "WHERE income_transfer_id = :t"
+                "DELETE FROM budget.financial_event_sides WHERE to_transfer_id = :t"
             ), {"t": transfer.id})
             db.session.expire_all()
 
@@ -92,11 +95,8 @@ class TestAHalfPair:
                 db.session, savings.id, _scenario_id(seed_user),
             ) == Decimal("100.00")
 
-            # The band rule refuses the half pair at the commit (ruling
-            # R-BAL167 class 2).
-            with refused_by_database_rule(
-                "is settled but holds 1 payment record",
-            ) as caught:
+            # The keys refuse the half pair at the commit (ruling R-BAL167 class 2).
+            with pytest.raises(IntegrityError) as caught:
                 db.session.commit()
             db.session.rollback()
-            assert f"transfer {transfer.id} " in str(caught.value)
+            assert constraint_name_from(caught.value) == "fk_financial_events_second_side"

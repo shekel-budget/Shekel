@@ -31,7 +31,7 @@ from app.services.transfer_service import PaymentAnswer, SideDay
 from tests._card_charges import plan_charge
 from tests._card_payments import checking_and_card, payday_payoff
 from tests._card_terms import a_visa
-from tests._events import event_of, shown, side_on
+from tests._events import BankDay, HowKnown, event_of, shown, side_on
 from tests._held_clock import held_at
 from tests._recurring_items import price_read_at, row_answering
 from tests._test_helpers import an_entered_day
@@ -196,9 +196,14 @@ class TestHeIsAsked:
     def test_both_figures_end_the_same(
         self, client, books, payment, typed,
     ):
-        """The example, typed into the form and answered in the window."""
+        """The example, typed into the form and answered in the window.
+
+        Nobody gave a day, so each account's is worked out.  Pressed Jan 20, it moved then;
+        but Jan 19's balance having it says it had moved by Jan 19 (Decision on step#7254: a
+        day worked out is never later than a typed balance that had the money).
+        """
         _paid_on(_JAN_20, payment)
-        recorded = _moved(payment)
+        moved_on = BankDay(_JAN_19 if typed.already_in else _JAN_20, HowKnown.WORKED_OUT)
 
         window = _window(client, books.card, typed.figure, _JAN_19)
         response = _answered(client, window, **_says_of(payment, typed.already_in))
@@ -207,7 +212,7 @@ class TestHeIsAsked:
         assert _stored(books.card)[-1] == (_JAN_19, -Decimal(typed.figure))
         assert books.end(payment) == _RIGHT
         assert books.owed(_JAN_19) == Decimal(typed.figure)
-        assert _moved(payment) == recorded
+        assert _moved(payment) == (Decimal("300.00"), (moved_on, moved_on))
 
     @pytest.mark.parametrize("typed", [
         _Typed("0.00", True), _Typed("800.00", False),

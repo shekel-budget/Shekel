@@ -21,10 +21,10 @@ can reach the state, through the status seam itself) and read back as STORED:
   with the twins (ruling **R-BAL380**), since no twin can be stored (ruling
   **R-BAL258**);
 * a transfer a bank line is matched to is not deleted until the match is
-  undone (**ruling#563**);
-* the band rule refuses a writer around the doors that deletes one side's
-  record of a Paid transfer, or re-links it to another transfer (design D8,
-  review L5).
+  undone (**ruling#563**).
+
+That a transfer's money has both its sides, and its own, whoever writes it, is the database's to
+hold (``tests/test_models/test_financial_events/``).
 """
 
 from __future__ import annotations
@@ -33,13 +33,12 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import or_
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.exceptions import MatchedToABankLine, ValidationError
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
+from app.models.financial_event import FinancialEvent
 from app.models.transfer import Transfer
 from app.services import (
     status_seam,
@@ -66,14 +65,11 @@ from tests._test_helpers import (
     create_transfer,
     generate_transfer_of,
     make_transfer_template,
-    refused_by_database_rule,
     restate_account_opening,
-    typed,
 )
 
 _AMOUNT = Decimal("500.00")
 _ZERO_CLOSE = r"A \$0\.00 close moved no money, so it has no day\."
-_SETTLED_REFUSED = r"transfer \d+ is settled but holds 1 payment record"
 
 
 def _day(seed_user):
@@ -114,19 +110,6 @@ def _owner(seed_user):
     return seed_user["user"].id
 
 
-def _records(xfer_id):
-    """Return ``(from-side record, to-side record)`` as STORED; ``None`` for an empty side."""
-    db.session.expire_all()
-    rows = db.session.query(TransactionEntry).filter(or_(
-        TransactionEntry.expense_transfer_id == xfer_id,
-        TransactionEntry.income_transfer_id == xfer_id,
-    )).all()
-    expense = [row for row in rows if row.expense_transfer_id == xfer_id]
-    income = [row for row in rows if row.income_transfer_id == xfer_id]
-    assert len(expense) <= 1 and len(income) <= 1, rows
-    return (expense[0] if expense else None, income[0] if income else None)
-
-
 def _stored(xfer_id):
     """The transfer as stored: ``(status id, version id)``."""
     db.session.expire_all()
@@ -138,7 +121,7 @@ def _closed_at_zero(seed_user, *, due_date=None):
     """A transfer settled at ``$0.00``: Paid, neither side holding a record."""
     xfer = _transfer(seed_user, due_date=due_date)
     transfer_service.settle_transfer(
-        xfer.id, _owner(seed_user), submitted=typed(Decimal("0.00")),
+        xfer.id, _owner(seed_user), submitted=Decimal("0.00"),
     )
     db.session.commit()
     assert not events_of(xfer)
@@ -203,7 +186,7 @@ class TestADayTypedOnAZeroCloseIsRefused:
 
             with pytest.raises(ValidationError, match=_ZERO_CLOSE):
                 transfer_service.update_transfer(
-                    xfer.id, owner, figure=typed(Decimal("0.00")),
+                    xfer.id, owner, figure=Decimal("0.00"),
                     side_days=(transfer_service.SideDay(
                         xfer.to_account_id, an_entered_day(_day(seed_user)),
                     ),),
@@ -225,7 +208,7 @@ class TestADayTypedOnAZeroCloseIsRefused:
             with pytest.raises(ValidationError, match=_ZERO_CLOSE):
                 transfer_service.settle_transfer(
                     xfer.id, _owner(seed_user),
-                    submitted=typed(Decimal("0.00")),
+                    submitted=Decimal("0.00"),
                     side_days=(transfer_service.SideDay(
                         xfer.from_account_id, an_entered_day(_day(seed_user)),
                     ),),
@@ -244,7 +227,7 @@ class TestADayTypedOnAZeroCloseIsRefused:
             day = _day(seed_user)
 
             transfer_service.update_transfer(
-                xfer.id, _owner(seed_user), figure=typed(_AMOUNT),
+                xfer.id, _owner(seed_user), figure=_AMOUNT,
                 side_days=(transfer_service.SideDay(
                     xfer.from_account_id, an_entered_day(day),
                 ),),
@@ -267,7 +250,7 @@ class TestACorrectedZeroCloseIsNeverDatedAfterToday:
             xfer = _closed_at_zero(seed_user, due_date=today + timedelta(days=10))
 
             transfer_service.update_transfer(
-                xfer.id, _owner(seed_user), figure=typed(_AMOUNT),
+                xfer.id, _owner(seed_user), figure=_AMOUNT,
             )
             db.session.commit()
 
@@ -282,7 +265,7 @@ class TestACorrectedZeroCloseIsNeverDatedAfterToday:
             xfer = _closed_at_zero(seed_user, due_date=due)
 
             transfer_service.update_transfer(
-                xfer.id, _owner(seed_user), figure=typed(_AMOUNT),
+                xfer.id, _owner(seed_user), figure=_AMOUNT,
             )
             db.session.commit()
 
@@ -323,9 +306,7 @@ class TestTheArmRefusesEitherSideBeforeItWritesOne:
                         xfer.from_account_id, an_observed_day(day),
                     ),),
                 )
-            staged = [
-                row for row in db.session.new if isinstance(row, TransactionEntry)
-            ]
+            staged = [row for row in db.session.new if isinstance(row, FinancialEvent)]
             db.session.rollback()
 
             assert not staged
@@ -364,12 +345,10 @@ class TestASettleStatesWhatMoved:
             ):
                 status_seam.sync_side_records(
                     legs, ref_cache.status_id(StatusEnum.DONE),
-                    days=status_seam.SideDays(paid_on=display_today()),
+                    days=status_seam.SideDays(sent_on=display_today()),
                     settlement=None,
                 )
-            staged = [
-                row for row in db.session.new if isinstance(row, TransactionEntry)
-            ]
+            staged = [row for row in db.session.new if isinstance(row, FinancialEvent)]
             db.session.rollback()
 
             assert not staged
@@ -396,10 +375,8 @@ class TestAHiddenTransferIsToldByItsName:
         with pytest.raises(ValidationError) as refused:
             status_seam.sync_side_records(
                 legs, ref_cache.status_id(StatusEnum.DONE),
-                days=status_seam.SideDays(paid_on=display_today()),
-                settlement=status_seam.Settlement(
-                    amount=_AMOUNT, source=MovementFigureSourceEnum.TYPED,
-                ),
+                days=status_seam.SideDays(sent_on=display_today()),
+                settlement=status_seam.Settlement(_AMOUNT),
             )
         db.session.rollback()
         return str(refused.value)
@@ -475,52 +452,3 @@ class TestAMatchedTransferIsNotDeleted:
             db.session.commit()
             assert not events_of(Plan(xfer_id, is_transfer=True))
             assert db.session.get(Transfer, xfer_id) is None
-
-
-class TestTheBandRuleRefusesAWriterAroundTheDoors:
-    """Design D8: a settled transfer records both sides or neither, whoever writes."""
-
-    def test_deleting_one_sides_record_of_a_paid_transfer_is_refused(
-        self, app, seed_user,
-    ):
-        """The review's p14: the delete attachment fires at COMMIT."""
-        with app.app_context():
-            xfer = _transfer(seed_user)
-            transfer_service.settle_transfer(xfer.id, _owner(seed_user))
-            db.session.commit()
-            expense, _income = _records(xfer.id)
-
-            db.session.delete(expense)
-            with refused_by_database_rule(_SETTLED_REFUSED):
-                db.session.commit()
-            db.session.rollback()
-
-            assert events_of(xfer)
-
-    def test_re_linking_a_record_to_another_transfer_is_refused(
-        self, app, seed_user,
-    ):
-        """The review's p17: the record leaves its Paid transfer with one side."""
-        with app.app_context():
-            xfer = _transfer(seed_user)
-            owner = _owner(seed_user)
-            other = create_transfer(
-                seed_user, seed_user["account"],
-                db.session.get(Transfer, xfer.id).to_account,
-                seed_user["bootstrap_period"], Decimal("9.00"),
-            )
-            db.session.commit()
-            transfer_service.settle_transfer(xfer.id, owner)
-            transfer_service.settle_transfer(other.id, owner)
-            db.session.commit()
-            expense, _income = _records(xfer.id)
-            others_expense, _others_income = _records(other.id)
-
-            db.session.delete(others_expense)
-            db.session.flush()
-            expense.expense_transfer_id = other.id
-            with refused_by_database_rule(_SETTLED_REFUSED):
-                db.session.commit()
-            db.session.rollback()
-
-            assert _records(xfer.id)[0].id == expense.id

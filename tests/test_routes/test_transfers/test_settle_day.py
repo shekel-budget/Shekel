@@ -14,30 +14,21 @@ from app.models.transfer import Transfer
 from app.routes._render_helpers import transfer_side_boxes
 from app.services import balance_at
 from app.services.balance_at import BalanceContext
-from app.services import transfer_legs, transfer_service
+from app.services import money_writer, transfer_legs, transfer_service
 from app.utils.dates import display_today
 from tests._empty import EMPTY_DICT
 from tests._events import (
-    BankDay,
-    HowKnown,
-    event_of,
-    events_of,
-    reopened,
-    shown,
-    side_on,
-    unmatched,
+    BankDay, event_of, events_of, HowKnown, in_balance, reopened, shown, side_on, unmatched,
 )
 from tests._ledger_reads import (
     net_booked_by_day,
 )
 from tests._ledger_rows import an_assertion
 from tests._test_helpers import (
-    an_asserted_day,
     an_entered_day,
     an_observed_day,
     field_is_disabled,
     on_both_sides,
-    typed,
 )
 
 from ._helpers import _create_savings_account, _create_transfer
@@ -98,27 +89,6 @@ class TestTransferSettleDayEditDoor:
         }
 
     @staticmethod
-    def _state_both(xfer, owner_id, settle_day):
-        """State *settle_day* for both sides through the service.
-
-        Through the service rather than a bare write, so the day lands where
-        the popover prefills each box from (``transfer_side_boxes``): each
-        side's payment RECORD, which hangs off the transfer since plan step
-        ``balance:X-bi-6-4d-2``; the twins take nothing since.  The record
-        follows the arm's rule (``money_writer.state_bank_day``): another
-        civil day is written with its basis, but on the SAME civil day the
-        basis is written only where it raises the record's -- ``observed``
-        over any, any over ``borrowed`` -- so an ``asserted`` day stated over
-        an ``entered`` record on that record's own day leaves it ``entered``.
-        """
-        transfer_service.update_transfer(
-            xfer.id, owner_id,
-            side_days=on_both_sides(
-                xfer.from_account_id, xfer.to_account_id, settle_day,
-            ),
-        )
-
-    @staticmethod
     def _net_by_day(xfer_id):
         """Return ``{entry_date: net booked magnitude}`` for the one settled transfer.
 
@@ -151,38 +121,25 @@ class TestTransferSettleDayEditDoor:
         reconcile-panel BOUND, or a day the bank stated, becomes the owner's own
         typing, with the day unchanged so nothing releases the clearing link.
 
-        A transfer carries neither settle column, so the rule grades each box
-        against what THAT box was prefilled from, read off its leg's record
+        The rule grades each box against what THAT box was prefilled from
         (``transfer_side_boxes``; one box per side since plan step
-        ``balance:X-bi-6-4c-3``, where it read the pair off the income shadow).
-        The writer keeps the bound too: on a side's own day it never takes a
-        weaker basis (``money_writer.state_bank_day``).  Break either rule
-        alone and this passes; break both and it fails (measured 2026-12-24).
+        ``balance:X-bi-6-4c-3``).
 
-        **The transfer is paid ONE DAY EARLIER than the reconciled day**, so
-        the reconciled day really lands (a setup change only, approved by the
-        developer 2026-10-09 under rule 5): since plan step
-        ``balance:X-bi-6-4d-2`` each side's day lives on its payment RECORD
-        alone, and a reconciled day stated on the record's own day does not
-        replace an ``entered`` one (``_state_both``).  Paid on that day, the
-        record kept ``entered`` and this passed only by reading the twins,
-        which no reader reads (ruling R-BAL167 class 1, plan step
-        balance:X-bi-6-4d-2).  Each side's record is read before the Save and
-        after it, both ``asserted`` on *day*.
+        **Paid by the tick itself**, on checking's own list: a balance gives a
+        day only where nobody said when the transfer was sent (step#7254).
         """
         with app.app_context():
             day = display_today() - timedelta(days=6)
-            xfer = self._settled_transfer(
-                seed_user, seed_periods_today, day - timedelta(days=1),
+            savings = _create_savings_account(seed_user)
+            xfer = _create_transfer(seed_user, seed_periods_today, savings)
+            in_balance(an_assertion(seed_user, observed_on=day), xfer)
+            # No list ticks a transfer already paid, so savings' balance is named by the act
+            # an answer about it calls.
+            _paying, arriving = transfer_legs.side_legs(xfer)
+            money_writer.in_balance(
+                [arriving.record.id],
+                an_assertion(seed_user, observed_on=day, account=savings).id,
             )
-            self._state_both(xfer, seed_user["user"].id, an_asserted_day(day))
-            # Each side named in its own account's balance for that day.  No list ticks
-            # both sides of one transfer; the new tables hold it (step#6237).
-            for leg in transfer_legs.transfer_sides(xfer):
-                transfer_service.record_leg_clearing(leg, an_assertion(
-                    seed_user, observed_on=day,
-                    account=db.session.get(Account, leg.account_id),
-                ).id)
             db.session.commit()
 
             def _bases():
@@ -221,8 +178,6 @@ class TestTransferSettleDayEditDoor:
             xfer = self._settled_transfer(
                 seed_user, seed_periods_today, day,
             )
-            self._state_both(xfer, seed_user["user"].id, an_asserted_day(day))
-            db.session.commit()
 
             response = auth_client.patch(
                 f"/transfers/instance/{xfer.id}",
@@ -250,12 +205,7 @@ class TestTransferSettleDayEditDoor:
         transfers page's takes, so this and the two doors above share one
         spelling of the rule; what a leg's request adds is the response
         surface, and a laundered basis would still be visible here.  The
-        leg's side is read off its payment RECORD, which hangs off the
-        transfer since plan step ``balance:X-bi-6-4d-2``, not off its twin
-        (ruling R-BAL167 class 1, plan step balance:X-bi-6-4d-2).  The leg is
-        the from-side, where the first twin this took its account from sat
-        until plan step ``balance:X-bi-6-4d-2``, which births none (ruling
-        R-BAL167 class 1).
+        leg is the from-side.
         """
         with app.app_context():
             day = display_today() - timedelta(days=6)
@@ -301,9 +251,7 @@ class TestTransferSettleDayEditDoor:
         at the old one (finding **N-13**).  *Until task#3075 the
         posting writer filed each side's entry so (since plan step
         ``balance:X-bi-6-3``) and its reconcile reversed the stale-dated entries
-        and re-posted them at the corrected day.*  The
-        record hangs off the transfer, not its twin (ruling R-BAL167 class 1,
-        plan step balance:X-bi-6-4d-2).
+        and re-posted them at the corrected day.*
         """
         with app.app_context():
             original = display_today() - timedelta(days=9)
@@ -404,9 +352,7 @@ class TestTransferSettleDayEditDoor:
 
         The BALANCE is asserted, not just the status code: a 400 that still let
         the write through would pass a status-only check, and the balance is
-        the thing the defect actually moved.  The day is read off each side's
-        payment record, not its twin (ruling R-BAL167 class 1, plan step
-        balance:X-bi-6-4d-2).
+        the thing the defect actually moved.
         """
         with app.app_context():
             settled_day = display_today() - timedelta(days=3)
@@ -532,25 +478,9 @@ class TestTransferSettleDayEditDoor:
         ``balance:X-bi-6-4c-3``, so that spelling now hides the boxes on EVERY
         settled transfer and ``test_full_edit_offers_the_correction_only_on_a_settled_transfer``
         fails on it too; what only this case grades is a guard keyed on a
-        side's record or day, which a ``$0.00`` close lacks.
-
-        **Its plant moved at plan step ``balance:X-bi-6-4d-2``** (ruling
-        R-BAL167 class 1, onto ruling **R-BAL141**'s shape; the coordinator's
-        ruling of 2026-10-15 under R-BAL207).  It cleared the day off a
-        settled transfer's twins and their records behind the seam (the
-        legacy shape of finding **N-181**).  That state is unrepresentable
-        since plan step ``balance:X-bi-6-4d-2``: a settled transfer holds a
-        DATED record on each side or none, and the database refuses an
-        un-dated one at commit (``budget.refuse_a_side_record_off_its_band``,
-        pinned by ``test_an_undated_record_under_a_paid_transfer_is_refused``
-        in ``tests/test_models/test_a_transfer_side_s_record_follows_its_status.py``'s
-        ``TestASettledTransferRecordsBothSidesOrNeither``).
-        The one settled-and-dayless state the database admits is a ``$0.00``
-        close, which holds no record and no day (R-BAL141), so the transfer
-        is settled and then closed at ``$0.00`` through the service.  The old
-        body cleared the twins' days while the records it meant to clear hung
-        off the transfer, so it likely graded nothing since 4d-2; that is
-        UNMEASURED.
+        side's record or day, which a ``$0.00`` close lacks: it is the one
+        settled transfer with no day, since it holds no money that moved
+        (R-BAL141).
         """
         with app.app_context():
             savings = _create_savings_account(seed_user)
@@ -560,7 +490,7 @@ class TestTransferSettleDayEditDoor:
                 status_id=ref_cache.status_id(StatusEnum.DONE),
             )
             transfer_service.update_transfer(
-                xfer.id, seed_user["user"].id, figure=typed(Decimal("0")),
+                xfer.id, seed_user["user"].id, figure=Decimal("0"),
             )
             db.session.commit()
             db.session.expire_all()

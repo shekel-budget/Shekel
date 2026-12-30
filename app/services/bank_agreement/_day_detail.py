@@ -59,7 +59,7 @@ class DayRow:
     """One of the app's own movements on a day: settled, a card's row on its date, or waiting.
 
     Attributes:
-        entry_id: The MOVEMENT (``budget.transaction_entries``) the books
+        entry_id: The side (``budget.financial_event_sides``) the books
             counted, a card's purchase in flight among them.  No screen reads
             it either, for the reason :attr:`DayLine.line_id` gives
             (step#6573).  ``None`` for a card's unmarked row counted from its date

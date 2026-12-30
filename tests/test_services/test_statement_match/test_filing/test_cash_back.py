@@ -33,7 +33,7 @@ from app.services.statement_match import (
 from app.utils.dates import display_today
 from tests._card_items import held_cash_back_item, redeemed_by_hand
 from tests._empty import EMPTY_LIST, EMPTY_TUPLE
-from tests._events import BankDay, HowKnown, WhoSaid, all_events, event, matches
+from tests._events import BankDay, HowKnown, all_events, event, matches
 from tests._ledger_rows import a_transaction
 from tests._review_pass import a_scope, accepted_acts
 from tests._statement_rows import a_bank_line, a_rule, a_sighting, an_import
@@ -137,7 +137,6 @@ class TestTheImportRecordsCashBackWithNoPress:
         assert redeemed.side.account_id == card.id
         # Money back: below zero in a spending row, as a refund is stored.
         assert redeemed.amount == Decimal("-25.00")
-        assert redeemed.shares[0].said_by is WhoSaid.BANK
         assert redeemed.happened_on == day
         assert redeemed.side.bank_day == BankDay(day, HowKnown.BANK)
         (match,) = matches()
@@ -226,7 +225,7 @@ class TestTheGuardsHoldCashBackBack:
         assert filing.says_nothing is True
         assert all_events() == (hand,)
         (proposal,) = review_set(a_scope(seed_user, card)).proposals
-        assert [one.line_id for one in proposal.lines] == [line.id]
+        assert proposal.line.line_id == line.id
         assert [row.row_id for row in proposal.rows] == [hand.ref]
 
     def test_a_hand_redemption_the_books_already_hold_that_day_is_withheld(self, seed_user, card):

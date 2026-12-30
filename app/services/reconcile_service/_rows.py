@@ -61,7 +61,7 @@ from functools import cached_property
 
 from sqlalchemy.orm import joinedload
 
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum
+from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.transaction import Transaction
@@ -73,7 +73,6 @@ from app.services.balance_at import (
 )
 from app.services.cash_ledger import AnchorPoint
 from app.services.money_moved import Share, purchases_of, recorded_load
-from app.services.stated_figure import StatedFigure
 from app.services.pay_calendar import FiledRow, PayCalendar
 from app.services.reconcile_service._zero_payment import (
     refuse_a_zero_payment,
@@ -128,9 +127,9 @@ class Statement:
         account_id: The cash account whose balance was asserted.
         anchor: The governing :class:`~app.services.cash_ledger.AnchorPoint` --
             the assertion being reconciled against.  Its ``anchor_id`` is what a
-            tick writes into ``reconciled_by_id``, and its ``observed_on`` is the
-            day a tick records -- as a BOUND, which :attr:`settle_day` is what
-            says (plan step **X-az**) -- but on a card, where a tick records the
+            tick records, and its ``observed_on`` is the
+            day the tick is read from -- as a BOUND, which :attr:`settle_day` is what
+            says (plan step **X-az**) -- but on a card, where a tick is read from the
             item's own day (:meth:`settle_day_of`; task#2958, and
             ruling#3046 for a payment into the card).
         scenario_id: The budget the list is drawn for, the owner's real one
@@ -287,7 +286,10 @@ class Statement:
 
     @property
     def settle_day(self) -> SettleDay:
-        """Return the day a tick records, and WHAT KIND of day it is.
+        """Return the day a tick is read from, and WHAT KIND of day it is.
+
+        **It names the balance ticked**, which is what a tick stores: the day is that
+        balance's, read each time (step#7254).
 
         **``asserted``, and the basis is the whole point of plan step X-az**
         (finding **N-332**).  The owner did not observe this money posting on
@@ -315,6 +317,7 @@ class Statement:
         return SettleDay(
             day=self.observed_on,
             basis=SettledDayBasisEnum.ASSERTED,
+            balance_id=self.anchor.anchor_id,
         )
 
     @cached_property
@@ -387,12 +390,13 @@ class Statement:
           read as a posting day the owner typed: bought Jan 17 and ticked in the $305.00
           typed for Jan 20, the $250.00 typed for Jan 18 had not got it, where Posted Jan 17
           typed by hand says it had.  A row Credit put on the card keeps the day it holds
-          and how that is known (``money_writer.state_bank_day``), so its tick changes the
-          link alone;
+          and how that is known (``money_writer.state_bank_day``), so its tick adds the
+          balance alone;
         * **a bill, or a payment's leg: the owner's own date** (``entered``), which is the
           day the card counts it from whether or not it is ticked (ruling#2926,
-          ruling#3046).  For a leg it is the card's side's day, and checking's side
-          borrows it unless it holds a day of its own (ruling **R-BAL142**), so the
+          ruling#3046).  A bill's is stored as his.  A leg's is read from the tick, since the
+          payment holds its date already: it is the card's side's day, and checking's side
+          follows it unless it holds a day of its own (ruling **R-BAL142**), so the
           payment is dated by its own date on both accounts.  Where checking's books
           already hold that date the settle refuses it, naming the day: it
           grades every side's day before it writes, given
@@ -410,11 +414,16 @@ class Statement:
         day = self.own_day(item)
         if day is None:
             return self.settle_day
-        known = (
-            SettledDayBasisEnum.ASSERTED if isinstance(item, Share)
-            else SettledDayBasisEnum.ENTERED
+        return SettleDay(
+            day=day,
+            basis=(
+                SettledDayBasisEnum.ASSERTED if isinstance(item, Share)
+                else SettledDayBasisEnum.ENTERED
+            ),
+            balance_id=(
+                None if isinstance(item, Transaction) else self.anchor.anchor_id
+            ),
         )
-        return SettleDay(day=day, basis=known)
 
 
 @dataclass(frozen=True)
@@ -449,9 +458,7 @@ class Arm:
             a row's own id, a leg's transfer id.
         settle: ``(item, submitted, statement) -> bool`` -- settles one
             item through the arm's own service verb, *submitted* being the
-            panel's figure and who wrote it
-            (:class:`~app.services.stated_figure.StatedFigure`, always
-            ``typed``: the amount boxes are a person's word) or ``None``.
+            amount the panel's box holds, or ``None``.
             Returns whether a HUMAN's figure was booked.  The bool is
             asked of the verb's own published
             predicate rather than read off the column afterwards, which is
@@ -585,8 +592,8 @@ def wholly_spent_by(statement: Statement, txn: Transaction) -> bool:
 
     **The second half of "a statement of this day could settle this row", and
     it is about the row's VALUE rather than its landing day.**  An envelope
-    settles at ``sum(purchases)`` over EVERY purchase it holds -- that IS its
-    ``purchases``-basis settlement record, answered on read by
+    settles at ``sum(purchases)`` over EVERY purchase it holds -- that IS what it
+    settled at, answered on read by
     ``row_valuation.settled_figure`` (plan step X-au-c3), where it used to be a
     figure a deleted hook wrote into ``actual_amount`` and re-derived after any
     later mutation.  So a row still holding a purchase made AFTER the statement
@@ -745,7 +752,7 @@ def record_settled(
     a transfer, and every write of a transfer goes through
     ``transfer_service`` (the transfer paragraph at the end of ``CLAUDE.md``'s
     Architecture).  A write here would be the first exception to that rule,
-    so the transfer arm goes through ``transfer_service.record_leg_clearing``
+    so the transfer arm states it with the day its settle takes
     and the transaction arm writes its own row through the status seam.
 
     **It is one function because the two writers HAD BECOME one**, and the gate
@@ -808,16 +815,7 @@ def record_settled(
     refuse_a_zero_payment(items, corrections)
     corrected = 0
     for tick_id, item in items.items():
-        # A figure out of the panel's amount box is a PERSON's statement of
-        # what the bank took, and the writer says so ONCE here for both arms
-        # (plan step X-bi-3e-1, ruling R-BAL61): the verbs take the figure and
-        # its writer as one value, and the panel is never the bank.
-        amount = corrections.get(tick_id)
-        submitted = (
-            None if amount is None
-            else StatedFigure(amount=amount, source=MovementFigureSourceEnum.TYPED)
-        )
-        if arm.settle(item, submitted, statement):
+        if arm.settle(item, corrections.get(tick_id), statement):
             corrected += 1
 
     if items:

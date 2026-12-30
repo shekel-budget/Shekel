@@ -40,7 +40,7 @@ class TestTheTwoTiersAgree:
     predicate NARROWER than the trigger's lets a submission through the door
     and aborts it at COMMIT with a driver message no surface can render,
     while a WIDER one refuses acts the database would allow.  Both tiers read
-    one SQL statement (``opening_infrastructure.RECORDED_DAYS_SQL``); these
+    one SQL statement (``opening_infrastructure.STATED_DAYS_SQL``); these
     cases plant the rows they could most plausibly disagree about.
     """
 

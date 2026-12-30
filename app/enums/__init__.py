@@ -43,7 +43,6 @@ from ._ledger import (
 )
 from ._provenance import (
     AmountSourceEnum,
-    MovementFigureSourceEnum,
     SettledDayBasisEnum,
     StatementBalanceEvidenceEnum,
     StatementSourceEnum,
@@ -81,7 +80,6 @@ __all__ = [
     "LedgerAccountKindEnum",
     "LeftoverAnswerEnum",
     "LoanAnchorSourceEnum",
-    "MovementFigureSourceEnum",
     "OneTimeAnswerEnum",
     "PaycheckLineKindEnum",
     "PeriodPlacementEnum",

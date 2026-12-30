@@ -249,8 +249,8 @@ def browser_payload(form: dict) -> MultiDict:
     gives ``request.form[key]`` the first and ``getlist`` all of them, as it
     does for a browser.  *It was a dict keeping the FIRST value of a repeated
     name until task#2414*: right for a reader of ``form[key]``,
-    wrong for the Reconcile page, whose ``ok`` and ``rows-<line>`` boxes are
-    read as lists.
+    wrong for the Reconcile page, whose ``rows-<line>`` boxes are read as a
+    list.
 
     Args:
         form: One parsed form.

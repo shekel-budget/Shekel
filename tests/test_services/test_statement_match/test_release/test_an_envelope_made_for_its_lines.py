@@ -14,7 +14,7 @@ from app.services import entry_service, statement_match, transaction_service
 from app.services.money_writer import HandEdit
 from app.services.statement_match import Afterwards
 from tests._events import (
-    Plan, WhoSaid, all_made, bought, event, events_of, match_on, purchases_of, reopened,
+    Plan, all_made, bought, event, events_of, match_on, purchases_of, reopened,
     unmatched,
 )
 from tests._plans import day_of
@@ -130,9 +130,7 @@ class TestItGoesWithTheLastLine:
         assert outcomes(last)[Afterwards.REMOVED] == [
             ("Store B, the garden: STORE B 30.00", Decimal("-30.00")),
         ]
-        assert [
-            (one.amount, one.shares[0].said_by) for one in events_of(_envelope(envelope_id))
-        ] == [(Decimal("10.00"), WhoSaid.OWNER)]
+        assert [one.amount for one in events_of(_envelope(envelope_id))] == [Decimal("10.00")]
 
     def test_one_he_renamed_stays_with_nothing_left_in_it(self, seed_user, filled):
         """The $10.00 kept with it is his, and he deletes it: the envelope is his still."""

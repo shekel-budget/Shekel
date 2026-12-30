@@ -122,10 +122,10 @@ def _record_in_a_new_envelope(client, account_id, line, category_id,
     **Through the RECONCILE door**, which since plan step
     ``bank_import:X-gi-2`` is the only one there is: the review queue this
     posted to until then was deleted with the register and the workbench.  The
-    body is the one that page's cards emit -- the OK checkbox consents to a
-    line, the hidden field states the day the page showed for it, the verb
-    radio names the act, and the three ADD controls carry the destination -- rather than the
-    queue's, which keyed everything off the destination select alone.
+    body is the one that page's cards emit -- the hidden field states the day the
+    page showed for the line, the card's act says what to do with it, and the three
+    ADD controls carry the destination -- rather than the queue's, which keyed
+    everything off the destination select alone.
 
     **It is a SETUP step and it asserts its own success**, because both cases
     using it are about what the import DELETE then destroys: a recording that
@@ -146,9 +146,8 @@ def _record_in_a_new_envelope(client, account_id, line, category_id,
     response = client.post(
         f"/accounts/{account_id}/statements/reconcile",
         data={
-            "ok": str(line.id),
             f"line-{line.id}": as_shown(line).token,
-            f"verb-{line.id}": Verb.ADD.value,
+            f"act-{line.id}": Verb.ADD.value,
             f"destination-{line.id}": NEW_ENVELOPE,
             f"envelope_name-{line.id}": name,
             f"category_id-{line.id}": str(category_id),

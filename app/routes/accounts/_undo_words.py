@@ -175,11 +175,6 @@ def line_question(removal: LineRemoval, became: Sequence[Became]) -> Question:
         f"This removes the bank's {day} {money_text(removal.amount)} line, "
         f"{removal.description}{', and undoes the match on it' if removal.match_released else ''}."
     ]
-    if removal.freed_lines:
-        facts.append(
-            f"The {_count(removal.freed_lines, 'other bank line')} that match names "
-            f"{_go(removal.freed_lines)} back among the lines to explain."
-        )
     also = [_imports_that_stay(removal.imports, day)]
     if removal.skip_forgotten:
         also.append("You had skipped it, and that answer goes with it.")
@@ -490,21 +485,20 @@ def _what_the_bank_says(one: Became) -> str:
     was = item.matched.reading
     if was == now:
         return "The same amount and day as the bank's line."
-    line = "line" if item.matched.lines == 1 else "lines"
     bank_day, own_day = (
         (was.day, now.day) if item.purchase_id is None else (was.posted_on, now.posted_on)
     )
     day = None if bank_day == own_day else day_with_year_if_not_this(bank_day)
     amount = None if was.amount == now.amount else money_text(was.amount)
-    if amount is not None and item.matched.shares_them:
-        said = f"Its share of the bank's {line} is {amount}{'' if day is None else f', on {day}'}."
+    if amount is not None and item.matched.shares_it:
+        said = f"Its share of the bank's line is {amount}{'' if day is None else f', on {day}'}."
     else:
         told = " on ".join(word for word in (amount, day) if word is not None)
         if not told:
-            # A purchase whose posting day he gave rightly, and whose first line came before
+            # A purchase whose posting day he gave rightly, and whose line came before
             # the day he said he bought it.
             told = f"it was {_verb(one)} {day_with_year_if_not_this(was.day)}"
-        said = f"The bank's {line} {'says' if item.matched.lines == 1 else 'say'} {told}."
+        said = f"The bank's line says {told}."
     return f"Not posted yet. {said}" if item.purchase_id is not None and own_day is None else said
 
 
@@ -545,11 +539,6 @@ def _line_shown(line: FreedLine) -> LineShown:
 def _count(many: int, one: str, several: str | None = None) -> str:
     """Return ``1 bank line``, ``2 bank lines``: *several* where an ``s`` does not make it."""
     return f"{many} {one if many == 1 else several or f'{one}s'}"
-
-
-def _go(many: int) -> str:
-    """Return the verb for *many* things going somewhere."""
-    return "goes" if many == 1 else "go"
 
 
 def _short(name: str) -> str:

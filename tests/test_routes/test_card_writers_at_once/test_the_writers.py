@@ -134,11 +134,8 @@ class TestConcurrentCCTicks:
         ticked purchase goes ON the owner's card now (ruling#2888) and the
         add door syncs no payback, so the same two POSTs are graded for what
         they do now: both 200, and both purchases on the card at their
-        figures.  step#1034 deleted the sync and the payback.  Two locks serialise the
-        pair -- the request's owner lock (plan step ``balance:X-bn``) and the
-        parent row's ``FOR NO KEY UPDATE`` the arrival trigger takes on every
-        purchase INSERT (:mod:`app.deleted_row_infrastructure`, ruling
-        **R-CC96**).
+        figures.  step#1034 deleted the sync and the payback.  The request's owner
+        lock (plan step ``balance:X-bn``) serialises the pair.
         """
         data = _create_concurrent_user(db.session)
         card = add_card({
@@ -210,11 +207,9 @@ class TestConcurrentCCTicks:
         M2) was graded here while the edit door's tick flipped the old CC flag,
         so two PATCHes each ran the sync's create arm.  Since
         task#3142 the tick MOVES the purchase (ruling#2888), so neither
-        moves the card total and the sync makes nothing.  The arrival
-        trigger's parent-row lock fires on an INSERT or a re-parent, not on
-        this UPDATE, so the request's owner lock (plan step ``balance:X-bn``)
-        alone serialises the pair.  Graded as the OUTCOME: both purchases on
-        the card.
+        moves the card total and the sync makes nothing.  The request's owner
+        lock (plan step ``balance:X-bn``) serialises the pair.  Graded as the
+        OUTCOME: both purchases on the card.
         """
         data = _create_concurrent_user(db.session)
         card = add_card({

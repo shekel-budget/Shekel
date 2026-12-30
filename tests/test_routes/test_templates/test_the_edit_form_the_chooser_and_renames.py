@@ -18,7 +18,6 @@ from app.services.generation_schedule import GenerationSchedule
 from app.services.grid_view_service import build_row_keys
 from app.services.template_amount_service import is_salary_linked_template
 from tests._test_helpers import (
-    typed,
     all_periods,
     cadence_payload,
     current_pay_period,
@@ -455,7 +454,7 @@ class TestTemplateUpdate:
                 txn.id,
                 seed_user["user"].id,
                 entry_service.EntryDetails(
-                    figure=typed(Decimal("40.00")),
+                    figure=Decimal("40.00"),
                     description="Kroger",
                     purchased_on=current.start_date,
                 ),

@@ -10,16 +10,11 @@ from datetime import timedelta
 from decimal import Decimal
 from typing import Callable
 
-import pytest
 from sqlalchemy import event, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from app import ref_cache
-from app.enums import MovementFigureSourceEnum, SettledDayBasisEnum, StatusEnum
 from app.extensions import db
-from app.models.transaction import Transaction
-from app.models.transaction_entry import TransactionEntry
-from app.services import entry_service, transaction_service
+from app.services import entry_service
 from app.utils.dates import display_today
 from tests._request_race import signed_in_clients
 from tests._test_helpers import (
@@ -27,13 +22,10 @@ from tests._test_helpers import (
     an_entered_day,
     create_account_of_type,
     create_transfer,
-    generate_row_of,
-    make_expense_template,
     owner_lock_key,
-    settled_day_basis_id,
-    typed,
 )
 from tests._cards import add_card
+from tests._settle_days import press_paid_on_transfer
 
 from ._helpers import (
     _WAIT,
@@ -51,8 +43,9 @@ from ._helpers import (
 )
 
 
-#: The database arrival arm's refusal, as it words it.
-_ARRIVAL_REFUSED = "was deleted: a payment or purchase cannot be recorded under it"
+#: The keys no money of a deleted plan, and none of a deleted transfer, gets past.
+_ROW_KEY = "fk_financial_event_shares_plan_not_deleted"
+_TRANSFER_KEY = "fk_financial_events_transfer_not_deleted"
 
 
 @dataclass
@@ -70,7 +63,6 @@ class _Outcome:
 
 def _race_statements(
     app, first: Callable[[], None], second: Callable[[], None],
-    *, then: Callable[[], None] | None = None,
 ):
     """Run raw *first* uncommitted here, raw *second* in another session, then commit in that
     order.
@@ -80,15 +72,6 @@ def _race_statements(
     rather than requests.  Returns ``(first_outcome, second_outcome)``; the
     second records whether PostgreSQL showed it WAITING on a lock before the
     first committed (``waited``).
-
-    *then*, when given, is the rest of the FIRST click: run after the second
-    is seen waiting and before the first commits.  A click whose later
-    statement takes a lock of its own splits there, so the wait measured is
-    on the lock *first* took and on nothing *then* takes.  It is refused
-    when the second FINISHED without waiting: its statements returned but
-    its transaction is still open and holds its locks, so a *then* needing
-    one would block until the second stopped waiting for its turn
-    (``_WAIT``) and committed FIRST, ending the race in the other order.
     """
     acted, go = threading.Event(), threading.Event()
     pid_box = {}
@@ -115,20 +98,12 @@ def _race_statements(
                 "the second click neither waited on a lock nor finished -- the "
                 "harness is not measuring the race"
             )
-            if then is not None:
-                assert waited, (
-                    "the second click finished without waiting on a lock, so the "
-                    "rest of the first click would wait on the second's locks and "
-                    "the second would commit first -- the harness is not measuring "
-                    "the race"
-                )
-                then()
             try:
                 db.session.commit()
                 first_outcome = _Outcome("committed")
             except SQLAlchemyError as exc:
-                # The first click's commit can itself be the loser (the hiding
-                # arm refusing at COMMIT), for the assertion to say which.
+                # The first click's commit can itself be the loser (a deferred
+                # key refusing at COMMIT), for the assertion to say which.
                 first_outcome = _Outcome(exc)
         finally:
             # Before the pool's exit joins the thread, which would otherwise
@@ -167,7 +142,7 @@ def _posted_groceries(seed_user):
     entry_service.create_entry(
         row_id, seed_user["user"].id,
         entry_service.EntryDetails(
-            figure=typed(Decimal("40.00")), description="KROGER",
+            figure=Decimal("40.00"), description="KROGER",
             purchased_on=day,
             settle_day=an_entered_day(day),
         ),
@@ -176,28 +151,36 @@ def _posted_groceries(seed_user):
     return row_id
 
 
-def _raw_copy(row_id, source_row_id):
-    """Return a click copying *source_row_id*'s movement under *row_id*, raw."""
-    copied = ", ".join(
-        column.name for column in TransactionEntry.__table__.columns
-        if column.name not in ("id", "transaction_id")
-    )
-
+def _raw_purchase(row_id):
+    """Return a click recording a $12.34 KROGER purchase under *row_id*, raw, in one statement."""
     def click():
         db.session.execute(
             text(
-                f"INSERT INTO budget.transaction_entries "
-                f"(transaction_id, {copied}) "
-                f"SELECT :row, {copied} FROM budget.transaction_entries "
-                f"WHERE transaction_id = :src"
+                "WITH plan AS ("
+                "  SELECT id, user_id, account_id FROM budget.transactions WHERE id = :i"
+                "), bought AS ("
+                "  INSERT INTO budget.financial_events "
+                "  (owner_id, recorded_by_id, occurred_on, description) "
+                "  SELECT user_id, user_id, :day, 'KROGER' FROM plan RETURNING id"
+                "), side AS ("
+                "  INSERT INTO budget.financial_event_sides (event_id, owner_id, account_id) "
+                "  SELECT bought.id, plan.user_id, plan.account_id FROM bought, plan"
+                ") "
+                "INSERT INTO budget.financial_event_shares "
+                "(event_id, owner_id, transaction_id, amount) "
+                "SELECT bought.id, plan.user_id, plan.id, 12.34 FROM bought, plan"
             ),
-            {"row": row_id, "src": source_row_id},
+            {"i": row_id, "day": display_today()},
         )
     return click
 
 
 class TestTheDatabaseLocksTheRow:
-    """The arrival arm's lock, raced with raw statements: the writer nobody enumerated."""
+    """A purchase and a delete at once, raced with raw statements: the writer nobody enumerated.
+
+    A share's key to its plan locks the plan's row as it arrives, so either waits for the
+    other, and the key that a deleted plan holds no money refuses the later at its commit.
+    """
 
     @staticmethod
     def _raw_hide(row_id):
@@ -210,179 +193,44 @@ class TestTheDatabaseLocksTheRow:
             )
         return click
 
-    @staticmethod
-    def _two_rows(seed_user):
-        """An empty Groceries row, and a Pantry envelope row holding the purchase to copy."""
-        _template, row_id = _groceries(seed_user)
-        pantry = make_expense_template(
-            db.session, seed_user, amount="50.00", name="Pantry",
-            category_key="Groceries", is_envelope=True,
-        )
-        source_id = generate_row_of(pantry, seed_user["bootstrap_period"]).id
-        db.session.commit()
-        entry_service.create_entry(
-            source_id, seed_user["user"].id,
-            entry_service.EntryDetails(
-                figure=typed(Decimal("12.34")), description="KROGER",
-                purchased_on=(
-                    seed_user["bootstrap_period"].start_date + timedelta(days=1)
-                ),
-            ),
-        )
-        db.session.commit()
-        return row_id, source_id
-
     def test_hide_first_the_insert_waits_and_is_refused(self, app, seed_user):
-        """Hide open, insert arrives: it waits for the hide, then the arm refuses it."""
+        """Hide open, insert arrives: it waits for the hide, then it is refused."""
         with app.app_context():
-            row_id, source_id = self._two_rows(seed_user)
+            _template, row_id = _groceries(seed_user)
             hide, insert = _race_statements(
-                app, self._raw_hide(row_id), _raw_copy(row_id, source_id),
+                app, self._raw_hide(row_id), _raw_purchase(row_id),
             )
             assert hide.committed
             assert insert.waited, "the arrival did not wait for the open hide"
-            assert _ARRIVAL_REFUSED in str(insert.result)
+            assert _ROW_KEY in str(insert.result)
             assert _state(row_id) == (True, 0)
 
     def test_insert_first_the_hide_waits_and_is_refused(self, app, seed_user):
-        """Insert open, hide arrives: it waits for the insert, then the hiding arm refuses it."""
+        """Insert open, hide arrives: it waits for the insert, then it is refused."""
         with app.app_context():
-            row_id, source_id = self._two_rows(seed_user)
+            _template, row_id = _groceries(seed_user)
             insert, hide = _race_statements(
-                app, _raw_copy(row_id, source_id), self._raw_hide(row_id),
+                app, _raw_purchase(row_id), self._raw_hide(row_id),
             )
             assert insert.committed
             assert hide.waited
-            assert "while it still holds a recorded payment or purchase" in (
-                str(hide.result)
-            )
+            assert _ROW_KEY in str(hide.result)
             assert _state(row_id) == (False, 1)
 
 
-class TestTheDatabaseLocksTheRowForItsPayment:
-    """The payment rule (step#6229): a payment and an undo at once cannot both land.
-
-    :mod:`app.side_band_infrastructure`'s row arm asks at COMMIT whether the
-    row a payment is under is paid, and reads committed data only.  A payment
-    arrives under a row two ways, and a different lock makes each wait:
-
-    * **inserted**: the deleted-row rule's arrival arm locks the row at the
-      ``INSERT`` (the class above), and that lock alone serialises the two;
-    * **flipped**, a purchase already under the row made its payment by a raw
-      ``UPDATE``: that arm lets it pass unlocked, since it arrives under no
-      new row, so the row arm's own lock is what these cases grade.  Without it
-      neither waits, and a payment checked over an open undo commits with it:
-      a payment under a row that is not paid (measured 2026-12-23, the two
-      flipped cases failing and the inserted ones not).
-
-    The payment's click fires its own deferred check (``SET CONSTRAINTS ALL
-    IMMEDIATE``) where its commit would, so the check runs while the other
-    click is still open.
-    """
-
-    @staticmethod
-    def _inserted(seed_user):
-        """A Groceries row closed at $0.00, and a write copying a paid Hotel's payment onto it."""
-        _template, row_id = _groceries(seed_user)
-        transaction_service.settle_transaction(
-            db.session.get(Transaction, row_id), submitted=typed(Decimal("0.00")),
-        )
-        db.session.commit()
-        return row_id, _raw_copy(
-            row_id, _paid_hotel(seed_user),
-        )
-
-    @staticmethod
-    def _flipped(seed_user):
-        """A Groceries row closed from its one purchase, and a write making that its payment."""
-        row_id = _posted_groceries(seed_user)
-        transaction_service.settle_transaction(db.session.get(Transaction, row_id))
-        db.session.commit()
-
-        def flip():
-            db.session.execute(
-                text("UPDATE budget.transaction_entries SET covers_settlement = TRUE "
-                     "WHERE transaction_id = :i"),
-                {"i": row_id},
-            )
-        return row_id, flip
-
-    @staticmethod
-    def _checked(write):
-        """Return a click making the payment's *write*, then firing its deferred check."""
-        def click():
-            write()
-            db.session.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
-        return click
-
-    @staticmethod
-    def _raw_set_back(row_id):
-        """Return a click setting *row_id* back to Projected with a raw ``UPDATE``.
-
-        The day goes with the status, as the app's undo takes it: an open plan has none.
-        """
-        projected = ref_cache.status_id(StatusEnum.PROJECTED)
-
-        def click():
-            db.session.execute(
-                text("UPDATE budget.transactions SET status_id = :s, closed_on = NULL "
-                     "WHERE id = :i"),
-                {"s": projected, "i": row_id},
-            )
-        return click
-
-    @staticmethod
-    def _paid_and_payments(row_id):
-        """Return ``(is the row paid, how many payments it holds)`` as stored."""
-        return tuple(db.session.execute(
-            text("SELECT s.is_settled, (SELECT count(*) "
-                 "  FROM budget.transaction_entries e "
-                 "  WHERE e.transaction_id = t.id AND e.covers_settlement) "
-                 "FROM budget.transactions t JOIN ref.statuses s ON s.id = t.status_id "
-                 "WHERE t.id = :i"),
-            {"i": row_id},
-        ).one())
-
-    @pytest.mark.parametrize("arrival", ["_inserted", "_flipped"])
-    def test_set_back_first_the_payment_waits_and_is_refused(self, app, seed_user, arrival):
-        """The payment waits for the open set-back, then its check reads Projected."""
-        row_id, write = getattr(self, arrival)(seed_user)
-        assert self._paid_and_payments(row_id) == (True, 0)
-        first, second = _race_statements(
-            app, self._raw_set_back(row_id), self._checked(write),
-        )
-        assert first.committed
-        assert second.waited
-        assert "is not settled but holds a payment record" in str(second.result)
-        assert self._paid_and_payments(row_id) == (False, 0)
-
-    @pytest.mark.parametrize("arrival", ["_inserted", "_flipped"])
-    def test_payment_first_the_set_back_waits_and_is_refused(self, app, seed_user, arrival):
-        """The set-back waits for the checked payment to commit, then its own check sees it."""
-        row_id, write = getattr(self, arrival)(seed_user)
-        assert self._paid_and_payments(row_id) == (True, 0)
-        first, second = _race_statements(
-            app, self._checked(write), self._raw_set_back(row_id),
-        )
-        assert first.committed
-        assert second.waited
-        assert "is not settled but holds a payment record" in str(second.result)
-        assert self._paid_and_payments(row_id) == (True, 1)
-
-
 class TestTheDatabaseLocksTheTransfer:
-    """The transfer arm's lock, raced the same way (plan step ``balance:X-bi-6-4d-2``).
+    """A transfer's event and its delete, raced the same way.
 
-    A transfer side's payment names its transfer by a side link, so the
-    arrival arm reads the TRANSFER's ``is_deleted`` under the same
-    ``FOR NO KEY UPDATE`` (ruling **R-CC96**), and the transfer hiding arm
-    refuses at COMMIT.  Without the lock each order would end with a hidden
-    transfer holding a payment, the state ruling R-CC92 forbids.
+    Without the lock each order would end with a hidden transfer holding its event, the state
+    ruling R-CC92 forbids.
     """
 
     @staticmethod
     def _transfer(seed_user):
-        """A Projected $500.00 Checking -> Savings transfer: ``(id, from, to, owner)`` ids."""
+        """A $500.00 Checking -> Savings transfer paid at $0.00: ``(id, from, to, owner)`` ids.
+
+        Paid, and holding nothing: one not marked Paid takes no event at all.
+        """
         savings = create_account_of_type(
             seed_user, db.session, "Savings", "Race Savings",
         )
@@ -391,63 +239,32 @@ class TestTheDatabaseLocksTheTransfer:
             seed_user, seed_user["account"], savings,
             seed_user["bootstrap_period"], amount=Decimal("500.00"),
         )
+        press_paid_on_transfer(xfer, settled_amount=Decimal("0.00"))
         db.session.commit()
         return xfer.id, xfer.from_account_id, xfer.to_account_id, xfer.user_id
 
     @staticmethod
-    def _raw_insert(transfer_id, from_account_id, to_account_id, owner_id):
-        """Return the record click's first half: both sides' records, raw, in one statement.
-
-        A settle's pair, dated today with neither bank's word, whose figure and
-        Paid status the second half stores (:meth:`_raw_figure`): a transfer holds a record on both
-        sides exactly while it is paid at a figure above zero (the band, graded
-        at COMMIT), so a save that records a payment writes all four.  Each
-        record states no figure and no figure source: a side's record holds
-        neither since plan step ``balance:X-bi-6-4d-2``'s 4d-4 half
-        (``ck_transaction_entries_side_record_states_no_figure``,
-        ``ck_transaction_entries_side_record_names_no_figure_source``).
-        """
-        day = display_today()
-
+    def _raw_event(transfer_id, from_account_id, to_account_id, owner_id):
+        """Return a click recording the transfer's $500.00 as moved today, raw, in one go."""
         def click():
             db.session.execute(
                 text(
-                    "INSERT INTO budget.transaction_entries (expense_transfer_id, "
-                    "income_transfer_id, account_id, owner_id, user_id, "
-                    "description, covers_settlement, purchased_on, "
-                    "settled_on, settled_day_basis_id) "
-                    "VALUES (:t, NULL, :f, :o, :o, 'Race record', TRUE, "
-                    ":day, :day, :basis), "
-                    "(NULL, :t, :to, :o, :o, 'Race record', TRUE, "
-                    ":day, :day, :basis)"
+                    "WITH moved AS ("
+                    "  INSERT INTO budget.financial_events "
+                    "  (owner_id, recorded_by_id, transfer_id, occurred_on) "
+                    "  VALUES (:o, :o, :t, :day) RETURNING id"
+                    "), sides AS ("
+                    "  INSERT INTO budget.financial_event_sides "
+                    "  (event_id, owner_id, account_id, from_transfer_id, to_transfer_id) "
+                    "  SELECT id, :o, CAST(:f AS integer), CAST(:t AS integer), NULL FROM moved "
+                    "  UNION ALL SELECT id, :o, :to, NULL, :t FROM moved"
+                    ") "
+                    "INSERT INTO budget.financial_event_shares (event_id, owner_id, amount) "
+                    "SELECT id, :o, 500.00 FROM moved"
                 ),
                 {
-                    "t": transfer_id, "f": from_account_id,
-                    "to": to_account_id, "o": owner_id, "day": day,
-                    "basis": settled_day_basis_id(SettledDayBasisEnum.ENTERED),
-                },
-            )
-        return click
-
-    @staticmethod
-    def _raw_figure(transfer_id):
-        """Return the record click's second half: the transfer Paid at its pair's $500.00, raw.
-
-        An ``UPDATE`` of the transfer, so it takes the transfer's row lock
-        itself: run after the hide is seen waiting (``_race_statements``'
-        *then*), the wait it measures is on the arrival arm's lock alone.
-        """
-        def click():
-            db.session.execute(
-                text("UPDATE budget.transfers SET settled_figure = 500.00, "
-                     "settled_figure_source_id = :s, status_id = :paid "
-                     "WHERE id = :t"),
-                {
-                    "t": transfer_id,
-                    "paid": ref_cache.status_id(StatusEnum.DONE),
-                    "s": ref_cache.movement_figure_source_id(
-                        MovementFigureSourceEnum.RESOLVED,
-                    ),
+                    "t": transfer_id, "f": from_account_id, "to": to_account_id,
+                    "o": owner_id, "day": display_today(),
                 },
             )
         return click
@@ -464,61 +281,39 @@ class TestTheDatabaseLocksTheTransfer:
 
     @staticmethod
     def _state(transfer_id):
-        """Return ``(is_deleted, side records held)`` for the transfer, read fresh."""
+        """Return ``(is_deleted, events held)`` for the transfer, read fresh."""
         return tuple(db.session.execute(
             text("SELECT x.is_deleted, (SELECT count(*) FROM "
-                 "budget.transaction_entries e WHERE e.expense_transfer_id = x.id "
-                 "OR e.income_transfer_id = x.id) "
+                 "budget.financial_events e WHERE e.transfer_id = x.id) "
                  "FROM budget.transfers x WHERE x.id = :t"),
             {"t": transfer_id},
         ).one())
 
     def test_hide_first_the_insert_waits_and_is_refused(self, app, seed_user):
-        """Hide open, records arrive: the first waits for the hide, then the arm refuses it.
-
-        The record click races with its first half alone (:meth:`_raw_insert`):
-        the arm refuses that ``INSERT``, so the half storing the figure never
-        runs.  Raced whole, its figure ``UPDATE`` would wait on the hide's own
-        row lock, and ``waited`` would no longer single out the arrival arm's
-        (measured: with the arm's lock removed, the whole click waited there
-        and COMMITTED).
-        """
+        """Hide open, the event arrives: it waits for the hide, then it is refused."""
         with app.app_context():
             transfer_id, from_id, to_id, owner_id = self._transfer(seed_user)
             hide, insert = _race_statements(
                 app, self._raw_hide(transfer_id),
-                self._raw_insert(transfer_id, from_id, to_id, owner_id),
+                self._raw_event(transfer_id, from_id, to_id, owner_id),
             )
             assert hide.committed
             assert insert.waited, "the arrival did not wait for the open hide"
-            assert "was deleted: a payment cannot be recorded under it" in (
-                str(insert.result)
-            )
+            assert _TRANSFER_KEY in str(insert.result)
             assert self._state(transfer_id) == (True, 0)
 
     def test_insert_first_the_hide_waits_and_is_refused(self, app, seed_user):
-        """Records open, hide arrives: it waits for the records, then the hiding arm refuses it.
-
-        The record click inserts both sides' records, and stores the
-        transfer's figure only once the hide is seen waiting: an ``UPDATE``
-        of the transfer before then would hold the transfer's row lock
-        itself, and the hide would wait on that lock rather than on the one
-        the arrival arm takes (ruling R-CC96).  The click's two halves commit
-        together, so the transfer ends holding both records and its figure
-        (developer 2026-10-24, "Yes, 1 becomes 2": one record alone is
-        unstorable since plan step ``balance:X-bi-6-4d-2``'s 4d-4 half).
-        """
+        """The event open, hide arrives: it waits for the event, then it is refused."""
         with app.app_context():
             transfer_id, from_id, to_id, owner_id = self._transfer(seed_user)
             insert, hide = _race_statements(
-                app, self._raw_insert(transfer_id, from_id, to_id, owner_id),
+                app, self._raw_event(transfer_id, from_id, to_id, owner_id),
                 self._raw_hide(transfer_id),
-                then=self._raw_figure(transfer_id),
             )
             assert insert.committed
             assert hide.waited
-            assert "while it still holds a recorded payment" in str(hide.result)
-            assert self._state(transfer_id) == (False, 2)
+            assert _TRANSFER_KEY in str(hide.result)
+            assert self._state(transfer_id) == (False, 1)
 
 
 class TestTheOwnersLockComesFirst:

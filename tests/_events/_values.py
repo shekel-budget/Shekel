@@ -3,12 +3,12 @@
 The words are those of ``docs/design/event_model.md``: an *event* is one real thing that
 happened (a purchase, a bill's payment, a transfer); a *side* is one account its money moved
 through; a *share* is how much of it was for which plan.  Nothing here names a table or a
-column, so nothing here changes when the tables do (step#6237).
+column.
 
-**An event has two days, and today's tables do not always hold both.**  A purchase has a
-column for the day it happened and one for the day the bank took it.  A payment has one
-column for the two, and what made the day says which it is (the Decision on step#6463).
-Asking for the day the tables do not hold raises :class:`WrongDay`, which names the other
+**An event has two days, and a payment is given one of them.**  A purchase is made on one day
+and reaches the bank on another.  A payment has one day until step#6238 parts the two, and
+what gave it says which it is (the Decision on step#6463).
+Asking for the day nobody gave raises :class:`WrongDay`, which names the other
 word: a check that means the wrong day fails where it is written, and not in the step that
 stops Paid from writing the bank's day (step#6238).
 """
@@ -34,14 +34,6 @@ class HowKnown(Enum):
     WORKED_OUT = "worked out"
 
 
-class WhoSaid(Enum):
-    """Who stated how much moved."""
-
-    PLAN = "plan"
-    OWNER = "owner"
-    BANK = "bank"
-
-
 class Kind(Enum):
     """What sort of event it is."""
 
@@ -51,7 +43,7 @@ class Kind(Enum):
 
 
 class WrongDay(AssertionError):
-    """A check asked for a day the tables do not hold for that event.
+    """A check asked for a day nobody gave that event.
 
     An ``AssertionError``, so the test FAILS on it: the check says something untrue about
     what is stored, which is a wrong assertion and not a broken fixture.
@@ -68,7 +60,7 @@ class BankDay:
 
 @dataclass(frozen=True)
 class NotHeld:
-    """In place of a day the tables do not hold: what to ask instead."""
+    """In place of a day nobody gave: what to ask instead."""
 
     why: str
 
@@ -93,7 +85,7 @@ class Side:
     Attributes:
         account_id: The account.
         in_balance_id: The balance the owner said the money was in, or ``None``.
-        held_bank_day: What the tables hold for :attr:`bank_day`.
+        held_bank_day: What was given for :attr:`bank_day`.
         after_balance_id: The last balance the money was said not to be in yet, or not to be
             out of yet, or ``None``.  Only a transfer's side has one: a plan not paid yet can
             say it too, and that is the transfer's own.
@@ -123,12 +115,10 @@ class Share:
     Attributes:
         plan: The plan.
         amount: How much, in the plan's direction: a refund is negative.
-        said_by: Who stated the amount.
     """
 
     plan: Plan
     amount: Decimal
-    said_by: WhoSaid
 
 
 @dataclass(frozen=True)
@@ -157,11 +147,11 @@ class Event:
     Attributes:
         record: What the app keeps about it beside the money.
         kind: What sort of event it is.
-        description: What it is called.
+        description: What it is called, which for a transfer is what its plan is called.
         sides: One for a purchase or a payment.  For a transfer, the account the money left
             and then the one it reached.
         shares: The plans it was for, and how much was for each.
-        held_happened_on: What the tables hold for :attr:`happened_on`.
+        held_happened_on: What was given for :attr:`happened_on`.
     """
 
     record: Record
@@ -182,11 +172,10 @@ class Event:
 
         **A purchase's may be a bank line's and not the owner's word**: a line that shows it
         earlier than the owner said moves it, and a purchase made from a line starts on the
-        line's day.  Nothing stored says which, and the new tables work out the same day
-        (the Decision on step#6463).
+        line's day (the Decision on step#6463).
 
         Raises:
-            WrongDay: The tables hold only the bank's day for it.
+            WrongDay: Only the bank's day was given for it.
         """
         if isinstance(self.held_happened_on, NotHeld):
             raise WrongDay(self.held_happened_on.why)

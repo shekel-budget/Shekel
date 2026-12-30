@@ -18,7 +18,12 @@ from app.extensions import db
 from app.services.statement_match import Verb
 from tests._made_transfers import MOVED, a_savings, a_transfer_line, transfers_of
 from tests._plans import day_of
-from tests._statement_forms import reconcile_form_fields, reconcile_offerable
+from tests._statement_forms import (
+    choosing,
+    pressing,
+    reconcile_form_fields,
+    reconcile_offerable,
+)
 from tests._test_helpers import (
     create_loan_account,
     create_settled_transfer,
@@ -26,7 +31,7 @@ from tests._test_helpers import (
     LoanSpec,
     transfer_amount,
 )
-from tests.test_routes._reconcile_page import choosing, press_apply, reconcile_page
+from tests.test_routes._reconcile_page import press_apply, reconcile_page
 
 
 #: The loan case's dates (``test_transfer/test_into_a_loan.py``'s worked
@@ -66,10 +71,11 @@ def _first_press(auth_client, seed_user, line, other):
     """
     page = reconcile_page(auth_client, seed_user)
     fields = choosing(
-        reconcile_form_fields(page), f"verb-{line.id}", Verb.TRANSFER.value,
+        reconcile_form_fields(page), f"other_account-{line.id}", str(other.id),
     )
-    fields = choosing(fields, f"other_account-{line.id}", str(other.id))
-    return _apply(auth_client, seed_user, fields + [("ok", str(line.id))], page)
+    return _apply(
+        auth_client, seed_user, pressing(fields, line.id, Verb.TRANSFER.value), page,
+    )
 
 
 class TestARowTheLineCouldBe:
@@ -109,19 +115,19 @@ class TestARowTheLineCouldBe:
     def test_the_card_comes_back_open_on_transfer_as_it_was_left(
         self, savings, line, answered,
     ):
-        """Savings picked, the planned transfer listed, its box and its OK unticked."""
+        """Savings picked, the planned transfer listed, its box unticked and nothing pressed."""
         card = _card(answered, line)
         fields = reconcile_form_fields(card)
 
         assert _is_open(card)
-        assert (f"verb-{line.id}", Verb.TRANSFER.value) in fields
+        assert (f"tab-{line.id}", Verb.TRANSFER.value) in fields
         assert (f"other_account-{line.id}", str(savings.id)) in fields
         assert "This is a separate transfer, not any of those rows." in card
         assert f"transfer_separate-{line.id}" in {
             name for name, _ in reconcile_offerable(card)
         }
         assert f"transfer_separate-{line.id}" not in dict(fields)
-        assert "ok" not in dict(fields)
+        assert (f"act-{line.id}", "") in fields
 
     def test_ticking_its_box_and_pressing_again_makes_it_once(
         self, auth_client, seed_user, line, answered,
@@ -134,7 +140,7 @@ class TestARowTheLineCouldBe:
 
         after = _apply(
             auth_client, seed_user,
-            reconcile_form_fields(answered) + [("ok", str(line.id)), box],
+            pressing(reconcile_form_fields(answered), line.id) + [box],
             answered,
         )
 
@@ -149,7 +155,7 @@ class TestARowTheLineCouldBe:
         """The control: the box is what the second press turned on."""
         again = _apply(
             auth_client, seed_user,
-            reconcile_form_fields(answered) + [("ok", str(line.id))],
+            pressing(reconcile_form_fields(answered), line.id),
             answered,
         )
 
@@ -189,7 +195,7 @@ class TestALoansMonth:
 
         _apply(
             auth_client, seed_user,
-            reconcile_form_fields(answered) + [("ok", str(line.id))], answered,
+            pressing(reconcile_form_fields(answered), line.id), answered,
         )
 
         (_january, paid) = transfers_of(seed_user)

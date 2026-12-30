@@ -27,7 +27,6 @@ from tests._events import (
     Plan,
     Share,
     Side,
-    WhoSaid,
     WrongDay,
     all_events,
     bought,
@@ -87,7 +86,7 @@ class TestAPurchase:
         assert made.sides == (
             Side(savings.id, None, BankDay(day_of(seed_user, 3), HowKnown.OWNER)),
         )
-        assert made.shares == (Share(Plan(envelope.id), Decimal("40.25"), WhoSaid.OWNER),)
+        assert made.shares == (Share(Plan(envelope.id), Decimal("40.25")),)
         assert events_of(envelope) == (made,)
 
     def test_a_refund_the_bank_has_not_shown(self, seed_user):
@@ -107,7 +106,7 @@ class TestAPurchase:
         made = bought(envelope, Decimal("40.25"), day_of(seed_user, 2), account=card)
 
         assert made.side == Side(card.id, None, None)
-        assert made.shares == (Share(Plan(envelope.id), Decimal("40.25"), WhoSaid.OWNER),)
+        assert made.shares == (Share(Plan(envelope.id), Decimal("40.25")),)
 
     def test_recorded_by_a_companion(self, seed_user, seed_companion):
         """The companion recorded it and the money is still the owner's."""
@@ -140,7 +139,7 @@ class TestPaid:
             Kind.PAYMENT, "Electric", day_of(seed_user, 1),
         )
         assert made.side.account_id == savings.id
-        assert made.shares == (Share(Plan(bill.id), Decimal("118.40"), WhoSaid.OWNER),)
+        assert made.shares == (Share(Plan(bill.id), Decimal("118.40")),)
         assert event_of(bill) == made
 
     def test_with_nothing_said_it_is_the_plan_today(self, seed_user):
@@ -151,7 +150,7 @@ class TestPaid:
 
         assert made.happened_on == display_today()
         assert made.side.account_id == seed_user["account"].id
-        assert made.shares == (Share(Plan(paycheck.id), Decimal("2000.00"), WhoSaid.PLAN),)
+        assert made.shares == (Share(Plan(paycheck.id), Decimal("2000.00")),)
 
     def test_closed_for_nothing_nothing_moved(self, seed_user):
         """A bill closed at $0.00 has no event."""
@@ -212,7 +211,7 @@ class TestTransferred:
             Side(seed_user["account"].id, None, worked_out), Side(savings.id, None, worked_out),
         )
         assert made.shares == (
-            Share(Plan(transfer.id, is_transfer=True), Decimal("480.15"), WhoSaid.OWNER),
+            Share(Plan(transfer.id, is_transfer=True), Decimal("480.15")),
         )
         assert event_of(transfer) == made
 
@@ -224,7 +223,7 @@ class TestTransferred:
 
         assert made.happened_on == display_today()
         assert made.shares == (
-            Share(Plan(transfer.id, is_transfer=True), Decimal("500.00"), WhoSaid.PLAN),
+            Share(Plan(transfer.id, is_transfer=True), Decimal("500.00")),
         )
 
     def test_a_card_counts_it_from_its_due_date(self, seed_user):
@@ -426,8 +425,7 @@ class TestMatched:
             difference=Decimal("-0.04"),
         )
 
-        [share] = event_of(envelope).shares
-        assert (share.amount, share.said_by) == (Decimal("40.29"), WhoSaid.BANK)
+        assert event_of(envelope).amount == Decimal("40.29")
 
 
 class TestShown:
@@ -458,8 +456,7 @@ class TestShown:
         shown(bill, Decimal("-121.50"), day_of(seed_user, 4), difference=Decimal("-1.50"))
 
         assert bill.status.is_settled
-        [share] = event_of(bill).shares
-        assert (share.amount, share.said_by) == (Decimal("121.50"), WhoSaid.BANK)
+        assert event_of(bill).amount == Decimal("121.50")
         assert event_of(bill).side.bank_day == BankDay(day_of(seed_user, 4), HowKnown.BANK)
 
     def test_a_transfer_on_the_account_named(self, seed_user):
@@ -533,7 +530,19 @@ class TestInBalance:
             savings.id, None, BankDay(day_of(seed_user, 5), HowKnown.WORKED_OUT),
         )
 
-    @pytest.mark.parametrize("what", ["a bill", "a purchase", "a payment into it"])
+    def test_a_bill_on_a_card_is_paid_on_its_own_date(self, seed_user):
+        """Dated day 2 and ticked on today's balance: his own date is the day it was paid."""
+        card = add_card(seed_user)
+        bill = a_plan(seed_user, "Gym", "45.00", account=card, due_date=day_of(seed_user, 2))
+        balance = an_assertion(seed_user, observed_on=display_today(), account=card)
+
+        made = in_balance(balance, bill)
+
+        assert made == event_of(bill)
+        assert (made.side.account_id, made.side.in_balance_id) == (card.id, balance.id)
+        assert made.happened_on == day_of(seed_user, 2)
+
+    @pytest.mark.parametrize("what", ["a purchase", "a payment into it"])
     def test_on_a_card_it_keeps_its_own_day(self, seed_user, what):
         """Dated day 2 and ticked on today's balance: the card had it on day 2, and the
         balance is how that is known.  The owner gave no day it was paid."""
@@ -542,8 +551,6 @@ class TestInBalance:
         if what == "a purchase":
             plan = a_plan(seed_user, "Groceries", "200.00", is_envelope=True)
             ticked = bought(plan, Decimal("45.00"), day_of(seed_user, 2), account=card)
-        elif what == "a bill":
-            plan = a_plan(seed_user, "Gym", "45.00", account=card, due_date=day_of(seed_user, 2))
         else:
             plan = _transfer(seed_user, card, due_date=day_of(seed_user, 2))
         balance = an_assertion(seed_user, observed_on=display_today(), account=card)
@@ -586,7 +593,7 @@ class TestPlanted:
         paycheck = a_plan(seed_user, "Salary", "2000.00", is_income=True)
         with pytest.raises(ValidationError):
             bought(paycheck, Decimal("15.00"), day_of(seed_user, 2))
-        assert not paycheck.entries
+        assert not paycheck.shares
 
         made = planted(
             paycheck, Decimal("15.00"), day_of(seed_user, 2), account=savings,
@@ -600,7 +607,7 @@ class TestPlanted:
         assert made.sides == (
             Side(savings.id, None, BankDay(day_of(seed_user, 3), HowKnown.OWNER)),
         )
-        assert made.shares == (Share(Plan(paycheck.id), Decimal("15.00"), WhoSaid.OWNER),)
+        assert made.shares == (Share(Plan(paycheck.id), Decimal("15.00")),)
         assert events_of(paycheck) == (made,), "and the plan's loaded list holds it"
 
     def test_what_the_door_takes_is_refused(self, seed_user):
@@ -644,5 +651,5 @@ def test_no_act_commits(seed_user):
     db.session.rollback()
 
     assert db.session.execute(
-        text("SELECT count(*) FROM budget.transaction_entries"),
+        text("SELECT count(*) FROM budget.financial_events"),
     ).scalar_one() == 0

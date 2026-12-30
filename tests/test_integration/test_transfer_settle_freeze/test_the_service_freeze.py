@@ -3,7 +3,7 @@
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transaction_service, transfer_service
@@ -11,10 +11,10 @@ from app.services.row_valuation import settled_contribution
 from app.services.transfer_legs import parent_of
 from app.models.amount_ownership import AmountOwnership
 from tests._events import event_of
-from tests._test_helpers import typed, amount_basis_for
+from tests._test_helpers import amount_basis_for
 from tests.test_integration._live_loan_transfer import first_loan_payment, side_leg
 
-from ._helpers import _LIVE_PITI, _plain_transfer, _sides, _side_settlement
+from ._helpers import _LIVE_PITI, _plain_transfer, _sides
 
 
 class TestTheSettleFreezeIsTheSERVICEs:
@@ -79,7 +79,7 @@ class TestTheSettleFreezeIsTheSERVICEs:
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
                 status_id=ref_cache.status_id(StatusEnum.DONE),
-                figure=typed(Decimal("1512.44")),
+                figure=Decimal("1512.44"),
             )
             db.session.commit()
 
@@ -112,22 +112,13 @@ class TestTheSettleFreezeIsTheSERVICEs:
             transfer_service.update_transfer(
                 xfer.id, seed_user["user"].id,
                 status_id=ref_cache.status_id(StatusEnum.DONE),
-                figure=typed(Decimal("250.00")),
+                figure=Decimal("250.00"),
             )
             db.session.commit()
 
             db.session.expire_all()
             for account_id in _sides(xfer.id):
-                # An uncorrected settle RECORDS what it booked on the
-                # ``resolved`` source (plan step X-au-c3; the covering
-                # movement since X-bi-4b-2, the side's record since
-                # X-bi-6-4d-2).  This asserted a NULL figure until X-au-c3,
-                # because a NULL was the only signal that no human had typed
-                # one; the source carries that now, so the record can state
-                # the figure AND stay distinguishable.
-                assert _side_settlement(xfer.id, account_id).source is (
-                    MovementFigureSourceEnum.RESOLVED
-                )
+                # An uncorrected settle RECORDS what it booked (plan step X-au-c3).
                 assert settled_contribution(
                     parent_of(side_leg(xfer.id, account_id)),
                 ) == Decimal("250.00")

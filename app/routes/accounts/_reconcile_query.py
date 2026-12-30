@@ -227,10 +227,9 @@ def read_match(
     built by :func:`~._statement_doors.submitted_match` -- so the figure the
     pane shows and the figure the door compares against stay one derivation.
 
-    **It reads the card whether or not the card was OK'd**, exactly as the
-    fragment never reads ``ok``: an owner who ticked rows on one card and
-    pressed Apply for another has still ticked them, and the page comes back
-    with that card as they left it.
+    **It reads the card whatever its act**, as the fragment does: an owner who
+    ticked rows on one card, left it out and pressed Apply for another has still
+    ticked them, and the page comes back with that card as they left it.
 
     Args:
         form: The request's ``MultiDict``.

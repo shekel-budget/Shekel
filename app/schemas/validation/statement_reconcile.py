@@ -42,29 +42,18 @@ from app.schemas.validation.statements import (
 from app.services.statement_match import RECORD_AS_INCOME, Verb, row_tokens
 
 
-#: What a RECONCILE card's OK checkbox is named with, its value being the bank
-#: line it consents to.  Plan step ``bank_import:X-gj-1b``, rulings **R-HS**
-#: and **R-FP**.
+#: What says what Apply does with one card, keyed by its BANK LINE: a radio group whose
+#: values are the verbs the card may end on, and nothing for a card to leave out, which is
+#: how each is drawn (step#1928, ruling#7666).
 #:
-#: **Presence IS the consent, and that is what makes ruling R-HS structural.**
-#: R-HS pre-fills a justified suggestion -- the destination a standing rule
-#: names arrives selected -- and then says *an untouched card is not
-#: submitted: OK per card and Apply are the consent*.  Those two cannot both
-#: be true of the retired review queue's form, where the destination select
-#: IS the tick, so a pre-filled select on an untouched card would write a
-#: purchase.  Here the select is only ever READ for a line whose OK checkbox
-#: is in the body, and a browser submits a checkbox only when it is ticked.
-_OK_FIELD = "ok"
-
-#: What a card's four verb tabs are named with, keyed by its BANK LINE.  Plan
-#: step ``bank_import:X-gj-1b``, rulings **R-HP** and **R-HW**.
+#: **One control, since one fact has one home.**  Until step#1928 it was worked out from two:
+#: an ``ok`` checkbox no edit ticked, and a ``verb-`` radio that was also which tab the owner
+#: was looking at.  So an edit was dropped, and a look at another tab changed what an OK'd
+#: card did.  The tabs are ``tab-`` now, which nothing here reads.
 #:
-#: **The tab a card is left on IS the verb it is OK'd with**, which is the
-#: locked direction's own "one primary button NAMED BY THE VERB".  They are a
-#: RADIO GROUP rather than JavaScript state, so the panel needs no script to
-#: switch tabs and the act the owner chose is a submitted fact rather than an
-#: inference from which parameters happen to be present.
-_VERB_PREFIX = "verb-"
+#: **An untouched card is still not submitted** (ruling **R-HS**): a suggestion arrives with
+#: its fields filled, and they are read for a card whose act is stated alone.
+_ACT_PREFIX = "act-"
 
 #: What a card's MATCH tab ticks a candidate row with, keyed by its BANK LINE.
 #: One token per row carrying its kind, id, reviewed figure and reviewed
@@ -74,7 +63,7 @@ _VERB_PREFIX = "verb-"
 _ROWS_PREFIX = "rows-"
 
 #: What a card carries its BANK LINE in, AS THE SCREEN SHOWED IT, which its
-#: MATCH and ADD tabs submit: one token per line carrying its id and the day the bank
+#: MATCH and ADD tabs submit: one token carrying its id and the day the bank
 #: said it was made
 #: (:class:`~app.schemas.validation.statements.ReviewedLineField`), since
 #: plan step ``bank_import:X-f6b-2`` (ruling **bank_import:R-BI14**).  The
@@ -84,20 +73,6 @@ _ROWS_PREFIX = "rows-"
 #: ``rows-``' terms.  A page drawn before this step posts no such field, and
 #: the item then names no line: fail-closed, refused by the door as an empty
 #: side rather than read off the key as a line nobody reviewed.
-#:
-#: **Read as a LIST, and that is a declared widening of what the wire
-#: admits.**  Until this step the item's line WAS the key -- one line per
-#: card, structurally -- and plan step ``bank_import:X-gn`` (a match naming a
-#: second bank line) recorded that single-line key as the one thing in its
-#: way.  The token is a list here for ``rows-``' reason (a match names N
-#: lines in the service's own shape, ruling **R-FS**), so a crafted body
-#: carrying two tokens under one key reaches the accept door as a two-line
-#: group: an act the door validates whole (sums, sides, days, the owner's own
-#: lines only, through ``load_lines``' account scope) and the screen does not
-#: yet draw.  Nothing is bounded here, because the bound would be a fence
-#: X-gn (card step#1110) deletes.  A token naming a line OTHER than the key's
-#: is the same act as ticking that line's own card, and is not refused for the
-#: same reason ``rows-`` tokens the pane did not draw are not.
 _LINE_PREFIX = "line-"
 
 #: What a card's MATCH tab carries the owner's CONSENT in, keyed by its BANK
@@ -280,8 +255,8 @@ def _what_add_was_shown(form, key: str) -> dict:
 def reconcile_creation_payload(form, key: str) -> "dict | None":
     """Return one card's ADD tab as :class:`StatementPurchaseSchema` loads it.
 
-    Two callers, one reader: :func:`reconcile_payload` for a card the owner
-    OK'd, and the list of held rows the tab asks for again when another
+    Two callers, one reader: :func:`reconcile_payload` for a card whose act is
+    ADD, and the list of held rows the tab asks for again when another
     envelope is picked, so the rows listed and the rows the door asks about
     follow from one reading of one body.
 
@@ -310,7 +285,7 @@ def reconcile_match_payload(form, key: str) -> dict:
     loads it.
 
     **Two callers, one reader**: :func:`reconcile_payload` reads it for a card
-    the owner OK'd, and the panel's own live-difference fragment reads it for
+    whose act is MATCH, and the panel's own live-difference fragment reads it for
     the card being ticked -- so the figure on screen and the figure the door
     compares against come from ONE reading of one body, which is the rule
     :func:`~app.services.statement_match.preview_hand_build` exists to keep.
@@ -320,7 +295,8 @@ def reconcile_match_payload(form, key: str) -> dict:
         key: The bank line's id, as submitted.
 
     Returns:
-        The item, carrying ``"answers"`` only where a payment was answered,
+        The item, carrying ``"line"`` only where the body names the line,
+        ``"answers"`` only where a payment was answered,
         ``"openings"`` only where an account's opening balance was, and
         ``"consent"`` only where the consent control submitted a value.
         **Omitted rather than sent as ``None``**, so the schema's own
@@ -329,10 +305,10 @@ def reconcile_match_payload(form, key: str) -> dict:
         empty control must not 400 the act over a field nobody filled in.
 
     """
-    item = {
-        "lines": form.getlist(f"{_LINE_PREFIX}{key}"),
-        "rows": form.getlist(f"{_ROWS_PREFIX}{key}"),
-    }
+    item = {"rows": form.getlist(f"{_ROWS_PREFIX}{key}")}
+    line = form.get(f"{_LINE_PREFIX}{key}")
+    if line:
+        item["line"] = line
     answers = _balance_answers(form, key)
     if answers:
         item["answers"] = answers
@@ -343,6 +319,26 @@ def reconcile_match_payload(form, key: str) -> dict:
     if consent:
         item["consent"] = consent
     return item
+
+
+def _stated_acts(form) -> "list[tuple[str, str]]":
+    """Return the act of every card Apply was told to do something with.
+
+    Args:
+        form: The request's ``MultiDict``.
+
+    Returns:
+        ``(bank line's id, act)`` as submitted, ascending by line.  A card left out sends
+        its blank act, which is none.
+    """
+    acts = {
+        name.removeprefix(_ACT_PREFIX): form[name]
+        for name in form if name.startswith(_ACT_PREFIX)
+    }
+    return [
+        (key, acts[key])
+        for key in sorted(acts, key=order_token_key) if acts[key]
+    ]
 
 
 def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
@@ -366,37 +362,29 @@ def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
     namespace are one ``hx-include`` away from being unioned into an act
     nobody assembled.  One card, one line id, everywhere.
 
-    **The OK checkbox is the consent and the VERB radio is the act**, so
-    nothing here infers an arm from an absence -- the defect that made the
-    existing-envelope arm unreachable from a browser at plan step X-f6a-3b.
-    A card OK'd on ADD with nothing chosen, or on TRANSFER with no account
-    picked, produces no item and is REPORTED rather than dropped: see the
-    second half of the return value.  *SKIP was in that list until plan step
-    ``bank_import:X-gj-4b`` lit it, and TRANSFER, with no account asked for,
-    until task#5274 of step#5047 lit it.*
+    **Each card's act is stated, so none is inferred from an absence**, the defect
+    that made the existing-envelope arm unreachable from a browser at plan step
+    X-f6a-3b.  A card on ADD with nowhere picked, or on TRANSFER with no account
+    picked, produces no item and is REPORTED rather than dropped: see the second half
+    of the return value.
 
-    **A card OK'd on a SKIP the panel rendered SHUT still produces one**, and
-    that is deliberate.  Ruling **bank_import:R-JI** shuts the verb for a line
-    a source files as paying an account the owner holds, and the tab is a
-    LABEL for a radio the browser will happily select -- so the honest answer
-    is the DOOR's refusal, quoted on the receipt in its own words, rather than
-    this reader silently dropping the item into ``ok_with_no_act``, whose
-    sentence (*without choosing what to do with them*) would be false of an
-    owner who chose.
+    **A page draws an act for each OPEN verb alone, and one that arrives for a shut
+    verb is still passed on**: the verb can have been open when the page was drawn, and
+    the door's refusal, quoted on the receipt, says why it is not now.
 
     Args:
         form: The request's ``MultiDict``.
 
     Returns:
-        ``(payload, ok_with_no_act)``.  The payload is
+        ``(payload, unacted)``.  The payload is
         ``{"matches": [...], "creations": [...], "incomes": [...],
         "skips": [...], "transfers": [...]}``, in
         ascending bank-line order through the same
         :func:`~app.schemas.validation._helpers.order_token_key` every other
         reader here uses, because the receipt this order becomes is meant to
-        read down the page.  ``ok_with_no_act`` is every submitted OK that
-        named no act at all, as the raw keys, so the screen can say which
-        cards it did nothing for instead of leaving a press unanswered.
+        read down the page.  ``unacted`` is every card whose act named nowhere to
+        go, as the raw keys, so the screen can say which cards it did nothing for
+        instead of leaving a press unanswered.
 
     """
     matches: list = []
@@ -404,9 +392,8 @@ def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
     incomes: list = []
     skips: list = []
     transfers: list = []
-    silent: list = []
-    for key in sorted(set(form.getlist(_OK_FIELD)), key=order_token_key):
-        verb = form.get(f"{_VERB_PREFIX}{key}", "")
+    unacted: list = []
+    for key, verb in _stated_acts(form):
         if verb == Verb.MATCH.value:
             matches.append(reconcile_match_payload(form, key))
             continue
@@ -419,7 +406,7 @@ def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
         if verb == Verb.TRANSFER.value:
             transfer = reconcile_transfer_payload(form, key)
             if transfer is None:
-                silent.append(key)
+                unacted.append(key)
             else:
                 transfers.append(transfer)
             continue
@@ -428,7 +415,7 @@ def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
             if verb == Verb.ADD.value else None
         )
         if creation is None:
-            silent.append(key)
+            unacted.append(key)
         elif creation["destination"] == RECORD_AS_INCOME:
             # **No destination to unpack** (ruling **bank_import:R-GW**):
             # an income row is filed against no container, so the arm the
@@ -444,7 +431,7 @@ def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":
             "matches": matches, "creations": creations, "incomes": incomes,
             "skips": skips, "transfers": transfers,
         },
-        tuple(silent),
+        tuple(unacted),
     )
 
 

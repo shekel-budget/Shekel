@@ -494,8 +494,8 @@ EVT_STATEMENT_IDENTITY_RECORDED = _register(
 
 EVT_STATEMENT_MATCHED = _register(
     "statement_matched", BUSINESS,
-    "An owner accepted that bank lines and app rows are one movement, and the "
-    "app's recorded day moved to the bank's.",
+    "An owner accepted that a bank line and app rows are one movement, and "
+    "each of them reads the bank's day.",
 )
 
 EVT_STATEMENT_MATCH_RELEASED = _register(
@@ -506,17 +506,6 @@ EVT_STATEMENT_MATCH_RELEASED = _register(
     "the release removes it and its money leaves the books with it (plan "
     "step bank_import:X-f6d-4).  ``removed_count`` is how many such rows "
     "went.",
-)
-
-EVT_STATEMENT_MATCH_LINELESS = _register(
-    "statement_match_lineless", ERROR,
-    "An accepted match names NO bank line, which the schema forbids: it "
-    "asserts nothing about a bank, so the review screen cannot render it, "
-    "while its app rows stay claimed and unmatchable.  Reaching this needs a "
-    "code defect -- one writer refuses an empty side, a foreign key refuses to "
-    "remove a line a match names, and a migration deleted the acts that "
-    "already held none -- so it is logged rather than rendered, and the row "
-    "named here is freed by deleting it.",
 )
 
 EVT_STATEMENT_LINE_SKIPPED = _register(

@@ -31,7 +31,7 @@ from tests._match_submission import a_submission
 from tests._reconcile_ticks import balance_typed_for
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, an_import
-from tests._test_helpers import an_entered_day, typed
+from tests._test_helpers import an_entered_day
 
 from ._helpers import (
     _ONE_DAY,
@@ -158,7 +158,7 @@ def _linked_here_and_paid_from_savings(seed_user, seed_periods):
     Three ordinary acts: ticked on Checking's statement, undone, which takes the
     payment and its link, then paid at $50.00 from Savings.  A link on the new
     payment would have to name a statement of Savings', and
-    ``fk_transaction_entries_reconciled_by`` refuses any other.  It was corrected
+    ``fk_financial_event_sides_in_balance`` refuses any other.  It was corrected
     to $0.00 where it is undone here, until step#6236 refused that of a ticked
     payment.
 
@@ -175,7 +175,7 @@ def _linked_here_and_paid_from_savings(seed_user, seed_periods):
     transaction_service.apply_requested_status(
         txn, transaction_service.settled_status_id(txn),
         stated=transaction_service.StatedRecord(
-            figure=typed(Decimal("50.00")), tender_account_id=savings.id,
+            figure=Decimal("50.00"), tender_account_id=savings.id,
         ),
         settle_day=an_entered_day(seed_periods[0].start_date),
     )
@@ -222,7 +222,7 @@ class TestAPaymentElsewhereTakesNoLinkOfTheRowsAccount:
         statement that showed the bill is Checking's, and the movement's own
         key holds a link to the movement's account.  Under the copy this arm
         made through ``CC-5-2`` the flush would meet
-        ``fk_transaction_entries_reconciled_by``.  The payment was on the
+        ``fk_financial_event_sides_in_balance``.  The payment was on the
         card until ruling#3227 took the card out of "Paid from".
         """
         with app.app_context():
@@ -254,7 +254,7 @@ class TestAPaymentElsewhereTakesNoLinkOfTheRowsAccount:
             settle_transaction(txn, tender_account_id=checking.id)
             db.session.commit()
             # Said here because no list ticks it: a paid bill is offered on a card's
-            # list alone.  The new tables hold it, a payment in a balance (step#6237).
+            # list alone.  The tables hold it: a payment in a balance.
             money_writer.in_balance([_payment(txn).ref], _latest_anchor(checking.id).id)
             db.session.commit()
             assert _payment(txn).side.in_balance_id is not None
@@ -328,7 +328,7 @@ class TestAPaymentElsewhereTakesNoLinkOfTheRowsAccount:
             }
             on_savings = a_scope(seed_user, savings)
             accepted = statement_match.accept_match(
-                a_submission(on_savings, lines=[savings_line], transactions=[txn]),
+                a_submission(on_savings, line=savings_line, transactions=[txn]),
                 on_savings,
             )
             db.session.commit()

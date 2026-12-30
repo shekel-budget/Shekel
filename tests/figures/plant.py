@@ -9,7 +9,7 @@ Usage, on a fresh private copy, which this writes to::
 ``OUT.json`` is written in the same form and holds the families the module speaks for, or
 ``null`` where this copy holds no record its change can be made to.
 
-Every payment and purchase is then given a new number (:func:`renumber`).
+Everything that happened is then given a new number (:func:`renumber`).
 
 Exit status: 0 written; 1 nothing written, whatever was raised, its traceback printed.
 """
@@ -25,10 +25,12 @@ from psycopg import sql
 
 from tests.figures.names import reading_text
 
-_MOVEMENTS = "budget.transaction_entries"
-#: Every column that holds a movement's id, and its table: the id itself, what the database's own
-#: keys say names it, and what names one of those.  A match names the record that takes the rest
-#: of its line by a key to its own list of members.
+#: The tables of what happened: each event, the accounts it moved through and the plans it was for.
+_WHAT_HAPPENED = (
+    "budget.financial_events", "budget.financial_event_sides", "budget.financial_event_shares",
+)
+#: Every column that holds the id of a row of one of them, and its table: the id itself, what the
+#: database's own keys say names it, and what names one of those.
 _HOLD_ONE = """
 WITH RECURSIVE holds (relation, number) AS (
     SELECT attrelid, attnum FROM pg_attribute
@@ -60,7 +62,7 @@ def main(control: Path, reading: Path, written: Path) -> None:
 
 
 def renumber(records: psycopg.Connection) -> None:
-    """Give every movement an id above every one there was, their order kept.
+    """Give every event, side and share an id above every one there was, their order kept.
 
     A step that moves them to another table numbers them again, so nothing read may rest on the
     number.  Their order is the one they were recorded in, which two purchases of one day are
@@ -68,11 +70,12 @@ def renumber(records: psycopg.Connection) -> None:
     in turn; every id still names what it named.
     """
     records.execute("SET LOCAL session_replication_role = replica")
-    (last,), = records.execute(f"SELECT max(id) FROM {_MOVEMENTS}")
-    for schema, table, column in records.execute(_HOLD_ONE, (_MOVEMENTS,)).fetchall():
-        records.execute(sql.SQL("UPDATE {table} SET {column} = {column} + %s").format(
-            table=sql.Identifier(schema, table), column=sql.Identifier(column),
-        ), (last,))
+    for held in _WHAT_HAPPENED:
+        (last,), = records.execute(f"SELECT COALESCE(max(id), 0) FROM {held}")
+        for schema, table, column in records.execute(_HOLD_ONE, (held,)).fetchall():
+            records.execute(sql.SQL("UPDATE {table} SET {column} = {column} + %s").format(
+                table=sql.Identifier(schema, table), column=sql.Identifier(column),
+            ), (last,))
 
 
 if __name__ == "__main__":

@@ -89,6 +89,7 @@ from typing import TYPE_CHECKING
 from ._accepted_view import REGISTER_LIMIT, accepted_counts, accepted_register
 from ._card_sections import (
     act_sections,
+    matches_came_back,
     skip_sections,
     to_explain_sections,
 )
@@ -99,6 +100,8 @@ from ._last_import import last_import
 from ._opened_panes import OpenedPanes, opened_panes
 from ._payment_asks import proposals_that_ask
 from ._reads import review_set
+from ._said import said_of_each_pick
+from ._sentence import listed
 from ._skipping import skipped_acts, skipped_count
 from ._transfer import transfers_came_back
 
@@ -114,6 +117,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._last_import import LastImport
     from ._reads import ReviewSet
     from ._scope import ReviewScope
+    from ._sentence import Span
 
 
 class Tab(enum.Enum):
@@ -335,7 +339,8 @@ class ReconcilePage:  # pylint: disable=too-many-instance-attributes
         opened: The MATCH panes drawn in the document
             (:class:`~._opened_panes.OpenedPanes`): the card
             ``?open=<line_id>`` named, and each match just refused for want of
-            an answer.  Every other card's pane is a fragment htmx fetches.
+            something only its owner can say.  Every other card's pane is a
+            fragment htmx fetches.
         item_choices: The card's own Interest and Fees items, as places ADD
             can put a line (:class:`~._item_lines.ItemChoice`; step#1247,
             ruling#6720), empty on an account that is no credit card, which is
@@ -375,6 +380,53 @@ class ReconcilePage:  # pylint: disable=too-many-instance-attributes
             self.hero.off_by == 0
             and self.hero.unpriced_after == 0
             and self.hero.to_explain == 0
+        )
+
+    @property
+    def picks_said(self) -> "dict[str, tuple[Span, ...]]":
+        """Return the sentence of every pick this page's cards offer (:mod:`._said`).
+
+        Asked of a page of bank lines alone (:attr:`~._cards.CardKind.is_line`): no
+        other kind of card takes a pick.
+
+        Returns:
+            Them, by what names each.
+        """
+        return said_of_each_pick(
+            (card for section in self.sections for card in section.cards),
+            self.item_choices,
+        )
+
+    def said_of_the_unpicked(
+        self, line_ids: "tuple[str, ...]",
+    ) -> "str | None":
+        """Return what the page says of cards whose button was pressed with nothing picked.
+
+        An Add with no envelope and a Transfer with no account name nothing to do, so
+        the press did nothing for them and the rest of it stands.
+
+        Args:
+            line_ids: Each such card's bank line, as the form submitted it.
+
+        Returns:
+            One sentence naming each by its merchant and day, as its card does, or ``None``
+            where this page holds no such card: a line explained elsewhere since has
+            nothing left to pick.
+        """
+        named = [
+            f"{card.line.merchant_label} ({card.line.posted_on})"
+            for section in self.sections for card in section.cards
+            if isinstance(card, LineCard) and str(card.line.line_id) in line_ids
+        ]
+        if not named:
+            return None
+        pressed = (
+            "its button was pressed" if len(named) == 1
+            else "their buttons were pressed"
+        )
+        return (
+            f"Nothing was recorded for {listed(named)}: {pressed} with nothing "
+            f"picked. Open the card and pick an envelope or an account."
         )
 
 
@@ -591,8 +643,8 @@ def reconcile_page(
             (:class:`~._came_back.FormEcho`).  Its refused ADDs and TRANSFERs
             are drawn again as they were left, a TRANSFER with what its account
             asks, which this asks of the pass (task#5524).  Each MATCH it
-            refused is drawn again where it still needs an answer
-            (:mod:`._opened_panes`).  Its ``opened`` is
+            refused is drawn again where it still waits for its owner to say
+            something (:mod:`._opened_panes`).  Its ``opened`` is
             the bank line whose MATCH pane renders IN the document
             rather than behind a fetch, with what the request's form holds
             for it (:class:`~._opened.OpenedAsk`), or ``None``.  Ruling
@@ -693,35 +745,16 @@ def reconcile_page(
     # already in hand.  :mod:`._card_sections` performs no query.
     #
     # **THIS COUNTS CARDS AND THE BADGE COUNTS LINES, and they agree because
-    # every proposal names exactly ONE line.**
-    # :func:`~._propose._one_to_one`, :func:`~._propose._groups` and
-    # :func:`~._near.near_misses` all construct ``lines=(line,)``, and
-    # :attr:`~._cards.LineCard.line` is singular -- ``proposal_card`` renders
-    # ``proposal.lines[0]``.  So a proposal naming TWO lines would render one
-    # card about the first and NO card for the second, and this figure would
-    # be one short of :func:`~._undisposed.inbox_partition`'s.
-    # **That is plan step ``bank_import:X-gn``'s to keep** -- it is the step
-    # that lets a match name a second bank line -- and the failure it would
-    # cause is the RIGHT one: a badge disagreeing with the page it links to,
-    # rather than a line silently rendering nowhere.  **It is not caught for
-    # free, and saying so is the point**: the equality is asserted by ONE case
-    # (``test_awaiting_count.TestTheCountAgreesWithTheScreenItLinksTo
-    # .test_the_badge_equals_the_page_it_links_to``) over ONE fixture, whose
-    # proposal names one line -- so ``X-gn`` owes that case a multi-line
-    # fixture or the alarm will not fire.  Counting distinct proposal LINES
-    # here instead would restore the arithmetic and hide the missing card,
-    # which is the trade plan step ``bank_import:X-gm`` exists to refuse; the
-    # opposite reading of the same premise was argued at the retired
-    # ``ReviewSet.explained_by_a_proposal``, which counted lines for a value
-    # that was a REPORT rather than a caption over cards; it went with the
-    # queue at ``bank_import:X-gi-3``, and the premise is recorded here
-    # because THIS figure still turns on it.
+    # a proposal names one line** (:attr:`~._offers.MatchProposal.line`), so
+    # each line it counts has one card.
     inbox = to_explain_sections(
         review, echo, came_back, proposals_that_ask(scope, review.proposals),
     )
     to_explain = sum(len(section.cards) for section in inbox)
 
     kind, sections = _tab_sections(scope, tab, transfers, inbox, limit)
+    opened = opened_panes(scope, review, sections, echo)
+    sections = matches_came_back(sections, opened.came_back)
     return ReconcilePage(
         tab=tab,
         # **The kind comes back FROM the builder**, so the page cannot claim a
@@ -742,7 +775,7 @@ def reconcile_page(
         # deleted (**R-HU**), whose count is the union of two tabs.
         chips=_chips(review, transfers),
         books_bound=review.bounds.books,
-        opened=opened_panes(scope, review, sections, echo),
+        opened=opened,
         counts=(
             TabCount(tab=Tab.TO_EXPLAIN, count=to_explain),
             TabCount(tab=Tab.EXPLAINED, count=counts.by_hand),

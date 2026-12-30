@@ -17,6 +17,7 @@ from decimal import Decimal
 import pytest
 from werkzeug.datastructures import MultiDict
 
+from app.enums import StatusEnum
 from app.extensions import db
 from app.services.row_valuation import settled_figure
 from tests._events import matches
@@ -94,8 +95,9 @@ class TestItComesBackAsItWasLeft:
         )
         said = page.applies(line, script=script)
 
-        assert "1 refused" in said
-        assert "a difference of +0.05." in said
+        assert "0 applied, 1 refused" in said
+        assert "Nothing was applied." in said
+        assert "a difference of +0.05. Either correct the one you know is wrong, or choose" in said
         assert not matches()
         # Open on MATCH, both rows ticked, no act stated, and nothing agreed to for him.
         assert _card(page.page, line) == (True, "match", "", [_ALLOWANCE, _SALARY], None)
@@ -140,6 +142,23 @@ class TestItComesBackAsItWasLeft:
 
         assert "they are not the same movement" in said
         assert _card(page.page, line)[0] is False
+
+
+    def test_a_press_that_applied_a_card_says_what_it_did_with_it(self, auth_client, seed_user):
+        """The control for "Nothing was applied.": a paid bill on the bank's own day moves none."""
+        day = seed_user["bootstrap_period"].start_date
+        line = a_bank_line(seed_user, an_import(seed_user), amount="-180.00", posted_on=day)
+        a_transaction(
+            seed_user, name="Electricity", amount="180.00",
+            status=StatusEnum.DONE, settled_on=day,
+        )
+        db.session.commit()
+        page = ReconcilePage(auth_client, seed_user["account"]).picks(line, "-180.00")
+        said = page.applies(line)
+
+        assert "1 applied" in said
+        assert "Everything that was applied confirmed a day you already had." in said
+        assert "Nothing was applied." not in said
 
 
 class TestWhatWasAgreedToIsAnotherFigure:
@@ -193,7 +212,12 @@ class TestTheAppsOwnSuggestion:
         db.session.commit()
         page = ReconcilePage(auth_client, seed_user["account"])
         assert self._offers(page, line) == (True, True)
-        page.picks(line, "-40.00").applies(line)
+        said = page.picks(line, "-40.00").applies(line)
+        # -45.00 less -40.00 is -5.00, and one row has one thing to do about it.
+        assert (
+            "a difference of -5.00. Tick the box to write your bank's figure to it. "
+            "Nothing was changed."
+        ) in said
 
         assert _card(page.page, line) == (True, "match", "", ["-40.00"], None)
         assert self._offers(page, line) == (False, False)

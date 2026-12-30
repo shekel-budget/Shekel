@@ -477,11 +477,11 @@ def _reject_unaccepted_difference(
             # the refusal does not mention teaches the owner that the app has
             # fewer answers than it has.  Since ``X-gp`` two of the three are
             # options of ONE control, and the sentence says so.
-            "correct the one you know is wrong, or choose what to do with "
-            "the difference: write it to the row it belongs to, or record it "
-            "as a row with no category that you can categorise later"
+            "Either correct the one you know is wrong, or choose what to do "
+            "with the difference: write it to the row it belongs to, or record "
+            "it as a row with no category that you can categorise later"
             if rows != 1
-            else "tick the box to write your bank's figure to it"
+            else "Tick the box to write your bank's figure to it"
         )
         subject = (
             f"the {rows} rows you picked come to" if rows != 1
@@ -490,7 +490,7 @@ def _reject_unaccepted_difference(
         raise ValidationError(
             f"These do not add up.  Your bank shows {sides.bank:+,.2f} and "
             f"{subject} {sides.app:+,.2f}, a difference of "
-            f"{difference:+,.2f}.  Either {remedy}." + _NOTHING
+            f"{difference:+,.2f}.  {remedy}." + _NOTHING
         )
     if accepted != difference:
         raise ValidationError(

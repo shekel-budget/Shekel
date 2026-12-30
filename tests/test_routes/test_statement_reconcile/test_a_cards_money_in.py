@@ -367,6 +367,7 @@ class TestWhatEachKindOfLineIsOffered:
         (refunded,) = all_events()
         assert share_for(refunded, envelope).amount == Decimal("-35.00")
         assert refunded.side.account_id == card.id
+        assert "as a refund in Groceries." in _said(answered.get_data(as_text=True))
 
 
 class TestTheMerchantsListSaysWhy:

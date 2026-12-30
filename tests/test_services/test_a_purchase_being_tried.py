@@ -21,8 +21,7 @@ from decimal import Decimal
 
 import pytest
 
-from app import ref_cache
-from app.enums import CardPaymentModeEnum, OneTimeAnswerEnum, TxnTypeEnum
+from app.enums import CardPaymentModeEnum, OneTimeAnswerEnum
 from app.exceptions import ForeignAccountError
 from app.extensions import db
 from app.models.account import Account
@@ -33,18 +32,17 @@ from app.services.balance_at import (
     grid_balance_view,
 )
 from app.services.cash_ledger import taken_by
-from app.services.one_time_answer import state_terms, terms_when_added
 from app.services.tried_purchase import tried_purchase
 from tests._card_payments import worked_out_payment
 from tests._card_terms import a_visa, at_29_percent, visa_earning_cash_back, visa_opened_owing
 from tests._cards import add_savings
 from tests._carried_envelopes import press_carry_forward, spend_on_payday
-from tests._events import bought, paid
-from tests._test_helpers import create_loan_account, one_off_row_of, paycheck_holding
-from tests._typed_balances import say_checking_holds, true_up_card
+from tests._events import paid
+from tests._owner_trying import TODAY, OwnerTrying
+from tests._test_helpers import create_loan_account, paycheck_holding
+from tests._typed_balances import true_up_card
 from tests._unplanned import bought_once, set_aside
 
-_TODAY = date(2026, 2, 5)
 _FEB_10 = date(2026, 2, 10)
 _FEB_13 = date(2026, 2, 13)
 _FEB_20 = date(2026, 2, 20)
@@ -86,63 +84,17 @@ def _dollars(*figures):
     return [Decimal(figure) for figure in figures]
 
 
-class _Owner:
-    """The owner on Feb 5, who tries a purchase and then makes it.
-
-    Attributes:
-        checking: His checking account, holding $1,000.00.
-        periods: His saved paychecks, payday ascending.
-    """
-
-    def __init__(self, seed_user, periods):
-        """Stand on the owner's seeded books."""
-        self._seeded = seed_user
-        self.checking = seed_user["account"]
-        self.periods = periods
-
-    def opens(self, tried=None):
-        """A read pass held at Feb 5, on what is stored now."""
-        return BalanceContext.build(self._seeded["user"].id, as_of=_TODAY, tried=tried)
-
-    def types_what_checking_holds(self, holds):
-        """Type *holds* for checking on Feb 5."""
-        say_checking_holds(self._seeded, holds, _TODAY)
+class _Owner(OwnerTrying):
+    """The owner on Feb 5, every balance of his read on every day."""
 
     def balances(self):
         """Every balance with nothing being tried, read afresh."""
         db.session.expire_all()
         return _each_day(self.opens())
 
-    def trying(self, account, amount, day, picked=None):
-        """The pass that holds a purchase of *amount* from *account* on *day*, read afresh."""
-        db.session.expire_all()
-        return self.opens(tried_purchase(account, Decimal(amount), day, self.opens(), picked))
-
     def tries(self, account, amount, day):
         """Every balance with a purchase of *amount* from *account* on *day* being tried."""
         return _each_day(self.trying(account, amount, day))
-
-    def adds(self, account, amount, day, *, is_envelope=False):
-        """The same purchase added for real, as the app's form adds it on Feb 5, still to pay."""
-        period = paycheck_holding(self.periods, day)
-        row = one_off_row_of(
-            period, name="Bought", amount=amount, is_envelope=is_envelope, due_date=day,
-            user_id=self._seeded["user"].id, account_id=account.id,
-            scenario_id=self._seeded["scenario"].id,
-            transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
-            category_id=self._seeded["categories"]["Groceries"].id,
-        )
-        state_terms(row, terms_when_added(
-            is_income=False, payday=period.start_date, today=_TODAY,
-        ))
-        db.session.commit()
-        return row
-
-    def swipes(self, card, amount):
-        """The same purchase made on *card* on Feb 5, which nobody has seen post."""
-        row = self.adds(card, amount, _TODAY, is_envelope=True)
-        bought(row, Decimal(amount), _TODAY)
-        db.session.commit()
 
 
 @pytest.fixture(name="owner")
@@ -178,7 +130,7 @@ class TestFromChecking:
 
         assert tried == owner.balances()
         assert _held(
-            tried, owner.checking, _TODAY, _feb(6), _feb(9), _FEB_10, _FEB_13,
+            tried, owner.checking, TODAY, _feb(6), _feb(9), _FEB_10, _FEB_13,
         ) == _dollars("1000.00", from_tomorrow, from_tomorrow, from_feb_10, from_feb_13)
 
     def test_in_a_paycheck_not_begun_it_is_on_top_of_unplanned(self, owner):
@@ -204,12 +156,12 @@ class TestFromChecking:
         """On top of a balance typed today too, which a purchase made after it is not in."""
         if is_typed_today:
             owner.types_what_checking_holds("1000.00")
-        tried = owner.tries(owner.checking, amount, _TODAY)
-        paid(owner.adds(owner.checking, amount, _TODAY), on=_TODAY)
+        tried = owner.tries(owner.checking, amount, TODAY)
+        paid(owner.adds(owner.checking, amount, TODAY), on=TODAY)
         db.session.commit()
 
         assert tried == owner.balances()
-        assert _held(tried, owner.checking, _feb(4), _TODAY, _feb(6)) == _dollars(
+        assert _held(tried, owner.checking, _feb(4), TODAY, _feb(6)) == _dollars(
             "1000.00", today, from_tomorrow,
         )
 
@@ -219,13 +171,13 @@ class TestFromChecking:
         That is why the purchase is no unpaid row: with $50.00 in checking today and pay
         tomorrow, the bill would read as never short.
         """
-        tried = owner.tries(owner.checking, "80.00", _TODAY)
-        owner.adds(owner.checking, "80.00", _TODAY)
+        tried = owner.tries(owner.checking, "80.00", TODAY)
+        owner.adds(owner.checking, "80.00", TODAY)
         unpaid = owner.balances()
 
         assert {
             key: (tried[key], unpaid[key]) for key in tried if tried[key] != unpaid[key]
-        } == {(owner.checking.name, _TODAY): (Decimal("920.00"), Decimal("1000.00"))}
+        } == {(owner.checking.name, TODAY): (Decimal("920.00"), Decimal("1000.00"))}
 
 
 class TestMoneySetAsideInMoreThanOneRow:
@@ -241,7 +193,7 @@ class TestMoneySetAsideInMoreThanOneRow:
         running = owner.periods[2]
         first_item, (first,) = _sets_aside(seed_user, running)
         spend_on_payday(first, "20.00")
-        first_item.archive(_TODAY)
+        first_item.archive(TODAY)
         db.session.commit()
         _item, (second,) = _sets_aside(seed_user, running, name="Surprises")
         repair = bought_once(
@@ -308,17 +260,17 @@ class TestOnACardToday:
         """
         card = visa_earning_cash_back(seed_user)
         worked_out_payment(seed_user, card, CardPaymentModeEnum.CARD_BALANCE)
-        true_up_card(card, "200.00", _TODAY)
+        true_up_card(card, "200.00", TODAY)
         without = owner.balances()
 
-        tried = owner.tries(card, "80.00", _TODAY)
+        tried = owner.tries(card, "80.00", TODAY)
         owner.swipes(card, "80.00")
 
         assert tried == owner.balances()
-        assert _held(tried, card, _feb(4), _TODAY, _feb(12), _FEB_13) == _dollars(
+        assert _held(tried, card, _feb(4), TODAY, _feb(12), _FEB_13) == _dollars(
             "0.00", "-280.00", "-280.00", "0.00",
         )
-        assert _held(tried, owner.checking, _TODAY, _feb(6), _FEB_13) == _dollars(
+        assert _held(tried, owner.checking, TODAY, _feb(6), _FEB_13) == _dollars(
             "1000.00", "780.00", "200.00",
         )
         assert _held(without, owner.checking, _feb(6), _FEB_13) == _dollars("700.00", "200.00")
@@ -330,27 +282,27 @@ class TestOnACardToday:
         on Feb 7: $1,100.00 is owed on Feb 5 and 6, and $1,075.00 from Feb 7.
         """
         card = visa_earning_cash_back(seed_user)
-        trying = owner.trying(card, "1100.00", _TODAY)
+        trying = owner.trying(card, "1100.00", TODAY)
 
         assert card_rewards(card, trying).balance == Decimal("3.00")
         tried = _each_day(trying)
         owner.swipes(card, "1100.00")
 
         assert tried == owner.balances()
-        assert _held(tried, card, _TODAY, _feb(6), _feb(7)) == _dollars(
+        assert _held(tried, card, TODAY, _feb(6), _feb(7)) == _dollars(
             "-1100.00", "-1100.00", "-1075.00",
         )
 
     def test_on_the_day_the_card_was_added_it_counts_from_the_next(self, seed_user, owner):
         """Added today owing $250.00: the $80.00 is owed from Feb 6, the first day it can be."""
-        card = visa_opened_owing(seed_user, "250.00", _TODAY)
+        card = visa_opened_owing(seed_user, "250.00", TODAY)
         db.session.commit()
 
-        tried = owner.tries(card, "80.00", _TODAY)
+        tried = owner.tries(card, "80.00", TODAY)
         owner.swipes(card, "80.00")
 
         assert tried == owner.balances()
-        assert _held(tried, card, _TODAY, _feb(6)) == _dollars("-250.00", "-330.00")
+        assert _held(tried, card, TODAY, _feb(6)) == _dollars("-250.00", "-330.00")
 
     def test_a_bill_there_today_would_have_cost_nothing(self, seed_user, owner):
         """$200.00 typed today is taken to hold a bill dated today, so it moves $0.00.
@@ -358,16 +310,16 @@ class TestOnACardToday:
         Tried, the same $80.00 is owed on every day from today.  Nothing pays this card.
         """
         card = visa_earning_cash_back(seed_user)
-        true_up_card(card, "200.00", _TODAY)
+        true_up_card(card, "200.00", TODAY)
         without = owner.balances()
 
-        tried = owner.tries(card, "80.00", _TODAY)
-        owner.adds(card, "80.00", _TODAY)
+        tried = owner.tries(card, "80.00", TODAY)
+        owner.adds(card, "80.00", TODAY)
 
         assert owner.balances() == without
         assert tried == {
             (name, day): held - Decimal("80.00")
-            if name == card.name and day >= _TODAY else held
+            if name == card.name and day >= TODAY else held
             for (name, day), held in without.items()
         }
 
@@ -427,10 +379,10 @@ class TestWhichSideItIsOn:
     """The side adding it for real would put it on, unless its owner says otherwise."""
 
     @pytest.mark.parametrize("day, picked, comes_out_of_its_paycheck", [
-        (_TODAY, None, True),
+        (TODAY, None, True),
         (_feb(12), None, True),
         (_FEB_13, None, False),
-        (_TODAY, OneTimeAnswerEnum.ON_TOP, False),
+        (TODAY, OneTimeAnswerEnum.ON_TOP, False),
         (_FEB_13, OneTimeAnswerEnum.COMES_OUT, True),
     ])
     def test_the_paycheck_it_comes_out_of(self, owner, day, picked, comes_out_of_its_paycheck):
@@ -473,7 +425,7 @@ class TestNothingElseMoves:
         before = self._stored()
 
         for account in (seed_user["account"], card):
-            owner.tries(account, "80.00", _TODAY)
+            owner.tries(account, "80.00", TODAY)
         db.session.commit()
 
         assert self._stored() == before
@@ -486,7 +438,7 @@ class TestNothingElseMoves:
         """
         plain = owner.opens()
         before = _each_day(plain)
-        trying = owner.opens(tried_purchase(owner.checking, Decimal("400.00"), _TODAY, plain))
+        trying = owner.opens(tried_purchase(owner.checking, Decimal("400.00"), TODAY, plain))
         tried = _each_day(trying)
 
         assert _held(tried, owner.checking, _feb(6)) == _dollars("600.00")
@@ -501,7 +453,7 @@ class TestNothingElseMoves:
     def test_the_budget_grid_has_no_column_for_it(self, owner):
         """A reader that files money by its row fails on it, and never leaves it out."""
         with pytest.raises(AttributeError, match="TriedPurchase"):
-            grid_balance_view(owner.checking, owner.trying(owner.checking, "80.00", _TODAY))
+            grid_balance_view(owner.checking, owner.trying(owner.checking, "80.00", TODAY))
 
 
 class TestWhatIsRefused:
@@ -509,7 +461,7 @@ class TestWhatIsRefused:
 
     def test_another_owners_account(self, owner, seed_second_user):
         """No pass folds an account of somebody else's."""
-        ours = tried_purchase(owner.checking, Decimal("80.00"), _TODAY, owner.opens())
+        ours = tried_purchase(owner.checking, Decimal("80.00"), TODAY, owner.opens())
 
         with pytest.raises(ForeignAccountError, match="given a purchase to try"):
             owner.opens(replace(ours, account=seed_second_user["account"]))
@@ -535,4 +487,4 @@ class TestWhatIsRefused:
         account = add_account(seed_user)
 
         with pytest.raises(ValueError, match="from checking or on a card"):
-            tried_purchase(account, Decimal("80.00"), _TODAY, owner.opens())
+            tried_purchase(account, Decimal("80.00"), TODAY, owner.opens())

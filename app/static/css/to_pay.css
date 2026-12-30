@@ -1,0 +1,81 @@
+/* Shekel -- the bills their owner pays by hand (step#7066, ruling#7687).
+
+   A bill its owner has to send is lit where it stands until it is paid:
+   a tint further ahead, amber to pay, red once late, dashed once sent and
+   not shown by the bank yet.  Everything else on the grid stays as quiet
+   as it was.  The class is `bill-` and the value of its state
+   (`app/services/hand_paid_bills.HandPaid`).
+
+   Loaded after grid.css: a chip's own state rule (`.txn-chip.st-done`) and
+   the one here are as specific as each other, and this one is to win. */
+
+/* ── The table's cell ──────────────────────────────────────────────── */
+
+.txn-chip.bill-ahead {
+  background-color: color-mix(in srgb, var(--shekel-warning) 14%, transparent);
+  border-color: color-mix(in srgb, var(--shekel-warning) 45%, transparent);
+}
+
+.txn-chip.bill-to-pay {
+  background-color: var(--shekel-warning);
+  border-color: var(--shekel-warning);
+}
+
+.txn-chip.bill-late {
+  background-color: var(--shekel-danger);
+  border-color: var(--shekel-danger);
+}
+
+/* The page's own ground is the one ink that reads on both fills in both
+   themes: dark on dark mode's bright amber, light on light mode's deep one. */
+.txn-chip.bill-to-pay .txn-open,
+.txn-chip.bill-to-pay .font-mono,
+.txn-chip.bill-late .txn-open,
+.txn-chip.bill-late .font-mono {
+  color: var(--shekel-page-bg);
+  font-weight: 700;
+}
+
+.txn-chip.bill-sent {
+  background-color: transparent;
+  border: 1px dashed var(--shekel-done);
+}
+
+.bill-waits {
+  color: var(--shekel-done);
+}
+
+/* Its day under the amount is what he acts on, so it takes the first ink
+   where every other caption takes the second. */
+.cell-caption.bill-words {
+  color: var(--shekel-text-primary);
+}
+
+.bill-late ~ .bill-words,
+.bill-late .bill-words {
+  color: var(--shekel-danger);
+  font-weight: 700;
+}
+
+.bill-sent ~ .bill-words,
+.bill-sent .bill-words {
+  color: var(--shekel-text-secondary);
+}
+
+/* ── A phone's line, and the Plan tab's ────────────────────────────── */
+
+.list-group-item.bill-to-pay {
+  box-shadow: inset 4px 0 0 var(--shekel-warning);
+}
+
+.list-group-item.bill-late {
+  box-shadow: inset 4px 0 0 var(--shekel-danger);
+}
+
+.list-group-item.bill-to-pay .bill-words {
+  color: var(--shekel-warning);
+}
+
+.list-group-item.bill-ahead .bill-words {
+  color: var(--shekel-text-secondary);
+}

@@ -105,6 +105,9 @@
   <link href="{{ url_for('static', filename='css/base.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/components.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/grid.css') }}" rel="stylesheet">
+  {# to_pay.css follows grid.css: its marks tie with that file's chip rules
+     and are to win (step#7066). #}
+  <link href="{{ url_for('static', filename='css/to_pay.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/dashboard.css') }}" rel="stylesheet">
   <link href="{{ url_for('static', filename='css/accounts.css') }}" rel="stylesheet">
   {# reconcile.css was accounts.css's tail (step#1035): it loads straight

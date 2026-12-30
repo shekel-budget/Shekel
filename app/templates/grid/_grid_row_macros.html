@@ -179,7 +179,7 @@ bi-{{ 'percent' if note.raises else 'piggy-bank' }}
 data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 {%- endmacro %}
 
-{% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, budgets, credit_opens_popover, payment_notes, txn_type_id, account, today, current_period_id=none, band=none) -%}
+{% macro render_row_cells(rk, periods, matched_by_row_period, entry_sums, budgets, credit_opens_popover, payment_notes, bill_marks, txn_type_id, account, today, current_period_id=none, band=none) -%}
 {#- Desktop grid row.  Emits one <tr> containing the sticky row
     label (<th scope="row">) followed by one <td class="text-end
     cell"> per visible period.  Group-header rows are emitted by
@@ -204,6 +204,11 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     `{cell_key(item): its notes}`, why a card payment asks for more or less,
     from `card_payment_notes.payment_notes_by_key`, which the cell partial
     and the two phone renderers below INDEX for a transfer's side.
+
+    `bill_marks` is a fourth, threaded the same way (step#7066):
+    `{part.key: its mark}` for each bill its owner pays by hand, from
+    `hand_paid_bills.marks_by_part`.  A bill that is not one has none, so it
+    is read with `.get`, which raises where a surface published no map.
 
     `account` is the account the grid shows: an empty cell's create URL
     names it.
@@ -262,7 +267,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 </tr>
 {%- endmacro %}
 
-{% macro render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, payment_notes, can_edit=True, id_prefix='', entry_lists=none, today=none, reopen_refusals=none) -%}
+{% macro render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, payment_notes, bill_marks, can_edit=True, id_prefix='', entry_lists=none, today=none, reopen_refusals=none) -%}
 {#- Mobile grid cards for one (rk, period) cell.
 
     Looks up the matched parts for the cell and emits one card
@@ -287,7 +292,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 -#}
 {% set matched = matched_by_row_period.get((rk.category_id, rk.template_id, rk.txn_name, period.period_id), []) %}
 {% for part in matched %}
-{{ render_one_card(rk, part, part.paycheck.period_id, entry_sums, budgets, payment_notes, can_edit, id_prefix, entry_lists, today, reopen_refusals=reopen_refusals) }}
+{{ render_one_card(rk, part, part.paycheck.period_id, entry_sums, budgets, payment_notes, bill_marks, can_edit, id_prefix, entry_lists, today, reopen_refusals=reopen_refusals) }}
 {% endfor %}
 {%- endmacro %}
 
@@ -352,7 +357,25 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 {%- if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}
 {%- endmacro %}
 
-{% macro card_heading(rk, part, entry_sums, budgets, payment_notes, id_prefix='', oob=False, is_open=False, can_edit=True) -%}
+{#- **What a bill its owner pays by hand says of itself** (step#7066, ruling#7687):
+    under its amount in the table and under its name on a phone.  The day it is due, how
+    late it is, or that it was sent; nothing where it has no due day of its own.
+
+    `mark` is its `hand_paid_bills.HandPaidMark`. -#}
+{% macro bill_words(mark) -%}
+{%- if mark.is_late %}{{ mark.days_ago }} day{{ 's' if mark.days_ago != 1 }} late
+{%- elif mark.is_sent %}sent {{ 'today' if mark.days_ago == 0 else mark.day.strftime('%-m/%-d') }}
+{%- elif mark.day is not none %}{{ mark.day.strftime('%-m/%-d') }}{% endif -%}
+{%- endmacro %}
+
+{#- The same for a title and a screen reader, which see no colour. -#}
+{% macro bill_detail(mark) -%}
+{%- if mark.is_sent %}{{ bill_words(mark) }}, your bank has not shown it yet
+{%- else %}{{ bill_words(mark) if mark.is_late else ('to pay' if mark.is_to_pay_now else 'you pay this') }}
+{%- if mark.day is not none %}, due {{ mark.day.strftime('%-m/%-d') }}{% endif %}{% endif -%}
+{%- endmacro %}
+
+{% macro card_heading(rk, part, entry_sums, budgets, payment_notes, bill_marks, id_prefix='', oob=False, is_open=False, can_edit=True) -%}
 {#- The line of a phone's card that shows before it is opened: its name, its
     marks and its figure.
 
@@ -368,6 +391,11 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
 
     can_edit: False on a companion's page, whose envelope says what is left
     where the owner's says what is spent (ruling#7349).
+
+    **A bill its owner pays by hand** (`bill_marks`, step#7066) says its day or
+    how late it is under its name, and while it is to pay carries its Paid
+    button on the line, which `mobile_grid.js` does not take for a tap on the
+    card.
 
     oob: True in the phone's read alone.  The other parameters are
     `render_one_card`'s own.
@@ -413,8 +441,12 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     {% set over_budget = es.over_budget %}
   {% endif %}
   {% set _card_id = card_dom_id(txn, id_prefix or "") %}
+  {% set mark = bill_marks.get(part.key) %}
+  {#- No Paid button on the money set aside for one-time expenses, as in the table: Paid is
+      not what closing it does (step#6129). -#}
+  {% set pays_here = mark and mark.is_to_pay_now and not line %}
   <li id="{{ _card_id | replace("card-", "card-heading-", 1) }}"{% if oob %} hx-swap-oob="true"{% endif %}
-      class="list-group-item d-flex justify-content-between align-items-center py-2 px-3 mobile-txn-card"
+      class="list-group-item d-flex justify-content-between align-items-center py-2 px-3 mobile-txn-card{% if mark %} bill-{{ mark.state.value }}{% endif %}"
       {% if opens_its_popup(txn, can_edit) %}data-txn-id="{{ txn.id }}" aria-haspopup="dialog"
       {%- elif is_leg %}data-mobile-leg="{{ txn.transfer.id }}-{{ txn.account_id }}"{% else %}data-mobile-txn-id="{{ txn.id }}"{% endif %}
       role="button" tabindex="0"
@@ -422,10 +454,12 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
       aria-expanded="{{ 'true' if is_open else 'false' }}"
       aria-controls="{{ _card_id | replace("card-", "card-expansion-", 1) }}"
       {%- endif %}
-      aria-label="{% if line %}{{ txn.name }}: {{ set_aside_detail(line, recorded) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% elif show_progress and not can_edit %}{{ txn.name }}: {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} left of{% endif %} {{ money(es.budget) }}{% elif show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}">
+      aria-label="{% if line %}{{ txn.name }}: {{ set_aside_detail(line, recorded) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% elif show_progress and not can_edit %}{{ txn.name }}: {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} left of{% endif %} {{ money(es.budget) }}{% elif show_progress %}{{ txn.name }}: {{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ txn.name }}: {{ money(display_amount) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% endif %}{% if mark %} -- {{ bill_detail(mark) }}{% endif %}">
     <span class="text-truncate me-2{% if cancelled %} text-muted{% endif %}">
       {{ rk.display_name }}
-      {% if drawn %}
+      {% if mark and mark.is_sent %}
+        <i class="bi bi-hourglass-split bill-waits ms-1 small" aria-hidden="true"></i>
+      {% elif drawn %}
         {% if drawn.is_settled %}
           <span class="badge-done ms-1">&#10003;</span>
         {% elif drawn.on_card %}
@@ -438,6 +472,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
       {% for note in notes %}
         <i class="bi {{ payment_note_icon(note) }} text-accent ms-1 small" aria-hidden="true"></i>
       {% endfor %}
+      {% if mark and bill_words(mark) %}<span class="bill-words d-block small">{{ bill_words(mark) }}</span>{% endif %}
     </span>
     {% if cancelled %}
     <span class="cancelled-word text-nowrap">{{ drawn.name }}</span>
@@ -449,13 +484,20 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     {% elif show_progress and not can_edit %}
     {{ what_is_left(es) }}
     {% else %}
-    <span class="font-mono fw-semibold text-nowrap{% if show_progress and over_budget %} text-danger{% endif %}">
+    <span class="font-mono fw-semibold text-nowrap{% if pays_here %} ms-auto{% endif %}{% if show_progress and over_budget %} text-danger{% endif %}">
       {% if show_progress %}
         {{ money(es.total, cents=false) }} / {{ money(es.budget, cents=false) }}
       {% elif not blank %}
         {{ money(display_amount, cents=false) }}
       {% endif %}
     </span>
+    {% endif %}
+    {% if pays_here %}
+    <button type="button" class="btn btn-success btn-sm btn-touch-44 text-nowrap ms-2" data-pays-now
+            hx-post="{% if is_leg %}{{ url_for('transfers.mark_done', xfer_id=txn.transfer.id) }}{% else %}{{ url_for('transactions.mark_done', txn_id=txn.id) }}{% endif %}"
+            hx-vals='{"render": "mobile_card", "card_prefix": "{{ id_prefix }}", "can_edit": "1"{% if is_leg %}, "leg_account_id": "{{ txn.account_id }}"{% endif %}}'
+            hx-target="closest .mobile-card-wrapper" hx-swap="outerHTML" hx-disabled-elt="this"
+            aria-label="Mark {{ txn.name }} paid"><i class="bi bi-check2" aria-hidden="true"></i> Paid</button>
     {% endif %}
   </li>
 {%- endmacro %}
@@ -533,7 +575,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
   </div>
 {%- endmacro %}
 
-{% macro render_one_card(rk, part, shown_in, entry_sums, budgets, payment_notes, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none, reopen_refusals=none, is_open=False) -%}
+{% macro render_one_card(rk, part, shown_in, entry_sums, budgets, payment_notes, bill_marks, can_edit=True, id_prefix='', entry_lists=none, today=none, error=none, reopen_refusals=none, is_open=False) -%}
 {#- Render exactly one mobile transaction card: `part`, what one item has in
     one paycheck.
 
@@ -666,7 +708,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
     {% if error %}
     {{ refusal_banner(error) }}
     {% endif %}
-    {{ card_heading(rk, part, entry_sums, budgets, payment_notes, id_prefix, is_open=is_open, can_edit=can_edit) }}
+    {{ card_heading(rk, part, entry_sums, budgets, payment_notes, bill_marks, id_prefix, is_open=is_open, can_edit=can_edit) }}
     {# Unified expansion -- one Bootstrap collapse holding every
        detail block (progress detail, envelope entries list, action
        button row).  Before this commit the progress and entries
@@ -741,7 +783,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
   </div>
 {%- endmacro %}
 
-{% macro render_row_static(rk, period, matched_by_row_period, entry_sums, budgets, payment_notes) -%}
+{% macro render_row_static(rk, period, matched_by_row_period, entry_sums, budgets, payment_notes, bill_marks) -%}
 {#- Mobile Plan tab static row.  Emits zero or more non-interactive
     `<li class="list-group-item">` rows, one per matched part
     for the given (rk, period) cell.  Used exclusively by the read-
@@ -811,10 +853,15 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
       its owner said comes out of a later paycheck's has used some already. -#}
   {% set es = entry_sums.get(part.key) %}
   {% set line = es if es is not none and es.set_aside else none %}
-  <li class="list-group-item d-flex justify-content-between align-items-center py-2 px-3">
+  {#- A bill its owner pays by hand says so here too, and has no Paid button: this
+      tab is read, and never pressed. -#}
+  {% set mark = bill_marks.get(part.key) %}
+  <li class="list-group-item d-flex justify-content-between align-items-center py-2 px-3{% if mark %} bill-{{ mark.state.value }}{% endif %}">
     <span class="text-truncate me-2">
       {{ rk.display_name }}
-      {% if drawn %}
+      {% if mark and mark.is_sent %}
+        <i class="bi bi-hourglass-split bill-waits ms-1 small" aria-hidden="true"></i>
+      {% elif drawn %}
         {% if drawn.is_settled %}
           <span class="badge-done ms-1">&#10003;</span>
         {% elif drawn.on_card %}
@@ -825,6 +872,7 @@ data-shown-in="{{ period_id }}" hx-vals='{"shown_in": "{{ period_id }}"}'
         <i class="bi bi-arrow-left-right text-muted ms-1 small"></i>
         {{ payment_markers(payment_notes[key]) }}
       {% endif %}
+      {% if mark and bill_words(mark) %}<span class="bill-words d-block small">{{ bill_words(mark) }}</span>{% endif %}
     </span>
     {% if line %}
     <span class="text-end text-nowrap ms-2">

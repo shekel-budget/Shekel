@@ -41,35 +41,23 @@ from tests._card_payments import payment_due, type_over_payment, worked_out_paym
 from tests._card_terms import a_visa
 from tests._cards import add_card, add_savings
 from tests._events import bought, in_balance, matched, paid, payment_of, transferred
+from tests._hand_paid_bills import monthly_bill
 from tests._reconcile_ticks import balance_typed_for
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
-    bare_expense_template,
     capture_sql_statements,
     generate_row_of,
     generate_transfer_of,
-    make_cadence_rule,
     make_expense_template,
     make_income_template,
     make_transfer_template,
-    state_template_price,
 )
-from tests.oracles.recurrence_baseline import MONTHLY
 
 _JAN_20 = date(2026, 1, 20)
 _JAN_22 = date(2026, 1, 22)
 
 #: Which of ``seed_periods`` begins on each payday.
 _FROM_JAN_2, _FROM_JAN_16, _FROM_JAN_30, _FROM_FEB_13 = range(4)
-
-
-def _monthly(seed_user, period, day, *, name="Phone", amount="50.00"):
-    """*period*'s row of a new monthly bill due on *day* of the month, ticked."""
-    template = bare_expense_template(db.session, seed_user, name)
-    template.paid_by_hand = True
-    state_template_price(template, Decimal(amount), effective_on=date(2026, 1, 2))
-    make_cadence_rule(template, MONTHLY, fires_on_day=day)
-    return generate_row_of(template, period)
 
 
 def _each_paycheck(seed_user, period, *, make=make_expense_template, **said):
@@ -114,7 +102,7 @@ def _count(seed_user, today):
 @pytest.fixture(name="phone")
 def _phone(seed_user, seed_periods):
     """The $50.00 phone due Jan 20, in the paycheck of Jan 16, paid by hand."""
-    return _monthly(seed_user, seed_periods[_FROM_JAN_16], 20)
+    return monthly_bill(seed_user, seed_periods[_FROM_JAN_16], 20)
 
 
 class TestWhenABillIsToPay:
@@ -139,7 +127,7 @@ class TestWhenABillIsToPay:
     ])
     def test_a_bill_due_late_in_its_paycheck(self, seed_user, seed_periods, today, state):
         """Due Jan 29, a week before which is Jan 22: its paycheck's first day comes sooner."""
-        rent = _monthly(seed_user, seed_periods[_FROM_JAN_16], 29, name="Rent")
+        rent = monthly_bill(seed_user, seed_periods[_FROM_JAN_16], 29, name="Rent")
 
         assert _mark(rent, today) == HandPaidMark(state, date(2026, 1, 29))
 
@@ -214,7 +202,7 @@ class TestWhatHasNoMark:
 
     def test_a_bill_of_nothing(self, seed_user, seed_periods):
         """$0.00 is to pay for nobody (ruling#7018), and is no next day either."""
-        free = _monthly(seed_user, seed_periods[_FROM_JAN_16], 20, amount="0.00")
+        free = monthly_bill(seed_user, seed_periods[_FROM_JAN_16], 20, amount="0.00")
 
         assert _mark(free, _JAN_22).state is HandPaid.LATE
         assert _marks(free, today=_JAN_22) == [None]
@@ -229,8 +217,8 @@ class TestTheCount:
     def test_they_come_by_the_day_each_is_due(self, seed_user, seed_periods):
         """On Jan 22: water is 12 days late, the phone 2, the cleaner has no day; rent is ahead."""
         _each_paycheck(seed_user, seed_periods[_FROM_JAN_16], name="Cleaner")
-        _monthly(seed_user, seed_periods[_FROM_JAN_30], 10, name="Rent")
-        _monthly(seed_user, seed_periods[_FROM_JAN_2], 10, name="Water")
+        monthly_bill(seed_user, seed_periods[_FROM_JAN_30], 10, name="Rent")
+        monthly_bill(seed_user, seed_periods[_FROM_JAN_2], 10, name="Water")
         db.session.commit()
 
         assert _count(seed_user, _JAN_22) == (["Water", "Cleaner", "Phone"], None)
@@ -238,14 +226,14 @@ class TestTheCount:
     @pytest.mark.usefixtures("phone")
     def test_with_none_to_pay_it_names_the_next_ones_day(self, seed_user, seed_periods):
         """On Jan 5 the phone of Jan 20 is ahead, and so is the rent of Feb 10: the phone's day."""
-        _monthly(seed_user, seed_periods[_FROM_JAN_30], 10, name="Rent")
+        monthly_bill(seed_user, seed_periods[_FROM_JAN_30], 10, name="Rent")
         db.session.commit()
 
         assert _count(seed_user, date(2026, 1, 5)) == ([], _JAN_20)
 
     def test_a_paid_one_leaves_it(self, seed_user, seed_periods, phone):
         """Paid on Jan 20, the count is empty; the rent of Feb 10 is what comes next."""
-        _monthly(seed_user, seed_periods[_FROM_JAN_30], 10, name="Rent")
+        monthly_bill(seed_user, seed_periods[_FROM_JAN_30], 10, name="Rent")
         paid(phone, on=_JAN_20)
 
         assert _count(seed_user, _JAN_22) == ([], date(2026, 2, 10))
@@ -278,7 +266,8 @@ class TestTheCount:
 class TestSent:
     """A bill marked Paid, until its bank shows it.  The phone, $50.00, is paid on Jan 20."""
 
-    _SENT = HandPaidMark(HandPaid.SENT, _JAN_20)
+    #: As it is drawn on Jan 22, two days on.
+    _SENT = HandPaidMark(HandPaid.SENT, _JAN_20, 2)
 
     @pytest.fixture(name="paid_phone")
     def _paid_phone(self, phone):
@@ -303,6 +292,12 @@ class TestSent:
         self._files_to(seed_user, last)
 
         assert _marks(paid_phone, today=_JAN_22) == [self._SENT if is_sent else None]
+
+    def test_it_says_how_long_ago(self, seed_user, paid_phone):
+        """On the day itself it was sent 0 days ago, which a page calls today."""
+        self._files_to(seed_user, date(2026, 1, 15))
+
+        assert _marks(paid_phone, today=_JAN_20) == [HandPaidMark(HandPaid.SENT, _JAN_20, 0)]
 
     def test_an_account_no_file_is_imported_for_never_says_it(self, paid_phone):
         """No file could show it, so it is Paid, as it has always been."""
@@ -367,7 +362,7 @@ def test_a_page_of_bills_asks_what_one_bill_asks(seed_user, seed_periods):
     def bills(names):
         """An unpaid and a sent bill for each of *names*."""
         made = [
-            _monthly(seed_user, seed_periods[_FROM_JAN_16], 20, name=f"{name} {which}")
+            monthly_bill(seed_user, seed_periods[_FROM_JAN_16], 20, name=f"{name} {which}")
             for name in names for which in ("open", "sent")
         ]
         for row in made[1::2]:

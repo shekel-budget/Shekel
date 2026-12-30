@@ -54,10 +54,10 @@ _LONGEST_THE_BANK_TAKES = timedelta(days=7)
 
 
 class HandPaid(Enum):
-    """How a bill its owner pays by hand stands."""
+    """How a bill its owner pays by hand stands: ``bill-`` and the value is its CSS class."""
 
     AHEAD = "ahead"
-    TO_PAY = "to pay"
+    TO_PAY = "to-pay"
     LATE = "late"
     SENT = "sent"
 
@@ -70,12 +70,23 @@ class HandPaidMark:
         state: How it stands.
         day: The day it is due; for one sent, the day it was paid.  ``None`` for an unpaid one
             with no day of its own (:func:`_day_of_its_own`).
-        days_late: How many days ago it was due; ``0`` unless it is late.
+        days_ago: How many days ago that was, for one late or sent; ``0`` for any other, and for
+            one sent today.
     """
 
     state: HandPaid
     day: date | None
-    days_late: int = 0
+    days_ago: int = 0
+
+    @property
+    def is_late(self) -> bool:
+        """Whether its day has passed unpaid."""
+        return self.state is HandPaid.LATE
+
+    @property
+    def is_sent(self) -> bool:
+        """Whether it is paid and its bank has not shown it."""
+        return self.state is HandPaid.SENT
 
     @property
     def is_to_pay_now(self) -> bool:
@@ -147,7 +158,7 @@ def marks_by_part(
         ``{part.key: mark}``, with nothing for a part that has none.
     """
     held, his = unpaid(ctx), [part for part in parts if _is_paid_by_hand(part.item)]
-    marks = _sent_and_not_shown(his)
+    marks = _sent_and_not_shown(his, today)
     for part in his:
         if part.unpaid_here and not has_nothing_to_pay(
             part.item, money[cell_key(part.item)].planned,
@@ -219,7 +230,9 @@ def _has_a_payment_to_make(side: UnpaidSide, ctx: BalanceContext) -> bool:
     return not has_nothing_to_pay(side.plan, money.planned)
 
 
-def _sent_and_not_shown(parts: Iterable[PlanPart]) -> dict[PartKey, HandPaidMark]:
+def _sent_and_not_shown(
+    parts: Iterable[PlanPart], today: date,
+) -> dict[PartKey, HandPaidMark]:
     """Return the mark of each paid bill among *parts* that its bank has not shown yet.
 
     **The bank has shown it** once a line of its file is matched to the payment, or its owner
@@ -229,6 +242,7 @@ def _sent_and_not_shown(parts: Iterable[PlanPart]) -> dict[PartKey, HandPaidMark
 
     Args:
         parts: Those of items paid by hand.
+        today: The owner's day.
     """
     waited_for = {
         part.key: payment for part in parts
@@ -239,7 +253,9 @@ def _sent_and_not_shown(parts: Iterable[PlanPart]) -> dict[PartKey, HandPaidMark
         for account_id in {payment.side.account_id for payment in waited_for.values()}
     }
     return {
-        key: HandPaidMark(HandPaid.SENT, payment.happened.day)
+        key: HandPaidMark(
+            HandPaid.SENT, payment.happened.day, (today - payment.happened.day).days,
+        )
         for key, payment in waited_for.items()
         if (reach := files_reach[payment.side.account_id]) is not None
         and reach < payment.happened.day + _LONGEST_THE_BANK_TAKES

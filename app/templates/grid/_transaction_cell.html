@@ -1,5 +1,5 @@
 {% from "_money_macros.html" import money %}
-{% from "grid/_grid_row_macros.html" import payment_markers, says_its_paycheck, set_aside_detail, set_aside_figure, set_aside_words %}
+{% from "grid/_grid_row_macros.html" import bill_detail, bill_words, payment_markers, says_its_paycheck, set_aside_detail, set_aside_figure, set_aside_words %}
 {# Transaction cell -- displays amount with status badge.
    Clicking anywhere in its cell but the check opens its action card.
 
@@ -39,6 +39,10 @@
                  `card_payment_notes.payment_notes_by_key`.
                  REQUIRED, and a MAP, as `credit_opens_popover` is; read for a
                  transfer's side alone, the only item that can carry one.
+     bill_marks -- `{part.key: its mark}` for each bill its owner pays by
+                 hand, from `hand_paid_bills.marks_by_part` (step#7066):
+                 amber to pay, red once late, dashed once sent.  REQUIRED,
+                 and read with `.get`, which raises where it is not published.
      shown_in -- the paycheck of the cell on the page this is drawn into.
                  The part's own, but where the item was moved in another tab
                  since the page was drawn (`_render_helpers.Drawn`).
@@ -132,8 +136,16 @@
 {% set chip_state = 'cancelled' if cancelled
    else ('done' if (drawn and drawn.is_settled)
    else ('credit' if (drawn and drawn.on_card) else 'projected')) %}
+{#- **A bill its owner pays by hand is lit, and nothing else says a day**
+    (ruling#7687, ruling#7694): every other item is its amount, its due day kept for
+    the title and the screen reader (`due_caption`, which says none where it is
+    the payday). -#}
+{% set mark = bill_marks.get(part.key) %}
+{% set due = due_caption(part) if not mark and not blank and not cancelled else none %}
+{#- On a filled chip a coloured icon is not readable, so it takes the chip's ink. -#}
+{% set on_fill = mark and mark.is_to_pay_now %}
 {% if wrap_div is defined and wrap_div %}<div id="{{ cell_dom_id(t, shown_in) }}"{% if wrap_oob is defined and wrap_oob %} hx-swap-oob="true"{% endif %} {{ says_its_paycheck(shown_in) }}>{% endif %}
-<div class="txn-chip st-{{ chip_state }}{% if error_msg %} text-danger{% elif is_conflict %} text-warning{% endif %}">
+<div class="txn-chip st-{{ chip_state }}{% if mark %} bill-{{ mark.state.value }}{% endif %}{% if error_msg %} text-danger{% elif is_conflict %} text-warning{% endif %}">
   {# Clicking the amount, or its cell beside it, opens the anchored action
      card (rebuild decision 2): grid_edit.js's delegated handler reads data-txn-id
      and fetches the transaction full-edit partial into #txn-popover,
@@ -155,7 +167,7 @@
      ONCE (polyglot audit TPLB/TPL-10).  aria-label additionally prefixes
      the txn name for screen readers, and the two conflict prefixes differ
      only in punctuation, so those stay inline. #}
-  {% set detail %}{% if line %}{{ set_aside_detail(line, recorded) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% if t.notes %} -- {{ t.notes }}{% endif %}{% elif show_progress %}{{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ money(display_amount) }}{% if recorded is not none and recorded != est_display %} (est: {{ money(est_display) }}){% endif %}{% if drawn %} -- {{ drawn.name }}{% endif %}{% if t.notes %} -- {{ t.notes }}{% endif %}{% endif %}{% endset %}
+  {% set detail %}{% if line %}{{ set_aside_detail(line, recorded) }}{% if drawn %} -- {{ drawn.name }}{% endif %}{% if t.notes %} -- {{ t.notes }}{% endif %}{% elif show_progress %}{{ money(es.total) }} / {{ money(es.budget) }} -- {% if over_budget %}{{ money(es.over) }} over{% else %}{{ money(es.left) }} remaining{% endif %} -- {{ es.count }} entr{{ 'ies' if es.count != 1 else 'y' }}{% if es.credit > 0 %} -- includes {{ money(es.credit) }} on CC{% endif %}{% else %}{{ money(display_amount) }}{% if recorded is not none and recorded != est_display %} (est: {{ money(est_display) }}){% endif %}{% if drawn %} -- {{ drawn.name }}{% endif %}{% if t.notes %} -- {{ t.notes }}{% endif %}{% endif %}{% if mark %} -- {{ bill_detail(mark) }}{% elif due %} -- due {{ due.strftime('%-m/%-d') }}{% endif %}{% endset %}
   {#- What the C key and the palette's Credit do here: the route's answer,
       `none` where Credit is not offered (task#3114). -#}
   {% set opens_popover = credit_opens_popover[key] %}
@@ -237,7 +249,9 @@
     {% endif %}
 
     {# Status badge: what is DRAWN, so a row on the card shows CC. #}
-    {% if drawn %}
+    {% if mark and mark.is_sent %}
+      <i class="bi bi-hourglass-split bill-waits ms-1" title="Your bank has not shown it yet"></i>
+    {% elif drawn %}
       {% if drawn.is_settled %}
         <span class="badge-done ms-1" aria-label="{{ drawn.name }}" data-bs-toggle="tooltip" data-bs-trigger="click focus" data-bs-title="{{ drawn.name }}">✓</span>
       {% elif drawn.on_card %}
@@ -247,12 +261,12 @@
 
     {# Transfer indicator, beside a figure #}
     {% if is_leg and not blank and not cancelled %}
-      <i class="bi bi-arrow-left-right text-muted ms-1 small" title="Transfer" aria-label="Transfer"></i>
+      <i class="bi bi-arrow-left-right{% if not on_fill %} text-muted{% endif %} ms-1 small" title="Transfer" aria-label="Transfer"></i>
     {% endif %}
 
     {# Override indicator #}
     {% if t.is_override and not cancelled %}
-      <i class="bi bi-pencil text-info ms-1 small" title="Overridden"></i>
+      <i class="bi bi-pencil{% if not on_fill %} text-info{% endif %} ms-1 small" title="Overridden"></i>
     {% endif %}
   </span>
 
@@ -284,12 +298,8 @@
   {% endif %}
 </div>
 {% if line %}{{ set_aside_words(line, recorded) }}{% endif %}
-{# Due date indicator: `grid_view_service.due_caption` says whether this item's
-   due date says anything the payday of the paycheck it is in does not, and
-   this draws the answer. #}
-{% set due = due_caption(part) %}
-{% if due and not blank and not cancelled %}
-  <small class="cell-caption d-block fs-mini">Due: {{ due.strftime('%-m/%-d') }}</small>
+{% if mark and bill_words(mark) %}
+  <small class="cell-caption bill-words d-block fs-mini">{{ bill_words(mark) }}</small>
 {% endif %}
 
 {# Envelope progress underline (cell hierarchy, audit B2): a thin bar

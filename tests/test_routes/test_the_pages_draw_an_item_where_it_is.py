@@ -107,14 +107,24 @@ def _pulse(client):
 
 
 def _desktop(client, world):
-    """Return the grid's table as ``{(item, column): what its cell says}``, today's column 0."""
+    """Return the grid's table as ``{(item, column): what its cell says}``, today's column 0.
+
+    What it says is the label a screen reader reads, which names the day it is due, and then
+    what it draws.
+    """
     said = {}
     for row in _every(parsed(_html(client, "/grid?periods=2")), "tr"):
         for column, cell in enumerate(held for held in row.children if held.tag == "td"):
             for held in cell.children:
                 named = _CELL.fullmatch(held.attributes.get("id") or "")
                 if named and int(named["row"]) in world.names:
-                    said[world.names[int(named["row"])], column] = held.text()
+                    [opener] = [
+                        one for one in _every(held, "span")
+                        if "txn-open" in (one.attributes.get("class") or "").split()
+                    ]
+                    said[world.names[int(named["row"])], column] = (
+                        f"{opener.attributes['aria-label']} | {held.text()}"
+                    )
     return said
 
 
@@ -157,7 +167,7 @@ class TestEverythingAPaycheckOn:
         In their planned column none says one, since each is due on its payday.
         """
         due = world.rent.due_date
-        caption = f"Due: {due.month}/{due.day}"
+        caption = f" -- due {due.month}/{due.day}"
         before = _desktop(auth_client, world)
 
         everything_is_one_paycheck_on(monkeypatch, world.owner_id)
@@ -165,8 +175,9 @@ class TestEverythingAPaycheckOn:
 
         assert sorted(before) == [("Groceries", 0), ("Internet", 0), ("Rent", 0)]
         assert [said for said in before.values() if caption in said] == EMPTY_LIST
+        assert [said for said in moved.values() if caption not in said] == EMPTY_LIST
         assert sorted(moved) == [("Groceries", 1), ("Internet", 1), ("Rent", 1)]
-        assert {key: said.replace(caption, "").strip() for key, said in moved.items()} == {
+        assert {key: said.replace(caption, "") for key, said in moved.items()} == {
             (name, 1): said for (name, _column), said in before.items()
         }
 
@@ -388,7 +399,7 @@ class TestOneItemDrawnAlone:
     ):
         """Rent's cell says no due day in its own paycheck, and says it in the next."""
         due = world.rent.due_date
-        caption = f"Due: {due.month}/{due.day}"
+        caption = f" -- due {due.month}/{due.day}\""
         url = f"/transactions/{world.rent.id}/cell"
         assert caption not in _html(auth_client, url)
 
@@ -422,7 +433,7 @@ class TestOneItemDrawnAlone:
             assert answer.status_code == 200
             cell = answer.get_data(as_text=True)
             assert f"${moved.amount:.0f}" in cell
-            return f"Due: {due.month}/{due.day}" in cell
+            return f" -- due {due.month}/{due.day}\"" in cell
 
         assert not says_a_day(first)
 

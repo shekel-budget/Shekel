@@ -178,16 +178,16 @@ def test_marked_paid_it_draws_its_zero_and_reverted_it_draws_blank_again(
         assert _ZERO_LABEL in reverted
 
 
-def test_a_blank_cell_draws_no_due_caption(
+def test_a_blank_cell_says_no_due_day(
     app, auth_client, seed_user, seed_periods_today,
 ):
-    """A due caption published for the $0.00 payoff is not drawn; for the $75.00 one it is.
+    """The $0.00 payoff's label says no due day; the $75.00 one's does.
 
-    A worked-out payment repeating on each statement's due date is captioned
-    with its due date (``grid_view_service.due_caption``), and with
-    nothing to pay the caption goes with the figure.  Each cell is rendered
-    with the maps the grid hands it, in a paycheck begun 10 days before the
-    payoff is due, so both have a caption to draw.
+    A worked-out payment repeating on each statement's due date says its due
+    date in its label (``grid_view_service.due_caption``; a line under the
+    amount until step#7066), and with nothing to pay the day goes with the
+    figure.  Each cell is rendered with the maps the grid hands it, in a
+    paycheck begun 10 days before the payoff is due, so both have a day to say.
     """
     with app.app_context():
         _card, (now, next_, *_) = payoffs_around_a_charge(
@@ -208,8 +208,9 @@ def test_a_blank_cell_draws_no_due_caption(
                     budgets={key: shown},
                     payment_notes={key: ()},
                     credit_opens_popover={key: None},
+                    bill_marks={},
                 )
-            return f"Due: {due.month}/{due.day}" in html
+            return f" -- due {due.month}/{due.day}\"" in html
 
         assert (drawn(now, _ZERO), drawn(next_, Decimal("75.00"))) == (False, True)
 

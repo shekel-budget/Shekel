@@ -44,6 +44,7 @@ from app.services import transfer_service
 from app.services.amount_ownership import derived_ownership
 from app.services.one_time_transfer import (
     OneTimeTransferToPlace,
+    SaidOnItsForm,
     free_name,
     place_one_time_transfer,
     remove_one_time_transfer,
@@ -143,7 +144,9 @@ class TestWhatTheProducerMints:
             savings = _savings(seed_user)
             period = _period(seed_user, seed_periods_today, 5)
             ticked = _place(
-                seed_user, _spec(seed_user, savings, name="Ticked", paid_by_hand=True), period,
+                seed_user,
+                _spec(seed_user, savings, name="Ticked", said=SaidOnItsForm(paid_by_hand=True)),
+                period,
             )
             unsaid = _place(seed_user, _spec(seed_user, savings), period)
             db.session.commit()

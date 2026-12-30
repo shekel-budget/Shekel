@@ -2,6 +2,7 @@
 {% from "_match_macros.html" import line_figures, other_items, padlock, undo_the_match %}
 {% from "_opening_question.html" import opening_in_popup %}
 {% from "_paid_item_macros.html" import matched_note_id, plan_facts, transfer_undo_question, undo_control %}
+{% from "transfers/_goal_box_macros.html" import goal_boxes_in_the_popup %}
 {# The body of a PAID transfer's popover (step#6229, the panel of
    ruling#6495), included by ``transfers/_transfer_full_edit.html`` in place of
    the planned transfer's body, and reading that popover's context.  The
@@ -137,6 +138,10 @@ Matched to the bank's {% for match in undo.matches %}{{ line_figures(match, sign
   {% endif %}
   {% endif %}
   {% endfor %}
+
+  {# A bank line gives the amount and the day, and not what the money was for, so a matched
+     one's goal is open too (step#7072). #}
+  {{ goal_boxes_in_the_popup(xfer, goal_boxes, is_paid=true) }}
 
   <button class="btn btn-sm btn-link p-0 mb-2 txn-card-more-toggle"
           type="button" data-bs-toggle="collapse"

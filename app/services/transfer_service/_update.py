@@ -48,6 +48,10 @@ from app.services.transfer_service._endpoints import (
     _apply_endpoint_move,
     _resolve_endpoints,
 )
+from app.services.transfer_service._goal_sides import (
+    restate_definition_goals,
+    write_goals,
+)
 from app.services.transfer_service._opening_question import mark_as_moved
 from app.services.transfer_service._placed import (
     re_place_the_date,
@@ -577,8 +581,10 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False)
     restate_definition_price(
         transfer, updates, placed=placed, due=day_left.shown,
     )
-    # And its changed category files its definition and every transfer of it.
+    # And its changed category files its definition and every transfer of it, and its
+    # changed goals are its definition's.
     refile_definition(transfer, updates, placed=placed)
+    restate_definition_goals(transfer, updates, placed=placed)
 
     # The AMOUNT's own refusal, ahead of the first write
     # (:func:`~._amount.grade_amount_ownership`).
@@ -613,6 +619,7 @@ def _apply_transfer_updates(transfer_id, user_id, updates, *, settle_only=False)
     # payment set as the transfers INTO it, as they stand.  (Its stored ledger
     # was re-synced after the move until task#3075 deleted that.)
     _apply_endpoint_move(transfer, endpoints)
+    write_goals(transfer, updates)
 
     # ── WHO OWNS the transfer's figure ─────────────────────────────
     # Asked exactly when the caller STATED an ownership.  It used to fire on
@@ -831,6 +838,12 @@ def update_transfer(transfer_id, user_id, **kwargs):
         category_id    -- New category for the transfer; a PLACED one's goes
                           to its definition and every transfer of it
                           (:func:`._placed.refile_definition`).
+        from_goal_split_id, to_goal_split_id -- Which goals of the account the money
+                          leaves, and of the one it goes to, it is for (step#7072): a
+                          split of that account (:func:`app.services.goal_splits.split_for`),
+                          or ``None`` for the goal that has the rest.  A PLACED one's go to
+                          its definition too (:mod:`._goal_sides`).  A change of account
+                          stating none lets the old account's go.
         name           -- New display name for the transfer.
         notes          -- New notes for the transfer.
         figure         -- What MOVED, as the transfer popover's Actual box states it

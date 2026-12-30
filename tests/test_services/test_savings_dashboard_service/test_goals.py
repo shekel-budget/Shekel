@@ -282,12 +282,15 @@ class TestIncomeRelativeGoalDashboard:
             gd = result["goal_data"][0]
             # ``start_owed`` since plan step credit_card:CC-5-5d (a debt goal's
             # start, read by ``savings/_debt_goal.html``), with the developer's
-            # rule-5 confirmation (2026-09-23).
+            # rule-5 confirmation (2026-09-23).  ``account_goals`` since
+            # step#7072, by ruling#7655 (its 1A, 2026-12-29): the bar over the
+            # goals of one account, read by ``savings/dashboard.html`` and the
+            # budget dashboard's tracks.
             assert {f.name for f in fields(gd)} == {
                 "goal", "current_balance", "progress_pct", "remaining_periods",
                 "required_contribution", "resolved_target",
                 "income_descriptor", "has_salary_data", "trajectory",
-                "monthly_contribution", "start_owed",
+                "monthly_contribution", "start_owed", "account_goals",
             }
             assert not hasattr(gd, "goal_mode_id"), (
                 "the goal's mode is read through ``gd.goal``; a copy of it here "

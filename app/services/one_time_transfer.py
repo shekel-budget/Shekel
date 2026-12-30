@@ -77,6 +77,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from typing import NamedTuple
 
 from app import ref_cache
 from app.enums import AmountSourceEnum, StatusEnum
@@ -86,6 +87,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import template_amount_service, transfer_service
 from app.services.amount_ownership import derived_ownership
+from app.services.goal_splits import SideGoals
 from app.services.pay_calendar import DerivedPeriod
 
 
@@ -95,6 +97,22 @@ _FIRST_NUMBERED: int = 2
 The definition holding the bare name is the first of its name, so the next
 is the second: ``Card payment``, then ``Card payment (2)``.
 """
+
+
+class SaidOnItsForm(NamedTuple):
+    """What the Transfers page's form asks of a one-time transfer, and no other door does.
+
+    The Transfer button on a bank line and the card page's payment toward a statement have
+    neither question, so what they make holds the answers of a form nobody touched.
+
+    Attributes:
+        paid_by_hand: Whether the owner said that they send it themselves.
+        goals: Which goals of each account it is for, each side a split of that account
+            (:func:`app.services.goal_splits.split_for`); none where nobody said.
+    """
+
+    paid_by_hand: bool = False
+    goals: SideGoals = SideGoals()
 
 
 @dataclass(frozen=True)
@@ -125,8 +143,7 @@ class OneTimeTransferToPlace:
         amount: What it moves, the definition's first price.
         category_id: What the money is, or ``None``: the column is nullable,
             and the page's schema requires one.
-        paid_by_hand: Whether the owner said, on the page's form, that they send it
-            themselves.  The two doors with no such box leave it at no.
+        said: What the page's form alone asks (:class:`SaidOnItsForm`).
     """
 
     user_id: int
@@ -135,7 +152,7 @@ class OneTimeTransferToPlace:
     name: str
     amount: Decimal
     category_id: int | None
-    paid_by_hand: bool = False
+    said: SaidOnItsForm = SaidOnItsForm()
 
 
 def _name_is_taken(user_id: int, name: str) -> bool:
@@ -256,7 +273,8 @@ def place_one_time_transfer(
         newest_to_account_id=spec.to_account_id,
         category_id=spec.category_id,
         name=spec.name,
-        paid_by_hand=spec.paid_by_hand,
+        paid_by_hand=spec.said.paid_by_hand,
+        **spec.said.goals._asdict(),
     )
     db.session.add(definition)
     db.session.flush()
@@ -277,6 +295,7 @@ def place_one_time_transfer(
             occurs_on=due_date,
             on_card_from=on_card_from,
             series_number=template_amount_service.current_series(definition),
+            **spec.said.goals._asdict(),
         ),
     )
 

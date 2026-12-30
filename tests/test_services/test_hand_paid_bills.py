@@ -33,7 +33,11 @@ from app.services.hand_paid_bills import (
     marks_by_part,
     to_pay_now,
 )
-from app.services.one_time_transfer import OneTimeTransferToPlace, place_one_time_transfer
+from app.services.one_time_transfer import (
+    OneTimeTransferToPlace,
+    SaidOnItsForm,
+    place_one_time_transfer,
+)
 from app.services.pay_calendar import calendar_for
 from app.services.plan_parts import plan_parts
 from app.services.transfer_legs import side_legs
@@ -73,7 +77,7 @@ def _one_time_transfer(seed_user, savings, period, *, due_date):
         OneTimeTransferToPlace(
             user_id=seed_user["user"].id, from_account_id=seed_user["account"].id,
             to_account_id=savings.id, name="Roof fund", amount=Decimal("80.00"),
-            category_id=None, paid_by_hand=True,
+            category_id=None, said=SaidOnItsForm(paid_by_hand=True),
         ),
         calendar_for(seed_user["user"].id).period_by_id(period.id),
         scenario_id=seed_user["scenario"].id, due_date=due_date,

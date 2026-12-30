@@ -138,6 +138,13 @@ class SavingsGoalCreateSchema(BaseSchema):
         places=2, as_string=True,
         validate=validate.Range(min=Decimal("0"), min_inclusive=False),
     )
+    # What it has of its account from the start (step#7072), out of the goal
+    # that has the rest there; the goal door says how much that can be.
+    starts_with = fields.Decimal(
+        load_default=None, allow_none=True,
+        places=2, as_string=True,
+        validate=validate.Range(min=0),
+    )
     goal_mode_id = RowId(load_default=1)
     income_unit_id = RowId(load_default=None, allow_none=True)
     income_multiplier = fields.Decimal(
@@ -154,6 +161,28 @@ class SavingsGoalCreateSchema(BaseSchema):
         field's ``load_default=1``).
         """
         _validate_goal_mode_consistency(data, data.get("goal_mode_id", 1))
+
+
+class GoalMoneyMoveSchema(BaseSchema):
+    """Validates POST data for moving money between two goals of one account (step#7072).
+
+    An empty goal is the money no goal has.  Which goals there are, and what each has, is
+    :func:`app.services.goal_money_acts.move`'s to judge.
+    """
+
+    @pre_load
+    def strip_empty_strings(self, data, **_kwargs):
+        """Drop empty inputs; map empties on nullable fields to None."""
+        return _normalize_empty_inputs(self, data)
+
+    amount = fields.Decimal(
+        required=True, places=2, as_string=True,
+        validate=validate.Range(min=Decimal("0"), min_inclusive=False),
+    )
+    from_goal_id = RowId(load_default=None, allow_none=True)
+    to_goal_id = RowId(load_default=None, allow_none=True)
+    # Which goals the account had, and each one's version, as the form was drawn.
+    goals_version = fields.String(required=True)
 
 
 class SavingsGoalUpdateSchema(BaseSchema):
@@ -189,6 +218,9 @@ class SavingsGoalUpdateSchema(BaseSchema):
         places=2, as_string=True, allow_none=True,
         validate=validate.Range(min=Decimal("0"), min_inclusive=False),
     )
+    # Whether it has everything in its account that no other goal has
+    # (step#7072).  Absent asks for no change.
+    takes_the_rest = fields.Boolean()
     # No ``is_active``: deleting a goal is the only thing that writes it
     # (plan step credit_card:CC-5-5d).  An edit that could re-activate a
     # deleted goal would bring it back on an account whose type changed while

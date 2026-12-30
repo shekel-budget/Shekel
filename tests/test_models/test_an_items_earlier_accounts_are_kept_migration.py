@@ -23,6 +23,10 @@ from tests._test_helpers import (
 )
 
 _MIGRATION = load_migration_module("c8f2a6d1e457_an_items_earlier_accounts_are_kept.py")
+#: The later one that says which goals a transfer was for beside its two accounts (step#7072).
+_THE_GOALS = load_migration_module(
+    "d3b8f1a6c274_a_savings_accounts_goals_divide_its_money.py",
+)
 _TABLES = ("bill_ended_accounts", "transfer_ended_accounts")
 
 
@@ -75,7 +79,11 @@ def _items_stored():
 
 @pytest.mark.usefixtures("bill_id")
 def test_the_round_trip():
-    """Down leaves neither table and up makes both again, and no item moves either way."""
+    """Down leaves neither table and up makes both again, and no item moves either way.
+
+    Asked at this revision's own schema, so the later one's columns go first.
+    """
+    run_migration_callable(_THE_GOALS.downgrade, db.session)
     shapes = [_shape(name) for name in _TABLES]
     stored = _items_stored()
     assert [len(items) for items in stored] == [1, 1]

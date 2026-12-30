@@ -346,9 +346,7 @@ def _reconcile_context(account, scope, tab, answer: _Answer, opened) -> dict:
         ),
         # The picker the NEW-ENVELOPE arm needs.  Loaded here rather than
         # inside the page model because it is not a fact about the statement:
-        # it is what any create form on this account offers, and
-        # ``list_active_categories`` is the ordering every category picker in
-        # the app already shares.
+        # it is what any create form on this account offers.
         "categories": list_active_categories(scope.owner_id),
         "outcome": None if answer.outcome is None else answer.outcome.batch,
         "offers": () if answer.outcome is None else answer.outcome.offers,

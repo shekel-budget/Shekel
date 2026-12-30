@@ -9,6 +9,7 @@ opens on its first line, A to Z (Decision 5).  The new transfer's two accounts w
 until ruling#6729 chose what each opens on.  An edit form opens on what is stored.
 """
 
+import re
 from decimal import Decimal
 
 import pytest
@@ -25,6 +26,7 @@ from tests._ledger_rows import a_transaction
 from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import (
     create_account_of_type,
+    create_transfer,
     make_investment_account,
     make_salary_profile,
 )
@@ -247,3 +249,138 @@ def test_a_new_category_is_filed_under_the_group_shown(auth_client, seed_user):
 
     assert box.opens_on == "aardvarks"
     assert rendered_form_controls(page, "/categories")["group_name"] == ["aardvarks"]
+
+
+#: Categories an owner added after the seeded ones, as ``(group, item)``.  By byte, "aardvarks"
+#: would come after every other group and "gas" after every other item of Home.
+_ADDED = (("Home", "gas"), ("Zoo", "Ticket"), ("aardvarks", "Feed"), ("Auto", "bumper"))
+#: Those and the seeded five, as every list of categories reads.
+_CATEGORIES = [
+    "aardvarks: Feed", "Auto: bumper", "Auto: Car Payment", "Credit Card: Payback",
+    "Family: Groceries", "Home: gas", "Home: Rent", "Income: Salary", "Zoo: Ticket",
+]
+
+
+@pytest.fixture(name="filed")
+def _filed(request, seed_user):
+    """An owner whose categories mix capitals, and what each page that lists them needs.
+
+    Returns:
+        The seeded categories by item, and the ids the pages below are asked for by: ``account``,
+        a one-time ``expense``, a ``transfer``, and a ``line`` of the bank's with its
+        ``merchant``.
+    """
+    period = request.getfixturevalue("seed_periods_today")[0]
+    db.session.add_all(
+        Category(user_id=seed_user["user"].id, group_name=group, item_name=item)
+        for group, item in _ADDED
+    )
+    line = a_bank_line(
+        seed_user, an_import(seed_user), amount="-54.12", merchant="Food Lion",
+        posted_on=period.start_date,
+    )
+    expense = a_transaction(
+        seed_user, name="Vet", amount="80.00", template=False, period=period,
+    )
+    transfer = create_transfer(
+        seed_user, seed_user["account"], add_savings(seed_user, "Rainy Day"), period,
+    )
+    db.session.commit()
+    return {
+        "account": seed_user["account"].id, "expense": expense.id, "transfer": transfer.id,
+        "line": line.id, "merchant": line.merchant_id, **seed_user["categories"],
+    }
+
+
+class TestTheOwnersCategories:
+    """Every list of categories reads A to Z by the words it draws (step#1928)."""
+
+    @pytest.mark.parametrize("url, name", [
+        ("/templates/new", "category_id"),
+        ("/templates/unplanned/new", "category_id"),
+        ("/transfers/new", "category_id"),
+        ("/grid", "category_id"),
+        ("/transactions/{expense}/full-edit", "category_id"),
+        ("/transfers/{transfer}/full-edit", "category_id"),
+        ("/accounts/{account}/statements/reconcile", "category_id-{line}"),
+        ("/accounts/{account}/statements/merchants?edit={merchant}", "rule_category-{merchant}"),
+    ])
+    def test_a_dropdown_of_them(self, auth_client, filed, url, name):
+        """Each form's list, under its "choose one" line where it has one."""
+        box = _dropdown(auth_client, url.format(**filed), name.format(**filed))
+        placeholders = [line.text for line in box.lines if line.attributes.get("value") == ""]
+        assert box.words == placeholders + _CATEGORIES
+
+    def test_what_a_merchants_deposits_are(self, auth_client, filed):
+        """The merchant's own list, whose lines each open with the same word."""
+        box = _dropdown(
+            auth_client,
+            f"/accounts/{filed['account']}/statements/merchants?edit={filed['merchant']}",
+            f"rule-{filed['merchant']}",
+        )
+        assert [line.text for line in box.lines if line.group == (
+            "Money coming IN from this merchant"
+        )] == [f"income: {name}" for name in _CATEGORIES]
+
+    @pytest.mark.parametrize("name, words", [
+        ("rule-{merchant}", "income: Family: Groceries -- archived"),
+        ("rule_category-{merchant}", "Family: Groceries -- archived"),
+    ])
+    def test_a_merchants_archived_category_stands_among_them(
+        self, auth_client, seed_user, filed, name, words,
+    ):
+        """Archived since it was answered, it keeps its place and stays the one chosen.
+
+        Unchosen, the box would open on its first line, and a Save would restate the merchant
+        (step#6377's Decision 8).
+        """
+        groceries = filed["Groceries"].id
+        a_rule(seed_user, "Food Lion", **(
+            {"income_category_id": groceries} if words.startswith("income")
+            else {"envelope_name": "Food", "category_id": groceries}
+        ))
+        db.session.get(Category, groceries).is_active = False
+        db.session.commit()
+
+        box = _dropdown(
+            auth_client,
+            f"/accounts/{filed['account']}/statements/merchants?edit={filed['merchant']}",
+            name.format(**filed),
+        )
+        place = box.words.index(words)
+        assert box.words[place - 1].endswith("Credit Card: Payback")
+        assert box.words[place + 1].endswith("Home: gas")
+        assert box.opens_on == words
+
+    def test_an_items_archived_category_stands_among_them(self, auth_client, filed):
+        """The popup of an expense whose category is archived lists it where its name sorts."""
+        db.session.get(Category, filed["Groceries"].id).is_active = False
+        db.session.commit()
+
+        box = _dropdown(
+            auth_client, f"/transactions/{filed['expense']}/full-edit", "category_id",
+        )
+        assert box.words == _CATEGORIES
+        assert box.opens_on == "Family: Groceries"
+
+    @pytest.mark.usefixtures("filed")
+    def test_the_settings_page(self, auth_client):
+        """Its groups, each group's items and the archived list."""
+        for name in ("Rent", "Car Payment", "gas"):
+            Category.query.filter_by(item_name=name).one().is_active = False
+        db.session.commit()
+
+        page = auth_client.get("/settings?section=categories").get_data(as_text=True)
+        assert re.findall(r"category-group-header\">([^<]+)<", page) == [
+            "aardvarks", "Auto", "Credit Card", "Family", "Income", "Zoo",
+        ]
+        assert re.findall(r"<td>([^<]+)</td>\s*<td>([^<]+)</td>", page) == [
+            ("Auto", "Car Payment"), ("Home", "gas"), ("Home", "Rent"),
+        ]
+
+    @pytest.mark.usefixtures("filed")
+    def test_a_groups_items_on_the_settings_page(self, auth_client):
+        """Two items of one group, the later one beginning with a small letter."""
+        page = auth_client.get("/settings?section=categories").get_data(as_text=True)
+        auto = page.split('category-group-header">Auto<')[1].split("category-group-header")[0]
+        assert auto.index("bumper") < auto.index("Car Payment")

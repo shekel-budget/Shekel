@@ -277,7 +277,7 @@ under <strong>{{ add.income_category }}</strong>.
            misclassification nobody chose.  The service refuses a new envelope
            stated by halves. #}
         <option value=""{% if not minted %} selected{% endif %}>-- choose a category --</option>
-        {% for category in categories %}
+        {% for category in categories|sort(attribute='display_name') %}
         <option value="{{ category.id }}"{% if minted and minted.category_id == category.id %} selected{% endif %}>{{ category.display_name }}</option>
         {% endfor %}
       </select>

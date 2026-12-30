@@ -7,9 +7,9 @@
   <select name="category_id" id="xfer-category-{{ xfer.id }}"
           class="form-select form-select-sm">
     <option value="">-- None --</option>
-    {% for cat in categories %}
+    {% for cat in categories|sort(attribute='display_name') %}
     <option value="{{ cat.id }}" {{ 'selected' if xfer.category_id == cat.id else '' }}>
-      {{ cat.group_name }}: {{ cat.item_name }}
+      {{ cat.display_name }}
     </option>
     {% endfor %}
   </select>

@@ -24,7 +24,11 @@
      small -- the popup's size.
      only_for -- the id of the list of accounts it is shown for one choice of, or none.
      shown -- whether it is in view as drawn.
-     note  -- the words under it, or none. #}
+     note  -- the words under it, or none.
+
+   Each change still to come of a repeat's goals (`box.planned`) is listed under it, and only
+   there do the goals have a start of their own: with none planned, today's are every later
+   day's, so a day could say nothing the amount's does not. #}
 {% macro _goal_box(id, side, account_id, box, asks, small=false, only_for=none, shown=true, note=none) %}
 {% set its = side ~ '_goal' %}
 <fieldset class="mb-{{ '2' if small else '3' }}{{ '' if shown else ' d-none' }}" data-goal-box
@@ -63,6 +67,19 @@
   </fieldset>
   {% if note %}
   <div class="form-text" id="{{ id }}-note">{{ note }}</div>
+  {% endif %}
+  {% if box.planned %}
+  <ul class="list-unstyled small mt-2 mb-2">
+    {% for change in box.planned %}
+    <li><strong>Planned from {{ change.starts.strftime('%b %-d, %Y') }}:</strong> {{ change.says }}.</li>
+    {% endfor %}
+  </ul>
+  <label class="form-label" for="{{ id }}-starts">Goals start on <small class="text-muted">(optional)</small></label>
+  <input type="date" class="form-control" id="{{ id }}-starts" name="{{ its }}_starts-{{ account_id }}"
+         aria-describedby="{{ id }}-starts-help">
+  <div class="form-text" id="{{ id }}-starts-help">
+    To change a planned one, or take it back, pick the goals you want above and enter its day here. Otherwise leave this blank: what you pick holds until the next planned change.
+  </div>
   {% endif %}
 </fieldset>
 {% endmacro %}

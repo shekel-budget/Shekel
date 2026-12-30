@@ -22,7 +22,6 @@ is not the account's.  Flask-isolated like the rest of the package; nothing is f
 """
 
 from collections.abc import Mapping
-from datetime import date
 
 from app.extensions import db
 from app.models.transfer import Transfer
@@ -35,6 +34,7 @@ from app.services.definition_accounts import (
 )
 from app.services.definition_goals import (
     DefinitionSays,
+    GoalsChange,
     goals_followed,
     goals_left_by,
     goals_of,
@@ -73,19 +73,18 @@ def _those_it_speaks_for(definition: TransferTemplate) -> list[Transfer]:
 
 def write_definition_sides(
     definition: TransferTemplate, accounts: ByDay[MoneyAccounts],
-    stated: Mapping[str, object], *, of: MoneyAccounts, starts: date | None,
+    changes: Mapping[str, GoalsChange], *, of: MoneyAccounts,
 ) -> None:
     """Write a save's accounts and goals onto *definition*, its transfers' goals with them.
 
     Args:
         definition: The definition, before any write of either.  Written through the ORM.
         accounts: See :func:`~app.services.definition_goals.goals_left_by`, which works out the
-            goals, as the three below are.
-        stated: See there.
+            goals, as the two below are.
+        changes: See there.
         of: See there.
-        starts: See there.
     """
-    goals = goals_left_by(definition, accounts, stated, of=of, starts=starts)
+    goals = goals_left_by(definition, accounts, changes, of=of)
     _hand_goals_on(definition, accounts, goals)
     write_accounts(definition, accounts, goals)
 
@@ -138,12 +137,12 @@ def restate_definition_goals(
         return
     definition = xfer.template
     named = goals_of(definition).on(xfer.day_off_a_card)
-    stated = {
-        side: updates[side] for side in SideGoals._fields
+    changes = {
+        side: GoalsChange(updates[side]) for side in SideGoals._fields
         if side in updates and updates[side] != getattr(named, side)
     }
-    if not stated or xfer not in _those_it_speaks_for(definition):
+    if not changes or xfer not in _those_it_speaks_for(definition):
         return
     write_definition_sides(
-        definition, accounts_of(definition), stated, of=accounts_on(xfer), starts=None,
+        definition, accounts_of(definition), changes, of=accounts_on(xfer),
     )

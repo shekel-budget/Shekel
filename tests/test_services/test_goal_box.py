@@ -21,6 +21,7 @@ from app.services.goal_box import (
     box_of,
     goal_boxes,
     goals_stated,
+    in_words,
     refuse_goals_over_its_price,
 )
 from app.services.goal_splits import PartWanted, parts_named
@@ -119,6 +120,33 @@ class TestTheBox:
 
         assert box.all_to is None and not box.parts
         assert split.left_to is None and split.parts == (_part(savings.roof, "50.00"),)
+
+
+class TestInWords:
+    """What the form's list of planned changes says of each."""
+
+    def test_one_goals(self, savings):
+        """All of it, whether the split says so or it is Emergency Fund's by naming nothing."""
+        assert in_words(box_of(savings[1:], ())) == "all of it for Emergency Fund"
+        assert in_words(box_of(savings[1:], [_part(savings.roof)])) == "all of it for Roof"
+
+    def test_split(self, savings):
+        """Each amount by its goal's name, in the order the form lists them, then the rest."""
+        named = [
+            _part(savings.roof, "1250.00"), _part(savings.homeschool, "50.5"),
+            _part(savings.emergency),
+        ]
+
+        assert in_words(box_of(savings[1:], named)) == (
+            "$50.50 for Homeschool, $1,250.00 for Roof and what is left for Emergency Fund"
+        )
+
+    def test_where_no_goal_has_everything_else(self, savings):
+        """All of it, or what a split leaves, is no goal's."""
+        split = box_of(savings[2:], [_part(savings.roof, "50.00")])
+
+        assert in_words(box_of(savings[2:], ())) == "no goal"
+        assert in_words(split) == "$50.00 for Roof and what is left for no goal"
 
 
 class TestWhichAccountsHaveOne:

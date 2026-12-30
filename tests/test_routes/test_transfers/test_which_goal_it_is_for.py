@@ -13,8 +13,11 @@ from typing import NamedTuple
 
 import pytest
 
+from app import ref_cache
+from app.enums import RecurrenceUnitEnum
 from app.extensions import db
 from app.models.account import Account
+from app.models.pay_period import PayPeriod
 from app.models.savings_goal import SavingsGoal
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
@@ -29,7 +32,12 @@ from tests._form_controls import enabled_form_controls, press
 from tests._goal_splits import a_goal, a_named_goal, a_split, goal_fields, parts_by_name
 from tests._held_clock import signed_in_on
 from tests._other_user_fixtures import add_other_owner
-from tests._recurring_items import empty_savings, recurring_item, row_answering
+from tests._recurring_items import (
+    empty_savings,
+    price_read_at,
+    recurring_item,
+    row_answering,
+)
 from tests._settle_days import undo_payment
 from tests._test_helpers import (
     create_loan_account,
@@ -38,6 +46,7 @@ from tests._test_helpers import (
     rebuild_calendar,
 )
 from tests.oracles.recurrence_baseline import MONTHLY
+from tests.test_routes._row_cards import one_time_transfer
 
 _JAN_8, _FEB_8, _APR_8 = date(2026, 1, 8), date(2026, 2, 8), date(2026, 4, 8)
 _GONE = as_flashed("A goal picked here no longer exists, so nothing was saved.").decode()
@@ -260,6 +269,150 @@ class TestTheRepeatsEdit:
 
         assert _GONE in page
         assert _is_called(world, "Rent")
+
+
+class TestAPlannedChange:
+    """A change of the repeat's goals that waits for its day (a Decision on the card)."""
+
+    @pytest.fixture(name="planned", autouse=True)
+    def _planned(self, auth_client, world):
+        """$250.00 with $50.00 for Homeschool now, and $300.00 with $100.00 from Mar 1."""
+        save_edit(auth_client, world.repeat, **_split(world, "50.00"))
+        save_edit(
+            auth_client, world.repeat, amount="300.00", effective_from="2026-03-01",
+            **_split(world, "100.00"),
+        )
+
+    @staticmethod
+    def _starts(world, day):
+        """The goals' own day, typed."""
+        return {f"to_goal_starts-{world.savings.id}": day}
+
+    @staticmethod
+    def _homeschools(world):
+        """What Homeschool gets of February's, March's and May's."""
+        return [
+            str(for_it["Homeschool"])
+            for for_it in _named_by_day(world, _FEB_8, date(2026, 3, 8), date(2026, 5, 8))
+        ]
+
+    def test_the_form_shows_todays_and_lists_it(self, auth_client, world):
+        """As its Amount box opens on today's $250.00, and its history lists the $300.00."""
+        page = auth_client.get(f"{edit_door(world.repeat)}/edit").get_data(as_text=True)
+
+        drawn = enabled_form_controls(page, edit_door(world.repeat))
+        prefix = f"to_goal_amount-{world.savings.id}"
+        assert drawn[f"{prefix}-{world.homeschool.id}"] == ["50.00"]
+        assert drawn["amount"] == ["250.00"]
+        assert (
+            "<strong>Planned from Mar 1, 2026:</strong> $100.00 for Homeschool and what is left "
+            "for Emergency Fund.</li>"
+        ) in page
+        assert drawn[f"to_goal_starts-{world.savings.id}"] == [""]
+
+    @pytest.mark.parametrize(("typed", "expected"), [
+        ({"name": "Put by"}, ["50.00", "100.00", "100.00"]),
+        # Brought forward, with the raise.
+        ({"amount": "300.00", "effective_from": "2026-02-01", "split": "100.00"},
+         ["100.00", "100.00", "100.00"]),
+        # Other goals for now.
+        ({"split": "60.00"}, ["60.00", "100.00", "100.00"]),
+        # Another raise, the box left alone.
+        ({"amount": "320.00", "effective_from": "2026-03-01"}, ["50.00", "100.00", "100.00"]),
+        # Taken back, and back again from May 1.
+        ({"starts": "2026-03-01"}, ["50.00", "50.00", "50.00"]),
+        ({"starts": "2026-05-01"}, ["50.00", "100.00", "50.00"]),
+        # Their own day is theirs, whatever day the amount beside them has.
+        ({"amount": "320.00", "effective_from": "2026-02-01", "split": "70.00",
+          "starts": "2026-05-01"}, ["50.00", "100.00", "70.00"]),
+    ])
+    def test_what_a_save_leaves(self, auth_client, world, typed, expected):
+        """The Decision's table."""
+        fields = {name: value for name, value in typed.items() if name not in ("split", "starts")}
+        if "split" in typed:
+            fields |= _split(world, typed["split"])
+        if "starts" in typed:
+            fields |= self._starts(world, typed["starts"])
+
+        page = save_edit(auth_client, world.repeat, **fields)
+
+        assert "updated." in page
+        assert self._homeschools(world) == expected
+
+    def test_a_change_left_with_nothing_to_change_is_named(self, auth_client, world):
+        """$50.00 again from May 1, then March's taken back: May's goes too, and it says so."""
+        save_edit(auth_client, world.repeat, **self._starts(world, "2026-05-01"))
+
+        page = save_edit(auth_client, world.repeat, **self._starts(world, "2026-03-01"))
+
+        said = as_flashed(
+            "'Rent' no longer lists $50.00 for Homeschool and what is left for Emergency Fund "
+            "from May 1, 2026, because that is so by then already."
+        ).decode()
+        assert said in page
+        assert "no longer lists $100.00 for Homeschool" not in page
+        assert self._homeschools(world) == ["50.00"] * 3
+
+    def test_too_much_of_a_planned_price(self, auth_client, world):
+        """$260.00 for Homeschool is less than March's $300.00 and more than today's $250.00.
+
+        From Mar 1 it is asked of the $300.00 alone; for now, of the $250.00.
+        """
+        saved = save_edit(
+            auth_client, world.repeat, **_split(world, "260.00"),
+            **self._starts(world, "2026-03-01"),
+        )
+        assert "updated." in saved
+
+        page = post_edit(
+            auth_client, world.repeat, **_split(world, "260.00"),
+        ).get_data(as_text=True)
+
+        assert "come to $260.00, more than the transfer&#39;s $250.00." in page
+        assert self._homeschools(world) == ["50.00", "260.00", "260.00"]
+
+    def test_a_start_that_is_no_day(self, auth_client, world):
+        """A browser stops one; nothing is saved."""
+        page = post_edit(
+            auth_client, world.repeat, name="Put by", **self._starts(world, "soon"),
+        ).get_data(as_text=True)
+
+        assert "Type the day these goals start as a date, or leave it blank." in page
+        assert _is_called(world, "Rent")
+
+    def test_none_planned_has_no_day_of_its_own(self, auth_client, world):
+        """Once Mar 1 has come its goals are today's, and there is nothing to list."""
+        with signed_in_on(auth_client, date(2026, 3, 1)):
+            page = auth_client.get(f"{edit_door(world.repeat)}/edit").get_data(as_text=True)
+
+        assert "Planned from" not in page
+        assert "Goals start on" not in page
+
+
+def test_a_new_schedules_goals_start_with_its_amount(auth_client, seed_user, world):
+    """A one-time $250.00 due Dec 26 made to repeat on Jan 10, at $140.00 a month from Jan 9.
+
+    Jan 9's is the new schedule's first, though it is a day gone by: $140.00, $50.00 of it for
+    Homeschool.  Dec 26's is the $250.00 it was, and names no goal.
+    """
+    paycheck = db.session.query(PayPeriod).filter_by(start_date=date(2025, 12, 26)).one()
+    once = one_time_transfer(
+        auth_client, seed_user, world.savings, paycheck, amount="250.00",
+    ).template
+
+    save_edit(
+        auth_client, once, amount="140.00", **_split(world, "50.00"),
+        recurrence_unit=str(ref_cache.recurrence_unit_id(RecurrenceUnitEnum.MONTH)),
+        starts_on="2026-01-09",
+    )
+
+    assert [
+        (price_read_at(row, date(2026, 1, 10)), _for(row))
+        for row in (row_answering(once, day) for day in (date(2025, 12, 26), date(2026, 1, 9)))
+    ] == [
+        (Decimal("250.00"), None),
+        (Decimal("140.00"), {"Homeschool": Decimal("50.00"), "Emergency Fund": None}),
+    ]
 
 
 def _press(client, xfer, **typed):

@@ -16,6 +16,7 @@ from app.extensions import db
 from app.services import savings_dashboard_service, transfer_service
 from app.services.balance_at import BalanceContext, balance_at
 from app.services.definition_accounts import accounts_of
+from app.services.definition_goals import GoalsChange
 from app.services.savings_dashboard_service._goal_money import divided
 from app.services.savings_dashboard_service._tile import tile_reading_on
 from tests._goal_splits import READ_ON, a_goal, a_named_goal, a_split, shared_savings
@@ -224,7 +225,7 @@ class TestWhatGoesIntoEachGoalAMonth:
         ):
             on = accounts_of(repeat)
             transfer_service.write_definition_sides(
-                repeat, on, {"to_goal_split_id": split_id}, of=on.newest, starts=since,
+                repeat, on, {"to_goal_split_id": GoalsChange(split_id, since)}, of=on.newest,
             )
         assert repeat.to_goal_split_id is None
 

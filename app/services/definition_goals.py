@@ -8,6 +8,10 @@ each earlier set with the last day it held (a Decision on the card).  $250.00 a 
 $50.00 for Homeschool, raised to $300.00 with $100.00 for it "from Mar 1", is $50.00 of
 February's $250.00 and $100.00 of March's $300.00.
 
+**A change of goals can wait for a later day, and then stands until its owner enters that day
+again** (another): what he picks before it holds until it.  His form shows today's goals and
+each change still to come (:func:`goals_shown`).
+
 **A goal is one of an account, so where the account changes the goals do**
 (:func:`goals_left_by`): a transfer moved to another account is for the goals named with it, or
 for the one that has the rest there.
@@ -36,6 +40,35 @@ _ACCOUNT_OF = {
     "from_goal_split_id": "from_account_id",
     "to_goal_split_id": "to_account_id",
 }
+
+
+class GoalsChange(NamedTuple):
+    """What a save makes the goals of one side of a definition's transfers.
+
+    Attributes:
+        split_id: Their split, ``None`` for the goal that has the rest.
+        starts: The first day due it is for, or ``None`` for every day.
+        shown_on: The day whose goals its page showed, or ``None`` where no page did: a change
+            made by then gives way to this one, and one still to come after it stands.
+    """
+
+    split_id: int | None
+    starts: date | None = None
+    shown_on: date | None = None
+
+
+class GoalsShown(NamedTuple):
+    """What a definition's form shows of the goals of one side of its transfers.
+
+    Attributes:
+        split_id: The split of today's, or of the first day from today on that the side is on
+            the account it ends on, which is the one the form shows.
+        planned: Each later change of the goals of that account: the first day due it is for,
+            and its split.
+    """
+
+    split_id: int | None
+    planned: tuple[tuple[date, int | None], ...]
 
 
 class DefinitionSays(NamedTuple):
@@ -72,55 +105,84 @@ def goals_of(definition: TransferTemplate) -> ByDay[SideGoals]:
     ])
 
 
+def goals_shown(definition: TransferTemplate, side: str, today: date) -> GoalsShown:
+    """Return what *definition*'s form shows of the goals of *side* on *today*.
+
+    $50.00 for Homeschool now and $100.00 from Mar 1 is the $50.00, with the $100.00 planned.
+    One that does not repeat has no days: it is the one set it names.
+
+    Args:
+        definition: The definition, before any write.
+        side: The side's split, as a transfer names it.
+        today: The owner's day.
+    """
+    named = goals_of(definition).map(lambda goals: getattr(goals, side))
+    if not definition.recurs:
+        return GoalsShown(named.newest, ())
+    on = accounts_of(definition).map(lambda accounts: getattr(accounts, _ACCOUNT_OF[side]))
+    first = on.first_day(today, lambda account_id: account_id == on.newest)
+    changes = ((until_day, until_day + timedelta(days=1)) for until_day, _split in named.ended)
+    return GoalsShown(named.on(first), tuple(
+        (day, named.on(day)) for before, day in changes
+        if day > first and on.on(before) == on.on(day) == on.newest
+    ))
+
+
 def goals_left_by(
     definition: TransferTemplate, accounts: ByDay[MoneyAccounts],
-    stated: Mapping[str, object], *, of: MoneyAccounts, starts: date | None,
+    changes: Mapping[str, GoalsChange], *, of: MoneyAccounts,
 ) -> ByDay[SideGoals]:
     """Return the goals a save leaves *definition*'s transfers for, by day.
 
-    **Each day keeps what it had, but for three kinds of day.**  One whose account the save
-    changed takes the goals named for the new one, whatever day it is, or none; one on the same
-    account takes them from *starts*; and one on an account the save names no goals of keeps its
-    own.  So a change of goals still to come stands where the save says nothing of them.
+    **Each day keeps what it had, but for two kinds of day.**  One whose account the save
+    changed takes the goals named for the new one, whatever day it is, or none.  One on the same
+    account takes them from the day the change starts until the next change still to come.
 
     Args:
         definition: The definition, before any write of the save.
         accounts: What it is on after it (:func:`~app.services.definition_accounts.left_by`).
-        stated: The splits named, by the names a transfer has them: a side it does not hold is
-            one the save says nothing of, and so is one stated as the definition already
-            names it, since a form posts what it was drawn with.
+        changes: What the save makes each side's goals, by the name a transfer has its split
+            under.  A side it does not hold is one the save says nothing of.
         of: The accounts those are splits of: the ones it is on from here on, for a save of the
             definition.
-        starts: The first day due they are for, or ``None`` for every day.
 
     Returns:
         The goals, by day.
     """
     held, named = accounts_of(definition), goals_of(definition)
-    changed = {
-        side for side in _ACCOUNT_OF.keys() & stated.keys()
-        if stated[side] != getattr(named.newest, side)
-        or len({
-            getattr(one, _ACCOUNT_OF[side]) for one in (of, accounts.newest, held.newest)
-        }) > 1
-    }
+
+    def _is_for(side: str, change: GoalsChange, day: date) -> bool:
+        """Whether *change* is for a transfer due *day*, on the account it was on before."""
+        if change.starts is None:
+            return True
+        if day < change.starts:
+            return False
+        account = _ACCOUNT_OF[side]
+        begins = accounts.first_day(
+            change.starts, lambda one: getattr(one, account) == getattr(of, account),
+        )
+        return named.map(lambda goals: getattr(goals, side)).since(day) <= max(
+            begins, change.shown_on or begins,
+        )
 
     def _side(side: str, day: date) -> int | None:
         """The split *side* names for a transfer due *day*."""
         on, was_on = (getattr(one.on(day), _ACCOUNT_OF[side]) for one in (accounts, held))
-        if side in changed and on == getattr(of, _ACCOUNT_OF[side]) and (
-            on != was_on or starts is None or day >= starts
+        change = changes.get(side)
+        if change is not None and on == getattr(of, _ACCOUNT_OF[side]) and (
+            on != was_on or _is_for(side, change, day)
         ):
-            return stated[side]
+            return change.split_id
         return getattr(named.on(day), side) if on == was_on else None
 
     def _on(day: date) -> SideGoals:
         """What a transfer due *day* is for."""
         return SideGoals(*(_side(side, day) for side in SideGoals._fields))
 
-    last_days = {until_day for one in (held, accounts, named) for until_day, _ in one.ended}
-    if starts is not None:
-        last_days.add(starts - timedelta(days=1))
+    last_days = {until_day for one in (held, accounts, named) for until_day, _ in one.ended} | {
+        change.starts - timedelta(days=1)
+        for change in changes.values() if change.starts is not None
+    }
     return ByDay.of(_on(date.max), [(day, _on(day)) for day in sorted(last_days)])
 
 
@@ -151,4 +213,12 @@ def goals_followed(
     }
 
 
-__all__ = ["DefinitionSays", "goals_followed", "goals_left_by", "goals_of"]
+__all__ = [
+    "DefinitionSays",
+    "GoalsChange",
+    "GoalsShown",
+    "goals_followed",
+    "goals_left_by",
+    "goals_of",
+    "goals_shown",
+]

@@ -6,6 +6,9 @@ the account has more than one (step#7072, **ruling#7655**).  This module says wh
 shows (:func:`box_of`), which accounts have one (:func:`goal_boxes`), and what a save of it
 states (:func:`goals_stated`).
 
+**A repeat's form lists each change of goals still to come** beside its box, which shows
+today's (:attr:`GoalBox.planned`, a Decision on the card).
+
 **What the box shows is what is kept.**  A transfer made while it shows Emergency Fund, which has
 everything no other goal has, names Emergency Fund and stays its own when another goal is given
 the rest later (a Decision on the card).  Only a transfer that named nothing goes on naming
@@ -31,6 +34,18 @@ from app.services.definition_goals import goals_of
 from app.services.goal_splits import PartWanted, parts_named, refuse_parts_over, split_for
 
 
+class PlannedGoals(NamedTuple):
+    """A change of a repeat's goals still to come, as its form lists it.
+
+    Attributes:
+        starts: The first day due it is for.
+        says: What it gives each goal, in words (:func:`in_words`).
+    """
+
+    starts: date
+    says: str
+
+
 @dataclass(frozen=True)
 class GoalBox:
     """What the box for one account shows.
@@ -43,12 +58,14 @@ class GoalBox:
             goal's.
         left_to: The goal that has what a split's amounts leave, or ``None`` for no goal, where
             none takes the rest of the account.
+        planned: Each change still to come, the soonest first; empty but on a repeat's form.
     """
 
     goals: tuple[SavingsGoal, ...]
     amounts: Mapping[int, Decimal]
     all_to: SavingsGoal | None
     left_to: SavingsGoal | None
+    planned: tuple[PlannedGoals, ...] = ()
 
     @property
     def is_split(self) -> bool:
@@ -100,6 +117,18 @@ def box_of(goals: Sequence[SavingsGoal], named: Sequence[PartWanted]) -> GoalBox
         goals=tuple(goals), amounts=amounts, all_to=None if amounts else takes,
         left_to=takes if amounts else the_rest,
     )
+
+
+def in_words(box: GoalBox) -> str:
+    """Return what *box* says, as "$50.00 for Homeschool and what is left for Emergency Fund"."""
+    if not box.is_split:
+        return "no goal" if box.all_to is None else f"all of it for {box.all_to.name}"
+    given = [
+        f"${box.amounts[goal.id]:,.2f} for {goal.name}"
+        for goal in sorted(box.goals, key=lambda goal: goal.name) if goal.id in box.amounts
+    ]
+    left_to = "no goal" if box.left_to is None else box.left_to.name
+    return f"{', '.join(given)} and what is left for {left_to}"
 
 
 def goal_boxes(
@@ -201,9 +230,11 @@ def refuse_goals_over_its_price(definition: TransferTemplate, since: date) -> No
 
 __all__ = [
     "GoalBox",
+    "PlannedGoals",
     "SideSaid",
     "box_of",
     "goal_boxes",
     "goals_stated",
+    "in_words",
     "refuse_goals_over_its_price",
 ]

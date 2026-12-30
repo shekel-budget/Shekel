@@ -20,7 +20,7 @@ from app.services import one_time_transfer, transfer_recurrence, transfer_servic
 from app.services.amount_ownership import state_own_amount
 from app.services.balance_at import BalanceContext
 from app.services.definition_accounts import MoneyAccounts, accounts_of, moved
-from app.services.definition_goals import goals_of
+from app.services.definition_goals import GoalsChange, goals_of
 from app.services.goal_splits import SideGoals
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import reauthor_rule, recurrence_spec
@@ -90,8 +90,8 @@ def _save(definition, *names, since=_JAN_10, to=None, typed=None):
     if to is not None:
         accounts = moved(accounts, accounts.newest._replace(to_account_id=to.id), typed)
     transfer_service.write_definition_sides(
-        definition, accounts, {"to_goal_split_id": split for split in names},
-        of=accounts.newest, starts=since,
+        definition, accounts, {"to_goal_split_id": GoalsChange(split, since) for split in names},
+        of=accounts.newest,
     )
     db.session.flush()
     # The edit asks about a transfer held by hand where the pass would move or re-price it,
@@ -334,7 +334,7 @@ class TestOneThatDoesNotRepeat:
         else:
             definition, on = once.template, accounts_of(once.template)
             transfer_service.write_definition_sides(
-                definition, on, {"to_goal_split_id": splits.hundred}, of=on.newest, starts=None,
+                definition, on, {"to_goal_split_id": GoalsChange(splits.hundred)}, of=on.newest,
             )
         db.session.commit()
 
@@ -365,7 +365,7 @@ class TestARepeatHeStopped:
         """What Jan 8's was paid for is what it was paid for."""
         on = accounts_of(stopped)
         transfer_service.write_definition_sides(
-            stopped, on, {"to_goal_split_id": splits.hundred}, of=on.newest, starts=None,
+            stopped, on, {"to_goal_split_id": GoalsChange(splits.hundred)}, of=on.newest,
         )
         db.session.commit()
 
@@ -422,7 +422,7 @@ def test_the_side_the_money_leaves(seed_user, put_by, splits):
         ), None,
     )
     transfer_service.write_definition_sides(
-        definition, accounts, {}, of=accounts.newest, starts=None,
+        definition, accounts, {}, of=accounts.newest,
     )
     db.session.flush()
     transfer_recurrence.propagate_to_unruled_template(definition, [back])

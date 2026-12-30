@@ -19,6 +19,7 @@ from app.extensions import db
 from app.services import transfer_service
 from app.services.balance_at import BalanceContext, cash_balance_at, transfer_moves
 from app.services.definition_accounts import accounts_of
+from app.services.definition_goals import GoalsChange
 from tests._dated_books import a_balance_typed_on
 from tests._empty import EMPTY_LIST
 from tests._goal_splits import a_named_goal, a_split
@@ -181,7 +182,7 @@ class TestWhichSplitASideNames:
         for split, since in ((old, None), (new, date(2026, 6, 1))):
             on = accounts_of(template)
             transfer_service.write_definition_sides(
-                template, on, {"to_goal_split_id": split.id}, of=on.newest, starts=since,
+                template, on, {"to_goal_split_id": GoalsChange(split.id, since)}, of=on.newest,
             )
         db.session.commit()
         ctx = BalanceContext.build(savings.user_id, as_of=_TODAY)

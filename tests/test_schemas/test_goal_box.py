@@ -1,11 +1,12 @@
 """What a transfer's form says of which goals its money is for (step#7072)."""
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
 from marshmallow import ValidationError
 
-from app.schemas.validation.goal_box import SPLIT, goal_box_said
+from app.schemas.validation.goal_box import SPLIT, goal_box_said, goals_start_said
 from app.services.goal_splits import PartWanted
 
 #: Savings is account 7: its goals are 1, 2 and 3.  The house fund is account 8.
@@ -79,3 +80,24 @@ def test_what_no_browser_posts(wrong):
     """Refused, never read as something else."""
     with pytest.raises(ValidationError):
         goal_box_said(_SPLIT_THREE_WAYS | wrong, "to", 7)
+
+
+@pytest.mark.parametrize("form", [
+    {}, {"to_goal_starts-7": ""}, {"to_goal_starts-7": "  "},
+    {"to_goal_starts-8": "2026-03-01"}, {"from_goal_starts-7": "2026-03-01"},
+])
+def test_no_day_for_the_goals_to_start(form):
+    """No box for one, an empty one, another account's, and the other side's."""
+    assert goals_start_said(form, "to", 7) is None
+
+
+def test_the_day_the_goals_start():
+    """The day typed."""
+    assert goals_start_said({"to_goal_starts-7": "2026-03-01"}, "to", 7) == date(2026, 3, 1)
+
+
+@pytest.mark.parametrize("typed", ["March", "2026-02-30", "1900-01-01"])
+def test_a_day_the_goals_cannot_start(typed):
+    """No date, a day February has not, and one before any amount can start."""
+    with pytest.raises(ValidationError):
+        goals_start_said({"to_goal_starts-7": typed}, "to", 7)

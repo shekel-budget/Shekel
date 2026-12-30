@@ -9,14 +9,18 @@ from datetime import date
 import pytest
 
 from app.models.ended_accounts import TransferEndedAccounts
+from app.models.recurrence_rule import RecurrenceRule
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.definition_accounts import MoneyAccounts, accounts_of, moved
 from app.services.definition_goals import (
     DefinitionSays,
+    GoalsChange,
+    GoalsShown,
     goals_followed,
     goals_left_by,
     goals_of,
+    goals_shown,
 )
 from app.services.goal_splits import SideGoals
 from app.utils.by_day import ByDay
@@ -61,9 +65,9 @@ def _left(definition, stated, *, starts, to=None, typed=None):
     """The goals a save of *stated* leaves, which may send the money *to* another account."""
     before = accounts_of(definition)
     accounts = before if to is None else moved(before, _to(to), typed)
-    return goals_left_by(
-        definition, accounts, stated, of=accounts.newest, starts=starts,
-    )
+    return goals_left_by(definition, accounts, {
+        side: GoalsChange(split_id, starts) for side, split_id in stated.items()
+    }, of=accounts.newest)
 
 
 def _names(split_id):
@@ -108,18 +112,42 @@ class TestTheSameAccount:
             None, (_FEB_28, 20),
         )
 
-    @pytest.mark.parametrize("stated", [{}, _names(21)], ids=["unsaid", "as drawn"])
-    def test_a_change_still_to_come_stands(self, stated):
-        """21 waits for Mar 1.  A rename on Feb 10 posts nothing of it, or the 21 it was drawn."""
+    @pytest.mark.parametrize(("stated", "starts", "expected"), [
+        # A save that says nothing of them, as a rename.
+        ({}, _FEB_10, _by_day(21, (_FEB_28, 20))),
+        # Other goals for now: they hold until Mar 1.
+        (_names(22), _FEB_10, _by_day(21, (_FEB_9, 20), (_FEB_28, 22))),
+        # Brought forward: Mar 1's then change nothing.
+        (_names(21), _FEB_10, _by_day(21, (_FEB_9, 20))),
+        # Its own day entered, for other goals, and for the ones from before it.
+        (_names(22), _MAR_1, _by_day(22, (_FEB_28, 20))),
+        (_names(20), _MAR_1, _by_day(20)),
+        # Back again from Mar 15.
+        (_names(20), _MAR_15, _by_day(20, (_FEB_28, 20), (_MAR_14, 21))),
+    ])
+    def test_beside_a_change_still_to_come(self, stated, starts, expected):
+        """20 now, and 21 waits for Mar 1 (a Decision on the card)."""
         definition = _put_by(_SAVINGS, 21, (_FEB_28, _SAVINGS, 20))
 
-        assert _left(definition, stated, starts=_FEB_10) == _by_day(21, (_FEB_28, 20))
+        assert _left(definition, stated, starts=starts) == expected
 
-    def test_a_change_before_one_still_to_come(self):
-        """21 waited for Mar 1, and 22 from Feb 10 is in its place too."""
-        definition = _put_by(_SAVINGS, 21, (_FEB_28, _SAVINGS, 20))
+    def test_a_day_gone_by_reaches_past_a_change_made_since(self):
+        """20 until Feb 9 and 21 since.  On Mar 1 its page showed the 21: 22 from Feb 1 replaces
+        both, but not the 23 waiting for Mar 15.
+        """
+        definition = _put_by(
+            _SAVINGS, 23, (_FEB_9, _SAVINGS, 20), (_MAR_14, _SAVINGS, 21),
+        )
 
-        assert _left(definition, _names(22), starts=_FEB_10) == _by_day(22, (_FEB_9, 20))
+        assert goals_left_by(definition, accounts_of(definition), {
+            "to_goal_split_id": GoalsChange(22, date(2026, 2, 1), _MAR_1),
+        }, of=_to(_SAVINGS)) == _by_day(23, (date(2026, 1, 31), 20), (_MAR_14, 22))
+
+    def test_before_a_move_still_to_come(self):
+        """The house fund's 30 until Feb 28, then savings: 21 from Feb 10 is from Mar 1."""
+        definition = _put_by(_SAVINGS, 20, (_FEB_28, _HOUSE, 30))
+
+        assert _left(definition, _names(21), starts=_FEB_10) == _by_day(21, (_FEB_28, 30))
 
     def test_a_day_on_another_account_keeps_its_own(self):
         """Into the house fund for its 30 until Feb 28: savings' 21 is no split of it."""
@@ -167,7 +195,7 @@ class TestAnotherAccount:
         accounts = moved(accounts_of(definition), _to(_HOUSE), None)
 
         assert goals_left_by(
-            definition, accounts, {}, of=accounts.newest, starts=_MAR_1,
+            definition, accounts, {}, of=accounts.newest,
         ) == ByDay(SideGoals(None, 30))
 
 
@@ -176,8 +204,47 @@ def test_goals_of_an_account_it_was_on_before():
     definition = _put_by(_SAVINGS, 20, (_FEB_28, _HOUSE, 30))
 
     assert goals_left_by(
-        definition, accounts_of(definition), _names(31), of=_to(_HOUSE), starts=None,
+        definition, accounts_of(definition), {"to_goal_split_id": GoalsChange(31)},
+        of=_to(_HOUSE),
     ) == _by_day(20, (_FEB_28, 31))
+
+
+class TestWhatItsFormShows:
+    """The goals of today, and each change still to come."""
+
+    @staticmethod
+    def _shown(definition, today):
+        """What the box of the account money goes to shows on *today*, for a repeat."""
+        definition.recurrence_rule = RecurrenceRule()
+        return goals_shown(definition, "to_goal_split_id", today)
+
+    @pytest.mark.parametrize(("today", "expected"), [
+        (_FEB_9, GoalsShown(20, ((_FEB_10, None), (_MAR_1, 21)))),
+        (_FEB_10, GoalsShown(None, ((_MAR_1, 21),))),
+        (_MAR_1, GoalsShown(21, ())),
+    ])
+    def test_by_the_day(self, today, expected):
+        """20 until Feb 9, none until Feb 28 and 21 since."""
+        definition = _put_by(
+            _SAVINGS, 21, (_FEB_9, _SAVINGS, 20), (_FEB_28, _SAVINGS, None),
+        )
+
+        assert self._shown(definition, today) == expected
+
+    def test_a_move_still_to_come(self):
+        """The form is open on savings, where it goes from Mar 1: that day's goals, then Mar 15's.
+        """
+        definition = _put_by(
+            _SAVINGS, 21, (_FEB_9, _HOUSE, 30), (_FEB_28, _HOUSE, 31), (_MAR_14, _SAVINGS, 20),
+        )
+
+        assert self._shown(definition, _FEB_9) == GoalsShown(20, ((_MAR_15, 21),))
+
+    def test_one_that_does_not_repeat(self):
+        """It has no days: the one set it names is for its one transfer."""
+        definition = _put_by(_SAVINGS, 21, (_FEB_28, _SAVINGS, 20))
+
+        assert goals_shown(definition, "to_goal_split_id", _FEB_9) == GoalsShown(21, ())
 
 
 @pytest.mark.parametrize(("holds", "left_on", "expected"), [

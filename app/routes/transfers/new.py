@@ -96,7 +96,7 @@ def new_transfer_template():
         template=None,
         form_accounts=form_accounts,
         goal_boxes=form_boxes(
-            form_accounts, None, linked_goal=request.args.get("to_goal", type=integer_arg),
+            form_accounts, linked_goal=request.args.get("to_goal", type=integer_arg),
         ),
         categories=categories,
         # One value for every recurrence control (see the transaction-template

@@ -29,6 +29,7 @@ from app.services.definition_accounts import (
     accounts_of,
     left_by,
 )
+from app.services.definition_goals import goals_of
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today
 from app.extensions import db
@@ -55,12 +56,10 @@ from app.routes._edit_form_amount import (
     refuse_a_typed_worked_out_amount,
     say_which_later_entry_went,
     state_the_typed_amount,
-    takes_effect_on,
 )
 from app.services.balance_at import BalanceContext
 from app.routes._coming_dates import coming_dates_fragment
 from app.routes import _deleted_months
-from app.routes._recurrence_regenerate import PreEditTemplateState
 from app.routes._recurrence_form_helpers import resolve_recurrence_rule_for_update
 from app.routes._recurrence_form_refusals import (
     RecurrenceFormContext,
@@ -87,8 +86,12 @@ from app.routes._transfer_creation_helpers import (
 from app.routes.transfers._bp import transfers_bp
 from app.routes.transfers._form_accounts import accounts_for_an_edit
 from app.routes.transfers._goal_boxes import (
-    form_boxes,
+    GOAL_CHANGES_KEY,
+    PreEditTransferState,
+    date_the_goals,
+    edit_form_boxes,
     refuse_an_edits_goals,
+    say_which_planned_goals_went,
     take_an_edits_goals,
 )
 from app.routes.transfers._instances import propagate_to_non_repeating_transfers
@@ -152,15 +155,15 @@ def edit_transfer_template(template_id):
     # the destination locks take the standing identity off its loan-resolution
     # memo, the second for free, and a loan-tracking payment is priced by it.
     pass_ctx = BalanceContext.build(current_user.id)
-    # The owner's day, once, for the history panel and the Amount box; see
-    # the transaction twin (task#2732).
+    # The owner's day, once, for the history panel, the Amount box and the goals';
+    # see the transaction twin (task#2732).
     today = display_today()
 
     return render_template(
         "transfers/form.html",
         template=template,
         form_accounts=form_accounts,
-        goal_boxes=form_boxes(form_accounts, template),
+        goal_boxes=edit_form_boxes(form_accounts, template, today),
         categories=categories,
         # The EDIT controls' starting state: see ``templates.edit_template``.
         # Since plan step R2e-3 this form offers the same empty "Does not
@@ -362,7 +365,7 @@ def update_transfer_template(template_id):
     # rule-less (defect D16).  ``series`` is what the save says it dropped an entry
     # from, and which one it was says whether the amount below is a new schedule's
     # (task#6205).
-    before = PreEditTemplateState(
+    before = PreEditTransferState(
         series=template_amount_service.series_image(template),
         series_number=template_amount_service.current_series(template),
         had_recurrence_rule=template.recurs,
@@ -376,6 +379,7 @@ def update_transfer_template(template_id):
         comes_on=rows_an_edit_adds(template, pass_ctx, submission, display_today()),
         # The save asks about none of these again (task#6204).
         by_hand_off_schedule=by_hand_off_schedule(template, pass_ctx),
+        goals=goals_of(template),
     )
     # What the stranded-row refusal reads of the definition as it STANDS --
     # the rows its unarchive would restore -- asked before the settle or the
@@ -415,6 +419,7 @@ def update_transfer_template(template_id):
     if refusal is not None:
         return refusal
 
+    date_the_goals(template, data, before)
     _apply_update_fields(
         template, data, pass_ctx.calendar(), begins=settled.begins_at,
     )
@@ -449,7 +454,7 @@ def _apply_update_fields(template, data, calendar, *, begins):
     dated (step#5218, :func:`~app.services.transfer_service.write_definition_sides`), once each
     payment on the due dates of a card it leaves has its day written
     (:func:`~app.services.card_line_left.write_the_days_they_had`), and with them which goals
-    of each its transfers are for, from the day the amount beside them starts
+    of each its transfers are for, by the day each change of them starts
     (:func:`~app.services.definition_goals.goals_left_by`, step#7072).  Its own
     function since plan step ``pay_calendar:C18-a`` gave the route one more value to hold
     (its :class:`~app.routes._recurrence_form_refusals.StrandingCheck`),
@@ -464,8 +469,7 @@ def _apply_update_fields(template, data, calendar, *, begins):
     accounts = left_by(template, data)
     write_the_days_they_had(template, accounts, calendar, begins=begins)
     transfer_service.write_definition_sides(
-        template, accounts, data, of=accounts.newest,
-        starts=takes_effect_on(data) if template.recurs else None,
+        template, accounts, data[GOAL_CHANGES_KEY], of=accounts.newest,
     )
     for field, value in data.items():
         if field in _TEMPLATE_UPDATE_FIELDS:
@@ -627,4 +631,5 @@ def _regenerate_and_commit_template(
     else:
         flash(f"Recurring transfer '{template.name}' updated.", "success")
     say_which_later_entry_went(template, before, takes_effect)
+    say_which_planned_goals_went(template, before)
     return redirect(url_for("transfers.list_transfer_templates"))

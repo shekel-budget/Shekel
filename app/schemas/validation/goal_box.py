@@ -1,10 +1,16 @@
 """What a transfer's forms post of which goals the money is for (step#7072)."""
 
 from collections.abc import Mapping
+from datetime import date
 
 from marshmallow import ValidationError, fields, post_load, validate
 
-from app.schemas.validation._helpers import _MONETARY_INPUT_CEILING, BaseSchema, RowId
+from app.schemas.validation._helpers import (
+    _EFFECTIVE_DATE_RANGE,
+    _MONETARY_INPUT_CEILING,
+    BaseSchema,
+    RowId,
+)
 from app.services.goal_splits import PartWanted
 from app.utils.digit_strings import parse_row_id
 
@@ -49,6 +55,9 @@ class GoalBoxSchema(BaseSchema):
 
 _SCHEMA = GoalBoxSchema()
 
+#: The day a box's goals start, where they have one of their own.
+_STARTS = fields.Date(validate=_EFFECTIVE_DATE_RANGE)
+
 
 def goal_box_said(
     form: Mapping[str, str], side: str, account_id: int,
@@ -82,3 +91,22 @@ def goal_box_said(
             if name.startswith(prefix) and (typed := form[name].strip()) != ""
         },
     })
+
+
+def goals_start_said(form: Mapping[str, str], side: str, account_id: int) -> date | None:
+    """Return the day *form* starts the goals of *account_id* on, where it says one of their own.
+
+    Args:
+        form: See :func:`goal_box_said`, as the two below are.
+        side: See there.
+        account_id: See there.
+
+    Returns:
+        The day, or ``None`` where the box for it is empty or the form draws none, as it does
+        where no change of them is planned.
+
+    Raises:
+        marshmallow.ValidationError: It is no day an amount could start on.
+    """
+    typed = form.get(f"{side}_goal_starts-{account_id}", "").strip()
+    return None if typed == "" else _STARTS.deserialize(typed)

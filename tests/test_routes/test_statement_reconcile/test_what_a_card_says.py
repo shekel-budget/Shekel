@@ -135,9 +135,9 @@ class TestOnChecking:
             "add:new-no-category": "Add to a new envelope with no category yet",
         }
         assert set(says.asked) >= {f"add:{household.id}", "add:new-no-category", "skip:", "match:"}
-        assert (says.picks["skip:"], says.picks["match:"]) == (
-            "Skip this line", "Match with no row ticked yet",
-        )
+        assert [says.picks[pick] for pick in ("skip:", "match:", "match:ticked")] == [
+            "Skip this line", "Match with no row ticked yet", "Match the rows you ticked",
+        ]
 
     def test_a_one_off_envelope_placed_in_a_later_paycheck(self, auth_client, seed_user):
         """Offered only to the line whose paycheck holds no row of it."""

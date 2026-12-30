@@ -291,6 +291,18 @@ def for_no_row() -> "tuple[Span, ...]":
     )
 
 
+def for_rows_just_ticked() -> "tuple[Span, ...]":
+    """Return the sentence for a MATCH whose rows changed since the server last named them.
+
+    The page asks for :func:`for_proposal`'s at each tick, and says this until the
+    answer arrives, or for good where none does.
+    """
+    return (
+        Span.words(Verb.MATCH.word, Ink.VERB),
+        Span.words("the rows you ticked", Ink.STRONG),
+    )
+
+
 def for_envelope(destination: "PurchaseDestination") -> "tuple[Span, ...]":
     """Return the sentence for adding to an envelope this paycheck already holds.
 

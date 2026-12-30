@@ -86,12 +86,18 @@
   // changes nothing.
   function edited(card, pane) {
     card.dataset.recEdited = "";
-    delete card.dataset.recSwept;
     if (!isBlank(pane)) {
       tell(card, pane.dataset.verb);
     } else if (actOf(card) === pane.dataset.verb) {
       tell(card, NO_ACT);
     }
+    decided(card);
+  }
+
+  // The owner has said what becomes of this card, by an edit, a press or a key,
+  // putting it in or taking it out.  "OK all" leaves it alone from then on.
+  function decided(card) {
+    card.dataset.recDecided = "";
     say(card);
     count(card.closest("[data-rec-form]"));
   }
@@ -103,7 +109,8 @@
   // that is what the card suggests, and it stays that until the owner edits the
   // card or states another act.  Every word is the server's: the page carries
   // the sentence of each pick it offers, and a pane no pick names carries its
-  // own.
+  // own.  A MATCH's own names its rows, so an edit that re-prices them drops it
+  // and the card says "the rows you ticked" until the answer brings the next.
   function say(card) {
     const ok = card.querySelector("[data-rec-one-click]");
     const suggested = ok ? ok.control.value : NO_ACT;
@@ -125,7 +132,7 @@
     const pick = pane.querySelector("[data-rec-pick]");
     const key = pick
       ? pick.dataset.recPick + ":" + pick.value + lacking(pane, pick)
-      : verb + ":";
+      : verb + ":" + (verb === "match" && !isBlank(pane) ? "ticked" : "");
     const said = document
       .querySelector("[data-rec-picks-said]")
       .content.querySelector('[data-rec-pick-said="' + key + '"]')
@@ -165,22 +172,22 @@
   // that predicate.  So the click cannot reach a card the same screen has
   // just questioned.
   //
-  // **It sets what each card SUGGESTS, so it leaves a card the owner has
-  // touched** (step#1928): one they edited holds another pick than the one the
-  // caption describes, and one they stated an act for is already told.
-  // Unticking takes back what it set and nothing the owner did.
+  // **It sets what each card SUGGESTS, so it leaves a card its owner has
+  // decided** (step#1928): one they edited holds another pick than the one the
+  // caption describes, and one they pressed or left out has its answer.  Any
+  // other card has an act only where a sweep gave it one, so unticking clears
+  // those same cards and takes back nothing the owner did.
   function sweep(form, group, wanted) {
     form
       .querySelectorAll('[data-rec-card][data-sweep-class="' + group + '"]')
       .forEach(function (card) {
-        if (!wanted) {
-          if ("recSwept" in card.dataset) {
-            tell(card, NO_ACT);
-            delete card.dataset.recSwept;
-          }
-        } else if (actOf(card) === NO_ACT && !("recEdited" in card.dataset)) {
+        if ("recDecided" in card.dataset) {
+          return;
+        }
+        if (wanted) {
           card.querySelector("[data-rec-one-click]").control.checked = true;
-          card.dataset.recSwept = "";
+        } else {
+          tell(card, NO_ACT);
         }
       });
     count(form);
@@ -270,23 +277,25 @@
     return -1;
   }
 
-  function moveTo(all, index) {
-    all.forEach(function (card) {
-      card.classList.remove("rec-current");
+  function mark(all, card) {
+    all.forEach(function (one) {
+      one.classList.toggle("rec-current", one === card);
     });
-    const card = all[Math.max(0, Math.min(index, all.length - 1))];
-    if (!card) {
-      return null;
-    }
-    card.classList.add("rec-current");
-    card.scrollIntoView({ block: "nearest" });
-    return card;
   }
 
-  // Whether a key belongs to what it was pressed in.  A card's own radios are
-  // not that: pressing a button or a tab with the mouse leaves the focus on the
-  // one it is a label for, and the keys would stop there.
-  function typing(target) {
+  function moveTo(all, index) {
+    const card = all[Math.max(0, Math.min(index, all.length - 1))];
+    mark(all, card);
+    card.scrollIntoView({ block: "nearest" });
+  }
+
+  // Whether a key belongs to what it was pressed in.  Enter presses a button and
+  // follows a link.  A box, a list or an answer keeps every key, and the radios
+  // of a card's act and of its tabs, which take the arrows alone, keep none.
+  function isItsOwn(key, target) {
+    if (key === "Enter" && target?.closest?.("button, a")) {
+      return true;
+    }
     return Boolean(target?.matches?.("input, select, textarea"))
       && !target.matches(ACT + ", .rec-verb");
   }
@@ -310,9 +319,7 @@
       }
       ok.control.checked = true;
     }
-    delete card.dataset.recSwept;
-    say(card);
-    count(card.closest("[data-rec-form]"));
+    decided(card);
   }
 
   document.addEventListener("change", function (event) {
@@ -329,13 +336,6 @@
     }
     if (target.matches("select[data-destination]")) {
       revealNewEnvelope(target);
-      return;
-    }
-    if (target.matches(ACT)) {
-      const card = target.closest("[data-rec-card]");
-      delete card.dataset.recSwept;
-      say(card);
-      count(target.closest("[data-rec-form]"));
     }
   });
 
@@ -359,14 +359,34 @@
     const card = pane.closest("[data-rec-card]");
     if (target.matches('input[type="search"]')) {
       htmx.trigger(card, "htmx:abort");
-    } else {
-      edited(card, pane);
+      return;
     }
+    if (target.matches("[data-reprices]")) {
+      pane.querySelector("[data-rec-says]")?.remove();
+    }
+    edited(card, pane);
   });
 
   document.addEventListener("click", function (event) {
     const target = event.target;
     if (!target || !target.closest) {
+      return;
+    }
+    // A PRESS OF A CARD'S RADIO, by its label or by an arrow key: the browser
+    // sends the radio this event for both, and for a press of the one already
+    // on, which raises no `change` and is still its owner's answer.
+    //
+    // **ONE PRESSED WITH THE MOUSE GIVES UP THE FOCUS** its label gave it: the
+    // next arrow key would pick another act, or flip an answer, where its owner
+    // meant to scroll.  `detail` counts a mouse's clicks and is 0 for a key's,
+    // so a radio reached with Tab keeps its arrows.
+    if (target.matches('[data-rec-card] input[type="radio"]')) {
+      if (event.detail > 0) {
+        target.blur();
+      }
+      if (target.matches(ACT)) {
+        decided(target.closest("[data-rec-card]"));
+      }
       return;
     }
     if (target.closest("[data-rec-legend-toggle]")) {
@@ -402,8 +422,22 @@
     }
   });
 
+  // THE MARK FOLLOWS ITS OWNER into the card they work in next, by mouse or by
+  // Tab, so the card a key acts on is the one in front of them.  Nothing is
+  // marked until a key has asked for it.
+  document.addEventListener("focusin", function (event) {
+    const card = event.target.closest?.("[data-rec-card]");
+    const all = cards();
+    if (card && currentIndex(all) >= 0) {
+      mark(all, card);
+    }
+  });
+
   document.addEventListener("keydown", function (event) {
-    if (typing(event.target) || event.metaKey || event.ctrlKey || event.altKey) {
+    if (
+      isItsOwn(event.key, event.target)
+      || event.metaKey || event.ctrlKey || event.altKey
+    ) {
       return;
     }
     const all = cards();

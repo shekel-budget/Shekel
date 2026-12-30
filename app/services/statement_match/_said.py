@@ -12,7 +12,8 @@ envelopes, so a sentence a card would be the same words over again.
 
 **What is not here is what no pick names.**  Money coming in is recorded as what its
 card says it is (:attr:`~._panel.AddTab.says`), and a match is the rows ticked in it
-(:attr:`~._opened.OpenedMatch.says`), so each of those panes carries its own.
+(:attr:`~._opened.OpenedMatch.says`), so each of those panes carries its own.  Between
+a tick and the pane that answers it, a match is *the rows you ticked*.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): plain data in, frozen
 values out, no Flask import, no clock read, no query.
@@ -31,6 +32,7 @@ from ._sentence import (
     for_no_row,
     for_nowhere_picked,
     for_placed_row,
+    for_rows_just_ticked,
     for_skipping,
     for_transfer,
 )
@@ -61,6 +63,7 @@ def said_of_each_pick(
     """
     said = {
         "match:": for_no_row(),
+        "match:ticked": for_rows_just_ticked(),
         "skip:": for_skipping(),
         "add:": for_nowhere_picked(),
         f"add:{NEW_ENVELOPE}": for_new_envelope(),

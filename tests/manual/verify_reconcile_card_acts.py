@@ -75,6 +75,19 @@ class Cards(AppWindow):
         select.select_option(value)
         self.settle()
 
+    def ticks(self, merchant: str, row: str) -> None:
+        """Tick, or untick, a row of the open card's MATCH list, and wait for its answer."""
+        self.card(merchant).locator(".rec-row-pick", has_text=row).locator("input").first.click()
+        self.settle()
+
+    def marks(self, merchant: str) -> None:
+        """Press j until *merchant*'s card is the marked one."""
+        for _ in range(self.page.locator(".rec-card").count()):
+            self.page.keyboard.press("j")
+            if "rec-current" in self.card(merchant).get_attribute("class"):
+                return
+        raise AssertionError(f"j never reached {merchant}")
+
     def act(self, merchant: str) -> str:
         """What the card would send for its act."""
         return self.card(merchant).locator("[data-rec-act]:checked").get_attribute("value")
@@ -261,14 +274,27 @@ class TestAnEditIsTheAct:
         cards.settle()
         assert cards.says(_UNRULED) == _UNTOLD
 
-    def test_an_emptied_match_leaves_an_add_already_stated(self, cards):
-        """The row was a look: the ADD the owner picked before it stands."""
+    def test_a_search_changes_no_act(self, cards):
+        """It asks which rows to list: the ADD the owner picked before it stands."""
         cards.open(_UNRULED)
         cards.picks(_UNRULED, "Household")
         cards.shows(_UNRULED, "match")
         search = cards.card(_UNRULED).locator("input[type=search]")
         search.fill("Water")
         cards.settle()
+
+        assert cards.act(_UNRULED) == "add"
+
+    def test_an_emptied_match_leaves_an_add_stated_since(self, cards):
+        """A row ticked, an envelope picked after it, the row unticked: the ADD stands."""
+        cards.open(_UNRULED)
+        cards.shows(_UNRULED, "match")
+        cards.ticks(_UNRULED, "Water bill")
+        assert cards.act(_UNRULED) == "match"
+        cards.shows(_UNRULED, "add")
+        cards.picks(_UNRULED, "Household")
+        cards.shows(_UNRULED, "match")
+        cards.ticks(_UNRULED, "Water bill")
 
         assert cards.act(_UNRULED) == "add"
 
@@ -347,6 +373,22 @@ class TestTheSentence:
         row.first.click()
         cards.settle()
         assert cards.sentence(_UNRULED) == "Choose what this is"
+
+    def test_a_match_whose_rows_are_not_answered_yet(self, cards):
+        """A first row, then a second: -9.99 less -500.00 and -80.00 is 570.01."""
+        cards.open(_UNRULED)
+        cards.shows(_UNRULED, "match")
+        for row, said in (
+            ("Water bill", "Match Water bill off by $70.01"),
+            ("Household", "Match 2 rows Household + Water bill off by $570.01"),
+        ):
+            cards.holding = ("/match",)
+            cards.ticks(_UNRULED, row)
+            assert cards.act(_UNRULED) == "match"
+            assert cards.sentence(_UNRULED) == "Match the rows you ticked"
+
+            assert cards.deliver_the_held() == 1
+            assert cards.sentence(_UNRULED) == said
 
     def test_a_transfer_by_the_account_picked(self, cards):
         """The money left, so it is to that account."""
@@ -429,6 +471,66 @@ class TestTheButtons:
         assert card.get_attribute("open") is None
 
 
+class TestTheArrowKeys:
+    """They scroll after a press by mouse, and pick for someone who came by Tab."""
+
+    @staticmethod
+    def _scrolls(cards) -> bool:
+        """Press Down, and return whether the page moved."""
+        before = cards.page.evaluate("window.scrollY")
+        cards.page.keyboard.press("ArrowDown")
+        cards.page.wait_for_timeout(_DRAWN_MS)
+        return cards.page.evaluate("window.scrollY") > before
+
+    def test_after_a_press_of_each_control_that_says_the_act(self, cards):
+        """OK, then the button, then Leave out: Down leaves each as it was pressed."""
+        cards.page.evaluate("document.body.style.paddingBottom = '3000px'")
+        cards.card(_RULED).locator(".rec-ok-btn").click()
+        assert self._scrolls(cards)
+        assert cards.act(_RULED) == "add"
+
+        cards.open(_UNRULED)
+        for words, act in (("Add", "add"), ("Leave out", "")):
+            cards.presses(_UNRULED, words)
+            assert self._scrolls(cards)
+            assert cards.act(_UNRULED) == act
+
+    def test_after_a_press_of_a_tab_it_stays_shown(self, cards):
+        """Its act is none, and the pane under it is the one pressed."""
+        cards.open(_UNRULED)
+        cards.shows(_UNRULED, "transfer")
+        cards.page.keyboard.press("ArrowDown")
+
+        assert cards.card(_UNRULED).locator(".rec-pane:visible").get_attribute(
+            "data-verb",
+        ) == "transfer"
+
+    def test_after_an_answer_it_stays_given(self, cards, seed_user):
+        """$9.99 for a $3.00 and a $2.00 row: Down does not give the $4.99 another home."""
+        for name, amount in (("Soda", "3.00"), ("Gum", "2.00")):
+            a_transaction(seed_user, name=name, amount=amount)
+        db.session.commit()
+        cards.open(_UNRULED)
+        cards.shows(_UNRULED, "match")
+        cards.ticks(_UNRULED, "Soda")
+        cards.ticks(_UNRULED, "Gum")
+        answers = cards.card(_UNRULED).locator('input[type="radio"][name^="consent-"]:enabled')
+        assert answers.count() == 3
+        answers.first.click()
+        cards.page.keyboard.press("ArrowDown")
+
+        assert answers.first.is_checked()
+
+    def test_the_act_reached_by_tab_is_picked_by_them(self, cards):
+        """No mouse: Tab from the card to its act, and Down for the first there is."""
+        cards.card(_RULED).locator("summary").focus()
+        cards.page.keyboard.press("Tab")
+        cards.page.keyboard.press("ArrowDown")
+        assert cards.act(_RULED) == "match"
+        cards.page.keyboard.press("ArrowDown")
+        assert cards.act(_RULED) == "add"
+
+
 class TestTheNewEnvelopesName:
     """The one box of text, and the one place a key once applied the page."""
 
@@ -490,22 +592,51 @@ class TestOKAll:
 
         assert (cards.act(_RULED), cards.act(_RULED_TOO)) == ("", "add")
 
+    def test_nor_one_only_pressed_and_taken_out(self, cards):
+        """No pick was changed: OK, then the control that stands in its place."""
+        cards.card(_RULED).locator(".rec-ok-btn").click()
+        cards.card(_RULED).locator(".rec-told:visible").click()
+        cards.page.locator("[data-rec-sweep]").first.click()
+
+        assert (cards.act(_RULED), cards.act(_RULED_TOO)) == ("", "add")
+        assert cards.apply_says() == "Apply 1 card"
+
+    def test_nor_one_taken_out_of_its_own(self, cards):
+        """Swept in, taken out by hand, and the box ticked again."""
+        sweep = cards.page.locator("[data-rec-sweep]").first
+        sweep.click()
+        cards.card(_RULED).locator(".rec-told:visible").click()
+        sweep.click()
+        assert (cards.act(_RULED), cards.act(_RULED_TOO)) == ("", "")
+        sweep.click()
+        assert (cards.act(_RULED), cards.act(_RULED_TOO)) == ("", "add")
+
+    def test_unticked_it_keeps_a_card_pressed_since(self, cards):
+        """Its Add was pressed by hand over the box's, which is an answer of its own."""
+        sweep = cards.page.locator("[data-rec-sweep]").first
+        sweep.click()
+        cards.open(_RULED)
+        cards.presses(_RULED, "Add")
+        sweep.click()
+
+        assert (cards.act(_RULED), cards.act(_RULED_TOO)) == ("add", "")
+
+    def test_nor_one_taken_out_by_a_key(self, cards):
+        """Enter in, Enter out: the same answer as the mouse's."""
+        cards.marks(_RULED)
+        cards.page.keyboard.press("Enter")
+        cards.page.keyboard.press("Enter")
+        cards.page.locator("[data-rec-sweep]").first.click()
+
+        assert (cards.act(_RULED), cards.act(_RULED_TOO)) == ("", "add")
+
 
 class TestTheKeys:
     """j to a card, o to open it, and Enter for the control the card is showing."""
 
-    @staticmethod
-    def _to(cards, merchant) -> None:
-        """Press j until *merchant*'s card is the marked one."""
-        for _ in range(3):
-            cards.page.keyboard.press("j")
-            if "rec-current" in cards.card(merchant).get_attribute("class"):
-                return
-        raise AssertionError(f"j never reached {merchant}")
-
     def test_on_a_shut_card_it_is_the_ok_then_what_stands_there(self, cards):
         """In, then out, and the card stays shut."""
-        self._to(cards, _RULED)
+        cards.marks(_RULED)
         for act in ("add", ""):
             cards.page.keyboard.press("Enter")
             assert cards.act(_RULED) == act
@@ -513,20 +644,59 @@ class TestTheKeys:
 
     def test_a_shut_card_with_no_ok_is_opened(self, cards):
         """What it still needs is in there."""
-        self._to(cards, _UNRULED)
+        cards.marks(_UNRULED)
         cards.page.keyboard.press("Enter")
         assert cards.card(_UNRULED).get_attribute("open") is not None
         assert cards.act(_UNRULED) == ""
 
     def test_on_an_open_card_it_is_the_shown_tabs_button(self, cards):
         """Pressed twice it is still that: a button never takes a card out."""
-        self._to(cards, _RULED)
+        cards.marks(_RULED)
         cards.page.keyboard.press("o")
         cards.shows(_RULED, "skip")
         for _ in range(2):
             cards.page.keyboard.press("Enter")
             assert cards.act(_RULED) == "skip"
             assert cards.sentence(_RULED) == "Skip this line"
+
+    def test_with_no_mouse_at_all(self, cards):
+        """Opened, its tab picked by the arrows, and Enter from that tab for its button."""
+        cards.marks(_RULED)
+        cards.page.keyboard.press("o")
+        cards.card(_RULED).locator(".rec-verb:checked").focus()
+        cards.page.keyboard.press("ArrowRight")
+        cards.page.keyboard.press("ArrowRight")
+        assert cards.act(_RULED) == ""
+        cards.page.keyboard.press("Enter")
+
+        assert cards.act(_RULED) == "skip"
+
+    def test_enter_is_for_the_card_last_worked_in(self, cards):
+        """Marked by the keys, then another worked in by mouse: the mark goes with its owner."""
+        cards.marks(_RULED)
+        cards.open(_RULED_TOO)
+        cards.shows(_RULED_TOO, "skip")
+        cards.page.keyboard.press("Enter")
+
+        assert (cards.act(_RULED), cards.act(_RULED_TOO)) == ("", "skip")
+        assert cards.page.locator(".rec-current").count() == 1
+
+    def test_a_mouse_alone_marks_nothing(self, cards):
+        """The mark is the keys'."""
+        cards.card(_RULED).locator(".rec-ok-btn").click()
+        cards.open(_UNRULED)
+
+        assert cards.page.locator(".rec-current").count() == 0
+
+    def test_enter_on_close_closes(self, cards):
+        """A button's Enter is its own: the card is shut, and says nothing new."""
+        cards.marks(_RULED)
+        cards.page.keyboard.press("o")
+        cards.card(_RULED).locator("[data-rec-close]").focus()
+        cards.page.keyboard.press("Enter")
+
+        assert cards.card(_RULED).get_attribute("open") is None
+        assert cards.act(_RULED) == ""
 
 
 def test_a_match_refused_for_its_difference_comes_back_to_be_finished(cards):

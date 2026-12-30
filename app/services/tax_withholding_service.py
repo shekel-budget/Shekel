@@ -49,7 +49,13 @@ Period-partition rule (the load-bearing edge behaviour):
   remainder is therefore the periods with ``start_date > stub.payday``
   (strict), so the stub's own paycheck, which its year to date includes, is
   never modeled a second time.
-* An empty period list -> an all-zero modeled remainder.
+* An empty remainder -> an all-zero modeled side.
+* **A year is whole or it is not answered** (step#7663, ruling#7705): the two
+  sides together must account for every paycheck of the year, from its first.
+  The records may open inside it, and what was paid before them is on a stub
+  or nowhere, so with no stub to say, :func:`compute_withholding_to_date`
+  answers ``None`` rather than the total of the paychecks it knows
+  (:func:`_is_whole`).
 * A stub dated in a DIFFERENT year is not a candidate: its year to date is
   that year's.
 """
@@ -61,6 +67,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from app.enums import WithholdingKindEnum
+from app.services.pay_calendar import paid_below_record
 from app.services.paycheck_calculator import (
     PayTotals,
     added_pay,
@@ -227,9 +234,27 @@ def year_paydays(calendar, year: int) -> tuple:
     )
 
 
+def _is_whole(calendar, year: int, stub: "PayStub | None") -> bool:
+    """Whether *stub* and the calendar's paychecks after it are every paycheck of *year*.
+
+    They are not when a paycheck may have been paid after the last one the
+    stub counts, or in the year at all with no stub, and before the first one
+    the calendar holds (:func:`~app.services.pay_calendar.paid_below_record`):
+    neither side has it.  A year the records reach the start of is whole with
+    no stub, and so is any year after the one they open in.
+
+    Args:
+        calendar: The owner's :class:`~app.services.pay_calendar.PayCalendar`.
+        year: The tax year.
+        stub: The stub measured from, or ``None``.
+    """
+    counted_through = date(year - 1, 12, 31) if stub is None else stub.payday
+    return not paid_below_record(calendar, counted_through, date(year, 12, 31))
+
+
 def compute_withholding_to_date(
     profile, year: int, ctx: "BalanceContext",
-) -> WithholdingToDate:
+) -> WithholdingToDate | None:
     """Compute withholding-to-date = measured year to date + modeled remainder.
 
     Measures from the profile's latest pay stub of *year* the year's count
@@ -280,7 +305,9 @@ def compute_withholding_to_date(
     Returns:
         The populated :class:`WithholdingToDate` (totals + measured /
         projected split + the stub measured from + what priced each modeled
-        paycheck).
+        paycheck), or ``None`` when the year cannot be accounted for from its
+        first paycheck (:func:`_is_whole`), so no caller can take a part of a
+        year for the whole of it.
 
     Raises:
         ValueError: The stub measured from lacks one of its four taxes
@@ -289,6 +316,8 @@ def compute_withholding_to_date(
     """
     starts = year_to_date_stubs(profile.pay_stubs, year)
     stub = starts[max(starts)] if starts else None
+    if not _is_whole(ctx.calendar(), year, stub):
+        return None
     measured = _measured_components(stub)
     remainder = _remainder_periods(year_paydays(ctx.calendar(), year), stub)
     projected, priced_from = (

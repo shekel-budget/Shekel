@@ -1,5 +1,5 @@
-"""The report with no profile or no periods, two profiles summed under the primary's filing inputs,
-and the Schedule A mortgage interest term that reuses the year-end hybrid.
+"""The report with no profile or a year before the records, two profiles summed under the
+primary's filing inputs, and the Schedule A mortgage interest term that reuses the year-end hybrid.
 """
 
 from datetime import date
@@ -12,6 +12,7 @@ from app.extensions import db
 from app.services import balance_at
 from app.services.tax_report_service import compute_tax_report
 from app.services.balance_at import BalanceContext
+from app.services.uncovered_tax_year import UncoveredJob, UncoveredTaxYear
 from tests._test_helpers import (
     create_loan_with_trueup,
     create_settled_transfer,
@@ -30,7 +31,7 @@ from ._helpers import ZERO
 
 
 class TestDegradeCases:
-    """No profile -> None; no periods -> all-modeled zero report."""
+    """No profile -> None; a year before the owner's first payday -> no report of it."""
 
     def test_no_active_profile_returns_none(self, seed_user):
         """A user with a baseline scenario but no active profile -> None."""
@@ -40,38 +41,28 @@ class TestDegradeCases:
         ) is None
 
     @pytest.mark.usefixtures("seed_periods")
-    def test_zero_period_year_degrades_to_zero(self, seed_user):
-        """Profile but no 2025 paycheck -> zeros, no crash, effective None.
+    def test_a_year_before_the_records_is_not_answered(self, seed_user):
+        """Profile but no 2025 paycheck -> an ``UncoveredTaxYear``, no refund.
 
-        The owner's first payday is 2026-01-02, so 2025 ended before it and no
-        paycheck of it is counted; a year after it holds the paychecks still
-        to come (step#7663).
-
-        Withholding is all zero (empty periods, no checkpoint); the
-        liability is computed on wage 0 (taxable clamps to 0 -> 0), so both
-        refunds are 0.  box 1 is 0 -> effective_rate None; no periods ->
-        next_stub None.
+        The owner's first payday is 2026-01-02, so the app holds none of
+        2025's paychecks and knows nothing of what they paid.  It answered a
+        page of $0.00 until step#7663: a return worked out on no wages, of a
+        year its owner may have been paid 26 times.
         """
-        make_tax_profile(seed_user)
+        profile = make_tax_profile(seed_user)
         db.session.commit()
 
         report = compute_tax_report(
             seed_user["user"].id, 2025, date(2026, 3, 1),
         )
 
-        assert report is not None
-        assert report.withholding.total.wages == ZERO
-        assert report.liability.annual_wage_income == ZERO
-        assert report.liability.federal.taxable == ZERO
-        assert report.liability.federal.liability == ZERO
-        assert report.liability.state.liability == ZERO
-        assert report.refund.federal_refund == ZERO
-        assert report.refund.state_refund == ZERO
-        assert report.refund.total_refund == ZERO
-        assert report.chips.effective_rate is None
-        assert report.chips.next_stub is None
-        assert report.w2_preview.wages.box1_wages == ZERO
-        assert report.w2_preview.wages.box3_ss_wages == ZERO
+        assert report == UncoveredTaxYear(
+            records_start=date(2026, 1, 2),
+            jobs=(UncoveredJob(
+                job=profile.name, profile_id=profile.id, is_short=True,
+                stub=None, figures=None,
+            ),),
+        )
 
 
 # ── Multi-profile (single filer, multiple jobs) ───────────────────

@@ -276,10 +276,29 @@ def year_to_date_stubs(stubs, year: int) -> dict:
         profile holds one stub per payday, so no payday is a tie.
     """
     return {
-        stub.payday: stub for stub in stubs
-        if stub.use_for_pricing and stub.payday.year == year
-        and records_year_to_date(stub)
+        stub.payday: stub for stub in _pricing_stubs_of(stubs, year)
+        if records_year_to_date(stub)
     }
+
+
+def latest_stub_of(stubs, year: int):
+    """Return the latest switched-on stub dated in *year*, whatever it records, or ``None``.
+
+    The stub whose missing year-to-date figures would start the year
+    (:func:`year_to_date_stubs`) at the least estimated end of it: what the
+    Taxes tab asks the owner to fill in when it cannot work the year out
+    (step#7663, ruling#7705).
+
+    Args:
+        stubs: A profile's pay stubs.
+        year: The tax year.
+    """
+    return max(_pricing_stubs_of(stubs, year), key=lambda stub: stub.payday, default=None)
+
+
+def _pricing_stubs_of(stubs, year: int) -> list:
+    """Return the stubs dated in *year* with their "Use for pricing" switch on."""
+    return [stub for stub in stubs if stub.use_for_pricing and stub.payday.year == year]
 
 
 class _YearToDate(NamedTuple):

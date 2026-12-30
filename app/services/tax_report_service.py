@@ -96,6 +96,7 @@ from app.services.tax_withholding_service import (
     compute_withholding_to_date,
     year_paydays,
 )
+from app.services.uncovered_tax_year import UncoveredTaxYear, uncovered_year
 
 if TYPE_CHECKING:
     from app.models.pay_stub import PayStub
@@ -446,8 +447,15 @@ class TaxReport:
     assumptions: TaxAssumptions
 
 
-def compute_tax_report(user_id: int, year: int, today: date) -> TaxReport | None:
+def compute_tax_report(
+    user_id: int, year: int, today: date,
+) -> TaxReport | UncoveredTaxYear | None:
     """Compute the analytics Taxes tab dataset for *user_id* and *year*.
+
+    **A year is whole or it is not answered** (step#7663, ruling#7705): with a
+    paycheck of any job's year missing from both its stubs and the records,
+    the answer is an :class:`UncoveredTaxYear`, which says what is missing and
+    holds no liability, refund or W-2.
 
     Resolves the baseline scenario and the user's ACTIVE salary profiles
     (ordered ``(sort_order, name)`` -- the first is the PRIMARY filer whose
@@ -463,10 +471,10 @@ def compute_tax_report(user_id: int, year: int, today: date) -> TaxReport | None
             producer stays Flask-free); drives the next-payday chip only.
 
     Returns:
-        The populated :class:`TaxReport`, or ``None`` when the user has no
-        baseline scenario or no active salary profile (T-P4 renders an
-        empty state).  A user with profiles but no pay periods for the year
-        degrades to an all-modeled zero report (no crash).
+        The populated :class:`TaxReport`; an :class:`UncoveredTaxYear` when a
+        paycheck of the year is missing, a year wholly before the records
+        included; or ``None`` when the user has no active salary profile (T-P4
+        renders an empty state).
     """
     # The report's civil window is the DISPLAY-timezone year, so the loan
     # schedules behind Schedule A must be resolved against that same ``today``.
@@ -482,6 +490,13 @@ def compute_tax_report(user_id: int, year: int, today: date) -> TaxReport | None
     profiles = load_active_salary_profiles(user_id, balance_ctx.scenario_id)
     if not profiles:
         return None
+
+    job_years = [
+        (profile, compute_withholding_to_date(profile, year, balance_ctx))
+        for profile in profiles
+    ]
+    if any(wtd is None for _, wtd in job_years):
+        return uncovered_year(year, balance_ctx.calendar().opening_bound(), job_years)
 
     primary = profiles[0]
     # ONE calendar derivation for the whole report: the pass memoizes it, the
@@ -512,7 +527,7 @@ def compute_tax_report(user_id: int, year: int, today: date) -> TaxReport | None
     primary_paychecks = balance_ctx.paychecks().for_profile(primary)
     law = primary_paychecks.law(year)
 
-    withholding = _aggregate_withholding(year, profiles, balance_ctx)
+    withholding = _aggregate_withholding(job_years)
     liability = compute_annual_liability(
         primary_paychecks, year, withholding.total.wages, withholding.total.pre_tax,
     )
@@ -540,15 +555,14 @@ def compute_tax_report(user_id: int, year: int, today: date) -> TaxReport | None
 # ── Withholding aggregation (single-filer sum) ────────────────────
 
 
-def _aggregate_withholding(
-    year: int, profiles: list, ctx: BalanceContext,
-) -> WithholdingSummary:
+def _aggregate_withholding(job_years: list) -> WithholdingSummary:
     """Sum withholding-to-date across the active profiles (one filer).
 
-    Calls :func:`tax_withholding_service.compute_withholding_to_date` per
-    profile -- so the measured-year-to-date + modeled-remainder hybrid (and
-    its full-year cumulative context) is owned by T-P2, not re-derived --
-    and sums the ``total`` / ``measured`` / ``modeled`` sides component-wise.
+    Takes what :func:`tax_withholding_service.compute_withholding_to_date`
+    answered per profile -- so the measured-year-to-date + modeled-remainder
+    hybrid (and its full-year cumulative context) is owned by T-P2, not
+    re-derived -- and sums the ``total`` / ``measured`` / ``modeled`` sides
+    component-wise.
     ``measured_through`` is the LATEST stub date any profile is measured
     through (``None`` when all are fully modeled), ``measured_from`` what
     each profile's measured side was read from (:class:`MeasuredFrom`), and
@@ -556,14 +570,8 @@ def _aggregate_withholding(
     (:func:`_basis_of`).
 
     Args:
-        year: The tax year.
-        profiles: The active salary profiles.
-        ctx: The report's read pass, whose calendar is the owner's pay
-            calendar -- the paycheck count each profile's projection divides
-            its annual salary by, and the payday set its year-cumulative
-            state is counted over (plan steps R-F16 and balance:X-bh-1) --
-            and whose pricer prices the modeled remainder (plan step
-            salary:S11-c-2c).
+        job_years: ``(profile, its WithholdingToDate)`` for each active salary
+            profile, none of them ``None``.
 
     Returns:
         The summed :class:`WithholdingSummary`.
@@ -575,8 +583,7 @@ def _aggregate_withholding(
     measured_from: list[MeasuredFrom] = []
     bases: list[WithholdingBasis] = []
 
-    for profile in profiles:
-        wtd = compute_withholding_to_date(profile, year, ctx)
+    for profile, wtd in job_years:
         totals.append(wtd.total)
         measures.append(wtd.measured)
         models.append(wtd.projected)

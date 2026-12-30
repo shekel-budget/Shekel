@@ -234,6 +234,7 @@ from ._lines import line_per_paycheck
 from ._pricing import calculate_paycheck, project_salary
 from ._stub_figures import (
     StubTotals,
+    latest_stub_of,
     one_offs_change_taxes,
     printed_year_pay,
     printed_year_to_date,
@@ -258,6 +259,7 @@ __all__ = [
     "calculate_paycheck",
     "line_per_paycheck",
     "project_salary",
+    "latest_stub_of",
     "one_offs_change_taxes",
     "pay_level",
     "pay_totals",

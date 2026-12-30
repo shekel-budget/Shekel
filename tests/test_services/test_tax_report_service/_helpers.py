@@ -128,12 +128,13 @@ def a_stub_of_the_year(profile, lines, payday, year_to_date):
         profile: The owner's profile.
         lines: Its lines ``(401k, Health)``.
         payday: The stub's payday.
-        year_to_date: ``(gross, 401k, Health)`` for the year so far.
+        year_to_date: ``(gross, 401k, Health)`` for the year so far;
+            ``(gross,)`` for a stub saved before its deductions' were asked
+            for, and ``()`` for one saved before any were.
 
     Returns:
         The stub.
     """
-    gross, *deductions = year_to_date
     retirement, health = lines
     stub = add_test_pay_stub(
         profile, payday, "5000.00",
@@ -143,9 +144,11 @@ def a_stub_of_the_year(profile, lines, payday, year_to_date):
             (health, "100.00", PaycheckLineKindEnum.PRE_FICA_DEDUCTION),
         ),
     )
-    record_test_pay_stub_year_to_date(
-        stub, gross, dict(zip(_TAXES, ("6900.00", "2340.00", "3952.50", "924.38"))),
-        deductions=dict(zip(lines, deductions)),
-    )
+    if year_to_date:
+        gross, *deductions = year_to_date
+        record_test_pay_stub_year_to_date(
+            stub, gross, dict(zip(_TAXES, ("6900.00", "2340.00", "3952.50", "924.38"))),
+            deductions=dict(zip(lines, deductions)),
+        )
     db.session.commit()
     return stub

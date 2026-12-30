@@ -23,9 +23,15 @@ in all), 24% above; North Carolina 3.99% after ``$12,750.00``.
 from datetime import date
 from decimal import Decimal
 
-from app.enums import PaycheckLineKindEnum
+from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
+from app.extensions import db
 from app.services.tax_report_service import compute_tax_report
-from tests._test_helpers import make_flat_paycheck_line, make_tax_profile
+from tests._test_helpers import (
+    add_test_pay_stub,
+    make_flat_paycheck_line,
+    make_tax_profile,
+    record_test_pay_stub_year_to_date,
+)
 
 from ._helpers import a_stub_of_the_year, an_owner_with_two_deductions
 
@@ -150,4 +156,56 @@ def test_two_jobs_deductions_add_up_part_by_part(seed_user):
     assert report.liability.annual_pretax == Decimal("8850.00")
     assert report.withholding.total.wages == Decimal("156000.00")
     assert report.w2_preview.wages.box1_wages == Decimal("147150.00")
+    assert report.w2_preview.wages.box5_medicare_wages == Decimal("153450.00")
+
+
+def test_two_jobs_each_measured_from_its_own_stub(seed_user):
+    """One job measured to 06-19, the other to 06-05: the measured part is both stubs'.
+
+    The second job's 1,000.00 paycheck takes 50.00, "income tax only", and its
+    stub on the year's 12th payday prints 450.00 of it, as it began on the
+    fourth.  Fourteen of its paychecks are left to estimate::
+
+        measured   wages    65,000.00 + 12,000.00        =  77,000.00
+                   pre-tax  3,650.00 + 450.00            =   4,100.00
+                   federal  6,900.00 + 240.00            =   7,140.00
+                   state    2,340.00 + 120.00            =   2,460.00
+                   SS       3,952.50 + 744.00            =   4,696.50
+                   Medicare 924.38 + 174.00              =   1,098.38
+        estimated  pre-tax  3,900.00 + 14 x 50.00        =   4,600.00
+        wages      77,000.00 + 65,000.00 + 14 x 1,000.00 = 156,000.00
+        box 1      156,000.00 - 4,100.00 - 4,600.00      = 147,300.00
+        box 5      156,000.00 - 2,550.00                 = 153,450.00
+    """
+    profile, lines = an_owner_with_two_deductions(seed_user, opens=date(2026, 1, 2))
+    second = make_tax_profile(seed_user, name="Second Job", pay="1000.00", sort_order=1)
+    line = make_flat_paycheck_line(
+        second, "403b", "50.00", PaycheckLineKindEnum.PRE_TAX_DEDUCTION,
+    )
+    a_stub_of_the_year(profile, lines, date(2026, 6, 19), ("65000.00", "2400.00", "1250.00"))
+    taxes = (
+        WithholdingKindEnum.FEDERAL_INCOME, WithholdingKindEnum.STATE_INCOME,
+        WithholdingKindEnum.SOCIAL_SECURITY, WithholdingKindEnum.MEDICARE,
+    )
+    stub = add_test_pay_stub(
+        second, date(2026, 6, 5), "1000.00", lines=((line, "50.00"),),
+        taxes=dict(zip(taxes, ("20.00", "10.00", "62.00", "14.50"))),
+    )
+    record_test_pay_stub_year_to_date(
+        stub, "12000.00", dict(zip(taxes, ("240.00", "120.00", "744.00", "174.00"))),
+        deductions={line: "450.00"},
+    )
+    db.session.commit()
+    report = _report(seed_user)
+
+    measured = report.withholding.measured
+    assert (measured.wages, measured.pre_tax) == (Decimal("77000.00"), Decimal("4100.00"))
+    assert (measured.federal, measured.state) == (Decimal("7140.00"), Decimal("2460.00"))
+    assert (measured.social_security, measured.medicare) == (
+        Decimal("4696.50"), Decimal("1098.38"),
+    )
+    assert report.withholding.measured_through == date(2026, 6, 19)
+    assert report.withholding.modeled.pre_tax == Decimal("4600.00")
+    assert report.withholding.total.wages == Decimal("156000.00")
+    assert report.w2_preview.wages.box1_wages == Decimal("147300.00")
     assert report.w2_preview.wages.box5_medicare_wages == Decimal("153450.00")

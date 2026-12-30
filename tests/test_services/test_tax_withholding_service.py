@@ -401,7 +401,7 @@ class TestComputeFromTheLatestStub:
 
 
 class TestComputeEmptyPeriods:
-    """A year that ends before the owner's first payday yields a zero remainder.
+    """A year that ends before the owner's first payday is a stub's to answer, or nobody's.
 
     **The empty case is now a YEAR the calendar does not reach, not an empty
     list a caller passes.**  Plan step **balance:X-bh-1** dropped the
@@ -414,10 +414,14 @@ class TestComputeEmptyPeriods:
     """
 
     def test_a_year_with_no_paydays_and_a_stub(self, seed_user):
-        """No paydays -> projected zeros; total == measured (the stub's column)."""
+        """A stub on the year's last payday: projected zeros; total == measured (its column).
+
+        2023-12-22 is the payday before 2024-01-05, so the stub counts every
+        paycheck of 2023 and leaves none to estimate.
+        """
         profile = make_tax_profile(seed_user)
         _add_measured_stub(
-            profile, date(2023, 6, 30),
+            profile, date(2023, 12, 22),
             ("60000.00", "6000.00", "2400.00", "3720.00", "870.00"),
         )
         db.session.commit()
@@ -439,16 +443,28 @@ class TestComputeEmptyPeriods:
         assert result.total.medicare == Decimal("870.00")
 
     def test_a_year_with_no_paydays_and_no_stub(self, seed_user):
-        """No paydays AND no stub -> everything zero."""
+        """No paydays AND no stub -> no answer: the app knows nothing of 2023's paychecks.
+
+        It answered all zeros until step#7663 (ruling#7705), a year nobody
+        was paid in as far as its reader could tell.
+        """
         profile = make_tax_profile(seed_user)
         db.session.commit()
         assert not year_paydays(calendar_for(seed_user["user"].id), 2023)
-        result = _report(seed_user, profile, year=2023)
-        assert result.total.wages == ZERO
-        assert result.total.federal == ZERO
-        assert result.projected.wages == ZERO
-        assert result.measured.wages == ZERO
-        assert result.measured_from is None
+        assert _report(seed_user, profile, year=2023) is None
+
+    def test_a_year_with_no_paydays_and_a_stub_short_of_its_end(self, seed_user):
+        """A stub of 2023-06-30 says nothing of the paychecks from July on -> no answer.
+
+        Its year to date alone was the year's total until step#7663.
+        """
+        profile = make_tax_profile(seed_user)
+        _add_measured_stub(
+            profile, date(2023, 6, 30),
+            ("60000.00", "6000.00", "2400.00", "3720.00", "870.00"),
+        )
+        db.session.commit()
+        assert _report(seed_user, profile, year=2023) is None
 
 
 class TestTheYearHoldsThePaychecksStillToCome:

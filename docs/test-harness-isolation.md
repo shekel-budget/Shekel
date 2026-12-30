@@ -60,8 +60,8 @@ Deferred or corrected:
 - Test entrypoint: `scripts/test.sh` → starts a throwaway postgres container for the run on the
   rootless daemon, exports the test DSNs at its unix socket, runs `pytest` as a child and removes
   the container afterwards (`balance:X-br-4`; before it, the wrapper restarted a long-lived shared
-  container on request instead). `pytest.ini` sets `addopts = ... -n 12`, so **every** local run
-  fans out across 12 pytest-xdist workers.
+  container on request instead). `pytest.ini` sets `addopts = ... -n auto`, so a local run starts
+  one pytest-xdist worker for each 10 tests it names, at most 12 (`tests/_worker_count.py`).
 - Most tests are pure Python / static config assertions. **Eight classes across six files** touch
   the docker daemon, each marked `@pytest.mark.docker` and gated by the guard. Of those:
   - **Three actually spawn containers.**
@@ -346,7 +346,7 @@ actually keeps test containers off the production daemon (and out of cadvisor/al
   `tests/test_deploy/test_proxy_trust_and_headers/test_shared_nginx_runtime.py:103-252`
 - Docker helper: `…/test_shared_nginx_runtime.py` (`_docker`); the gate:
   `tests/test_deploy/conftest.py`
-- Test config: `pytest.ini` (`addopts … -n 12`, `markers =` :47)
+- Test config: `pytest.ini` (`addopts … -n auto`, `markers =`)
 - Entrypoint: `scripts/test.sh`
 - CI (already isolated): `.github/workflows/ci.yml`, the `test` job (`runs-on: ubuntu-26.04`) and
   its step 7 (`scripts/test.sh`)

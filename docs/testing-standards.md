@@ -109,12 +109,12 @@ mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/`
   skipped the runtime class's 11 tests on the old guard and errors all 11 on this one. Full
   rationale and the daemon-isolation plan: `docs/test-harness-isolation.md`.
 
-- **Full suite:** ~13,000 tests, roughly 5-8 min at the default `-n 12` parallelism (set in
-  `pytest.ini` `addopts`). Measured 2026-08-30: 11,788 passed in 278-296 s over four runs, ~18 s
-  run-to-run variance. Measured 2026-09-04 on `chore/test-restart-default`, all three on the shared
-  cluster under the (now deleted) suite slot with `RESTART_TEST_DB=1`: 13,019 passed in 477 s,
-  13,019 in 370 s, and 13,020 in 325 s. Measured 2026-09-05 on `refactor/test-delete-fences`, the
-  first figures from a PRIVATE cluster and nothing else running: 13,238 passed in 349 s.
+- **Full suite:** ~13,000 tests, roughly 5-8 min at 12 workers, the most a run starts by itself.
+  Measured 2026-08-30: 11,788 passed in 278-296 s over four runs, ~18 s run-to-run variance.
+  Measured 2026-09-04 on `chore/test-restart-default`, all three on the shared cluster under the
+  (now deleted) suite slot with `RESTART_TEST_DB=1`: 13,019 passed in 477 s, 13,019 in 370 s, and
+  13,020 in 325 s. Measured 2026-09-05 on `refactor/test-delete-fences`, the first figures from a
+  PRIVATE cluster and nothing else running: 13,238 passed in 349 s.
   **Do not quote any of these without their date** -- eight runs across seven days spread from 278 s
   to 477 s, so a bare number is not evidence, and the count moves with the branch (the 2026-09-04
   third figure differs because the commit that produced it adds a test). None of them is a
@@ -194,7 +194,16 @@ mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/`
 
 - **During development:** run only relevant test files; targeted runs typically finish in seconds.
 
-- **Override parallelism:** `-n 0` for single-process debugging, `-n auto` to match the host CPU
+- **A run starts the workers its tests can use** (step#7589): one for each 10 tests it names, at
+  most 12, and none for 10 or fewer, which run in the one process. `pytest.ini` asks for `-n auto`,
+  and `tests/_worker_count.py` counts the tests in the files, folders and names on the command line
+  before anything is imported, a parametrized test once. So `-k` and `-m` change nothing, and a run
+  that names nothing starts 12. Measured 2026-12-29 against 12 workers: a 71-test file of
+  `tests/test_utils` took 16 s of processor time against 37, in the same 8 s; 51 of the slowest
+  route tests, a second each, took 36 s against 81 and ran 21 s against 12. On the 2,267 small runs
+  sessions made in the week before, by a model fitted to such runs, it costs half and takes as long.
+
+- **Override parallelism:** `-n 0` for single-process debugging, `-n logical` to match the host CPU
   count, or any specific number. The CLI flag overrides `pytest.ini`'s default. Past `-n 12` the
   marginal speedup falls off because PostgreSQL's cluster- wide `pg_database` catalog lock (formerly
   the WAL/fsync pipeline pre-Phase-3) is the serialised resource; see
@@ -310,12 +319,12 @@ of memory before it ends, so a bake's disk cost is the image it saves.
 ## Optional per-directory batching (historical)
 
 The 8-batch split below was required when the suite was ~28 min sequentially and the 10-min CI
-timeout forced sub-batches. At the `-n 12` default (the dated full-suite measurement is under Test
-Run Guidelines above) it is **purely historical** -- batched invocations no longer offer any
-wall-clock benefit and individual batches finish in seconds, so the bisecting-a-regression and
-sequential- debugging scenarios are better served by `pytest <specific-file> -v` rather than a whole
-batch. The table is preserved so existing references to "Batch N" in old commits or docs remain
-decodable; DO NOT cite these timings in new measurements.
+timeout forced sub-batches. At 12 workers (the dated full-suite measurement is under Test Run
+Guidelines above) it is **purely historical** -- batched invocations no longer offer any wall-clock
+benefit and individual batches finish in seconds, so the bisecting-a-regression and sequential-
+debugging scenarios are better served by `pytest <specific-file> -v` rather than a whole batch. The
+table is preserved so existing references to "Batch N" in old commits or docs remain decodable; DO
+NOT cite these timings in new measurements.
 
 | Batch | Tests | Notes |
 |---|---|---|

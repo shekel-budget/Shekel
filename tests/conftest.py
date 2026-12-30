@@ -43,6 +43,7 @@ import pytest
 
 from tests._fixture_profile import _FIXTURE_PROFILE_ENABLED, _profile_print_summary
 from tests._shard import SHARD_ENV, apply_shard, parse_shard
+from tests._worker_count import workers_for
 from tests._worker_database import (
     ADMIN_CONNECTION,
     BOOTSTRAP_RESULT,
@@ -126,6 +127,19 @@ def pytest_configure(config):
     """
     for name in _FIXTURE_MODULES:
         config.pluginmanager.import_plugin(name)
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_auto_num_workers(config):
+    """Answer ``-n auto``, ``pytest.ini``'s own, by the tests this run names.
+
+    ``-n logical``, CI's, asks the same hook: ``None`` leaves that one to pytest-xdist, which
+    counts the machine's processors.  Optional, so a run without pytest-xdist
+    (``-p no:xdist``) still knows this file.
+    """
+    if config.option.numprocesses != "auto":
+        return None
+    return workers_for(config.args, config.invocation_params.dir)
 
 
 @pytest.hookimpl(wrapper=True)

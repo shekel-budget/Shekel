@@ -97,6 +97,52 @@ class Cards(AppWindow):
             };
         }""")
 
+    def faint(self, merchant: str) -> list[str]:
+        """The words of the card's act and sentence that stand under 4.5:1 on what is behind them.
+
+        The design language's floor (``docs/design/fable5-design-language.md``, Accessibility),
+        read off the colours the browser drew, each tint laid over what is under it.
+        """
+        return self.card(merchant).evaluate("""(card) => {
+            const parts = (colour) => {
+                const n = colour.match(/[\\d.]+/g).map(Number);
+                const one = colour.startsWith('color(') ? 1 : 255;
+                return [n[0] / one, n[1] / one, n[2] / one, n.length > 3 ? n[3] : 1];
+            };
+            const behind = (one) => {
+                const tints = [];
+                for (let at = one; at; at = at.parentElement) {
+                    const tint = parts(getComputedStyle(at).backgroundColor);
+                    tints.push(tint);
+                    if (tint[3] === 1) break;
+                }
+                return tints.reverse().reduce((under, over) => under.map(
+                    (part, i) => i === 3 ? 1 : over[i] * over[3] + part * (1 - over[3]),
+                ), [0, 0, 0, 1]);
+            };
+            const light = (colour) => {
+                const [r, g, b] = colour.map((part) => part <= 0.03928
+                    ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4);
+                return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            };
+            const ratio = (one, at) => {
+                const both = [
+                    light(parts(getComputedStyle(one, at).color)), light(behind(one)),
+                ].sort((a, b) => b - a);
+                return (both[0] + 0.05) / (both[1] + 0.05);
+            };
+            const words = [
+                ...card.querySelectorAll('.rec-ok > label, .rec-cta, .rec-will, .rec-sentence span'),
+            ].filter((one) => one.checkVisibility() && one.textContent.trim())
+                .map((one) => [one.textContent.trim(), ratio(one)]);
+            const marks = [...card.querySelectorAll('.rec-verb-tab')]
+                .filter((one) => getComputedStyle(one, '::after').content.includes('\\u2713'))
+                .map((one) => [`${one.dataset.verb} mark`, ratio(one, '::after')]);
+            if (!marks.length || words.length < 4) return ['the card shows no act'];
+            return [...words, ...marks].filter(([, over]) => over < 4.5)
+                .map(([word, over]) => `${word}: ${over.toFixed(2)}`);
+        }""")
+
     def sentence(self, merchant: str) -> str:
         """The one sentence the card shows, whether it is open or shut."""
         shown = self.card(merchant).locator(".rec-sentence > span:visible")
@@ -530,6 +576,19 @@ def test_nothing_moves_and_nothing_overflows(cards):
 
     assert len(rights) == 1
     assert wide <= 0
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_what_it_will_do_is_readable_in_both_themes(cards, theme):
+    """The control, the button, the tab's mark and the sentence, with the card open."""
+    cards.page.evaluate("(t) => document.documentElement.setAttribute('data-bs-theme', t)", theme)
+    cards.open(_UNRULED)
+    cards.picks(_UNRULED, "Household")
+    cards.page.mouse.move(0, 0)
+    cards.page.wait_for_timeout(_DRAWN_MS * 2)
+
+    assert cards.says(_UNRULED) == _told("add", "Add")
+    assert cards.faint(_UNRULED) == []
 
 
 def test_apply_is_off_while_its_answer_is_awaited(cards):

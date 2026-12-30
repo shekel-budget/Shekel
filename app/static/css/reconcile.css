@@ -331,14 +331,17 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
 .rec-card:has([data-rec-act][value="add"]:checked) .rec-cta[data-verb="add"],
 .rec-card:has([data-rec-act][value="transfer"]:checked) .rec-cta[data-verb="transfer"],
 .rec-card:has([data-rec-act][value="skip"]:checked) .rec-cta[data-verb="skip"] {
+  /* THE WORDS TAKE THE GREEN MEANT FOR A GREEN TINT, as the grid's Income band
+     does.  In --shekel-done they came to 3.67:1 in an open card in the light
+     theme and 4.42:1 in the dark, under the design language's 4.5:1. */
   --rec-told-bg: color-mix(in srgb, var(--shekel-done) 12%, transparent);
-  --bs-btn-color: var(--shekel-done);
+  --bs-btn-color: var(--shekel-section-income-text);
   --bs-btn-border-color: var(--shekel-done);
   --bs-btn-bg: var(--rec-told-bg);
-  --bs-btn-hover-color: var(--shekel-done);
+  --bs-btn-hover-color: var(--shekel-section-income-text);
   --bs-btn-hover-border-color: var(--shekel-done);
   --bs-btn-hover-bg: var(--rec-told-bg);
-  --bs-btn-active-color: var(--shekel-done);
+  --bs-btn-active-color: var(--shekel-section-income-text);
   --bs-btn-active-border-color: var(--shekel-done);
   --bs-btn-active-bg: var(--rec-told-bg);
 }
@@ -392,7 +395,7 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
 .rec-card:has([data-rec-act][value="transfer"]:checked) .rec-verb-tab[data-verb="transfer"]::after,
 .rec-card:has([data-rec-act][value="skip"]:checked) .rec-verb-tab[data-verb="skip"]::after {
   content: "\00a0\2713";
-  color: var(--shekel-done);
+  color: var(--shekel-section-income-text);
 }
 
 .rec-pane { display: none; }

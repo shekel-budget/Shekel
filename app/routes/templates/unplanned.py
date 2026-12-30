@@ -10,7 +10,9 @@ about the item is fixed and said here.  It is one recurring expense once it is s
 (:func:`~app.routes.templates._create.add_item`), changed on the edit form like any other.
 
 **A tick is saved as it is pressed**, whichever form it is on and whether or not that form is
-saved: it says something of the expense, not of the money set aside.
+saved: it says something of the expense, not of the money set aside.  It is a change he made
+of the expense, as picking the answer in its popup is, so undoing a match that made the expense
+keeps it (:class:`~app.services.money_writer.HandEdit`).
 """
 
 from flask import Response, abort, flash, redirect, render_template, request, url_for
@@ -34,6 +36,7 @@ from app.schemas.validation import AverageTickSchema, UnplannedCreateSchema
 from app.services import category_service, one_time_answer, unplanned_expense
 from app.services.balance_at import BalanceContext
 from app.services.definition_accounts import as_the_item_holds_them
+from app.services.money_writer import HandEdit
 from app.services.one_time_average import (
     OneTimeAverage,
     SpentOnce,
@@ -154,11 +157,12 @@ def tick_average(transaction_id: int) -> ResponseReturnValue:
         abort(400)
     ctx = BalanceContext.build(current_user.id)
     row = _as_listed(transaction_id, ctx)["expense"].row
-    one_time_answer.state_terms(row, one_time_answer.terms_when_counted(
-        one_time_answer.terms_of(row), counted,
-        payday=ctx.calendar().period_by_id(one_time_answer.paycheck_of(row)).start_date,
-        added_on=to_display_date(row.created_at),
-    ))
+    with HandEdit.before(row):
+        one_time_answer.state_terms(row, one_time_answer.terms_when_counted(
+            one_time_answer.terms_of(row), counted,
+            payday=ctx.calendar().period_by_id(one_time_answer.paycheck_of(row)).start_date,
+            added_on=to_display_date(row.created_at),
+        ))
     db.session.commit()
     return render_template(
         "templates/_one_time_ticked.html", **_as_listed(transaction_id, ctx),

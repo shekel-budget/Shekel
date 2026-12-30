@@ -21,9 +21,13 @@ from app.enums import OneTimeAnswerEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services.one_time_answer import OneTimeTerms, terms_of
+from app.services.statement_match import NewEnvelope, PurchaseCreation
 from app.utils.dates import day_with_year_if_not_this
 from tests._cards import add_savings
 from tests._carried_envelopes import spend_on_payday
+from tests._events import all_made
+from tests._filed_lines import add_purchase
+from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import (
     capture_sql_statements,
     generate_row_of,
@@ -305,6 +309,28 @@ class TestATick:
         assert _says(repair) == OneTimeTerms(
             OneTimeAnswerEnum.COMES_OUT, seed_periods_today[1].id,
         )
+
+    def test_it_is_his_change_to_an_expense_a_match_made(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """Undoing the match would take the expense away, had he said nothing of it since."""
+        line = a_bank_line(
+            seed_user, an_import(seed_user), amount="-200.00",
+            posted_on=seed_periods_today[2].start_date,
+        )
+        roof = db.session.get(Transaction, add_purchase(seed_user, PurchaseCreation(
+            line_id=line.id, new_envelope=NewEnvelope(
+                name="Roof", category_id=seed_user["categories"]["Rent"].id,
+            ),
+        )).transaction_id)
+        db.session.commit()
+        page = auth_client.get(_FORM).data.decode()
+        assert [made.by_hand_at for made in all_made()] == [None, None]
+
+        assert _press(auth_client, page, roof).status_code == 200
+
+        assert _says(roof) == OneTimeTerms(OneTimeAnswerEnum.LEFT_OUT)
+        assert None not in [made.by_hand_at for made in all_made()]
 
     def test_an_expense_that_is_not_his_is_not_found(
         self, auth_client, seed_user, seed_periods_today, caplog, request,

@@ -131,8 +131,8 @@ def _load(form):
         form: The request's ``MultiDict``.
 
     Returns:
-        The loaded payload.  The reader's second return value -- the OK'd
-        cards that named no act -- is
+        The loaded payload.  The reader's second return value -- the cards
+        pressed with nothing picked -- is
         ``test_statement_reconcile.TestAPressIsNeverLeftUnanswered``'s subject
         and is dropped here.
 
@@ -376,29 +376,27 @@ class TestWhatTheDestinationSelectNAMES:
     **It was ``TestTheDestinationSelectIsTheTick`` until plan step
     ``bank_import:X-gi-3``**, and the rename is a correction rather than
     tidying: on the retired review queue the select WAS the tick, and on the
-    Reconcile page it is not -- the OK checkbox is
-    (:data:`~app.schemas.validation.statement_reconcile._OK_FIELD`).  The case
+    Reconcile page it is not -- the card's act is
+    (:data:`~app.schemas.validation.statement_reconcile._ACT_PREFIX`).  The case
     that graded the select-is-the-tick half went with that reader, because
-    ``test_statement_reconcile.TestNothingIsAnActWithoutItsOwnOK`` grades the
+    ``test_statement_reconcile.TestACardDoesWhatItsActSays`` grades the
     live spelling of it.  A class named for a rule its own subject no longer
     implements is the shape adversarial review 2026-09-06 named.
     """
 
     @staticmethod
     def _line_fields(line_id, destination, name="Walmart", category="3"):
-        """Return exactly what one OK'd ADD card submits.
+        """Return exactly what one card pressed on ADD submits.
 
-        **The OK checkbox and the VERB radio travel with it** since plan step
-        ``bank_import:X-gi-3`` re-pointed this class at the live reader: on the
-        Reconcile page the tick is the checkbox and the act is the radio, where
-        on the retired review queue the destination select was both.  That
-        difference is ``test_statement_reconcile``'s own subject; what this
-        class grades is what the SCHEMA does with the destination once a card
-        is OK'd, which is unchanged.
+        **Its ACT travels with it** since plan step ``bank_import:X-gi-3``
+        re-pointed this class at the live reader, where on the retired review
+        queue the destination select was the act too.  That difference is
+        ``test_statement_reconcile``'s own subject; what this class grades is
+        what the SCHEMA does with the destination once a card is pressed,
+        which is unchanged.
         """
         return [
-            ("ok", str(line_id)),
-            (f"verb-{line_id}", "add"),
+            (f"act-{line_id}", "add"),
             (f"destination-{line_id}", destination),
             (f"envelope_name-{line_id}", name),
             (f"category_id-{line_id}", category),
@@ -502,7 +500,7 @@ class TestThePassIsBounded:
 
     @staticmethod
     def _matches(count, first_line=1):
-        """Return *count* OK'd MATCH cards, as a browser submits them.
+        """Return *count* pressed MATCH cards, as a browser submits them.
 
         Args:
             count: How many cards.
@@ -515,15 +513,14 @@ class TestThePassIsBounded:
         for index in range(count):
             line = str(first_line + index)
             pairs += [
-                ("ok", line),
-                (f"verb-{line}", "match"),
+                (f"act-{line}", "match"),
                 (f"rows-{line}", f"transaction:{first_line + index}:1.00:1"),
             ]
         return pairs
 
     @staticmethod
     def _creations(count, first_line):
-        """Return *count* OK'd ADD cards, as a browser submits them.
+        """Return *count* pressed ADD cards, as a browser submits them.
 
         Args:
             count: How many cards.
@@ -536,8 +533,7 @@ class TestThePassIsBounded:
         for index in range(count):
             line = str(first_line + index)
             pairs += [
-                ("ok", line),
-                (f"verb-{line}", "add"),
+                (f"act-{line}", "add"),
                 (f"destination-{line}", NEW_ENVELOPE),
                 (f"envelope_name-{line}", "X"),
                 (f"category_id-{line}", "3"),

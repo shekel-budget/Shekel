@@ -776,8 +776,8 @@ class StatementTransferSchema(BaseSchema):
     card or loan the money would leave are facts about the database, and a
     nested error here would refuse the ENTIRE pass -- the failure mode
     :class:`StatementPurchaseSchema` records having cost 124 proposals and 90
-    creations once.  A card OK'd on TRANSFER with no account picked never
-    reaches here: its reader reports it as a card with no act chosen.
+    creations once.  A card on TRANSFER with no account picked never
+    reaches here: its reader reports it as one with nothing picked.
     """
 
     line_id = RowId(

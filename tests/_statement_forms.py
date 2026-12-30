@@ -18,7 +18,9 @@ step ``bank_import:X-gi-2`` deleted both pages and the three test modules that
 called them, leaving every one of those five with no caller, so they went in
 the same commit rather than being left as a shape a later author would copy.
 The Reconcile page is scraped rather than spelled
-(:class:`ReconcileFormReader`), which is the stronger form of the same rule.
+(:class:`ReconcileFormReader`), which is the stronger form of the same rule;
+:func:`choosing` and :func:`pressing` then set a scraped control as its owner
+would, and name none of their own.
 
 **And a browser submits ONE form, the one pressed** (**ruling#4560**,
 task#4191): :func:`form_fields` reads exactly one, named by its whole
@@ -117,14 +119,13 @@ class ReconcileFormReader(HTMLParser):
     so the two agree about a mistake as readily as about the truth.  This arc
     has paid for that twice.
 
-    **It keeps REPEATED names**, unlike :class:`RuleFormReader`: ``ok`` is
-    rendered once per OK'd card and ``rows-<line>`` once per member row, and a
-    group is exactly where a multi-value defect hides.
+    **It keeps REPEATED names**, unlike :class:`RuleFormReader`:
+    ``rows-<line>`` is rendered once per member row, and a group is exactly
+    where a multi-value defect hides.
 
-    **An unticked checkbox and an unchecked radio contribute NOTHING**, which
-    is the whole of what makes ruling **R-HS**'s *an untouched card is not
-    submitted* structural rather than a default: a page rendered with no card
-    OK'd posts no ``ok`` at all, so no act can be built from it.
+    **An unticked checkbox and an unchecked radio contribute NOTHING**, so what
+    this reads for a card's act is the one it was drawn on: none, for every
+    card, which is ruling **R-HS**'s *an untouched card is not submitted*.
 
     **A ``disabled`` control is dropped too**, which the consent box depends
     on: the MATCH pane renders it ``value=""`` and ``disabled`` in lockstep
@@ -139,16 +140,14 @@ class ReconcileFormReader(HTMLParser):
     that control would send if the owner pressed it, or as ``(name, None)``
     for a field whose value the owner supplies.  That set is what
     :func:`~tests.test_routes._reconcile_page.press_apply` refuses
-    a payload against, and it exists because of a defect a green suite hid:
-    every acting case appended ``("ok", str(line.id))`` by hand, and the
-    ``ok-<line>`` checkbox is rendered only for a card that suggests a working
-    verb -- so 31 of the developer's 248 cards had a panel button pointing at
-    an element not in the document, and no test could see it because the tests
-    posted a value no browser could produce.
+    a payload against, and it exists because of a defect a green suite hid: 31
+    of the developer's 248 cards had a panel button pointing at an element not
+    in the document, and no test could see it because the tests posted a value
+    no browser could produce.
 
-    **The pair and not the name**: ``ok`` is ONE name shared by every card,
-    keyed by its VALUE, so a check that only asked whether the page renders
-    ``ok`` anywhere would pass the very payload that hid the defect.
+    **The pair and not the name**: a card with one verb shut still renders
+    ``act-<line>``, so a check that only asked for the name would pass an act
+    no browser could send.
     """
 
     def __init__(self):
@@ -480,6 +479,46 @@ def reconcile_offerable(page):
     reader = ReconcileFormReader()
     reader.feed(page)
     return reader.offerable
+
+
+def choosing(fields, name, value):
+    """Return *fields* with *name* set to *value*, replacing what was there.
+
+    **Replacing rather than appending**, because a browser sends one value per
+    control and ``request.form.get`` keeps the FIRST: a case that appended its
+    choice beside the page's own default would post the default and grade the
+    do-nothing arm while claiming to grade the act.  Found by running it.
+
+    Args:
+        fields: What the page rendered.
+        name: The control to set.
+        value: What the owner picked.
+
+    Returns:
+        The fields, in document order, with that one control replaced.
+    """
+    replaced = [pair for pair in fields if pair[0] != name]
+    return replaced + [(name, value)]
+
+
+def pressing(fields, line_id, verb=None):
+    """Return *fields* with the button of one card's panel pressed.
+
+    A tab shows its own button and no other, so a verb is pressed on its tab; the summary's OK
+    is the button of the tab the card was drawn on.
+
+    Args:
+        fields: What the page rendered.
+        line_id: The card's bank line.
+        verb: The tab gone to and pressed, or ``None`` for the one the page shows.
+
+    Returns:
+        The fields, with that card's tab and act as the press leaves them.
+    """
+    if verb is None:
+        verb = dict(fields)[f"tab-{line_id}"]
+    fields = choosing(fields, f"tab-{line_id}", verb)
+    return choosing(fields, f"act-{line_id}", verb)
 
 
 def consent_options(pane, line_id):

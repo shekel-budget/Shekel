@@ -148,12 +148,14 @@ def created_summary(recorded) -> str:
     Returns:
         The sentence.
     """
+    # **What it was recorded AS is the door's answer too**, like the verb below.
+    made_as = "a refund" if recorded.records_a_refund else "a purchase"
     if recorded.card_item is not None:
         filed = f"under this card's {recorded.envelope_label} item"
     elif recorded.envelope_created:
-        filed = f"as a purchase in a new envelope, {recorded.envelope_label}"
+        filed = f"as {made_as} in a new envelope, {recorded.envelope_label}"
     else:
-        filed = f"as a purchase in {recorded.envelope_label}"
+        filed = f"as {made_as} in {recorded.envelope_label}"
     made = (
         f", made {recorded.made_on}" if recorded.made_on != recorded.posts_on
         else ""

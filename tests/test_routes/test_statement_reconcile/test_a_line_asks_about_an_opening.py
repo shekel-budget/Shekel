@@ -29,12 +29,16 @@ from app.services.transfer_service import BalanceAnswer
 from app.utils.balance_predicates import is_projected
 from tests._events import matches
 from tests._held_clock import held_at
-from tests._statement_forms import card_markup, reconcile_form_fields, reconcile_offerable
+from tests._statement_forms import (
+    card_markup,
+    choosing,
+    reconcile_form_fields,
+    reconcile_offerable,
+)
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import create_account_via_service, create_transfer
 from tests.test_routes._reconcile_page import (
     ReconcilePage,
-    choosing,
     press_apply,
     reconcile_page,
     words_of,

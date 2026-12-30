@@ -14,7 +14,8 @@ Every template, laid flat: each branch of an ``if`` one after another, each loop
 each dropdown it holds four things:
 
 * a loop sorts, plainly (small letters among capitals, forwards), by the words its line begins
-  with: one sorted by a field it does not draw is no more A to Z than one not sorted;
+  with: one sorted by a field it does not draw is no more A to Z than one not sorted.  Fixed text
+  that opens every line of a loop ("income: ") changes no order, so it is looked past;
 * lines written by hand stand A to Z among themselves;
 * the names come from ONE place, since two lists each A to Z are not A to Z together;
 * a "choose one" line stands first, and an action ("a new envelope") apart from the names.
@@ -29,9 +30,9 @@ What may stay as it is
 entry whose loop is gone, or sorted since, fails here.  A list of dates or numbers belongs there,
 April coming before January by letter.  A list of names does not.
 
-It reads text, so it is a fence, and step#6424 ends it: once one macro draws every dropdown, no
-loop here is left to forget the sort (step#6377's Decision 9).  That card lists what this cannot
-see until then.  What the pages draw is
+It reads text, so it is a fence.  One macro that drew every dropdown would leave no loop here to
+forget the sort; the card for it, step#6424, was dropped with the steps that add nothing for Josh
+(ruling#7036), and it lists what this cannot see.  What the pages draw is
 ``tests/test_routes/test_every_dropdown_reads_a_to_z.py``'s.
 """
 
@@ -47,7 +48,6 @@ _TEMPLATES = REPO_ROOT / "app" / "templates"
 
 _BY_DATE = "paychecks, months, years or days of a month, in the order they come"
 _BY_NUMBER = "numbers, in the order they count"
-_BY_CATEGORY = "a category list, which step#1928 orders"
 
 #: Each loop that draws lines unsorted, as ``(template, loop)``, and why it may.
 UNSORTED = {
@@ -55,8 +55,6 @@ UNSORTED = {
     ("_recurrence_fields.html", "option in picker.nominal_days"): _BY_DATE,
     ("_recurrence_fields.html", "option in picker.weekday_readings"): _BY_DATE,
     ("_recurrence_fields.html", "p in periods"): _BY_DATE,
-    ("accounts/_merchant_rule_macros.html", "category in categories"): _BY_CATEGORY,
-    ("accounts/_statement_reconcile_macros.html", "category in categories"): _BY_CATEGORY,
     ("analytics/_income_statement.html", "p in periods"): _BY_DATE,
     ("analytics/_income_statement.html", "m in range(1, 13)"): _BY_DATE,
     ("analytics/_income_statement.html", "y in available_years"): _BY_DATE,
@@ -64,16 +62,10 @@ UNSORTED = {
     ("debt_strategy/dashboard.html", "i in range(debt_accounts|length)"): _BY_NUMBER,
     ("grid/_mobile_this_period.html", "p in all_periods"): _BY_DATE,
     ("grid/_transaction_full_edit.html", "p in periods"): _BY_DATE,
-    ("grid/_transaction_item_fields.html", "cat in categories"): _BY_CATEGORY,
     ("grid/grid.html", "p in all_periods"): _BY_DATE,
-    ("grid/grid.html", "cat in categories"): _BY_CATEGORY,
     ("settings/_pay_periods_manage.html", "row in pp_periods"): _BY_DATE,
-    ("templates/form.html", "cat in categories"): _BY_CATEGORY,
-    ("templates/unplanned_form.html", "category in categories"): _BY_CATEGORY,
     ("templates/unplanned_form.html", "start in starts"): _BY_DATE,
-    ("transfers/_transfer_category_and_notes.html", "cat in categories"): _BY_CATEGORY,
     ("transfers/_transfer_full_edit.html", "p in periods"): _BY_DATE,
-    ("transfers/form.html", "cat in categories"): _BY_CATEGORY,
 }
 
 #: Each line that stands first though it posts a value, as ``(template, words)``, and why it may.
@@ -86,6 +78,10 @@ FIRST_LINES = {
 _PRINTED = re.compile("\ue000(\\d+)\ue001")
 _FOR = re.compile(r"\{%-?\s*for\s+(.*?)\s*-?%\}", re.DOTALL)
 _COMMENT = re.compile(r"\{#.*?#\}", re.DOTALL)
+#: What :func:`_written_straight_in` puts for a printed expression, and for any other statement.
+_PRINTS, _DECIDES = "\ue002", "\ue003"
+#: A line whose words are fixed text, or none, and then what the loop prints.
+_OPENS_ALIKE = re.compile(f"<option[^>]*>[^<{_PRINTS}{_DECIDES}]*{_PRINTS}")
 #: Placeholders and actions, then the names together, then actions.
 _NAMES_TOGETHER = re.compile("[pa]*n*a*")
 
@@ -133,10 +129,30 @@ class _Flat:
         around = dropdown.attributes["data-loops"].split()
         return [int(place) for place in line.attributes["data-loops"].split()[len(around):]]
 
-    def begins_with(self, line: Line) -> str:
-        """The expression *line*'s words begin with, spelled; empty where they begin with text."""
-        mark = _PRINTED.match(line.text)
+    def begins_with(self, line: Line, loop: nodes.For) -> str:
+        """The expression *line*'s words begin with, spelled; empty where they begin with text.
+
+        Text that opens every line *loop* draws is not a beginning: it moves none of them.
+        """
+        body = _written_straight_in(loop)
+        alike = len(_OPENS_ALIKE.findall(body)) == body.count("<option") > 0
+        mark = _PRINTED.search(line.text) if alike else _PRINTED.match(line.text)
         return _spelled(self.printed[int(mark.group(1))]) if mark else ""
+
+
+def _written_straight_in(loop: nodes.For) -> str:
+    """Return what *loop*'s body writes on every turn, with a mark where it prints or decides.
+
+    What stands inside an ``if`` is left out, a mark in its place: some lines have it and some do
+    not, so it can move one.
+    """
+    return "".join(
+        "".join(
+            child.data if isinstance(child, nodes.TemplateData) else _PRINTS
+            for child in statement.nodes
+        ) if isinstance(statement, nodes.Output) else _DECIDES
+        for statement in loop.body
+    )
 
 
 def _spelled(expression: nodes.Node) -> str:
@@ -197,7 +213,7 @@ def _loop_fault(flat: _Flat, line: Line, places: "list[int]") -> "str | None":
     written, loop = flat.loops[places[-1]]
     if len(places) > 1:
         return f"`for {written}` is a loop in a loop, which this test cannot judge"
-    by, drawn = _sorted_by(loop), flat.begins_with(line)
+    by, drawn = _sorted_by(loop), flat.begins_with(line, loop)
     if by is None:
         return f"`for {written}` does not sort what it draws"
     if by != drawn:
@@ -346,6 +362,9 @@ class TestTheReader:
         ("{% for key, word in pairs|sort(attribute=0) %}<option>{{ word }}</option>{% endfor %}",
          "sorts by key and its line begins with word"),
         (_ACCOUNTS.replace("<option>", "<option>{{ a.kind }}: "), "begins with a.kind"),
+        (_ACCOUNTS.replace("<option>", "<option>{% if a.old %}old: {% endif %}"),
+         "begins with other words"),
+        (_ACCOUNTS.replace("<option>", "<option>of {{ a.kind }}: "), "begins with a.kind"),
         (_ACCOUNTS.replace("a.name", "a.name|length"), "begins with Filter"),
         (_ACCOUNTS + "<option value='7'>{{ stale }} (archived)</option>",
          "printed from elsewhere"),
@@ -371,6 +390,9 @@ class TestTheReader:
         "{% for pair in pairs|sort(attribute=1) %}<option>{{ pair[1] }}</option>{% endfor %}",
         "{% for t in types|sort(attribute='name') %}<option>{{ t.name|replace('_', ' ')|title }} "
         "({{ t.id }})</option>{% endfor %}",
+        _ACCOUNTS.replace(
+            "<option>", "<option value='{{ a.id }}'{% if a.on %} selected{% endif %}>income: ",
+        ),
         "<option value=''>Pick one</option>" + _ACCOUNTS + "<option>+ Add one</option>",
         _ACCOUNTS + "<option value=''>+ Add one</option>",
         "<option>amount</option><option>Name</option>",

@@ -24,6 +24,7 @@ from app.services.statement_match import (
     BankLine,
     CandidateRow,
     MatchProposal,
+    MatchTab,
     NewEnvelope,
     Placement,
     PlacementKind,
@@ -42,9 +43,14 @@ from app.services.statement_match._sentence import (
     Ink,
     Span,
     choose,
+    for_new_envelope,
+    for_no_row,
+    for_nowhere_picked,
     for_placement,
     for_proposal,
     for_skip,
+    for_skipping,
+    for_transfer,
 )
 from app.services.statement_match._verbs import (
     MATCH_SHUT_NO_ROWS,
@@ -334,6 +340,14 @@ class TestASpanCarriesWordsOrAFigureAndNeverBoth:
         # contract is what lets the template join spans with one space, and a
         # composer outside the sweep is one nothing holds to it.
         for_skip(),
+        # What a card says of a pick, or of none (step#1928).
+        for_new_envelope("name"),
+        for_new_envelope("category"),
+        for_no_row(),
+        for_nowhere_picked(),
+        for_skipping(),
+        for_transfer(None, arriving=True),
+        for_transfer("Savings", arriving=True),
     ])
     def test_no_span_opens_with_a_mark_that_must_hug_the_word_before(
         self, spans,
@@ -452,7 +466,7 @@ class TestTheOKControlFollowsTheDOORAndNotTheSentence:
             sentence=choose(), already_held=None, risk_class=None,
             panel=VerbPanel(
                 offers=offers, notes=(), answer_door=None, add=None,
-                proposal=None, transfer=None,
+                match=MatchTab(), transfer=None,
             ),
         )
 
@@ -561,7 +575,7 @@ class TestNoSweptCardCarriesASentenceOrMoneyAtRisk:
                     records_a_refund=False,
                     income_category=None,
                 ),
-                proposal=None, transfer=None,
+                match=MatchTab(), transfer=None,
             ),
         )
 
@@ -596,7 +610,7 @@ class TestNoSweptCardCarriesASentenceOrMoneyAtRisk:
                     skip_waits=None,
                 ),
                 notes=(), answer_door=None, add=None,
-                proposal=None, transfer=None,
+                match=MatchTab(), transfer=None,
             ),
         )
         assert card.sweep_class is None

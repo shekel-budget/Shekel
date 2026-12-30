@@ -36,7 +36,7 @@ from app.services import entry_service
 from tests import _ofx_builder as ofx
 from tests._events import event, matches
 from tests._ledger_rows import a_transaction
-from tests._statement_forms import reconcile_form_fields
+from tests._statement_forms import pressing, reconcile_form_fields
 from tests._test_helpers import create_account_of_type
 from tests.test_routes._reconcile_page import (
     PaneSpan,
@@ -179,7 +179,7 @@ class TestTheDayMovesUnderAnOpenCard:
         answered = auth_client.post(
             action,
             data=MultiDict(
-                reconcile_form_fields(page) + [("ok", str(line.id))],
+                pressing(reconcile_form_fields(page), line.id),
             ),
         )
         assert answered.status_code == 200

@@ -26,8 +26,8 @@
    template renders for a full page load.
 
    Context: account, directory (MerchantDirectory), asked (DirectoryAsk),
-   categories, filters, rows, close_url, clear_url, whole_list_url,
-   search_action, search_args, search_max_length, save_action, unbounded_url,
+   filters, rows, close_url, clear_url, whole_list_url, search_action,
+   search_args, search_max_length, save_action, unbounded_url,
    rules (StatedRules or None), error (a sentence or None). #}
 
 <div id="statement-merchants-body">
@@ -188,7 +188,7 @@
                    Reconcile receipt's own offer already uses. #}
                 {{ merchant_name_cell(entry.summary, entry.summary.merchant_id) }}
                 <div class="mt-2">
-                  {{ merchant_answer_cell(entry.summary, entry.summary.merchant_id, directory, categories) }}
+                  {{ merchant_answer_cell(entry.summary, entry.summary.merchant_id, directory) }}
                 </div>
                 <div class="d-flex justify-content-between align-items-center gap-2 mt-2 flex-wrap">
                   <span class="small text-body-secondary">

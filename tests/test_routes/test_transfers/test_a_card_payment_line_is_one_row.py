@@ -45,7 +45,7 @@ from tests._card_payments import (
 )
 from tests._card_terms import a_visa
 from tests._events import event_of
-from tests._statement_forms import reconcile_form_fields
+from tests._statement_forms import pressing, reconcile_form_fields
 from tests._statement_rows import a_bank_line, an_import
 from tests.test_routes._not_in_the_balance import says_it_is_not_in
 from tests.test_routes._reconcile_page import (
@@ -139,16 +139,15 @@ def _proposed(page, line):
 
 
 def _apply_all(auth_client, seed_user, statement, page, lines):
-    """OK every card *lines* name on *page* and press Apply once.
+    """Press every card *lines* name on *page*, then Apply once.
 
     Returns:
         The response, its status graded with its body in the message.
     """
-    applied = press_apply(
-        auth_client, seed_user,
-        reconcile_form_fields(page) + [("ok", str(line.id)) for line in lines],
-        page, account=statement.account,
-    )
+    fields = reconcile_form_fields(page)
+    for line in lines:
+        fields = pressing(fields, line.id)
+    applied = press_apply(auth_client, seed_user, fields, page, account=statement.account)
     assert applied.status_code == 200, applied.get_data(as_text=True)
     return applied
 

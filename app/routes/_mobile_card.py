@@ -153,7 +153,6 @@ def render_mobile_card(
     categories = (
         db.session.query(Category)
         .filter_by(user_id=owner_id)
-        .order_by(Category.group_name, Category.item_name)
         .all()
     )
     row_keys = grid_view_service.build_row_keys(

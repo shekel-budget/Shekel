@@ -45,7 +45,7 @@ class MatchPane(AppWindow):
         """Open the one line's card on the account's Bank page, and its Match tab."""
         self.visit(f"/accounts/{account_id}/statements/reconcile")
         self.page.locator(".rec-card summary").first.click()
-        self.page.locator(".rec-card label", has_text="Match").first.click()
+        self.page.locator(".rec-verb-tab", has_text="Match").first.click()
         self.settle()
         assert self.page.locator(_BOXES).count() == 2
         self.sent.clear()

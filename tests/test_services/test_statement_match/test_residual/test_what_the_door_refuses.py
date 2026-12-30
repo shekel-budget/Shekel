@@ -71,8 +71,9 @@ class TestTheFigureTheOwnerAcceptedIsReconciled:
         difference is ``0.00``, so the comparison below would read a submitted
         ``0.05`` as merely unequal and send the owner a sentence about a figure
         that "now comes to +0.00", which is not what happened.  What happened
-        is that the rows moved under a page stating a correction, so *reload*
-        is the remedy.  Two independent reviews measured a first version's
+        is that other rows were picked after the correction was agreed to, so
+        pressing again is the remedy: the card comes back with those rows ticked
+        (task#7669).  Two independent reviews measured a first version's
         docstring claiming the equality caught this at all.
         """
         line, salary, allowance = _payroll(seed_user, bank="2573.38")

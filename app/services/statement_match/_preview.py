@@ -288,6 +288,17 @@ class HandTotals:
         return bool(self.options)
 
     @property
+    def states_an_act(self) -> bool:
+        """Return whether Apply has a match to record here, agreed to or not.
+
+        Returns:
+            ``False`` where a side has nothing ticked and where the selection is
+            refused whatever the owner picked, neither of which offers a figure to
+            agree to.
+        """
+        return self.remedy in (AGREES, DIFFERS)
+
+    @property
     def offers_a_choice(self) -> bool:
         """Return whether :attr:`options` are ALTERNATIVES rather than one act.
 

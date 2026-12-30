@@ -32,10 +32,15 @@ from tests._cards import add_card
 from tests._filed_lines import an_envelope
 from tests._ledger_rows import a_purchase, a_transaction
 from tests._review_pass import a_scope
-from tests._statement_forms import reconcile_form_fields, reconcile_offerable
+from tests._statement_forms import (
+    choosing,
+    pressing,
+    reconcile_form_fields,
+    reconcile_offerable,
+)
 from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import create_account_of_type
-from tests.test_routes._reconcile_page import choosing, press_apply, reconcile_page
+from tests.test_routes._reconcile_page import press_apply, reconcile_page
 
 
 MERCHANT = "Food Lion"
@@ -218,10 +223,10 @@ class TestNoOneClickOKWhereTheBooksMayHoldIt:
         card = _card(reconcile_page(auth_client, seed_user), line.id)
 
         assert ("data-rec-one-click" in card) is not held
-        assert ("ok", str(line.id)) in reconcile_offerable(card), (
-            "the panel's own button still needs the box it points at"
+        assert (f"act-{line.id}", "add") in reconcile_offerable(card), (
+            "the panel's own button still needs the act it points at"
         )
-        assert (f"verb-{line.id}", "add") in reconcile_form_fields(card)
+        assert (f"tab-{line.id}", "add") in reconcile_form_fields(card)
 
 
 class TestPickingAnotherEnvelopeAsksAgain:
@@ -277,13 +282,10 @@ class TestPickingAnotherEnvelopeAsksAgain:
 
         pressed = press_apply(
             auth_client, seed_user,
-            choosing(
+            pressing(choosing(
                 reconcile_form_fields(page), f"destination-{line.id}",
                 str(household.id),
-            ) + [
-                ("ok", str(line.id)),
-                (f"separate-{line.id}", _box(pane, line.id)),
-            ],
+            ), line.id, "add") + [(f"separate-{line.id}", _box(pane, line.id))],
             page, pane=pane,
         )
 
@@ -424,7 +426,7 @@ class TestARowOnAnotherAccountIsAskedAboutToo:
             db.session.expire_all()
             return sorted(one.amount for one in all_events())
 
-        unanswered = reconcile_form_fields(page) + [("ok", str(line.id))]
+        unanswered = pressing(reconcile_form_fields(page), line.id)
         refused = press_apply(
             auth_client, seed_user, unanswered, page, account=card_account,
         )
@@ -487,12 +489,12 @@ class TestThePressCarriesWhatTheCardShowed:
     """The page's own bytes, read by Apply's own reader into the act."""
 
     @staticmethod
-    def _batch(page, extra):
-        """Return the batch Apply would build from *page* with *extra* pressed."""
-        payload, silent = reconcile_payload(
-            MultiDict(reconcile_form_fields(page) + extra),
-        )
-        assert silent == EMPTY_TUPLE
+    def _batch(page, line, ticked):
+        """Return the batch Apply would build from *page* with *line* added, *ticked* on it."""
+        payload, unacted = reconcile_payload(MultiDict(
+            pressing(reconcile_form_fields(page), line.id, "add") + ticked,
+        ))
+        assert unacted == EMPTY_TUPLE
         return submitted_batch(StatementBatchSchema().load(payload))
 
     @pytest.mark.parametrize("ticked", (True, False))
@@ -508,9 +510,9 @@ class TestThePressCarriesWhatTheCardShowed:
         page = reconcile_page(auth_client, seed_user)
         item = review_set(a_scope(seed_user)).creatable_line(line.id)
 
-        batch = self._batch(page, [("ok", str(line.id))] + (
-            [(f"separate-{line.id}", _box(page, line.id))] if ticked else []
-        ))
+        batch = self._batch(
+            page, line, [(f"separate-{line.id}", _box(page, line.id))] if ticked else [],
+        )
 
         [creation] = batch.creations
         assert creation.transaction_id == groceries.id
@@ -534,10 +536,9 @@ class TestThePressCarriesWhatTheCardShowed:
         page = reconcile_page(auth_client, seed_user)
         [inflow] = review_set(a_scope(seed_user)).recordable_inflows
 
-        [income] = self._batch(page, [
-            ("ok", str(line.id)),
-            (f"separate-{line.id}", _box(page, line.id)),
-        ]).incomes
+        [income] = self._batch(
+            page, line, [(f"separate-{line.id}", _box(page, line.id))],
+        ).incomes
 
         assert income.reviewed_line == as_reviewed_line(inflow.line)
         assert inflow.already_held.is_answered_by(income.separate_from)

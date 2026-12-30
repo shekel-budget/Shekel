@@ -128,7 +128,7 @@
           {% if unfiled %}
           <option value="" selected>(no category yet)</option>
           {% endif %}
-          {% for cat in categories %}
+          {% for cat in categories|sort(attribute='display_name') %}
           <option value="{{ cat.id }}" {{ 'selected' if template and template.category_id == cat.id else '' }}>
             {{ cat.display_name }}{% if not cat.is_active %} (archived){% endif %}
           </option>

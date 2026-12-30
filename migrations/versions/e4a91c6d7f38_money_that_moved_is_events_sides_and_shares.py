@@ -1,7 +1,7 @@
 """money that moved is what happened, the accounts it touched and the plans it was for
 
 Revision ID: e4a91c6d7f38
-Revises: a7c4e19d5b26
+Revises: b8e3f1a6c274
 Create Date: 2026-12-30
 
 step#7254, by its Decisions and step#6237's::
@@ -86,7 +86,7 @@ revision = "e4a91c6d7f38"
 # ``dev``'s newest when this was written, 2026-12-30 (one head).  Another lane landing a revision
 # first makes two heads, which git merges cleanly and ``flask db upgrade`` refuses: measured
 # again as the last edit before the pull request.
-down_revision = "a7c4e19d5b26"
+down_revision = "b8e3f1a6c274"
 branch_labels = None
 depends_on = None
 

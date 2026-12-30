@@ -30,8 +30,9 @@ delete, and this module is its twin for the edit.
    measured a route applying a definition unconditionally.  **A changed
    CATEGORY goes to every row besides, as a changed name does**
    (:func:`_file_every_row`, step#6229).  What
-   happens to money left over and the companion flag need no propagation at
-   all: ``Transaction.tracks_purchases`` and ``visible_to_companion`` read the
+   happens to money left over, the companion flag and whether the owner pays it
+   by hand need no propagation at all: ``Transaction.tracks_purchases``,
+   ``visible_to_companion`` and :mod:`~app.services.hand_paid_bills` read the
    definition for every row it names.
 
 Boundary discipline (``CLAUDE.md`` Architecture): ORM rows and plain data
@@ -73,7 +74,7 @@ from app.utils.balance_predicates import is_projected_clause
 # The account is absent because it is dated too (step#5218): :func:`apply_fields` writes it
 # through ``definition_accounts.write_accounts``, its one writer.
 EDITABLE_FIELDS = frozenset({
-    "name", "category_id", "transaction_type_id", "companion_visible",
+    "name", "category_id", "transaction_type_id", "companion_visible", "paid_by_hand",
 })
 
 

@@ -29,7 +29,7 @@ from tests._test_helpers import (
     rhythm_of,
 )
 
-from ._helpers import _CURRENT_IDX, _TODAY, _add_tracked_expense
+from ._helpers import _CURRENT_IDX, _add_tracked_expense
 
 
 # ── Still due: locked B4 bases, current vs next separation ──────────
@@ -516,7 +516,7 @@ class TestTheBillsAreLegsReadOffTheParent:
             assert bill["name"] == "Transfer to Sweep Target"
             assert bill["amount"] == Decimal("400.00")
             assert bill["is_tracked"] is False
-            assert bill["days_until_due"] == (date(2026, 3, 24) - _TODAY).days
+            assert bill["due_date"] == date(2026, 3, 24)
 
     def test_a_soft_deleted_transfer_is_no_bill(self, app, seed_user, seed_periods):
         """The loader's ``Transfer.is_deleted`` term, graded on the one reader

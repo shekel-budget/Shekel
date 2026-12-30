@@ -44,6 +44,7 @@ from app.services import transfer_service
 from app.services.amount_ownership import derived_ownership
 from app.services.one_time_transfer import (
     OneTimeTransferToPlace,
+    SaidOnItsForm,
     free_name,
     place_one_time_transfer,
     remove_one_time_transfer,
@@ -134,6 +135,23 @@ class TestWhatTheProducerMints:
             assert definition.recurs is False
             assert xfer.recurs is False
             assert xfer.template is definition
+
+    def test_the_owner_sends_it_by_hand_where_they_said_so_alone(
+        self, app, seed_user, seed_periods_today,
+    ):
+        """The page's tick reaches the definition; the doors with no tick leave it at no."""
+        with app.app_context():
+            savings = _savings(seed_user)
+            period = _period(seed_user, seed_periods_today, 5)
+            ticked = _place(
+                seed_user,
+                _spec(seed_user, savings, name="Ticked", said=SaidOnItsForm(paid_by_hand=True)),
+                period,
+            )
+            unsaid = _place(seed_user, _spec(seed_user, savings), period)
+            db.session.commit()
+            assert ticked.template.paid_by_hand is True
+            assert unsaid.template.paid_by_hand is False
 
     def test_a_definition_may_carry_no_category(
         self, app, seed_user, seed_periods_today,

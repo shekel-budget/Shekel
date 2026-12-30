@@ -35,6 +35,7 @@ from app.services.entry_service import (
     build_entry_lists_dict,
     build_entry_sums_dict,
 )
+from app.services.hand_paid_bills import marks_by_part
 from app.services.movement_account import owner_accounts
 from app.services.planned_and_spent import planned_amounts
 from app.services.transfer_legs import PlanItem
@@ -229,6 +230,10 @@ def render_mobile_card(
         shown_in=shown_in,
         budgets=planned_amounts(money),
         payment_notes=payment_notes_by_key([item], read_pass),
+        # The owner's own bills to pay (step#7066): a companion is shown none.
+        bill_marks=(
+            marks_by_part([part], money, read_pass, display_today()) if owns_it else {}
+        ),
         entry_sums=build_entry_sums_dict([part], money, accounts),
         entry_lists=entry_lists,
         can_edit=can_edit,

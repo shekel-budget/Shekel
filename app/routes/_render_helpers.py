@@ -40,6 +40,7 @@ from app.services.cash_flow_set import CashFlowSet, draws_with_its_money
 from app.services.money_moved import shares_in_hand
 from app.services.movement_account import owner_accounts
 from app.services.entry_service import build_entry_sums_dict
+from app.services.hand_paid_bills import marks_by_part
 from app.services.row_valuation import settled_figure
 from app.services.settle_day import SettleDay, settle_day_of
 from app.services.plan_parts import PlanPart, plan_parts
@@ -56,6 +57,7 @@ from app.services.transfer_legs import (
     preload_side_records,
     side_legs,
 )
+from app.utils.dates import display_today
 from app.utils.digit_strings import integer_arg, parse_row_id
 
 
@@ -780,6 +782,7 @@ def _draw_cells(
         "budgets": planned_amounts(money),
         "entry_sums": build_entry_sums_dict(parts, money, owner),
         "payment_notes": payment_notes_by_key(items, read_pass),
+        "bill_marks": marks_by_part(parts, money, read_pass, display_today()),
         **extra,
     }
     return "".join(

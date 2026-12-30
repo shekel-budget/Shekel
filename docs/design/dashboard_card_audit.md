@@ -746,6 +746,11 @@ this section is the durable anatomy Loop B builds.
    the period is a box holding all of its unpaid bills, today's is shaded and says "Today", the
    last also says what the period ends with, and a bill dated outside the period is in the first
    or last box with its own due date. One row from 1100 px, two rows of seven below.
+   **Only the bills Josh pays are called out since 2026-12-30** (ruling#7694, step#7066). Any item
+   whose day had passed said "overdue", his spending money among them, and any within three days
+   of its day was amber. Now a bill he ticked as his to pay is amber until it is paid and red with
+   "overdue" once late, by the rule the Budget grid asks (`hand_paid_bills.mark_of`); everything
+   else is its amount alone.
 3. **Due-soon list: REMOVED entirely (developer ruling 2026-06-12, during the B-4 acceptance
    drive).** "It just clutters the page and it's all information that is better handled on
    the grid." This supersedes the R glass-panel placement and lands the page on the P

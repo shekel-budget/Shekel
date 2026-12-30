@@ -32,6 +32,8 @@ Module map:
 * :mod:`app.routes.grid.partials` -- the reads a change sets off: the
   table's totals and balances, what a phone shows, and the note of a payment
   that may already be sent.
+* :mod:`app.routes.grid.to_pay` -- how many bills are to pay now, which every
+  page asks for (step#7066).
 """
 
 # ``RowKey`` is re-exported from ``app.services.grid_view_service`` so
@@ -53,6 +55,7 @@ from app.routes.grid._bp import grid_bp
 # what is, by design, a deferred-import side-effect registration.
 from app.routes.grid import page  # noqa: F401, E402
 from app.routes.grid import partials  # noqa: F401, E402
+from app.routes.grid import to_pay  # noqa: F401, E402
 
 # ``_ACCRUAL_ROW_LABELS`` and ``_accrual_row_label`` are re-exported for the
 # tests that reach for them by their pre-split path

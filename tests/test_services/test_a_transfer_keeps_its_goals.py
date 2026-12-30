@@ -364,7 +364,9 @@ class TestOneThatDoesNotRepeat:
                 user_id=put_by.user_id, from_account_id=seed_user["account"].id,
                 to_account_id=put_by.newest_to_account_id, name="From the refund",
                 amount=Decimal("250.00"), category_id=None,
-                goals=SideGoals(to_goal_split_id=splits.fifty),
+                said=one_time_transfer.SaidOnItsForm(
+                    goals=SideGoals(to_goal_split_id=splits.fifty),
+                ),
             ), paycheck, scenario_id=seed_user["scenario"].id,
         )
         db.session.commit()
@@ -474,7 +476,9 @@ def test_the_side_the_money_leaves(seed_user, put_by, splits):
         one_time_transfer.OneTimeTransferToPlace(
             user_id=put_by.user_id, from_account_id=savings.id, to_account_id=checking.id,
             name="School books", amount=Decimal("80.00"), category_id=None,
-            goals=SideGoals(from_goal_split_id=splits.all_of_it),
+            said=one_time_transfer.SaidOnItsForm(
+                goals=SideGoals(from_goal_split_id=splits.all_of_it),
+            ),
         ), calendar_for(put_by.user_id).span_containing(_FEB_8),
         scenario_id=seed_user["scenario"].id,
     )

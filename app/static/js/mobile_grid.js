@@ -69,7 +69,8 @@
     //   - taps that originated inside the expansion itself are
     //     ignored (otherwise a tap on [Mark Paid] or an entry-list
     //     button would re-toggle the panel shut as the bubble
-    //     climbed past the card).
+    //     climbed past the card), and so is a tap on the Paid button a
+    //     bill to pay carries on its line (step#7066).
     //   - `data-mobile-txn-id` (a transaction) or `data-mobile-leg` (a
     //     transfer leg, balance:X-bi-6-1) scopes the selector to real
     //     cards so the group-header `<li>` (which carries no data
@@ -84,7 +85,7 @@
     //     test scaffolding) should not break tap handling elsewhere
     //     on the page.
     document.addEventListener('click', function(e) {
-        if (e.target.closest('.mobile-card-expansion')) return;
+        if (e.target.closest('.mobile-card-expansion, [data-pays-now]')) return;
 
         var card = e.target.closest(
             '.mobile-txn-card[data-mobile-txn-id], .mobile-txn-card[data-mobile-leg]');

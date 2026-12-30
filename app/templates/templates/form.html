@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_form_macros.html" import form_card %}
+{% from "_form_macros.html" import form_card, paid_by_hand_tick %}
 {% from "_amount_macros.html" import amount_field, amount_history with context %}
 {% from "_recurrence_fields.html" import recurrence_cadence_controls, recurrence_end_bound, recurrence_preview, recurrence_starts_on with context %}
 {% from "_leftover_macros.html" import leftover_choices, leftover_history with context %}
@@ -119,6 +119,12 @@
           {% endfor %}
         </select>
       </div>
+
+      {# --- Who pays it (step#7066): a bill's alone.  Money set aside for one-time
+         expenses is no bill, and nothing pays it. --- #}
+      {% if not (template and template.takes_one_time_expenses) %}
+      {{ paid_by_hand_tick(template, off=pays_into) }}
+      {% endif %}
 
       {# --- Money left over (step#6530): an expense's alone, `pays_into` being
          income. --- #}

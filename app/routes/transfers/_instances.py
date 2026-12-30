@@ -212,9 +212,12 @@ def create_one_time_transfer(data, amount, start_period):
                 name=data["name"],
                 amount=amount,
                 category_id=data["category_id"],
-                goals=SideGoals(**{
-                    side: data[side] for side in SideGoals._fields if side in data
-                }),
+                said=one_time_transfer.SaidOnItsForm(
+                    paid_by_hand=data["paid_by_hand"],
+                    goals=SideGoals(**{
+                        side: data[side] for side in SideGoals._fields if side in data
+                    }),
+                ),
             ),
             start_period,
             scenario_id=scenario.id,

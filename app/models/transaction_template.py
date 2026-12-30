@@ -147,6 +147,13 @@ class TransactionTemplate(ArchivedOnMixin, OptimisticLockMixin, db.Model):
     companion_visible = db.Column(
         db.Boolean, nullable=False, default=False, server_default="false",
     )
+    # WHETHER ITS OWNER PAYS IT BY HAND (step#7066): a bill they have to go and pay, which
+    # the Budget grid calls out until it is paid (:mod:`app.services.hand_paid_bills`).  No
+    # until they tick it on the item's form, for a bill on auto-pay and spending money alike:
+    # nothing asks which of the two an item is.  Read for every row the definition holds.
+    paid_by_hand = db.Column(
+        db.Boolean, nullable=False, default=False, server_default="false",
+    )
     # WHETHER THE PAYCHECK'S ONE-TIME EXPENSES COME OUT OF THIS ITEM (step#6129): the
     # owner's Unplanned money, set aside each paycheck for spending nobody has planned.
     # Said when the item is made and never changed: archiving the item ends it.

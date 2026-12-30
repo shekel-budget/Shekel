@@ -146,14 +146,16 @@
         {%- if box.is_today %}<span class="text-nowrap">Today,</span> {% endif -%}
         <span class="text-nowrap">{{ box.day.strftime('%a %-d') }}</span></span>
       {% for bills in box.due %}
-      {% set until = bills[0].days_until_due %}
-      {% set state = 'later' if not bills[0].can_be_late
-         else ('overdue' if until < 0 else ('soon' if until <= 3 else 'later')) %}
-      <div class="street__due street__due--{{ state }}">
+      {# Only a bill its owner pays by hand is called out, as on the grid (step#7066):
+         amber until it is paid, red once late. #}
+      {% set mark = bills[0].mark %}
+      <div class="street__due{% if mark %} street__due--{{ mark.state.value }}{% endif %}">
         {# Of every bill under it, so it heads them: after the last it read as that
            one's own (polish audit P-DB6). #}
-        {% if state == 'overdue' %}
+        {% if mark and mark.is_late %}
         <span class="street__overdue">overdue</span>
+        {% elif mark %}
+        <span class="visually-hidden">to pay</span>
         {% endif %}
         {# A bill dated outside this period, as a late one carried into it is, stands in
            the first or the last box, so it says the date that is not the box's. #}

@@ -97,6 +97,9 @@ class TransferTemplateCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
     to_account_id = RowId(required=True)
     category_id = RowId(required=True)
 
+    # "I pay this myself" (step#7066): a box left unticked posts nothing, which is no.
+    paid_by_hand = fields.Boolean(load_default=False)
+
     # Every recurrence control this form submits is on
     # :class:`~app.schemas.validation._recurrence.RecurrenceFormFieldsMixin`.
 

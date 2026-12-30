@@ -32,6 +32,7 @@ from app.services import (
     pay_schedule_service,
 )
 from scripts.integrity_check import check_balance_anomalies, check_referential_integrity
+from tests._events import payment_of
 from tests._test_helpers import (
     rhythm_of,
     add_txn,
@@ -560,7 +561,7 @@ class TestResetRefusals:
             # in that order, because the database refuses a payment written
             # under a hidden row (R-CC89) and a row hidden holding one
             # (R-CC92).  Rule-5 re-expressions, developer-confirmed 2026-09-23.
-            money_writer.remove([entry.id for entry in deleted.entries])
+            money_writer.remove([payment_of(deleted).ref])
             deleted.is_deleted = True
             db.session.commit()
 

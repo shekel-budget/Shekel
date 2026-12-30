@@ -155,9 +155,7 @@ class StatementMatch(db.Model):
         # **No ``ondelete`` -- the default NO ACTION, deliberately** (plan step
         # ``bank_import:X-f6a-4``).  The database refuses to remove a bank line
         # while a match names it, so whoever deletes one ends the match first and
-        # the money it explained says so.  NO ACTION rather than RESTRICT because
-        # the check then waits for the end of the statement, which is what lets a
-        # whole account's delete take the matches and the lines in one go.
+        # the money it explained says so.
         db.ForeignKeyConstraint(
             ["bank_line_id", "account_id"],
             ["budget.bank_statement_lines.id",

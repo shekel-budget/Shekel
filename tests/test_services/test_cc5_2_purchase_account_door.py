@@ -35,7 +35,6 @@ from tests._test_helpers import (
     generate_row_of,
     LoanSpec,
     make_expense_template,
-    typed,
 )
 
 _ONE_DAY = timedelta(days=1)
@@ -64,7 +63,7 @@ def _envelope(seed_user, period):
 def _swipe(row, user_id, account_id=None, **overrides):
     """Record a `$60.00` purchase against *row* through the door, and return it."""
     details = entry_service.EntryDetails(**{
-        "figure": typed(Decimal("60.00")),
+        "figure": Decimal("60.00"),
         "description": "Kroger",
         "purchased_on": _PURCHASED_ON,
         "account_id": account_id,

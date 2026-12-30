@@ -28,7 +28,6 @@ from tests._test_helpers import (
     state_end,
     state_template_price,
     transfer_amount,
-    typed,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 
@@ -288,7 +287,7 @@ class TestTransferMaintain:
             )
             owner_id = seed_user["user"].id
             transfer_service.settle_transfer(
-                rows[5].id, owner_id, submitted=typed(Decimal("321.45")),
+                rows[5].id, owner_id, submitted=Decimal("321.45"),
             )
             db.session.commit()
             transfer_service.update_transfer(

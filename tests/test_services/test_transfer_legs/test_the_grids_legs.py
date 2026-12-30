@@ -57,7 +57,6 @@ from tests._test_helpers import (
     create_transfer,
     one_off_row_of,
     side_records_by_key,
-    typed as typed_figure,
 )
 
 from ._helpers import _AMOUNT, _savings, _cancelled_transfer
@@ -78,7 +77,7 @@ def _closed_at_zero(seed_user, session, period):
     session.commit()
     settle_transfer(
         closed.id, seed_user["user"].id,
-        submitted=typed_figure(Decimal("0.00")),
+        submitted=Decimal("0.00"),
     )
     session.commit()
     return closed, [
@@ -98,12 +97,7 @@ def _closed_at_zero(seed_user, session, period):
 
 
 class TestALegsRecordIsItsCoveringMovement:
-    """A side's record read off its transfer's list, and the leg it hangs off.
-
-    ``covering_movements_by_leg``'s cases until **ruling#1984** deleted
-    that map: each now reads the same map off the sides' legs
-    (``side_records_by_key``), its assertions unchanged.
-    """
+    """A side's record read off its transfer's event, and the leg it hangs off."""
 
     def test_a_settled_transfers_legs_carry_their_movements(self, app, seed_user, seed_periods):
         """Each side's record is the covering movement on ITS account, with no day of its own.
@@ -111,9 +105,7 @@ class TestALegsRecordIsItsCoveringMovement:
         Nobody gave either side one, so each reads the day Paid was pressed (step#7250), which
         the paying side's record keeps.
 
-        What the records moved is their transfer's settled figure, stored
-        once on the transfer since plan step ``balance:X-bi-6-4d-2``'s 4d-4
-        half; each record carried it until then and states none now.
+        What moved is said once, by the event both sides are of.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -139,11 +131,8 @@ class TestALegsRecordIsItsCoveringMovement:
             for account in (checking, savings):
                 movement = records[(settled.id, account.id)]
                 assert movement.account_id == account.id
-                assert movement.covers_settlement is True
-                assert (
-                    movement.expense_transfer or movement.income_transfer
-                ).settled_figure == Decimal("240.00")
-                assert movement.settled_on is None
+                assert movement.event.transfer.settled_figure == Decimal("240.00")
+                assert movement.stated_bank_day is None
                 assert side_on(event_of(settled), account).bank_day.day == date(2026, 2, 3)
             # No transfer named, no statement issued.
             assert capture_sql_statements(lambda: preload_side_records([]))[1] == EMPTY_LIST
@@ -307,10 +296,7 @@ class TestTheLegMapProducers:
 
         ``settled_amounts_by_key`` values each leg by its parent through
         ``row_valuation.settled_figure``, which reads
-        ``Transfer.settled_figure``.  Named
-        ``test_a_settled_leg_records_its_movements_figure`` until plan step
-        ``balance:X-bi-6-4d-2``'s 4d-4 half, when each side's record held the
-        figure.
+        ``Transfer.settled_figure``.
         """
         with app.app_context():
             checking = seed_user["account"]

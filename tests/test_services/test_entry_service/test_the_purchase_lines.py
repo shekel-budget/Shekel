@@ -100,7 +100,7 @@ class TestALine:
 
         assert line.posted_on == day_of(seed_user, 2)
         assert line.match.match_id == undone_by(match)
-        assert [one.line_id for one in line.match.lines] == list(match.line_ids)
+        assert {line.match.line.line_id} == match.line_ids
 
     def test_a_refund_not_yet_posted(self, groceries, seed_user):
         """$12.00 back is -$12.00 in the plan's direction, and no day has been seen for it."""

@@ -525,11 +525,9 @@ def transfer_side_leg(transfer: Transfer, *, is_income: bool) -> TransferLeg:
     the old account until a flush, so a read keyed by that column found the
     record only when some lazy load happened to autoflush first (leaf
     ``X-bi-6-4d-1``'s adversarial review measured the miss).  The side's
-    record is read off the side's own list (:attr:`TransferLeg.record`,
-    **ruling#1984**), so no read of it names an account.  It was a
-    loader in ``_records`` running its own query per side, beside a private
-    twin of this construction, until that ruling made the record a read of
-    the transfer's list: nothing was left to it but this.
+    record is read off the transfer's event by which end it is
+    (:attr:`TransferLeg.record`, **ruling#1984**), so no read of it names an
+    account.
 
     Args:
         transfer: The parent transfer.
@@ -551,10 +549,10 @@ def side_legs(transfer: Transfer) -> tuple[TransferLeg, TransferLeg]:
     """Return *transfer*'s ``(expense, income)`` legs, loading nothing.
 
     The pair as values, each built by :func:`transfer_side_leg`: a leg reads
-    its record off its transfer's list for its side only when asked
+    its record off its transfer's event only when asked
     (:attr:`TransferLeg.record`), so building the pair costs no query.
-    :func:`~._records.transfer_sides` is this pair with both lists loaded in
-    ONE statement, for an act that reads them; the status writer builds this
+    :func:`~._records.transfer_sides` is this pair with the event loaded,
+    for an act that reads it; the status writer builds this
     one for a move that reads none (**ruling#2136**,
     ``transfer_service._status.apply_status_to_all_three``).
 
@@ -580,12 +578,12 @@ def held_records(legs: Iterable[TransferLeg]) -> list[EventSide]:
     (``_withdraw_sides``) -- and the transfer popover asks it of the same pair
     to say what that close would withdraw
     (``routes/transfers/forms._payment_withdrawal``), so the preview and the
-    write read one list.  Each record is read live off its side's list
+    write read one list.  Each record is read live off the transfer's event
     (:attr:`TransferLeg.record`).
 
     Args:
         legs: The sides to read: :func:`side_legs`' pair, or
-            :func:`~._records.transfer_sides`' with both lists loaded.
+            :func:`~._records.transfer_sides`' with the event loaded.
 
     Returns:
         Each side's record, in the order of *legs*; ``[]`` when none holds one.

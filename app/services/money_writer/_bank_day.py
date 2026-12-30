@@ -11,10 +11,7 @@ from app.enums import SettledDayBasisEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
 from app.models.financial_event import EventSide
-from app.services.cash_ledger import (
-    account_opening_fact,
-    reject_movement_before_books_open,
-)
+from app.services.cash_ledger import reject_movement_before_books_open
 from app.services.money_moved import day_given
 from app.services.settle_day import SettleDay
 from app.services.transfer_legs import was_out_by_then
@@ -28,9 +25,11 @@ def state_bank_day(days: Mapping[int, SettleDay | None]) -> frozenset[int]:
     """State the day the bank took each record's money, or that it has not been seen to.
 
     **A transfer's two sides are stated together**, so that a day the second account's books
-    do not reach is refused before the first is written, and because a day typed for one is
-    the owner's word of the other where nobody gave that one a day
-    (:func:`_end_the_ticks_it_denies`).
+    do not reach is refused before the first is written.  **What is said of a balance of one
+    account stands whatever day is given for the other** (step#7254): a card's website drops as
+    soon as he pays, and checking's bank can take the money days later (ruling#6700,
+    ruling#6763).  A side with no day of its own takes the other's, never later than the balance
+    that had it (``money_moved.WorkingOut``).
 
     A record told what it already says is not written, and no version rises.  **While a bank
     line is matched to it, that is the line's day, which is never stored here** (step#7252):
@@ -53,8 +52,10 @@ def state_bank_day(days: Mapping[int, SettleDay | None]) -> frozenset[int]:
             earliest such day of the first such account, and a transfer's payment.
             Nothing is written.
     """
-    stated = list(zip(records(days), days.values(), strict=True))
-    changed = [(side, day) for side, day in stated if _says_more(side, day)]
+    changed = [
+        (side, day) for side, day in zip(records(days), days.values(), strict=True)
+        if _says_more(side, day)
+    ]
     reject_unsaying_the_bank(
         [
             side.id for side, day in changed
@@ -73,11 +74,10 @@ def state_bank_day(days: Mapping[int, SettleDay | None]) -> frozenset[int]:
             dated.append(side)
         else:
             tick(side, day.balance_id)
-    dated += _end_the_ticks_it_denies(stated, changed)
     # After both sides: writing the second may read, and so save, the first.
     for side in dated:
         raise_versions(side)
-    return frozenset(side.id for side, _ in changed) | {side.id for side in dated}
+    return frozenset(side.id for side, _ in changed)
 
 
 def _earliest_of_each_account(
@@ -109,8 +109,7 @@ def _says_more(side: EventSide, day: SettleDay | None) -> bool:
       the join on, that day is read off the line.
     * **A tick does where it names another balance**, and the day he gave stays beside it.
     * **No day does where the side has one**, and takes it back.  A transfer's side that only
-      a tick dates has none of its own to take back, and what ends its tick is a day of his
-      that denies it (:func:`_end_the_ticks_it_denies`).
+      a tick dates has none of its own to take back.
     * **A day of his does where the side is read by another**, or by none.  The same day known
       another way is his from now on for a purchase, and changes nothing for a payment, so a
       save that restates the day of one never claims it.
@@ -139,45 +138,6 @@ def _is_dated(side: EventSide, day: SettleDay) -> bool:
     """Return whether *side* is dated *day*'s day already, however it is known."""
     held = day_given(side)
     return held is not None and held.day == day.day
-
-
-def _end_the_ticks_it_denies(
-    stated: Collection[tuple[EventSide, SettleDay | None]],
-    changed: Collection[tuple[EventSide, SettleDay | None]],
-) -> list[EventSide]:
-    """End what a transfer's side with no day says of a balance a day typed for the other denies.
-
-    Such a side moved on the day he typed for the other account (``money_moved``), a card's
-    too, so that day speaks for both.  $300.00 said to be in the $500.00 typed for the card
-    for Jan 19, and then Jan 20 typed for checking: it reached the card on Jan 20, and that
-    balance had not got it.
-
-    **Never of the balance the account was opened with** (step#7251).  Whether it was in that
-    one is his own answer to a question the app asked of it, and checking's day says only when
-    checking's bank took the money: $200.00 already in the $1,000.00 savings opened with on
-    Oct 20, and Oct 21 typed for checking, leaves savings at $1,000.00.
-
-    Args:
-        stated: Every record the act names, with the day stated for it.
-        changed: Those whose day it changes.
-
-    Returns:
-        The records written.
-    """
-    typed = {
-        transfer.id: day for side, day in changed
-        if day is not None and day.is_his and (transfer := transfer_of(side)) is not None
-    }
-    denied = [
-        side for side, day in stated
-        if day is None and (transfer := transfer_of(side)) is not None
-        and transfer.id in typed
-        and owner_denies(side.in_balance_id, typed[transfer.id].day)
-        and side.in_balance_id != account_opening_fact(side.account_id).balance_id
-    ]
-    for side in denied:
-        untick(side)
-    return denied
 
 
 def write_day(side: EventSide, day: SettleDay | None) -> None:

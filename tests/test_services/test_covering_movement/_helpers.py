@@ -9,20 +9,16 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.account import AccountAnchorHistory
-from app.models.transaction_entry import TransactionEntry
+from app.models.financial_event import EventSide
 from app.services import transaction_service
 from app.services.transfer_legs import TransferLeg
+from tests._events import payment_of
 from tests._test_helpers import (
     create_savings_account,
     create_settled_transfer,
     generate_row_of,
     make_expense_template,
 )
-
-
-def _source(member):
-    """The stored id of a ``MovementFigureSourceEnum`` member."""
-    return ref_cache.movement_figure_source_id(member)
 
 
 def _bill(seed_user, period, amount="148.32", *, is_envelope=False):
@@ -54,15 +50,18 @@ def _revert(txn):
     )
 
 
-def _only_movement(txn):
-    """Return the row's one covering movement, asserting there is exactly one.
+def _the_payment(txn):
+    """Return the payment on the paid row *txn*, in the tests' own words, asserting it has one."""
+    payment = payment_of(txn)
+    assert payment is not None, f"{txn} holds no payment"
+    return payment
 
-    *txn* is a plan row, or a transfer's leg as :func:`_legs_of` reads it,
-    whose ``covering_movements`` is the side's record.
-    """
-    movements = txn.covering_movements
-    assert len(movements) == 1, f"expected one covering movement, got {len(movements)}"
-    return movements[0]
+
+def _take_away(event):
+    """Delete a stored event around every door, and let the session forget what it held."""
+    db.session.delete(event)
+    db.session.flush()
+    db.session.expire_all()
 
 
 def _per_day(shares):
@@ -86,19 +85,13 @@ def _latest_anchor(account_id):
 
 
 def _side_record(xfer, *, is_income):
-    """Return the record *xfer*'s side holds, or ``None``, by its side link.
+    """Return the side *xfer*'s money left or reached by, or ``None``, by its link.
 
     This file's own SQL, never the producer under test (ruling R-BAL167
-    class 4, plan step balance:X-bi-6-4d-2): a side's record hangs off the
-    TRANSFER since that step, where it hung off the side's shadow row.
+    class 4, plan step balance:X-bi-6-4d-2).
     """
-    link = (
-        TransactionEntry.income_transfer_id if is_income
-        else TransactionEntry.expense_transfer_id
-    )
-    return db.session.query(TransactionEntry).filter(
-        link == xfer.id,
-    ).one_or_none()
+    link = EventSide.to_transfer_id if is_income else EventSide.from_transfer_id
+    return db.session.query(EventSide).filter(link == xfer.id).one_or_none()
 
 
 def _legs_of(xfer):

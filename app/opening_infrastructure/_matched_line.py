@@ -1,5 +1,9 @@
 """The MATCHED-LINE arm: a matched bank line may not predate its books.
 
+**Older revisions' alone**, but for the trigger on a line's own day, which
+:mod:`._line_of_a_match` uses too: head installs that module's arm in this one's place
+(step#7254), a match naming its own line since, and no table of members.
+
 Installed by revision ``d1f6a83c9e47``, which censuses the matched lines
 already in the way and REFUSES rather than repairing -- the two ways out are
 the owner's decision.  The package docstring
@@ -46,10 +50,8 @@ _BANK_LINES_TABLE = "budget.bank_statement_lines"
 
 #: Every MATCHED bank line's posting day, by account, as ONE SQL expression.
 #:
-#: **PUBLIC for the reason** :data:`RECORDED_DAYS_SQL` **is**: the Python
-#: reader (``cash_ledger.earliest_matched_line_day``) interpolates it too, so
-#: the service refuses exactly what the trigger refuses rather than two authors
-#: agreeing to keep two queries in step.
+#: **PUBLIC because the revisions that censused it interpolate it** (``d1f6a83c9e47`` and
+#: ``e5b2c8a41f73``), so census and constraint read one statement.
 #:
 #: **A member row names exactly ONE subject**
 #: (``ck_statement_match_members_one_subject``), so the ``IS NOT NULL`` narrows

@@ -20,7 +20,7 @@ what the import now writes.  A row moves when all of these hold:
 * it is an INCOME row on a credit card (its account type
   ``has_revolving_credit``), and live: the database refuses to hide a row
   that holds a movement (ruling **R-CC92**,
-  ``migrations._deleted_row_infrastructure``), and a matched row holds the movement
+  ``migrations.deleted_row_infrastructure``), and a matched row holds the movement
   its match names, so no deleted row is ever one;
 * it is a one-off: its definition has no repeat, and holds no other row,
   deleted rows counted;

@@ -32,8 +32,9 @@ six triggers to keep the three saying one thing.
   3. Every record is carried (:mod:`migrations._money_that_moved_rows`, which says what each
      becomes and what the drop forgets), a side under its record's own id.
   4. **It refuses again** where a day the old table stored would not be read back.
-  5. The two rules the new keys hold instead, of a deleted plan's money and of a payment under a
-     paid one, go with their triggers; then the old columns and the four tables.
+  5. The two older rules, of a deleted plan's money and of a payment under a paid one, go with
+     their triggers, the new keys and rules holding both; then the old columns and the four
+     tables.
 
 **No figure moves**, and no act changes: each is read from the bank's line where one is matched,
 as it was, else from what somebody put down.
@@ -61,7 +62,7 @@ from app.opening_infrastructure import (
     STATED_DAY_ARM,
     apply_opening_infrastructure,
 )
-from migrations import _deleted_row_infrastructure as deleted_rows
+from migrations import deleted_row_infrastructure as deleted_rows
 from migrations import _side_band_infrastructure as side_band
 from migrations._money_that_moved_rows import (
     CARRY,

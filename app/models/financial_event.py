@@ -17,9 +17,9 @@ owner gave is stored; a day or an amount only a bank line gives is read from the
 (:mod:`app.services.money_moved`).  So a match writes nothing over what was put down, and undoing
 one has nothing to put back.
 
-**What no key here can say is in** :mod:`app.event_infrastructure`: money that moved is for some
-plan and has some day.  Written by :mod:`app.services.money_writer` alone, and read through
-:mod:`app.services.money_moved`.
+**What no key here can say is in** :mod:`app.event_infrastructure`: that money that moved is for
+some plan and has some day, and that a transfer holding it is marked Paid.  Written by
+:mod:`app.services.money_writer` alone, and read through :mod:`app.services.money_moved`.
 """
 
 from __future__ import annotations

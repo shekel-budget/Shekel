@@ -6,13 +6,13 @@ from datetime import date
 from decimal import Decimal
 
 from app.extensions import db
+from app.models.financial_event import EventSide
 from app.models.transfer import Transfer
 from app.services.money_moved import moved_on, payment_of
 from app.services.transfer_legs import (
     TransferLeg,
     movement_parent,
     recorded_transfer_legs,
-    transfer_movement_rows,
 )
 from tests._test_helpers import (
     create_settled_cash_transaction,
@@ -32,9 +32,8 @@ class TestTheSettledHalfReadsTheLegOffItsTransfer:
     ):
         """One leg per covering movement: the side is the link's, the account its endpoint.
 
-        What a leg moved is its transfer's settled figure, stored once on the
-        transfer since plan step ``balance:X-bi-6-4d-2``'s 4d-4 half; the
-        leg's record carried it until then and states none now.
+        What a leg moved is its transfer's settled figure, said once by the event both sides
+        are of.
         """
         with app.app_context():
             checking = seed_user["account"]
@@ -63,10 +62,7 @@ class TestTheSettledHalfReadsTheLegOffItsTransfer:
                 (settled.id, savings.id, True, savings.id,
                  Decimal("240.00"), date(2026, 2, 3)),
             ]
-            assert all(
-                leg.record.covers_settlement and leg.pay_period_id == settled.pay_period_id
-                for leg in legs
-            )
+            assert all(leg.pay_period_id == settled.pay_period_id for leg in legs)
 
     def test_a_legs_fact_names_its_transfer_and_a_rows_names_none(
         self, app, seed_user, seed_periods,
@@ -102,16 +98,7 @@ class TestAMovementsParentIsTheLeg:
     """Leaf ``balance:X-bi-6-4a``'s second half: a movement's parent resolution.
 
     A reader holding a loaded movement asks ONE function what its parent is
-    (``movement_parent``): ``money_moved`` does, for every door, as the
-    stored ledger's writer did until step#2914 deleted it.  The answer reads the movement's
-    side links in Python (``transfer_legs._side_of``), the twin of the join's
-    SQL expressions, so these cases pin the twin to the join.  The writer
-    walked a transfer's family through a loader of its own,
-    ``transfer_family_movements``, deleted at task#3155.  Until plan step
-    ``balance:X-bi-6-4d-2`` they also pinned it over a hidden shadow and a
-    stray entry under a live one, and pinned the one dated-leg clause its
-    three readers share (the plan half, the loan settled half and the deploy
-    resync); those cases went there with the shadows (ruling **R-BAL313**).
+    (``movement_parent``): ``money_moved`` does, for every door.
     """
 
     def test_a_rows_movement_answers_its_row_and_a_transfers_its_leg(
@@ -130,7 +117,7 @@ class TestAMovementsParentIsTheLeg:
                 account=checking, name="a row",
             )
             db.session.commit()
-            [row_movement] = row.entries
+            [row_movement] = row.payments[0].event.sides
             out_movement = side_records_by_key(settled)[
                 (settled.id, checking.id)
             ]
@@ -143,64 +130,28 @@ class TestAMovementsParentIsTheLeg:
             assert leg.record is out_movement
             assert leg.user_id == seed_user["user"].id
 
-    def test_the_python_twin_agrees_with_the_join(self, app, seed_user, seed_periods):
-        """``movement_parent`` against ``transfer_movement_rows`` over two whole transfers.
+    def test_each_side_of_a_transfer_answers_its_own_leg(self, app, seed_user, seed_periods):
+        """Two settled ``$250.00`` Checking -> Savings transfers: four sides, four legs.
 
-        Two settled ``$250.00`` Checking -> Savings transfers.  The ONE join
-        (``transfer_movement_rows``, its transfer and side read in SQL)
-        returns their four movements, and ``movement_parent``, reading each
-        movement's side links in Python, answers the join's transfer and side
-        for every one, with the movement as its leg's record; the second
-        transfer's from-side movement is its leg's record, on Checking.  The
-        movements came from the family loader (``transfer_family_movements``)
-        until task#3155 deleted it, and its movement-order case went
-        with it.  Renamed from
-        ``test_the_python_twin_agrees_with_the_join_live_and_dead_shadows_alike``:
-        until plan step ``balance:X-bi-6-4d-2`` the second transfer's
-        Checking shadow was soft-deleted by SQL first, and the case read
-        that the side under the hidden twin still kept its record, which
-        neither implementation reads off a twin (ruling **R-BAL167** class
-        3).  A transfer came with two shadow rows until
-        that step made it one row (ruling **R-BAL258**), so the hide and its
-        two reads went: the shadow's own soft-delete, and the movement naming
-        no row, which ``ck_transaction_entries_one_parent`` makes true of
-        every side record.
+        Which leg each side is of is told by its account, which the answer does not read.
         """
         with app.app_context():
             checking = seed_user["account"]
             savings = _savings(seed_user)
-            first = create_settled_transfer(
-                seed_user, checking, savings, seed_periods[2],
-                amount=_AMOUNT, settled_on=date(2026, 2, 3),
-            )
-            second = create_settled_transfer(
-                seed_user, checking, savings, seed_periods[3],
-                amount=_AMOUNT, settled_on=date(2026, 2, 17),
-            )
+            for period, day in (
+                (seed_periods[2], date(2026, 2, 3)), (seed_periods[3], date(2026, 2, 17)),
+            ):
+                create_settled_transfer(
+                    seed_user, checking, savings, period, amount=_AMOUNT, settled_on=day,
+                )
             db.session.commit()
             db.session.expire_all()
 
-            joined = transfer_movement_rows(
-                Transfer.id.in_([first.id, second.id]),
-            ).all()
-            twins = [
-                (movement, movement_parent(movement))
-                for movement, _transfer, _is_income in joined
-            ]
+            sides = db.session.query(EventSide).all()
+            legs = [movement_parent(side) for side in sides]
 
-            assert len(joined) == 4
-            assert [
-                (leg.transfer.id, leg.is_income) for _movement, leg in twins
-            ] == [
-                (transfer.id, is_income)
-                for _movement, transfer, is_income in joined
+            assert len(sides) == 4
+            assert [(leg.transfer.id, leg.is_income) for leg in legs] == [
+                (side.event.transfer_id, side.account_id == savings.id) for side in sides
             ]
-            assert all(leg.record is movement for movement, leg in twins)
-            [(second_out, second_out_leg)] = [
-                (movement, leg) for movement, leg in twins
-                if leg.transfer.id == second.id and not leg.is_income
-            ]
-            assert (
-                second_out_leg.record, second_out_leg.is_income,
-                second_out_leg.account_id,
-            ) == (second_out, False, checking.id)
+            assert all(leg.record is side for side, leg in zip(sides, legs, strict=True))

@@ -7,19 +7,18 @@ from decimal import Decimal
 import pytest
 
 from app import ref_cache
-from app.enums import MovementFigureSourceEnum, StatusEnum
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import status_seam, transaction_service
 from app.services.cash_ledger import amounts_by_key
 from app.services.row_valuation import settled_figure
 from app.utils.dates import display_today
-from tests._events import WhoSaid, payment_of, reopened, share_for
+from tests._events import payment_of, reopened
 from tests._test_helpers import (
     amount_basis_for,
     create_envelope_txn,
     priced_alone,
-    typed,
     leftover_answer_for,
 )
 
@@ -202,7 +201,6 @@ class TestTheActualBoxExistsOnlyWhereTheSettleHonoursIt:
             db.session.expire_all()
             reloaded = db.session.get(Transaction, txn_id)
             assert settled_figure(reloaded) == Decimal("245.32")
-            assert status_seam.recorded_settlement(reloaded).stated
             # Still Paid: correcting an observation is not a status change.
             assert reloaded.status_id == paid_status
             payment = payment_of(reloaded)
@@ -212,11 +210,7 @@ class TestTheActualBoxExistsOnlyWhereTheSettleHonoursIt:
             assert priced_alone(
                 amounts_by_key, reloaded, amount_basis_for(reloaded),
             ) == Decimal("500.00")
-            # WHO WROTE it: the popover is a person's door, and the route
-            # states ``typed`` with the figure (plan step X-bi-3e-1, ruling
-            # R-BAL61) -- graded on the payment, the source's home.
             assert payment.amount == Decimal("245.32")
-            assert share_for(payment, reloaded).said_by is WhoSaid.OWNER
 
     def test_a_submitted_actual_on_a_derived_row_is_refused(
         self, app, auth_client, seed_user, seed_periods_today,
@@ -301,7 +295,7 @@ class TestWhatAReSettleBooksIsWhatTheOfferSHOWED:
         txn.template.leftover_answer_id = leftover_answer_for()
         db.session.commit()
         transaction_service.settle_transaction(
-            txn, submitted=typed(Decimal("245.32")),
+            txn, submitted=Decimal("245.32"),
         )
         db.session.commit()
         reopened(txn)
@@ -334,7 +328,7 @@ class TestWhatAReSettleBooksIsWhatTheOfferSHOWED:
                 transaction_service.settle_amounts_by_key, txn,
                 amount_basis_for(txn),
             )
-            transaction_service.settle_transaction(txn, submitted=typed(offered))
+            transaction_service.settle_transaction(txn, submitted=offered)
             db.session.commit()
 
             booked = settled_figure(db.session.get(Transaction, txn_id))
@@ -342,12 +336,11 @@ class TestWhatAReSettleBooksIsWhatTheOfferSHOWED:
             # And the offer is the PLAN: the $245.32 went with the undo.
             assert booked == Decimal("500.00")
 
-    @pytest.mark.parametrize("figure, source", [
-        ("500.00", MovementFigureSourceEnum.RESOLVED),
-        ("245.32", MovementFigureSourceEnum.TYPED),
+    @pytest.mark.parametrize(("figure", "is_a_correction"), [
+        ("500.00", False), ("245.32", True),
     ])
     def test_a_figure_typed_after_the_undo_is_measured_against_the_plan(
-        self, app, seed_user, seed_periods_today, figure, source,
+        self, app, seed_user, seed_periods_today, figure, is_a_correction,
     ):
         """The plan's $500.00 is an echo of the offer; the $245.32 typed again a correction.
 
@@ -358,12 +351,12 @@ class TestWhatAReSettleBooksIsWhatTheOfferSHOWED:
             txn = self._reverted_bill(seed_user, seed_periods_today[3])
             txn_id = txn.id
 
-            transaction_service.settle_transaction(
-                txn, submitted=typed(Decimal(figure)),
-            )
+            assert transaction_service.settle_transaction(
+                txn, submitted=Decimal(figure),
+            ) is is_a_correction
             db.session.commit()
 
             reloaded = db.session.get(Transaction, txn_id)
-            assert status_seam.recorded_settlement(reloaded) == status_seam.Settlement(
-                Decimal(figure), source,
+            assert status_seam.recorded_settlement(reloaded) == (
+                status_seam.Settlement(Decimal(figure))
             )

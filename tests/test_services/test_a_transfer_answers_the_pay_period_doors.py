@@ -39,7 +39,6 @@ from tests._test_helpers import (
     create_settled_transfer,
     create_transfer,
     rhythm_of,
-    typed,
 )
 
 
@@ -110,9 +109,8 @@ class TestTheLockReadsTheTransfersOwnStatus:
     came with two shadow rows until that step made it one row (ruling
     **R-BAL258**).  Drift B, the transfer set Paid alone
     over its two Projected legs, is the one case left, and it is no drift
-    any more: a Paid transfer whose sides hold no record is the ``$0.00``
-    close the status-band rule admits (``side_band_infrastructure``), so
-    the case closes the transfer at ``$0.00`` through its settle door.
+    any more: a Paid transfer that holds no money that moved is the ``$0.00``
+    close, so the case closes the transfer at ``$0.00`` through its settle door.
     """
 
     def test_a_transfer_closed_at_zero_is_settled(self, app, seed_user, seed_periods_today):
@@ -137,7 +135,7 @@ class TestTheLockReadsTheTransfersOwnStatus:
             )
             db.session.commit()
             transfer_service.settle_transfer(
-                xfer.id, seed_user["user"].id, submitted=typed(Decimal("0.00")),
+                xfer.id, seed_user["user"].id, submitted=Decimal("0.00"),
             )
             db.session.commit()
             db.session.expire_all()

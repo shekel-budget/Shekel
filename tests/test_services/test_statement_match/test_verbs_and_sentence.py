@@ -217,7 +217,7 @@ class TestTheSentenceOpensOnTheVerb:
     def test_a_proposal_opens_on_match(self):
         """A tier's suggestion states the verb before anything else."""
         spans = for_proposal(MatchProposal(
-            lines=(_a_line(),), rows=(_a_row(),), day_gap=0,
+            line=_a_line(), rows=(_a_row(),), day_gap=0,
         ))
         assert spans[0].text == Verb.MATCH.word
         assert spans[0].ink is Ink.VERB
@@ -301,7 +301,7 @@ class TestASpanCarriesWordsOrAFigureAndNeverBoth:
     def test_money_is_never_formatted_into_the_sentence(self):
         """A service that formatted `$0.05` would be a second formatter."""
         spans = for_proposal(MatchProposal(
-            lines=(_a_line("-100.05"),), rows=(_a_row(),), day_gap=0,
+            line=_a_line("-100.05"), rows=(_a_row(),), day_gap=0,
         ))
         assert any(span.money == Decimal("-0.05") for span in spans)
         assert not any("$" in (span.text or "") for span in spans)
@@ -309,10 +309,10 @@ class TestASpanCarriesWordsOrAFigureAndNeverBoth:
     @pytest.mark.parametrize("spans", [
         choose(),
         for_proposal(MatchProposal(
-            lines=(BankLine(
+            line=BankLine(
                 line_id=7, posted_on=date(2026, 8, 21),
                 amount=Decimal("-100.05"), description="D",
-            ),),
+            ),
             rows=(CandidateRow(
                 kind=RowKind.TRANSACTION, row_id=1, name="Data Manager",
                 cash_amount=Decimal("-100.00"),
@@ -354,7 +354,7 @@ class TestAGroupNamesItsRowsAndNeverHidesTheRest:
     def test_one_row_is_named_outright(self):
         """No count is printed where there is nothing to count."""
         spans = for_proposal(MatchProposal(
-            lines=(_a_line(),), rows=(_a_row("Duke Energy"),), day_gap=0,
+            line=_a_line(), rows=(_a_row("Duke Energy"),), day_gap=0,
         ))
         assert any(span.text == "Duke Energy" for span in spans)
         assert not any("rows" in (span.text or "") for span in spans)
@@ -368,7 +368,7 @@ class TestAGroupNamesItsRowsAndNeverHidesTheRest:
             )
         )
         spans = for_proposal(MatchProposal(
-            lines=(_a_line("-200.00"),), rows=rows, day_gap=0,
+            line=_a_line("-200.00"), rows=rows, day_gap=0,
         ))
         said = " ".join(span.text or "" for span in spans)
         assert "2 rows" in said
@@ -381,7 +381,7 @@ class TestAGroupNamesItsRowsAndNeverHidesTheRest:
             for index in range(NAMED_ROW_LIMIT + 2)
         )
         spans = for_proposal(MatchProposal(
-            lines=(_a_line(),), rows=rows, day_gap=0,
+            line=_a_line(), rows=rows, day_gap=0,
         ))
         said = " ".join(span.text or "" for span in spans)
         assert f"{NAMED_ROW_LIMIT + 2} rows" in said
@@ -394,7 +394,7 @@ class TestTheDifferenceIsNamedOnlyWhereMoneyMoves:
     def test_a_balanced_proposal_states_no_difference(self):
         """Nothing is printed where there is nothing to accept."""
         spans = for_proposal(MatchProposal(
-            lines=(_a_line("-100.00"),), rows=(_a_row("R", "-100.00"),),
+            line=_a_line("-100.00"), rows=(_a_row("R", "-100.00"),),
             day_gap=0,
         ))
         assert all(span.money is None for span in spans)
@@ -402,7 +402,7 @@ class TestTheDifferenceIsNamedOnlyWhereMoneyMoves:
     def test_a_repricing_proposal_names_what_it_would_change(self):
         """The figure the owner is accepting, as a figure and not a string."""
         spans = for_proposal(MatchProposal(
-            lines=(_a_line("-100.05"),), rows=(_a_row("R", "-100.00"),),
+            line=_a_line("-100.05"), rows=(_a_row("R", "-100.00"),),
             day_gap=0,
         ))
         figures = [span.money for span in spans if span.money is not None]

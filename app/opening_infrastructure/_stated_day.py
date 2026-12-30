@@ -116,7 +116,7 @@ BEGIN
                 'day that account''s books open (%); the opening equity is the closing '
                 'balance for its own day, so this money is already inside it',
                 v_side.stated_on, v_side.account_id, v_side.id, v_side.opened_on
-                USING ERRCODE = 'check_violation', CONSTRAINT = '{_SIDE_TRIGGER}';
+                USING CONSTRAINT = '{_SIDE_TRIGGER}';
         END IF;
     END LOOP;
     RETURN NULL;

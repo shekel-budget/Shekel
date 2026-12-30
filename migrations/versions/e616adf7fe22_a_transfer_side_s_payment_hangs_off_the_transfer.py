@@ -42,7 +42,7 @@ and only the column that says what it is filed under changes.
      from-side, which is how the fold and the ledger have always read a twin --
      and its ``transaction_id`` goes NULL, in ONE statement.
   4. **The deleted-row rule gains its transfer arm**
-     (:mod:`migrations._deleted_row_infrastructure`, ``TRANSFER_ARM``): a payment may
+     (:mod:`migrations.deleted_row_infrastructure`, ``TRANSFER_ARM``): a payment may
      not arrive under a deleted transfer, read under the same row lock (ruling
      **R-CC96**), and a transfer may not be hidden while a side links one --
      and the row arm loses R-CC92's carve-out for a transfer's leg, which
@@ -141,7 +141,7 @@ drives the shipped ``upgrade`` / ``downgrade`` and each refusal.
 from alembic import op
 import sqlalchemy as sa
 
-from migrations._deleted_row_infrastructure import (
+from migrations.deleted_row_infrastructure import (
     ROW_ARM,
     TRANSFER_ARM,
     apply_deleted_row_infrastructure,

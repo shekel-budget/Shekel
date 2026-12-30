@@ -372,9 +372,7 @@ def update_entry(entry_id: int, user_id: int, **kwargs) -> None:
         ValidationError: If no valid fields provided, unknown fields are
             passed, the entry is a row's or a transfer's payment record
             rather than a purchase (:func:`~._refusals._reject_settlement_record`,
-            asked first), or the parent row has settled at a fixed figure
-            (:func:`~._refusals.closed_purchases_refusal`), the CC tick's
-            move included.  The tick's own refusals (``_details.tick_edit``),
+            asked first).  The tick's own refusals (``_details.tick_edit``),
             and a moved day the new account's books do not reach.
         MatchedToABankLine: When a bank line is matched to the purchase and the save
             would change its figure, its posting day or its account.
@@ -397,22 +395,13 @@ def update_entry(entry_id: int, user_id: int, **kwargs) -> None:
     # **X-bi-3a**); checked after ownership for the 404 reason below, and
     # FIRST among the refusals, as the delete door always has, so the refusal
     # names the act that owns it (plan step ``balance:X-bi-6-4c-4``, ruling
-    # **R-BAL160**).  It stood after the settled-row refusal until then, so a
-    # crafted request re-pricing a Paid row's payment record was told the
-    # row's purchases are closed -- and that refusal reads the parent ROW,
-    # which a transfer's payment record will not have.
+    # **R-BAL160**).  It is the whole of what a row settled at a fixed figure
+    # refuses here (**ruling#4901**): what is recorded for one is its payment.
     _reject_settlement_record(entry)
     row = entry.plan
-    # The rule the other two doors ask (**ruling#4901**), after ownership
-    # so a non-owner still gets the 404 rather than a message confirming the
-    # row exists.  Only a PURCHASE reaches it, and the one door that writes a
-    # purchase (:func:`create_entry`) writes it under a row, never a shadow.
-    _reject_closed_purchases(row)
     # **What the CC tick asks of this purchase** (task#3142,
     # ruling#2888; :func:`~._details.tick_edit`): a MOVE onto the card, back to
-    # the row's account or to another card, or nothing.  After the
-    # closed-purchases refusal, which closes the tick on a row settled at a
-    # fixed figure, as every purchase edit there (ruling#4901), and before the
+    # the row's account or to another card, or nothing.  Before the
     # content guards, because a card that is not the row owner's is a bad
     # REFERENCE (404), as at the add door.
     moves_to = tick_edit(
@@ -509,8 +498,8 @@ def delete_entry(entry_id: int, user_id: int) -> int:
 
     Raises:
         NotFoundError: Entry not found or not accessible.
-        ValidationError: If the parent row has settled at a fixed figure
-            (:func:`~._refusals.closed_purchases_refusal`).
+        ValidationError: If it is a row's or a transfer's payment record
+            rather than a purchase (:func:`~._refusals._reject_settlement_record`).
         MatchedToABankLine: When a bank line is matched to it.
     """
     owner_id = resolve_owner_id(user_id)
@@ -519,7 +508,6 @@ def delete_entry(entry_id: int, user_id: int) -> int:
     # The row's own payment record is withdrawn by a REVERT, never here (plan
     # step **X-bi-3a**); named first, so the refusal says which act owns it.
     _reject_settlement_record(entry)
-    _reject_closed_purchases(entry.plan)
 
     transaction_id = entry.plan.id
     # Off the books through the ONE act every door that removes a movement

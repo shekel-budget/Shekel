@@ -1,13 +1,10 @@
 """The figure reader's world, and the state every read of it needs."""
 
-import json
-from collections.abc import Callable
 
 import pytest
 
 from app.extensions import login_manager
 from tests.test_figures._earner import add_earner
-from tests.test_figures._expecting import expect
 from tests.test_figures._records import add_records
 from tests.test_figures._world import build_world
 
@@ -38,20 +35,6 @@ def _earner(request, seed_user, seed_periods_today):
     """
     request.getfixturevalue("world")
     return add_earner(seed_user, seed_periods_today)
-
-
-@pytest.fixture(name="becomes")
-def _becomes(tmp_path) -> "Callable[..., dict[str, str]]":
-    """Ask one step's module what a reading becomes, a balance beside it that must stay."""
-    def ask(module, figures):
-        done, written = expect(
-            tmp_path, module.read_text(encoding="utf-8"), {**figures, "balance/1/x": "500.00"},
-        )
-        assert done.returncode == 0, done.stderr
-        said = json.loads(written.read_text(encoding="utf-8"))
-        assert said.pop("balance/1/x") == "500.00"
-        return said
-    return ask
 
 
 @pytest.fixture(name="periods")

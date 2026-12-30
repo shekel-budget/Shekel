@@ -244,13 +244,15 @@ def _legs_loaded(ids, *options):
 _SETS = {
     "rows": (_forty_rows, partial(_loaded, Transaction), Transaction, {
         "budget.transactions",
-        "budget.transaction_entries",
+        "budget.financial_event_shares",
         "budget.transaction_templates",
         "salary.salary_profiles",
         "budget.template_amount_versions",
     }),
     "legs": (_forty_legs, _legs_loaded, Transfer, {
         "budget.transfers",
+        # What a paid one moved is on its event, and which are paid is on the rows read.
+        "budget.financial_events",
         "budget.transfer_templates",
         "budget.loan_payment_settings",
         "budget.template_amount_versions",
@@ -461,7 +463,7 @@ class TestTheSettleRefusesBeforeItLoads:
 
         read = set(_tables(statements))
         assert not read & {
-            "budget.transaction_entries", "budget.template_amount_versions",
+            "budget.financial_event_shares", "budget.template_amount_versions",
         }, read
 
 
@@ -634,7 +636,7 @@ class TestTheDoorLoadsOnlyWhatPricingWouldFetch:
         [row] = (
             db.session.query(Transaction)
             .options(
-                selectinload(Transaction.entries),
+                selectinload(Transaction.shares),
                 selectinload(Transaction.carried_from),
                 selectinload(Transaction.template).selectinload(
                     TransactionTemplate.salary_profiles,
@@ -777,7 +779,7 @@ class TestThePlanDoorReadsAnExpensesPurchases:
         )
 
         assert _tables(statements) == [
-            "budget.transactions", "budget.transaction_entries",
+            "budget.transactions", "budget.financial_event_shares",
         ]
         assert len(deltas) == 40
 
@@ -896,7 +898,7 @@ class TestTheDoorFetchesOnlyWhatIsMissingWhereItIsMissing:
         rows = (
             db.session.query(Transaction)
             .options(
-                selectinload(Transaction.entries),
+                selectinload(Transaction.shares),
                 selectinload(Transaction.carried_from),
                 selectinload(Transaction.template).selectinload(
                     TransactionTemplate.salary_profiles,

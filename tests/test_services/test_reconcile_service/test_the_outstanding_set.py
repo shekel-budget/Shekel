@@ -79,17 +79,11 @@ class TestTheOutstandingSet:
     def test_a_tick_records_which_statement_showed_the_purchase(
         self, app, seed_user, seed_entry_template,
     ):
-        """The purchase arm writes the clearing fact, not just the day.
+        """The purchase arm says which typed balance had the purchase (ruling **R-FL**).
 
-        Ruling **R-FL**: ``settled_on`` is an upper bound on the true posting
-        day, and ``reconciled_by_id`` is the observation itself.  The day alone
-        cannot carry it, because production holds three days on which Checking
-        has more than one assertion -- so a rule over ``settled_on`` could not
-        say WHICH statement a tick was made against.
-
-        Graded here because this arm's writer is a bulk ``UPDATE``: a column
-        omitted from it fails silently, leaving the panel reporting a
-        reconciliation it did not record.
+        A day could not: Checking can have two balances typed for one day, and three days
+        of production's hold more than one, so the day alone would not say which of them
+        the tick was made against.
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
@@ -152,7 +146,7 @@ class TestTheOutstandingSet:
         A purchase made after the day the balance was read cannot be inside it.
         Stamping it would write a ``settled_on`` earlier than its own
         ``purchased_on``, which
-        ``ck_transaction_entries_settled_not_before_purchase`` refuses at the
+        ``ck_financial_events_spent_by_its_stated_day`` refuses at the
         database; filtering here makes that constraint a backstop rather than a
         reachable 500 on a form submission.
         """

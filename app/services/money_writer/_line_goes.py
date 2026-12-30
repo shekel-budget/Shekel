@@ -11,7 +11,8 @@ it goes** (step#7253, step#7254):
   (:func:`say_how_much`), and has its day worked out from what he said of it, as any side nobody
   gave a day is.
 
-Everything else the match recorded is taken off the books by the undo itself.
+Everything else the match recorded is taken off the books by the undo itself, and keeps the day
+its line gave until then (:func:`~._bank_line.release`).
 """
 
 from collections.abc import Collection
@@ -71,9 +72,9 @@ class AsShown:
     def write_as_his(self) -> None:
         """Store what was shown as the owner's own word, its line gone.
 
-        **A tick of his own answers before the day**: $500.00 he said was already in the
-        balance savings opened with on Oct 20 cannot have left checking on Oct 22, the day the
-        line said, so the side is left with no day and worked out.  The day a line posted
+        **A tick of his on this account answers before the day**: $500.00 he said was already
+        in the balance savings opened with on Oct 20 cannot have reached it on Oct 22, the day
+        the line said, so the side is left with no day and worked out.  The day a line posted
         denies no tick (:func:`~._bank_day.owner_denies`), and typed it would.
 
         Does not flush.
@@ -105,7 +106,7 @@ class AsShown:
             if not books_hold(account_opening_fact(self.side.account_id).opened_on, day):
                 self.side.in_balance_id = self.had_by
                 day = None
-        if day is None or _his_tick_denies(self.side, day):
+        if day is None or owner_denies(self.side.in_balance_id, day):
             self.side.stated_bank_day = None
             keep_a_day(self.side, day)
         else:
@@ -143,26 +144,6 @@ def _had_by(side: EventSide) -> int | None:
 def _typed_for(balance_id: int) -> date:
     """Return the day a balance was typed for."""
     return db.session.get_one(AccountAnchorHistory, balance_id).observed_on
-
-
-def _his_tick_denies(side: EventSide, day: date) -> bool:
-    """Return whether *day*, typed for *side*, would deny a balance he ticked its transfer in.
-
-    As a day typed in its popup would (``_bank_day._end_the_ticks_it_denies``): the other
-    side's tick too, but for one in the balance its account was opened with.
-
-    Args:
-        side: The side whose day it would be.
-        day: The day.
-    """
-    return any(
-        owner_denies(one.in_balance_id, day)
-        and (
-            one is side
-            or one.in_balance_id != account_opening_fact(one.account_id).balance_id
-        )
-        for one in side.event.sides
-    )
 
 
 def say_how_much(side: EventSide, ending: Collection[int]) -> None:

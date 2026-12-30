@@ -53,6 +53,7 @@ from app.services.transfer_legs import (
     held_records,
     item_of,
     parent_of,
+    preload_side_records,
     side_legs,
 )
 from app.utils.digit_strings import integer_arg, parse_row_id
@@ -425,6 +426,9 @@ def transfer_settled_amount(
     """
     if xfer.user_id != user_id:
         raise NotFoundError(f"Transfer {xfer.id} not found.")
+    if xfer.status.is_settled:
+        # What moved is its event's: one statement for all of it, not one for each table.
+        preload_side_records((xfer,))
     return {xfer.id: settled_figure(xfer)}
 
 

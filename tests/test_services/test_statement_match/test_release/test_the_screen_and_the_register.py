@@ -26,7 +26,6 @@ from tests._test_helpers import (
     create_settled_transfer,
     leftover_answer_for,
     matches_hydrated,
-    typed,
 )
 from tests._undo_outcomes import a_match_that_may_not_be_undone, outcomes
 
@@ -126,12 +125,14 @@ class TestWhatTheUndoNames:
         with pytest.raises(ValidationError, match="takes its figure from the purchases"):
             transaction_service.apply_requested_status(
                 envelope, envelope.status_id,
-                stated=transaction_service.StatedRecord(figure=typed(Decimal("999.99"))),
+                stated=transaction_service.StatedRecord(figure=Decimal("999.99")),
             )
         db.session.flush()
-        assert status_seam.recorded_settlement(envelope) == status_seam.Settlement(
-            None, None,
-        ), "the container stays on its purchases -- the door held"
+        assert status_seam.recorded_settlement(envelope) == (
+            status_seam.Settlement(None)
+        ), (
+            "the container stays on its purchases -- the door held"
+        )
 
         # The undo still takes both rows the act created -- the purchase and
         # the container -- and refuses nothing.
@@ -327,7 +328,7 @@ class TestTheAcceptedFoldDoesNotScaleWithTheAccount:
                     sequence_in_group=ordinal,
                 )
                 scope = a_scope(seed_user)
-                accept_match(a_submission(scope, lines=[line], **named), scope)
+                accept_match(a_submission(scope, line=line, **named), scope)
 
         def fold():
             return statement_match.accepted_register(
@@ -394,7 +395,7 @@ class TestTheRegisterBoundsWhatItRenders:
         )
         db.session.flush()
         act = statement_match.accept_match(
-            a_submission(a_scope(seed_user), lines=[line], transactions=[txn]),
+            a_submission(a_scope(seed_user), line=line, transactions=[txn]),
             a_scope(seed_user),
         )
         db.session.flush()

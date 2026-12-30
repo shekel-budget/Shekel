@@ -31,15 +31,7 @@ from app.services.statement_match import (
     as_reviewed,
 )
 from tests._empty import EMPTY_LIST
-from tests._events import (
-    BankDay,
-    HowKnown,
-    WhoSaid,
-    event_of,
-    matches,
-    share_for,
-    unmatched,
-)
+from tests._events import BankDay, HowKnown, event_of, matches, unmatched
 from tests._ledger_rows import a_transaction
 from tests._made_transfers import (
     MOVED,
@@ -103,7 +95,7 @@ def _match(seed_user, line, transfer, *, account=None, residual=None):
     scope = a_scope(seed_user, account)
     accepted = statement_match.accept_match(
         a_submission(
-            scope, lines=[line], transfers=[transfer], residual=residual,
+            scope, line=line, transfers=[transfer], residual=residual,
         ),
         scope,
     )
@@ -113,10 +105,8 @@ def _match(seed_user, line, transfer, *, account=None, residual=None):
 
 
 def _assert_the_banks_500(transfer):
-    """Assert *transfer* moved the bank's $500.00, on the bank's word."""
-    share = share_for(event_of(transfer), transfer)
-    assert share.amount == MOVED
-    assert share.said_by is WhoSaid.BANK
+    """Assert *transfer* moved the bank's $500.00."""
+    assert event_of(transfer).amount == MOVED
 
 
 class TestYesIsAMatchAtTheBanksAmount:
@@ -171,7 +161,7 @@ class TestYesIsAMatchAtTheBanksAmount:
         line = a_transfer_line(seed_user)
         scope = a_scope(seed_user)
         submission = a_submission(
-            scope, lines=[line], transfers=[transfer], residual="-50.00",
+            scope, line=line, transfers=[transfer], residual="-50.00",
         )
 
         with pytest.raises(ValidationError) as caught:
@@ -383,7 +373,7 @@ class TestItIsAddsQuestion:
         lines = [a_transfer_line(seed_user, ordinal=n) for n in (0, 1)]
         db.session.commit()
         (proposal,) = statement_match.review_set(a_scope(seed_user)).proposals
-        (suggested,) = proposal.lines
+        suggested = proposal.line
         (other,) = [
             line for line in lines if line.id != suggested.line_id
         ]
@@ -473,7 +463,7 @@ class TestThePassAsksAfterItsMatches:
             ReviewedBatch(
                 matches=(
                     a_submission(
-                        scope, lines=[first], transfers=[transfer],
+                        scope, line=first, transfers=[transfer],
                         residual="-50.00",
                     ),
                 ),

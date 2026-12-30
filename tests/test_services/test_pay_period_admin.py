@@ -32,6 +32,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from app.enums import RecurrenceUnitEnum, StatusEnum
 from app.exceptions import PayPeriodLocked, ValidationError
@@ -50,19 +51,19 @@ from app.services.pay_period_locks import PeriodLockReason
 from app.services.recurrence import RecurrenceSpec, author_rule
 from app.utils.dates import display_today
 from tests._empty import EMPTY_DICT
-from tests._events import event_of
+from tests._events import event_of, payment_of
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import (
-    record_paydays_across_a_hole,
-    rhythm_of,
     add_txn,
     assert_pay_period_invariants,
     bare_expense_template,
     capture_sql_statements,
+    constraint_name_from,
     create_savings_account,
     create_settled_transfer,
     freeze_today,
-    refused_by_database_rule,
+    record_paydays_across_a_hole,
+    rhythm_of,
 )
 
 
@@ -205,7 +206,7 @@ class TestClassifyPeriodLock:
             # in that order, because the database refuses a payment written
             # under a hidden row (R-CC89) and a row hidden holding one
             # (R-CC92).  Rule-5 re-expressions, developer-confirmed 2026-09-23.
-            money_writer.remove([entry.id for entry in deleted.entries])
+            money_writer.remove([payment_of(deleted).ref])
             deleted.is_deleted = True
             assert _lock(periods[1], display_today()) is None
 
@@ -225,8 +226,8 @@ class TestClassifyPeriodLock:
         row flagged hidden with its payment inside (re-expressed under rule
         5, developer-confirmed 2026-09-23).  Since plan step
         ``balance:X-bi-6-4d-2`` the transfer's soft delete takes its payments
-        off and the deleted-row rule's transfer arm refuses a transfer hidden
-        holding one, so the state -- hidden as the soft delete left it until
+        off and the key from what moved refuses a transfer hidden
+        holding it, so the state -- hidden as the soft delete left it until
         then, both payments in place -- is asserted REFUSED at commit and the
         payments stay (ruling **R-BAL167** class 2).  The lock's answer on
         it, ``HOLDS_MOVEMENT``, is not asserted: no commit can leave it.
@@ -248,13 +249,13 @@ class TestClassifyPeriodLock:
                 ),
                 {"t": xfer_id},
             )
-            with refused_by_database_rule(
-                "was deleted while it still holds a recorded payment",
-            ) as caught:
+            with pytest.raises(IntegrityError) as caught:
                 db.session.commit()
             db.session.rollback()
 
-            assert f"transfer {xfer_id} " in str(caught.value)
+            assert constraint_name_from(caught.value) == (
+                "fk_financial_events_transfer_not_deleted"
+            )
             assert db.session.get(Transfer, xfer_id).is_deleted is False
             assert [side.account_id for side in event_of(xfer).sides] == [
                 seed_user["account"].id, savings.id,

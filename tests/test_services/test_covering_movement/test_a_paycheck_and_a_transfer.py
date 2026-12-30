@@ -5,14 +5,13 @@ of a transfer covered, its lifecycle, and a loan payment's loan-side record.
 from datetime import timedelta
 from decimal import Decimal
 
-from sqlalchemy import text
-
 from app import ref_cache
 from app.enums import LedgerAccountClassEnum, StatusEnum
 from app.extensions import db
 from app.services import (
     balance_at,
     cash_ledger,
+    money_writer,
     row_valuation,
     transfer_service,
 )
@@ -24,13 +23,11 @@ from tests._empty import EMPTY_DICT
 from tests._events import (
     BankDay,
     HowKnown,
-    WhoSaid,
     all_events,
     event,
     event_of,
     events_of,
     payment_of,
-    share_for,
     side_on,
 )
 from tests._ledger_reads import (
@@ -54,7 +51,7 @@ from tests._test_helpers import (
 from ._helpers import (
     _settle,
     _revert,
-    _only_movement,
+    _take_away,
     _per_day,
     _latest_anchor,
     _legs_of,
@@ -93,7 +90,6 @@ class TestAPaycheckIsCoveredInItsOwnDirection:
             assert txn.status.is_settled
             movement = payment_of(txn)
             assert movement.amount == Decimal("2572.78")
-            assert share_for(movement, txn).said_by is WhoSaid.PLAN
             # The movement carries the money IN: the fact says income, and
             # says +figure; the row is worth that movement (R-BAL81).
             facts = [
@@ -116,13 +112,8 @@ class TestAPaycheckIsCoveredInItsOwnDirection:
             account_id, scenario_id = txn.account_id, txn.scenario_id
             with_movement = _per_day(moved_on(account_id, scenario_id))
             assert with_movement[payment_of(txn).happened_on] == Decimal("2572.78")
-            movement = _only_movement(txn)
-            # Deleted, THEN out of the list: the list no longer deletes (R-CC64;
-            # rule-5 re-expression, developer-confirmed 2026-09-23).
-            db.session.delete(movement)
-            txn.entries.remove(movement)
-            db.session.flush()
-            db.session.expire(txn)
+            [share] = txn.payments
+            _take_away(share.event)
             # Worth nothing without its movement (R-BAL81), as the fold reads.
             assert paid_on(txn, txn.account_id) == Decimal("0")
             assert _per_day(moved_on(account_id, scenario_id)) == EMPTY_DICT
@@ -189,13 +180,6 @@ def _leg_again(leg):
     return income if leg.is_income else expense
 
 
-def _side_records_of(leg):
-    """The transfer's list of *leg*'s side records (``*_movements``), loaded by the read."""
-    if leg.is_income:
-        return leg.transfer.income_movements
-    return leg.transfer.expense_movements
-
-
 class TestATransferIsCoveredOnBothLegs:
     """Plan step X-bi-3c: each leg of a settled transfer holds its movement.
 
@@ -222,24 +206,21 @@ class TestATransferIsCoveredOnBothLegs:
             xfer, expense, income = _settled_pair(seed_user, seed_periods[0])
             moved = event_of(xfer)
             assert moved.amount == Decimal("500.00")
-            assert share_for(moved, xfer).said_by is WhoSaid.PLAN
             for leg in (expense, income):
                 assert leg.status.is_settled
-                movement = _only_movement(leg)
-                assert movement.description == leg.name
                 # Paid was pressed and no day given: none is stored but the day of the
                 # press, which each side's is worked out from (step#7250).
-                assert movement.settled_on is None
-                assert movement.purchased_on == display_today()
-                assert movement.account_id == leg.account_id
-                # The leg is worth what its movement moves (R-BAL81).
+                assert leg.record.stated_bank_day is None
+                assert leg.record.event.occurred_on == display_today()
+                assert leg.record.account_id == leg.account_id
+                # The leg is worth what its side moves (R-BAL81).
                 assert paid_on(leg, leg.account_id) == (
-                    cash_ledger.movement_cash_leg(leg, movement)
+                    Decimal("500.00") if leg.is_income else Decimal("-500.00")
                 )
             facts = {
                 leg.cell_key: [
                     fact for fact in moved_on(leg.account_id, leg.scenario_id)
-                    if fact.side.id == _only_movement(leg).id
+                    if fact.side.id == leg.record.id
                 ]
                 for leg in (expense, income)
             }
@@ -251,13 +232,7 @@ class TestATransferIsCoveredOnBothLegs:
     def test_the_fold_reads_each_legs_movement_and_nothing_without_it(
         self, app, seed_user, seed_periods,
     ):
-        """The movement IS the fold on the from-account and the to-account (R-BAL80).
-
-        The control's state -- a settled transfer missing a side's record --
-        is refused at COMMIT since plan step balance:X-bi-6-4d-2 (the band
-        rule), so it lives inside the flush alone, as it always did here.  Each side is given
-        its day first: one nobody gave is worked out from the other's record.
-        """
+        """The transfer's one event IS the fold on both of its accounts (R-BAL80)."""
         with app.app_context():
             xfer, expense, income = _settled_pair(seed_user, seed_periods[0])
             transfer_service.update_transfer(
@@ -266,27 +241,19 @@ class TestATransferIsCoveredOnBothLegs:
                 ),
             )
             db.session.flush()
-            expected = {expense: Decimal("-500.00"), income: Decimal("500.00")}
-            # Read before the first side's record goes: a transfer holding one is no event.
-            paid = event_of(expense.transfer)
-            for leg, figure in expected.items():
-                account_id, scenario_id = leg.account_id, leg.scenario_id
-                assert _per_day(moved_on(account_id, scenario_id))[
-                    side_on(paid, account_id).bank_day.day
-                ] == figure
-                movement = _only_movement(leg)
-                side_records = _side_records_of(leg)
-                # Deleted, THEN out of the list: the list no longer deletes (R-CC64;
-                # rule-5 re-expression, developer-confirmed 2026-09-23).  The list
-                # is the transfer's side list since plan step balance:X-bi-6-4d-2,
-                # the shadow's ``entries`` until then (R-BAL167 class 4).
-                db.session.delete(movement)
-                side_records.remove(movement)
-                db.session.flush()
-                db.session.expire(leg.transfer)
-                leg = _leg_again(leg)
+            expected = {
+                expense.account_id: Decimal("-500.00"), income.account_id: Decimal("500.00"),
+            }
+            for account_id, figure in expected.items():
+                assert _per_day(moved_on(account_id, xfer.scenario_id)) == {
+                    display_today(): figure,
+                }
+
+            _take_away(xfer.event)
+
+            for leg in _legs_of(xfer):
                 assert paid_on(leg, leg.account_id) == Decimal("0")
-                assert _per_day(moved_on(account_id, scenario_id)) == EMPTY_DICT
+                assert _per_day(moved_on(leg.account_id, xfer.scenario_id)) == EMPTY_DICT
 
     def test_the_ledger_books_each_movement_against_transit_and_nothing_whole(
         self, app, seed_user, seed_periods,
@@ -371,20 +338,11 @@ class TestATransferIsCoveredOnBothLegs:
     def test_the_reconcile_ticks_link_reaches_the_leg_and_its_movement_alone(
         self, app, seed_user, seed_periods,
     ):
-        """``transfer_service.record_leg_clearing`` links the leg's record alone.
-
-        The door delegates to the status seam since X-bi-3c; with the
-        one-column write it had, the movement's fact walked unlinked (the gap
-        3a closed for bills).  Per leg, still: the sibling on the other
-        account and its record take nothing.  It linked the leg's shadow AND
-        that shadow's movement (``record_clearing(shadow)``) until plan step
-        balance:X-bi-6-4d-2, which made the side's record the one home of the
-        link (ruling R-BAL167 class 1).
-        """
+        """``money_writer.in_balance`` links the side it is given, and never the other."""
         with app.app_context():
             xfer, expense, _ = _settled_pair(seed_user, seed_periods[0])
             anchor = _latest_anchor(expense.account_id)
-            transfer_service.record_leg_clearing(expense, anchor.id)
+            money_writer.in_balance([expense.record.id], anchor.id)
             db.session.flush()
             assert [side.in_balance_id for side in event_of(xfer).sides] == [
                 anchor.id, None,
@@ -448,41 +406,12 @@ class TestATransfersMovementsFollowItsLifecycle:
 
 
 class TestALoanPaymentReStatedAtZeroMovesTheLoansPosition:
-    """The loan replay prices a payment by its RECORD: the transfer's settled figure.
+    """The loan replay prices a payment by what moved for its transfer.
 
-    A payment's income leg sits on the LOAN account and carries a covering
-    movement there; every loan reader values the leg by its record
-    (``row_valuation.settled_contribution`` of its parent; from plan step
-    ``balance:X-bi-4b-1`` the record was the leg's movement, ruling
-    **R-BAL80**, which hangs off the transfer by its side link since
-    ``balance:X-bi-6-4d-2``, not off the leg's shadow) -- and since that
-    step's 4d-4 half what the loan side reads of the payment is the
-    transfer's settled figure, which the movement does not hold.
-    Through ``X-bi-4a`` the reader took the leg's own ``settled_amount`` and
-    this class pinned the movement as INERT to it ("the seam's balance and
-    the posted balance read identically with and without the movement");
-    that was the interval ruling R-BAL40 accepted, and the pin is inverted
-    with it: re-stating the payment as a close of nothing (a write around
-    the doors, kept from when a ``$0.00`` ``figure`` through
-    ``transfer_service.update_transfer``, which records the close too, also
-    reversed what the records posted, until task#3075) now reads it
-    as nothing moved, and moves the loan's position with it, and the
+    Every loan reader values a payment's loan side by its one event
+    (``row_valuation.settled_contribution`` of its parent).  Re-stated as a close of nothing,
+    a write around the doors, it is nothing moved, the loan's position moves with it, and the
     worked-out ledger follows the records to the position.
-    Since plan step ``balance:X-bi-6-4d-2``'s 4d-4 half the figure
-    the record states lives on the TRANSFER (rulings **R-BAL365**,
-    **R-BAL366**), so the re-statement writes it there: ``0.00``, with both
-    sides' records off, the one storable shape of a close of nothing.  Until
-    then this took the records away and the reader inferred ``$0.00`` from
-    the gap, the inference ruling **R-BAL368** deletes.
-
-    What the case grades is that ``$0.00`` close, not that the reader reads
-    the figure: the re-statement takes the records off and zeroes the figure
-    together, so a reader answering ``0.00`` for a leg holding no record
-    passes it too (the 4d-4b review measured that mutant passing).  The
-    class was named
-    ``TestALoanPaymentsLoanSideMovementIsItsRecord`` and the case
-    ``test_the_loan_side_reads_the_transfers_figure_as_the_payment`` until
-    that review.
     """
 
     def test_a_zero_close_is_worth_nothing_to_the_loan_and_moves_its_position(
@@ -505,32 +434,10 @@ class TestALoanPaymentReStatedAtZeroMovesTheLoansPosition:
 
             assert row_valuation.settled_contribution(parent_of(income)) == Decimal("1910.95")
             with_movement = _read()
-            # Deleted, THEN out of the list: the list no longer deletes (R-CC64;
-            # rule-5 re-expression, developer-confirmed 2026-09-23).  The list
-            # is the transfer's side list since plan step balance:X-bi-6-4d-2.
-            # That step's band rule refuses COMMITTING a settled transfer that
-            # holds one side's record, so BOTH sides' records come off, and
-            # the transfer's figure becomes 0.00 (ruling R-BAL365): the
-            # $0.00 close the rule admits, the storable shape of a loan side
-            # holding none (ruling R-BAL167 class 2).
-            for leg in _legs_of(xfer):
-                record = _only_movement(leg)
-                side_records = _side_records_of(leg)
-                db.session.delete(record)
-                side_records.remove(record)
-            db.session.flush()
-            db.session.execute(
-                text(
-                    "UPDATE budget.transfers SET settled_figure = 0 "
-                    "WHERE id = :t"
-                ),
-                {"t": xfer.id},
-            )
+            # A paid transfer with no event is one closed at $0.00 (ruling R-BAL82).
+            _take_away(xfer.event)
             db.session.commit()
-            db.session.expire_all()
             assert xfer.status.is_settled
-            # The record is the transfer's figure: at 0.00 the leg records
-            # $0.00 (R-BAL82's close of nothing) and the loan's position moves.
             income = _leg_again(income)
             assert row_valuation.settled_contribution(parent_of(income)) == Decimal("0")
             without_movement = _read()

@@ -21,7 +21,7 @@ from tests._ledger_rows import a_purchase, a_transaction
 from tests._match_submission import a_submission
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_sighting, an_import
-from tests._test_helpers import an_entered_day, typed
+from tests._test_helpers import an_entered_day
 
 from ._helpers import _submit
 
@@ -67,13 +67,13 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
             status=StatusEnum.DONE, settled_on=line.posted_on,
         )
         scope = a_scope(seed_user)
-        submission = a_submission(scope, lines=[line], transactions=[txn])
+        submission = a_submission(scope, line=line, transactions=[txn])
         version_reviewed = txn.version_id
 
         # ...and what the row is worth moves after the screen was rendered,
         # with the row's own revision untouched.
-        [movement] = txn.covering_movements
-        movement.amount = Decimal("500.00")
+        [payment] = txn.payments
+        payment.amount = Decimal("500.00")
         db.session.flush()
         assert txn.version_id == version_reviewed
 
@@ -81,7 +81,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
             statement_match.accept_match(submission, a_scope(seed_user))
 
         assert not matches()
-        assert movement.amount == Decimal("500.00"), (
+        assert payment.amount == Decimal("500.00"), (
             "the refused act wrote the bank's figure over the edit"
         )
 
@@ -98,7 +98,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
             status=StatusEnum.DONE, settled_on=line.posted_on,
         )
         scope = a_scope(seed_user)
-        submission = a_submission(scope, lines=[line], transactions=[txn])
+        submission = a_submission(scope, line=line, transactions=[txn])
 
         # An edit of the ROW alone: the subject the screen offered is the row's
         # PAYMENT (plan step ``credit_card:CC-5-4a-1``, ruling **R-CC43**), and
@@ -142,7 +142,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
         )
         db.session.flush()
         scope = a_scope(seed_user)
-        submission = a_submission(scope, lines=[line], entries=[purchase])
+        submission = a_submission(scope, line=line, entries=[purchase])
 
         entry_service.update_entry(
             purchase.ref, seed_user["user"].id, description="Walmart, corrected",
@@ -175,7 +175,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
             status=StatusEnum.DONE, settled_on=line.posted_on,
         )
         scope = a_scope(seed_user)
-        honest = a_submission(scope, lines=[line], transactions=[txn])
+        honest = a_submission(scope, line=line, transactions=[txn])
         truthful_row = next(iter(honest.rows))
 
         crafted = replace(honest, rows=frozenset({
@@ -205,7 +205,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
         # plan step bank_import:X-gj-1b -- the near tier's own card
         # renders it as a hidden field (the stated_difference filter).
         accepted = _submit(
-            seed_user, lines=[line], transactions=[txn], residual="0.03",
+            seed_user, line=line, transactions=[txn], residual="0.03",
         )
 
         assert accepted.repriced_count == 1
@@ -258,9 +258,9 @@ class TestALineWhoseDayTheBankRESTATEDSinceTheReviewIsRefused:
         """The reproduced case, through the real door."""
         bank_day, purchase, line = self._the_reproduced_shape(seed_user)
         submission = a_submission(
-            a_scope(seed_user), lines=[line], entries=[purchase],
+            a_scope(seed_user), line=line, entries=[purchase],
         )
-        [reviewed] = submission.lines
+        reviewed = submission.line
         assert reviewed.happened_on == bank_day, "the screen showed the posting day"
 
         # ...and a second import states the swipe day, after the render.
@@ -298,9 +298,9 @@ class TestALineWhoseDayTheBankRESTATEDSinceTheReviewIsRefused:
             transaction_on=bank_day - timedelta(days=2),
         )
         submission = a_submission(
-            a_scope(seed_user), lines=[line], entries=[purchase],
+            a_scope(seed_user), line=line, entries=[purchase],
         )
-        [reviewed] = submission.lines
+        reviewed = submission.line
         assert reviewed.happened_on == bank_day - timedelta(days=2)
 
         statement_match.accept_match(submission, a_scope(seed_user))
@@ -308,34 +308,11 @@ class TestALineWhoseDayTheBankRESTATEDSinceTheReviewIsRefused:
         assert len(matches()) == 1
         assert event(purchase.ref).happened_on == bank_day - timedelta(days=2)
 
-    def test_a_line_named_twice_is_refused_by_name(self, seed_user):
-        """Two reviewed states of one line, refused before either is read.
-
-        ``line_ids`` collapses the pair, so without this the guard would
-        look the line up in a mapping that kept whichever entry the set
-        iterated last -- the SENDER choosing which day is checked.
-        """
-        bank_day, purchase, line = self._the_reproduced_shape(seed_user)
-        submission = a_submission(
-            a_scope(seed_user), lines=[line], entries=[purchase],
-        )
-        twice = replace(submission, lines=frozenset({
-            ReviewedLine(line_id=line.id, happened_on=bank_day),
-            ReviewedLine(
-                line_id=line.id, happened_on=bank_day - timedelta(days=2),
-            ),
-        }))
-
-        with pytest.raises(ValidationError, match="more than once"):
-            statement_match.accept_match(twice, a_scope(seed_user))
-
-        assert not matches()
-
     def test_the_preview_refuses_the_same_way_without_the_lock(self, seed_user):
         """The pane says what the press would, so a stale tab learns early."""
         bank_day, purchase, line = self._the_reproduced_shape(seed_user)
         submission = a_submission(
-            a_scope(seed_user), lines=[line], entries=[purchase],
+            a_scope(seed_user), line=line, entries=[purchase],
         )
         a_sighting(
             seed_user, an_import(seed_user), line,
@@ -358,7 +335,7 @@ class TestEveryOtherRefusalFires:
         line = a_bank_line(seed_user, an_import(seed_user))
 
         with pytest.raises(ValidationError, match="at least one"):
-            _submit(seed_user, lines=[line])
+            _submit(seed_user, line=line)
 
     def test_a_match_with_no_line_is_refused(self, seed_user):
         """The other half of the same rule."""
@@ -390,7 +367,7 @@ class TestEveryOtherRefusalFires:
 
         with pytest.raises(ValidationError, match="no longer available"):
             _submit(
-                seed_user, lines=[line],
+                seed_user, line=line,
                 transactions=[envelope], entries=[purchase],
             )
 
@@ -446,10 +423,10 @@ class TestEveryOtherRefusalFires:
         )
 
         with pytest.raises(ValidationError, match="no longer available"):
-            _submit(seed_user, lines=[envelope_line], transactions=[envelope])
+            _submit(seed_user, line=envelope_line, transactions=[envelope])
         assert not envelope.status.is_settled
 
-        _submit(seed_user, lines=[purchase_line], entries=[purchase])
+        _submit(seed_user, line=purchase_line, entries=[purchase])
 
         assert event(purchase.ref).side.bank_day.day == bank_day
         assert not envelope.status.is_settled
@@ -470,7 +447,7 @@ class TestEveryOtherRefusalFires:
         whole_line = a_bank_line(
             seed_user, statement, amount="-100.00", posted_on=bank_day,
         )
-        _submit(seed_user, lines=[whole_line], transactions=[envelope])
+        _submit(seed_user, line=whole_line, transactions=[envelope])
         assert envelope.status.is_settled
         db.session.commit()
 
@@ -486,7 +463,7 @@ class TestEveryOtherRefusalFires:
             sequence_in_group=1,
         )
 
-        _submit(seed_user, lines=[purchase_line], entries=[purchase])
+        _submit(seed_user, line=purchase_line, entries=[purchase])
 
         assert event(purchase.ref).side.bank_day.day == bank_day
         assert payment_of(envelope) is None
@@ -525,13 +502,13 @@ class TestEveryOtherRefusalFires:
             seed_user, statement, amount="-30.00", posted_on=bank_day,
             sequence_in_group=1,
         )
-        _submit(seed_user, lines=[purchase_line], entries=[purchase])
+        _submit(seed_user, line=purchase_line, entries=[purchase])
 
         with pytest.raises(ValidationError, match="no longer available"):
-            _submit(seed_user, lines=[envelope_line], transactions=[envelope])
+            _submit(seed_user, line=envelope_line, transactions=[envelope])
         assert not envelope.status.is_settled
 
-        _submit(seed_user, lines=[envelope_line], entries=[aldi])
+        _submit(seed_user, line=envelope_line, entries=[aldi])
         assert event(aldi.ref).side.bank_day.day == bank_day
 
     def test_a_cancelled_row_is_refused(self, seed_user):
@@ -543,7 +520,7 @@ class TestEveryOtherRefusalFires:
         )
 
         with pytest.raises(ValidationError, match="no longer available"):
-            _submit(seed_user, lines=[line], transactions=[txn])
+            _submit(seed_user, line=line, transactions=[txn])
 
     def test_a_card_purchase_is_refused(self, seed_user):
         """A purchase on the card never touches checking, so checking's statement shows none.
@@ -561,7 +538,7 @@ class TestEveryOtherRefusalFires:
         )
         purchase = event(entry_service.create_entry(
             envelope.id, seed_user["user"].id, entry_service.EntryDetails(
-                figure=typed(Decimal("25.00")), description="Kroger",
+                figure=Decimal("25.00"), description="Kroger",
                 purchased_on=seed_user["bootstrap_period"].start_date,
                 on_card=True,
             ),
@@ -569,7 +546,7 @@ class TestEveryOtherRefusalFires:
         assert purchase.side.account_id != envelope.account_id
 
         with pytest.raises(ValidationError, match="no longer available"):
-            _submit(seed_user, lines=[line], entries=[purchase])
+            _submit(seed_user, line=line, entries=[purchase])
 
     def test_an_unknown_line_is_refused(self, seed_user):
         """A refusal rather than a silent skip: this door names rows on purpose."""
@@ -580,9 +557,9 @@ class TestEveryOtherRefusalFires:
             statement_match.accept_match(
                 replace(
                     a_submission(scope, transactions=[txn]),
-                    lines=frozenset({ReviewedLine(
+                    line=ReviewedLine(
                         line_id=999999, happened_on=date(2024, 1, 5),
-                    )}),
+                    ),
                 ),
                 scope,
             )
@@ -590,7 +567,7 @@ class TestEveryOtherRefusalFires:
     def test_a_second_match_on_one_line_is_refused(self, seed_user):
         """The line twin of the row guard below, and it was missing.
 
-        ``uq_statement_match_members_line`` refuses the second act either way,
+        ``uq_statement_matches_bank_line`` refuses the second act either way,
         so nothing could be corrupted -- but it arrives as an
         ``IntegrityError`` AFTER ``_apply_day`` has already moved a settle day,
         which reaches the user as "Something went wrong" and logs a traceback
@@ -603,10 +580,10 @@ class TestEveryOtherRefusalFires:
         line = a_bank_line(seed_user, statement, amount="-180.00")
         first = a_transaction(seed_user, name="Electric", amount="180.00")
         second = a_transaction(seed_user, name="Water", amount="180.00")
-        _submit(seed_user, lines=[line], transactions=[first])
+        _submit(seed_user, line=line, transactions=[first])
 
         with pytest.raises(ValidationError, match="already matched"):
-            _submit(seed_user, lines=[line], transactions=[second])
+            _submit(seed_user, line=line, transactions=[second])
 
         assert not second.status.is_settled
 
@@ -616,7 +593,7 @@ class TestEveryOtherRefusalFires:
         first = a_bank_line(seed_user, statement, sequence_in_group=0)
         second = a_bank_line(seed_user, statement, sequence_in_group=1)
         txn = a_transaction(seed_user, amount="180.00")
-        _submit(seed_user, lines=[first], transactions=[txn])
+        _submit(seed_user, line=first, transactions=[txn])
 
         with pytest.raises(ValidationError, match="no longer available"):
-            _submit(seed_user, lines=[second], transactions=[txn])
+            _submit(seed_user, line=second, transactions=[txn])

@@ -107,7 +107,7 @@ class TestAMatchAlwaysNamesItsOwnRecord:
         with pytest.raises(ValueError, match=r"Record 9 takes the rest .* \(7, 8\)"):
             money_writer.attach(
                 Joined(
-                    account_id=1, owner_id=1, line_ids=(3,), side_ids=(7, 8),
+                    account_id=1, owner_id=1, line_id=3, side_ids=(7, 8),
                     filed_at_import=False,
                 ),
                 rest_side_id=9,

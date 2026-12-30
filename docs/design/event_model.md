@@ -1,14 +1,16 @@
 # How Shekel records money that moved: events, sides and shares
 
-This is the finished model step#2024 builds toward. **It describes the end, not today's code**:
-where it says "today" it means the tables of section 9, which it replaces. The order and state of
-the steps are the tracker's (`quill show step#2024`), and the step that ends each fence is named in
-`docs/audits/fence_census_2026-10-11.md`.
+This is the model step#2024 builds. **Its tables hold every record of money that moved**
+(step#7254). Three parts of it are not built yet, and each says so where it stands: a payment that
+waits for the bank (step#6238), a bill paid in several parts (step#6239), and a paycheck of its own
+for recorded money (step#6537). The order and state of the steps are the tracker's
+(`quill show step#2024`).
 
 It rests on three decisions recorded on step#2024 on 2026-12-22 (how money that moved is stored; the
-day a payment counts on an account with no bank statements; the build order), and it replaces the
-design draft of 2026-10-23, kept outside git, wherever the two differ. A step that changes the model
-edits this file in the same pull request.
+day a payment counts on an account with no bank statements; the build order), on those recorded on
+step#6237 and step#7254 as it was built, and it replaces the design draft of 2026-10-23, kept
+outside git, wherever the two differ. A step that changes the model edits this file in the same pull
+request.
 
 Every amount and day in an example here is made up.
 
@@ -21,13 +23,14 @@ actually happened is recorded apart from it, in three parts:
   refund or a transfer. It holds the day it happened, when the owner said it.
 - a **side**: one account the event's money moved through, and what is known about when the bank
   took it. A purchase, a bill payment and a deposit have one side. A transfer has two.
-- a **share**: how much of the event was for which plan. It holds the only amount.
+- a **share**: how much of the event was for which plan. It holds the only amount, but where nobody
+  except a bank line ever said how much: then it names the match, and the amount is the line's.
 
 One deposit that pays three paychecks is one event, one side and three shares. A bill paid in two
 parts is two events, each with one share of the same bill. A transfer is one event with two sides
 and one share, so its two accounts cannot disagree about the amount.
 
-Three rules follow, and most of what is wrong today breaks one of them:
+Three rules follow:
 
 1. **A plan says nothing about money that moved.** Paying, closing, reopening or cancelling a plan
    never changes what the app says the bank did (section 5).
@@ -43,16 +46,22 @@ section 7).
 
 | fact | its one home |
 |---|---|
-| how much, and for which plan | the share |
-| who stated the amount: the plan, the owner or the bank | the share |
-| the day it happened | the event, only when the owner said it |
-| the day the bank took it | the bank line the side points at; else the day the owner stated, on the side; else worked out |
+| how much, and for which plan | the share; the bank line's amount, where nobody else said one |
+| the day it happened | the event, only when somebody said it |
+| the day the bank took it | the bank line; else the day the owner stated, on the side; else worked out |
 | which balance the money was in, or was not in | the side, as a link to that balance |
+| which bank line shows it | the side, as a link to that line's match |
 | which account | the side; on a transfer a key holds it to that end of the transfer |
 | who recorded it | the event |
+| what it is called | the event; a transfer is called by its two accounts, and stores no name |
 | whether the plan is open, closed or cancelled | the plan |
-| which paycheck the money counts in | the plan's pay period (R-BAL381), whatever the event's days are |
-| what a match created, which undoing it takes back | its own table, tied to the bank line |
+| whether it is a payment or a purchase | the plan: money under a plan that is paid and has no closing day of its own (`closed_on`) is its payment, and any other is a purchase |
+| which paycheck the money counts in | the plan's pay period (R-BAL381), whatever the event's days are, until step#6537 |
+| who explained a line, when, and whether an import did it | the line's match |
+| what a match created, which undoing it takes back | a table of its own, tied to the match |
+
+**Nobody's statement of an amount is stored.** Whether the plan, a person or the bank said it
+decided nothing, so the mark is gone (Decision on step#6237).
 
 **The amount is stored once.** An event's total is the sum of its shares. A side's amount is that
 total in the plan's direction: money out for an expense, in for income, out of a transfer's from
@@ -60,170 +69,111 @@ side and into its to side. An expense share is positive when it is spent and neg
 refund.
 
 **A bank line's amount is not a second copy of a share's.** The line is the bank's word and exists
-before anything is matched to it. The share is the owner's. The two are compared (section 6).
+before anything is matched to it. The share is the owner's, and a match writes nothing over it.
+While the two are matched the app shows the bank's: one share of each match, the one that takes the
+rest, reads as the line's amount less what the others moved (`app/models/_line_word.py`). A
+$120.00 line that paid Hotel $70.00 and Parking gives Parking $50.00, whatever was put down for it,
+and undoing the match gives his own figure back.
 
 ## 3. The tables
 
-The plan tables stay, `budget.transactions` and `budget.transfers`, and lose every column about what
-happened (section 9). Constraint names, indexes on ordinary lookups and the audit triggers are left
-out here. Every new table goes on the audited list (`app/audit_infrastructure.py`), since the audit
-log is what protects past figures (R-BAL387).
+The plan tables, `budget.transactions` and `budget.transfers`, say nothing of what happened (section
+9). Every table here is on the audited list (`app/audit_infrastructure.py`), since the audit log is
+what protects past figures (R-BAL387). The columns' full meaning is in the models,
+`app/models/financial_event.py` and `app/models/statement_match.py`, and is not repeated here.
 
-```sql
--- What keys below name, so that no money can be on a deleted plan.
-ALTER TABLE budget.transactions ADD UNIQUE (id, is_deleted);
-ALTER TABLE budget.transfers ADD UNIQUE (id, is_deleted);
+```text
+budget.financial_events           one real thing that happened
+    owner_id, recorded_by_id
+    transfer_id                   empty: a purchase, a bill's payment, a deposit or a refund
+    occurred_on                   only what somebody said; empty: nobody did
+    description                   empty exactly on a transfer
+    form_key                      the form that recorded it, so one form records it once
+    version_id                    raised by every change to it, a side or a share
 
-CREATE TABLE budget.financial_events (
-    id              serial PRIMARY KEY,
-    owner_id        integer NOT NULL,
-    recorded_by_id  integer NOT NULL REFERENCES auth.users (id) ON DELETE RESTRICT,
-    transfer_id     integer,        -- NULL: a purchase, a bill's payment, a deposit or a refund
-    occurred_on     date,           -- only what the owner said; NULL: not said
-    description     varchar(200) NOT NULL,
-    version_id      integer NOT NULL DEFAULT 1 CHECK (version_id > 0),
-    created_at      timestamptz NOT NULL DEFAULT now(),
-    updated_at      timestamptz NOT NULL DEFAULT now(),
-    -- Worked out by the database, so that keys can say which sides the event must have.
-    is_transfer     boolean GENERATED ALWAYS AS (transfer_id IS NOT NULL) STORED NOT NULL,
-    first_end       text GENERATED ALWAYS AS
-                        (CASE WHEN transfer_id IS NULL THEN 'own' ELSE 'from' END) STORED NOT NULL,
-    second_end      text GENERATED ALWAYS AS
-                        (CASE WHEN transfer_id IS NOT NULL THEN 'to' END) STORED,
-    -- False wherever there is a transfer, so a key can hold it to one that is not deleted.
-    transfer_deleted boolean GENERATED ALWAYS AS
-                        (CASE WHEN transfer_id IS NOT NULL THEN false END) STORED,
-    UNIQUE (id, owner_id),
-    UNIQUE (id, transfer_id),
-    UNIQUE (id, is_transfer),
-    FOREIGN KEY (transfer_id, owner_id) REFERENCES budget.transfers (id, user_id),
-    FOREIGN KEY (transfer_id, transfer_deleted) REFERENCES budget.transfers (id, is_deleted)
-        DEFERRABLE INITIALLY DEFERRED
-);
+budget.financial_event_sides      one account its money moved through
+    event_id, owner_id, account_id
+    from_transfer_id              set on a transfer's from side, and nowhere else
+    to_transfer_id                set on a transfer's to side, and nowhere else
+    match_id                      the bank showed it: the bank's day is that match's line's
+    stated_bank_day               the owner's word for the bank's day
+    in_balance_id                 the money was in this balance
+    after_balance_id              the money was not yet in this balance; a transfer's alone
 
-CREATE TABLE budget.financial_event_sides (
-    event_id         integer NOT NULL,
-    owner_id         integer NOT NULL,
-    account_id       integer NOT NULL,
-    from_transfer_id integer,       -- set on a transfer's from side, and nowhere else
-    to_transfer_id   integer,       -- set on a transfer's to side, and nowhere else
-    bank_line_id     integer,       -- the bank showed it: the bank's day is this line's
-    line_matched_at  timestamptz,
-    line_matched_by_rule boolean,   -- a standing rule matched it, not the owner
-    stated_bank_day  date,          -- the owner's word for the bank's day, where no line says
-    in_balance_id    integer,       -- the money was in this balance
-    after_balance_id integer,       -- the money was not yet in this balance
-    side_end         text GENERATED ALWAYS AS
-                         (CASE WHEN from_transfer_id IS NOT NULL THEN 'from'
-                               WHEN to_transfer_id IS NOT NULL THEN 'to'
-                               ELSE 'own' END) STORED,
-    transfer_id      integer GENERATED ALWAYS AS
-                         (coalesce(from_transfer_id, to_transfer_id)) STORED,
-    is_transfer      boolean GENERATED ALWAYS AS
-                         (from_transfer_id IS NOT NULL OR to_transfer_id IS NOT NULL) STORED NOT NULL,
-    PRIMARY KEY (event_id, side_end),
-    FOREIGN KEY (event_id, owner_id)
-        REFERENCES budget.financial_events (id, owner_id) ON DELETE CASCADE,
-    FOREIGN KEY (event_id, is_transfer) REFERENCES budget.financial_events (id, is_transfer),
-    FOREIGN KEY (event_id, transfer_id) REFERENCES budget.financial_events (id, transfer_id),
-    FOREIGN KEY (account_id, owner_id)
-        REFERENCES budget.accounts (id, user_id) ON DELETE RESTRICT,
-    FOREIGN KEY (from_transfer_id, account_id)
-        REFERENCES budget.transfers (id, from_account_id) ON UPDATE CASCADE,
-    FOREIGN KEY (to_transfer_id, account_id)
-        REFERENCES budget.transfers (id, to_account_id) ON UPDATE CASCADE,
-    FOREIGN KEY (bank_line_id, account_id)
-        REFERENCES budget.bank_statement_lines (id, account_id),
-    FOREIGN KEY (account_id, in_balance_id)
-        REFERENCES budget.account_anchor_history (account_id, id) ON DELETE RESTRICT,
-    FOREIGN KEY (account_id, after_balance_id)
-        REFERENCES budget.account_anchor_history (account_id, id) ON DELETE RESTRICT,
-    CHECK (num_nonnulls(from_transfer_id, to_transfer_id) <= 1),
-    CHECK (num_nonnulls(bank_line_id, stated_bank_day) <= 1),
-    CHECK (num_nonnulls(bank_line_id, line_matched_at, line_matched_by_rule) IN (0, 3)),
-    CHECK (in_balance_id <> after_balance_id)
-);
+budget.financial_event_shares     how much of it was for one plan
+    event_id, owner_id
+    transaction_id                empty: the plan is the event's own transfer
+    amount                        or else
+    amount_from_match_id          the match whose line says how much; never both, never neither
 
--- Several events may share one bank line, so this index is not unique.
-CREATE INDEX ON budget.financial_event_sides (bank_line_id) WHERE bank_line_id IS NOT NULL;
+budget.statement_matches          one bank line explained
+    account_id, user_id, created_at, filed_at_import
+    bank_line_id                  the line, in one match at most
+    rest_share_id, rest_event_id  the share that takes what the others leave of the line
 
--- An event has exactly the sides its kind needs: its own one, or a from side and a to side.
-ALTER TABLE budget.financial_events
-    ADD FOREIGN KEY (id, first_end)
-        REFERENCES budget.financial_event_sides (event_id, side_end)
-        DEFERRABLE INITIALLY DEFERRED,
-    ADD FOREIGN KEY (id, second_end)
-        REFERENCES budget.financial_event_sides (event_id, side_end)
-        DEFERRABLE INITIALLY DEFERRED;
-
-CREATE TABLE budget.financial_event_shares (
-    id               serial PRIMARY KEY,
-    event_id         integer NOT NULL,
-    owner_id         integer NOT NULL,
-    transaction_id   integer,       -- NULL: the plan is the event's own transfer
-    amount           numeric(12, 2) NOT NULL CHECK (amount <> 0 AND amount < 'NaN'),
-    figure_source_id integer NOT NULL
-                         REFERENCES ref.movement_figure_sources (id) ON DELETE RESTRICT,
-    is_transfer      boolean GENERATED ALWAYS AS (transaction_id IS NULL) STORED NOT NULL,
-    plan_deleted     boolean GENERATED ALWAYS AS     -- as transfer_deleted is on the event
-                         (CASE WHEN transaction_id IS NOT NULL THEN false END) STORED,
-    CHECK (transaction_id IS NOT NULL OR amount > 0),
-    UNIQUE (event_id, transaction_id),
-    FOREIGN KEY (event_id, owner_id)
-        REFERENCES budget.financial_events (id, owner_id) ON DELETE CASCADE,
-    FOREIGN KEY (event_id, is_transfer) REFERENCES budget.financial_events (id, is_transfer),
-    FOREIGN KEY (transaction_id, owner_id) REFERENCES budget.transactions (id, user_id),
-    FOREIGN KEY (transaction_id, plan_deleted) REFERENCES budget.transactions (id, is_deleted)
-        DEFERRABLE INITIALLY DEFERRED
-);
-
--- A transfer's event has one share at most.
-CREATE UNIQUE INDEX ON budget.financial_event_shares (event_id) WHERE transaction_id IS NULL;
+budget.statement_match_creations  one thing a match made: a plan row, an event or a transfer
 ```
 
-**What a match created** keeps the table it has, `budget.statement_match_creations`, under a new
-name and with two columns changed: it names the bank line where it names the match today, and the
-event where it names the movement. Its other columns stay, each for the reason
-`app/models/statement_match.py` gives (`StatementMatchCreation`). It is not derivable, and undoing a
-match needs it.
+**A side has an id of its own**, which is what a page names a purchase or a payment by. It is the id
+its record had in the table this model replaced, so a link kept from before still opens it.
+
+**A match has one line, and an Undo names the match.** Named by the line, an old page's Undo would
+end a newer match of the same line. Several lines under one match, which no page ever offered,
+cannot be said.
+
+**The database works out some columns so that a key can say what a person would otherwise have to
+check.** An event's `first_end` and `second_end` are the ends it must have, `own` or `from` and
+`to`; a side's `side_end` is the end it is; and a deferred key from each to the other gives an event
+exactly the sides its kind has. `transfer_deleted` on the event and `plan_deleted` on the share are
+false wherever there is a plan, and a deferred key to that plan's id and `is_deleted` means a
+deleted one holds no money. Nothing in the app reads those five. PostgreSQL makes such a column
+VIRTUAL unless it says STORED, and no key may hold a virtual one.
+
+**What a match created** is not derivable, and undoing a match needs it. It holds the match, so a
+thing two lines show passes to the other line when one is undone.
 
 ## 4. The two days
 
-An event has a day it happened. Each of its sides has a day the bank took or gave the money. Today
-one column holds both, and the later fact overwrites the earlier one. Here each has one function
-that answers it, and every reader calls that function. Each function returns the day
-**and how it is known**, and "not known" is one of its answers.
+An event has a day it happened. Each of its sides has a day the bank took or gave the money. Each
+has one function that answers it (`app/services/money_moved/_days.py`), and every reader calls that
+function. Each says how the day is known, and the bank's can say it is not known.
 
 ### 4.1 The day it happened
 
-The first of these that applies:
+**A purchase or a refund.** The first of these that applies:
 
-1. the day the owner said (`occurred_on`);
-2. the transaction day a bank line of its states, where one does and it is not after the day that
-   line posted;
-3. the bank's day of a side that holds evidence (4.2, rows 1 to 3), shown as "on or before" that
-   day.
+1. the day somebody said (`occurred_on`), unless a bank line matched to it posted before that day;
+2. the day its bank line says the money was spent, and never after the day that line posted;
+3. with no line, the day of the balance it is ticked in.
 
-A transfer has two sides, and their lines often give two days. Rules 2 and 3 then take the earlier:
-it happened no later than either bank says. Neither rule asks for a bank day that is itself worked
-out from this one (4.2, row 6), so the two functions never ask each other in a circle.
+Bought Jan 12 by his word, on a line posted Jan 10 that says Jan 8, it was bought Jan 8. Posted Jan
+14, it was bought Jan 12, whatever day the line states (`app/utils/bank_line_days.py`).
+
+**A bill's or a paycheck's payment, and a transfer,** happened, for now, on the day the bank took
+them, each side of a transfer answering for its own account. step#6238 gives a payment a day of its
+own: the earliest of the day he gave and the days its line states or posted, a transfer's being its
+paying side's (`docs/design/envelopes.md`, section 11).
 
 **A line can state a day after the day it posted**, and two real deposits did
-(`app/models/statement_import.py`). Money is never spent after the bank has taken it, so rule 2 does
-not take such a day, and rule 3 answers instead: on or before the day the line posted (decided on
-step#6233). No screen can then read an impossible day, so nothing has to refuse one, and a line
-whose stated day changes when a file is imported or deleted needs no rule in the database. Until
-step#6237 builds this, a purchase cannot be added from such a line: the match page and the purchase
-form refuse it, and `ck_transaction_entries_settled_not_before_purchase` stands behind them.
+(`app/models/statement_import.py`). Money is never spent after the bank has taken it, so such a day
+is not taken (decided on step#6233). No screen can then read an impossible day, so nothing has to
+refuse one, and a line whose stated day changes when a file is imported or deleted needs no rule in
+the database.
 
-`occurred_on` is never filled from a bank line. Many lines state only the day they posted, which is
-often later than the day the money was spent, and once stored it would look like the owner's word.
+**`occurred_on` is never filled from a bank line or a balance.** Many lines state only the day they
+posted, which is often later than the day the money was spent, and once stored it would look like
+the owner's word. So it is empty on a purchase a match made, and on a payment or a transfer only a
+match or a ticked balance recorded, and the day is read each time.
 
-Money that has not reached the bank always has a day of its own, because an event must know at least
-one day (section 6.2, rule 3). Marking a plan paid records the day it is marked, unless the owner
-gives another. One payment differs: a transfer that repeats on a card's due dates records its due
-date, or the day it is marked where that is earlier (ruling#2889; `_fallback_day` in
-`app/services/transfer_service/_status.py`).
+**An empty day also answers whether anybody but the match said it was paid**: with no day of his,
+none he gave for either account and no tick, nobody did, and undoing the match leaves the plan
+unpaid.
+
+Marking a bill paid says one day, kept as both the day it happened and the day he gave for the bank,
+until step#6238 parts the two. Marking a transfer paid keeps the day it is marked, unless the owner
+gives another. One payment differs: a transfer that repeats on a card's due dates is taken on its
+due date, or the day it is marked where that is earlier (ruling#2889; `SaidOfATransfer.paid_on` in
+`app/services/money_moved/_worked_out.py`).
 
 ### 4.2 The day the bank took it
 
@@ -233,14 +183,40 @@ The first of these that applies:
 |---|---|---|---|
 | 1 | a bank line | the day the line posted | the bank showed it |
 | 2 | a day the owner stated | that day | the owner's word |
-| 3 | a balance it was in | the balance's day; on a credit card, the item's own date where it has one | it moved on or before then |
+| 3 | a balance it was in, where nothing else says when it moved | the balance's day; on a credit card, the item's own date where it has one | it moved on or before then |
 | 4 | none of these, and the day asked is on or after the first day the account's bank statements cover | none yet | waiting for the bank |
 | 5 | none of these, on a transfer whose other side is in row 4 | none yet | waiting with it |
 | 6 | none of these, otherwise | the day asked; on a credit card, the rule below | worked out |
 
-**The day asked** of a side that holds nothing is its other side's bank day, where that side holds
-evidence (rows 1 to 3), and otherwise the day it happened (4.1). So a transfer with no evidence on
-either side, between two accounts with no statements, counts from the day the payment records.
+**Rows 4 and 5 hold for a purchase, and step#6238 makes them hold for a payment.** Until then a
+payment never waits: a bill's is given a day as it is marked Paid, and a transfer's side is in row
+6. A purchase with nothing in rows 1 to 3 waits, whatever its account's statements cover.
+
+**The day asked** of a side that holds nothing is its other side's bank day, where that side has one
+by rows 1 to 3, and otherwise the day it happened (4.1). So a transfer with no evidence on either
+side, between two accounts with no statements, counts from the day the payment records.
+
+**A tick is a latest day, and it is the day only where it is all that is known.** It stores no day:
+it says "this balance already had it", and rows 1 and 2 are each a better answer.
+
+- On a purchase, or a bill's payment, that is the row's own order: no line and no day of his.
+- On a transfer it also asks the other side. A line on checking says the money left on Oct 18, and
+  the savings side is ticked in a balance typed for Oct 25: savings takes checking's Oct 18, since
+  by its own tick the money would be in neither account for a week. The same holds where he said the
+  day he sent it.
+- Beside another day it is a bound: a day worked out for a side is never later than the day of a
+  typed balance, of either account, that had the money. $300.00 ticked in checking's balance of Mar
+  14 left by then, though he types Mar 16 as the day savings got it.
+- Ticked on both accounts' lists and nothing else known, it had moved by the earlier of the two.
+- The balance an account was opened with gives no day: it had the money before anything could be
+  recorded.
+
+**What he says of a balance stands** until he changes that answer or gives THAT account a day after
+the balance. A later day for the other account does not end it: a card's website drops as soon as he
+pays, and checking's bank can take the money a day or more later (ruling#6700, ruling#6763).
+
+`budget.side_stated_day` (`app/opening_infrastructure/_stated_day.py`) is rows 2 and 3 in SQL, for
+the rules the database holds, and a test holds it to the reader's answer.
 
 Rows 4 to 6 are R-BAL382 and the second decision on step#2024. **A day is asked, not an account**: a
 side waits for its bank line only from the first day the account's statements cover, and from then
@@ -305,7 +281,8 @@ bank takes it on Oct 6.
 | Oct 6, matched to the bank's line | Oct 5 | Oct 6, from the line | $880.00 | $880.00 |
 
 Both days are kept, and neither is stored twice: a match writes nothing over what was entered, and
-the bank's day and amount are read off its line (step#7250, step#7252).
+the bank's day and amount are read off its line. Until step#6238, checking reads $880.00 at the bank
+from Oct 5.
 
 **Worked, with no statements on the far side.** $500.00 leaves checking for savings. Paid is pressed
 on Oct 5 and checking's line posts on Oct 6. Savings imports nothing, so its side stores nothing and
@@ -331,11 +308,11 @@ investment take their payments from it since step#6231. One thing they still ask
 transfers were closed at $0.00, since those moved no money and the month they answer must not be
 forecast again (`_closed_at_nothing` in `app/services/loan_loaders/_legs.py`):
 
-| plan fact | today | here |
-|---|---|---|
-| cancelled | the purchases count, whatever became of their envelope (step#6230). Cancelling a plan that holds a purchase is refused, in words, in the one status door (R-BAL378), and no trigger stands behind it, since the balance would still be right if it were ever passed | the same |
-| `is_deleted` | the money would count. The database refuses that state, so nothing is hidden (`app/deleted_row_infrastructure.py`) | the same. The database goes on refusing it, by key, because no screen could reach the money (section 6.1) |
-| `scenario_id` | balances, the ledger, loans, and what matching and reconciling offer read money only in its plan's scenario, by one clause (`_in_scenario` in `app/services/money_moved/_read.py`). Whether a bank line is already explained asks no scenario: a line is explained whichever budget holds the record (step#6233). Only a baseline is ever made, so nothing is hidden | the same, until someone designs what a what-if budget copies (decided on step#6231) |
+| plan fact | what becomes of its money |
+|---|---|
+| cancelled | the purchases count, whatever became of their envelope (step#6230). Cancelling a plan that holds a purchase is refused, in words, in the one status door (R-BAL378), and no trigger stands behind it, since the balance would still be right if it were ever passed |
+| `is_deleted` | the money would count. The database refuses that state, by key, because no screen could reach the money (section 6.1) |
+| `scenario_id` | balances, the ledger, loans, and what matching and reconciling offer read money only in its plan's scenario, by one clause (`_in_scenario` in `app/services/money_moved/_read.py`). Whether a bank line is already explained asks no scenario: a line is explained whichever budget holds the record (step#6233). Only a baseline is ever made, so nothing is hidden, and it stands until someone designs what a what-if budget copies (decided on step#6231) |
 
 All three still decide what a plan is **expected** to do.
 
@@ -369,45 +346,63 @@ this model reads it.
 - A plan, a transfer, a bank line or a balance that money points at cannot be removed from under it.
 - **A deleted plan or transfer holds no money**, whichever of the two arrives second (R-CC89,
   R-CC92). The key is asked when the change is saved, so one save may hide a plan and remove its
-  money. PostgreSQL locks the row a key names, which keeps two sessions apart, so the triggers of
-  `app/deleted_row_infrastructure.py` and their own row lock (R-CC96) end with nothing in their
-  place.
+  money. PostgreSQL locks the row a key names, which keeps two sessions apart (R-CC96).
+- A bank line is in one match at most, and so is a side. A match holds at least one side, the one
+  whose share takes the rest of its line.
+- A share says its amount, or names the match whose line says it, never both and never neither, and
+  that match is one that gives its rest to this very share.
 
 Bills and purchases have no key to their plan's account, on purpose: a bill planned on checking may
 be paid from a card (R-BAL76).
 
 ### 6.2 By deferred trigger
 
-No key can say these, because each is about several rows or about another table's day:
+No key can say these, because each is about several rows or about another table's day. The first
+five are in `app/event_infrastructure.py`, the last in `app/opening_infrastructure/`:
 
-1. **A matched line's amount equals the signed sum of the shares of every event pointing at it.** It
-   must be asked when a share, a side's line, a line's amount or a plan's direction changes.
-2. **An event has at least one share.**
-3. **An event knows at least one day**: its own, or a side's by a line, a stated day or a balance.
-4. **No bank day is before the day the owner said it happened.** Matching a line dated before that
-   day clears the owner's day. It does not replace it with the line's.
-5. **No bank day a line showed or somebody stated is on or before the day its account's books open**,
-   since the opening balance already holds that money. This is today's rule
-   (`app/opening_infrastructure/`), asked from both directions and written once. Today it is written
-   once for a settle day and once for a matched line. A day worked out for a transfer's side is on
-   no row and may be the opening's own: that day's balance then has the money, or the owner has said
-   it came after (4.2; step#7251).
+1. **An event has at least one share.**
+2. **An event knows at least one day**: its own, or a side's by a line, a stated day or a balance.
+3. **A transfer's event stands only while the transfer is marked Paid.** One that is not is still
+   planned, and its money would count twice, once as planned and once as moved. A bill, a paycheck
+   and an envelope are held to nothing like it, because money under one that is open is a purchase
+   and its budget is counted less by that much.
+4. **Money of one account is not said to have reached the bank before the day it was spent.** It is
+   asked of a day somebody gave, and never of a bank line's: a line can post before the day he
+   typed, and the app then reads the earlier of the two (4.1). A transfer is not held to it: he may
+   know one account's day better than the other's.
+5. **Where a bank line shows a transfer at each of its two accounts, the lines are of one amount**,
+   but where another record shares either.
+6. **Nobody dates money on or before the day its account's books open**, since the opening balance
+   already holds that money: not by a day he states or a tick (`ck_side_after_books_open`), and not
+   by a match (`ck_match_after_books_open`). It is asked from both directions, the money's and the
+   opening's. A day worked out for a transfer's side is on no row and may be the opening's own: that
+   day's balance then has the money, or the owner has said it came after (4.2; step#7251).
+
+**That a matched line comes to what its shares come to needs no rule.** The share that takes the
+rest has no amount of its own to disagree with the line while they are matched, so there is nothing
+to violate.
 
 The database is the last line. The writer refuses each of these first, in words.
 
 ### 6.3 By the one writer
 
-- Every write to a side or a share raises its event's `version_id`. It does not say whose the write
-  was, so what tells an event the owner has changed from one nobody has is a date of its own on the
-  record of what the match created (`changed_by_hand_at`, step#7253).
-- When the owner edits a transfer's account and that side holds only a day they stated, the day is
-  cleared. A day at one bank says nothing about another, and no key catches this.
+- Every write to a side or a share raises its event's `version_id`, a match and an undo among them,
+  so a form drawn before one is refused as out of date. It does not say whose the write was, so what
+  tells an event the owner has changed from one nobody has is a date of its own on the record of
+  what the match created (`changed_by_hand_at`, step#7253).
+- A day at one bank says nothing about another. A purchase moved to another account forgets the day
+  its old bank took it, unless the same save gives a new one, and a paid transfer's accounts are not
+  changed until its payment is undone.
+- A match writes no day and no amount. A tick stands when a line is matched, and what ends one is
+  his word alone: he takes the day back, or gives one after the balance's.
 - When a line is released from a payment that only the line said was made, the payment goes and its
   plan is open again (step#7253). One that stays because the owner said a typed balance had it is
   dated by that balance's day, and one a match created that he has since changed keeps the amount
   and the days its page showed, as his own.
-- When the bank's figure differs from the owner's, the share takes the bank's, or the difference
-  becomes another share, in the same act as the match.
+- When the bank's figure differs from the owner's, the page shows the bank's while they are matched,
+  or the difference becomes another share, in the same act as the match.
+- Where nobody but the line ever said how much, the share stores no amount. Where one of a
+  transfer's two lines goes and the other stays, the share names the other.
 
 ## 7. What is worked out from it
 
@@ -434,9 +429,10 @@ stays on the plan, as its due date.
 | record a purchase, a payment, a deposit or a transfer | an event, its sides and its shares | the plan's state |
 | Paid on a bill | an event for what remains, and the plan closed | the bank's day: the side waits (R-BAL375) |
 | part payment | an event | the plan stays open |
-| match to a bank line | the side points at the line | the event's day, unless it is later than the line's (6.2, rule 4) |
-| undo a match | the side's line is cleared; a payment only the line said was made goes; what a match created and nobody changed goes with the last line that shows it (step#7253) | what was recorded before the match |
-| state the bank's day, or take it back | the side's stated day | the amount and the event's day |
+| match to a bank line | the line's match, and each side's link to it; where only the line says how much, the share drops its amount and names the match | what he said: his days, his amount and his ticks |
+| undo a match | the match goes, and its sides' links to it; a payment only the line said was made goes; what a match created and nobody changed goes with the last line that shows it (step#7253) | what he said |
+| say a balance had it, or had not | the side's link to that balance | every day |
+| state the bank's day, or take it back | the side's stated day; until step#6238 a bill's payment, and the day a transfer left, take it as the day it happened too | the amount |
 | edit a payment | the event, side or share that holds the fact, in place; the amount and the day a matched line gives are refused (step#7250) | the plan |
 | Undo payment | the event goes, with its sides and shares, and the plan reopens | |
 | refund | a new event with a negative share | the event it refunds |
@@ -446,100 +442,62 @@ stays on the plan, as its due date.
 No act asks how an event came to exist. That would bring back today's split between a purchase and a
 payment under another name.
 
-## 9. What it replaces
+## 9. What it replaced
 
-- `budget.transaction_entries`: the whole table. `covers_settlement` goes with it: whether money is
-  a payment or a purchase follows from its plan, but for the one case section 10 leaves open. So do
-  `purchased_on` on a payment, which until step#7252 a match wrote the bank's day over, and
-  `settled_day_basis_id`: how a day is known is which column holds it.
-- `budget.transactions`: `settled_on`, `settled_day_basis_id` and `reconciled_by_id`, already gone
-  (step#6236). The day a plan was closed is its payment's. A plan with no payment says it in
-  `closed_on`: an envelope closed on its purchases, and a plan closed for nothing. It names no
-  balance: closing a plan is not a sighting of money, so a payment made on it later is in none.
-- `budget.transfers`: `settled_figure` and its source, which become the share, one for one
-  (R-BAL383). `after_balance_id` moves to the to side of a paid transfer. An unpaid one keeps its
-  own, since no side exists yet to hold it. So it does of what the account it leaves was opened with
-  (`paying_after_balance_id`, step#7251), which Paid already moves onto that side and Undo back.
-- `budget.statement_matches` and `budget.statement_match_members`: when a line was matched, and
-  whether a rule did it, move to the side.
-- `ref.settled_day_bases`. The guess it called `borrowed` is gone (step#7250): a side nobody gave a
-  day stores none.
-- The six triggers of `app/side_band_infrastructure.py`. They keep "settled" agreeing across three
-  places, and here nothing says it but the plan's state.
+Migration `e4a91c6d7f38` (step#7254) carried every row here and dropped what held it:
+
+- `budget.transaction_entries`: the whole table. One row of it was three things at once: what
+  happened, the account the money moved through, and the plan it was for. So a second part of a bill
+  needed a second "the payment", a second paycheck on one deposit needed a second deposit, and a
+  transfer was already two rows. `covers_settlement` went with it: whether money is a payment or a
+  purchase follows from its plan (section 2). So did `settled_day_basis_id`: how a day is known is
+  which column holds it.
+- `budget.transfers.settled_figure` and its source, which became the share, one for one (R-BAL383).
+- `budget.statement_match_members`. A match names its line, and a side names its match.
+- `ref.settled_day_bases` and `ref.movement_figure_sources`.
+- The six triggers that kept "settled" agreeing across three places, and the four that kept money
+  off a deleted plan.
+
+**What stays on the plans.** The day a plan was closed is its payment's. A plan with no payment says
+it in `budget.transactions.closed_on`: an envelope closed on its purchases, and a plan closed for
+nothing. It names no balance: closing a plan is not a sighting of money, so a payment made on it
+later is in none. An unpaid transfer keeps what is said of its two accounts' balances
+(`after_balance_id` and `paying_after_balance_id`), since no side exists yet to hold it. Paid moves
+each to its side, and an undo puts it back.
 
 Of `docs/design/from_scratch_architecture.md`, it overrides the parts of section 3.1 marked there.
 
-**One reader already speaks this model's words over those tables** (step#6231):
-`app/services/money_moved/`. Balances, the worked-out ledger, loans, contributions, matching,
-reconciling and the bank agreement ask it, and none of them can tell which table answered. It
-answers in shares, each holding the side its money moved through and the plan it was for. The day
-the bank took a side's money, and the day the event happened, are each worked out by one function
-(`_days.py`), with how each is known. So step#6237 changes the tables behind this reader and no
-caller of it.
+**One reader answers from these tables**: `app/services/money_moved/`. Balances, the worked-out
+ledger, loans, contributions, matching, reconciling and the bank agreement ask it. It answers in
+shares, each holding the side its money moved through and the plan it was for.
 
-**One writer speaks them too** (step#6235): `app/services/money_writer/`. It records an event, edits
-it, moves a side to another account, states the day the bank took it or takes that day back, says
-which balance had the money or did not, joins records to a bank line, lets them go, and removes an
-event. Each act is one function, whatever kind of money it is asked of. Three are not asked of every
-kind yet: a side of a transfer does not move to another account, since its account is the transfer's
-too until step#6237, and only a transfer closes at nothing or is said not to be in a balance. A
-change to a record raises its version. Joining it to a bank line, or letting it go, raises none
-until step#6237 puts the line on the side. Pages, imports and the other services call it with
-values, ids and the plan. The lint rule `shekel-money-moved-write` refuses a write anywhere else,
-and says what it cannot see. What is still refused for one kind of money and allowed for another is
-refused above the writer, but for that one move, and step#6240 settles each.
-
-**What still names the columns**, and the step that ends it:
-
-- The reader, the writer, the models, and `transfer_legs/`, which loads a transfer's records:
-  step#6237. Whether a bill holds a purchase or a payment at all is asked of its model
-  (`Transaction.purchases`, `covering_movements`).
-- `status_seam/`: who stated an amount, which the reader does not say, is read there until
-  step#6237.
-- `transfer_service/`: what is said of an unpaid transfer's two accounts, `after_balance_id` and
-  `paying_after_balance_id`, which stay the transfer's. A few reads in the middle of a save, where a
-  query would save the transfer half-made, go at step#6237.
-- `statement_match/` and `statement_import/`: the match's own record of which lines and which
-  records it joined, which step#6237 moves onto the side.
-- `card_cash_back.py`: `form_key`, by which a form sent twice records one redemption.
+**One writer changes them**: `app/services/money_writer/`. It records an event, edits it, moves a
+purchase or a bill's payment to another account, states the day the bank took it or takes that day
+back, says which balance had the money or did not, joins records to a bank line, lets them go, and
+removes an event. Each act is one function, whatever kind of money it is asked of. Pages, imports
+and the other services call it with values, ids and the plan. The lint rule
+`shekel-money-moved-write` refuses a write anywhere else, and says what it cannot see. What is still
+refused for one kind of money and allowed for another is refused above the writer, and step#6240
+settles each.
 
 There is no value for the event itself yet, since nothing reads one: its day and its name are on the
-share. And the day money moved and the day a typed balance was true are two types that refuse to be
-compared (`app/utils/kinds_of_day.py`), so balances, the ledger and a card's plan ask the one rule
-which balance holds which money (`StatementCoverage`), and so does the day worked out for a card's
-payment. A save of one still puts plain dates against the card's balances, to say which of them it
-came after (`transfer_service/_card_dates.py`, `_balance_question.py`).
+share the reader answers with. And the day money moved and the day a typed balance was true are two
+types that refuse to be compared (`app/utils/kinds_of_day.py`), so balances, the ledger and a card's
+plan ask the one rule which balance holds which money (`StatementCoverage`), and so does the day
+worked out for a card's payment. A save of one still puts plain dates against the card's balances,
+to say which of them it came after (`transfer_service/_card_dates.py`, `_balance_question.py`).
 
-## 10. What is proved, and what step#6237 must prove first
+## 10. What is proved
 
-**Proved on 2026-12-23**, on PostgreSQL 18.6 and again on 19.0, each on a private copy of the
-database with every migration applied. The SQL in section 3 was read out of this file and run as it
-stands, and 33 cases were tried against its keys: 9 it must accept and 24 it must refuse. All 33
-answered as section 6.1 says. Among them:
+**The rules.** `tests/test_models/test_financial_events/` tries each rule of section 6 on a real
+database, from each table whose change could break it, with what it must accept beside what it must
+refuse. `tests/test_models/test_statement_match_schema/` does the same for a match and what one
+created.
 
-- the circular deferred keys refuse an event with no side, a purchase with two, and a transfer
-  missing either side or holding a third;
-- a column the database works out may be a member of these keys, the primary key included, and
-  SQLAlchemy writes, updates and reads back a side whose primary key holds one;
-- changing a transfer's account moves its side, both accounts can be swapped in one statement, and
-  the change is refused while a bank line or a balance is attached;
-- money cannot arrive under a deleted plan or transfer, and neither can be deleted while it holds
-  money. Tried with two sessions at once too, in both orders: the second is refused.
+**The rows.** The same folder's `test_the_migration.py` takes records the app made back to the old
+tables and forward again, with every row compared. The migration's own docstring holds what it was
+measured on.
 
-**Not proved, and step#6237's to prove before it builds on them:**
-
-- the five triggers of section 6.2. No SQL is written for them. Each needs a case for every table it
-  must watch.
-- that the money already recorded fits: every row carried across, with its counts and sums equal.
-- what a balance read costs, now that a side's day comes through its bank line.
-
-**Not settled here. Each is step#6237's to settle, and to write into this file:**
-
-- what an envelope's own payment record becomes. An envelope closed with no purchases holds one, and
-  production has one that counts. It never holds one beside purchases: a row with purchases is paid
-  from them, a figure typed over them is refused, and so is a purchase added to a row that holds a
-  payment. As a share of that envelope the record counts the same, on the same day, but nothing then
-  tells it from a purchase;
-- whether the share goes on saying who stated its amount. Nothing decides by what is stored since
-  step#6229: the one thing that did was the figure kept when a paid item was set back to Projected,
-  and an undo removes the payment now.
+**One question was settled as it was built.** An envelope closed with no purchases can hold a
+payment of its own, and production has one. It never holds one beside purchases, and it is told from
+a purchase by its plan's state, as any other payment is (section 2).

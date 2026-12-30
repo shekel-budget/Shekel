@@ -36,8 +36,8 @@ from app.utils.hidden_row import HiddenRow
 def purchases_are_closed(txn: Transaction) -> bool:
     """Return whether *txn*'s purchases may not change.
 
-    **One rule for every act and every reader** (**ruling#4901**): the
-    purchase doors refuse an add, an edit and a delete on it, the purchase list
+    **One rule for every act and every reader** (**ruling#4901**): the add
+    door refuses a purchase on it, the purchase list
     prints :func:`closed_purchases_refusal`'s sentence where the add form would
     stand (:class:`~app.services.entry_service._controls.PurchaseControls`),
     and the statement matcher asks it before it offers a row a purchase.
@@ -185,10 +185,13 @@ def hand_purchase_refusal(
 
 
 def _reject_closed_purchases(txn: Transaction) -> None:
-    """Raise :func:`closed_purchases_refusal`'s answer, for the three doors that write.
+    """Raise :func:`closed_purchases_refusal`'s answer, for the door that adds one.
+
+    A row it answers for holds a payment and no purchase, so the doors that change or remove
+    one meet :func:`_reject_settlement_record` alone.
 
     Args:
-        txn: The row the purchase belongs to, or would.
+        txn: The row the purchase would belong to.
 
     Raises:
         ValidationError: When the row's purchases may not change.

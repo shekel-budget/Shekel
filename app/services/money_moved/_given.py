@@ -14,10 +14,10 @@
     own date where that is by then (**ruling#3046**), never before a balance he said it was
     not in.  Only where nothing else says when it moved: no day he sent it on, and no line or
     day of either account.  Where something does, a tick says only which balance had it, and
-    the day is worked out (:mod:`._worked_out`).  Ticked on both accounts' lists, it had moved
-    by the earlier of the two, though on neither before its own books opened.  **The balance
-    an account opened with gives none**: it had the money before that day, when nothing could
-    be recorded.
+    the day is worked out, never after that balance's (:mod:`._worked_out`).  Ticked on both
+    accounts' lists, it had moved by the earlier of the two, though on neither before its own
+    books opened.  **The balance an account opened with gives none**: it had the money before
+    that day, when nothing could be recorded.
 
 So a corrected date needs no second write: a purchase ticked Jan 6 and put right to Jan 4 is
 read from Jan 4.
@@ -74,6 +74,21 @@ def day_given(side: EventSide) -> SettleDay | None:
     """
     (day,) = days_given((side,))
     return day
+
+
+def days_typed_for(balance_ids: Collection[int]) -> dict[int, date]:
+    """Return the day each of these balances was typed for, by id, in one statement.
+
+    Args:
+        balance_ids: The balances, ``budget.account_anchor_history`` ids.  None costs none.
+    """
+    if not balance_ids:
+        return {}
+    return dict(
+        db.session.query(
+            AccountAnchorHistory.id, AccountAnchorHistory.observed_on,
+        ).filter(AccountAnchorHistory.id.in_(balance_ids)).all()
+    )
 
 
 def _line_or_owner(side: EventSide) -> SettleDay | None:
@@ -138,11 +153,7 @@ class _Ticks:
             return cls({}, {})
         with db.session.no_autoflush:
             return cls(
-                dict(
-                    db.session.query(
-                        AccountAnchorHistory.id, AccountAnchorHistory.observed_on,
-                    ).filter(AccountAnchorHistory.id.in_(named)).all()
-                ),
+                days_typed_for(named),
                 governing_openings({
                     side.account_id for side in ticked
                     if side.event.transfer_id is not None or _is_on_a_card(side)

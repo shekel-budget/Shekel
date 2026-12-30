@@ -46,7 +46,6 @@ from tests._test_helpers import (
     generate_row_of,
     make_expense_template,
     make_income_template,
-    typed,
 )
 
 _PICKER = re.compile(
@@ -322,7 +321,7 @@ class TestThePickerRendersOnlyWhereThereIsAChoice:
             entry_service.create_entry(
                 txn.id, seed_user["user"].id,
                 entry_service.EntryDetails(
-                    figure=typed(Decimal("40.00")), description="Deposit",
+                    figure=Decimal("40.00"), description="Deposit",
                     purchased_on=display_today(),
                 ),
             )
@@ -667,7 +666,7 @@ class TestThePatchDoorTakesTheTender:
             entry_service.create_entry(
                 txn.id, seed_user["user"].id,
                 entry_service.EntryDetails(
-                    figure=typed(Decimal("40.00")), description="Deposit",
+                    figure=Decimal("40.00"), description="Deposit",
                     purchased_on=display_today(),
                 ),
             )

@@ -1,6 +1,8 @@
-"""The deleted-row rule is built ARM BY ARM, and a revision declares its own.
+"""The deleted-row rule of the older revisions is built ARM BY ARM, each declaring its own.
 
-Plan step **balance:X-bi-6-4d-2**.  :mod:`app.deleted_row_infrastructure` is
+Plan step **balance:X-bi-6-4d-2**.  Two keys of the tables of events hold the rule at head
+(step#7254, ``tests/test_models/test_financial_events``), so
+:mod:`migrations.deleted_row_infrastructure` serves the chain alone.  It is
 imported LIVE by ``c4a4e7d1b9f2``, which shipped before the transfer arm's link
 columns existed; without a declared arm set a chain replay would install, at
 that revision, a trigger naming columns the re-parent's revision adds, and the
@@ -13,9 +15,7 @@ is :mod:`app.opening_infrastructure`'s, and so are the properties pinned here:
   is what makes the newest revision's tuple the whole of a migrated database's
   rule;
 * every revision names a literal tuple, ``c4a4e7d1b9f2`` the row arm alone and
-  the newest calling revision every arm the module knows, so a database built
-  by the chain and one built from scratch (``scripts/init_database.py``,
-  ``scripts/build_test_template.py``, which pass :data:`ALL_ARMS`) agree.
+  the newest calling revision every arm the module knows.
 """
 
 from __future__ import annotations
@@ -24,17 +24,15 @@ import ast
 import hashlib
 
 import pytest
-from sqlalchemy import text
 
-from app import deleted_row_infrastructure as infrastructure
-from app.deleted_row_infrastructure import (
+from migrations import deleted_row_infrastructure as infrastructure
+from migrations.deleted_row_infrastructure import (
     ALL_ARMS,
     DELETED_ROW_TRIGGERS,
     ROW_ARM,
     TRANSFER_ARM,
     apply_deleted_row_infrastructure,
 )
-from app.extensions import db
 from tests._repo_root import REPO_ROOT
 
 _MIGRATIONS = REPO_ROOT / "migrations" / "versions"
@@ -128,7 +126,7 @@ class TestAnArmSetInstallsExactlyItself:
         assert "FROM budget.transfers" in both
 
     def test_every_arm_creates_every_attachment(self):
-        """The head configuration the two scripts materialise."""
+        """The rule as the last revision below step#7254's left it."""
         statements = _statements(ALL_ARMS)
         created = " ".join(_creates(statements))
 
@@ -155,67 +153,24 @@ class TestAnArmSetInstallsExactlyItself:
             _statements(arms)
 
 
-class TestTheStatementIsTotalRatherThanAdditive:
-    """An arm the caller does not name is withdrawn, triggers before functions.
+def test_a_row_only_install_drops_the_transfer_attachment_then_its_function():
+    """FIRING CONTROL: make the builder additive and this fails.
+
+    An arm the caller does not name is withdrawn, triggers before functions.
 
     The premise of the newest-revision case below: only a TOTAL statement makes
     the last call in the chain the whole of the database's rule.
     """
-
-    def test_a_row_only_install_drops_the_transfer_attachment_then_its_function(self):
-        """FIRING CONTROL: make the builder additive and this fails."""
-        statements = _statements((ROW_ARM,))
-        detach = next(
-            i for i, s in enumerate(statements)
-            if s.startswith("DROP TRIGGER IF EXISTS ck_hidden_transfer_holds_nothing")
-        )
-        drop = next(
-            i for i, s in enumerate(statements)
-            if "DROP FUNCTION IF EXISTS budget.refuse_hiding_a_transfer" in s
-        )
-        assert detach < drop
-
-    @pytest.mark.usefixtures("below_the_transfer_column_drop")
-    def test_withdrawing_and_restoring_the_transfer_arm_against_the_database(self):
-        """The emitted SQL, run: a row-only apply leaves two attachments and no
-        transfer function, and every arm restores all three.
-
-        Ends at every arm, which is the state the suite's template carries.
-        Run below ``c956c1d83108`` (the fixture): the row-only text names
-        ``budget.transactions.transfer_id``, which exists only there (the
-        module's caller contract, :mod:`app.deleted_row_infrastructure`).
-        """
-
-        def run(arms):
-            apply_deleted_row_infrastructure(
-                lambda sql: db.session.execute(text(sql)), arms=arms,
-            )
-            db.session.commit()
-
-        def attached():
-            return sorted(
-                tuple(row) for row in db.session.execute(text(
-                    "SELECT t.tgname, c.relnamespace::regnamespace || '.' "
-                    "|| c.relname FROM pg_trigger t "
-                    "JOIN pg_class c ON c.oid = t.tgrelid "
-                    "WHERE t.tgname = ANY(:names)"
-                ), {"names": [name for name, _table in DELETED_ROW_TRIGGERS]})
-            )
-
-        def transfer_function_exists():
-            return db.session.execute(text(
-                "SELECT count(*) FROM pg_proc "
-                "WHERE proname = 'refuse_hiding_a_transfer_holding_money'"
-            )).scalar_one() == 1
-
-        try:
-            run((ROW_ARM,))
-            assert attached() == sorted(DELETED_ROW_TRIGGERS[:2])
-            assert not transfer_function_exists()
-        finally:
-            run(ALL_ARMS)
-        assert attached() == sorted(DELETED_ROW_TRIGGERS)
-        assert transfer_function_exists()
+    statements = _statements((ROW_ARM,))
+    detach = next(
+        i for i, s in enumerate(statements)
+        if s.startswith("DROP TRIGGER IF EXISTS ck_hidden_transfer_holds_nothing")
+    )
+    drop = next(
+        i for i, s in enumerate(statements)
+        if "DROP FUNCTION IF EXISTS budget.refuse_hiding_a_transfer" in s
+    )
+    assert detach < drop
 
 
 def _string_constant(node):
@@ -294,7 +249,10 @@ def _declared_arms(call):
         f"line {call.lineno}: arms must be a LITERAL tuple"
     )
     return tuple(
-        getattr(infrastructure, element.id) for element in keyword.value.elts
+        getattr(
+            infrastructure, element.attr if isinstance(element, ast.Attribute) else element.id,
+        )
+        for element in keyword.value.elts
     )
 
 
@@ -328,14 +286,10 @@ class TestEveryRevisionDeclaresItsOwnArms:
         ], path.name
 
     def test_the_newest_calling_revision_installs_every_arm(self):
-        """FIRING CONTROL for a divergence no alembic stamp can see.
-
-        A from-scratch database gets :data:`ALL_ARMS`; a migrated one gets
-        whatever the newest calling revision's upgrade declares (the statement
-        is total).  Add an arm to the module without a revision installing it
-        and this fails.
-        """
-        path, tree = self._calling()[0]
+        """FIRING CONTROL: an arm no revision installs is one nothing ever built."""
+        path, tree = next(
+            (path, tree) for path, tree in self._calling() if _builder_calls(tree, "upgrade")
+        )
         assert [_declared_arms(c) for c in _builder_calls(tree, "upgrade")] == [
             ALL_ARMS,
         ], path.name

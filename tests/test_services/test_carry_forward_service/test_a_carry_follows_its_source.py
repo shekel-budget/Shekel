@@ -35,10 +35,8 @@ from tests._events import purchases_of
 from tests._test_helpers import (
     definition_firing_twice_in_a_paycheck,
     generate_row_of,
-    observed,
     populate_in_a_fresh_pass,
     repriced_by_the_owner,
-    typed,
     leftover_answer_for,
     resolved_amount,
 )
@@ -105,7 +103,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             source, target, _ = _carried(seed_user, seed_periods, "65.00")
             assert_rolled_into(target, "135.00", source)
 
-            _late_purchase(seed_user, source, typed(Decimal("10.00")))
+            _late_purchase(seed_user, source, Decimal("10.00"))
 
             assert settled_figure(source) == Decimal("75.00")
             assert_rolled_into(target, "125.00", source)
@@ -146,7 +144,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
 
             entry_service.update_entry(
                 purchase.ref, seed_user["user"].id,
-                figure=typed(Decimal("67.96")),
+                figure=Decimal("67.96"),
             )
             db.session.commit()
 
@@ -166,7 +164,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
 
             entry_service.update_entry(
                 purchase.ref, seed_user["user"].id,
-                figure=observed(Decimal("62.40")),
+                figure=Decimal("62.40"),
             )
             db.session.commit()
 
@@ -178,7 +176,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
         with app.app_context():
             source, target, _ = _carried(seed_user, seed_periods, "65.00")
 
-            _late_purchase(seed_user, source, observed(Decimal("-20.00")))
+            _late_purchase(seed_user, source, Decimal("-20.00"))
 
             assert settled_figure(source) == Decimal("45.00")
             assert_rolled_into(target, "155.00", source)
@@ -195,7 +193,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
         with app.app_context():
             source, target, _ = _carried(seed_user, seed_periods, "65.00")
 
-            _late_purchase(seed_user, source, typed(Decimal("50.00")))
+            _late_purchase(seed_user, source, Decimal("50.00"))
 
             assert settled_figure(source) == Decimal("115.00")
             assert_rolled_into(target, "100.00", source)
@@ -218,7 +216,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             _carry(seed_user, seed_periods[1], seed_periods[2])
             assert_rolled_into(third, "185.00", second)
 
-            _late_purchase(seed_user, first, typed(Decimal("10.00")))
+            _late_purchase(seed_user, first, Decimal("10.00"))
 
             assert_rolled_into(second, "125.00", first)
             assert_rolled_into(third, "175.00", second)
@@ -241,7 +239,7 @@ class TestALateChangeOnTheSourceMovesTheTarget:
             transaction_service.apply_requested_status(
                 source, source.status_id,
                 stated=transaction_service.StatedRecord(
-                    figure=typed(Decimal("20.00")),
+                    figure=Decimal("20.00"),
                 ),
             )
             db.session.commit()

@@ -15,7 +15,7 @@ import pytest
 from app.enums import SettledDayBasisEnum
 from app.exceptions import ValidationError
 from app.extensions import db
-from app.services import transfer_legs, transfer_service
+from app.services import money_writer, transfer_legs, transfer_service
 from app.services.cash_ledger import earliest_recorded_movement_day
 from app.services.money_moved import SaidOfATransfer, WorkingOut, moved_on
 from app.services.settle_day import SettleDay
@@ -24,7 +24,6 @@ from tests._events import BankDay, HowKnown, Plan, event_of, side_on
 from tests._ledger_rows import an_assertion
 from tests._test_helpers import (
     an_entered_day,
-    an_observed_day,
     create_account_via_service,
     create_settled_transfer,
     create_transfer,
@@ -67,7 +66,7 @@ class _Into:
         """The day it left checking, where savings says *other* and it was in *after*'s balance."""
         said = SaidOfATransfer(
             transfer=self._transfer_to(self._account("Savings")),
-            paying=None, arriving=other, paid_on=paid_on,
+            paying=None, arriving=other, sent_on=paid_on,
             paying_after_balance_id=an_assertion(
                 self.seed_user, account=self.seed_user["account"], observed_on=after,
             ).id,
@@ -98,7 +97,7 @@ class _Into:
         ]
         said = SaidOfATransfer(
             transfer=self._transfer_to(account, due),
-            paying=other, arriving=None, paid_on=paid_on,
+            paying=other, arriving=None, sent_on=paid_on,
             paying_after_balance_id=None, after_balance_id=after,
         )
         return WorkingOut.over([said]).days_of(said).arriving.civil
@@ -301,15 +300,47 @@ class TestTheOpeningOfTheAccountItReached:
 
 
 class TestATypedDaySpeaksForTheOtherSide:
-    """Savings' side has no day, and is said to be in the balance typed for day 5."""
+    """One side has no day and is in the balance typed for day 5; the other's day is typed."""
 
-    @pytest.mark.parametrize("known, after, kept", [
-        (an_entered_day, 5, True), (an_entered_day, 6, False), (an_observed_day, 6, True),
-    ])
-    def test_it_ends_a_balance_that_had_not_got_the_money(self, seed_user, known, after, kept):
-        """Day 5 typed for checking says nothing against it; day 6 is after it, so it ends.
+    @pytest.mark.parametrize("after, moved", [(4, 4), (5, 5), (7, 5)])
+    def test_the_paying_balance_had_it_gone_whenever_it_arrived(
+        self, seed_user, after, moved,
+    ):
+        """Ticked in checking's balance of day 5, savings' day typed after it: gone by day 5.
 
-        Checking's bank showing day 6 says nothing of savings, so what he said stands.
+        The money left checking no later than the balance it was already gone from, and
+        savings' own day stands as he typed it (step#7254's Decision).
+        """
+        start, checking = seed_user["bootstrap_period"].start_date, seed_user["account"]
+        savings, transfer = _to_savings(
+            seed_user, opened_on=start, settled_on=start + timedelta(days=2),
+        )
+        balance = an_assertion(
+            seed_user, account=checking, observed_on=start + timedelta(days=5),
+        )
+        money_writer.in_balance(
+            [transfer_legs.leg_of(transfer, checking.id).record.id], balance.id,
+        )
+        db.session.commit()
+
+        typed = start + timedelta(days=after)
+        transfer_service.update_transfer(
+            transfer.id, seed_user["user"].id,
+            side_days=(SideDay(savings.id, an_entered_day(typed)),),
+        )
+        db.session.commit()
+        left, reached = (side_on(event_of(transfer), account) for account in (checking, savings))
+        assert (left.in_balance_id, left.bank_day) == (
+            balance.id, BankDay(start + timedelta(days=moved), HowKnown.WORKED_OUT),
+        )
+        assert reached.bank_day == BankDay(typed, HowKnown.OWNER)
+
+    @pytest.mark.parametrize("after, moved", [(4, 4), (5, 5), (6, 5)])
+    def test_a_balance_he_said_had_the_money_still_had_it(self, seed_user, after, moved):
+        """A day typed for checking says when checking's bank took it, and no more.
+
+        Savings moved on that day too, but never after the balance that had the money: typed
+        as day 6, it had reached savings by day 5 (step#7254's Decision).
         """
         start = seed_user["bootstrap_period"].start_date
         savings, transfer = _to_savings(
@@ -318,18 +349,17 @@ class TestATypedDaySpeaksForTheOtherSide:
         balance = an_assertion(
             seed_user, account=savings, observed_on=start + timedelta(days=5),
         )
-        transfer_service.record_leg_clearing(
-            transfer_legs.leg_of(transfer, savings.id), balance.id,
-        )
+        money_writer.in_balance([transfer_legs.leg_of(transfer, savings.id).record.id], balance.id)
         db.session.commit()
         assert side_on(event_of(transfer), savings).in_balance_id == balance.id
 
         transfer_service.update_transfer(
             transfer.id, seed_user["user"].id, side_days=(SideDay(
-                seed_user["account"].id, known(start + timedelta(days=after)),
+                seed_user["account"].id, an_entered_day(start + timedelta(days=after)),
             ),),
         )
         db.session.commit()
-        assert side_on(event_of(transfer), savings).in_balance_id == (
-            balance.id if kept else None
+        side = side_on(event_of(transfer), savings)
+        assert (side.in_balance_id, side.bank_day) == (
+            balance.id, BankDay(start + timedelta(days=moved), HowKnown.WORKED_OUT),
         )

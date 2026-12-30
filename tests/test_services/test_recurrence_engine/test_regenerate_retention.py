@@ -195,7 +195,7 @@ class TestRegenerateForTemplate(_TestRegenerateForTemplateMembers):
         5 with the developer's confirmation (2026-09-20, the option picked:
         *"Retire it and re-point on re-settle"*).  Through ``CC-5-1`` this
         case pinned the opposite -- the row was RETAINED and reported --
-        because ``fk_transaction_entries_parent_account`` dragged every
+        because the key a purchase had to its row's account dragged every
         purchase onto the new account and invalidated the account-scoped
         clearing link each carried.  That key is dropped (**R-BAL76**), every
         reader asks the purchase's own account (design 3.2), and a purchase's

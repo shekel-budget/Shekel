@@ -50,7 +50,7 @@ BEGIN
         RAISE EXCEPTION
 {LINE_REFUSED_SQL}            p_line_id, v_matched.posted_on,
             v_matched.account_id, v_matched.opened_on
-            USING ERRCODE = 'check_violation', CONSTRAINT = '{_MATCH_TRIGGER}';
+            USING CONSTRAINT = '{_MATCH_TRIGGER}';
     END IF;
 END;
 $$ LANGUAGE plpgsql

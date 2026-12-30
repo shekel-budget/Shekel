@@ -17,10 +17,8 @@ review measured the regression (1 failed at its cp1, 3 passed on the base);
 this is that case.
 
 Which side each read takes is graded directly too
-(:class:`TestEachSideReadsItsOwnRecord`): on every door-written state both
-sides share one figure and one source (the transfer's, since plan step
-``balance:X-bi-6-4d-2``'s 4d-4 half; each side's record carried a copy until
-then), so the settle and the update cannot tell the sides apart, and the leaf's delta review
+(:class:`TestEachSideReadsItsOwnRecord`): both sides share one figure, the event's, so the
+settle and the update cannot tell the sides apart, and the leaf's delta review
 measured a mutant reading the INCOME side for both passing the full suite.
 """
 
@@ -32,12 +30,10 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import transfer_service
 from app.services.transfer_legs import transfer_side_leg
-from tests._empty import EMPTY_LIST
 from tests._events import event_of
 from tests._test_helpers import (
     create_account_of_type,
     create_settled_transfer,
-    typed,
 )
 
 
@@ -49,7 +45,7 @@ class TestEachSideReadsItsOwnRecord:
     ):
         """$250.00 checking -> Rainy Day, Paid: each side's leg holds its own account's movement.
 
-        The two covering movements are distinct rows on distinct accounts, so
+        The two sides are distinct rows on distinct accounts, so
         a read that took the wrong side answers the other account's movement.
         """
         with app.app_context():
@@ -80,17 +76,11 @@ class TestAnUndoneTransferMovedAndSettledBooksThePlan:
     ):
         """$250.00 checking -> Rainy Day, corrected to $214.37, undone, then moved and settled.
 
-        Both sides' record lists are loaded, and empty, before the update, so
+        What it holds is loaded, and nothing, before the update, so
         no lazy load in the move autoflushes the re-pointed account.  The
         $214.37 went with the undo (step#6229; the settle booked it again until
         then), so the plan's $250.00 books on both sides, the source side
-        on the new account.  The figure is the TRANSFER's, its one home since plan
-        step balance:X-bi-6-4d-2's 4d-4 half; each side's record carried it
-        until then and states none now.
-        The records hang off the TRANSFER by their side links since plan step
-        balance:X-bi-6-4d-2, so the lists loaded are the transfer's
-        (``expense_movements`` / ``income_movements``); they were each shadow's ``entries`` until
-        then (ruling R-BAL167 class 4).
+        on the new account.
         """
         with app.app_context():
             user_id = seed_user["user"].id
@@ -107,7 +97,7 @@ class TestAnUndoneTransferMovedAndSettledBooksThePlan:
             )
             db.session.commit()
             transfer_service.update_transfer(
-                transfer.id, user_id, figure=typed(Decimal("214.37")),
+                transfer.id, user_id, figure=Decimal("214.37"),
             )
             db.session.commit()
             transfer_service.update_transfer(
@@ -115,10 +105,7 @@ class TestAnUndoneTransferMovedAndSettledBooksThePlan:
                 status_id=ref_cache.status_id(StatusEnum.PROJECTED),
             )
             db.session.commit()
-            for side_records in (
-                transfer.expense_movements, transfer.income_movements,
-            ):
-                assert list(side_records) == EMPTY_LIST
+            assert transfer.event is None
 
             transfer_service.update_transfer(
                 transfer.id, user_id,

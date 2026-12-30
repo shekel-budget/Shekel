@@ -8,14 +8,12 @@ from decimal import Decimal
 from app import ref_cache
 from app.enums import TxnTypeEnum
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 from app.models.transaction_template import TransactionTemplate
 from app.services import reconcile_service
-from tests._events import bought, event
+from tests._events import bought, numbered
 from tests._reconcile_ticks import OBSERVED_ON, panel_typed_for
 from tests._test_helpers import leftover_answer_for, outstanding_set_of
 from tests._test_helpers import (
-    figure_source_columns,
     generate_row_of,
     make_cadence_rule,
     make_expense_template,
@@ -39,25 +37,12 @@ def _make_entry(transaction, amount="50.00", description="Kroger",
 
 
 def _numbered_purchase(transaction, entry_id, amount, purchased_on):
-    """Write a purchase under the id a case chooses, which no door of the app does.
+    """Record a purchase and give it the id a case chooses, which no door of the app does.
 
     For the cases that store two purchases of one day in the opposite order to their
     ids, so that a list in id order is one the code sorted.
     """
-    entry = TransactionEntry(
-        **figure_source_columns(),
-        id=entry_id,
-        transaction_id=transaction.id,
-        account_id=transaction.account_id,
-        owner_id=transaction.user_id,
-        user_id=transaction.user_id,
-        amount=Decimal(amount),
-        description="Kroger",
-        purchased_on=purchased_on,
-    )
-    db.session.add(entry)
-    db.session.flush()
-    return event(entry.id)
+    return numbered(_make_entry(transaction, amount, purchased_on=purchased_on), entry_id)
 
 
 _BEFORE_THE_STATEMENT = date(2026, 1, 5)

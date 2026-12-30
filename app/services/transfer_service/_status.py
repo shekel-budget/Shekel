@@ -99,7 +99,7 @@ class _DaysLeft:
         paid_on: The day it was paid, which places a side nobody gave one.
         after: The last balance typed for the account the money reached that it is not in,
             or ``None``.
-        moved_by: The day of an opening he says had the money already, or ``None``.
+        moved_by: The day of the first balance known to have had the money, or ``None``.
     """
 
     given: PairDays
@@ -168,9 +168,10 @@ def _said_of(
 ) -> SaidOfATransfer:
     """Return what is said of a transfer that *given* leaves its sides dated by.
 
-    The balances it names are those it holds already, which a save's answer is written to
-    before its days are worked out (``._balance_answer``), but for the ones its accounts were
-    opened with, whose answer is written after (:mod:`._opening_question`).
+    The balances it names are those the act leaves it in (:func:`_balances_with`), which a
+    save's answer is written to before its days are worked out (``._balance_answer``), but for
+    the ones its accounts were opened with, whose answer is written after
+    (:mod:`._opening_question`).
 
     Args:
         legs: The ``(expense, income)`` legs with their records.
@@ -183,10 +184,31 @@ def _said_of(
         sent_on=_sent_on(legs, stated),
         paying_after_balance_id=legs[0].after_balance_id,
         after_balance_id=legs[1].after_balance_id,
-        found_in=(
-            SaidOfATransfer.balances_with(legs) - stated.told_of
-        ) | stated.told_in,
+        found_in=(_balances_with(legs, given) - stated.told_of) | stated.told_in,
     )
+
+
+def _balances_with(
+    legs: "tuple[TransferLeg, TransferLeg]", given: PairDays,
+) -> frozenset[int]:
+    """Return the balances an act leaves saying they had a transfer's money.
+
+    Those its sides are ticked in, each unless the day the act gives that side ends the tick
+    (``money_writer.owner_denies``), and those the act ticks it in.
+
+    Args:
+        legs: The ``(expense, income)`` legs with their records.
+        given: The day the act leaves each side.
+    """
+    ended = {
+        leg.record.in_balance_id for leg, day in zip(legs, given[:2], strict=True)
+        if leg.record is not None and day is not None and day.is_his
+        and money_writer.owner_denies(leg.record.in_balance_id, day.day)
+    }
+    ticked = {
+        day.balance_id for day in given[:2] if day is not None and day.balance_id is not None
+    }
+    return (SaidOfATransfer.balances_with(legs) - ended) | ticked
 
 
 def _sent_on(
@@ -278,8 +300,8 @@ def _reject_a_day_inside_an_opening(
             continue
         if account_opening_fact(account.id).balance_id in stated.told_of:
             continue
-        # In what the other account opened with, it had left this one by that day, whenever
-        # Paid was pressed: an opening nobody typed for a later day leaves it out already.
+        # In a balance of the other account, it had left this one by that day, whenever Paid
+        # was pressed: an opening nobody typed for a later day leaves it out already.
         moved_on = days.paid_on if other is None else other.day
         if days.moved_by is not None:
             moved_on = min(moved_on, days.moved_by)

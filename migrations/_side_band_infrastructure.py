@@ -69,7 +69,7 @@ move without the other, so it is attached to both: a payment arriving under a
 row, and a row's status changing.  A payment's delete cannot break it.
 
 **The row arm reads the row's status under a lock** (:data:`ROW_WRITE_LOCK`,
-the reasoning and the strength :mod:`migrations._deleted_row_infrastructure` measured
+the reasoning and the strength :mod:`migrations.deleted_row_infrastructure` measured
 for ruling **R-CC96**).  Each check reads committed data only, so a payment and
 an undo committing together would each miss the other and leave the state this
 refuses.  A payment INSERTED already waits, on that module's own lock at the
@@ -133,7 +133,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from migrations._deleted_row_infrastructure import ROW_WRITE_LOCK
+from migrations.deleted_row_infrastructure import ROW_WRITE_LOCK
 
 #: The first arm: a side's record is dated exactly while its transfer is
 #: settled.  A later revision that changes the rule adds an arm rather than

@@ -237,9 +237,9 @@ class TestARuleMayNotModifyAHandMadeRow:
                 consent=Consent.STANDING,
                 incomes=(),
                 matches=(MatchSubmission(
-                    lines=frozenset({ReviewedLine(
+                    line=ReviewedLine(
                         line_id=1, happened_on=date(2024, 1, 5),
-                    )}),
+                    ),
                     rows=frozenset({"transaction:1"}),
                 ),),
                 creations=(),
@@ -259,9 +259,9 @@ class TestARuleMayNotModifyAHandMadeRow:
             consent=Consent.TICKED,
             incomes=(),
             matches=(MatchSubmission(
-                lines=frozenset({ReviewedLine(
+                line=ReviewedLine(
                     line_id=1, happened_on=date(2024, 1, 5),
-                )}),
+                ),
                 rows=frozenset({"transaction:1"}),
             ),),
             creations=(),
@@ -392,7 +392,7 @@ class TestTheReceiptCarriesTheUndo:
         db.session.commit()
 
         (offer,) = statement_match.review_set(a_scope(seed_user)).proposals
-        assert [one.line_id for one in offer.lines] == [line.id]
+        assert offer.line.line_id == line.id
         assert [(row.kind, row.row_id) for row in offer.rows] == [
             (statement_match.RowKind.PURCHASE, filed.ref),
         ]

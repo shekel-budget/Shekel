@@ -97,7 +97,7 @@ def record(
     list, and by the id, which later reads of the same save ask before a flush fills it in.
 
     Does not flush: the status code has more of the plan to write, and one save raises its
-    version once.
+    version once.  A purchase raises none of its envelope's (:func:`~._records.raise_versions`).
 
     Args:
         plan: The bill, paycheck, envelope or transfer it moved for.
@@ -140,7 +140,8 @@ def record(
     else:
         _name_its_ends(event, transfer)
     db.session.add(event)
-    raise_plans_version(plan)
+    if transfer is not None or plan.holds_payments:
+        raise_plans_version(plan)
     return Recorded(event)
 
 

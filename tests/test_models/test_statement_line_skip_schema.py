@@ -198,9 +198,9 @@ class TestASkipCannotOutliveItsLine:
 
     The three classes above assert refusals.  This one asserts the opposite
     arm and is the reason ``ON DELETE CASCADE`` is right here where
-    ``fk_statement_match_members_line_account`` deliberately takes NO ACTION: a
-    match that has lost its lines still claims app rows and reports them as
-    explained, while a skip claims nothing but its own line -- so a skip with
+    ``fk_statement_matches_bank_line`` deliberately takes NO ACTION: a match
+    that lost its line would still claim money and report it as explained,
+    while a skip claims nothing but its own line -- so a skip with
     no line is no record at all, and refusing to remove one would block the
     import-repair door ``delete_import`` exists to be.
     """

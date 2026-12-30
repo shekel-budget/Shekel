@@ -64,7 +64,7 @@ was the last code to read it.  No row declares that relation (step 1).  A databa
 no function, trigger, view or policy reading ``transactions.transfer_id``
 (``pg_proc``, ``pg_trigger``, ``pg_views``, ``pg_policy``; censused on the
 test image at ``b7d2e4f19a63``, 2026-10-27).  The deleted-row rule's row-only
-text still names it (:mod:`migrations._deleted_row_infrastructure`), and only
+text still names it (:mod:`migrations.deleted_row_infrastructure`), and only
 ``c4a4e7d1b9f2``'s upgrade and ``e616adf7fe22``'s downgrade install that text,
 each leaving a revision where the column stands.
 

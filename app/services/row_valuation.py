@@ -130,7 +130,7 @@ def settled_figure(parent: PlanParent) -> "Decimal | None":
     reads the movements and nothing of the row, ruling **R-BAL80**; a card purchase is in the
     record and moves no cash on the row's own account) -- so the figure a screen shows and the
     money the balance counts are read off ONE home.  Through ``X-bi-4a`` this read the
-    row's own ``settled_amount`` / ``settled_basis_id`` -- a ``derived`` or
+    row's own stored amount and how it was known -- a ``derived`` or
     ``corrected`` record's stored figure, a ``purchases`` record's entry sum
     -- and REFUSED a settled row recording nothing; the columns were the
     payment's stale cache (rule 14), and the refusal guarded a

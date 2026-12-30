@@ -22,7 +22,7 @@ from app.exceptions import NotFoundError, ValidationError
 from app.models.amount_ownership import AmountOwnership
 from tests._events import event_of, events_of
 from tests._ledger_reads import account_net, budgeted_lines
-from tests._test_helpers import create_account_of_type, create_loan_account, LoanSpec, typed
+from tests._test_helpers import create_account_of_type, create_loan_account, LoanSpec
 
 from ._helpers import (
     _create_basic_transfer,
@@ -550,7 +550,7 @@ class TestAPaidTransferStaysOnItsAccounts:
             td = transfer_data
             xfer = _create_basic_transfer(td)
             transfer_service.settle_transfer(
-                xfer.id, td["user"].id, submitted=typed(Decimal(figure)),
+                xfer.id, td["user"].id, submitted=Decimal(figure),
             )
             spare = self._spare(td)
             before = events_of(xfer)

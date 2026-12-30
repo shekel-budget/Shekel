@@ -163,7 +163,9 @@ def release(
     """Let these matches go: each ends, and its line is free.
 
     What that takes back is asked and said first, by the undo
-    (:mod:`app.services.statement_match`).
+    (:mod:`app.services.statement_match`), which then takes it back through the door of each.
+    Until it does, what only its line said happened keeps the day the line gave, so that door
+    reads a record like any other.
 
     Flushes before it returns, because a record is not removed or moved while a match names it.
 
@@ -184,8 +186,9 @@ def release(
         _pass_on(ending, hand_on)
     freed = [side for match in ending for side in match.sides]
     kept = [AsShown.of(side) for side in freed if side.id in his]
-    stays = [
-        side for side in freed if side.id not in his and not only_a_line_says_so(side)
+    others = [
+        (side, side.line_day if only_a_line_says_so(side) else None)
+        for side in freed if side.id not in his
     ]
     for side in freed:
         say_how_much(side, match_ids)
@@ -200,8 +203,8 @@ def release(
     _forget_what_lines_said(freed)
     for shown in kept:
         shown.write_as_his()
-    for side in stays:
-        keep_a_day(side, None)
+    for side, line_day in others:
+        keep_a_day(side, line_day)
     db.session.flush()
 
 

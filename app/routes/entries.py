@@ -734,11 +734,9 @@ def delete_entry(txn_id, entry_id):
     here, so each was a 500 (measured by the step's lane probe on a settled
     envelope holding one purchase).  The arm answers every refusal the door
     raises, as the purchase list's other refusals are answered, where the
-    delete button stood: a purchase under a settled row whose close records a
-    fixed figure (``entry_service.closed_purchases_refusal``), and a
-    row's own payment record, reached only by a crafted id
-    (``_refusals._reject_settlement_record``).  Each names its row and prints
-    its dollars (ruling **R-CC98**; review 6, M3).
+    delete button stood: a row's own payment record, reached only by a crafted
+    id (``_refusals._reject_settlement_record``), is named by its row (ruling
+    **R-CC98**; review 6, M3).
 
     A purchase matched to a bank line is one of them (ruling#7558): its list draws a
     lock where the X stood, so a page older than the match alone reaches it

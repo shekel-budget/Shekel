@@ -3,102 +3,66 @@ name.
 """
 
 import pytest
-import sqlalchemy.exc
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models.statement_match import StatementMatch
-from app.models.user import User
-from app.services import auth_service
+from tests._statement_rows import a_bank_line, an_import
+from tests._test_helpers import a_match_of_one_purchase, constraint_name_from
 
-from ._helpers import (
-    _another_account, _a_line, _a_match, _a_member, _a_transaction, _an_entry,
-)
+from ._helpers import _another_account
 
 
-class TestAMatchCannotSpanTwoAccounts:
-    """The composite foreign keys, which is what makes the scope structural."""
+def test_another_accounts_line_is_refused(seed_user):
+    """This account's match, that account's line.
 
-    def test_a_member_on_another_account_than_its_act_is_refused(self, seed_user):
-        """A membership filed under an account its act does not name."""
-        match = _a_match(seed_user)
-        other = _another_account(seed_user)
-        line = _a_line(seed_user, account=other)
-
-        with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            _a_member(
-                match,
-                account_id=other.id,
-                bank_statement_line_id=line.id,
-            )
-
-        assert "fk_statement_match_members_match_account" in str(caught.value)
-
-    def test_a_member_naming_another_accounts_line_is_refused(self, seed_user):
-        """The other direction: this account's act, that account's line.
-
-        This is the arm a single-column foreign key could not express, and it
-        is the one that matters -- it is how one bank's statement gets booked
-        against another account's balance.
-        """
-        match = _a_match(seed_user)
-        other = _another_account(seed_user, name="Third Checking")
-        line = _a_line(seed_user, account=other)
-
-        with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            _a_member(match, bank_statement_line_id=line.id)
-
-        assert "fk_statement_match_members_line_account" in str(caught.value)
-
-
-class TestTheSuperkeysExist:
-    """The UNIQUE constraints the composite keys target.
-
-    They constrain nothing on their own -- ``id`` is already the primary key on
-    both tables -- so no rejection test can see one being dropped.  These pin
-    them by NAME, which is what makes the composite keys above buildable.
+    This is the arm a single-column foreign key could not express, and it is the one that
+    matters: it is how one bank's statement gets booked against another account's balance.
     """
+    match = a_match_of_one_purchase(seed_user)
+    elsewhere = a_bank_line(seed_user, an_import(seed_user, _another_account(seed_user)))
 
-    @pytest.mark.parametrize("table, constraint", [
-        ("bank_statement_lines", "uq_bank_statement_lines_id_account"),
-        ("transaction_entries", "uq_transaction_entries_id_account"),
-        ("statement_matches", "uq_statement_matches_id_account"),
-        ("transactions", "uq_transactions_id_user"),
-        ("transaction_templates", "uq_transaction_templates_id_user"),
-    ])
-    def test_the_superkey_is_present(self, table, constraint):
-        """Each composite key's target exists under the name it is keyed on."""
-        found = db.session.execute(
-            db.text(
-                "SELECT 1 FROM pg_constraint c "
-                "JOIN pg_class t ON t.oid = c.conrelid "
-                "JOIN pg_namespace n ON n.oid = t.relnamespace "
-                "WHERE n.nspname = 'budget' AND t.relname = :table "
-                "AND c.conname = :constraint AND c.contype = 'u'"
-            ),
-            {"table": table, "constraint": constraint},
-        ).scalar()
-        assert found == 1, f"{constraint} is missing from budget.{table}"
+    with pytest.raises(IntegrityError) as caught:
+        db.session.execute(text(
+            "UPDATE budget.statement_matches SET bank_line_id = :line WHERE id = :match"
+        ), {"line": elsewhere.id, "match": match.id})
+
+    assert constraint_name_from(caught.value) == "fk_statement_matches_bank_line"
 
 
-class TestAnActsOwnerIsItsAccountsOwner:
-    """``fk_statement_matches_owner`` -- the co-located key."""
+def test_another_owner_is_refused(seed_user, seed_second_user):
+    """A match recorded against an account its claimed owner does not own."""
+    match = a_match_of_one_purchase(seed_user)
 
-    def test_an_act_naming_another_user_is_refused(self, seed_user):
-        """A match recorded against an account its claimed owner does not own."""
-        stranger = User(
-            email="matchstranger@shekel.local",
-            password_hash=auth_service.hash_password("otherpass"),
-            display_name="Stranger",
-        )
-        db.session.add(stranger)
-        db.session.flush()
+    with pytest.raises(IntegrityError) as caught:
+        db.session.execute(text(
+            "UPDATE budget.statement_matches SET user_id = :stranger WHERE id = :match"
+        ), {"stranger": seed_second_user["user"].id, "match": match.id})
 
-        purchase = _an_entry(seed_user, _a_transaction(seed_user))
-        db.session.add(StatementMatch(
-            account_id=seed_user["account"].id, user_id=stranger.id,
-            filed_at_import=False, rest_entry_id=purchase.id,
-        ))
-        with pytest.raises(sqlalchemy.exc.IntegrityError) as caught:
-            db.session.flush()
+    assert constraint_name_from(caught.value) == "fk_statement_matches_owner"
 
-        assert "fk_statement_matches_owner" in str(caught.value)
+
+@pytest.mark.parametrize("table, constraint", [
+    ("bank_statement_lines", "uq_bank_statement_lines_id_account"),
+    ("statement_matches", "uq_statement_matches_id_account"),
+    ("statement_matches", "uq_statement_matches_id_rest_share"),
+    ("transactions", "uq_transactions_id_user"),
+    ("transaction_templates", "uq_transaction_templates_id_user"),
+])
+def test_the_superkey_is_present(table, constraint):
+    """Each composite key's target exists under the name it is keyed on.
+
+    These UNIQUE constraints constrain nothing on their own, ``id`` being the primary key on each
+    table already, so no refusal can show one being dropped.
+    """
+    found = db.session.execute(
+        db.text(
+            "SELECT 1 FROM pg_constraint c "
+            "JOIN pg_class t ON t.oid = c.conrelid "
+            "JOIN pg_namespace n ON n.oid = t.relnamespace "
+            "WHERE n.nspname = 'budget' AND t.relname = :table "
+            "AND c.conname = :constraint AND c.contype = 'u'"
+        ),
+        {"table": table, "constraint": constraint},
+    ).scalar()
+    assert found == 1, f"{constraint} is missing from budget.{table}"

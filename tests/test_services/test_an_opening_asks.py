@@ -39,17 +39,15 @@ from app.services.transfer_service import (
 )
 from app.utils.balance_predicates import is_projected
 from tests._empty import EMPTY_DICT
-from tests._events import event_of, side_on
+from tests._events import event_of, shown, side_on
 from tests._settle_days import as_paid_before_it_asked
 from tests._test_helpers import (
     an_entered_day,
-    an_observed_day,
     create_account_via_service,
     create_transfer,
     freeze_today,
     restate_account_opening,
     restate_opening_equity,
-    typed,
 )
 
 _THOUSAND, _WITH_IT = Decimal("1000.00"), Decimal("1200.00")
@@ -136,6 +134,12 @@ class _Asked:
     def pay(self, on, *answers, **changes):
         """Mark it Paid that day, with what he says."""
         self.save(on, *answers, status_id=ref_cache.status_id(StatusEnum.DONE), **changes)
+
+    def shows(self, account, on, amount):
+        """*account*'s bank posts it that day, and the line is matched to it."""
+        with self.held(on + 1):
+            shown(self.transfer, Decimal(amount), self.day(on), account=account)
+            db.session.commit()
 
     def undo(self):
         """Undo its payment."""
@@ -233,7 +237,7 @@ class TestWhenItIsAsked:
         """$0.00 moved no money for a balance to hold, though Paid asked before he typed it."""
         savings = asked.open()
         asked.plan(savings)
-        asked.pay(3, (savings, True), figure=typed(Decimal("0.00")))
+        asked.pay(3, (savings, True), figure=Decimal("0.00"))
 
         assert asked.asks(3) == EMPTY_DICT
         assert asked.reads(savings, 0, 9) == [_THOUSAND, _THOUSAND]
@@ -384,15 +388,19 @@ class TestTheOtherAccountAfterAYes:
         assert asked.reads(asked.checking, -1, 0, 3) == [_THOUSAND, _WITH_IT, _WITH_IT]
         assert asked.reads(savings, 0, 3) == [_THOUSAND, _THOUSAND]
 
-    @pytest.mark.parametrize("day_of", [an_entered_day, an_observed_day])
-    def test_a_day_given_for_checking_stands(self, asked, day_of):
-        """He types day 2 for checking, or its bank shows it: $1,000.00 until then."""
+    @pytest.mark.parametrize("says", ["he types it", "its bank shows it"])
+    def test_a_day_given_for_checking_stands(self, asked, says):
+        """Day 2, for checking: $1,000.00 until then."""
         savings = asked.open()
         asked.plan(savings)
 
-        asked.pay(3, (savings, True), side_days=(
-            SideDay(asked.checking.id, day_of(asked.day(2))),
-        ))
+        if says == "he types it":
+            asked.pay(3, (savings, True), side_days=(
+                SideDay(asked.checking.id, an_entered_day(asked.day(2))),
+            ))
+        else:
+            asked.pay(3, (savings, True))
+            asked.shows(asked.checking, 2, "-200.00")
 
         assert asked.reads(asked.checking, 1, 2) == [_THOUSAND, _LESS_IT]
 
@@ -401,9 +409,8 @@ class TestTheOtherAccountAfterAYes:
         savings = asked.open()
         asked.plan(savings)
 
-        asked.pay(3, (savings, True), side_days=(
-            SideDay(savings.id, an_observed_day(asked.day(2))),
-        ))
+        asked.pay(3, (savings, True))
+        asked.shows(savings, 2, "200.00")
 
         assert asked.reads(asked.checking, -1, 0) == [_THOUSAND, _LESS_IT]
 
@@ -756,7 +763,7 @@ class TestWhatItRefuses:
 
         with asked.held(0):
             transfer_service.update_transfer(
-                asked.transfer.id, asked.transfer.user_id, figure=typed(Decimal("200.00")),
+                asked.transfer.id, asked.transfer.user_id, figure=Decimal("200.00"),
                 side_days=(SideDay(asked.checking.id, an_entered_day(asked.day(0))),),
             )
         db.session.commit()

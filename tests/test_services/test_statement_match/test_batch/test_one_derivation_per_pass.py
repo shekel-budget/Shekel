@@ -34,11 +34,8 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
         """The same row, twice in one pass.
 
         ``propose`` partitions its rows, so the screen cannot produce this --
-        but a crafted submission can, and ``uq_statement_match_members_
-        entry`` -- the row's one payment, since plan step
-        ``credit_card:CC-5-4a-2`` dropped the row column's own index -- would
-        answer it with an ``IntegrityError`` after the first item had already
-        moved a day.
+        but a crafted submission can.  A record says which match it is in, so a
+        second match would take the payment out of the first.
         """
         with app.app_context():
             statement = an_import(seed_user)
@@ -56,8 +53,8 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
             )
 
             outcome = _batch(seed_user, matches=[
-                _match(seed_user, lines=[first], transactions=[row]),
-                _match(seed_user, lines=[second], transactions=[row]),
+                _match(seed_user, line=first, transactions=[row]),
+                _match(seed_user, line=second, transactions=[row]),
             ])
 
             assert outcome.applied_count == 1
@@ -95,7 +92,7 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
             outcome = _batch(
                 seed_user,
                 matches=[_match(
-                    seed_user, lines=[matched_line], transactions=[envelope],
+                    seed_user, line=matched_line, transactions=[envelope],
                 )],
                 creations=[_creation(
                     swipe, transaction_id=envelope.id,
@@ -162,9 +159,9 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
             )
 
             outcome = _batch(seed_user, matches=[
-                _match(seed_user, lines=[child_line], entries=[purchase]),
+                _match(seed_user, line=child_line, entries=[purchase]),
                 _match(
-                    seed_user, lines=[parent_line], transactions=[envelope],
+                    seed_user, line=parent_line, transactions=[envelope],
                 ),
             ])
 
@@ -214,9 +211,9 @@ class TestOneDerivationStAYSCorrectAcrossThePass:
 
             outcome = _batch(seed_user, matches=[
                 _match(
-                    seed_user, lines=[parent_line], transactions=[envelope],
+                    seed_user, line=parent_line, transactions=[envelope],
                 ),
-                _match(seed_user, lines=[child_line], entries=[purchase]),
+                _match(seed_user, line=child_line, entries=[purchase]),
             ])
 
             assert outcome.applied_count == 1
@@ -252,7 +249,7 @@ class TestTheScopeIsDerivedONCE:
                     status=StatusEnum.DONE, settled_on=day,
                 )
                 items.append(_match(
-                    seed_user, lines=[line], transactions=[row],
+                    seed_user, line=line, transactions=[row],
                 ))
 
             # **The counter goes in AFTER the fixture is staged**, and that is
@@ -311,10 +308,7 @@ def test_a_scope_serves_the_screen_and_the_doors_alike(app, seed_user):
             incomes=(),
             skips=(),
             matches=(MatchSubmission(
-                lines=frozenset(
-                    statement_match.as_reviewed_line(bank)
-                    for bank in proposal.lines
-                ),
+                line=statement_match.as_reviewed_line(proposal.line),
                 rows=frozenset(
                     statement_match.as_reviewed(row) for row in proposal.rows
                 ),
@@ -410,7 +404,7 @@ class TestThePassHoldsONEAmountBasis:
                     seed_user, name=f"Bill {index}", amount=f"{100 + index}.00",
                 )
                 items.append(_match(
-                    seed_user, lines=[line], transactions=[row],
+                    seed_user, line=line, transactions=[row],
                 ))
 
             built = count_amount_bases(monkeypatch)

@@ -1,11 +1,14 @@
 """What no key can hold of money that moved, each asked by a trigger as a save ends.
 
 The keys of :mod:`app.models.financial_event` hold everything one row can be held to by another:
-whose money it is, which accounts it touched, that a deleted plan holds none.  Four rules read
+whose money it is, which accounts it touched, that a deleted plan holds none.  Five rules read
 several rows at once, so they are here:
 
 * money that moved is for some plan;
 * it has some day: one its owner said, or one a bank line or a typed balance gives;
+* a transfer that holds money is marked Paid.  One that is not is still planned, and its money
+  would count twice.  Nothing holds a plan row to this: its money under an open plan is a
+  purchase, which its budget is counted less;
 * money of one account was not spent after a day its owner says that account paid it by.  A
   transfer is not held to it, since its owner may know one account's day better than the
   other's, and neither is a bank line's day: a line can post before the day he typed, and the
@@ -43,6 +46,8 @@ _MATCHES_TABLE = "budget.statement_matches"
 
 _LINES_TABLE = "budget.bank_statement_lines"
 
+_TRANSFERS_TABLE = "budget.transfers"
+
 _HOLDS_FUNCTION = "budget.assert_event_holds"
 
 _LINES_AGREE_FUNCTION = "budget.assert_transfer_lines_agree"
@@ -57,19 +62,22 @@ RETURNS TRIGGER AS $$
 DECLARE
     v_event_id INTEGER;
     v_occurred_on DATE;
-    v_is_transfer BOOLEAN;
+    v_transfer_id INTEGER;
     v_stated_on DATE;
 BEGIN
     IF TG_TABLE_NAME = 'financial_events' THEN
         v_event_id := NEW.id;
-    ELSIF TG_OP = 'DELETE' THEN
+    ELSIF TG_TABLE_NAME = 'transfers' THEN
+        SELECT id INTO v_event_id FROM {_EVENTS_TABLE} WHERE transfer_id = NEW.id;
+    ELSIF TG_TABLE_NAME = 'financial_event_shares' THEN
+        -- The event it left: one that gains a share breaks nothing asked here.
         v_event_id := OLD.event_id;
     ELSE
         v_event_id := NEW.event_id;
     END IF;
 
     -- Gone, and its sides and shares with it.
-    SELECT occurred_on, is_transfer INTO v_occurred_on, v_is_transfer
+    SELECT occurred_on, transfer_id INTO v_occurred_on, v_transfer_id
       FROM {_EVENTS_TABLE} WHERE id = v_event_id;
     IF NOT FOUND THEN
         RETURN NULL;
@@ -77,8 +85,7 @@ BEGIN
 
     IF NOT EXISTS (SELECT 1 FROM {_SHARES_TABLE} WHERE event_id = v_event_id) THEN
         RAISE EXCEPTION 'money that moved (event %) is for no plan', v_event_id
-            USING ERRCODE = 'check_violation',
-                  CONSTRAINT = 'ck_financial_events_has_a_share';
+            USING CONSTRAINT = 'ck_financial_events_has_a_share';
     END IF;
 
     IF v_occurred_on IS NULL AND NOT EXISTS (
@@ -89,11 +96,20 @@ BEGIN
         RAISE EXCEPTION
             'money that moved (event %) has no day: nobody said one, and no bank line or '
             'typed balance gives one', v_event_id
-            USING ERRCODE = 'check_violation',
-                  CONSTRAINT = 'ck_financial_events_knows_a_day';
+            USING CONSTRAINT = 'ck_financial_events_knows_a_day';
     END IF;
 
-    IF v_is_transfer THEN
+    IF v_transfer_id IS NOT NULL THEN
+        IF NOT EXISTS (
+            SELECT 1 FROM {_TRANSFERS_TABLE} AS transfer
+              JOIN ref.statuses AS status ON status.id = transfer.status_id
+             WHERE transfer.id = v_transfer_id AND status.is_settled
+        ) THEN
+            RAISE EXCEPTION
+                'transfer % is not marked Paid but holds money that moved (event %)',
+                v_transfer_id, v_event_id
+                USING CONSTRAINT = 'ck_financial_events_transfer_is_paid';
+        END IF;
         RETURN NULL;
     END IF;
     SELECT MIN({SIDE_STATED_DAY_FUNCTION}(id)) INTO v_stated_on
@@ -102,8 +118,7 @@ BEGIN
         RAISE EXCEPTION
             'money that moved (event %) was spent on % and is said to have left its account '
             'by %, before that', v_event_id, v_occurred_on, v_stated_on
-            USING ERRCODE = 'check_violation',
-                  CONSTRAINT = 'ck_financial_events_spent_by_its_stated_day';
+            USING CONSTRAINT = 'ck_financial_events_spent_by_its_stated_day';
     END IF;
     RETURN NULL;
 END;
@@ -149,8 +164,7 @@ BEGIN
         RAISE EXCEPTION
             'the bank lines matched to the two accounts of one transfer (event %) are of two '
             'amounts', v_event_id
-            USING ERRCODE = 'check_violation',
-                  CONSTRAINT = 'ck_financial_events_transfer_lines_agree';
+            USING CONSTRAINT = 'ck_financial_events_transfer_lines_agree';
     END IF;
     RETURN NULL;
 END;
@@ -170,6 +184,7 @@ _TRIGGERS = (
         _HOLDS_FUNCTION,
     ),
     (_HOLDS_TRIGGER, _SHARES_TABLE, "DELETE OR UPDATE OF event_id", _HOLDS_FUNCTION),
+    (_HOLDS_TRIGGER, _TRANSFERS_TABLE, "UPDATE OF status_id", _HOLDS_FUNCTION),
     (
         _LINES_AGREE_TRIGGER, _MATCHES_TABLE,
         "INSERT OR UPDATE OF bank_line_id, rest_event_id", _LINES_AGREE_FUNCTION,

@@ -12,14 +12,13 @@ from datetime import timedelta
 from decimal import Decimal
 
 from app.extensions import db
-from app.models.transaction_entry import TransactionEntry
 # The account walk's framing is package-private in the worked-out ledger, the
 # read's own composition over each account's walk (task#3155 deleted
 # its account door); these cases reach it by name, as ``test_the_target_rules.py``
 # reaches the account half's rules, rather than asking for a re-export that would
 # exist only for a test.
 from app.utils.dates import display_today, to_display_date
-from app.services import entry_service
+from app.services import entry_service, money_writer
 from tests._events import bought, payment_of, reopened
 from tests._ledger_reads import records_corrections
 from tests._test_helpers import (
@@ -324,7 +323,7 @@ class TestTheAccountWalk:
                 savings, "900.00", _PINNED_OPENING_AT + timedelta(days=50),
             )
             # Written here: off a card, the list a balance opens offers no side already dated.
-            income_record.reconciled_by_id = later_savings.id
+            money_writer.in_balance([income_record.id], later_savings.id)
             db.session.commit()
 
             checking_corrections = (
@@ -337,7 +336,7 @@ class TestTheAccountWalk:
 
         Plan step X-f3b (ruling **R-FM**) gave the posted walk a FOURTH source
         loader, the only one whose rows carried a link the parent cannot
-        supply: a still-PROJECTED envelope has no ``reconciled_by_id`` of its
+        supply: a still-PROJECTED envelope is in no balance of its
         own, so a loader reading the parent would have answered ``None`` for
         every purchase and the record would have decided nothing here while
         deciding on the read side.  The walk reads the records since
@@ -388,7 +387,7 @@ class TestTheAccountWalk:
             )
 
             # Written here: off a card, the list a balance opens offers no purchase already dated.
-            db.session.get(TransactionEntry, made.ref).reconciled_by_id = governing.id
+            money_writer.in_balance([made.ref], governing.id)
             db.session.commit()
 
             corrections = records_corrections(checking.id, scenario_id)

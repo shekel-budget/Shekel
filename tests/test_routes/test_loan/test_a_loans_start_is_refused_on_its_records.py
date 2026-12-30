@@ -47,7 +47,7 @@ from tests._test_helpers import (
     create_account_via_service,
     create_settled_transfer,
     make_cadence_rule,
-    match_two_lines,
+    match_a_line,
     state_template_price,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
@@ -259,10 +259,9 @@ class TestALoansStartIsRefusedOnItsRecords:
     def test_a_start_on_or_after_a_matched_line_is_refused_whole(self, auth_client, seed_user):
         """A bank line matched on Feb 19 bounds the start as a payment would.
 
-        FIRING CONTROL for the second bound: the account records no settled
-        movement, so the movement bound returns without counting anything,
-        and the two matched lines (Feb 19 and Mar 3) sit either side of the
-        origination.  The match is built raw (``match_two_lines``) because no
+        FIRING CONTROL for the second bound: nobody gave the matched money a
+        bank day, so the movement bound returns without counting anything.
+        The match is built raw (``match_a_line``) because no
         door builds one on an amortizing account: the reconcile pages refuse
         a loan.  The database counts the state anyway, so the door has to
         refuse it first.  ``seed_periods`` (by mark) gives the owner the
@@ -272,10 +271,7 @@ class TestALoansStartIsRefusedOnItsRecords:
         """
         early = date(2026, 2, 19)
         account = _unconfigured_loan(seed_user, "Matched Before It Started")
-        match_two_lines(
-            seed_user, account,
-            early, early + timedelta(days=12),
-        )
+        match_a_line(seed_user, account, early)
         assert earliest_recorded_movement_day(account.id) is None, (
             "this case isolates the MATCHED-LINE bound; a movement would make "
             "the bound before it answer first"

@@ -380,12 +380,12 @@ def _in_scope(
     ruling#4121): the reader's one set ask loads it for every offered
     leg, and each settle the writer runs loads its own transfer's.  This
     loader applied the transfer pricing options until that step.  **The
-    writer's narrowing also loads every ticked leg's
-    records**, both sides of every transfer in ONE statement
+    writer's narrowing also loads what moved for every ticked
+    transfer** in ONE statement
     (``transfer_legs.preload_side_records``, **ruling#2136**): each
-    settle reads its pair's (``transfer_legs.transfer_sides``, behind
-    ``settle_transfer``), which then finds both lists loaded, where each
-    settle fetched its own pair, one statement per ticked transfer.  The
+    settle reads its own (``transfer_legs.transfer_sides``, behind
+    ``settle_transfer``), which then finds it loaded, where each
+    settle fetched its own, one statement per ticked transfer.  The
     reader reads no record, so it fetches none.
 
     Args:

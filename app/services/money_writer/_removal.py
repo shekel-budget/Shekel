@@ -59,21 +59,24 @@ def _take_off_its_transfer(event: FinancialEvent, *, leaves: bool) -> None:
     that is the balance the account was opened with (step#7251): one about a balance typed
     since goes with the payment, since no page of an unpaid transfer shows it.
 
+    **The transfer lets go of its event last**, so the delete is the next thing done: the
+    account's opening is read from the database, and a read in between saves an event that
+    names no transfer, which the table refuses.
+
     Args:
         event: The event about to be deleted.
         leaves: Whether the caller deletes the transfer too.
     """
     transfer = event.transfer
+    if not leaves:
+        for side in event.sides:
+            said = side.after_balance_id
+            if side.to_transfer_id is not None:
+                transfer.after_balance_id = said
+            elif said is not None and said == account_opening_fact(side.account_id).balance_id:
+                transfer.paying_after_balance_id = said
+        raise_plans_version(transfer)
     transfer.event = None
-    if leaves:
-        return
-    for side in event.sides:
-        said = side.after_balance_id
-        if side.to_transfer_id is not None:
-            transfer.after_balance_id = said
-        elif said is not None and said == account_opening_fact(side.account_id).balance_id:
-            transfer.paying_after_balance_id = said
-    raise_plans_version(transfer)
 
 
 def _take_off_its_plan(

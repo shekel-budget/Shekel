@@ -22,7 +22,7 @@ from app.services import entry_service, transaction_service
 from app.services.row_valuation import settled_figure
 from app.utils.dates import day_with_year_if_not_this
 from tests._events import Kind, event_of, payment_of, purchases_of
-from tests._test_helpers import one_off_row_of, typed, leftover_answer_for
+from tests._test_helpers import one_off_row_of, leftover_answer_for
 
 
 def _groceries(seed_user, period):
@@ -65,7 +65,7 @@ def test_a_figure_typed_over_purchases_is_refused_and_so_is_tracking_off(
         entry_service.create_entry(
             row.id, seed_user["user"].id,
             entry_service.EntryDetails(
-                figure=typed(Decimal("40.00")), description="Kroger",
+                figure=Decimal("40.00"), description="Kroger",
                 purchased_on=seed_periods[0].start_date,
             ),
         )

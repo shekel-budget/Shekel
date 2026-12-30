@@ -1,7 +1,7 @@
 """an item says whether its owner pays it by hand
 
 Revision ID: c7d41f0a9b36
-Revises: d3b8f1a6c274
+Revises: 3c7f0e5b91ad
 Create Date: 2026-12-30
 
 step#7066, task#7635 (ruling#7664, ruling#7694, ruling#7700)::
@@ -30,7 +30,7 @@ revision = "c7d41f0a9b36"
 # ``dev``'s newest when this was written, 2026-12-30 (one head).  Another lane landing a
 # revision first makes two heads, which git merges cleanly and ``flask db upgrade`` refuses:
 # re-point this at the measured head as the last edit before the pull request.
-down_revision = "d3b8f1a6c274"
+down_revision = "3c7f0e5b91ad"
 branch_labels = None
 depends_on = None
 

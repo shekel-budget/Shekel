@@ -6,7 +6,8 @@ each a regression case here, the Medicare surtax threshold both ways round,
 and the year's Medicare count adding the wages each paycheck's charge stands
 for (ruling#5485).  Each stub records its year to date, so the year's count
 starts from the employer's figures (``test_the_printed_year_to_date`` states
-the rule).
+the rule).  Health's year to date, which such a stub must record too
+(step#7663), is its ``$200.00`` a paycheck so far; no figure here reads it.
 
 **The made-up law** is the package's: federal ``$0.00``, 5% North Carolina in
 2026 and 4% in 2027, Social Security 6.2% on a ``$176,100.00`` base and
@@ -124,6 +125,7 @@ class TestTheThreeReproductions:
         )
         record_test_pay_stub_year_to_date(
             stub, "190000.00", _taxes("0.00", "8880.00", "10918.20", "2755.00"),
+            {owner["health"]: "5200.00"},
         )
         db.session.commit()
         assert _taxes_of(owner, (date(2026, 12, 18),))[0].social_security == Decimal("0.00")
@@ -211,6 +213,7 @@ class TestTheCountStartsWhicheverStubPrices:
         )
         record_test_pay_stub_year_to_date(
             first, "3060.00", _taxes("0.00", "143.00", "189.72", "44.37"),
+            {owner["health"]: "200.00"},
         )
         health_only = add_test_pay_stub(
             owner["profile"], date(2026, 11, 6), "3000.00",
@@ -219,6 +222,7 @@ class TestTheCountStartsWhicheverStubPrices:
         )
         record_test_pay_stub_year_to_date(
             health_only, "174000.00", _taxes("0.00", "8600.00", "10788.00", "2523.00"),
+            {owner["health"]: "4600.00"},
         )
         db.session.commit()
         november, december = _taxes_of(owner, (date(2026, 11, 20), date(2026, 12, 4)))
@@ -253,6 +257,7 @@ class TestTheMedicareThresholdBothWaysRound:
         )
         record_test_pay_stub_year_to_date(
             stub, "250000.00", _taxes("0.00", "11700.00", "10918.20", "4075.00"),
+            {owner["health"]: "5200.00"},
         )
         db.session.commit()
         assert _taxes_of(owner, (date(2026, 12, 18),))[0].medicare == Decimal("71.91")

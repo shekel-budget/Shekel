@@ -185,11 +185,13 @@ class TestTheDomainIsTheDatabases:
 
         The ruling's own words for why (round 4): "Every column is required, so
         a row that is two things at once or a duplicate can't exist."  The one
-        exception in a child table is a tax's year-to-date figure, and on the
-        stub its year-to-date gross: nullable for the stubs saved before the
-        two existed and for those alone (step#2637, ruling#5249, which
-        requires them on every save).  Read from the live catalogue, so a
-        nullable column added later fails here.
+        exception in each child table is its year-to-date figure, and on the
+        stub its year-to-date gross.  The gross's and a tax's are nullable for
+        the stubs saved before the two existed and for those alone (step#2637,
+        ruling#5249, which requires them on every save); a line's and a
+        one-off's for those saved before THEY existed, and for a row of no
+        pre-tax kind, of which none is asked (step#7663, ruling#7701).  Read
+        from the live catalogue, so a nullable column added later fails here.
         """
         with app.app_context():
             nullable = db.session.execute(sqlalchemy.text(
@@ -200,6 +202,8 @@ class TestTheDomainIsTheDatabases:
                 "ORDER BY table_name, column_name"
             )).all()
             assert [tuple(row) for row in nullable] == [
+                ("pay_stub_line_amounts", "ytd_amount"),
+                ("pay_stub_one_offs", "ytd_amount"),
                 ("pay_stub_withholdings", "ytd_amount"),
                 ("pay_stubs", "notes"),
                 ("pay_stubs", "ytd_gross"),
@@ -263,9 +267,8 @@ class TestTheDomainIsTheDatabases:
         """Every CHECK's SQL on each model equals the migrations', by name.
 
         Compared as a MAPPING per table, so a CHECK added on one side and not
-        the other is a failure too.  Two revisions state them: the one that
-        made the tables, and the year-to-date column's (step#2637), which adds
-        one CHECK to ``pay_stubs`` and one to ``pay_stub_withholdings``.
+        the other is a failure too.  Three revisions state them
+        (:func:`~._helpers._stated_checks`).
         """
         with app.app_context():
             for table, model in _MODELS.items():

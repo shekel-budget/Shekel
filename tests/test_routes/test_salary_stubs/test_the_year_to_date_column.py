@@ -4,13 +4,14 @@ Each year-to-date box sits beside the figure the stub prints it beside: a
 tax's beside the tax, the gross's beside the printed gross.  A refusal files
 under the box it is about and keeps what was typed; a saved stub's page fills
 the five boxes from what it records, and a stub saved before the column says
-it has none until its next save, which must supply them (ruling#5249).
+it has none until its next save, which must supply them (ruling#5249).  The
+pre-tax deductions' boxes (step#7663) are graded in
+``test_the_deductions_year_to_date.py``.
 
 The figures are the service suite's worked example: a year-to-date gross of
 ``$20,997.34`` and Medicare's ``$294.00``.
 """
 
-import re
 from html import unescape
 
 from app import ref_cache
@@ -19,31 +20,19 @@ from app.extensions import db
 from app.models.pay_stub import PayStub
 from tests._test_helpers import empty_pay_stub_year_to_date
 
-from ._helpers import _payload, _record, _stub, _tax_field, _ytd_field
+from ._helpers import (
+    _control,
+    _control_order,
+    _feedback_after,
+    _payload,
+    _record,
+    _stub,
+    _tax_field,
+    _ytd_field,
+)
 
 #: The note a saved stub's page shows while it records no year-to-date figure.
 _NONE_YET = "This stub's year-to-date figures aren't entered yet."
-
-
-def _control_order(html: str) -> list[str]:
-    """The stub form's control names in the order the page renders them, CSRF excepted."""
-    start = html.index('<form method="POST"\n          action="/salary/')
-    form = html[start:html.index("</form>", start)]
-    return [name for name in re.findall(r'name="([^"]+)"', form) if name != "csrf_token"]
-
-
-def _control(html: str, name: str) -> str:
-    """The rendered ``<input>`` named *name*, up to its closing bracket."""
-    tail = html[html.index(f'name="{name}"'):]
-    return tail[:tail.index(">")]
-
-
-def _feedback_after(html: str, name: str) -> str:
-    """The text of the first invalid-feedback block after the control named *name*."""
-    tail = html[html.index(f'name="{name}"'):]
-    tail = tail[tail.index('<div class="invalid-feedback">'):]
-    text_start = len('<div class="invalid-feedback">')
-    return " ".join(unescape(tail[text_start:tail.index("</div>")]).split())
 
 
 class TestEachBoxSitsBesideItsFigure:

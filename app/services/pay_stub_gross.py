@@ -36,11 +36,11 @@ from typing import TYPE_CHECKING
 
 from app import ref_cache
 from app.enums import PaycheckLineKindEnum
+from app.services.pay_stub_figures import PrintedTotals
 from app.services.paycheck_line_kinds import LABELS
 from app.utils.money import ZERO
 
 if TYPE_CHECKING:
-    from app.services.pay_stub_service import PrintedTotals
     from app.services.paycheck_calculator import StubTotals
 
 

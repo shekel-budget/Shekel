@@ -89,7 +89,7 @@ class PayStubSchema(BaseSchema):
 
 
 class PayStubFigureSchema(BaseSchema):
-    """Validates ONE stub figure: a paycheck line's amount, or a tax's or its year to date.
+    """Validates ONE stub figure: a paycheck line's or a tax's amount, or its year to date.
 
     ``$0.00`` is a real figure (a federal line fully offset by credits), so
     the bound is ``>= 0`` like the three child tables' CHECKs.
@@ -119,10 +119,17 @@ class PayStubOneOffSchema(PayStubFigureSchema):
 
     Fork 8b, "Keep it as a one-off".  The name is stored trimmed; a blank one
     is refused here as the table refuses it (``ck_pay_stub_one_offs_name_not_blank``).
+    ``ytd_amount``, a pre-tax one-off's year to date (step#7663), loads as
+    ``None`` when blank, because whether it may be is the service's refusal
+    (:mod:`app.services.pay_stub_year_to_date`).
     """
 
     name = fields.String(required=True, validate=validate.Length(min=1, max=200))
     paycheck_line_kind_id = RowId(required=True)
+    ytd_amount = fields.Decimal(
+        allow_none=True, places=2, as_string=True,
+        validate=_NON_NEGATIVE_MONETARY,
+    )
 
     @pre_load
     def trim_name(self, data, **_kwargs):

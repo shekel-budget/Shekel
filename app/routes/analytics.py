@@ -232,8 +232,10 @@ def taxes_tab():
     one tax year: the refund hero band with rate/timing chips, the
     year-to-date card (each job's measured figures, linked to the pay stub
     they were read from, step#2637), the assumptions card, the derivation
-    ledger, the hybrid W-2 preview, and the Schedule A check.  A user with
-    no baseline scenario or no active salary profile gets the empty state.
+    ledger, the hybrid W-2 preview, and the Schedule A check.  A year with a
+    paycheck missing gets the year-to-date card alone, with why and the pay
+    stub that would answer it (step#7663, ruling#7705).  A user with no
+    active salary profile gets the empty state.
 
     Query parameters:
         year: Tax year (default: the display-timezone current year),
@@ -273,20 +275,15 @@ def taxes_tab():
         calendar_for(current_user.id), today.year,
     )
 
-    if report is None:
-        return render_template(
-            "analytics/_taxes.html",
-            report=None,
-            year=year,
-            available_years=available_years,
-        )
-
     return render_template(
         "analytics/_taxes.html",
         report=report,
         year=year,
         available_years=available_years,
-        display=analytics_view.build_taxes_display(report),
+        display=(
+            analytics_view.build_taxes_display(report)
+            if isinstance(report, tax_report_service.TaxReport) else None
+        ),
     )
 
 

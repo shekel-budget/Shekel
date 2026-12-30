@@ -10,8 +10,13 @@ from app import ref_cache
 from app.enums import PaycheckLineKindEnum, WithholdingKindEnum
 from app.extensions import db
 from app.models.pay_stub import PayStub
+from app.models.paycheck_line import PaycheckLine
 from app.services import pay_stub_service
-from tests._test_helpers import make_flat_paycheck_line, make_salary_profile
+from tests._test_helpers import (
+    make_flat_paycheck_line,
+    make_line_cadence_rule,
+    make_salary_profile,
+)
 
 from ._helpers import _PAYDAY, _tax_field, _payload, _record, _stub, _stub_on, _field_names
 
@@ -42,15 +47,28 @@ class TestTheEntryFlow:
         assert b"2026-04-10 has not been paid yet." in response.data
 
     def test_a_free_payday_lists_the_lines_the_app_takes_first(self, auth_client, world):
-        """03-27: Dental (a month's first paycheck only) is under the other lines."""
+        """03-27: Phone, a month's first paycheck only here, is under the other lines.
+
+        The three pre-tax lines come before both groups (ruling#7701), Dental,
+        which 03-27 does not take either, among them.
+        """
+        make_line_cadence_rule(db.session.get(PaycheckLine, world["lines"]["phone"]), 12)
+        db.session.commit()
         response = auth_client.get(
             f"/salary/{world['profile_id']}/stubs/new?payday={_PAYDAY}",
         )
         assert response.status_code == 200
         html = response.data.decode()
-        taken, others = html.split("Your other paycheck lines")
-        assert "Health Insurance" in taken and "Dental" not in taken
-        assert "Dental" in others
+        pre_tax, rest = html.split("Your other paycheck lines on this payday")
+        taken, others = rest.split("Your other paycheck lines the app does not take that day (1)")
+        for name, group in (
+            ("Health Insurance", pre_tax), ("Vision", pre_tax), ("Dental", pre_tax),
+            ("Roth IRA", taken), ("Phone Allowance", others),
+        ):
+            label = f'class="form-label">{name}</label>'
+            assert [label in part for part in (pre_tax, taken, others)] == [
+                part is group for part in (pre_tax, taken, others)
+            ], name
 
     def test_the_payload_is_the_form_the_template_emits(self, auth_client, world):
         """Every name the rendered form carries, and no other, is posted."""

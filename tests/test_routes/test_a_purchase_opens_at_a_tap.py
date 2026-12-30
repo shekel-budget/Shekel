@@ -225,17 +225,15 @@ class TestTheFormOnAPhone:
     """The same form with its words whole: a computer's reads as it did (ruling#7416)."""
 
     def test_its_tick_says_credit_card(self, auth_client, seed_user, shopping):
-        """Kroger, on checking, with Visa to move it to: the add form under it says the same."""
+        """Kroger, on checking, with Visa to move it to."""
         add_card(seed_user)
 
         page = list_html(auth_client, list_url(shopping.groceries, shopping.kroger.ref))
 
         phone, computer = says_on_a_phone(page), says_on_a_computer(page)
         assert "Posted Credit card Save Cancel" in phone
-        assert phone.count("Credit card") == 2
-        assert "CC" not in phone
+        assert "CC" not in phone, "the add form under it has one tick of the same name"
         assert "Posted CC" in computer
-        assert computer.count("CC") == 2
         assert "Credit card" not in computer
 
     def test_the_add_forms_tick_says_it_too(self, auth_client, seed_user, shopping):

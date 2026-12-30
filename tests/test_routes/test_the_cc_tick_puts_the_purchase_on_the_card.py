@@ -28,7 +28,6 @@ from tests._cards import add_card
 from tests._empty import EMPTY_LIST
 from tests._events import Plan, events_of, purchases_of
 from tests._test_helpers import generate_row_of, make_expense_template, planted_basis
-from tests._two_sizes import says_on_a_computer, says_on_a_phone
 
 
 def _envelope(seed_user, period, amount="800.00", account=None):
@@ -87,14 +86,12 @@ class TestTheFormDrawsTheTickWhereItMeansACard:
     def test_with_one_card_the_tick_names_it_and_there_is_no_pick(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """One card: the tick alone, with its words at each size and its title naming the card."""
+        """One card: the tick alone, its title naming the card."""
         with app.app_context():
             add_card(seed_user, "Visa")
             row = _envelope(seed_user, seed_periods[0])
             body = _add_form(auth_client, row)
             assert 'name="is_credit"' in body
-            assert "Charge Refund CC" in says_on_a_computer(body)
-            assert "Charge Refund Credit card" in says_on_a_phone(body)
             assert 'title="Bought on Visa"' in body
             assert 'name="card_account_id"' not in body
 

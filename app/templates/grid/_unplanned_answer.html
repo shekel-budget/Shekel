@@ -28,6 +28,13 @@ It counts against {{ _whole(there) }}, which is closed.
 Later balances fall by all of it. Nothing is left of {{ _whole(there) }}.
 {%- elif said.comes_to is none -%}
 Later balances fall only by what {{ _found(there) }} doesn't cover.
+{%- elif said.came_back_at_once > 0 and there.is_open -%}
+Later balances rose by {% if said.came_back_into_it == 0 %}all {% endif %}{{ money(said.came_back_at_once) }}. Without it, {{ _whole(there) }} is {{ money(there.over) }} over.
+{%- if said.came_back_into_it > 0 %} The other {{ money(said.came_back_into_it) }} is left in it.{% endif %}
+{%- elif said.came_back_into_it > 0 and said.came_back_at_once > 0 -%}
+It made up the {{ money(there.over) }} that went past {{ _whole(there) }}, and added {{ money(said.came_back_into_it) }} to it.
+{%- elif said.came_back_at_once > 0 -%}
+It made up {{ money(said.came_back) }} of the {{ money(there.over) }} that went past {{ _whole(there) }}.
 {%- elif said.came_back > 0 -%}
 It added {{ money(said.came_back) }} to {{ _whole(there) }}{{ ", so later balances don't rise yet" if there.is_open }}.
 {%- elif said.comes_to == 0 -%}

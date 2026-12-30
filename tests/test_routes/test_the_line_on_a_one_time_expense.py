@@ -258,6 +258,51 @@ def test_what_a_refund_does(auth_client, seed_user, unplanned, is_closed, says):
     assert line.offers[OneTimeAnswerEnum.ON_TOP] == f"On top of Unplanned {on_top}"
 
 
+@pytest.mark.parametrize("order_and_close, says", [
+    # 464.81 - 350 = $114.81 over without it, and 114.81 - 34.40 = $80.41 over with it.
+    pytest.param(
+        ("464.81", False),
+        "Later balances rose by all $34.40. Without it, {day}'s $350.00 is $114.81 over.",
+        id="over by more",
+    ),
+    # 370 - 350 = $20.00 over without it, and 34.40 - 20 = $14.40 is left.
+    pytest.param(
+        ("370.00", False),
+        "Later balances rose by $20.00. Without it, {day}'s $350.00 is $20.00 over. The other "
+        "$14.40 is left in it.",
+        id="over by less",
+    ),
+    pytest.param(
+        ("464.81", True), "It made up $34.40 of the $114.81 that went past {day}'s $350.00.",
+        id="over by more, and closed since",
+    ),
+    pytest.param(
+        ("370.00", True),
+        "It made up the $20.00 that went past {day}'s $350.00, and added $14.40 to it.",
+        id="over by less, and closed since",
+    ),
+])
+def test_what_a_refund_does_where_the_money_is_over(
+    auth_client, seed_user, unplanned, order_and_close, says,
+):
+    """It lowers how far over it is first, which later balances had fallen by.
+
+    Beside an order at the first of *order_and_close*, the money closed since where the
+    second says so.
+    """
+    others, is_closed = order_and_close
+    bought_once(seed_user, unplanned.pay_period, "Order", planned=others)
+    row = bought_once(seed_user, unplanned.pay_period, "Boots back", "-34.40")
+    paid(row)
+    if is_closed:
+        paid(unplanned)
+    db.session.commit()
+
+    line = _line(bills_popup(auth_client, row))
+
+    assert line.in_view == f"Comes out of Unplanned {says.format(day=_day(unplanned))}"
+
+
 class TestItsPopup:
     """The line on an expense's own popup, planned or paid."""
 

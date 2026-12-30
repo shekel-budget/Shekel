@@ -6,7 +6,6 @@ Every figure is worked by hand in the case that asserts it, from that $350.00 an
 $1,000.00.
 """
 
-from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -16,7 +15,7 @@ from app.enums import LeftoverAnswerEnum, OneTimeAnswerEnum, TxnTypeEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import carry_forward_service, status_seam
-from app.services.balance_at import BalanceContext, balance_at
+from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import (
     carried_on,
     comes_out_of_set_aside,
@@ -38,14 +37,13 @@ from tests._test_helpers import (
     cancelled_by_hand,
     capture_sql_statements,
     generate_row_of,
-    last_covered_day,
     make_every_period_rule,
     money_of,
     one_off_row_of,
     priced_alone,
     resolved_amount,
 )
-from tests._unplanned import bought_once, set_aside
+from tests._unplanned import bought_once, checking_after, set_aside
 
 #: What an expense that took nothing leaves: all of the $350.00.
 _ALL_OF_IT = (Decimal("0"), Decimal("350.00"))
@@ -64,15 +62,6 @@ def _comes_out(row):
     return comes_out_of_set_aside(
         db.session.get(Transaction, row.id),
         BalanceContext.build(row.user_id).amounts(),
-    )
-
-
-def _checking_after(seed_user, period):
-    """What checking comes to as the paycheck after *period* begins, all planned money counted."""
-    next_payday = last_covered_day(period) + timedelta(days=1)
-    db.session.expire_all()
-    return balance_at(
-        seed_user["account"], BalanceContext.build(seed_user["user"].id), next_payday,
     )
 
 
@@ -228,16 +217,16 @@ class TestTheBalance:
 
     def test_buying_what_it_was_for_moves_nothing(self, seed_user, unplanned):
         """1000 - 350 = $650.00 before the $80.00 order, 1000 - 80 - 270 with it, and paid."""
-        assert _checking_after(seed_user, unplanned.pay_period) == Decimal("650.00")
+        assert checking_after(seed_user, unplanned.pay_period) == Decimal("650.00")
 
         order = bought_once(
             seed_user, unplanned.pay_period, "Order", planned="80.00", is_envelope=False,
         )
-        assert _checking_after(seed_user, unplanned.pay_period) == Decimal("650.00")
+        assert checking_after(seed_user, unplanned.pay_period) == Decimal("650.00")
 
         paid(order)
         db.session.commit()
-        assert _checking_after(seed_user, unplanned.pay_period) == Decimal("650.00")
+        assert checking_after(seed_user, unplanned.pay_period) == Decimal("650.00")
 
     def test_one_on_top_of_it_lowers_it(self, seed_user, unplanned):
         """1000 - 350 - 80 = $570.00."""
@@ -246,7 +235,7 @@ class TestTheBalance:
             answer=OneTimeAnswerEnum.ON_TOP,
         )
 
-        assert _checking_after(seed_user, unplanned.pay_period) == Decimal("570.00")
+        assert checking_after(seed_user, unplanned.pay_period) == Decimal("570.00")
 
     def test_more_than_was_set_aside_lowers_it_by_the_rest(self, seed_user, unplanned):
         """A $400.00 repair is $50.00 past the $350.00: 1000 - 400 = $600.00."""
@@ -254,7 +243,7 @@ class TestTheBalance:
             seed_user, unplanned.pay_period, "Repair", planned="400.00", is_envelope=False,
         )
 
-        assert _checking_after(seed_user, unplanned.pay_period) == Decimal("600.00")
+        assert checking_after(seed_user, unplanned.pay_period) == Decimal("600.00")
 
     @pytest.mark.parametrize("is_apart", [True, False])
     def test_a_refund_gives_back_the_same_however_it_is_written(
@@ -274,7 +263,7 @@ class TestTheBalance:
         db.session.commit()
 
         assert _taken_and_left(unplanned) == (Decimal("120.00"), Decimal("230.00"))
-        assert _checking_after(seed_user, period) == Decimal("650.00")
+        assert checking_after(seed_user, period) == Decimal("650.00")
 
     @pytest.mark.parametrize("answer, checking", [
         # 1000 + 34.40 in checking, and 350 + 34.40 held.
@@ -289,7 +278,7 @@ class TestTheBalance:
         paid(bought_once(seed_user, unplanned.pay_period, "Refund", "-34.40", answer=answer))
         db.session.commit()
 
-        assert _checking_after(seed_user, unplanned.pay_period) == Decimal(checking)
+        assert checking_after(seed_user, unplanned.pay_period) == Decimal(checking)
 
     def test_one_on_a_card_lowers_nothing_until_the_card_is_paid(
         self, seed_user, unplanned,
@@ -300,7 +289,7 @@ class TestTheBalance:
             account=add_card(seed_user), is_envelope=False,
         )
 
-        assert _checking_after(seed_user, unplanned.pay_period) == Decimal("730.00")
+        assert checking_after(seed_user, unplanned.pay_period) == Decimal("730.00")
 
 
 class TestWhenItsPaycheckEnds:
@@ -410,11 +399,11 @@ class TestWhenItsPaycheckEnds:
             seed_user, ended, left_over=LeftoverAnswerEnum.BACK_TO_CHECKING,
         )
         bought_once(seed_user, ended, "Repair", planned="200.00", is_envelope=False)
-        assert _checking_after(seed_user, running) == Decimal("650.00")
+        assert checking_after(seed_user, running) == Decimal("650.00")
 
         press_carry_forward(seed_user, ended, running)
 
-        assert _checking_after(seed_user, running) == Decimal("800.00")
+        assert checking_after(seed_user, running) == Decimal("800.00")
         # Closed, it still says what came out of it: 200 - 350 is $150.00 under.
         assert money_of(db.session.get(Transaction, row.id)) == PlannedAndSpent(
             planned=Decimal("350.00"), spent=Decimal("0"), taken=Decimal("200.00"),

@@ -615,7 +615,8 @@ left     = the larger of $0.00 and (planned - what was bought in it - came out)
 - **A refund goes back into it in full**, written under the expense it pays back or as one of its
   own, as a refund in any envelope makes room in it (ruling#283). With $34.40 back and nothing
   bought, more is left than was set aside, and the forecast waits for that money until the paycheck
-  closes. "On top of it" on the refund lets it through at once.
+  closes. In a paycheck that has gone past its money, it first makes up what went past, and the
+  forecast rises by that much at once. "On top of it" on the refund lets all of it through at once.
 - **It is worked out on every read and never stored**, by the function that answers what is left of
   any plan (`cash_ledger.money_by_key`). For an owner who sets nothing aside, no balance reads
   anything more. The pages that say something of this money (the Spending report, a one-time

@@ -29,7 +29,7 @@ from tests._test_helpers import (
     generate_row_of,
     make_cadence_rule,
 )
-from tests._unplanned import bought_once, set_aside
+from tests._unplanned import bought_once, checking_after, set_aside
 from tests.oracles.recurrence_baseline import MONTHLY
 
 _COMES_OUT, _ON_TOP, _LEFT_OUT = (
@@ -171,6 +171,52 @@ def test_two_set_aside_in_one_paycheck_are_one_sum(seed_user, unplanned):
     assert (said.name, said.money.amount, said.money.room) == (
         "Surprises", Decimal("700.00"), Decimal("700.00"),
     )
+
+
+def test_it_gives_back_what_the_others_would_have_taken(seed_user, unplanned):
+    """Two of $350.00 again.  The tires take the first; the $750.00 order goes past the other.
+
+    Without the tires the order takes both and goes 750 - 700 = $50.00 past them: nothing is
+    there for the tires, where the row they came out of alone would say all $350.00 of it is.
+    """
+    unplanned.template.archive(display_today())
+    set_aside(seed_user, unplanned.pay_period, name="Surprises")
+    tires = bought_once(seed_user, unplanned.pay_period, "Tires", planned="350.00")
+    bought_once(seed_user, unplanned.pay_period, "Order", planned="750.00")
+
+    money = _said_of(tires).money
+
+    assert (money.amount, money.room, money.over) == (
+        Decimal("700.00"), Decimal("0"), Decimal("50.00"),
+    )
+
+
+@pytest.mark.parametrize("others, over_then_split", [
+    ("80.00", ("0", "0", "34.40")),
+    ("370.00", ("20.00", "20.00", "14.40")),
+    ("384.40", ("34.40", "34.40", "0")),
+    ("464.81", ("114.81", "34.40", "0")),
+])
+def test_what_a_refund_does_to_later_balances(seed_user, unplanned, others, over_then_split):
+    """They rise by it as far as the others went past the money, and no further yet.
+
+    *over_then_split* is how far that is, then what of the $34.40 raises them and what is left
+    in the money.
+    Held against the forecast itself: checking as the next paycheck begins, before the refund
+    is written down and after.
+    """
+    bought_once(seed_user, unplanned.pay_period, "Order", planned=others)
+    before = checking_after(seed_user, unplanned.pay_period)
+    refund = bought_once(seed_user, unplanned.pay_period, "Refund", "-34.40")
+    paid(refund)
+    db.session.commit()
+
+    said = _said_of(refund)
+
+    over, at_once, into_it = (Decimal(figure) for figure in over_then_split)
+    assert said.money.over == over
+    assert (said.came_back_at_once, said.came_back_into_it) == (at_once, into_it)
+    assert checking_after(seed_user, unplanned.pay_period) - before == at_once
 
 
 class TestPaidAndClosed:

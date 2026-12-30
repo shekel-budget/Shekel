@@ -23,7 +23,7 @@ and no clock of its own.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
@@ -47,6 +47,7 @@ from app.services.one_time_answer import (
 )
 from app.services.one_time_expenses import is_spent_from
 from app.services.pay_calendar import DerivedPeriod
+from app.services.planned_and_spent import PlannedAndSpent
 from app.services.unplanned_expense import live_item
 from app.utils.balance_predicates import is_balance_contributing, is_projected
 from app.utils.dates import to_display_date
@@ -63,12 +64,14 @@ class MoneyThere:
             to it past everything else that came out of it; ``None`` where nothing is.
         room: What is left of it by everything else, never below zero.
         is_open: Whether it still holds what is left of it: it is not closed.
+        over: How far everything else went past it; zero while any is left.
     """
 
     payday: date
     amount: Decimal | None
     room: Decimal
     is_open: bool
+    over: Decimal = ZERO
 
     @property
     def is_there(self) -> bool:
@@ -128,6 +131,20 @@ class UnplannedAnswer:
         closed.
         """
         return max(-self.comes_to, ZERO)
+
+    @property
+    def came_back_at_once(self) -> Decimal:
+        """What of :attr:`came_back` later balances rose by.
+
+        It makes up first for how far the others went past the money, which later balances
+        had fallen by.
+        """
+        return min(self.came_back, self.money.over)
+
+    @property
+    def came_back_into_it(self) -> Decimal:
+        """The rest of :attr:`came_back`, which is left in the money until it is closed."""
+        return self.came_back - self.came_back_at_once
 
 
 def answer_on(row: Transaction, ctx: BalanceContext) -> UnplannedAnswer | None:
@@ -224,6 +241,9 @@ def _money_there(
 ) -> MoneyThere:
     """Return what *standing* sets aside in *paycheck*, what *but* took given back.
 
+    All of it together, as one sum: where two rows stand in one paycheck, what *but* gives
+    back to one of them is what the others would have taken there.
+
     Args:
         standing: The rows an expense is spent from there, none where nothing is set aside.
         paycheck: Their paycheck.
@@ -233,19 +253,21 @@ def _money_there(
     if not standing:
         return MoneyThere(paycheck.start_date, amount=None, room=ZERO, is_open=False)
     basis = ctx.amounts()
-    money = money_by_key(standing, basis)
-    room = ZERO
-    for row in standing:
-        took = sum((
-            share.amount for share in taken_by(row, basis)
+    money = money_by_key(standing, basis).values()
+    without = PlannedAndSpent(
+        planned=sum((each.planned for each in money), ZERO),
+        spent=sum((each.spent for each in money), ZERO),
+        taken=sum((each.taken for each in money), ZERO) - sum((
+            share.amount for row in standing for share in taken_by(row, basis)
             if but is not None and share.expense.id == but.id
-        ), ZERO)
-        room += replace(money[row.id], taken=money[row.id].taken - took).left
+        ), ZERO),
+    )
     return MoneyThere(
         payday=paycheck.start_date,
-        amount=max(sum((money[row.id].planned for row in standing), ZERO), room),
-        room=room,
+        amount=max(without.planned, without.left),
+        room=without.left,
         is_open=any(is_projected(row) for row in standing),
+        over=without.over,
     )
 
 

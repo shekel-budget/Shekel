@@ -52,6 +52,7 @@ LEFT_OUT: "Mapping[str, str]" = {
     "/": "it is /dashboard",
     "/grid/phone": "it is /grid's own cards, totals and Plan tab, drawn by the same function",
     "/grid/table": "it is /grid's own totals and balances, drawn by the same function",
+    "/grid/unplanned": "it is /grid's own cells, drawn by the same function",
     "/grid/waiting-payments": "it is /grid's own note, drawn by the same function",
     "/mfa/setup": "it starts a two-factor setup",
     "/reauth": "it asks for a password",
@@ -59,6 +60,7 @@ LEFT_OUT: "Mapping[str, str]" = {
     "/transactions/empty-cell": "it is a blank form for a plan not made yet",
     "/transactions/new/full": "it is a blank form for a plan not made yet",
     "/transactions/new/quick": "it is a blank form for a plan not made yet",
+    "/transactions/new/unplanned": "it is a line of a blank form for a plan not made yet",
 }
 
 #: What a name calls the one version of a card's terms that has no date, as its page does.

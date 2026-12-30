@@ -172,7 +172,9 @@ def _unsaved_row(
     for, keyed ``(txn_id, pay_period_id)`` the way the salary derivation is, and
     due on a day given it, since its *pay_period_id* names no stored paycheck to
     take one from and every row a definition prices has a day.
-    Every other row OWNS what it holds, is an expense, and carries no status.
+    Every other row OWNS what it holds, is an expense, and carries no status; its
+    unsaved definition is asked only whether one-time expenses come out of it, which
+    every row's is.
 
     The scenario is ``0`` on both sides, matching ``planted_basis``'s default:
     a mismatch is what ``_resolve_transaction_amount`` refuses (plan step
@@ -190,16 +192,17 @@ def _unsaved_row(
     Returns:
         The unsaved row.
     """
+    template = TransactionTemplate(id=txn_id, takes_one_time_expenses=False)
     if not salary_shaped:
         return Transaction(
             id=txn_id,
             scenario_id=0,
             pay_period_id=pay_period_id,
+            template=template,
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             is_deleted=False,
             amount_ownership=AmountOwnership.own(Decimal(effective_amount)),
         )
-    template = TransactionTemplate(id=txn_id)
     SalaryProfile(template=template, is_active=True)
     return Transaction(
         id=txn_id,

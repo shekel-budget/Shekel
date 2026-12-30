@@ -79,7 +79,13 @@ from app.models.account import Account
 from app.services import transaction_service
 from app.services.account_projection import is_revolving
 from app.services.money_writer import Made
-from app.services.one_off import OneOffToPlace, place_one_off
+from app.services.one_off import (
+    OneOffToPlace,
+    PlacedDates,
+    RowToPlace,
+    place_one_off,
+)
+from app.services.one_time_answer import COMES_OUT, NOT_ASKED
 from app.services.pay_calendar import DerivedPeriod
 from app.services.scenario_resolver import require_baseline_scenario
 from app.services.settle_day import SettleDay
@@ -236,12 +242,16 @@ def mint_uncategorized(
             ),
         ),
         movement.period,
-        scenario_id=require_baseline_scenario(scope.owner_id).id,
-        due_date=(
-            movement.posts_on
-            if is_revolving(db.session.get(Account, scope.account_id))
-            else None
+        RowToPlace(
+            NOT_ASKED if movement.signed_amount > 0 else COMES_OUT,
+            PlacedDates(
+                movement.posts_on
+                if is_revolving(db.session.get(Account, scope.account_id))
+                else None,
+                None,
+            ),
         ),
+        scenario_id=require_baseline_scenario(scope.owner_id).id,
     )
     transaction_service.apply_requested_status(
         row,

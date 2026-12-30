@@ -48,8 +48,9 @@ from app.models.category import Category
 from app.services import companion_service, grid_view_service, transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.movement_account import owner_accounts
-from app.services.cash_ledger import amounts_by_key
+from app.services.cash_ledger import money_by_key
 from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
+from app.services.planned_and_spent import planned_amounts
 from app.utils.dates import display_today
 from app.exceptions import NotFoundError
 
@@ -126,7 +127,7 @@ def _build_partial_context(
     # salary profiles and loans that price them are the owner's (plan step
     # X-au-c2b).  Both builders below read the same map, so a card's amount and
     # its progress numerator cannot come from two derivations.
-    budgets = amounts_by_key(transactions, ctx.amounts())
+    money = money_by_key(transactions, ctx.amounts())
     # **The OWNER's accounts, whoever is looking** (plan step
     # ``credit_card:CC-5-2``, task#3232): a companion records the owner's purchase
     # (ruling R-CC11), and the purchase door gates the account against the
@@ -134,13 +135,13 @@ def _build_partial_context(
     # the linked owner's accounts, never the companion's own (none) -- and so are
     # the cards "on CC" is asked of.
     accounts = owner_accounts(owner_id)
-    entry_sums = build_entry_sums_dict(view.parts, budgets, accounts)
+    entry_sums = build_entry_sums_dict(view.parts, money, accounts)
     # Pre-render context for the inline envelope entries list -- see
     # app/routes/grid/_rows.py::_build_entry_lists for the rate-limit
     # rationale.  Companion shares the macro with owner mobile
     # (mobile-first v3 plan Commit 13), so it needs the same context shape.
     entry_lists = build_entry_lists_dict(
-        view.parts, budgets, ctx.calendar(), accounts,
+        view.parts, money, ctx.calendar(), accounts,
         # The COMPANION is looking, never the owner whose rows these are, so
         # no purchase list here names the owner's bank lines (rulings
         # R-CC130 / R-CC132, plan step ``credit_card:CC-5-4a-5``).
@@ -150,7 +151,7 @@ def _build_partial_context(
         "income_row_keys": income_row_keys,
         "expense_row_keys": expense_row_keys,
         "matched_by_row_period": matched_by_row_period,
-        "budgets": budgets,
+        "budgets": planned_amounts(money),
         # No marker to draw: only a transfer's side can carry one (a card's
         # payment), and the companion is shown no transfer.
         "payment_notes": {},
@@ -263,11 +264,11 @@ def coming_up():
         return render_template("companion/coming_up.html", soon=None, later=None)
 
     parts = [part for paycheck in ahead for part in paycheck.parts]
-    budgets = amounts_by_key([part.item for part in parts], ctx.amounts())
+    money = money_by_key([part.item for part in parts], ctx.amounts())
     return render_template(
         "companion/coming_up.html",
         soon=ahead[:_PAYCHECKS_SHOWN],
         later=ahead[_PAYCHECKS_SHOWN:],
-        budgets=budgets,
-        entry_sums=build_entry_sums_dict(parts, budgets, owner_accounts(ctx.user_id)),
+        budgets=planned_amounts(money),
+        entry_sums=build_entry_sums_dict(parts, money, owner_accounts(ctx.user_id)),
     )

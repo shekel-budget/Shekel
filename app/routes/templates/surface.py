@@ -32,7 +32,7 @@ from app.routes._redirect_target import RedirectTarget
 from app.routes.templates._bp import templates_bp
 from app.routes.templates._edit import SavedEdit, card_item_refusal, save_the_edit
 from app.schemas.validation import TemplateLeftoverSchema
-from app.services import recurring_view
+from app.services import recurring_view, unplanned_expense
 from app.services.balance_at import BalanceContext
 from app.utils.auth_helpers import get_or_404, require_owner
 from app.utils.dates import display_today
@@ -227,6 +227,7 @@ def list_templates():
         archived_transfers=archived_transfers,
         show_per_paycheck=show_per_paycheck,
         payday=current_payday(ctx.calendar(), display_today()),
+        offers_unplanned=unplanned_expense.live_item(user_id) is None,
     )
 
 

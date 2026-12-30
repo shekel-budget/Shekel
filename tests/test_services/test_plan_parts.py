@@ -33,6 +33,7 @@ from tests._test_helpers import (
     create_transfer,
     generate_row_of,
     make_expense_template,
+    money_of,
     parts_of,
 )
 
@@ -86,10 +87,10 @@ class TestOnePart:
         assert part.key == PartKey(groceries.id, now.id)
         assert [purchase.amount for purchase in part.purchases] == [Decimal("-40.00")]
         assert part.settled is None
-        assert part.against(Decimal("100.00")) == PlannedAndSpent(
-            planned=Decimal("100.00"), spent=Decimal("40.00"),
+        assert part.against(money_of(groceries)) == PlannedAndSpent(
+            planned=Decimal("100.00"), spent=Decimal("40.00"), taken=Decimal("0"),
         )
-        assert part.against(Decimal("100.00")).left == Decimal("60.00")
+        assert part.against(money_of(groceries)).left == Decimal("60.00")
 
     def test_its_purchases_are_listed_by_the_day_each_was_made(self, seed_user, now):
         """Bought two days ago, eight and then five, as entered: the list has the oldest first."""

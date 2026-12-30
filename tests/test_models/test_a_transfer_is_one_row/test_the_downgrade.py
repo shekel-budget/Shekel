@@ -260,6 +260,7 @@ class TestTheDowngrade:
                     "template_id", "credit_payback_for_id", "notes", "occurs_on",
                     "on_card_from", "first_due_on",
                     "rolled_into_id", "place_in_line", "closed_on",
+                    "one_time_answer_id", "comes_out_of_period_id",
                 ):
                     assert now[column] is None, column
                 assert now["transfer_id"] == xfer.id
@@ -274,7 +275,7 @@ class TestTheDowngrade:
                     "template_id", "credit_payback_for_id", "notes",
                     "occurs_on", "on_card_from", "first_due_on",
                     "rolled_into_id", "place_in_line", "series_number",
-                    "closed_on",
+                    "closed_on", "one_time_answer_id", "comes_out_of_period_id",
                     "transfer_id",
                     "transaction_type_id", "id", "created_at", "updated_at",
                     "version_id",

@@ -48,6 +48,12 @@ def has_nothing_to_pay(item: PlanItem, figure: Decimal) -> bool:
     planned at, what it comes to in all, what a tick would record), so each list passes the
     one it has.
 
+    **Money set aside for one-time expenses is the exception** (step#6129), since they come out
+    of it with nothing recorded under it.  ``$350.00`` with an ``$80.00`` order out of it is
+    planned at ``$350.00``, the figure the dashboard passes before asking what is left; it comes
+    to ``$270.00`` in all, the calendar's; and a tick would record ``$0.00``, Reconcile's, which
+    so offers none.
+
     An item marked Paid or Received at ``$0.00`` is not unpaid: it is a record that nothing
     was paid, and is still shown (ruling#5174).
 

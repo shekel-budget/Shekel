@@ -27,7 +27,7 @@ from app.services.statement_match import (
 from tests._ledger_rows import a_transaction
 from tests._review_pass import a_scope, as_shown
 from tests._statement_rows import a_bank_line, an_import
-from tests._test_helpers import leftover_answer_for
+from tests._test_helpers import leftover_answer_for, row_to_place
 
 
 def answered(scope, *adds):
@@ -142,8 +142,8 @@ def a_one_off_envelope(
             category_id=category.id,
             leftover_answer_id=leftover_answer_for(is_envelope=True),
         ),
-        period,
-        scenario_id=seed_user["scenario"].id, due_date=due_date,
+        period, row_to_place(due_date=due_date),
+        scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()
     return row

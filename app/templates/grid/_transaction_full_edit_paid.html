@@ -19,15 +19,10 @@
    top says why and leads to the match (ruling#7558).  A box turned off posts
    nothing, which every door reads as "leave it alone".
 
-   Three of the context's names are this file's alone: ``undo``
-   (``routes._paid_panel.RowUndo``), ``left_in_credit``
-   (``transaction_service.payment_leaves_in_credit``) and ``carried_on``
-   (``cash_ledger.carried_on``). #}
-{#- The later paycheck a carried envelope's leftover comes out of (ruling#4901).
-    Only where the money still sits in the row it rolled into, the one case the
-    undo goes through: once that row is paid the undo is refused, and
-    `carried_on` names a later one. -#}
-{% set undone_carry = carried_on if carried_on and carried_on.target.id == txn.rolled_into_id else none %}
+   Two of the context's names are this file's alone: ``undo``
+   (``routes._paid_panel.RowUndo``) and ``left_in_credit``
+   (``transaction_service.payment_leaves_in_credit``).  ``undone_carry`` is that
+   card's own. #}
 {#- The payment's match, `none` for one no bank line is matched to. -#}
 {% set match = undo.matches[0] if undo.matches else none %}
 {% set match_note = matched_note_id(form_id) %}
@@ -139,6 +134,8 @@ Matched to the bank's {{ line_figures(match, signed=false) }}{% if match.others 
     Without this payment {{ left_in_credit.card.name }} is {{ money(left_in_credit.figure) }} in credit.
   </div>
   {% endif %}
+
+  {% include "grid/_unplanned_answer.html" %}
 
   <button class="btn btn-sm btn-link p-0 mb-2 txn-card-more-toggle"
           type="button" data-bs-toggle="collapse"

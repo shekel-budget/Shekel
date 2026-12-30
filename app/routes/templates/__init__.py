@@ -28,6 +28,10 @@ Module map:
 * :mod:`app.routes.templates.crud` -- recurring-TRANSACTION template CRUD:
   create, edit, update, archive, unarchive, hard-delete, and the kind-agnostic
   recurrence-preview fragment endpoint.
+* :mod:`app.routes.templates.unplanned` -- the form that sets money aside for one-time
+  expenses, and the ticks in the average shown beside its amount.
+* :mod:`app.routes.templates._create` -- the one act that adds an item, which both forms
+  that make one call.
 * :mod:`app.routes.templates._edit` -- the one act that saves a change to an item,
   which the edit form and the Recurring page's words both call.
 """
@@ -43,6 +47,7 @@ from app.routes.templates._bp import templates_bp
 # a deferred-import side-effect registration.
 from app.routes.templates import surface  # noqa: F401, E402
 from app.routes.templates import crud  # noqa: F401, E402
+from app.routes.templates import unplanned  # noqa: F401, E402
 
 
 __all__ = ["templates_bp"]

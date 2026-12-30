@@ -485,7 +485,7 @@ def index():
         # The inline purchase list of each envelope card, its paycheck spans
         # off the pass's own calendar, which the items were loaded by.
         entry_lists=_build_entry_lists(
-            figures.parts, figures.budgets, ctx.balance_ctx.calendar(),
+            figures.parts, figures.money, ctx.balance_ctx.calendar(),
             figures.owner,
         ),
         matched_by_row_period=row_data.matched_by_row_period,

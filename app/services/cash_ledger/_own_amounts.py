@@ -31,22 +31,21 @@ rows in, ``Decimal`` out; no Flask import, no writes.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import replace
 from decimal import Decimal
 from typing import NamedTuple
 
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services.money_moved import spent_on
-from app.services.planned_and_spent import PlannedAndSpent, planned_and_spent
 from app.services.transfer_legs import PlanItem, PlanParent
 from app.utils.balance_predicates import is_balance_contributing, is_projected
 
 from ._amount_basis import AmountBasis
 from ._amount_source import (
+    _money_of,
     _own_transaction_amount,
-    _resolve_transaction_amount,
     _resolve_transfer_amount,
-    amounts_by_key,
+    money_by_key,
 )
 from ._carry import Carry, _carries_into
 from ._input_graph import OWN_PRICING, PRICING
@@ -145,9 +144,7 @@ def _carries(parent: PlanParent, basis: AmountBasis) -> tuple[Carry, ...]:
     """
     if isinstance(parent, Transfer):
         return ()
-    return tuple(_carries_into(
-        parent, lambda source: _resolve_transaction_amount(source, basis),
-    ))
+    return tuple(_carries_into(parent, lambda source: _money_of(source, basis)))
 
 
 def carries_by_key(
@@ -224,16 +221,14 @@ def carried_on(source: Transaction, basis: AmountBasis) -> CarriedOn | None:
         path.append(path[-1].rolled_into)
     if len(path) == 1:
         return None
-    budgets = amounts_by_key(path, basis)
-    amount = planned_and_spent(source, budgets[source.id]).left
+    money = money_by_key(path, basis)
+    amount = money[source.id].left
     for row in path[1:]:
         if amount == 0 or not is_balance_contributing(row):
             return None
         if is_projected(row):
             return CarriedOn(row, amount)
-        budget, spent = budgets[row.id], spent_on(row)
-        amount = (
-            PlannedAndSpent(budget, spent).left
-            - PlannedAndSpent(budget - amount, spent).left
-        )
+        held = money[row.id]
+        without = replace(held, planned=held.planned - amount)
+        amount = held.left - without.left
     return None

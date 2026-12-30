@@ -315,6 +315,11 @@ _REF_TABLE_SEEDS = (
         {"name": "Carries over", "is_pooled": True},
         {"name": "Unpaid until paid", "is_pooled": False},
     ]),
+    # Whether a one-time expense comes out of the paycheck's Unplanned money
+    # (step#6129): see :class:`app.enums.OneTimeAnswerEnum`.  The migration that
+    # creates ``ref.one_time_answers`` inline-seeds the identical rows, the
+    # dual-seed pattern every ref above uses.
+    ("OneTimeAnswer", ["comes_out", "on_top", "left_out"]),
 )
 
 

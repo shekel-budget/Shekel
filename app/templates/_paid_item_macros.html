@@ -63,12 +63,18 @@ matched-{{ form_id }}
 {#- **What pressing Undo on a paid row does, as its question says it.**  Plain
     text: it fills a dialog.  The payment that goes and the plan the row goes
     back to; for an envelope, the purchases that stay and what it holds back
-    again.  Then whatever else moves: the later paycheck a carried envelope's
-    leftover comes out of (ruling#4901), and the card the undo leaves in credit
-    (ruling#3955). -#}
+    again, and for the money set aside for one-time expenses, what is left of it
+    alone (step#6129).  Then whatever else moves: the later paycheck a carried
+    envelope's leftover comes out of (ruling#4901), and the card the undo leaves in
+    credit (ruling#3955). -#}
 {% macro row_undo_question(txn, undo, planned, carry, left_in_credit) -%}
 {%- set again = 'received' if txn.is_income else 'paid' -%}
-{%- if undo.reopens -%}
+{%- if undo.reopens and txn.takes_one_time_expenses -%}
+Reopen {{ txn.name }}?
+{%- if undo.held_back > 0 %} The {{ money(undo.held_back) }} left of it is held back again.
+{%- else %} Nothing is left of it to hold back.
+{%- endif %}
+{%- elif undo.reopens -%}
 Reopen {{ txn.name }}?
 {%- if undo.purchases %} Its {{ undo.purchases }} purchase{{ ' stays' if undo.purchases == 1 else 's stay' }}
 {%- else %} It has no purchases

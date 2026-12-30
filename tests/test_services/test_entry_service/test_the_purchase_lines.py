@@ -13,9 +13,7 @@ import pytest
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.routes._render_helpers import fragment_basis
 from app.services import entry_service
-from app.services.cash_ledger import amounts_by_key
 from app.services.entry_service import build_entry_lists_dict, build_entry_sums_dict
 from app.services.money_moved import recorded_load
 from app.services.movement_account import owner_accounts
@@ -23,14 +21,14 @@ from app.services.pay_calendar import calendar_for
 from tests._cards import add_card
 from tests._events import bought, shown, undone_by
 from tests._plans import a_plan, day_of, savings_of
-from tests._test_helpers import capture_sql_statements, parts_of
+from tests._test_helpers import capture_sql_statements, money_of, parts_of
 
 
 def _lists(envelopes):
     """Return a call that builds the list of each of *envelopes*, as a page shows their owner."""
     owner_id = envelopes[0].user_id
     return partial(
-        build_entry_lists_dict, parts_of(*envelopes), _budgets(envelopes),
+        build_entry_lists_dict, parts_of(*envelopes), _money(envelopes),
         calendar_for(owner_id), owner_accounts(owner_id), owner_id,
     )
 
@@ -38,7 +36,7 @@ def _lists(envelopes):
 def _cells(envelopes):
     """Return a call that builds what the cell of each of *envelopes* says."""
     return partial(
-        build_entry_sums_dict, parts_of(*envelopes), _budgets(envelopes),
+        build_entry_sums_dict, parts_of(*envelopes), _money(envelopes),
         owner_accounts(envelopes[0].user_id),
     )
 
@@ -50,11 +48,9 @@ def _list_of(envelope):
     return _lists([envelope])()[part.key]
 
 
-def _budgets(envelopes):
-    """Return what each of *envelopes* is planned at, by its row's id."""
-    return {
-        row.id: amounts_by_key([row], fragment_basis(row))[row.id] for row in envelopes
-    }
+def _money(envelopes):
+    """Return what each of *envelopes* was to cost and was spent on it, by its row's id."""
+    return {row.id: money_of(row) for row in envelopes}
 
 
 def _on_cc(envelope):

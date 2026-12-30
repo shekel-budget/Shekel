@@ -668,6 +668,15 @@ class Transfer(DueDatedMixin, OptimisticLockMixin, db.Model):
         """
         return ()
 
+    @property
+    def takes_one_time_expenses(self) -> bool:
+        """``False``: only an expense is set aside for them (step#6129).
+
+        ``Transaction.takes_one_time_expenses``, asked of the other parent as
+        :attr:`purchases` is.
+        """
+        return False
+
     @DerivedFlag
     def recurs(self):
         """True when this transfer's definition has a recurrence rule.

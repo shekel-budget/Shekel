@@ -54,6 +54,7 @@ from tests._test_helpers import (
     one_off_row_of,
     open_books_before_the_first_assertion,
     resolved_amount,
+    row_to_place,
     run_migration_callable,
     with_the_envelope_flag_back,
     is_an_envelope,
@@ -586,7 +587,7 @@ class TestTheResidueRowsAreReattached:
         with app.app_context():
             first = _one_off(seed_user, seed_periods[1], name="Amazon", amount="0.00")
             sibling = place_row_of(
-                first.template, derived_span(seed_periods[2]),
+                first.template, derived_span(seed_periods[2]), row_to_place(),
                 scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()

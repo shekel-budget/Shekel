@@ -19,6 +19,7 @@ from tests._test_helpers import (
     resolved_amount,
     leftover_answer_for,
     is_an_envelope,
+    row_to_place,
 )
 from tests._definition_price import newest_price
 from tests.test_routes._row_cards import placed_one_off, submit_row_card
@@ -149,7 +150,7 @@ class TestTheRestate:
                 seed_user, seed_periods_today[0], amount="0.00", name="Amazon",
             )
             sibling = place_row_of(
-                row.template, derived_span(seed_periods_today[1]),
+                row.template, derived_span(seed_periods_today[1]), row_to_place(),
                 scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
@@ -204,7 +205,7 @@ class TestAFigureAndACategoryOnASiblingsCard:
                 seed_user, seed_periods_today[0], amount="0.00", name="Amazon",
             )
             sibling = place_row_of(
-                row.template, derived_span(seed_periods_today[1]),
+                row.template, derived_span(seed_periods_today[1]), row_to_place(),
                 scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()
@@ -240,7 +241,7 @@ class TestAFigureAndACategoryOnASiblingsCard:
                 seed_user, seed_periods_today[0], amount="0.00", name="Amazon",
             )
             sibling = place_row_of(
-                row.template, derived_span(seed_periods_today[1]),
+                row.template, derived_span(seed_periods_today[1]), row_to_place(),
                 scenario_id=seed_user["scenario"].id,
             )
             db.session.commit()

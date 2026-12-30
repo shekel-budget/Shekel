@@ -26,6 +26,7 @@ from app.routes._typed_figure import typed_figure
 from app.enums import CardItemKindEnum
 from app.routes._render_helpers import (
     fragment_pass,
+    paycheck_shown,
     refresh_after,
     render_changed_cells,
     what_is_drawn,
@@ -38,10 +39,11 @@ from app.services import entry_service
 from app.services.balance_at import BalanceContext
 from app.services.card_cash_back import short_after_the_press
 from app.services.card_item import item_kind_of_row
-from app.services.cash_ledger import amounts_by_key
+from app.services.cash_ledger import money_by_key
 from app.services.grid_view_service import card_dom_id
 from app.services.movement_account import owner_accounts, purchase_choices
 from app.services.money_moved import Share, recorded_for
+from app.services.unplanned_paycheck import unplanned_paycheck
 from app.exceptions import MatchedToABankLine, NotFoundError, ValidationError
 from app.utils.auth_helpers import (
     get_accessible_transaction,
@@ -197,7 +199,7 @@ def _render_entry_list(
     # (ruling **R-CC132**), read off the same row the list is.
     purchase_list = entry_service.entry_list_view(
         what_is_drawn(txn, read_pass).part,
-        amounts_by_key([txn], read_pass.amounts())[txn.id],
+        money_by_key([txn], read_pass.amounts())[txn.id],
         read_pass.calendar(),
         purchase_choices(txn, owner_accounts(txn.user_id)),
         entry_service.purchase_controls([txn], current_user.id)[txn.id],
@@ -353,7 +355,9 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
     out of band: the parent's ("spent / budget") and those of the rows its
     budget was carried into (:func:`render_changed_cells`).  The primary
     swap replaces only the list inside the popover, so without them the grid
-    shows old figures until it reloads.
+    shows old figures until it reloads.  The popup of the money set aside for
+    one-time expenses says what is left of it above the list, so that goes too
+    (step#6129).
 
     On a card's Cash back row, for the owner, the list says where a redemption
     is left short (:func:`_cash_back_notice`).
@@ -398,6 +402,12 @@ def _entry_mutation_response(txn: Transaction, host: str) -> ResponseReturnValue
         response += render_changed_cells(
             txn, txn.rolled_into, read_pass, wrap_div=True, wrap_oob=True,
         )
+        unplanned = unplanned_paycheck(txn, read_pass)
+        if unplanned is not None:
+            response += render_template(
+                "grid/_unplanned_panel.html", txn=txn, unplanned=unplanned,
+                shown_in=paycheck_shown(txn, read_pass), oob=True,
+            )
     return response, 200, {"HX-Trigger": refresh_after(txn)} if is_owner else {}
 
 

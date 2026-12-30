@@ -24,15 +24,24 @@ from app.extensions import db
 from app.models.account import Account
 from app.models.category import Category
 from app.models.scenario import Scenario
+from app.schemas.validation import ONE_TIME_ANSWER_KEY
 from app.services.account_projection import (
     AccountProjectionKind,
     classify_account,
 )
 from app.services import transaction_service
 from app.services.card_today import today_on_a_card
-from app.services.one_off import OneOffToPlace, place_one_off
+from app.services.one_off import (
+    OneOffToPlace,
+    PlacedDates,
+    RowToPlace,
+    place_one_off,
+)
+from app.services.one_time_answer import terms_as_picked, terms_when_added
 from app.utils.auth_helpers import require_owner
+from app.utils.dates import display_today
 from app.utils.error_fragments import INVALID_REFERENCE_MSG, refused_with_a_message
+from app.routes._authored_figure import take_a_pick
 from app.routes._render_helpers import render_transaction_cell
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._helpers import (
@@ -112,6 +121,10 @@ def _place_submitted_one_off(data, period, account):
     due today once its paycheck has started (**ruling#2965**), but for an
     envelope, whose date no card counts from.
 
+    **An expense comes out of its paycheck's Unplanned money, or is on top of it
+    where that paycheck has not begun**, unless its owner picked an answer on the form
+    (step#6129, :func:`~app.services.one_time_answer.terms_when_added`).
+
     Args:
         data: The schema-loaded POST payload.  ``name`` is present -- the
             inline door has already defaulted it -- and ``estimated_amount``
@@ -135,14 +148,28 @@ def _place_submitted_one_off(data, period, account):
             companion_visible=data["companion_visible"],
         ),
         period,
-        scenario_id=data["scenario_id"],
-        due_date=data.get("due_date"),
-        on_card_from=today_on_a_card(
-            account,
-            is_envelope=ref_cache.leftover_answer_is_pooled(
-                data["leftover_answer_id"],
+        RowToPlace(
+            terms_as_picked(
+                terms_when_added(
+                    is_income=ref_cache.transaction_type_is_income(
+                        data["transaction_type_id"],
+                    ),
+                    payday=period.start_date,
+                    today=display_today(),
+                ),
+                take_a_pick(data, ONE_TIME_ANSWER_KEY),
+            ),
+            PlacedDates(
+                data.get("due_date"),
+                today_on_a_card(
+                    account,
+                    is_envelope=ref_cache.leftover_answer_is_pooled(
+                        data["leftover_answer_id"],
+                    ),
+                ),
             ),
         ),
+        scenario_id=data["scenario_id"],
     )
     # A note is the ROW's -- the popover edits it there -- and the one field
     # the producer does not state.

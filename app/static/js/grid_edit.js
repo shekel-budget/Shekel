@@ -343,14 +343,16 @@ function renderPopoverContent(popover, html, options) {
 
     // Focus the first box a person can type in: one the bank fills is turned off
     // (ruling#7314), and one under "More options" is not on the screen.  With none,
-    // the card's own first button, so the keyboard is in the card either way.
+    // the card's own first button, so the keyboard is in the card either way.  The
+    // card is left at its top: on a phone the box can be below the part that is
+    // showing, and what stands above it is what the card was opened to read.
     const boxes = popover.querySelectorAll(
         options.focusSelector || 'input[type="number"], input[type="text"], select'
     );
     const firstOpen = Array.from(boxes).find(function(box) {
         return !box.disabled && box.offsetParent !== null;
     }) || popover.querySelector('button:not(:disabled)');
-    if (firstOpen) firstOpen.focus();
+    if (firstOpen) firstOpen.focus({ preventScroll: true });
 
     // Add click-outside listener after a tick to avoid catching the trigger click.
     setTimeout(function() {
@@ -883,9 +885,12 @@ document.addEventListener('click', function(e) {
     }
 
     // Open full edit popover (expand button in quick-edit mode, and the
-    // mobile card's Open Full button -- for a transaction or a leg)
+    // mobile card's Open Full button -- for a transaction or a leg -- or
+    // the whole card, for one that opens its popup at a tap: such a card
+    // carries `data-txn-id` where the others carry `data-mobile-txn-id`)
     var editBtn = e.target.closest(
-        '.txn-expand-btn[data-txn-id], .txn-expand-btn[data-xfer-id]');
+        '.txn-expand-btn[data-txn-id], .txn-expand-btn[data-xfer-id], '
+        + '.mobile-txn-card[data-txn-id]');
     if (editBtn) {
         openCellFullEdit(editBtn);
         return;

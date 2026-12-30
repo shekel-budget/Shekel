@@ -541,6 +541,23 @@
   line-height: 1.4;
 }
 
+/* The same rows in a popup: a one-time expense's three answers about the money set
+   aside for them (grid/_unplanned_answer.html). */
+.leftover-choice--small {
+  gap: 0.5rem;
+  padding: 0.4rem 0.5rem;
+  margin-bottom: 0.4rem;
+  font-size: 0.8125rem;
+}
+
+.leftover-choice--small .leftover-choice__name {
+  font-weight: 400;
+}
+
+.leftover-choice--small .leftover-choice__says {
+  font-size: 0.75rem;
+}
+
 /* One paycheck's own answer, on its envelope's card: two buttons of one width,
    tall enough to press with a thumb. */
 .leftover-seg {

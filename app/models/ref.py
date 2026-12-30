@@ -35,6 +35,7 @@ __all__ = [
     "LeftoverAnswerByType",
     "LoanAnchorSource",
     "MovementFigureSource",
+    "OneTimeAnswer",
     "PaycheckLineKind",
     "PeriodPlacement",
     "RaiseType",
@@ -852,3 +853,24 @@ class CardItemKind(db.Model):
 
     def __repr__(self):
         return f"<CardItemKind {self.name}>"
+
+
+class OneTimeAnswer(db.Model):
+    """Whether a one-time expense comes out of the paycheck's Unplanned money (step#6129).
+
+    The catalogue behind ``budget.transactions.one_time_answer_id``.
+    :class:`app.enums.OneTimeAnswerEnum` says what each of the three means.
+
+    Application code resolves these via ``ref_cache.one_time_answer_id`` and
+    compares members or integer IDs, never the string ``name``, which no screen
+    shows.
+    """
+
+    __tablename__ = "one_time_answers"
+    __table_args__ = {"schema": "ref"}
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(20), unique=True, nullable=False)
+
+    def __repr__(self):
+        return f"<OneTimeAnswer {self.name}>"

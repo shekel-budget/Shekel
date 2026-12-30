@@ -18,6 +18,19 @@
     away: an item undone and paid in another tab is another version, and the
     press is refused.  It asks nothing first, since Cancel undoes it. -#}
 
+{#- **The press that cancels a transaction still planned.**  It says what it
+    cancels, `noun`, so it is not read as closing the card, whose own button says
+    Close; it asks nothing first, since Undo cancel takes it back (ruling#6685).
+    `target_id`: the grid cell the answer is drawn in. -#}
+{% macro cancel_button(txn, noun, target_id) %}
+<button type="button" class="btn btn-xs btn-outline-danger flex-grow-1"
+        hx-post="{{ url_for('transactions.cancel_transaction', txn_id=txn.id) }}"
+        hx-target="#{{ target_id }}" hx-swap="innerHTML"
+        hx-disabled-elt="this">
+  <i class="bi bi-x-octagon"></i> Cancel this {{ noun }}
+</button>
+{%- endmacro %}
+
 {#- `item`: the transaction or the transfer.  `noun`: what the card calls it, "bill".
     `refusal`: why it may not be planned again, or none
     (`planned_rows_books.revert_refusal`).  `planned`: its own amount, and

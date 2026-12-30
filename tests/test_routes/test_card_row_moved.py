@@ -43,6 +43,7 @@ from tests._test_helpers import (
     make_transfer_template,
     leftover_answer_for,
     rendered_due_date,
+    row_to_place,
 )
 from tests._test_helpers import clear_the_schedule
 from tests._typed_balances import true_up_card
@@ -164,7 +165,8 @@ def _a_second_row_of(row, period, day, seed_user):
     """Place another row of *row*'s definition in *period*, dated *day*, committed."""
     sibling = place_row_of(
         row.template, calendar_for(seed_user["user"].id).period_by_id(period.id),
-        scenario_id=seed_user["scenario"].id, due_date=day,
+        row_to_place(due_date=day),
+        scenario_id=seed_user["scenario"].id,
     )
     db.session.commit()
     return sibling

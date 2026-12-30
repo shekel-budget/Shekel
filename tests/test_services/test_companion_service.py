@@ -30,17 +30,16 @@ from app.services import companion_service
 from app.services.auth_service import hash_password
 from app.services.balance_at import BalanceContext
 from app.services.pay_calendar import PayCalendarError, calendar_for
-from app.services.planned_and_spent import planned_and_spent
 from tests._empty import EMPTY_LIST
 from tests._events import bought
 from tests._test_helpers import (
     capture_sql_statements,
     generate_row_of,
     make_expense_template,
+    money_of,
     moved_by_the_owner,
     one_off_row_of,
     open_owner_calendar,
-    resolved_amount,
 )
 
 
@@ -589,7 +588,7 @@ class TestEntryDataComputation:
         # Verify the service functions produce correct values.
         # The row is DERIVED: its budget is what the amount model says, which
         # is what the companion route hands ``build_entry_sums_dict``.
-        money = planned_and_spent(txns[0], resolved_amount(txns[0]))
+        money = money_of(txns[0])
 
         assert money.spent == Decimal("150.00")
         assert money.left == Decimal("350.00")
@@ -611,7 +610,7 @@ class TestEntryDataComputation:
 
         companion = seed_companion["user"]
         txns = _page_of(companion.id, period_id=seed_periods_today[0].id).transactions
-        money = planned_and_spent(txns[0], resolved_amount(txns[0]))
+        money = money_of(txns[0])
         assert (money.left, money.over) == (Decimal("0"), Decimal("20.00"))
 
 

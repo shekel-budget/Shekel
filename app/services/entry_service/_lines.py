@@ -35,6 +35,7 @@ from app.services.movement_account import (
 )
 from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
 from app.services.plan_parts import PartKey, PlanPart
+from app.services.planned_and_spent import PlannedAndSpent
 
 from ._controls import PurchaseControls, purchase_controls
 
@@ -132,7 +133,7 @@ class PurchaseList:
 
 def build_entry_lists_dict(
     parts: Iterable[PlanPart],
-    budgets: dict[int | tuple[int, int], Decimal],
+    money: dict[int | tuple[int, int], PlannedAndSpent],
     calendar: PayCalendar,
     owner: OwnerAccounts,
     viewer_id: int,
@@ -151,8 +152,8 @@ def build_entry_lists_dict(
 
     Args:
         parts: What a screen draws; an envelope's definition loaded or loadable.
-        budgets: ``{row id: resolved amount}`` covering every envelope, from the caller's
-            one :func:`~app.services.cash_ledger.amounts_by_key` call.
+        money: ``{row id: its figures}`` covering every envelope, from the caller's
+            one :func:`~app.services.cash_ledger.money_by_key` call.
         calendar: The rows' owner's pay calendar.
         owner: The rows' OWNER's accounts, never a companion's own (ruling **R-CC11**).
         viewer_id: The SESSION's user, so only the owner's lists name bank lines.
@@ -161,7 +162,7 @@ def build_entry_lists_dict(
         One list per envelope and paycheck; empty when there is none.
 
     Raises:
-        KeyError: An envelope *budgets* does not cover: the caller built the map from other
+        KeyError: An envelope *money* does not cover: the caller built the map from other
             rows than it draws, and leaving the figure out would hide it.
     """
     envelopes = [part for part in parts if part.item.tracks_purchases]
@@ -169,7 +170,7 @@ def build_entry_lists_dict(
     return {
         part.key: entry_list_view(
             part,
-            budgets[part.item.id],
+            money[part.item.id],
             calendar,
             purchase_choices(part.item, owner),
             controls[part.item.id],
@@ -180,7 +181,7 @@ def build_entry_lists_dict(
 
 def entry_list_view(
     part: PlanPart,
-    planned: Decimal,
+    money: PlannedAndSpent,
     calendar: PayCalendar,
     choices: PurchaseChoices,
     controls: PurchaseControls,
@@ -193,7 +194,7 @@ def entry_list_view(
 
     Args:
         part: What the row has in the paycheck the list is opened in.
-        planned: The row's resolved amount.
+        money: What the row was to cost and what was used of it.
         calendar: The row's owner's pay calendar.
         choices: What the forms offer a purchase under this row, and the accounts its
             purchases were paid from.
@@ -212,7 +213,7 @@ def entry_list_view(
             )
             for share in part.purchases
         ],
-        remaining=-part.against(planned).variance,
+        remaining=-part.against(money).variance,
         accounts=choices.accounts,
         tick_cards=choices.cards if controls.card_item is None else (),
         owner_viewing=controls.owner_viewing,

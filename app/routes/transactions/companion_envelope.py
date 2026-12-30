@@ -43,7 +43,7 @@ from app.routes.transactions._helpers import (
 from app.routes.transactions.mutations import mark_done_regular
 from app.schemas.validation import EnvelopeCloseSchema, TransactionReopenSchema
 from app.services import status_seam, transaction_service
-from app.services.cash_ledger import amounts_by_key
+from app.services.cash_ledger import money_by_key
 from app.services.entry_service import build_entry_sums_dict
 from app.services.movement_account import owner_accounts
 from app.utils.error_fragments import flatten_schema_errors
@@ -86,19 +86,20 @@ def _plan_and_spent(txn: Transaction) -> tuple[Decimal, Decimal | None]:
         txn: The row, live.
 
     Returns:
-        What it plans, and what was bought under it: ``None`` where nothing was,
-        which is another question than purchases that come to $0.00.
+        What it plans, and what was used of it, bought under it or taken by one-time
+        expenses: ``None`` where nothing was bought under any other envelope, which is
+        another question than purchases that come to $0.00.
 
     Raises:
         AmountUnresolvable: From the resolver, for a row whose rule cannot answer.
     """
     read_pass = fragment_pass(txn)
     part = what_is_drawn(txn, read_pass).part
-    budgets = amounts_by_key([txn], read_pass.amounts())
+    money = money_by_key([txn], read_pass.amounts())
     sums = build_entry_sums_dict(
-        [part], budgets, owner_accounts(txn.user_id),
+        [part], money, owner_accounts(txn.user_id),
     ).get(part.key)
-    return budgets[txn.id], None if sums is None else sums["total"]
+    return money[txn.id].planned, None if sums is None else sums["used"]
 
 
 @transactions_bp.route("/transactions/<int:txn_id>/close", methods=["POST"])

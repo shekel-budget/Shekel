@@ -46,6 +46,7 @@ from tests._test_helpers import (
     derived_span,
     one_off_row_of,
     rebuild_calendar,
+    row_to_place,
     state_template_price,
 )
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
@@ -250,7 +251,8 @@ class TestARowChangedByHand:
         ).template
         second = one_off.place_row_of(
             bill, calendar_for(user_id).period_by_id(paydays[_APR_3].id),
-            scenario_id=seed_user["scenario"].id, due_date=_APR_6,
+            row_to_place(due_date=_APR_6),
+            scenario_id=seed_user["scenario"].id,
         )
         db.session.commit()
         _type_over(auth_client, second, "80.00")

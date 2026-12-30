@@ -35,6 +35,7 @@ from app.enums import (
     FilingStatusEnum,
     InterestAccrualConventionEnum,
     LeftoverAnswerEnum,
+    OneTimeAnswerEnum,
     PaycheckLineKindEnum,
     EmployerContributionTypeEnum,
     GoalModeEnum,
@@ -182,6 +183,7 @@ _SPECS = (
     _RefSpec(CardPaymentModeEnum, ref_models.CardPaymentMode),
     _RefSpec(CardItemKindEnum, ref_models.CardItemKind),
     _RefSpec(LeftoverAnswerEnum, ref_models.LeftoverAnswer),
+    _RefSpec(OneTimeAnswerEnum, ref_models.OneTimeAnswer),
 )
 
 

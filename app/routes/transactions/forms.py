@@ -43,9 +43,11 @@ from app.services.cash_ledger import (
     own_amounts_by_key,
 )
 from app.services.money_moved import NamedMatch, matches_of, purchases_of
-from app.services.pay_calendar import FiledRow
+from app.services.pay_calendar import DerivedPeriod, FiledRow
 from app.services.paycheck_leftover_service import paycheck_answer
 from app.services.scenario_resolver import get_baseline_scenario
+from app.services.unplanned_answer import answer_on, answer_to_add
+from app.services.unplanned_paycheck import unplanned_paycheck
 from app.utils.auth_helpers import require_owner
 from app.utils.balance_predicates import is_cancelled
 from app.utils.dates import display_today
@@ -224,6 +226,12 @@ def render_full_edit(txn, *, page_refusal):
         card_item=item_controls.card_item,
         # A cancelled envelope draws its purchase list only where it holds one.
         holds_purchases=bool(purchases_of(txn)),
+        # Where the money set aside for one-time expenses went (ruling#7572); ``None`` for
+        # every other row.
+        unplanned=unplanned_paycheck(txn, ctx),
+        # What a one-time expense says of that money, in one line of words
+        # (ruling#7574); ``None`` for a row that is not asked.
+        unplanned_answer=answer_on(txn, ctx),
         # What this envelope's paycheck does with money left over, for the card's
         # two buttons; ``None`` where it offers none (step#6530).
         paycheck_answer=paycheck_answer(txn),
@@ -237,7 +245,7 @@ def render_full_edit(txn, *, page_refusal):
         # matched to, which locks all of it (ruling#7314, ruling#7558), and why it
         # would be refused where it would.  ``None`` for a row that is not paid, whose
         # body is the planned one.
-        undo=row_undo(txn, amounts.budgets[txn.id]),
+        undo=row_undo(txn, amounts.money[txn.id]),
         # **Why a cancelled row may not be planned again**, or ``None``: the
         # reason its card gives where Undo cancel would stand (ruling#6686),
         # and what the save's status door would refuse the press with.
@@ -630,9 +638,9 @@ class _GridCell(NamedTuple):
     Attributes:
         category: The row's :class:`~app.models.category.Category`, proved to
             belong to the requester.
-        period_id: The ``budget.pay_periods.id`` of the column's paycheck, as
-            the owner's own calendar answered it -- an id this owner holds by
-            construction rather than one a comparison let through.  It is what
+        period: The column's paycheck, as the owner's own calendar answered it --
+            one this owner holds by construction rather than one a comparison let
+            through.  Its ``budget.pay_periods`` id is what
             the two create forms POST back as ``pay_period_id``, so it is the
             paycheck any row created from this cell is funded by.
         account: The viewed :class:`~app.models.account.Account`, proved to
@@ -644,7 +652,7 @@ class _GridCell(NamedTuple):
     """
 
     category: Category
-    period_id: int
+    period: DerivedPeriod
     account: Account
     transaction_type_id: int
 
@@ -694,9 +702,8 @@ def _resolve_grid_cell():
     Returns:
         ``(cell, None)`` on success, or ``(None, (message, 404))`` on the
         first ownership failure -- a Flask response tuple the caller returns
-        directly to HTMX.  ``period_id`` is carried out of the DERIVED period
-        rather than off the query string: the two are the same integer, and
-        taking the confirmed one means no unchecked value can reach a form
+        directly to HTMX.  The paycheck carried is the DERIVED one and never the
+        id off the query string, so no unchecked value can reach a form
         even if a later edit moves the guard.
 
     Raises:
@@ -739,7 +746,7 @@ def _resolve_grid_cell():
 
     return _GridCell(
         category=objs[Category],
-        period_id=period.period_id,
+        period=period,
         account=objs[Account],
         transaction_type_id=transaction_type_id,
     ), None
@@ -770,7 +777,7 @@ def get_quick_create():
         # The ID, not the row -- the whole ``PayPeriod`` was being carried for
         # this one integer (plan step C2-f3e, ledger row **P51**), which left
         # the three create partials stating their period contract two ways.
-        period_id=cell.period_id,
+        period_id=cell.period.period_id,
         account_id=cell.account.id,
         scenario_id=scenario.id,
         transaction_type_id=cell.transaction_type_id,
@@ -839,11 +846,18 @@ def get_full_create():
         "grid/_transaction_full_create.html",
         category=cell.category,
         # The ID, not the row -- see :func:`get_quick_create`.
-        period_id=cell.period_id,
+        period_id=cell.period.period_id,
         # The cell's own account in every case (the docstring's rule); the
         # set's balance is that account by construction above.
         account_id=cell.account.id,
         accounts=cash_flow.members,
+        # What the new expense will say of Unplanned money (ruling#7574), ``None``
+        # where it is not asked.
+        unplanned_answer=answer_to_add(
+            cell.account, cell.period,
+            BalanceContext.build(current_user.id, as_of=display_today()),
+            is_income=ref_cache.transaction_type_is_income(cell.transaction_type_id),
+        ),
         scenario_id=scenario.id,
         transaction_type_id=cell.transaction_type_id,
     )
@@ -871,7 +885,7 @@ def get_empty_cell():
         # the two-types defect **P51** records, but it was the same whole row
         # carried for one integer, and leaving it made the family's contract
         # false in its own header comment.
-        period_id=cell.period_id,
+        period_id=cell.period.period_id,
         account_id=cell.account.id,
         txn_type_id=cell.transaction_type_id,
     )

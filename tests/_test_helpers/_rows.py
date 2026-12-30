@@ -11,9 +11,16 @@ from app.models.transaction import Transaction
 from app.services import recurrence_engine, transfer_recurrence
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
-from app.services.one_off import OneOffToPlace, place_one_off
+from app.services.one_off import (
+    OneOffToPlace,
+    PlacedDates,
+    RowToPlace,
+    place_one_off,
+)
+from app.services.one_time_answer import COMES_OUT, terms_when_added
 from app.services.pay_calendar import calendar_for
 from app.utils.balance_predicates import settled_status_ids
+from app.utils.dates import display_today
 from tests._events import paid
 from tests._settle_days import default_settle_day
 
@@ -311,9 +318,28 @@ def one_off_row_of(  # pylint: disable=too-many-arguments
             companion_visible=companion_visible,
         ),
         placed_in,
+        row_to_place(due_date=due_date, terms=terms_when_added(
+            is_income=ref_cache.transaction_type_is_income(transaction_type_id),
+            payday=placed_in.start_date, today=display_today(),
+        )),
         scenario_id=scenario_id,
-        due_date=due_date,
     )
+
+
+def row_to_place(due_date=None, on_card_from=None, terms=COMES_OUT):
+    """Return what a fixture placing a one-time row by hand says of the row.
+
+    Args:
+        due_date: The day somebody gave it, or ``None``.
+        on_card_from: The day it came onto its card, or ``None``.
+        terms: What it says of its paycheck's Unplanned money
+            (:class:`~app.services.one_time_answer.OneTimeTerms`): that it comes out
+            of it, unless the fixture is about something else.
+
+    Returns:
+        The :class:`~app.services.one_off.RowToPlace`.
+    """
+    return RowToPlace(terms, PlacedDates(due_date, on_card_from))
 
 
 def generate_transfer_of(template, period):

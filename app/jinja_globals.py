@@ -46,6 +46,7 @@ from app.enums import (
     GoalModeEnum,
     IncomeUnitEnum,
     LeftoverAnswerEnum,
+    OneTimeAnswerEnum,
     PaycheckLineKindEnum,
     PeriodPlacementEnum,
     RaiseTypeEnum,
@@ -84,6 +85,13 @@ _REF_ID_GLOBALS: tuple[tuple[Callable[[Enum], int], dict[str, Enum]], ...] = (
     # envelope Paid carries nothing (step#6530).
     (ref_cache.leftover_answer_id, {
         "LEFTOVER_CARRIES_OVER": LeftoverAnswerEnum.CARRIES_OVER,
+    }),
+    # What a one-time expense says of the money set aside for them, for the
+    # line of words on its popup (step#6129).
+    (ref_cache.one_time_answer_id, {
+        "ONE_TIME_COMES_OUT": OneTimeAnswerEnum.COMES_OUT,
+        "ONE_TIME_LEFT_OUT": OneTimeAnswerEnum.LEFT_OUT,
+        "ONE_TIME_ON_TOP": OneTimeAnswerEnum.ON_TOP,
     }),
     # Account type IDs -- all types registered so templates can use
     # integer comparisons instead of string-based name checks.
@@ -236,6 +244,19 @@ _LEFTOVER_SAYS: dict[Enum, str] = {
     ),
 }
 
+#: What each does for the money set aside for one-time expenses (step#6129), which come out
+#: of it by themselves: no purchase is recorded under it.  It is no bill, so it never gives
+#: a bill's answer.
+_LEFTOVER_SET_ASIDE: dict[Enum, str] = {
+    LeftoverAnswerEnum.BACK_TO_CHECKING: (
+        "Carry Forward closes it, and what is left stays in checking."
+    ),
+    LeftoverAnswerEnum.CARRIES_OVER: (
+        "Carry Forward moves what is left into the current paycheck. Marking it Paid "
+        "carries nothing."
+    ),
+}
+
 #: What an envelope of each answer does, after "It normally" on the card of a
 #: paycheck the owner set differently.  A bill's card has no such choice.
 _LEFTOVER_NORMALLY: dict[Enum, str] = {
@@ -261,6 +282,8 @@ class LeftoverChoice(NamedTuple):
         icon: The Bootstrap icon class that goes with its name.
         normally: What an envelope that gives it does, as a verb; ``None`` for
             the bill's answer, which no single paycheck can choose.
+        set_aside: What it does for the money set aside for one-time expenses;
+            ``None`` for the bill's answer, which that money never gives.
     """
 
     id: int
@@ -268,6 +291,7 @@ class LeftoverChoice(NamedTuple):
     says: str
     icon: str
     normally: str | None
+    set_aside: str | None
 
 
 def register_ref_id_globals(app: Flask) -> None:
@@ -314,6 +338,7 @@ def register_ref_id_globals(app: Flask) -> None:
         LeftoverChoice(
             ref_cache.leftover_answer_id(member), member.value, says,
             _LEFTOVER_ICONS[member], _LEFTOVER_NORMALLY.get(member),
+            _LEFTOVER_SET_ASIDE.get(member),
         )
         for member, says in _LEFTOVER_SAYS.items()
     )

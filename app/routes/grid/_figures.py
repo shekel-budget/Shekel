@@ -10,7 +10,6 @@ the cards' headings, which had no read, kept what the page was loaded with.  A c
 and purchase list are no part of it (``grid/_phone_figures.html``).
 """
 
-from decimal import Decimal
 from typing import NamedTuple
 
 from app.extensions import db
@@ -19,11 +18,12 @@ from app.models.category import Category
 from app.services.balance_at import BalanceContext, GridBalanceView
 from app.services.card_payment_notes import payment_notes_by_key
 from app.services.cash_flow_set import CashFlowSet
-from app.services.cash_ledger import AnchorPoint, amounts_by_key
+from app.services.cash_ledger import AnchorPoint, money_by_key
 from app.services.entry_service import build_entry_sums_dict
 from app.services.movement_account import OwnerAccounts, owner_accounts
 from app.services.pay_calendar import DerivedPeriod
 from app.services.plan_parts import PlanPart, plan_parts
+from app.services.planned_and_spent import PlannedAndSpent, planned_amounts
 from app.services.transfer_legs import PlanItem
 
 from app.routes.grid._items import load_grid_items
@@ -55,7 +55,8 @@ class _GridFigures(NamedTuple):
         view: The balance line's :class:`~app.services.balance_at.GridBalanceView`, a column
             for each saved paycheck.
         anchor: The account's latest balance assertion, or ``None``.
-        budgets: What each item's amount IS, by its ``cell_key``.  What its money DID is its
+        money: What each item was to cost and what was used of it, by its ``cell_key``; its
+            amount alone is ``planned``.  What its money DID in one paycheck is its
             part's (:attr:`~app.services.plan_parts.PlanPart.settled`).
         categories: Every category of the owner's, archived ones too, so an item under one is
             still drawn; in the order the grid lists them.
@@ -68,7 +69,7 @@ class _GridFigures(NamedTuple):
     parts: list[PlanPart]
     view: GridBalanceView
     anchor: AnchorPoint | None
-    budgets: dict[int | tuple[int, int], Decimal]
+    money: dict[int | tuple[int, int], PlannedAndSpent]
     categories: list[Category]
 
 
@@ -78,7 +79,7 @@ def _read_figures(
     """Load what the grid's figures are drawn from: the items, their amounts, the balances.
 
     **The one map every cell reads its amount from** is built by the one rule every other
-    surface reads it by (``cash_ledger.amounts_by_key``): what the row's amount RESOLVES to
+    surface reads it by (``cash_ledger.money_by_key``): what the row's amount RESOLVES to
     (ruling R-Q), on the pass's own basis, so a cell and the balance row beside it cannot price
     one row two ways.  It is published as a MAP because a derived row stores no figure, and a
     template cannot read half of a map: a value set on each row could be forgotten, and Jinja
@@ -110,7 +111,7 @@ def _read_figures(
         parts=plan_parts(items, balance_ctx),
         view=view,
         anchor=anchor,
-        budgets=amounts_by_key(items, balance_ctx.amounts()),
+        money=money_by_key(items, balance_ctx.amounts()),
         categories=(
             db.session.query(Category)
             .filter_by(user_id=balance_ctx.user_id)
@@ -142,7 +143,7 @@ def _phone_figures(
     """
     return {
         "account": figures.account,
-        "budgets": figures.budgets,
+        "budgets": planned_amounts(figures.money),
         # Why a card's payment asks for more, where the card charged interest, or for less,
         # where it redeems cash back by itself: over every item, because the table's cells, the
         # phone's cards and the Plan rows, whose window reaches further, all index it.  Only a
@@ -150,7 +151,7 @@ def _phone_figures(
         "payment_notes": payment_notes_by_key(figures.items, figures.balance_ctx),
         # Each envelope's "spent / budget", over every item too: a transfer side tracks no
         # purchase, so the builder draws none for it (finding#2050).
-        "entry_sums": build_entry_sums_dict(figures.parts, figures.budgets, figures.owner),
+        "entry_sums": build_entry_sums_dict(figures.parts, figures.money, figures.owner),
         "columns": figures.view.columns,
         # This Period is a ONE-paycheck surface, so ruling R-O's "at least one visible column"
         # is that column alone, never the table's window.

@@ -22,10 +22,10 @@ var activePopoverResizeObserver = null;
 var activePopoverQuickForm = null;
 
 // In-flight action-card fetch.  Lets a rapid second open (or a close) abort
-// the first request: without this guard a late first response would call
-// showPopover with the WRONG transaction's form anchored at the second cell.
+// the first request: without this guard a late first response would draw the
+// WRONG transaction's form anchored at the second cell.
 // closeFullEdit() aborts it -- and positionPopover() calls closeFullEdit() on
-// every open -- so each open below just starts a fresh controller.
+// every open -- so openPopoverFrom just starts a fresh controller.
 var activePopoverFetchController = null;
 
 // Whether a phone's card opened the popover, not a cell of the table: its answers
@@ -46,7 +46,7 @@ const LONGEST_WAIT_MS = 20000;
 
 // Fallback dimensions used only before content has been injected and the
 // popover has zero offsetHeight/Width.  Real values come from
-// popover.offsetHeight / offsetWidth once showPopover runs.
+// popover.offsetHeight / offsetWidth once renderPopoverContent runs.
 var POPOVER_ESTIMATED_HEIGHT = 300;
 var POPOVER_ESTIMATED_WIDTH = 280;
 // Viewport gutter so the popover never hugs the edge.
@@ -185,10 +185,10 @@ function attachPopoverResizeHandling() {
  * popover's action buttons.
  *
  * The initial placement here happens before the popover has content and
- * therefore uses the fallback dimensions.  Once showPopover() /
- * openFullCreate() inject HTML, attachPopoverResizeHandling() reruns the
- * placement with the real offsetHeight/offsetWidth and wires up observers
- * that keep it aligned as the content grows.
+ * therefore uses the fallback dimensions.  Once renderPopoverContent()
+ * injects HTML, attachPopoverResizeHandling() reruns the placement with the
+ * real offsetHeight/offsetWidth and wires up observers that keep it aligned
+ * as the content grows.
  *
  * Returns the popover element for further setup, or null when there is none to
  * open: one still waiting for its answer stays (closeFullEdit).
@@ -200,7 +200,7 @@ function positionPopover(opener) {
     // Close any existing popover first.
     if (!closeFullEdit()) return null;
     popupOverCard = Boolean(opener.closest('.mobile-card-wrapper'));
-    const cell = opener.closest('td');
+    const cell = opener.closest('td, th');
 
     // Mobile: bottom sheet -- CSS handles positioning via fixed position.
     if (window.innerWidth < 768) {
@@ -302,20 +302,19 @@ function applyMobileBottomSheetBehavior(popover) {
  * mobile bottom-sheet behaviour, an optional hx-target override (set
  * BEFORE htmx.process so HTMX binds the right target), reposition +
  * resize observers, initial focus, and the click-outside / grid-scroll
- * close listeners.  Shared by showPopover (edit paths) and openFullCreate
- * (create path) so this ~25-line sequence lives in exactly one place.
+ * close listeners.
  *
  * @param {HTMLElement} popover - The #txn-popover element.
  * @param {string} html - The fetched partial markup.
- * @param {{hxTarget?: string, focusSelector?: string}} [options]
+ * @param {{hxTarget?: string, focusSelector?: string, label?: string}} [options]
  *   hxTarget: form hx-target to set before htmx.process (create path,
  *   whose form lives outside the td so its own "closest td" would miss).
- *   focusSelector: selector for the input to focus (defaults to the
- *   first number / text / select).
+ *   focusSelector: the input to focus (defaults to the first number / text /
+ *   select).  label: what a screen reader calls the popover.
  */
-function renderPopoverContent(popover, html, options) {
-    options = options || {};
+function renderPopoverContent(popover, html, options = {}) {
     popover.innerHTML = html;
+    popover.setAttribute('aria-label', options.label || 'Edit transaction');
     popover.classList.remove('d-none');
     activePopover = popover;
 
@@ -361,17 +360,48 @@ function renderPopoverContent(popover, html, options) {
 
     // Close the popover if the grid scrolls -- position:fixed means
     // the popover would float detached from its cell otherwise.
-    var wrapper = document.querySelector('.grid-scroll-wrapper');
+    var wrapper = document.querySelector('.grid-scroll-wrapper, .list-scroll-sm');
     if (wrapper) {
         wrapper.addEventListener('scroll', closeFullEdit);
     }
 }
 
 /**
- * Show the popover with loaded HTML content (edit paths).
+ * Open the popover for `opener`, holding what the address `url` draws: the one
+ * way anything opens it, payday_window.js too.
+ *
+ * A later open, or a close, aborts the fetch, so a late answer never fills the
+ * popover of another cell.  An answer that is no form (a 404, a 500) is never
+ * drawn as one.  `options` are renderPopoverContent's.
+ *
+ * Returns whether it opened: one still waiting for its answer stays
+ * (closeFullEdit).
  */
-function showPopover(popover, html) {
-    renderPopoverContent(popover, html);
+function openPopoverFrom(url, opener, options) {
+    const popover = positionPopover(opener);
+    if (!popover) return false;
+    // Stashed after positionPopover, whose closeFullEdit clears it.
+    activePopoverQuickForm = opener.closest('.txn-quick-edit');
+
+    activePopoverFetchController = new AbortController();
+    fetch(url, {
+        headers: { 'HX-Request': 'true' },
+        signal: activePopoverFetchController.signal
+    })
+    .then(function(r) {
+        if (!r.ok) throw new Error(url + ' answered ' + r.status);
+        return r.text();
+    })
+    .then(function(html) {
+        renderPopoverContent(popover, html, options);
+    })
+    .catch(function(err) {
+        // A newer open / close aborted this fetch -- intentional, not an error.
+        if (err.name === 'AbortError') return;
+        console.error('Shekel: the popover failed to load', err);
+        closeFullEdit();
+    });
+    return true;
 }
 
 /**
@@ -387,44 +417,14 @@ function openedFrom(triggerEl) {
     return query;
 }
 
-/**
- * Open the full edit popover anchored to the cell containing the trigger.
- * Loads the form HTML via fetch and positions the popover below the cell.
- */
+/** Open the full edit popover of a transaction, at the cell its trigger is in. */
 function openFullEdit(txnId, triggerEl) {
-    const popover = positionPopover(triggerEl);
-    if (!popover) return;
-    // Must be stashed after positionPopover, which calls closeFullEdit
-    // and would otherwise clear the reference we just set.
-    activePopoverQuickForm = triggerEl.closest('.txn-quick-edit');
-
-    // Load the full edit form via fetch.  positionPopover already aborted any
-    // prior fetch (via closeFullEdit); start a fresh controller so a later open
-    // can abort this one.  Reject non-2xx so a 404/500/login-redirect body is
-    // never injected into the card as if it were the edit form.
-    activePopoverFetchController = new AbortController();
-    fetch('/transactions/' + txnId + '/full-edit?' + openedFrom(triggerEl), {
-        headers: { 'HX-Request': 'true' },
-        signal: activePopoverFetchController.signal
-    })
-    .then(function(r) {
-        if (!r.ok) throw new Error('full-edit fetch failed: ' + r.status);
-        return r.text();
-    })
-    .then(function(html) {
-        showPopover(popover, html);
-    })
-    .catch(function(err) {
-        // A newer open / close aborted this fetch -- intentional, not an error.
-        if (err.name === 'AbortError') return;
-        console.error('Shekel: full-edit action card failed to load', err);
-        closeFullEdit();
-    });
+    openPopoverFrom(
+        '/transactions/' + txnId + '/full-edit?' + openedFrom(triggerEl), triggerEl);
 }
 
 /**
- * Open the full edit popover for a transfer.
- * Same flow as openFullEdit but fetches the transfer full-edit endpoint.
+ * Open the full edit popover of a transfer.
  *
  * legAccountId (optional): the account of the transfer LEG whose grid cell
  * asked (balance:X-bi-6-1).  Sent as ?leg_account_id= so the popover's form
@@ -435,73 +435,28 @@ function openFullEdit(txnId, triggerEl) {
  * balance already holds the payment (ruling#6698), so the popover says so.
  */
 function openTransferFullEdit(xferId, triggerEl, legAccountId, paidWaits) {
-    const popover = positionPopover(triggerEl);
-    if (!popover) return;
-    activePopoverQuickForm = triggerEl.closest('.txn-quick-edit');
-
-    activePopoverFetchController = new AbortController();
     const query = openedFrom(triggerEl);
     if (legAccountId) query.set('leg_account_id', legAccountId);
     if (paidWaits) query.set('paid_waits', '1');
-    fetch('/transfers/' + xferId + '/full-edit?' + query, {
-        headers: { 'HX-Request': 'true' },
-        signal: activePopoverFetchController.signal
-    })
-    .then(function(r) {
-        if (!r.ok) throw new Error('transfer full-edit fetch failed: ' + r.status);
-        return r.text();
-    })
-    .then(function(html) {
-        showPopover(popover, html);
-    })
-    .catch(function(err) {
-        if (err.name === 'AbortError') return;
-        console.error('Shekel: transfer full-edit action card failed to load', err);
-        closeFullEdit();
-    });
+    openPopoverFrom('/transfers/' + xferId + '/full-edit?' + query, triggerEl);
 }
 
-/**
- * Open the full create popover for an empty cell.
- * Loads the create form via fetch, anchored to the cell.
- */
+/** Open the full create popover for the empty cell its trigger is in. */
 function openFullCreate(categoryId, periodId, txnTypeId, accountId, triggerEl) {
-    const cell = triggerEl.closest('td');
-    const popover = positionPopover(triggerEl);
-    if (!popover) return;
-    activePopoverQuickForm = triggerEl.closest('.txn-quick-edit');
-
     // Give the cell a stable id so the popover form can target it.
+    const cell = triggerEl.closest('td');
     if (!cell.id) {
         cell.id = 'empty-cell-' + categoryId + '-' + periodId;
     }
 
-    // Load the full create form via fetch.  Abort-guarded + status-checked
-    // for the same reasons as openFullEdit above.
-    activePopoverFetchController = new AbortController();
-    fetch('/transactions/new/full?category_id=' + categoryId +
-          '&period_id=' + periodId +
-          '&transaction_type_id=' + encodeURIComponent(txnTypeId) +
-          '&account_id=' + accountId, {
-        headers: { 'HX-Request': 'true' },
-        signal: activePopoverFetchController.signal
-    })
-    .then(function(r) {
-        if (!r.ok) throw new Error('full-create fetch failed: ' + r.status);
-        return r.text();
-    })
-    .then(function(html) {
-        // The create form lives outside the td, so override its hx-target to
-        // the cell and focus the amount input.  Shared lifecycle otherwise.
-        renderPopoverContent(popover, html, {
-            hxTarget: '#' + cell.id,
-            focusSelector: 'input[type="number"]'
-        });
-    })
-    .catch(function(err) {
-        if (err.name === 'AbortError') return;
-        console.error('Shekel: full-create action card failed to load', err);
-        closeFullEdit();
+    // The create form lives outside the td, so override its hx-target to
+    // the cell and focus the amount input.
+    openPopoverFrom('/transactions/new/full?category_id=' + categoryId +
+        '&period_id=' + periodId +
+        '&transaction_type_id=' + encodeURIComponent(txnTypeId) +
+        '&account_id=' + accountId, triggerEl, {
+        hxTarget: '#' + cell.id,
+        focusSelector: 'input[type="number"]'
     });
 }
 
@@ -575,9 +530,9 @@ function closeFullEdit() {
     }
     document.removeEventListener('click', handleClickOutside);
 
-    // Remove the scroll listener that was added in showPopover /
-    // openFullCreate to close the popover when the grid scrolls.
-    var wrapper = document.querySelector('.grid-scroll-wrapper');
+    // Remove the scroll listener that renderPopoverContent added to close
+    // the popover when the grid scrolls.
+    var wrapper = document.querySelector('.grid-scroll-wrapper, .list-scroll-sm');
     if (wrapper) {
         wrapper.removeEventListener('scroll', closeFullEdit);
     }

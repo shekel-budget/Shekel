@@ -153,6 +153,7 @@ from app.schemas.validation.pay_periods import (
     PayPeriodRemoveEarlierSchema,
     PayPeriodResetSchema,
     PayPeriodTruncateSchema,
+    PaydayMoveSchema,
     PayScheduleSchema,
 )
 from app.schemas.validation.pay_stubs import (
@@ -280,6 +281,7 @@ __all__ = [
     "PayPeriodRemoveEarlierSchema",
     "PayPeriodResetSchema",
     "PayPeriodTruncateSchema",
+    "PaydayMoveSchema",
     "PayScheduleSchema",
     "PayoffCalculatorSchema",
     "PensionProfileCreateSchema",

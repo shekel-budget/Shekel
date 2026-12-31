@@ -90,6 +90,7 @@
                             `card_payment_notes.payment_notes_by_key`.
 #}
 {% from "grid/_grid_row_macros.html" import render_row_card, section_total %}
+{% from "pay_periods/_payday_macros.html" import payday_button %}
 {% set period = periods[0] %}
 
 <div data-period-id="{{ period.period_id }}">
@@ -112,7 +113,7 @@
        select).  The heading navigates, the select fast-travels; the
        subtitle had no function. #}
     <div class="text-center">
-      <div class="fw-bold">{{ period.label }}</div>
+      <div class="fw-bold">{{ payday_button(period.period_id, period.label) }}</div>
     </div>
     <a class="btn btn-sm btn-outline-secondary"
        href="{{ url_for('grid.index', periods=1, offset=start_offset + 1) }}#this-period"

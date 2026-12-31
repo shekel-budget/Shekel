@@ -178,7 +178,7 @@ class TestWhatItStores:
 
     def test_it_is_logged_by_its_two_days(self, owner, seed_periods):
         """What an operator reads of it."""
-        with LogCapture("app.services.pay_period_write") as captured:
+        with LogCapture("app.services.pay_period_admin") as captured:
             put_payday_on(owner, seed_periods[2].id, _jan(29))
 
         record = captured.find(EVT_PAYDAY_MOVED)

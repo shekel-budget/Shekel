@@ -202,6 +202,8 @@ function creditFromShortcut(openEl) {
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
       return;
     }
+    // A button in a column's heading, its date or Carry Fwd, answers its own press.
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('thead button')) return;
 
     // Don't interfere with modal or popover interactions
     if (document.querySelector('.modal.show')) return;

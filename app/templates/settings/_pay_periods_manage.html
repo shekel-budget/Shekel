@@ -4,7 +4,7 @@
    lock badges, plus the extend / add-earlier / remove-earlier / truncate /
    regenerate actions.  Included by settings/_pay_periods.html only when the user
    already has periods.
-   pp_periods (rows of {period, locked, badge_label, badge_class}) and the
+   pp_periods (rows of {period, usual, locked, badge_label, badge_class}) and the
    optional pp_confirm ({op, count, params}) come from the route context.
    `period` is a pay_calendar.DerivedPeriod since plan step C2-f3b, so its
    identity is `.period_id` rather than `.id` -- the stored `end_date` the
@@ -54,15 +54,29 @@
     <table class="table table-sm table-hover table-token mb-0">
       <thead>
         <tr><th scope="col">#</th><th scope="col">Period</th>
-          <th scope="col">Status</th></tr>
+          <th scope="col">Status</th>
+          <th scope="col"><span class="visually-hidden">Change its day</span></th></tr>
       </thead>
       <tbody>
         {% for row in pp_periods %}
         <tr>
           <td>{{ row.period.period_index }}</td>
-          <td>{{ row.period.label }}</td>
+          <td>
+            {{ row.period.label }}
+            {% if row.usual != row.period.start_date %}
+            <small class="text-body-secondary">usually {{ row.usual.strftime('%m/%d') }}</small>
+            {% endif %}
+          </td>
           <td>
             <span class="{{ row.badge_class }}">{{ row.badge_label }}</span>
+          </td>
+          <td class="text-end">
+            {# The same window a paycheck's date opens on the Budget page (step#7747). #}
+            <button type="button" class="btn btn-outline-secondary btn-sm payday-row-btn"
+                    aria-label="Change the payday of {{ row.period.label }}"
+                    data-payday-window="{{ url_for('pay_periods.payday_form', period_id=row.period.period_id) }}">
+              Change day
+            </button>
           </td>
         </tr>
         {% endfor %}
@@ -70,6 +84,8 @@
     </table>
   </div>
 </div>
+{# Where "Change day" draws its window: the same small window the Budget page has. #}
+<div id="txn-popover" class="txn-full-edit-popover d-none" role="dialog" aria-label="Change this payday" aria-live="assertive"></div>
 
 <div class="row g-3">
   {# --- Extend --- #}

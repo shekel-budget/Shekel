@@ -108,6 +108,7 @@ from app.services.pay_period_lines import LinesPlan
 from app.services.pay_period_locks import classify_schedule_locks
 from app.services.payday_bounds import reject_day_out_of_reach
 from app.utils.dates import display_today
+from app.utils.log_events import BUSINESS, EVT_PAYDAY_MOVED, log_event
 
 logger = logging.getLogger(__name__)
 
@@ -633,7 +634,14 @@ def put_payday_on(user_id: int, period_id: int, day: date) -> None:
         PayPeriodUnresolved: As at :func:`payday_put_on`.
         ValidationError: As there.  Nothing is written.
     """
-    pay_period_write.move_payday(payday_put_on(user_id, period_id, day))
+    change = payday_put_on(user_id, period_id, day)
+    pay_period_write.move_payday(change)
+    log_event(
+        logger, logging.INFO, EVT_PAYDAY_MOVED, BUSINESS,
+        "Payday put on another day",
+        user_id=user_id, pay_period_id=period_id,
+        was=change.moving.was.isoformat(), now=change.moving.now.isoformat(),
+    )
 
 
 def reset_pay_periods(user_id, new_start_date, num_periods, rhythm):

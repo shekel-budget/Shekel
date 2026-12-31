@@ -163,7 +163,6 @@ from app.services.pay_period_change import (
 from app.utils.log_events import (
     BUSINESS,
     EVT_PAY_PERIODS_GENERATED,
-    EVT_PAYDAY_MOVED,
     log_event,
 )
 
@@ -799,17 +798,11 @@ def move_payday(change: PaydayChange) -> None:
 
     Args:
         change: :func:`~app.services.pay_period_change.one_payday_moved`'s, every refusal of
-            it asked (:func:`~app.services.pay_period_admin.put_payday_on`).
+            it asked (:func:`~app.services.pay_period_admin.put_payday_on`).  **That door
+            logs the move, not this one**: the window makes a change and undoes it to say
+            what Save would do.
     """
     _apply(change)
-    log_event(
-        logger, logging.INFO, EVT_PAYDAY_MOVED, BUSINESS,
-        "Payday put on another day",
-        user_id=change.user_id,
-        pay_period_id=change.moving.period_id,
-        was=change.moving.was.isoformat(),
-        now=change.moving.now.isoformat(),
-    )
 
 
 def _put_on_its_day(user_id: int, moving: OnePayday) -> None:

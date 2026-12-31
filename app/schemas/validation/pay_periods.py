@@ -229,6 +229,17 @@ class PayPeriodTruncateSchema(BaseSchema):
     confirm_discard = fields.Boolean(load_default=False)
 
 
+class PaydayMoveSchema(BaseSchema):
+    """Validates the day one saved paycheck is put on (step#7747, ruling#7814).
+
+    The window's one box, for its list of what moves and for its Save.  Which days that
+    paycheck can go to is its schedule's to say, so the service refuses the others
+    (:func:`~app.services.payday_bounds.reject_day_out_of_reach`).
+    """
+
+    day = payday_field(required=True)
+
+
 class PayPeriodRemoveEarlierSchema(BaseSchema):
     """Validates POST data for removing the paychecks before a chosen one.
 

@@ -30,13 +30,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import pay_list_service, pay_period_admin, recurrence_engine
 from app.services.balance_at import BalanceContext
-from app.services.definition_accounts import (
-    NO_GOALS,
-    accounts_of,
-    accounts_on,
-    moved,
-    write_accounts,
-)
+from app.services.definition_accounts import accounts_of, accounts_on, write_accounts
 from app.services.definition_goals import goals_of
 from app.services.goal_splits import SideGoals
 from app.services.pay_calendar import PayCalendar, calendar_for
@@ -53,9 +47,9 @@ from tests._events import paid, transferred
 from tests._goal_splits import a_named_goal, a_split
 from tests._moved_paydays import put_payday_on
 from tests._recurring_items import (
-    empty_savings,
     fund_from,
     monthly_item,
+    on_another_account,
     price_read_at,
     recurring_item,
     row_answering,
@@ -153,20 +147,6 @@ def _monthly_from_feb_10(item):
         starts_at_place=4,
     ), calendar_for(item.user_id))
     db.session.commit()
-
-
-def _on_another_account(seed_user, item, since=_jan(30)):
-    """Put *item* on another account from *since* on, its rows written again."""
-    other = empty_savings(seed_user, name="Credit union").id
-    stood = accounts_of(item)
-    side = "account_id" if stood.newest.account_id else "to_account_id"
-    write_accounts(
-        item, moved(stood, stood.newest._replace(**{side: other}), since),
-        goals_of(item) if isinstance(item, TransferTemplate) else NO_GOALS,
-    )
-    db.session.commit()
-    fund_from(item, PeriodPlacementEnum.CONTAINING_DATE)
-    return stood.newest, stood.newest._replace(**{side: other})
 
 
 class TestANewPrice:
@@ -325,7 +305,7 @@ class TestAnotherAccount:
     def test_it_starts_with_the_same_paycheck(self, seed_user, put, kind, now, until):
         """Jan 16's is on the first account and Jan 30's on the second, before and after."""
         item = recurring_item(seed_user, kind, EVERY_PERIOD, _jan(2), "100.00")
-        first, second = _on_another_account(seed_user, item)
+        first, second = on_another_account(seed_user, item, since=_jan(30))
         assert accounts_on(row_answering(item, _jan(30))) == second
         was = item.version_id
 
@@ -340,7 +320,7 @@ class TestAnotherAccount:
     def test_one_on_a_day_of_its_own_stands(self, seed_user, put, kind):
         """Due the 29th: Jan 29's is on the first account, in Jan 29's paycheck now."""
         item = monthly_item(seed_user, kind, _jan(29))
-        first, _second = _on_another_account(seed_user, item)
+        first, _second = on_another_account(seed_user, item, since=_jan(30))
 
         put(_jan(30), _jan(29))
 
@@ -356,7 +336,7 @@ class TestAnotherAccount:
         """By paycheck through Jan 30's, then monthly on the 10th: Feb 13 dates nothing of it."""
         item = recurring_item(seed_user, kind, EVERY_PERIOD, _jan(2), "100.00")
         _monthly_from_feb_10(item)
-        first, _second = _on_another_account(seed_user, item, since=payday)
+        first, _second = on_another_account(seed_user, item, since=payday)
 
         put(payday, payday - timedelta(days=1))
 
@@ -519,7 +499,7 @@ class TestARebuild:
     def test_a_price_and_an_account_go_with_it(self, seed_user, kind):
         """Its item's $120.00, and the account it is on, start with Feb 2's now."""
         item = _by_paycheck(seed_user, kind)
-        first, second = _on_another_account(seed_user, item)
+        first, second = on_another_account(seed_user, item, since=_jan(30))
 
         _rebuilt_from(seed_user, _feb(2))
 

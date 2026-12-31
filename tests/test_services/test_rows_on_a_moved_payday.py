@@ -11,7 +11,7 @@ Every case is over a bill and over a transfer where the two differ by nothing bu
 
 from contextlib import suppress
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from functools import partial
 from typing import NamedTuple
@@ -25,6 +25,7 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.services import recurrence_engine, transfer_recurrence
 from app.services.balance_at import BalanceContext, balance_at, cash_balance_at
+from app.services.definition_accounts import NO_GOALS, accounts_of, moved, write_accounts
 from app.services.pay_calendar import calendar_for
 from app.services.pay_period_admin import payday_put_on
 from app.services.paycheck_leftover_service import choose_for_the_paycheck
@@ -36,7 +37,7 @@ from tests._card_payments import (
     generated_on_a_fresh_pass,
     type_over_payment,
 )
-from tests._card_terms import a_visa
+from tests._card_terms import a_visa, named_card
 from tests._events import event_of, paid, reopened, transferred
 from tests._every_balance import every_balance
 from tests._moved_paydays import put_payday_on
@@ -452,6 +453,41 @@ class TestAChargeOnACard:
         assert _dates(charge) == (_jan(31), _jan(30), _jan(31))
         assert _owed(seed_user, card, _feb(1)) == Decimal("800.00")
 
+    def test_one_put_back_onto_the_card_before_comes_onto_it_today(self, seed_user, card, charge):
+        """On the store card until Jan 28 and this one since; the payday goes to Jan 28.
+
+        What was typed for the store card since then was typed without it, so it is due there
+        on Feb 2, the day of the press, as a charge moved from one card to another is.
+        """
+        store, bill = named_card(seed_user, "Store card"), charge.template
+        on_this_one = accounts_of(bill)
+        on_the_store_card = moved(
+            on_this_one, on_this_one.newest._replace(account_id=store.id), None,
+        )
+        write_accounts(bill, moved(on_the_store_card, on_this_one.newest, _jan(29)), NO_GOALS)
+        fund_from(bill, PeriodPlacementEnum.CONTAINING_DATE)
+        row = row_answering(bill, _jan(30))
+        assert (row.account_id, row.on_card_from) == (card.id, _jan(30))
+
+        _put(seed_user, _jan(30), _jan(28))
+
+        assert _dates(row) == (_jan(28), _feb(2), _jan(28))
+        assert (row.account_id, row.on_card_from) == (store.id, _feb(2))
+
+    @pytest.mark.parametrize("days", [(_jan(30), _jan(29)), (_jan(29), _jan(30))])
+    def test_one_the_balance_holds_on_either_day_takes_the_new_one(
+        self, seed_user, card, charge, days,
+    ):
+        """$800.00 typed on the later of the two days holds a charge due on the earlier too."""
+        was, now = days
+        _put(seed_user, _jan(30), was)
+        true_up_card(card, "800.00", _jan(30))
+
+        _put(seed_user, was, now)
+
+        assert _dates(charge) == _all_on(now)
+        assert _owed(seed_user, card, _feb(1)) == Decimal("800.00")
+
     @pytest.mark.parametrize("case", [
         _Typed(_jan(29), _jan(29), "1100.00"), _Typed(_jan(31), _jan(30), "800.00"),
     ])
@@ -506,6 +542,25 @@ class TestAChargeOnACard:
         _put(seed_user, _jan(30), _jan(29))
 
         assert (_dates(charge), charge.on_card_from) == (_all_on(_jan(29)), _jan(29))
+
+    @pytest.mark.parametrize("came", [_jan(30), _feb(1)])
+    def test_and_from_a_day_ahead_back_to_one_that_has_passed(self, seed_user, card, charge, came):
+        """Put on Feb 4 on Feb 2, by mistake or as planned, and then on the day it came.
+
+        A row that comes onto a card today is due no earlier than today, but this one's day was
+        the payday's all along.  Due Feb 2, the day of the press, it would be missing from what
+        the card owes until then.  The card owed nothing on Jan 2, that day's own $300.00 in it,
+        so it owes Jan 16's $300.00 the day before and 300.00 + 300.00 = $600.00 on the day.
+        """
+        _put(seed_user, _jan(30), _feb(4))
+        assert (_dates(charge), charge.on_card_from) == (_all_on(_feb(4)), _feb(4))
+
+        _put(seed_user, _feb(4), came)
+
+        assert (_dates(charge), charge.on_card_from) == (_all_on(came), came)
+        assert [_owed(seed_user, card, day) for day in (came - timedelta(days=1), came)] == [
+            Decimal("300.00"), Decimal("600.00"),
+        ]
 
     @pytest.mark.parametrize("case", [
         _Typed(_jan(29), _jan(29), "850.00"), _Typed(_jan(31), _jan(30), "800.00"),

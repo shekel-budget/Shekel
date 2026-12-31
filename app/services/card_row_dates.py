@@ -451,7 +451,9 @@ class RowDating:
 
         :meth:`of_a_re_dated_row`'s, but for a row that came onto its card on the payday, as
         one a pass adds late does.  That day is a copy of the payday too and moves with it: kept,
-        a payday corrected from Dec 31 to Dec 30 would leave the row due on Dec 31.
+        a payday corrected from Dec 31 to Dec 30 would leave the row due on Dec 31.  It is no
+        day somebody put the row on the card, so today does not cap it either: a payday put on
+        a day still ahead by mistake, and back, leaves the row as it was.
 
         Args:
             row: The row, before any write.
@@ -462,11 +464,13 @@ class RowDating:
             Its :class:`RowDates`.
         """
         dates = self.of_a_re_dated_row(row, placement)
-        if dates.on_card_from is None or not (
-            dates.on_card_from == row.on_card_from == was_due
-        ):
-            return dates
         day = dates.first_due_on
+        came_on_with_it = (
+            row.on_card_from == was_due
+            and accounts_on(row).destination_id == self.accounts.on(day).account_id
+        )
+        if dates.on_card_from is None or not came_on_with_it:
+            return dates
         return _dates_since(day, day, day, day)
 
     def of_one_brought_back(

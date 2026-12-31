@@ -13,7 +13,7 @@ from app.extensions import db
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import BalanceContext
-from app.services.obligations_aggregator import todays_price
+from app.services.definition_price import todays_price
 from app.utils.dates import display_today
 from tests._test_helpers import (
     create_account_of_type,

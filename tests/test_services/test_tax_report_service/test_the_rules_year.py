@@ -12,8 +12,8 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.services.tax_config_service import TaxLawBasis
-from app.services.tax_report_service import compute_tax_report
 from app.tax_law import TaxLaw
+from tests._tax_reports import report_on
 from tests._test_helpers import made_up_state, made_up_year, make_tax_profile
 
 
@@ -29,7 +29,7 @@ def _report(seed_user, tax_year):
     """Return the report for *tax_year* of one NC single filer under the made-up law."""
     make_tax_profile(seed_user)
     db.session.commit()
-    return compute_tax_report(seed_user["user"].id, tax_year, date(2026, 3, 1))
+    return report_on(seed_user["user"].id, tax_year, date(2026, 3, 1))
 
 
 class TestTheRulesYear:

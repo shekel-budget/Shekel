@@ -325,7 +325,7 @@ verification between phases (the dashboard/salary pattern).
 | Calendar | Summary strip (balance today / so-far / remaining / projected end / month trough); month flow strip (EOD balance line, measured solid vs projected dashed, threshold from settings, payday dots, trough dot, Today marker); day cells with up to 3 named flows + "+N more" residual and EOD balance hero |
 | Spending | Hero band (spent / vs prior / vs 6-mo avg / payment timing); Where It Went rows: share bar + amount/% + per-period sparkline (flat-guarded) + delta chip; rail: Top Movers + Estimate Surprises (Variance kernel) |
 | Statements | One pill, Income Statement / Balance Sheet toggle; stat strips + sectioned statements; tie-out banner; confirmed-ledger chip |
-| Taxes | Hero band (refund hero + federal/NC/effective/marginal/next-stub chips, YTD checkpoint card with update-from-stub, assumptions card); derivation ledger; hybrid W-2 preview; Schedule A check. No chart in v1 |
+| Taxes | Hero band (refund hero + federal/NC/effective/marginal/next-stub chips, YTD checkpoint card with update-from-stub, assumptions card); derivation ledger; hybrid W-2 preview; Schedule A check. No chart in v1. **Since step#7648 federal and NC lead in place of their sum: the Taxes addendum below** |
 
 ## Proposed target IA
 
@@ -725,6 +725,39 @@ stands; this one addresses only the new-export question).
 
 Slice 2 (Taxes) is CLOSED: T-P1 `6936b8f9`, T-P2 `c7dd0a64`, T-P3 `20ad520b`, T-P4 `6a3366d8`, T-P5
 extensions `70ac1689`. Next: slice 3, Spending (S-P1 producers, then S-P2 page).
+
+## Taxes addendum: the refund in the plan (step#7648, audited 2026-12-30)
+
+**The question this surface answers:** what is each refund, is it counted in checking, and how close
+was the estimate once it came.
+
+| Surface | What it should show | What the code showed | Verdict |
+| ------- | ------------------- | -------------------- | ------- |
+| Hero figure | Federal and state, apart: two payers, two days, and one can be owed while the other is refunded | The two added together, which no payer ever sends | Fix: the two lead, the sum stays in the ledger's last row |
+| Federal and state chips | Nothing more, once the two lead | The same two figures, small | Remove |
+| Rate and next-stub chips | As today | As today | Keep |
+| Whether the refund is counted | On the tab, beside the figure | Nowhere: no later balance held it | Add |
+| Estimate beside result | For each payer and tax year | Nowhere | Add |
+| Year list | Every year whose refund the plan counts | Stopped at the current year, though the route answers any year asked | Fix |
+| Ledger, W-2 preview, Schedule A, assumptions, year to date | As today | As today | Keep |
+
+**Loop A** (question#7775, 2026-12-30): two designs in his own browser, filled from his records. A,
+each figure with its own story under it; B, the two figures over a table of day, actual and
+difference. **He picked A** (ruling#7781).
+
+**As built:**
+
+- **The lead** (`_taxes_returns.html`): each return's figure, and under it one of three things. With
+  nothing counted, nothing. In the plan, its day and a link to change it, "as a bill" where tax is
+  owed, and the plan's own amount where he typed one over it. Once money is recorded, what came is
+  the large figure, with the day and how far off the estimate was.
+- **The offer** (`_taxes_refund_offer.html`, `_taxes_refund_form.html`): one button, in whose place
+  the form opens. A day says the tax year, so changing one asks the server what it counts now. While
+  the first refund to come cannot be worked out, a sentence stands there, linking that year.
+- **The caption under the old sum is gone**: which pay stub the withholding is measured through is
+  the assumptions card's own row.
+- **A year that cannot be worked out** (`_taxes_uncovered.html`) keeps its reason in the lead, and
+  still shows a refund the plan holds or that came.
 
 ## Spending slice as-built (S-P1..S-P2, on dev)
 

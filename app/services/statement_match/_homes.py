@@ -166,17 +166,29 @@ class RedemptionHome:
     #: See :attr:`EnvelopeHome.exact_amount_counts_elsewhere`.
     exact_amount_counts_elsewhere: ClassVar[bool] = True
 
-    def holds(self, _row: "CandidateRow", _line: "BankLine") -> bool:
-        """Return whether a candidate could be this cash back already written down.
+    def holds(self, row: "CandidateRow", line: "BankLine") -> bool:
+        """Return whether *row* could be this cash back already written down.
 
-        Every one could be, as for a deposit no rule answers
-        (:meth:`IncomeHome.holds`): the money could be written
-        down as a redemption, as income or as a refund.
+        Every arriving row could be, as for a deposit no rule answers
+        (:meth:`IncomeHome.holds`): the money could be written down as a
+        redemption, as income or as a refund.
+
+        **But a side of a transfer only at exactly the line's amount** (a
+        Decision on step#5198).  A payment from Checking is not the card's
+        cash back: the bank names the two apart.  Until then a $400.00 payment
+        no line was matched to yet held $25.00 of cash back at import, and the
+        card said to delete the payment if they were the same money.  At the
+        line's own amount the owner may have written the cash back down as a
+        transfer, so that one is still asked about.
+
+        Args:
+            row: A candidate for *line*, on the card.
+            line: The cash-back line.
 
         Returns:
-            ``True``.
+            Whether the row counts.
         """
-        return True
+        return row.transfer_id is None or row.cash_amount == line.amount
 
 
 @dataclass(frozen=True)

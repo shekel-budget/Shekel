@@ -414,7 +414,7 @@ class StatementMatchSchema(BaseSchema):
     #: ``bank_import:X-gi-1`` the scriptless MATCH pane offers EVERY unexplained
     #: row on the account as a tickbox
     #: (:class:`~app.services.statement_match.MatchReach`), bounded only by the
-    #: span the recorded lines cover -- so an account holding more than 100 of
+    #: days near the recorded lines -- so an account holding more than 100 of
     #: them rendered more controls than this would accept, which is ruling
     #: **R-HW**'s *a control that cannot succeed*.  67 on the developer's own
     #: account when the pane was measured (2026-08-30), so it had not yet

@@ -29,12 +29,12 @@ from app.routes._render_helpers import (
     what_is_drawn,
 )
 from app.services import grid_view_service, transaction_service
-from app.services.card_payment_notes import payment_notes_by_key
 from app.services.cash_ledger import money_by_key
 from app.services.entry_service import (
     build_entry_lists_dict,
     build_entry_sums_dict,
 )
+from app.services.figure_notes import figure_notes_by_key
 from app.services.hand_paid_bills import marks_by_part
 from app.services.movement_account import owner_accounts
 from app.services.planned_and_spent import planned_amounts
@@ -229,7 +229,7 @@ def render_mobile_card(
         part=part,
         shown_in=shown_in,
         budgets=planned_amounts(money),
-        payment_notes=payment_notes_by_key([item], read_pass),
+        figure_notes=figure_notes_by_key([item], read_pass),
         # The owner's own bills to pay (step#7066): a companion is shown none.
         bill_marks=(
             marks_by_part([part], money, read_pass, display_today()) if owns_it else {}

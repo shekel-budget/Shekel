@@ -1,7 +1,7 @@
 """a schedule's terms hold no shift
 
 Revision ID: 4a9e6c1d7b35
-Revises: c7d41f0a9b36
+Revises: a3f6c8e1d527
 Create Date: 2026-12-30
 
 step#1253, task#7750 (ruling#7746)::
@@ -33,7 +33,7 @@ revision = "4a9e6c1d7b35"
 # ``dev``'s newest when this was written, 2026-12-30 (one head).  Another lane landing a
 # revision first makes two heads, which git merges cleanly and ``flask db upgrade`` refuses:
 # re-point this at the measured head as the last edit before the pull request.
-down_revision = "c7d41f0a9b36"
+down_revision = "a3f6c8e1d527"
 branch_labels = None
 depends_on = None
 

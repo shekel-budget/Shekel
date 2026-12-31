@@ -295,6 +295,11 @@ _REF_TABLE_SEEDS = (
     # creates ``ref.one_time_answers`` inline-seeds the identical rows, the
     # dual-seed pattern every ref above uses.
     ("OneTimeAnswer", ["comes_out", "on_top", "left_out"]),
+    # The tax returns a year's refund comes from (step#7648): see
+    # :class:`app.enums.TaxReturnKindEnum`.  The migration that creates
+    # ``ref.tax_return_kinds`` inline-seeds the identical rows, the dual-seed
+    # pattern every ref above uses.
+    ("TaxReturnKind", ["federal", "state"]),
 )
 
 

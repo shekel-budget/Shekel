@@ -209,8 +209,8 @@ class TestYesIsAMatchAtTheBanksAmount:
     def test_the_offer_says_whether_the_other_statement_has_shown_it(self, seed_user):
         """Checking's side names the card, and is correctable until the card's line is matched.
 
-        Checking's statement holds a line, so the planned transfer is one it
-        could have shown (``_covered.covered_paychecks``).
+        Checking's statement holds a line near the planned transfer's
+        paycheck, so the transfer is read (``_reach.paychecks_in_reach``).
         """
         card = a_card(seed_user)
         transfer = _planned(seed_user, seed_user["account"], card)

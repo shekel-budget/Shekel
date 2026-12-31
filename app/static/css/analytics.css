@@ -365,6 +365,105 @@
   margin: 0.5rem auto 1rem;
 }
 
+/* The tab's lead (_taxes.html, _taxes_returns.html; step#7648): the federal and the state
+   figure side by side, each with its own story under it, then the offer to count them, then
+   the rate chips.  .nw-sky lays its parts out in a row; here they stand one under another. */
+.nw-sky.tax-lead {
+  flex-direction: column;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+}
+
+.tax-lead .nw-statrow {
+  margin-left: 0;
+}
+
+.tax-lead__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem 2rem;
+  width: 100%;
+  max-width: 58rem;
+}
+
+/* The band's own foot is a chip row's; a pair with none under it needs room of its own. */
+.tax-lead__pair:last-child {
+  margin-bottom: 0.875rem;
+}
+
+.tax-return + .tax-return {
+  border-left: 1px solid var(--shekel-border-subtle);
+  padding-left: 2rem;
+}
+
+.tax-return__line {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+  color: var(--shekel-text-secondary);
+}
+
+.tax-return__beside {
+  margin: 0.125rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--shekel-text-muted);
+}
+
+.tax-offer {
+  width: 100%;
+  max-width: 58rem;
+  padding: 0.25rem 0 0.5rem;
+}
+
+.tax-offer--form {
+  padding-top: 1rem;
+  border-top: 1px solid var(--shekel-border-subtle);
+}
+
+.tax-offer__says {
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+  color: var(--shekel-text-secondary);
+}
+
+.tax-offer__days {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1.25rem;
+}
+
+.tax-offer__day {
+  max-width: 20rem;
+}
+
+.tax-offer__day .form-label {
+  margin-bottom: 0.25rem;
+  font-size: 0.8125rem;
+  color: var(--shekel-text-secondary);
+}
+
+.tax-offer__day .form-control {
+  width: 11rem;
+}
+
+.tax-offer__acts {
+  display: flex;
+  gap: 0.5rem;
+}
+
+@media (max-width: 575.98px) {
+  .tax-lead__pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+
+  .tax-return + .tax-return {
+    border-left: 0;
+    border-top: 1px solid var(--shekel-border-subtle);
+    padding: 1rem 0 0;
+  }
+}
+
 /* The page-level basis chip: one neutral chip stating each tab's data basis
    in the unified page-wide vocabulary (Calendar = "mixed", Spending =
    "measured", Statements = "confirmed", Taxes = "modeled estimate").  Slice 4

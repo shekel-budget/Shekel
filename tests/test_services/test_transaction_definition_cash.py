@@ -35,6 +35,7 @@ from app.services.balance_at._definition_walk import (
 )
 from app.services.cash_ledger import (
     DefinitionRow,
+    PricingDays,
     amounts_by_key,
     definition_cash_by_row,
 )
@@ -74,7 +75,7 @@ def _priced_projected_occurrences(template):
         )[0]
     }
     prices = definition_cash_by_row(rows, ctx.amounts)
-    return [(row.due_date, prices[row]) for row in rows]
+    return [(row.days.due_date, prices[row]) for row in rows]
 
 
 def _estimate_and_row(template, saved_period):
@@ -91,8 +92,7 @@ def _estimate_and_row(template, saved_period):
     ctx = BalanceContext.build(template.user_id, _AS_OF)
     occurrence = DefinitionRow(
         template=template,
-        priced_on=row.due_date,
-        due_date=row.due_date,
+        days=PricingDays(row.occurs_on, row.due_date, row.due_date),
         to_account_id=None,
         series_number=price_series_at(template.recurrence_rule, row.place_in_line),
         is_income=template.is_income,

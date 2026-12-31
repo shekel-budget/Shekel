@@ -329,6 +329,7 @@ from ._skipping import (
 )
 from ._undisposed import awaiting_review_count
 from ._panel import AddAct, AddTab, MatchCandidates, MatchTab, VerbPanel
+from ._named_rows import CardPicks
 from ._opened import (
     MatchAsk,
     MatchReach,
@@ -434,6 +435,7 @@ __all__ = [
     "MatchCandidates",
     "MatchTab",
     "MatchAsk",
+    "CardPicks",
     "MatchReach",
     "OpenedAsk",
     "OpenedMatch",

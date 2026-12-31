@@ -48,7 +48,13 @@ from tests._match_submission import a_submission
 from tests._review_pass import a_scope, an_answers
 from tests._statement_rows import a_bank_line, a_rule, a_statement, an_import
 from tests._the_only import the_only
-from tests._test_helpers import create_account_of_type, create_transfer, money_of
+from tests._test_helpers import (
+    a_later_period,
+    create_account_of_type,
+    create_settled_transfer,
+    create_transfer,
+    money_of,
+)
 
 #: Capital One's own names, off the three real files.
 _PAYMENT = "CAPITAL ONE MOBILE PYMT"
@@ -400,6 +406,102 @@ class TestAPaymentIsItsTransfer:
         bars = an_answers(seed_user, card).bars
 
         assert bars.pays_this_account(line.merchant_id) is is_payment
+
+
+class TestAPaymentAndTheNextPaychecksPlan:
+    """A card is paid once a paycheck, so the next plan is near every payment (step#5198).
+
+    The seeded paycheck runs January 5 to 18, 2024, and payday is January 19.
+    """
+
+    @staticmethod
+    def _planned_from_payday(seed_user, card):
+        """Plan $450.00 to *card* in the paycheck after the seeded one, and return that one."""
+        later = a_later_period(seed_user)
+        create_transfer(
+            seed_user, seed_user["account"], card, later, amount=Decimal("450.00"),
+        )
+        return later
+
+    @staticmethod
+    def _payment(seed_user, card, posted_on, *also):
+        """Stage $300.00 paid to *card* on *posted_on*, beside *also* on the same file."""
+        statement = an_import(
+            seed_user, card, source=StatementSourceEnum.CAPITAL_ONE_CARD_OFX,
+        )
+        for day in also:
+            a_bank_line(
+                seed_user, statement, amount="-9.00", posted_on=day,
+                description=_STORE, merchant=_STORE,
+            )
+        line = a_bank_line(
+            seed_user, statement, amount="300.00", posted_on=posted_on,
+            description=_PAYMENT, merchant=_PAYMENT,
+        )
+        db.session.commit()
+        return line
+
+    @staticmethod
+    def _card_of(seed_user, card, line):
+        """Return *line*'s card in the inbox, and the rows its sentence is about."""
+        review = review_set(a_scope(seed_user, card))
+        only = the_only([
+            each for section in to_explain_sections(review)
+            for each in section.cards if each.line.line_id == line.id
+        ])
+        return only, [row.cash_amount for row in review.transfers_named_to(only.line)]
+
+    @pytest.mark.parametrize("file_reaches_payday", (False, True))
+    @pytest.mark.parametrize("days_before", (1, 14))
+    def test_a_second_payment_is_not_told_to_match_it(
+        self, seed_user, card, days_before, file_reaches_payday,
+    ):
+        """$300.00 in this paycheck, and only the next one's $450.00 is planned.
+
+        Matched to that plan it would be used up, and the next payment left
+        out of what is to come.  A $9.00 purchase on payday says nothing about
+        which payment this was.
+        """
+        payday = self._planned_from_payday(seed_user, card).start_date
+        line = self._payment(
+            seed_user, card, payday - timedelta(days=days_before),
+            *([payday] if file_reaches_payday else []),
+        )
+
+        only, named = self._card_of(seed_user, card, line)
+
+        assert _words(only) == "Transfer to this card pick the account it came from"
+        assert only.opens_on is Verb.TRANSFER
+        assert named == EMPTY_LIST
+
+    def test_the_plan_of_its_own_paycheck_is_named_alone(self, seed_user, card):
+        """$320.00 planned for this paycheck and $450.00 for the next."""
+        payday = self._planned_from_payday(seed_user, card).start_date
+        _paid(seed_user, card, "320.00")
+        line = self._payment(seed_user, card, payday - timedelta(days=1))
+
+        only, named = self._card_of(seed_user, card, line)
+
+        assert _words(only) == "Match the transfer that paid this card"
+        assert only.opens_on is Verb.MATCH
+        assert named == [Decimal("320.00")]
+
+    def test_one_already_recorded_is_named_from_the_paycheck_before(self, seed_user, card):
+        """$320.00 marked Paid on January 18, and the card shows $300.00 on the 19th.
+
+        It records money that moved, so it is not a plan of anything else.
+        """
+        payday = self._planned_from_payday(seed_user, card).start_date
+        create_settled_transfer(
+            seed_user, seed_user["account"], card, seed_user["bootstrap_period"],
+            amount=Decimal("320.00"), settled_on=payday - timedelta(days=1),
+        )
+        line = self._payment(seed_user, card, payday)
+
+        only, named = self._card_of(seed_user, card, line)
+
+        assert _words(only) == "Match the transfer that paid this card"
+        assert named == [Decimal("320.00"), Decimal("450.00")]
 
 
 class TestMoneyOutUnderThePaymentsNameIsAPaymentReturned:

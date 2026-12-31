@@ -25,8 +25,9 @@ two loads (:func:`app.services.money_moved.recorded_on`,
   which is where a line is asked about it.  One between two OTHER accounts has
   none, so nothing asks about it yet, though the owner may have recorded it
   from the wrong account (step#6032);
-* a PLAN is here only where the statement being read could have shown it
-  (:func:`~._covered.covered_paychecks`, ruling#4889).
+* a PLAN is here only where a line of the statement's account is near its
+  paycheck (:func:`~._reach.paychecks_in_reach`).  Which line is near which
+  plan is :func:`~._pairing.within_window`'s answer.
 
 **Archived accounts are read too.**  "Paid from" offers none, but a row
 recorded before one was archived is still money the books hold.
@@ -108,8 +109,8 @@ def rows_on_other_accounts(
     Args:
         accounts: The owner, and the account the statement is for.
         ctx: The review's read pass.
-        planned_in: The ids of the paychecks the statement covers
-            (:func:`~._covered.covered_paychecks`), the only ones whose plans
+        planned_in: The ids of the paychecks the statement's lines are near
+            (:func:`~._reach.paychecks_in_reach`), the only ones whose plans
             are read.
 
     Returns:

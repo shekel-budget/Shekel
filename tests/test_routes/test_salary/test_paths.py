@@ -20,8 +20,8 @@ from app.models.ref import CalcMethod, PaycheckLineKind, FilingStatus, RaiseType
 from app.enums import WithholdingKindEnum
 from app.services import cash_ledger, recurrence_engine
 from app.services.balance_at import BalanceContext
+from app.services.definition_price import todays_price
 from app.services.generation_schedule import GenerationSchedule
-from app.services.obligations_aggregator import todays_price
 from tests._salary_profiles import day_job_profile
 from tests._stub_period import stub_period_on
 from tests._test_helpers import add_test_pay_stub, all_periods, NO_TAX_LAW, state_and_fica_law
@@ -223,7 +223,7 @@ class TestNetBiweeklyMismatchFixes:
         It was the template's ``default_amount`` copy: GROSS (annual / 26)
         before a fix, NET after it, until plan step X-bp dropped the column
         and the definition's figure became today's paycheck, priced live
-        (``obligations_aggregator.todays_price``).  Without tax configs, NET
+        (``definition_price.todays_price``).  Without tax configs, NET
         equals GROSS (no taxes to deduct), so we seed tax configs to produce
         a meaningful difference.
         """

@@ -32,6 +32,7 @@ from app.services import (
     account_service,
     category_service,
     definition_delete,
+    tax_return_items,
     template_amount_service,
     unplanned_expense,
 )
@@ -468,7 +469,8 @@ def unarchive_template(template_id):
         return redirect(url_for("templates.list_templates"))
     another = (
         unplanned_expense.another_is_live(template.user_id)
-        if template.takes_one_time_expenses else None
+        if template.takes_one_time_expenses
+        else tax_return_items.another_is_live(template)
     )
     if another is not None:
         flash(another, "warning")

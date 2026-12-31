@@ -28,6 +28,7 @@ from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import (
     DefinitionDay,
     DefinitionRow,
+    PricingDays,
     definition_cash_by_row,
     derive_cash,
     stated_prices,
@@ -117,7 +118,7 @@ def _cash_asks(templates, to_account_id):
 def _bill_on(template, day, period, *, is_income=False):
     """What prices *template*'s row, a bill or an income due on *day* in *period*."""
     return DefinitionRow(
-        template=template, priced_on=day, due_date=day, to_account_id=None,
+        template=template, days=PricingDays(day, day, day), to_account_id=None,
         series_number=template_amount_service.FIRST_SERIES, is_income=is_income,
         period=period,
     )

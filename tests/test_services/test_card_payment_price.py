@@ -43,7 +43,8 @@ from app.services.cash_ledger import (
     derived_amount_basis,
     transfer_amount_rule,
 )
-from app.services.obligations_aggregator import template_monthly_or_none, todays_price
+from app.services.definition_price import todays_price
+from app.services.obligations_aggregator import template_monthly_or_none
 from app.services.transfer_legs import side_legs
 from tests._card_charges import plan_charge, post_charge
 from tests._card_payments import (

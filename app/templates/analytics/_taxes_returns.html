@@ -1,0 +1,66 @@
+{# The Taxes tab's two figures, federal and state, each with its own story under it
+   (step#7648, ruling#7781's layout A): what the plan holds for it, or what came of it
+   beside what Shekel had estimated.
+
+     returns -- the year's ReturnShown pair (app/routes/_tax_returns_view.py), the
+                federal one first.  Every amount is worked out there. #}
+{% from "_money_macros.html" import money %}
+
+{% macro _plan_line(plan) %}
+  <p class="tax-return__line">
+    <i class="bi bi-calendar-check" aria-hidden="true"></i>
+    In your plan
+    {%- if plan.is_bill %} as a bill{% if plan.other_amount is not none %} of <span class="font-mono">{{ money(plan.other_amount) }}</span>{% endif %}
+    {%- elif plan.other_amount is not none %} as <span class="font-mono">{{ money(plan.other_amount) }}</span>{% endif %}
+    {%- if not plan.is_worked_out %} until then{% endif %}, {{ plan.day.strftime('%b %-d, %Y') }}
+    <a class="ms-1" href="{{ url_for('templates.edit_template', template_id=plan.item_id) }}">Change</a>
+  </p>
+{% endmacro %}
+
+{% macro _came_lines(came) %}
+  {% for day, moved in came.moves %}
+  <p class="tax-return__line">
+    <i class="bi bi-check-circle" aria-hidden="true"></i>
+    {{ "Came" if moved.is_refund else "Paid" }} {{ day.strftime('%b %-d, %Y') }}
+    {%- if came.moves|length > 1 %}, <span class="font-mono">{{ money(moved.amount) }}</span>{% endif %}
+  </p>
+  {% endfor %}
+  <p class="tax-return__beside">
+    {% if came.estimated is none -%}
+    Shekel had no estimate for it when {{ "it came" if came.moves[0][1].is_refund else "you paid it" }}.
+    {%- else -%}
+    Shekel estimated {% if came.estimated_other_way and came.estimated.is_refund %}a {% endif -%}
+    <span class="font-mono">{{ money(came.estimated.amount) }}</span>
+    {%- if came.estimated_other_way %} {{ "refund" if came.estimated.is_refund else "owed" }}{% endif %},
+    {% if came.off_by is none %}exactly right{% else -%}
+    <span class="font-mono">{{ money(came.off_by) }}</span> {{ "too much" if came.is_too_much else "too little" }}
+    {%- endif %}
+    {%- endif %}
+  </p>
+{% endmacro %}
+
+{% macro return_figure(shown) %}
+<div class="tax-return">
+  <div class="pulse-hero__label">
+    {{ shown.name }}
+    {% if shown.figure is none or shown.figure.is_refund %}refund{% else %}tax{% endif %}
+    {%- if shown.came %}{{ ", received" if shown.figure.is_refund else ", paid" }}
+    {%- elif shown.figure %}{{ ", estimated" if shown.figure.is_refund else " owed, estimated" }}
+    {%- endif %}
+  </div>
+  {% if shown.figure %}
+  <div class="nw-hero__num font-mono {{ 'tax-refund' if shown.figure.is_refund else 'tax-owed' }}">
+    {{ money(shown.figure.amount) }}
+  </div>
+  {% endif %}
+  {% if shown.plan %}{{ _plan_line(shown.plan) }}{% endif %}
+  {% if shown.came %}{{ _came_lines(shown.came) }}{% endif %}
+  {% if shown.is_left_out %}
+  <p class="tax-return__line">
+    <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
+    Your plan leaves this out: its tax bill isn't on your
+    <a href="{{ url_for('templates.list_templates') }}">Recurring page</a>.
+  </p>
+  {% endif %}
+</div>
+{% endmacro %}

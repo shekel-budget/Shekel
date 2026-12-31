@@ -17,12 +17,13 @@ import pytest
 
 from app.extensions import db
 from app.services.pay_history_write import set_history_opening
-from app.services.tax_report_service import TaxReport, compute_tax_report
+from app.services.tax_report_service import TaxReport
 from app.services.uncovered_tax_year import (
     PrintedYearToDate,
     UncoveredJob,
     UncoveredTaxYear,
 )
+from tests._tax_reports import report_on
 from tests._test_helpers import make_tax_profile
 
 from ._helpers import a_stub_of_the_year, an_owner_with_two_deductions
@@ -32,7 +33,7 @@ _RECORDS_OPEN = date(2026, 3, 13)
 
 def _report(seed_user, year=2026):
     """The *year* Taxes tab, read on 2026-07-01."""
-    return compute_tax_report(seed_user["user"].id, year, date(2026, 7, 1))
+    return report_on(seed_user["user"].id, year, date(2026, 7, 1))
 
 
 def _uncovered(profile, stub=None, figures=None):

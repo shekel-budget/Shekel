@@ -23,7 +23,7 @@ from app.enums import (
 from app.extensions import db
 from app.models.merchant_rule import MerchantRule
 from app.models.transaction import Transaction
-from app.services import balance_at
+from app.services import balance_at, transfer_service
 from app.services.balance_at import BalanceContext
 from app.services.statement_match import (
     file_new_swipes,
@@ -37,7 +37,12 @@ from tests._events import BankDay, HowKnown, all_events, event, matches
 from tests._ledger_rows import a_transaction
 from tests._review_pass import a_scope, accepted_acts
 from tests._statement_rows import a_bank_line, a_rule, a_sighting, an_import
-from tests._test_helpers import a_later_period, create_account_of_type
+from tests._test_helpers import (
+    a_later_period,
+    an_entered_day,
+    create_account_of_type,
+    create_transfer,
+)
 
 from ._helpers import _story
 
@@ -288,6 +293,70 @@ class TestTheGuardsHoldCashBackBack:
         assert all_events() == before
         assert held_cash_back_item(card.id) is None
         assert _balance(seed_user, card, day + timedelta(days=2)) == _OWED
+
+    @pytest.mark.parametrize("paid", [False, True], ids=["planned", "paid"])
+    def test_a_payment_to_the_card_does_not_hold_it(self, seed_user, card, paid):
+        """$400.00 from Checking and $25.00 of cash back, days apart: two different things.
+
+        A Decision on step#5198.  Held by the payment, the card told the owner
+        to delete it if the two were the same money, which they never are: the
+        bank names them apart.  Paid counts as planned does, until a line of
+        the card's statement is matched to it.
+        """
+        self._transfer_in(seed_user, card, "400.00", paid=paid)
+        day = _day(seed_user)
+        statement = _card_import(seed_user, card)
+        _cash_back(seed_user, statement, posted_on=day)
+        db.session.commit()
+        before = _balance(seed_user, card, day + timedelta(days=4))
+
+        filing = _file(seed_user, card, statement)
+
+        assert _story(filing) == {"filed": 1, "withheld": [], "refused": []}
+        assert _balance(seed_user, card, day + timedelta(days=4)) == (
+            before + Decimal("25.00")
+        )
+
+    def test_a_transfer_of_exactly_the_figure_still_holds_it(self, seed_user, card):
+        """$25.00 planned into the card, and $25.00 of cash back: asked about, as before.
+
+        The owner may have written the cash back down as a transfer, and an
+        import files with nobody there to notice.
+        """
+        self._transfer_in(seed_user, card, "25.00", paid=False)
+        statement = _card_import(seed_user, card)
+        _cash_back(seed_user, statement, posted_on=_day(seed_user))
+        db.session.commit()
+
+        filing = _file(seed_user, card, statement)
+
+        story = _story(filing)
+        assert (story["filed"], story["refused"]) == (0, EMPTY_LIST)
+        (reason,) = story["withheld"]
+        assert reason.startswith(
+            f"{_THE_CARD_SAYS}your records already hold $25.00 arriving",
+        )
+        assert held_cash_back_item(card.id) is None
+
+    @staticmethod
+    def _transfer_in(seed_user, card, amount, *, paid):
+        """Stage *amount* from Checking to *card* in the seeded paycheck, seven days in."""
+        due = _day(seed_user, 7)
+        transfer = create_transfer(
+            seed_user, seed_user["account"], card, seed_user["bootstrap_period"],
+            amount=Decimal(amount), due_date=due,
+        )
+        db.session.commit()
+        if paid:
+            transfer_service.settle_transfer(
+                transfer.id, seed_user["user"].id,
+                side_days=(
+                    transfer_service.SideDay(
+                        transfer.from_account_id, an_entered_day(due),
+                    ),
+                ),
+            )
+            db.session.commit()
 
     def test_a_redemption_the_pass_did_not_finish_looking_at_is_withheld(self, seed_user, card):
         """Two of the card's money-in rows either side of the figure, a period back.

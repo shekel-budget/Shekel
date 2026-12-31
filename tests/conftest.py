@@ -10,13 +10,15 @@ owner and its calendars in ``tests/_seed_owner_fixtures.py``, the
 other users in ``tests/_other_user_fixtures.py``, the rich datasets in
 ``tests/_dataset_fixtures.py``, and the cross-page lock's in
 ``tests/_cross_page_fixtures.py``.  Under them sit the per-worker
-database (``tests/_worker_database.py``), the seeded start states
-(``tests/_seeded_start_states.py``) and the profile harness
-(``tests/_fixture_profile.py``).  The suite's hooks stay here.
+database (``tests/_worker_database.py``), the prepared states one can
+start from (``tests/_seeded_start_states.py``), the choice between them
+(``tests/_own_database.py``) and the profile harness
+(``tests/_fixture_profile.py``).  The suite's hooks stay here, but for
+the one that makes a test's database, which is with its fixture.
 
-Strategy: each test gets a brand-new database cloned from
-``shekel_test_template`` via ``CREATE DATABASE ... TEMPLATE ...``
-(Phase 3b of
+Strategy: each test gets a brand-new database, a copy of
+``shekel_test_template`` or of a prepared state built from it, via
+``CREATE DATABASE ... TEMPLATE ...`` (Phase 3b of
 ``docs/audits/test_improvements/test-performance-implementation-plan.md``),
 replacing the prior per-test TRUNCATE+reseed cycle.  The per-test
 isolation contract (empty ``system.audit_log``, no rows in
@@ -89,8 +91,8 @@ os.environ.setdefault(
 # The suite's ONE two-factor encryption key (ruling#3890), written here,
 # before any app is built.  ``app.services.mfa_service`` reads the
 # environment at each call, so every build, test, worker and run holds this one
-# key, and a seeded world's owner, whose secret is encrypted once when the
-# worker builds the world, decrypts in every test that clones it.  Written
+# key, and a prepared owner, whose secret is encrypted once when a
+# worker builds the state, decrypts in every test that copies it.  Written
 # outright rather than ``setdefault``, so a key in the developer's shell or
 # ``.env`` is never the run's.  A test needing another key, or none, sets or
 # deletes it with ``monkeypatch``, which puts this one back after it.  A
@@ -346,8 +348,9 @@ def pytest_sessionfinish():
     """
     if BOOTSTRAP_RESULT is not None:
         db_name, _admin_url = BOOTSTRAP_RESULT
-        # The worlds' snapshots are not dropped here: the ``_seeded_snapshots``
-        # fixture's teardown drops them, as pytest tears session fixtures down.
+        # The prepared states are not dropped, here or anywhere: other workers
+        # may still start tests from them, and they go with the run's cluster
+        # (``tests/_seeded_start_states.py``).
         try:
             drop_worker_database(db_name)
         finally:

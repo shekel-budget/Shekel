@@ -2,24 +2,24 @@
 
 **task#3639**, **ruling#3660**.  ``bootstrap_worker_database``
 (``tests/_worker_database.py``) runs as each worker starts and drops leftovers it can
-name as its own: its database and that database's world snapshots.  Every run has a
-cluster of its own, so any other worker's database or snapshot on it is a LIVE one; and
-pytest-xdist starts a replacement for a crashed worker mid-session, under a new id, so
-the sweep runs while its siblings are between tests with no connection open.  A sweep
-that reached past its own names dropped their snapshots, and every later test declaring
-that world failed at its clone.
+name as its own.  Every run has a cluster of its own, so any other database of the suite's
+on it is a LIVE one: another worker's, or a state the run's workers share
+(``tests/_seeded_start_states.py``).  Pytest-xdist starts a replacement for a crashed worker
+mid-session, under a new id, so the sweep runs while its siblings are between tests with no
+connection open.  A sweep that reached past its own names once dropped the states their
+tests start from, and every later test that asked for one failed.
 
 The test runs the bootstrap again in this process under a worker id no real worker uses,
-on a cluster laid out with one leftover of that id's own and one sibling whose id begins
-with the probe's (as ``gw11`` begins with ``gw1``), holding a snapshot of its own and no
-connection.  It grades both directions: the leftover goes, the sibling and its snapshot
-stay.
+on a cluster laid out with one leftover of that id's own, one sibling whose id begins
+with the probe's (as ``gw11`` begins with ``gw1``) and one prepared state, none with a
+connection.  It grades both directions: the leftover goes, the other two stay.
 """
 
 import os
 
 import pytest
 
+from tests import _seeded_start_states as seeded_states
 from tests import _worker_database as worker_database
 
 #: The worker id the bootstrap is run under: no pytest-xdist id (``gw<N>``) and not the
@@ -29,29 +29,31 @@ _PROBE_WORKER = "sweepprobe"
 #: The probe's own database, which the bootstrap creates.
 _PROBE_DATABASE = f"{worker_database.TEST_DATABASE_PREFIX}_{_PROBE_WORKER}"
 
-#: A world snapshot the probe's id left behind: the sweep's to drop.
-_OWN_LEFTOVER = f"{_PROBE_DATABASE}{worker_database.SNAPSHOT_INFIX}probe"
+#: A database of the probe's own that a dead session left, named by its process as they once
+#: were: the sweep's to drop.
+_OWN_LEFTOVER = f"{_PROBE_DATABASE}_4242"
 
-#: A sibling worker whose id the probe's is a prefix of, and that sibling's snapshot.
-#: An unescaped ``_`` in the sweep's pattern would match the sibling, and a pattern over
-#: every snapshot would match its snapshot.
+#: A sibling worker whose id the probe's is a prefix of.  An unescaped ``_`` in the sweep's
+#: pattern would match it.
 _SIBLING_DATABASE = f"{_PROBE_DATABASE}1"
-_SIBLING_SNAPSHOT = f"{_SIBLING_DATABASE}{worker_database.SNAPSHOT_INFIX}probe"
+
+#: A state the run's workers share.  A pattern over every name of the suite's would match it.
+_PREPARED_STATE = seeded_states.state_database(_PROBE_WORKER)
 
 
 @pytest.fixture()
 def laid_out_cluster():
-    """Create the leftover and the sibling's two databases; drop every probe name after."""
-    for name in (_OWN_LEFTOVER, _SIBLING_DATABASE, _SIBLING_SNAPSHOT):
+    """Create the leftover, the sibling's database and the state; drop every probe name after."""
+    for name in (_OWN_LEFTOVER, _SIBLING_DATABASE, _PREPARED_STATE):
         worker_database.clone_worker_database(name)
     yield
-    for name in (_OWN_LEFTOVER, _SIBLING_DATABASE, _SIBLING_SNAPSHOT, _PROBE_DATABASE):
+    for name in (_OWN_LEFTOVER, _SIBLING_DATABASE, _PREPARED_STATE, _PROBE_DATABASE):
         worker_database.drop_worker_database(name)
 
 
 @pytest.mark.usefixtures("laid_out_cluster")
 def test_the_sweep_drops_its_own_leftover_and_no_one_elses(monkeypatch):
-    """The probe's own snapshot is dropped; the sibling's database and snapshot are not.
+    """The probe's own leftover is dropped; the sibling's database and the state are not.
 
     ``TEST_DATABASE_URL`` is set to its own value first so that the bootstrap's write of
     it is undone with the worker id when the test ends.
@@ -64,12 +66,12 @@ def test_the_sweep_drops_its_own_leftover_and_no_one_elses(monkeypatch):
     )
 
     assert not worker_database.database_exists(_OWN_LEFTOVER), (
-        f"the sweep left {_OWN_LEFTOVER}, a snapshot named for its own worker, so a "
-        "restarted run on a shared cluster would keep a world dated from a dead session"
+        f"the sweep left {_OWN_LEFTOVER}, a database named for its own worker, so a "
+        "restarted run on a shared cluster would keep one from a dead session"
     )
-    dropped = [name for name in (_SIBLING_DATABASE, _SIBLING_SNAPSHOT)
+    dropped = [name for name in (_SIBLING_DATABASE, _PREPARED_STATE)
                if not worker_database.database_exists(name)]
     assert not dropped, (
         f"worker {_PROBE_WORKER}'s start-up sweep dropped {dropped}, which belong to "
-        f"another worker that was between tests: the sweep reaches past its own names"
+        f"another worker or to the whole run: the sweep reaches past its own names"
     )

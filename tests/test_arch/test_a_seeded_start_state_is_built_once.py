@@ -1,4 +1,4 @@
-"""Architecture test: what a NAMED SEEDED START STATE guarantees.
+"""Architecture test: what a prepared start state guarantees.
 
 Plan step **balance:X-be-2**, finding **N-387**.  The suite could express two
 start states -- empty, or "build it yourself in a fixture" -- and nothing could
@@ -6,34 +6,31 @@ say *start from a prepared world*.  So a module whose every test needed the
 same world rebuilt it per test: measured on the ``url_map`` sweep, 302 ms of
 setup to make 22 ms of requests, 236 times over, 93% of that file.
 
-``@pytest.mark.seeded_start_state("name")`` says it instead.  Every world the
-run's tests declare is built ONCE per xdist worker, in one pass, and frozen into
-a snapshot database of its own; every test that declares one still gets its own
-private clone of that snapshot.
+``@pytest.mark.seeded_start_state("name")`` says it instead.  Every state the
+run's tests ask for is built ONCE a run, by whichever worker is first, into a
+database of its own (step#7615); every test that starts from one still gets its
+own private copy of it.
 
 **No test here counts builds across tests** (step#2954, ruling#3767).
-:func:`tests._seeded_start_states.built_worlds` is the only place a world is
-built, it builds the list :func:`tests._seeded_start_states.declared_worlds`
-names, which holds each world once, and it runs inside a session-scoped fixture.
-The list and the pass are ours, and each is graded by one test below; that
-pytest runs a session fixture once per process is the contract the ``app``
-fixture already relies on.  This file once counted builds across the declaring
-tests, which only meant something with those tests in one process, in order,
-and so needed an ``xdist_group``.
+:func:`tests._seeded_start_states.prepared_states` is the only place a state is
+built, it builds what :func:`tests._seeded_start_states.states_asked_for`
+names, which holds each once, and it runs inside a session-scoped fixture.  Each
+of the three is graded below.  What a second worker does is what a second pass
+does, since the two share nothing but the run's cluster, so one process can ask it.
 
 **No test here looks for another test's writes** (ruling#3870).  That a
 test starts from the world is the FEATURE, graded here.  That it cannot see
 another test's writes is PostgreSQL's to refuse, and this file grades the
-refusals rather than looking for a leak: no one can connect to a seed, the
-template or a snapshot, so a test writes only to its own clone; and a snapshot
-is created once, so a second world under its name is refused rather than
-overwriting it.  The third refusal, that a test's clone is dropped when the
-test ends and the next clone under that name refuses one left standing, needs
-no test of its own: every test's ``own_database`` fixture makes that clone.
+refusal rather than looking for a leak: no one can connect to the template or to
+a prepared state, so a test writes only to its own copy.  That a test's copy is
+dropped when the test ends, and that the next under that name refuses one left
+standing, needs no test of its own: every test makes that copy.
+
+**A name a test here registers is that test's alone.**  The states of a run are
+one set for all its workers, so two tests sharing a name would meet in one.
 """
 
 import ast
-from decimal import Decimal
 from pathlib import Path
 
 import psycopg
@@ -46,11 +43,9 @@ from app.models.user import User
 from tests import _app_fixtures as app_fixtures
 from tests import _seeded_start_states as seeded_states
 from tests import _worker_database as worker_database
+from tests._empty import EMPTY_LIST
 from tests._seed_owner_fixtures import SEED_USER_EMAIL, build_seed_user
-from tests._seeded_start_states import (
-    build_seeded_snapshot,
-    register_seeded_state,
-)
+from tests._seeded_start_states import prepared_states, register_seeded_state
 
 
 def _build_arch_probe_world():
@@ -70,7 +65,7 @@ def _build_arch_second_world():
     """A SECOND world, whose owner a test can tell from the first world's.
 
     The seam's whole argument against a wider fixture scope is that one
-    database cannot hold two modules' states at once.  A snapshot per world is
+    database cannot hold two modules' states at once.  A database per world is
     the answer, so a test declaring this world must be given this one.
 
     Returns:
@@ -88,30 +83,18 @@ register_seeded_state("arch_probe", _build_arch_probe_world)
 register_seeded_state("arch_probe_2", _build_arch_second_world)
 
 
-def _free_the_worker_name():
-    """Release this test's engine and drop its database, for a build the test runs.
-
-    A build takes the worker's database name as its scratch and drops nothing
-    first, so its clone refuses the name while this test's database stands
-    there.  The engine is released first, as the ``own_database`` fixture releases it
-    before its own drop.  The fixture's teardown then finds the name free: the
-    build drops its scratch however it ends.
-    """
-    db.session.remove()
-    db.engine.dispose()
-    worker_database.drop_worker_database(worker_database.WORKER_DB_NAME)
-
-
 class _CollectedTest:
-    """A stand-in for a collected test: its node id and the one marker it carries.
+    """A stand-in for a collected test: its node id, its fixtures and its one marker.
 
-    What the marker reader and the build pass ask of a test, and nothing more,
-    so a test of them needs no collection and adds no marker to a real node.
+    What :func:`tests._seeded_start_states.states_asked_for` reads of a test, and
+    nothing more, so a test of it needs no collection and adds no marker to a real
+    node.
     """
 
-    def __init__(self, nodeid, decorator=None):
+    def __init__(self, nodeid, decorator=None, fixturenames=()):
         """Carry *decorator*'s mark, ``pytest.mark.seeded_start_state(...)``, or none."""
         self.nodeid = nodeid
+        self.fixturenames = fixturenames
         self._mark = None if decorator is None else decorator.mark
 
     def get_closest_marker(self, name):
@@ -129,21 +112,21 @@ class TestADeclaredWorldIsPresentAndPrivate:
         """The owner exists, and the test asked for no fixture that made one."""
         user = db.session.get(User, seeded_world["user_id"])
         assert user is not None, (
-            "a test declaring a world started without it; own_database "
-            "cloned the empty template instead of the world's snapshot"
+            "a test declaring a world started without it: its database is a "
+            "copy of the empty template instead of the world's"
         )
         assert user.email == SEED_USER_EMAIL
 
     def test_this_world_is_the_one_declared_not_the_other(self, seeded_world):
         """World one's owner, not the one world two renamed.
 
-        The ``own_database`` fixture cloned this test's database from the snapshot of the
-        world it declared, not from the other world this file declares.
+        This test's database is a copy of the world it declared, not of the other
+        world this file declares.
         """
         user = db.session.get(User, seeded_world["user_id"])
         assert user.display_name == "Test User", (
             f"a test declaring 'arch_probe' was given {user.display_name!r}, "
-            f"the second world's owner: it was cloned from the wrong snapshot"
+            f"the second world's owner: it was copied from the wrong state"
         )
 
     @pytest.mark.usefixtures("seeded_world")
@@ -163,18 +146,18 @@ class TestADeclaredWorldIsPresentAndPrivate:
             f"be counting the SEED's writes as its own"
         )
 
-    @pytest.mark.parametrize("seed", ["snapshot", "template"])
-    def test_no_one_can_connect_to_a_seed(self, seed):
-        """PostgreSQL refuses a connection to this world's snapshot and to the template.
+    @pytest.mark.parametrize("seed", ["state", "template"])
+    def test_no_one_can_connect_to_a_seed(self, start_states, seed):
+        """PostgreSQL refuses a connection to this world's database and to the template.
 
-        Every test's database is a copy of one of the two, so a connection
+        Every test's database is a copy of the one or the other, so a connection
         that wrote to either would change what every later test starts from.
-        Each is created with connections switched off (ruling#3870): the
-        snapshot by the build, the template by ``scripts/build_test_template.py``
+        Each has connections switched off (ruling#3870): the state's by its
+        build, the template's by ``scripts/build_test_template.py``
         as its last step.  Asked by connecting, as a leak would have to.
         """
         name = {
-            "snapshot": seeded_states.seeded_snapshot_name("arch_probe"),
+            "state": start_states.states["arch_probe"].database,
             "template": worker_database.TEST_TEMPLATE_DATABASE,
         }[seed]
         url = worker_database.database_url(worker_database.WORKER_ADMIN_URL, name)
@@ -183,6 +166,15 @@ class TestADeclaredWorldIsPresentAndPrivate:
         ):
             psycopg.connect(url).close()
 
+    def test_a_test_that_changes_what_it_was_handed_changes_its_own(self, start_states):
+        """What the builder returned is made anew for each asker, not shared between them."""
+        state = start_states.states["arch_probe"]
+        first = state.answer()
+        first["user_id"] = None
+        assert state.answer()["user_id"] is not None, (
+            "one test's change to the world it was handed reached the next test's"
+        )
+
 
 class TestAnUndeclaredTestIsUntouched:
     """A test that declares no world still starts from an empty database."""
@@ -190,13 +182,12 @@ class TestAnUndeclaredTestIsUntouched:
     def test_no_world_leaks_into_a_test_that_did_not_ask(self):
         """The 11,700 tests that have not adopted this seam are unaffected.
 
-        The worlds' owners exist in their snapshots on this cluster once any
-        declaring test has run on this worker; what must not exist is the row,
-        in a database this test was given.
+        The worlds' owners stand on this cluster for the whole run; what must not
+        exist is the row, in a database this test was given.
         """
         assert db.session.query(User).count() == 0, (
-            "a seeded world reached a test that declared none -- the db "
-            "fixture is not defaulting to the empty template"
+            "a seeded world reached a test that declared none: its database is "
+            "not a copy of the empty template"
         )
 
     def test_asking_for_a_world_without_declaring_one_says_so(self, request):
@@ -214,8 +205,8 @@ class TestAnUndeclaredTestIsUntouched:
         """The marker written with no argument names the test, not IndexError.
 
         Asked of a stand-in rather than of this test's own node: a marker added
-        to a real node would be read by the build pass over every collected
-        test, and would refuse every declaring test on this worker.
+        to a real node would be read as the run's states are listed, and would
+        refuse every test on this worker.
         """
         forgot = _CollectedTest(
             "tests/x.py::test_forgot", pytest.mark.seeded_start_state,
@@ -225,15 +216,14 @@ class TestAnUndeclaredTestIsUntouched:
 
 
 @pytest.mark.seeded_start_state("arch_probe_2")
-class TestTwoWorldsCoexistOnOneWorker:
-    """A second world on the same worker is a second snapshot, not a clash.
+class TestTwoWorldsCoexistInOneRun:
+    """A second world in the same run is a second database, not a clash.
 
     **The case the whole design exists for.**  The seam's argument against a
     module- or class-scoped fixture is that one database cannot hold two
-    modules' states while xdist interleaves them; a snapshot per world is the
-    answer.  Every worker that runs a declaring test builds both of this file's
-    worlds in one pass, so a test here starts from the second world, wherever
-    the first world's tests run.
+    modules' states while xdist interleaves them; a database per world is the
+    answer.  Both of this file's worlds stand on the run's cluster at once, so a
+    test here starts from the second, wherever the first world's tests run.
     """
 
     def test_this_world_is_the_one_declared_not_the_other(self, seeded_world):
@@ -241,30 +231,31 @@ class TestTwoWorldsCoexistOnOneWorker:
         user = db.session.get(User, seeded_world["user_id"])
         assert user.display_name == "Second World Owner", (
             f"a test declaring 'arch_probe_2' was given a database holding "
-            f"{user.display_name!r}: it was cloned from the wrong snapshot"
+            f"{user.display_name!r}: it was copied from the wrong state"
         )
         assert seeded_world["display_name"] == "Second World Owner"
 
 
 @pytest.fixture()
 def restore_registry():
-    """Undo any world a test registers.
+    """Forget every state a test registers, and drop the database of each it built.
 
-    The build pass reads the registry by name, so a world a test registered
-    and left behind would be built by every later pass that named it.
+    Every worker of the run reads one registry's names on one cluster, so a state
+    left behind would be there for the rest of the run.
     """
     builders = dict(seeded_states.SEEDED_STATE_BUILDERS)
     yield
-    seeded_states.SEEDED_STATE_BUILDERS.clear()
-    seeded_states.SEEDED_STATE_BUILDERS.update(builders)
+    for name in seeded_states.SEEDED_STATE_BUILDERS.keys() - builders.keys():
+        worker_database.drop_worker_database(seeded_states.state_database(name))
+        del seeded_states.SEEDED_STATE_BUILDERS[name]
 
 
 @pytest.mark.usefixtures("restore_registry")
 class TestTheSeamRefusesWhatItCannotDeliver:
     """The registry's own preconditions, which fire at import time."""
 
-    def test_two_worlds_may_not_share_one_name(self):
-        """One name is one world: two would share one snapshot database."""
+    def test_two_states_may_not_share_one_name(self):
+        """One name is one state: two would share one database."""
         register_seeded_state("x_be_2_dupe", lambda: {})
         with pytest.raises(ValueError, match="already registered"):
             register_seeded_state("x_be_2_dupe", lambda: {})
@@ -277,125 +268,60 @@ class TestTheSeamRefusesWhatItCannotDeliver:
         register_seeded_state("x_be_2_same", builder)
         register_seeded_state("x_be_2_same", builder)
 
-    def test_two_worlds_truncated_to_one_snapshot_name_are_refused(self, app):
-        """The second world's snapshot is refused at its create, not built over the first.
+    def test_a_name_postgresql_would_cut_short_is_refused(self):
+        """The longest name that fits is taken, and one letter more is refused.
 
-        PostgreSQL truncates an identifier at 63 bytes, so two world names
-        differing only past that point name ONE snapshot.  A snapshot is
-        created once, with no drop before it (ruling#3870), so the second
-        create fails with ``already exists`` rather than overwriting the
-        first, and each world's tests would otherwise have been served the
-        other's.  The two names share their first 64 characters, so they
-        truncate to one on any worker.
+        PostgreSQL cuts an identifier at 63 bytes, so two names parting only
+        after it would name ONE database.  A pass that finds a state's database
+        uses it, so the second name's tests would be served the first's rows.
         """
-        shared = "x_be_2_truncated_" + "w" * 47
-        first, second = f"{shared}_a", f"{shared}_z"
-        register_seeded_state(first, lambda: {})
-        register_seeded_state(second, lambda: {})
-        _free_the_worker_name()
-        try:
-            build_seeded_snapshot(first, app)
-            with pytest.raises(psycopg.errors.DuplicateDatabase):
-                build_seeded_snapshot(second, app)
-        finally:
-            worker_database.drop_worker_database(
-                seeded_states.seeded_snapshot_name(first),
-            )
+        room = 63 - len(seeded_states.state_database(""))
+        assert register_seeded_state("w" * room, lambda: {}) == "w" * room
+        with pytest.raises(ValueError, match=f"Give it {room} at most"):
+            register_seeded_state("w" * (room + 1), lambda: {})
 
-    def test_an_unregistered_world_names_the_ones_that_exist(self, app):
-        """A typo in a marker fails with the list, before it touches a database."""
-        with pytest.raises(KeyError, match="no seeded start state"):
-            build_seeded_snapshot("x_be_2_never_registered", app)
-
-    def test_a_builder_returning_rows_instead_of_ids_is_refused(self):
-        """A world's dict must be flat scalars, and that is ENFORCED.
-
-        The dict is built once and shallow-copied to each declaring test, so a
-        nested container would be ONE object shared by tests that each believe
-        they hold their own -- and a test mutating it would silently edit what
-        every later test sees. The refusal is what makes the shallow copy
-        sufficient rather than merely usual.
-        """
-        with pytest.raises(RuntimeError, match="non-scalar values"):
-            seeded_states.plain_data_or_raise("w", {"rows": [1, 2]})
-        with pytest.raises(RuntimeError, match="not a dict"):
-            seeded_states.plain_data_or_raise("w", [1, 2])
-        # Scalars a builder legitimately returns are accepted unchanged.
-        flat = {"a": 1, "b": "x", "c": None, "d": Decimal("1.00")}
-        assert seeded_states.plain_data_or_raise("w", flat) is flat
-
-    def test_the_refusal_is_wired_into_the_build(self, app):
-        """A real build of a bad world is refused, not just the checker.
-
-        The arm above grades the predicate; this grades that the predicate is
-        CALLED.  Deleting the call from ``build_seeded_snapshot`` left every
-        other arm in this file green, which is the whole reason this exists.
-        The test frees the worker's database name first, as a build needs
-        (:func:`_free_the_worker_name`).
-        """
-        def rows_not_ids():
-            return {"accounts": [1, 2, 3]}
-
-        register_seeded_state("x_be_2_wired", rows_not_ids)
-        _free_the_worker_name()
-        with pytest.raises(RuntimeError, match="non-scalar values"):
-            build_seeded_snapshot("x_be_2_wired", app)
+    @pytest.mark.usefixtures("own_name_free")
+    def test_an_unregistered_state_names_the_ones_that_exist(self, app):
+        """A typo in a marker fails with the list of names there are."""
+        with pytest.raises(KeyError, match="no seeded start state.*arch_probe"):
+            prepared_states(["x_be_2_never_registered"], app)
 
 
-#: Two worlds the pass tests register, named so they sort ``_a`` before ``_z``.
-_PASS_FIRST = "x_be_2_pass_a"
-_PASS_SECOND = "x_be_2_pass_z"
+@pytest.fixture()
+def own_name_free(start_states):
+    """Let this test's own database go, for a pass the test runs.
 
-
-def _register_counting_worlds(builds, second=None):
-    """Register the pass tests' two worlds, each recording its name in *builds*.
-
-    Args:
-        builds: The list each build appends its world's name to.
-        second: The second world's builder, when it must do more than record.
-
-    Returns:
-        The collected tests the pass reads: two declaring the first world, one
-        the second, and one declaring none.
+    A build takes the worker's database name, and drops nothing first, so its
+    copy refuses the name while this test's database stands there.
     """
-    def recorded(name):
-        def build():
-            builds.append(name)
-            return {}
-        return build
+    start_states.end()
 
-    register_seeded_state(_PASS_FIRST, recorded(_PASS_FIRST))
-    register_seeded_state(_PASS_SECOND, second or recorded(_PASS_SECOND))
-    return [
-        _CollectedTest("t.py::a1", pytest.mark.seeded_start_state(_PASS_FIRST)),
-        _CollectedTest("t.py::a2", pytest.mark.seeded_start_state(_PASS_FIRST)),
-        _CollectedTest("t.py::z", pytest.mark.seeded_start_state(_PASS_SECOND)),
-        _CollectedTest("t.py::none"),
-    ]
+
+def _recorded(builds, name):
+    """A builder that adds *name* to *builds* and returns it."""
+    def build(*_under):
+        builds.append(name)
+        return {"built": name}
+    return build
 
 
 @pytest.mark.usefixtures("restore_registry")
 class TestTheOnePass:
-    """The list of a run's worlds and the pass that builds it, the build's only caller.
-
-    **The pass tests free the worker's database name first, and must**
-    (:func:`_free_the_worker_name`): a build takes that name as its scratch.
-    """
+    """The list of a run's states and the pass that builds them, the build's only caller."""
 
     def test_the_pass_runs_once_per_worker(self):
         """The fixture that runs the pass is session-scoped: once per worker process.
 
-        The one word "built once" rests on, beside the list the next arm
-        grades.  Read from the source because no test can watch a session's
-        cache without depending on which tests ran before it in its process,
-        and pytest keeps a fixture's scope only in private attributes.  Measured
-        2026-11-13: with the fixture made function-scoped, every other arm in
-        this file stayed green, the run merely slower.
+        A second pass builds nothing, so this is speed: each test would take the
+        run's lock and ask for every state's database again.  Read from the source
+        because no test can watch a session's cache without depending on which
+        tests ran before it in its process, and pytest keeps a fixture's scope
+        only in private attributes.
         """
         tree = ast.parse(Path(app_fixtures.__file__).read_text(encoding="utf-8"))
         fixture = next(
             node for node in ast.walk(tree)
-            if isinstance(node, ast.FunctionDef) and node.name == "_seeded_snapshots"
+            if isinstance(node, ast.FunctionDef) and node.name == "_start_states"
         )
         scopes = [
             keyword.value.value
@@ -403,53 +329,136 @@ class TestTheOnePass:
             for keyword in decorator.keywords if keyword.arg == "scope"
         ]
         assert scopes == ["session"], (
-            f"_seeded_snapshots is declared with scope {scopes}, not 'session': "
-            f"the pass would build every declared world again for each test "
-            f"that declares one"
+            f"start_states is declared with scope {scopes}, not 'session': every "
+            f"test would go through the run's states again"
         )
 
-    def test_each_declared_world_is_named_once(self):
-        """Two tests declaring one world name it once; a test declaring none, nothing."""
-        items = _register_counting_worlds([])
-        assert seeded_states.declared_worlds(items) == [_PASS_FIRST, _PASS_SECOND]
+    def test_each_state_asked_for_is_named_once(self):
+        """Two tests asking for one state name it once, by marker or by fixture."""
+        register_seeded_state("x_be_2_listed_world", lambda: {})
+        register_seeded_state("x_be_2_listed_fixture", lambda: {}, fixture="listed")
+        register_seeded_state("x_be_2_listed_by_none", lambda: {}, fixture="unlisted")
+        world = pytest.mark.seeded_start_state("x_be_2_listed_world")
+        items = [
+            _CollectedTest("t.py::w1", world),
+            _CollectedTest("t.py::w2", world),
+            _CollectedTest("t.py::f1", fixturenames=("client", "listed")),
+            _CollectedTest("t.py::f2", fixturenames=("listed",)),
+            _CollectedTest("t.py::none", fixturenames=("client",)),
+        ]
+        assert seeded_states.states_asked_for(items) == [
+            "x_be_2_listed_fixture", "x_be_2_listed_world",
+        ]
 
-    def test_the_pass_builds_each_world_once_and_drops_every_snapshot(self, app):
-        """Each declared world is built once, and no snapshot outlives the pass.
+    @pytest.mark.usefixtures("own_name_free")
+    def test_a_second_worker_finds_what_the_first_built(self, app):
+        """The second pass builds nothing, and has the same databases and answers.
 
-        A world holds rows dated from ``display_today()``, so a snapshot that
-        outlived its session would be a start state no code describes --
-        finding **N-385**'s shape.  The ``_seeded_snapshots`` fixture runs this
-        pass, so its exit is the session's end.
+        The state built onto another is asked for alone, so the one under it is
+        built with it, first.
         """
         builds = []
-        items = _register_counting_worlds(builds)
-        _free_the_worker_name()
-        with seeded_states.built_worlds(items, app) as worlds:
-            snapshots = [snapshot for snapshot, _ids in worlds.values()]
-            assert builds == [_PASS_FIRST, _PASS_SECOND], (
-                f"the pass built {builds} for two tests declaring {_PASS_FIRST} "
-                f"and one declaring {_PASS_SECOND}: each world is built once"
-            )
-            assert sorted(worlds) == [_PASS_FIRST, _PASS_SECOND]
-            assert all(map(worker_database.database_exists, snapshots))
-        left = [name for name in snapshots if worker_database.database_exists(name)]
-        assert not left, (
-            f"the pass ended and left {left} on the cluster; their rows are "
-            f"dated from a session that has ended"
-        )
+        register_seeded_state("x_be_2_first", _recorded(builds, "under"))
+        register_seeded_state("x_be_2_onto", _recorded(builds, "onto"), onto="x_be_2_first")
 
-    def test_a_build_that_raises_leaves_no_snapshot(self, app):
-        """The first world's snapshot is dropped when the second world's build raises."""
+        built = prepared_states(["x_be_2_onto"], app)
+        assert builds == ["under", "onto"]
+        assert all(worker_database.database_exists(each.database) for each in built.values())
+
+        assert prepared_states(["x_be_2_onto"], app) == built
+        assert builds == ["under", "onto"], (
+            f"a second worker built {builds[2:]} again, which the first had left for it"
+        )
+        assert built["x_be_2_onto"].answer() == {"built": "onto"}
+
+    @pytest.mark.usefixtures("own_name_free")
+    def test_one_worker_builds_while_the_others_wait(self, app):
+        """The run's lock is held for the length of a build, and given back after it.
+
+        Without it two workers that start together would both find a state missing,
+        and the slower one's rename would be refused.  During the build it is asked
+        for on a connection of its own, as another worker would.  After it, the
+        question is what this worker still holds: another may be building by then.
+        """
+        answers = []
+
+        def asks_as_another_worker():
+            with psycopg.connect(worker_database.WORKER_ADMIN_URL) as other:
+                answers.extend(other.execute(
+                    "SELECT pg_try_advisory_lock(%s)", (seeded_states.BUILD_LOCK,),
+                ).fetchone())
+
+        register_seeded_state("x_be_2_locked", asks_as_another_worker)
+        prepared_states(["x_be_2_locked"], app)
+        assert answers == [False], "a second worker could have built beside this one"
+        held = worker_database.ADMIN_CONNECTION.execute(
+            "SELECT count(*) FROM pg_locks "
+            "WHERE locktype = 'advisory' AND pid = pg_backend_pid()",
+        ).fetchone()[0]
+        assert held == 0, "the pass ended and kept the lock, so no other worker could build"
+
+    @pytest.mark.usefixtures("own_name_free")
+    def test_a_build_that_raises_leaves_nothing_by_its_name(self, app):
+        """The state that failed has no database, and the one before it is whole and stays.
+
+        A later pass finds a state by its database's name, so one left by a build
+        that died would be used, half made.  The build's own scratch goes too, or
+        the worker's next test could not have its database.
+        """
         def refuses():
-            raise RuntimeError("the second world's builder refuses")
+            raise RuntimeError("this builder refuses")
 
-        items = _register_counting_worlds([], second=refuses)
-        _free_the_worker_name()
-        with pytest.raises(RuntimeError, match="second world's builder refuses"):
-            with seeded_states.built_worlds(items, app):
-                pass
-        first = seeded_states.seeded_snapshot_name(_PASS_FIRST)
-        assert not worker_database.database_exists(first), (
-            f"a pass whose second build raised left {first}, the first world's "
-            f"snapshot, on the cluster with nothing left to drop it"
-        )
+        register_seeded_state("x_be_2_whole", lambda: {})
+        register_seeded_state("x_be_2_dies", refuses)
+        with pytest.raises(RuntimeError, match="this builder refuses"):
+            prepared_states(["x_be_2_whole", "x_be_2_dies"], app)
+
+        standing = [name for name in (
+            seeded_states.state_database("x_be_2_whole"),
+            seeded_states.state_database("x_be_2_dies"),
+            worker_database.WORKER_DB_NAME,
+        ) if worker_database.database_exists(name)]
+        assert standing == [seeded_states.state_database("x_be_2_whole")]
+
+
+class TestATestsDatabaseIsMadeWhenItIsReached:
+    """A test's database is made at its first connection, and at the latest before its body.
+
+    A body asks about the time before its database was made by ending its own and
+    beginning again, as its set-up did.
+    """
+
+    def test_it_is_there_before_the_body(self):
+        """This test connects to nothing, and its database is there.
+
+        A test may hand its database's address to a program, or open psycopg itself,
+        and neither is a connection SQLAlchemy makes.
+        """
+        assert worker_database.database_exists(worker_database.WORKER_DB_NAME)
+
+    def test_the_apps_first_statement_makes_it(self, start_states):
+        """There is none until the session's first statement, and that one finds it."""
+        start_states.end()
+        start_states.begin(None)
+        assert not worker_database.database_exists(worker_database.WORKER_DB_NAME)
+        users = db.session.execute(text("SELECT id FROM auth.users")).all()
+        assert users == EMPTY_LIST
+
+    def test_another_engine_makes_it_too(self, start_states):
+        """An engine a test or a tool makes for itself is no way round it."""
+        start_states.end()
+        start_states.begin(None)
+        engine = db.create_engine(db.engine.url)
+        try:
+            with engine.connect() as connection:
+                assert connection.execute(text("SELECT id FROM auth.users")).all() == EMPTY_LIST
+        finally:
+            engine.dispose()
+
+    def test_a_fixture_can_have_it_made(self, request, start_states):
+        """``made_database`` makes it, for a fixture that connects some other way."""
+        start_states.end()
+        start_states.begin(None)
+        assert not worker_database.database_exists(worker_database.WORKER_DB_NAME)
+        request.getfixturevalue("made_database")
+        assert worker_database.database_exists(worker_database.WORKER_DB_NAME)

@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from app.enums import PaycheckLineKindEnum
 from app.extensions import db
-from app.services.tax_report_service import compute_tax_report
+from tests._tax_reports import report_on
 from tests._test_helpers import make_full_year_periods, make_tax_profile
 
 from ._helpers import _add_pretax_deduction
@@ -35,7 +35,7 @@ class TestPreTaxDeductions:
         make_full_year_periods(seed_user["user"])
         db.session.commit()
 
-        report = compute_tax_report(
+        report = report_on(
             seed_user["user"].id, 2026, date(2026, 3, 1),
         )
 
@@ -69,7 +69,7 @@ class TestPreTaxDeductions:
         make_full_year_periods(seed_user["user"])
         db.session.commit()
 
-        report = compute_tax_report(
+        report = report_on(
             seed_user["user"].id, 2026, date(2026, 3, 1),
         )
 
@@ -112,7 +112,7 @@ class TestAllPayrollTaxesLines:
         make_full_year_periods(seed_user["user"])
         db.session.commit()
 
-        report = compute_tax_report(
+        report = report_on(
             seed_user["user"].id, 2026, date(2026, 3, 1),
         )
 
@@ -143,7 +143,7 @@ class TestAllPayrollTaxesLines:
         make_full_year_periods(seed_user["user"])
         db.session.commit()
 
-        report = compute_tax_report(
+        report = report_on(
             seed_user["user"].id, 2026, date(2026, 3, 1),
         )
 
@@ -177,7 +177,7 @@ class TestSocialSecurityWageCap:
         make_full_year_periods(seed_user["user"])
         db.session.commit()
 
-        report = compute_tax_report(
+        report = report_on(
             seed_user["user"].id, 2026, date(2026, 3, 1),
         )
 
@@ -212,7 +212,7 @@ class TestSocialSecurityWageCap:
         make_full_year_periods(seed_user["user"])
         db.session.commit()
 
-        report = compute_tax_report(
+        report = report_on(
             seed_user["user"].id, 2026, date(2026, 3, 1),
         )
 
@@ -241,7 +241,7 @@ class TestSocialSecurityWageCap:
         make_full_year_periods(seed_user["user"])
         db.session.commit()
 
-        report = compute_tax_report(
+        report = report_on(
             seed_user["user"].id, 2026, date(2026, 3, 1),
         )
 

@@ -14,8 +14,8 @@ from app.enums import TaxReturnKindEnum
 from app.extensions import db
 from app.services.balance_at import BalanceContext
 from app.services.tax_refund import EstimatedTaxYear, tax_year_settled_on
-from app.services.tax_report_service import compute_tax_report
 from app.services.uncovered_tax_year import UncoveredTaxYear
+from tests._tax_reports import report_on
 from tests._tax_returns import (
     FEDERAL,
     FEDERAL_2026,
@@ -47,7 +47,7 @@ def test_each_return_comes_to_its_own_figure(seed_user, kind, year, comes_to):
     years_of_pay(seed_user)
 
     assert _tax_years(seed_user).refund_of(kind, year) == comes_to
-    shown = compute_tax_report(seed_user["user"].id, year, _TODAY).refund
+    shown = report_on(seed_user["user"].id, year, _TODAY).refund
     assert {FEDERAL: shown.federal_refund, STATE: shown.state_refund}[kind] == comes_to
 
 

@@ -37,9 +37,9 @@ from app.models.transaction_template import TransactionTemplate
 from app.services.balance_at import BalanceContext
 from app.services.definition_price import todays_price
 from app.services.salary_paydays import paycheck_on
-from app.services.tax_report_service import compute_tax_report
 from app.tax_law import TaxLaw
 from tests._stub_period import stub_period_on
+from tests._tax_reports import report_on
 from tests._test_helpers import (
     add_test_pay_stub,
     freeze_today,
@@ -428,7 +428,7 @@ class TestTheTaxesTab:
             )
             db.session.commit()
 
-            report = compute_tax_report(seed_user["user"].id, 2026, date(2026, 3, 1))
+            report = report_on(seed_user["user"].id, 2026, date(2026, 3, 1))
             html = auth_client.get(
                 "/analytics/taxes?year=2026", headers={"HX-Request": "true"},
             ).data.decode()
@@ -455,7 +455,7 @@ class TestTheTaxesTab:
             db.session.commit()
 
             with pytest.raises(UnsupportedStateError, match="is in 'QQ'"):
-                compute_tax_report(seed_user["user"].id, 2026, date(2026, 3, 1))
+                report_on(seed_user["user"].id, 2026, date(2026, 3, 1))
             response = auth_client.get(
                 "/analytics/taxes?year=2026", headers={"HX-Request": "true"},
             )

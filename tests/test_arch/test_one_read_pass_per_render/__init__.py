@@ -50,14 +50,13 @@ in.
 **The gate that WOULD be structural is a layer predicate** -- "no module under
 ``app/services/**`` calls ``BalanceContext.build``", the pass built at the HTTP
 boundary and nowhere below it (adversarial design review, 2026-08-16).  That is
-not a name list and it is the right end state; **FIVE service modules stand
-between here and it**, re-measured 2026-08-27 with
+not a name list and it is the right end state; **SEVENTEEN service modules stand
+between here and it**, re-measured 2026-12-30 with
 ``grep -rl "BalanceContext\\.build(" app/services/`` -- the trailing paren
 matters, because the bare name also matches docstrings recording calls that
-were deleted.  They are ``calendar_service``,
-``investment_dashboard_service/_context``,
-``investment_dashboard_service/_orchestrator``, ``loan_recurrence_sync`` and
-``tax_report_service``.  ``pay_calendar:C11`` closes them.
+were deleted.  They were five on 2026-08-27, the Taxes tab's report among them,
+which takes its route's pass since step#7648; the card that was to close them,
+``pay_calendar:C11``, was dropped on 2026-12-25.
 
 **The count went UP at recurrence plan step R7d-c-1 and came back DOWN inside
 the same step**, which is worth the two sentences because the intermediate

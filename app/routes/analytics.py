@@ -41,7 +41,6 @@ from app.services import (
 )
 from app.services.balance_at import BalanceContext
 from app.services.calendar_service import CalendarAccountNotResolvableError
-from app.services.pay_calendar import calendar_for
 
 analytics_bp = Blueprint("analytics", __name__)
 
@@ -252,28 +251,9 @@ def taxes_tab():
     if shell is not None:
         return shell
 
-    report = tax_report_service.compute_tax_report(current_user.id, year, today)
-    # ONE producer of "which years may this owner ask about", shared with the
-    # Income Statement tab, and it takes a calendar since plan step C2-f3a --
-    # it was its own ``ORDER BY start_date ... .first()`` query, a second
-    # implementation of a question the derivation answers.
-    #
-    # **This route DERIVES one where the statement tab threads the one it
-    # already holds, and that is a known +1 on THIS render until plan step
-    # C11** (ledger rows **P56** and **P69**).  ``tax_report_service`` opens
-    # its own read pass and separately calls ``calendar_for`` for its year
-    # slice; both are doors that step closes by taking the pass from the route,
-    # at which point this derivation becomes the render's only one.  **It named
-    # C2-f3e until 2026-08-20**, correctly when written and not afterwards:
-    # C11 was a LEAF of C2-f3 and was promoted out of it on 2026-08-19, so
-    # C2-f3e shipped without closing either row.  A step id written into a
-    # comment has no reconciler: nothing grades this line, so it was
-    # corrected by hand at the tick.  Deriving here is the
-    # direction that fix goes -- the route is the door -- so the duplicate is a
-    # transient of the sequence rather than a second producer being added.
-    available_years = _get_available_years(
-        calendar_for(current_user.id), today.year,
-    )
+    ctx = BalanceContext.build(current_user.id, as_of=today)
+    report = tax_report_service.compute_tax_report(ctx, year)
+    available_years = _get_available_years(ctx.calendar(), today.year)
 
     return render_template(
         "analytics/_taxes.html",

@@ -25,8 +25,8 @@ from app.services.cash_ledger import (
     definition_cash_by_row,
     is_worked_out,
 )
-from app.services.tax_report_service import compute_tax_report
 from app.services.unpaid_item import ItemDays
+from tests._tax_reports import report_on
 from tests._tax_returns import (
     FEDERAL,
     FEDERAL_2026,
@@ -131,7 +131,7 @@ class TestWhatARowIsWorth:
         year_end_stub(profile, "9000.00")
 
         assert _amount_of(row, _pass(seed_user)) == Decimal("880.00")
-        tab = compute_tax_report(seed_user["user"].id, 2026, _TODAY)
+        tab = report_on(seed_user["user"].id, 2026, _TODAY)
         assert tab.refund.federal_refund == Decimal("880.00")
 
     def test_a_row_moved_into_another_year_keeps_its_tax_year(self, seed_user):

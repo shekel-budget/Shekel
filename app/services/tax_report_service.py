@@ -50,8 +50,8 @@ the T-P4 assumptions card reads them from ``report.liability`` rather than
 having them copied onto :class:`TaxAssumptions` (which carries only the
 non-liability disclosures).
 
-Boundary discipline: no Flask import (``today`` and the query results are
-plain data).  DB reads (baseline scenario, the year's pay periods, and the
+Boundary discipline: no Flask import (the read pass, which the route builds, and
+the query results are plain data).  DB reads (baseline scenario, the year's pay periods, and the
 mortgage accounts the Schedule A figure needs) live in the service layer.
 No tax arithmetic is re-implemented: the refund, the bracket ladder and the
 mortgage-interest figure are all reused from their owning modules (the last
@@ -307,9 +307,9 @@ class TaxReport:
 
 
 def compute_tax_report(
-    user_id: int, year: int, today: date,
+    ctx: BalanceContext, year: int,
 ) -> TaxReport | UncoveredTaxYear | None:
-    """Compute the analytics Taxes tab dataset for *user_id* and *year*.
+    """Compute the analytics Taxes tab dataset for *ctx*'s owner and *year*.
 
     **A year is whole or it is not answered** (step#7663, ruling#7705): with a
     paycheck of any job's year missing from both its stubs and the records,
@@ -322,10 +322,11 @@ def compute_tax_report(
     surfaces around it.
 
     Args:
-        user_id: The owning user (scopes every query below).
+        ctx: The request's one read pass, which the tab's lines on each refund in
+            the plan are read from too (step#7648).  Its day is the owner's own
+            today: the loan schedules behind Schedule A are resolved against it,
+            and it drives the next-payday chip.
         year: The tax year to report on.
-        today: The display-timezone "today" the caller resolves (the
-            producer stays Flask-free); drives the next-payday chip only.
 
     Returns:
         The populated :class:`TaxReport`; an :class:`UncoveredTaxYear` when a
@@ -333,16 +334,10 @@ def compute_tax_report(
         included; or ``None`` when the user has no active salary profile (T-P4
         renders an empty state).
     """
-    # The report's civil window is the DISPLAY-timezone year, so the loan
-    # schedules behind Schedule A must be resolved against that same ``today``.
-    # The context pins it; ``generate_debt_schedules`` used to take no date at
-    # all and re-derive its own ``date.today()``, silently discarding the one
-    # this producer was handed (the New-Year UTC/display seam).
-    balance_ctx = BalanceContext.build(user_id, as_of=today)
     # ``amounts`` RAISES for a user with no baseline (plan step X-v2, ruling
     # R-BX) and one application-level handler answers that state, so the
     # ``None`` passed on below means exactly one thing.
-    estimate = balance_ctx.amounts().tax_years.of(year)
+    estimate = ctx.amounts().tax_years.of(year)
     if not isinstance(estimate, EstimatedTaxYear):
         return estimate
 
@@ -351,7 +346,7 @@ def compute_tax_report(
     # and the primary's paychecks were priced on (plan step salary:X-at-5).
     law = estimate.primary_paychecks.law(year)
     w2_preview = _build_w2_preview(estimate.withholding, law["fica_config"])
-    next_stub = _next_stub(year_paydays(balance_ctx.calendar(), year), today)
+    next_stub = _next_stub(year_paydays(ctx.calendar(), year), ctx.as_of)
 
     return TaxReport(
         refund=estimate.refund,
@@ -359,7 +354,7 @@ def compute_tax_report(
         liability=estimate.liability,
         w2_preview=w2_preview,
         schedule_a=_build_schedule_a(
-            user_id, year, balance_ctx, estimate.withholding, estimate.liability,
+            year, ctx, estimate.withholding, estimate.liability,
         ),
         chips=_build_chips(
             estimate.liability, w2_preview.wages.box1_wages, law["bracket_set"],
@@ -422,9 +417,8 @@ def _build_w2_preview(
 
 
 def _build_schedule_a(
-    user_id: int,
     year: int,
-    balance_ctx: BalanceContext,
+    ctx: BalanceContext,
     withholding: WithholdingSummary,
     liability: AnnualLiability,
 ) -> ScheduleACheck:
@@ -441,21 +435,19 @@ def _build_schedule_a(
     state withholding.  Property tax is omitted (no unambiguous source).
 
     Args:
-        user_id: The owning user (scopes the debt-account load).
         year: The tax year (interest is summed in the year PAID).
-        balance_ctx: The read pass's
-            :class:`~app.services.balance_at.BalanceContext` (scopes the
-            fold + schedule read, and pins the display-tz ``as_of``).
+        ctx: The read pass: its owner scopes the debt-account load, and it
+            scopes the fold + schedule read and pins the display-tz ``as_of``.
         withholding: The summed withholding-to-date (state component).
         liability: The liability (its federal standard deduction).
 
     Returns:
         The populated :class:`ScheduleACheck`.
     """
-    mortgage_accounts = _load_mortgage_accounts(user_id)
+    mortgage_accounts = _load_mortgage_accounts(ctx.user_id)
     mortgage_interest = sum(
         (
-            balance_at.loan_interest_in_year(account, balance_ctx, year)
+            balance_at.loan_interest_in_year(account, ctx, year)
             for account in mortgage_accounts
         ),
         ZERO,

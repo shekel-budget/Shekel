@@ -26,18 +26,11 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
-from collections.abc import Collection
 from datetime import date
 
-from app import ref_cache
-from app.enums import ItemlessMoneyEnum
 from app.extensions import db
 from app.models.account import Account
 from app.models.kept_forecast import KeptForecast, KeptForecastItem, KeptForecastMove
-from app.models.transaction import Transaction
-from app.models.transaction_template import TransactionTemplate
-from app.models.transfer import Transfer
-from app.models.transfer_template import TransferTemplate
 from app.models.user import UserSettings
 from app.services.account_projection import AccountProjectionKind, classify_account
 from app.services.account_resolver import resolve_cash_flow_set
@@ -47,26 +40,11 @@ from app.services.balance_at import (
     ItemizedSteps,
     itemized_steps,
 )
-from app.services.unpaid_item import ItemKey
+from app.services.forecast_things import Thing, names_today, occurrence_of, thing_of
 from app.utils.log_events import BUSINESS, EVT_FORECAST_KEPT, log_event
 from app.utils.money import ZERO
 
 _logger = logging.getLogger(__name__)
-
-#: One thing a forecast is made of: which column of a
-#: :class:`~app.models.kept_forecast.KeptForecastItem` says what it is, and the number in it.
-_Thing = tuple[str, int]
-
-_BILL = "transaction_template_id"
-_TRANSFER = "transfer_template_id"
-_ONE_TRANSFER = "transfer_id"
-_NO_ITEM = "money_kind_id"
-
-#: The column an item with a definition is known by, by the table its rows are in.
-_DEFINED_IN = {Transaction.__tablename__: _BILL, Transfer.__tablename__: _TRANSFER}
-
-#: What holds the name of each thing that has one.
-_NAMED_BY = {_BILL: TransactionTemplate, _TRANSFER: TransferTemplate, _ONE_TRANSFER: Transfer}
 
 
 def keep_forecasts_due(
@@ -90,8 +68,8 @@ def keep_forecasts_due(
         (account, itemized_steps(account, ctx))
         for account in _accounts_due(ctx, user_settings)
     ]
-    names = _names_today(
-        ctx.user_id, {_thing(step.of) for _account, plan in plans for step in plan.steps},
+    names = names_today(
+        ctx.user_id, {thing_of(step.of) for _account, plan in plans for step in plan.steps},
     )
     kept = [_forecast(account, plan, ctx.as_of, names) for account, plan in plans]
     db.session.add_all(kept)
@@ -147,7 +125,7 @@ def _accounts_due(ctx: BalanceContext, user_settings: UserSettings | None) -> li
 
 
 def _forecast(
-    account: Account, plan: ItemizedSteps, kept_on: date, names: "dict[_Thing, str]",
+    account: Account, plan: ItemizedSteps, kept_on: date, names: "dict[Thing, str]",
 ) -> KeptForecast:
     """Return *account*'s forecast, unsaved: each thing its balance is made of, once.
 
@@ -159,7 +137,7 @@ def _forecast(
     """
     steps_of = defaultdict(list)
     for step in plan.steps:
-        steps_of[_thing(step.of)].append(step)
+        steps_of[thing_of(step.of)].append(step)
     return KeptForecast(
         account_id=account.id,
         kept_on=kept_on,
@@ -171,7 +149,7 @@ def _forecast(
 
 
 def _item(
-    thing: _Thing, steps: "list[BalanceStep]", kept_on: date, name: str | None,
+    thing: Thing, steps: "list[BalanceStep]", kept_on: date, name: str | None,
 ) -> KeptForecastItem:
     """Return one thing of a forecast, unsaved: what it has moved, and each amount still to come.
 
@@ -185,13 +163,12 @@ def _item(
         kept_on: The day written under: a step on it or before it has moved.
         name: What it is called, or ``None`` for money no item holds.
     """
-    column, number = thing
     ahead = defaultdict(lambda: ZERO)
     for step in steps:
         if step.day > kept_on:
-            ahead[(*_occurrence(step.of), step.day)] += step.net
+            ahead[(*occurrence_of(step.of), step.day)] += step.net
     return KeptForecastItem(
-        **{column: number},
+        **{thing.column: thing.number},
         name=name,
         moved=sum((step.net for step in steps if step.day <= kept_on), ZERO),
         moves=[
@@ -201,46 +178,6 @@ def _item(
             for (place, record_id, day), amount in ahead.items()
         ],
     )
-
-
-def _thing(of: ItemKey | ItemlessMoneyEnum) -> _Thing:
-    """Return what a step is of, as a forecast keeps it: an item's occurrences are one thing."""
-    if isinstance(of, ItemlessMoneyEnum):
-        return _NO_ITEM, ref_cache.itemless_money_kind_id(of)
-    if of.definition_id is None:
-        return _ONE_TRANSFER, of.record_id
-    return _DEFINED_IN[of.table], of.definition_id
-
-
-def _occurrence(of: ItemKey | ItemlessMoneyEnum) -> tuple[int | None, int | None]:
-    """Return which occurrence of its item a step is of, as ``(place_in_line, record_id)``.
-
-    Neither for money no item holds, and for a transfer with no definition, which is its own one
-    occurrence and is named by the item itself.
-    """
-    if isinstance(of, ItemlessMoneyEnum) or of.definition_id is None:
-        return None, None
-    return of.place, of.record_id
-
-
-def _names_today(user_id: int, things: "Collection[_Thing]") -> "dict[_Thing, str]":
-    """Return what each item among *things* is called now; money no item holds has no name.
-
-    A bill's and a repeating transfer's name is its definition's, and any other transfer's its
-    own, which it is given as it is made.
-
-    Args:
-        user_id: The owner.
-        things: What the forecasts are made of.
-    """
-    names = {}
-    for column, model in _NAMED_BY.items():
-        numbers = {number for its_column, number in things if its_column == column}
-        rows = db.session.query(model.id, model.name).filter(
-            model.user_id == user_id, model.id.in_(numbers),
-        )
-        names.update({(column, number): name for number, name in rows})
-    return names
 
 
 __all__ = ["keep_forecasts_due"]

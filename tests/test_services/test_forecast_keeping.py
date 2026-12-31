@@ -16,7 +16,6 @@ from app import ref_cache
 from app.enums import ItemlessMoneyEnum
 from app.extensions import db
 from app.models.kept_forecast import KeptForecast
-from app.models.user import UserSettings
 from app.services.balance_at import BalanceContext, grid_balance_view
 from app.services.forecast_keeping import keep_forecasts_due
 from app.services.unpaid_item import key_of
@@ -26,6 +25,7 @@ from tests._card_payments import one_off_payment
 from tests._card_terms import a_visa
 from tests._empty import EMPTY_DICT, EMPTY_LIST
 from tests._events import bought, paid
+from tests._kept_forecasts import settings_of, write_down
 from tests._recurring_items import empty_savings, monthly_bill, monthly_transfer, row_answering
 from tests._test_helpers import (
     LogCapture,
@@ -44,21 +44,9 @@ _FEB_10 = date(2026, 2, 10)
 _LAST_SAVED_DAY = date(2026, 5, 21)
 
 
-def _write_down(seed_user, day):
-    """What is due on *day*, written down and committed; returns the forecasts."""
-    db.session.commit()
-    user_id = seed_user["user"].id
-    kept = keep_forecasts_due(
-        BalanceContext.build(user_id, as_of=day),
-        db.session.query(UserSettings).filter_by(user_id=user_id).one(),
-    )
-    db.session.commit()
-    return kept
-
-
 def _accounts_written(seed_user, day):
     """The ids of the accounts a forecast is written for on *day*, in the order written."""
-    return [forecast.account_id for forecast in _write_down(seed_user, day)]
+    return [forecast.account_id for forecast in write_down(seed_user, day)]
 
 
 def _kinds_moved(forecast):
@@ -100,7 +88,7 @@ class TestWhenOneIsDue:
         assert _accounts_written(seed_user, _PAYDAY) == EMPTY_LIST
         assert [
             (kept.account_id, kept.kept_on, kept.reaches_to)
-            for kept in _write_down(seed_user, _DAY_AFTER_IT)
+            for kept in write_down(seed_user, _DAY_AFTER_IT)
         ] == [(checking, _DAY_AFTER_IT, _LAST_SAVED_DAY), (card, _DAY_AFTER_IT, _LAST_SAVED_DAY)]
 
     def test_one_a_paycheck(self, seed_user):
@@ -116,14 +104,14 @@ class TestWhenOneIsDue:
         """Not asked until Jan 29, thirteen days late: dated Jan 29, and the next on Jan 31."""
         jan_29 = date(2026, 1, 29)
 
-        assert [kept.kept_on for kept in _write_down(seed_user, jan_29)] == [jan_29]
+        assert [kept.kept_on for kept in write_down(seed_user, jan_29)] == [jan_29]
         assert [
-            kept.kept_on for kept in _write_down(seed_user, _DAY_AFTER_THAT)
+            kept.kept_on for kept in write_down(seed_user, _DAY_AFTER_THAT)
         ] == [_DAY_AFTER_THAT]
 
     def test_a_card_added_in_the_middle_of_a_paycheck_gets_its_own(self, seed_user):
         """Checking's was written Jan 17.  On Jan 20 the new card's is, and checking's is not."""
-        _write_down(seed_user, _DAY_AFTER_IT)
+        write_down(seed_user, _DAY_AFTER_IT)
         card = a_visa(seed_user).id
 
         assert _accounts_written(seed_user, _JAN_20) == [card]
@@ -175,7 +163,7 @@ class TestWhatIsWritten:
         bought(groceries, Decimal("20.00"), _DAY_AFTER_IT)
         swipe_card(seed_user, groceries, card, "60.00", _DAY_AFTER_IT)
 
-        checking_s, card_s = _write_down(seed_user, _DAY_AFTER_IT)
+        checking_s, card_s = write_down(seed_user, _DAY_AFTER_IT)
 
         its_groceries = (groceries.template_id, None, None)
         assert _items(checking_s) == {
@@ -213,7 +201,7 @@ class TestWhatIsWritten:
         """
         visa_at_29_owing_800(seed_user, seed_periods)
 
-        _checking_s, card_s = _write_down(seed_user, _DAY_AFTER_THAT)
+        _checking_s, card_s = write_down(seed_user, _DAY_AFTER_THAT)
 
         interest = ref_cache.itemless_money_kind_id(ItemlessMoneyEnum.CARD_INTEREST)
         [charged] = [item for item in card_s.items if item.money_kind_id == interest]
@@ -236,7 +224,7 @@ class TestWhatIsWritten:
         accounts = (seed_user["account"], visa_at_29_owing_800(seed_user, seed_periods))
         monthly_bill(seed_user, seed_user["account"], date(2026, 1, 10))
         monthly_transfer(seed_user, empty_savings(seed_user), date(2026, 1, 20))
-        kept = _write_down(seed_user, _DAY_AFTER_IT)
+        kept = write_down(seed_user, _DAY_AFTER_IT)
         ctx = BalanceContext.build(seed_user["user"].id, as_of=_DAY_AFTER_IT)
         ahead = [period for period in ctx.reported_periods() if period.end_date >= _DAY_AFTER_IT]
 
@@ -262,8 +250,9 @@ class TestTheUnitOfWorkIsTheCallers:
     def test_a_caller_that_takes_it_back_leaves_none(self, seed_user):
         """Flushed and rolled back: nothing is stored, and the next caller writes it."""
         user_id = seed_user["user"].id
-        settings = db.session.query(UserSettings).filter_by(user_id=user_id).one()
-        kept = keep_forecasts_due(BalanceContext.build(user_id, as_of=_DAY_AFTER_IT), settings)
+        kept = keep_forecasts_due(
+            BalanceContext.build(user_id, as_of=_DAY_AFTER_IT), settings_of(seed_user),
+        )
         assert len(kept) == 1
         db.session.rollback()
 
@@ -273,7 +262,7 @@ class TestTheUnitOfWorkIsTheCallers:
     def test_the_log_says_which_and_when(self, seed_user):
         """One line an account: whose, which, the day written and the last it reaches."""
         with LogCapture("app.services.forecast_keeping") as log:
-            [kept] = _write_down(seed_user, _DAY_AFTER_IT)
+            [kept] = write_down(seed_user, _DAY_AFTER_IT)
 
         [line] = log.find_all(EVT_FORECAST_KEPT)
         assert (

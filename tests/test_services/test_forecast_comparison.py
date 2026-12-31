@@ -1,0 +1,420 @@
+"""How close a finished paycheck came to what Shekel showed for it.
+
+:mod:`app.services.forecast_comparison`, step#7101's task#7884.  A forecast is written down
+January 17, things happen, and a finished paycheck is compared with it on March 1.  Each case
+states by hand what was shown, what it came to and each reason for the difference; :func:`_close`
+also checks that the parts add up, and that what it came to is the Budget screen's own figure.
+
+**The schedule**, ``seed_periods``: ten biweekly paychecks from 2026-01-02, so paychecks end
+January 15 and 29, February 12 and 26, March 12 and 26, April 9 and 23, May 7 and 21.  Checking
+opens with $1,000.00.  Every figure is invented.
+"""
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from app.enums import CardItemKindEnum, ItemlessMoneyEnum, StatusEnum
+from app.extensions import db
+from app.models.account import Account
+from app.services.balance_at import BalanceContext, grid_balance_view
+from app.services.definition_delete import permanently_delete_definition
+from app.services.forecast_comparison import Why, how_close
+from app.services.transaction_service import delete_transaction
+from tests._card_charges import groceries_envelope, post_charge, swipe_card, visa_at_29_owing_800
+from tests._card_items import charged_under
+from tests._card_payments import one_off_payment, settle_payment
+from tests._card_terms import a_visa, visa_opened_owing
+from tests._empty import EMPTY_TUPLE
+from tests._events import bought, paid, reopened
+from tests._kept_forecasts import settings_of, write_down
+from tests._recurring_items import monthly_bill, row_answering
+from tests._statement_rows import an_import
+from tests._test_helpers import add_txn, generate_row_of
+
+_KEPT = date(2026, 1, 17)
+_JAN_20 = date(2026, 1, 20)
+_JAN_21 = date(2026, 1, 21)
+_JAN_29 = date(2026, 1, 29)
+_FEB_10 = date(2026, 2, 10)
+_FEB_12 = date(2026, 2, 12)
+_FEB_15 = date(2026, 2, 15)
+_FEB_26 = date(2026, 2, 26)
+_MAR_1 = date(2026, 3, 1)
+
+
+def _dollars(amount):
+    """*amount* as money."""
+    return Decimal(amount)
+
+
+def _close(seed_user, ends_on=_FEB_12, as_of=_MAR_1):
+    """How close the paycheck ending *ends_on* came, read on *as_of*, once its parts add up."""
+    db.session.commit()
+    db.session.expire_all()
+    ctx = BalanceContext.build(seed_user["user"].id, as_of=as_of)
+    close = how_close(ctx, settings_of(seed_user), ends_on)
+    if close is None:
+        return None
+    [period] = [one for one in ctx.reported_periods() if one.end_date == ends_on]
+    checking = db.session.get(Account, seed_user["account"].id)
+    assert close.came_to == grid_balance_view(checking, ctx).columns[period.period_id].balance
+    for item in close.items:
+        assert sum(item.why.values()) == item.difference == item.came - item.planned, item
+    assert close.difference == sum(
+        (item.difference for item in close.items), _dollars("0.00"),
+    ) + sum((card.more_owed for card in close.cards), _dollars("0.00"))
+    return close
+
+
+def _why(close):
+    """``{item's name, or the kind of money: {reason: amount}}`` of *close*."""
+    return {item.name or item.thing.money_kind: item.why for item in close.items}
+
+
+def _shown_and_came(close):
+    """What was shown and what it came to."""
+    return close.shown, close.came_to
+
+
+def _streaming(seed_user):
+    """$100.00 on the 10th of each month from February 10: its February row."""
+    return row_answering(
+        monthly_bill(seed_user, seed_user["account"], _FEB_10), _FEB_10,
+    )
+
+
+@pytest.mark.usefixtures("seed_periods")
+class TestABillPlannedForFebruary10:
+    """$100.00 planned by February 12, so $900.00 was shown for that day."""
+
+    def test_paid_as_planned_is_no_difference(self, seed_user):
+        """1,000.00 - 100.00 shown, and the same came."""
+        row = _streaming(seed_user)
+        write_down(seed_user, _KEPT)
+        paid(row, on=_FEB_10)
+
+        close = _close(seed_user)
+
+        assert _shown_and_came(close) == (_dollars("900.00"), _dollars("900.00"))
+        assert close.items == EMPTY_TUPLE
+
+    def test_paid_for_more_after_the_paycheck_is_late_and_nothing_more(self, seed_user):
+        """$104.00 on February 15: late $100.00 by the 12th, and $4.00 over by the 26th."""
+        row = _streaming(seed_user)
+        write_down(seed_user, _KEPT)
+        paid(row, on=_FEB_15, amount=_dollars("104.00"))
+
+        by_then, one_later = _close(seed_user), _close(seed_user, _FEB_26)
+
+        assert _shown_and_came(by_then) == (_dollars("900.00"), _dollars("1000.00"))
+        assert _why(by_then) == {"Streaming": {Why.LATE: _dollars("100.00")}}
+        assert _shown_and_came(one_later) == (_dollars("900.00"), _dollars("896.00"))
+        assert _why(one_later) == {"Streaming": {Why.AMOUNT_OFF: _dollars("-4.00")}}
+
+    def test_paid_for_less_after_the_paycheck_is_late_only_for_what_came(self, seed_user):
+        """$60.00 on February 15: $60.00 was late, and the other $40.00 was never owed."""
+        row = _streaming(seed_user)
+        write_down(seed_user, _KEPT)
+        paid(row, on=_FEB_15, amount=_dollars("60.00"))
+
+        assert _why(_close(seed_user)) == {
+            "Streaming": {Why.LATE: _dollars("60.00"), Why.AMOUNT_OFF: _dollars("40.00")},
+        }
+
+    def test_still_not_paid_is_late(self, seed_user):
+        """On March 1 it is still to be paid, so it was not paid by February 12."""
+        _streaming(seed_user)
+        write_down(seed_user, _KEPT)
+
+        assert _why(_close(seed_user)) == {"Streaming": {Why.LATE: _dollars("100.00")}}
+
+    def test_paid_a_paycheck_before_is_early(self, seed_user):
+        """$101.50 on January 20: by January 29, early $100.00 and $1.50 over."""
+        row = _streaming(seed_user)
+        write_down(seed_user, _KEPT)
+        paid(row, on=_JAN_20, amount=_dollars("101.50"))
+
+        close = _close(seed_user, _JAN_29)
+
+        assert _shown_and_came(close) == (_dollars("1000.00"), _dollars("898.50"))
+        assert _why(close) == {
+            "Streaming": {Why.EARLY: _dollars("-100.00"), Why.AMOUNT_OFF: _dollars("-1.50")},
+        }
+
+    def test_paid_before_the_forecast_and_put_in_after_it_is_early(self, seed_user):
+        """Paid on January 16, which was put in after the 17th: early, and not money put in later.
+
+        By February 12, when it was due, it is no difference at all.
+        """
+        row = _streaming(seed_user)
+        write_down(seed_user, _KEPT)
+        paid(row, on=date(2026, 1, 16))
+
+        assert _why(_close(seed_user, _JAN_29)) == {"Streaming": {Why.EARLY: _dollars("-100.00")}}
+        assert _close(seed_user).items == EMPTY_TUPLE
+
+    def test_taken_off_the_plan_is_no_longer_planned(self, seed_user):
+        """February's was deleted: $100.00 is still in checking."""
+        row = _streaming(seed_user)
+        write_down(seed_user, _KEPT)
+        delete_transaction(row, row.user_id)
+
+        assert _why(_close(seed_user)) == {
+            "Streaming": {Why.NO_LONGER_PLANNED: _dollars("100.00")},
+        }
+
+    def test_an_item_deleted_since_keeps_the_name_it_had(self, seed_user):
+        """The whole bill was deleted, so its name is the forecast's."""
+        row = _streaming(seed_user)
+        write_down(seed_user, _KEPT)
+        permanently_delete_definition(row.template)
+
+        assert _why(_close(seed_user)) == {
+            "Streaming": {Why.NO_LONGER_PLANNED: _dollars("100.00")},
+        }
+
+    def test_an_item_renamed_since_has_its_present_name(self, seed_user):
+        """Streaming is Films now."""
+        row = _streaming(seed_user)
+        write_down(seed_user, _KEPT)
+        row.template.name = "Films"
+
+        assert _why(_close(seed_user)) == {"Films": {Why.LATE: _dollars("100.00")}}
+
+
+class TestMoneyTheForecastDidNotPlan:
+    """What was not in the plan, and what was put in later for a day already counted."""
+
+    def test_added_since_and_put_in_later(self, seed_user, seed_periods):
+        """Shoes, $35.00 on January 20; and Stamps, $12.00 on January 16, put in after the 17th."""
+        write_down(seed_user, _KEPT)
+        for name, amount, on in (
+            ("Shoes", "35.00", _JAN_20), ("Stamps", "12.00", date(2026, 1, 16)),
+        ):
+            add_txn(
+                db.session, seed_user, seed_periods[1], name, amount,
+                status_enum=StatusEnum.DONE, due_date=on, settled_on=on,
+            )
+
+        close = _close(seed_user)
+
+        assert _shown_and_came(close) == (_dollars("1000.00"), _dollars("953.00"))
+        assert _why(close) == {
+            "Shoes": {Why.ADDED_SINCE: _dollars("-35.00")},
+            "Stamps": {Why.PUT_IN_LATER: _dollars("-12.00")},
+        }
+
+    def test_a_bill_marked_paid_later_for_an_earlier_day_is_not_off(self, seed_user, seed_periods):
+        """Water, $90.00 due January 12 and unpaid on the 17th, was paid on the 16th.
+
+        The forecast had it still to come and the records now have it gone: one payment, and no
+        difference on any day.
+        """
+        water = add_txn(
+            db.session, seed_user, seed_periods[0], "Water", "90.00", due_date=date(2026, 1, 12),
+        )
+        write_down(seed_user, _KEPT)
+        paid(water, on=date(2026, 1, 16))
+
+        close = _close(seed_user, _JAN_29)
+
+        assert _shown_and_came(close) == (_dollars("910.00"), _dollars("910.00"))
+        assert close.items == EMPTY_TUPLE
+
+    def test_a_payment_moved_to_a_later_day_is_not_off(self, seed_user, seed_periods):
+        """Water was put down as paid January 12, and the bank took it on the 20th."""
+        water = add_txn(
+            db.session, seed_user, seed_periods[0], "Water", "90.00", due_date=date(2026, 1, 12),
+            status_enum=StatusEnum.DONE, settled_on=date(2026, 1, 12),
+        )
+        write_down(seed_user, _KEPT)
+        reopened(water)
+        paid(water, on=_JAN_20)
+
+        assert _close(seed_user, _JAN_29).items == EMPTY_TUPLE
+
+    def test_what_went_and_what_came_for_one_item_are_one_amount_off(
+        self, seed_user, seed_periods,
+    ):
+        """Groceries' $300.00 of January 16 was deleted, and $320.00 spent in the next paycheck.
+
+        $20.00 more than planned, not $300.00 gone and $320.00 added.
+        """
+        groceries = groceries_envelope(seed_user, seed_periods[1], "300.00")
+        write_down(seed_user, _KEPT)
+        template = groceries.template
+        delete_transaction(groceries, groceries.user_id)
+        later = generate_row_of(template, seed_periods[2])
+        bought(later, _dollars("320.00"), _FEB_10, bank_day=_FEB_10)
+        paid(later)
+
+        assert _why(_close(seed_user)) == {"Groceries": {Why.AMOUNT_OFF: _dollars("-20.00")}}
+
+
+class TestCheckingAndItsCard:
+    """An item is one item whichever it was paid from, and what is left is owed on the card."""
+
+    def test_groceries_planned_from_checking_and_partly_put_on_the_card(
+        self, seed_user, seed_periods,
+    ):
+        """$300.00 planned; $240.00 from checking, $75.00 on the card, $65.00 paid to it.
+
+        Groceries came to $315.00, $15.00 over, and the card is owed 75 - 65 = $10.00 more.  So
+        checking came to 1,000 - 240 - 65 = $695.00, $5.00 under the $700.00 shown.
+        """
+        card = a_visa(seed_user)
+        groceries = groceries_envelope(seed_user, seed_periods[1], "300.00")
+        write_down(seed_user, _KEPT)
+        bought(groceries, _dollars("240.00"), _JAN_20, bank_day=_JAN_20)
+        swipe_card(seed_user, groceries, card, "75.00", _JAN_21)
+        paid(groceries)
+        settle_payment(
+            one_off_payment(seed_user, card, seed_periods[1], "65.00", date(2026, 1, 25)),
+            date(2026, 1, 25),
+        )
+
+        close = _close(seed_user)
+
+        assert _shown_and_came(close) == (_dollars("700.00"), _dollars("695.00"))
+        assert _why(close) == {"Groceries": {Why.AMOUNT_OFF: _dollars("-15.00")}}
+        [owed] = close.cards
+        assert (owed.card.id, owed.shown, owed.came_to, owed.more_owed) == (
+            card.id, _dollars("0.00"), _dollars("-10.00"), _dollars("10.00"),
+        )
+
+    def test_a_card_archived_since_is_still_compared(self, seed_user, seed_periods):
+        """$80.00 of groceries went on a card archived since: they are not $80.00 under."""
+        card = a_visa(seed_user)
+        groceries = groceries_envelope(seed_user, seed_periods[1], "80.00")
+        write_down(seed_user, _KEPT)
+        swipe_card(seed_user, groceries, card, "80.00", _JAN_21)
+        paid(groceries)
+        card.is_active = False
+
+        close = _close(seed_user)
+
+        assert close.items == EMPTY_TUPLE
+        assert [owed.more_owed for owed in close.cards] == [_dollars("80.00")]
+
+    @pytest.mark.parametrize("opened_on", [None, _JAN_20])
+    def test_a_card_added_since_is_compared_from_that_day(
+        self, seed_user, seed_periods, opened_on,
+    ):
+        """$80.00 of groceries on a card the forecast had not heard of.
+
+        It was owed $800.00 for a purchase of January 3, in its records from the start; or $500.00
+        as its records begin, on January 20.  Neither is a miss of the forecast.  Read by January
+        29, before the second one's first statement charges any interest.
+        """
+        groceries = groceries_envelope(seed_user, seed_periods[1], "80.00")
+        write_down(seed_user, _KEPT)
+        if opened_on is None:
+            card, owed_then = a_visa(seed_user), "-800.00"
+            post_charge(seed_user, card, seed_periods[0], "800.00", date(2026, 1, 3))
+        else:
+            card, owed_then = visa_opened_owing(seed_user, "500.00", opened_on), "-500.00"
+        swipe_card(seed_user, groceries, card, "80.00", _JAN_21)
+        paid(groceries)
+
+        close = _close(seed_user, _JAN_29)
+
+        assert close.items == EMPTY_TUPLE
+        assert [(owed.shown, owed.more_owed) for owed in close.cards] == [
+            (_dollars(owed_then), _dollars("80.00")),
+        ]
+
+    @pytest.mark.usefixtures("seed_periods")
+    def test_a_card_opened_after_the_paycheck_ended_is_no_part_of_it(self, seed_user):
+        """Its records begin February 20, eight days after the paycheck ended."""
+        write_down(seed_user, _KEPT)
+        visa_opened_owing(seed_user, "500.00", date(2026, 2, 20))
+
+        close = _close(seed_user)
+
+        assert (close.items, close.cards) == (EMPTY_TUPLE, EMPTY_TUPLE)
+
+    def test_interest_worked_out_and_interest_charged_are_one_thing(self, seed_user, seed_periods):
+        """$19.94 was worked out for the February 5 close, and the bank charged $20.15.
+
+        $0.21 more, and not $19.94 that never came beside a $20.15 charge nobody planned.
+        """
+        card = visa_at_29_owing_800(seed_user, seed_periods)
+        write_down(seed_user, date(2026, 1, 31))
+        charged_under(
+            seed_user, seed_periods, card, CardItemKindEnum.INTEREST,
+            ("20.15", date(2026, 2, 5), date(2026, 2, 5)),
+        )
+
+        close = _close(seed_user)
+
+        assert _why(close) == {
+            ItemlessMoneyEnum.CARD_INTEREST: {Why.AMOUNT_OFF: _dollars("-0.21")},
+        }
+        assert [owed.more_owed for owed in close.cards] == [_dollars("0.21")]
+
+
+@pytest.mark.usefixtures("seed_periods")
+class TestWhichForecast:
+    """The last kept three months before the paycheck ends or longer, else the oldest."""
+
+    @pytest.mark.parametrize("ends_on, kept_on, is_months_before", [
+        # Three months before are January 23, and February 7 to the day.
+        (date(2026, 4, 23), _KEPT, True),
+        (date(2026, 5, 7), date(2026, 2, 7), True),
+        # None is as old as December 26 or October 29, so the oldest there is.
+        (date(2026, 3, 26), _KEPT, False),
+        (_JAN_29, _KEPT, False),
+    ])
+    def test_the_one_compared_with(self, seed_user, ends_on, kept_on, is_months_before):
+        """Kept January 17, and February 7 and 14, and read on May 21."""
+        for day in (_KEPT, date(2026, 2, 7), date(2026, 2, 14)):
+            [_kept] = write_down(seed_user, day)
+
+        close = _close(seed_user, ends_on, as_of=date(2026, 5, 21))
+
+        assert (close.kept_on, close.is_months_before) == (kept_on, is_months_before)
+
+    def test_none_speaks_for_a_paycheck_that_had_ended(self, seed_user):
+        """The paycheck of January 15 was over before the first was kept."""
+        write_down(seed_user, _KEPT)
+
+        assert _close(seed_user, date(2026, 1, 15)) is None
+
+    def test_a_paycheck_not_over_is_refused(self, seed_user):
+        """On its own last day more of it can still happen."""
+        write_down(seed_user, _KEPT)
+
+        with pytest.raises(ValueError, match="2026-02-12 has not ended by 2026-02-12"):
+            _close(seed_user, as_of=_FEB_12)
+
+
+@pytest.mark.usefixtures("seed_periods")
+class TestSoFar:
+    """It may still change until the bank's files reach the paycheck's last day."""
+
+    def test_until_the_files_for_checking_reach_its_last_day(self, seed_user):
+        """Files through February 11 leave the 12th unseen, and one through the 12th ends it."""
+        write_down(seed_user, _KEPT)
+        an_import(seed_user, declared=(date(2026, 1, 1), date(2026, 2, 11)))
+        assert _close(seed_user).is_so_far is True
+
+        an_import(seed_user, declared=(date(2026, 2, 5), _FEB_12))
+        assert _close(seed_user).is_so_far is False
+
+    def test_until_the_cards_files_do_too(self, seed_user):
+        """Checking's reach the 12th and the card's the 5th."""
+        card = a_visa(seed_user)
+        write_down(seed_user, _KEPT)
+        an_import(seed_user, declared=(date(2026, 1, 1), _FEB_12))
+        an_import(seed_user, card, declared=(date(2026, 1, 1), date(2026, 2, 5)))
+
+        assert _close(seed_user).is_so_far is True
+
+    def test_an_account_no_file_is_imported_for_is_not_waited_for(self, seed_user):
+        """Neither checking nor the card has a file."""
+        a_visa(seed_user)
+        write_down(seed_user, _KEPT)
+
+        assert _close(seed_user).is_so_far is False

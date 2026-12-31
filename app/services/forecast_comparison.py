@@ -1,0 +1,531 @@
+"""
+Shekel Budget App -- How close a finished paycheck came to what Shekel showed
+
+step#7101: what a forecast written down months before (:mod:`app.models.kept_forecast`) showed
+for a paycheck's last day, what the paycheck came to, and what made the difference, item by
+item.  :func:`how_close` is the one door.
+
+**Both balances are sums of parts, so the parts of their difference are all of it.**  What was
+shown is what every item had moved by the day the forecast was kept, plus what was still to
+come by the paycheck's last day; what it came to is the balance the Budget screen shows today,
+as the steps it is made of (:func:`app.services.balance_at.itemized_steps`).  Taken from each
+other item by item, nothing is left over to explain.
+
+**Checking and its cards are taken together**, so an item planned from checking and bought on
+the card is one item, and a payment from one to the other cancels.  What is left of a card is
+how much more is owed on it than was shown, which is money still in checking::
+
+    came to - shown  =  every item's difference  +  how much more is owed on each card
+
+**Nothing here is stored**: what a paycheck came to is worked out on each view, from the records
+as they stand (``CLAUDE.md`` rule 14).
+
+Boundary discipline (``CLAUDE.md`` Architecture): the read pass in, plain values out, no Flask
+import, no write, no clock read.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from enum import Enum, auto
+from typing import NamedTuple
+
+from sqlalchemy.orm import selectinload
+
+from app.enums import CardItemKindEnum, ItemlessMoneyEnum
+from app.extensions import db
+from app.models.account import Account
+from app.models.kept_forecast import KeptForecast, KeptForecastItem
+from app.models.user import UserSettings
+from app.services.account_projection import is_revolving
+from app.services.account_resolver import resolve_cash_flow_set
+from app.services.balance_at import BalanceContext, itemized_steps
+from app.services.bank_file_coverage import covered_runs
+from app.services.card_item import held_items_on
+from app.services.cash_flow_set import CashFlowSet
+from app.services.forecast_things import (
+    THE_ONLY_ONE,
+    Occurrence,
+    Thing,
+    bill_of,
+    money_of,
+    names_today,
+    occurrence_kept,
+    occurrence_of,
+    thing_kept,
+    thing_of,
+)
+from app.utils.dates import add_months
+from app.utils.money import ZERO
+
+#: How long before a paycheck ends the forecast it is compared with was kept, at the least.
+MONTHS_BEFORE = 3
+
+#: Money a card works out ahead with no item, by the card's own item it is recorded under once
+#: it happens: the two are one thing, or interest charged as planned would read as interest that
+#: never came and a charge nobody planned.
+_RECORDED_AS = {
+    CardItemKindEnum.INTEREST: ItemlessMoneyEnum.CARD_INTEREST,
+    CardItemKindEnum.CASH_BACK: ItemlessMoneyEnum.CASH_BACK,
+}
+
+
+class Why(Enum):
+    """What made an item's part of a difference.
+
+    Members:
+
+      ``LATE``              -- planned by the paycheck's last day, and came or is planned after it.
+      ``EARLY``             -- planned after the paycheck's last day, and came by it.
+      ``ADDED_SINCE``       -- it was not in the plan.
+      ``NO_LONGER_PLANNED`` -- it was, and is gone.
+      ``PUT_IN_LATER``      -- recorded or changed since, for a day the forecast had counted.
+      ``AMOUNT_OFF``        -- it came to more or less than planned, whatever came and went.
+    """
+
+    LATE = auto()
+    EARLY = auto()
+    ADDED_SINCE = auto()
+    NO_LONGER_PLANNED = auto()
+    PUT_IN_LATER = auto()
+    AMOUNT_OFF = auto()
+
+
+@dataclass(frozen=True)
+class ItemDifference:
+    """One item that came out different, or money no item holds that did.
+
+    Attributes:
+        thing: Which it is; :attr:`~app.services.forecast_things.Thing.money_kind` says so for
+            money no item holds.
+        name: What it is called now, or was when the forecast was kept if it is gone; ``None``
+            for money no item holds.
+        planned: What the forecast had still to come of it by the paycheck's last day, signed
+            into the account: money out is below zero.
+        came: What has moved of it since the forecast was kept, by that day, signed the same.
+        why: What made the difference, each amount signed the same way and none of them zero.
+            They add up to :attr:`difference`.
+    """
+
+    thing: Thing
+    name: str | None
+    planned: Decimal
+    came: Decimal
+    why: "dict[Why, Decimal]"
+
+    @property
+    def difference(self) -> Decimal:
+        """How much higher it left checking than the forecast had it: below zero is lower."""
+        return self.came - self.planned
+
+
+@dataclass(frozen=True)
+class CardDifference:
+    """How much more is owed on a card than the forecast showed.
+
+    Attributes:
+        card: The card.
+        shown: Its balance as the forecast showed it for the paycheck's last day: what is owed is
+            below zero.  For a card added since, its balance the day the forecast was kept.
+        came_to: Its balance that day by today's records, signed the same.
+    """
+
+    card: Account
+    shown: Decimal
+    came_to: Decimal
+
+    @property
+    def more_owed(self) -> Decimal:
+        """How much more is owed on it than was shown, which is money still in checking."""
+        return self.shown - self.came_to
+
+
+@dataclass(frozen=True)
+class HowClose:
+    """What Shekel showed for a finished paycheck, what it came to, and what made the difference.
+
+    Attributes:
+        kept_on: The day the forecast was kept.
+        is_months_before: Whether that was :data:`MONTHS_BEFORE` months before the paycheck's
+            last day or longer.  Where it was not, none is that old yet, and this is the oldest.
+        shown: The balance the forecast showed for the paycheck's last day.
+        came_to: The balance the Budget screen shows for it now.
+        items: Each item that came out different, the largest first.
+        cards: Each card, in the owner's order.
+        is_so_far: Whether the bank's files have yet to reach the paycheck's last day, on
+            checking or on a card, so money of it may still be put in.  An account no file was
+            ever imported for is not waited for.
+    """
+
+    kept_on: date
+    is_months_before: bool
+    shown: Decimal
+    came_to: Decimal
+    items: "tuple[ItemDifference, ...]"
+    cards: "tuple[CardDifference, ...]"
+    is_so_far: bool
+
+    @property
+    def difference(self) -> Decimal:
+        """How much higher it came than was shown: below zero is lower."""
+        return self.came_to - self.shown
+
+
+class _Amount(NamedTuple):
+    """One amount of a balance, planned or moved, and the day the balance takes it in."""
+
+    thing: Thing
+    occurrence: Occurrence
+    day: date
+    net: Decimal
+
+
+@dataclass(frozen=True)
+class _Side:
+    """One of the accounts compared, as the forecast had it and as it is now.
+
+    Attributes:
+        account: The account.
+        had_moved: What each thing had moved by the day the forecast was kept.
+        planned: Each amount still to come then.
+        now: Each amount of its balance today, what it opened with first.
+        names: What each item was called then.
+    """
+
+    account: Account
+    had_moved: "dict[Thing, Decimal]"
+    planned: "list[_Amount]"
+    now: "list[_Amount]"
+    names: "dict[Thing, str]"
+
+    def shown(self, ends_on: date) -> Decimal:
+        """Return the balance the forecast showed for *ends_on*."""
+        return sum(self.had_moved.values(), ZERO) + _sum(self.planned, through=ends_on)
+
+    def came_to(self, ends_on: date) -> Decimal:
+        """Return the balance the Budget screen shows for *ends_on* today."""
+        return _sum(self.now, through=ends_on)
+
+
+def how_close(
+    ctx: BalanceContext, user_settings: UserSettings | None, ends_on: date,
+) -> HowClose | None:
+    """Return how close the paycheck ending on *ends_on* came to what Shekel had shown for it.
+
+    Compared with the last forecast kept :data:`MONTHS_BEFORE` months before that day or longer,
+    or with the oldest where none is that old.
+
+    Args:
+        ctx: The owner's read pass, holding no purchase its owner is only trying.
+        user_settings: The owner's settings, which name the account the Budget screen opens on.
+        ends_on: The last day of a finished paycheck, as the pay schedule has it now.
+
+    Returns:
+        The :class:`HowClose`, or ``None`` where no forecast speaks for that day.
+
+    Raises:
+        ValueError: The paycheck has not ended by the pass's day.
+    """
+    if ends_on >= ctx.as_of:
+        raise ValueError(
+            f"The paycheck ending {ends_on} has not ended by {ctx.as_of}, so what it came to is "
+            f"not known yet."
+        )
+    cash_flow = resolve_cash_flow_set(ctx.user_id, user_settings)
+    if cash_flow is None:
+        return None
+    long_before = add_months(ends_on, -MONTHS_BEFORE)
+    kept_on = _day_to_compare(cash_flow.balance.id, ends_on, long_before)
+    if kept_on is None:
+        return None
+    sides = _sides(ctx, cash_flow, kept_on, ends_on)
+    checking, *cards = sides
+    return HowClose(
+        kept_on=kept_on,
+        is_months_before=kept_on <= long_before,
+        shown=checking.shown(ends_on),
+        came_to=checking.came_to(ends_on),
+        items=_items(ctx.user_id, sides, kept_on, ends_on),
+        cards=tuple(
+            CardDifference(card.account, card.shown(ends_on), card.came_to(ends_on))
+            for card in cards
+        ),
+        is_so_far=not all(_files_reach(side.account.id, ends_on) for side in sides),
+    )
+
+
+def _day_to_compare(account_id: int, ends_on: date, long_before: date) -> date | None:
+    """Return the day of the forecast a paycheck ending on *ends_on* is compared with.
+
+    Args:
+        account_id: The account the Budget screen opens on.
+        ends_on: The paycheck's last day, which the forecast was kept before and reaches.
+        long_before: The day it was kept on or before, where one was.
+
+    Returns:
+        The newest day by *long_before*, else the oldest there is; ``None`` for no forecast.
+    """
+    days = [
+        day for (day,) in db.session.query(KeptForecast.kept_on).filter(
+            KeptForecast.account_id == account_id,
+            KeptForecast.kept_on < ends_on,
+            KeptForecast.reaches_to >= ends_on,
+        )
+    ]
+    return max((day for day in days if day <= long_before), default=min(days, default=None))
+
+
+def _sides(
+    ctx: BalanceContext, cash_flow: CashFlowSet, kept_on: date, ends_on: date,
+) -> "list[_Side]":
+    """Return each account compared: checking, then its cards.
+
+    The cards are those of today, and any archived since that the forecast has.  One whose books
+    open after *ends_on* held nothing of that paycheck and is left out.
+
+    Args:
+        ctx: The owner's read pass.
+        cash_flow: Checking and its cards today.
+        kept_on: The day the forecast was kept.
+        ends_on: The paycheck's last day.
+    """
+    kept = {
+        account.id: (account, forecast)
+        for account, forecast in db.session.query(Account, KeptForecast)
+        .join(KeptForecast, KeptForecast.account_id == Account.id)
+        .filter(Account.user_id == ctx.user_id, KeptForecast.kept_on == kept_on)
+        .options(selectinload(KeptForecast.items).selectinload(KeptForecastItem.moves))
+    }
+    cards = {card.id: card for card in cash_flow.members} | {
+        account.id: account for account, _forecast in kept.values() if is_revolving(account)
+    }
+    del cards[cash_flow.balance.id]
+    sides = [
+        _side(ctx, account, kept[account.id][1] if account.id in kept else None, kept_on)
+        for account in (cash_flow.balance, *cards.values())
+    ]
+    return [side for side in sides if side.now[0].day <= ends_on]
+
+
+def _side(
+    ctx: BalanceContext, account: Account, forecast: KeptForecast | None, kept_on: date,
+) -> _Side:
+    """Return *account* as *forecast* had it and as it is now.
+
+    A card with no forecast was added since.  It is taken as it stood on *kept_on* by today's
+    records, or as it opened if that was later, with nothing planned on it: what was owed before
+    Shekel knew of the card is no miss of the forecast.
+
+    Args:
+        ctx: The owner's read pass.
+        account: The account.
+        forecast: Its forecast of *kept_on*, or ``None`` for a card added since.
+        kept_on: The day the forecasts compared were kept.
+    """
+    one_thing = {
+        bill_of(item.id): money_of(_RECORDED_AS[kind])
+        for kind, item in held_items_on(account.id).items() if kind in _RECORDED_AS
+    }
+    now = [
+        _amount(one_thing, thing_of(step.of), occurrence_of(step.of), step.day, step.net)
+        for step in itemized_steps(account, ctx).steps
+    ]
+    had_moved = defaultdict(lambda: ZERO)
+    if forecast is None:
+        opened, *since = now
+        for amount in (opened, *(one for one in since if one.day <= kept_on)):
+            had_moved[amount.thing] += amount.net
+        return _Side(account, had_moved, [], now, {})
+    for item in forecast.items:
+        thing = thing_kept(item)
+        had_moved[one_thing.get(thing, thing)] += item.moved
+    return _Side(
+        account=account,
+        had_moved=had_moved,
+        planned=[
+            _amount(
+                one_thing, thing_kept(item), occurrence_kept(move), move.lands_on, move.amount,
+            )
+            for item in forecast.items for move in item.moves
+        ],
+        now=now,
+        names={thing_kept(item): item.name for item in forecast.items},
+    )
+
+
+def _amount(
+    one_thing: "dict[Thing, Thing]", thing: Thing, occurrence: Occurrence, day: date, net: Decimal,
+) -> _Amount:
+    """Return an amount, filed under the money it is where its item is only where that is recorded.
+
+    Args:
+        one_thing: The card's own items, by the money each is (:data:`_RECORDED_AS`).
+        thing: What it is of.
+        occurrence: Which of its occurrences.  Such money comes round at no place of its own.
+        day: The day the balance takes it in.
+        net: What it moves the balance by.
+    """
+    if thing in one_thing:
+        return _Amount(one_thing[thing], THE_ONLY_ONE, day, net)
+    return _Amount(thing, occurrence, day, net)
+
+
+def _items(
+    user_id: int, sides: "list[_Side]", kept_on: date, ends_on: date,
+) -> "tuple[ItemDifference, ...]":
+    """Return each thing that came out different over all of *sides* together, largest first."""
+    planned, now = defaultdict(list), defaultdict(list)
+    names = {}
+    for side in sides:
+        names |= side.names
+        for amount in side.planned:
+            planned[amount.thing].append(amount)
+        for amount in side.now:
+            now[amount.thing].append(amount)
+    things = {thing for side in sides for thing in side.had_moved} | set(now)
+    names |= names_today(user_id, things)
+    found = []
+    for thing in things:
+        had_moved = sum((side.had_moved.get(thing, ZERO) for side in sides), ZERO)
+        why = _why(had_moved, _rounds(planned[thing], now[thing], kept_on, ends_on))
+        if why:
+            found.append(ItemDifference(
+                thing=thing,
+                name=names.get(thing),
+                planned=_sum(planned[thing], through=ends_on),
+                came=_sum(now[thing], through=ends_on) - had_moved,
+                why=why,
+            ))
+    return tuple(sorted(found, key=lambda one: (-abs(one.difference), one.thing)))
+
+
+@dataclass(frozen=True)
+class _Round:
+    """One occurrence of a thing, as the forecast had it and as it is now.
+
+    Attributes:
+        was_planned: Whether the forecast had any of it still to come.
+        due: What it had still to come by the paycheck's last day.
+        due_after: What it had still to come after it.
+        counted: What has moved of it on the days the forecast had counted already.
+        came: What has moved of it since, by the paycheck's last day.
+        comes_after: What has moved of it after that day, or is planned to.
+        is_gone: Whether nothing is left of it.
+    """
+
+    was_planned: bool
+    due: Decimal
+    due_after: Decimal
+    counted: Decimal
+    came: Decimal
+    comes_after: Decimal
+    is_gone: bool
+
+
+def _rounds(
+    planned: "list[_Amount]", now: "list[_Amount]", kept_on: date, ends_on: date,
+) -> "list[_Round]":
+    """Return each occurrence of one thing, those planned the earliest first.
+
+    Args:
+        planned: What the forecast had still to come of it.
+        now: Every amount of it today.
+        kept_on: The day the forecast was kept.
+        ends_on: The paycheck's last day.
+    """
+    planned_for, now_for = defaultdict(list), defaultdict(list)
+    for grouped, amounts in ((planned_for, planned), (now_for, now)):
+        for amount in sorted(amounts, key=lambda one: one.day):
+            grouped[amount.occurrence].append(amount)
+    return [
+        _Round(
+            was_planned=occurrence in planned_for,
+            due=_sum(planned_for.get(occurrence, ()), through=ends_on),
+            due_after=_sum(planned_for.get(occurrence, ()), after=ends_on),
+            counted=_sum(now_for.get(occurrence, ()), through=kept_on),
+            came=_sum(now_for.get(occurrence, ()), after=kept_on, through=ends_on),
+            comes_after=_sum(now_for.get(occurrence, ()), after=ends_on),
+            is_gone=occurrence not in now_for,
+        )
+        for occurrence in dict.fromkeys((*planned_for, *now_for))
+    ]
+
+
+def _why(had_moved: Decimal, rounds: "list[_Round]") -> "dict[Why, Decimal]":
+    """Return what made a thing's difference, each reason held to what it was really off.
+
+    For each occurrence the forecast planned, money that crossed the paycheck's last day is late
+    or early, as far as the occurrence is short or over.  The rest is an amount that was off, or
+    an occurrence that is gone.
+
+    Money on the days the forecast had counted already is set against what had moved.  What is
+    over pays the planned occurrences it is of first, so a bill marked paid later for a day
+    before the forecast is not off at all.  What is left was put in later, but where it only
+    moved from one of those days to a day since.
+
+    **Reasons that undo each other are not two reasons.**  A $600.00 item that is gone and
+    $620.00 added to the same one is $20.00 more than planned, so where an item's reasons, late
+    and early apart, do not all go one way, what they come to is one amount that was off.
+
+    Args:
+        had_moved: What the thing had moved by the day the forecast was kept.
+        rounds: Its occurrences (:func:`_rounds`).
+
+    Returns:
+        ``{reason: amount}``, none of them zero.  They add up to all that has moved of it by the
+        paycheck's last day, less all the forecast had of it by then.
+    """
+    crossed, why = defaultdict(lambda: ZERO), defaultdict(lambda: ZERO)
+    unexplained = sum((one.counted for one in rounds), ZERO) - had_moved
+    for one in rounds:
+        if not one.was_planned:
+            continue
+        paid_before = _as_far_as(unexplained, one.counted)
+        unexplained -= paid_before
+        off = paid_before + one.came - one.due
+        its_crossed = _as_far_as(off, one.due_after - one.comes_after)
+        is_early = _as_far_as(its_crossed, one.due + one.due_after) != ZERO
+        crossed[Why.EARLY if is_early else Why.LATE] += its_crossed
+        why[Why.NO_LONGER_PLANNED if one.is_gone else Why.AMOUNT_OFF] += off - its_crossed
+    unplanned = sum((one.came for one in rounds if not one.was_planned), ZERO)
+    unexplained += unplanned
+    added = _as_far_as(unexplained, unplanned)
+    why[Why.ADDED_SINCE] += added
+    why[Why.PUT_IN_LATER] += unexplained - added
+    if min(why.values()) < ZERO < max(why.values()):
+        why = {Why.AMOUNT_OFF: sum(why.values(), ZERO)}
+    return {reason: amount for reason, amount in (crossed | why).items() if amount != ZERO}
+
+
+def _sum(
+    amounts: "Iterable[_Amount]", *, after: date = date.min, through: date = date.max,
+) -> Decimal:
+    """Return what *amounts* come to on the days after *after*, through *through*."""
+    return sum((one.net for one in amounts if after < one.day <= through), ZERO)
+
+
+def _as_far_as(amount: Decimal, limit: Decimal) -> Decimal:
+    """Return as much of *amount* as *limit* has the same way: none where the two are opposite."""
+    if amount * limit <= ZERO:
+        return ZERO
+    return min(amount, limit, key=abs)
+
+
+def _files_reach(account_id: int, day: date) -> bool:
+    """Return whether the bank's files for an account reach *day*, or none was ever imported."""
+    runs = covered_runs(account_id)
+    return not runs or runs[-1][1] >= day
+
+
+__all__ = [
+    "CardDifference",
+    "HowClose",
+    "ItemDifference",
+    "MONTHS_BEFORE",
+    "Why",
+    "how_close",
+]

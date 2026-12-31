@@ -331,11 +331,13 @@ class _Book:
         """The page *said* with its last chart put right.
 
         The chart is five or more series of one length, a point a year: what everything comes to,
-        then each band of what is owned, then what is owed.
+        then each band of what is owned, then what is owed.  Its first point is today, and the next
+        the first December 31 after today.
         """
         start, length, bands = _last_chart(said)
+        first = (self.today + _ONE_DAY).year
         for point in range(1, length):
-            on = self._valued_on(date(self.today.year + point - 1, 12, 31))
+            on = self._valued_on(date(first + point - 1, 12, 31))
             here = [
                 item for item in self.last_year
                 if (on.month, on.day) == (item.due.month, item.due.day)

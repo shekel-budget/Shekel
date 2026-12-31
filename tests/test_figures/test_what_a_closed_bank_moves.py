@@ -291,27 +291,34 @@ def test_the_day_strip_draws_a_bill_after_what_a_card_takes(
     }) == dict.fromkeys(pages, "752.62, 9.00, 50.00, 402.62")
 
 
+@pytest.mark.parametrize("today, points", [(_TODAY, 12), (date(2026, 12, 31), 11)])
 def test_the_long_chart_holds_what_waits_past_its_paychecks_end(
-    seed_user, seed_periods_52, tmp_path,
+    seed_user, seed_periods_52, tmp_path, today, points,
 ):
     """70.00 is due each New Year's Day, and the paycheck of December 31, 2036 ends on the next.
 
-    So that point, the twelfth, counts 70.00 more: in all, 111.00 before, and in the one band
-    owned.  Nothing is owed.
+    So that point, the last, counts 70.00 more, in all and in the one band owned.  Nothing is owed.
+    The points are today and each December 31 after it: twelve from January 7, 2026, and one fewer
+    on December 31, 2026, whose own is today's.
     """
     account_id, last = seed_user["account"].id, date(2027, 12, 30)
     assert seed_periods_52[-1].start_date == last - timedelta(days=13)
     fee = recurring_item(seed_user, "bill", ANNUAL, date(2027, 1, 1), "70.00")
     [row_id] = every_row_of(fee)
-    before = [f"{100 + point}.00" for point in range(12)]
-    after = [*before[:-1], "181.00"]
+    before = [f"{100 + point}.00" for point in range(points - 1)]
     pages = ("page/savings", "page/savings/cockpit")
 
-    assert _said(tmp_path, {
-        f"{_JANUARY}/scope/account_id": str(account_id),
-        f"cash/{account_id}/paycheck-end/{last}": "0.00", **_plan(f"row-{row_id}", "-70.00"),
-        **dict.fromkeys(pages, ", ".join(["5.00", *before, *before, *["0.00"] * 12])),
-    }) == dict.fromkeys(pages, ", ".join(["5.00", *after, *after, *["0.00"] * 12]))
+    def _chart(at_the_end):
+        """The page's text: a figure of its own, then what is held, twice, and what is owed."""
+        held = [*before, at_the_end]
+        return ", ".join(["5.00", *held, *held, *["0.00"] * points])
+
+    with held_at(today):
+        assert _said(tmp_path, {
+            f"{_JANUARY}/scope/account_id": str(account_id),
+            f"cash/{account_id}/paycheck-end/{last}": "0.00", **_plan(f"row-{row_id}", "-70.00"),
+            **dict.fromkeys(pages, _chart("120.00")),
+        }) == dict.fromkeys(pages, _chart("190.00"))
 
 
 def test_a_calendar_that_does_not_draw_the_bill_ends_the_run(

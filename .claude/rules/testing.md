@@ -52,12 +52,21 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
 - **Every run on this computer shares twelve test slots, and nobody takes or releases one by hand**
   (step#7589). A test holds a slot while it runs, whichever session started it, and so does a
   worker while it starts and collects (`tests/_machine_slots.py`). So runs at once make each other
-  longer, a small run never waits for a large one to end, and the wait for a slot is no part of a
-  test's time limit. **Do not hold a run back for a peer's, and do not lower `-n` for one.** A run
+  longer, and the wait for a slot is no part of a test's time limit.
+- **Few runs of each size are open at once, and the suite sees to that itself** (step#7843): two
+  that name up to 750 test functions, one up to 4,500 and one larger, since the memory holds no more
+  (`tests/_machine_room.py`). A run past that waits before its first worker, names those that are
+  open and starts by itself. It waits for runs of its own size alone, so a small run never waits for
+  a large one to end. A full run may so take the time of each before it too: start it in the
+  background, and **leave the worktree's files alone until it ends**, since it tests them as they
+  are when its turn comes. **Do not hold a run back for a peer's, and do not lower `-n` for one.** A run
   starts one worker for each 10 tests it names (`tests/_worker_count.py`), so no `-n` is needed
   either. The wrapper names the other runs it can see, by their folder. Two runs share nothing
   else: each has a cluster of its own. **The computer's first two cores are left to Josh's own
   programs** by every program a session starts and by its tests' databases (`scripts/desktop_cores.py`).
+- **A run whose last line is `[tests] No result` lost its database: run it again**, and look for no
+  fault in the code (step#7843). It stops at the first test that met the loss and exits 2; the usual
+  cause is memory, which `journalctl -k` then names (`tests/_lost_database.py`).
 - **A session never starts more than twelve processes at once, lint among them** (Josh, 2026-12-22:
   twelve "is supposed to be the total cap"). The slots hold the tests to it. Lint takes no slot, so
   a session's own full run and lint of several processes (`tools.ci.tests_lint`,

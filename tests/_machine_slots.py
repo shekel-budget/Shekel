@@ -18,12 +18,16 @@ worker has collected, so one passed over holds up a whole run.
 A process that hands tests to workers takes no slot: it would hold one while its own workers
 waited.  Nor may a test start a run of this suite, which would wait for a slot while the test
 holds one; none does.
+
+**The slots share out the processors, not the memory**, which a worker keeps between its tests.
+How many runs may be open is :mod:`tests._machine_room`'s, by the same locks.
 """
 
 import fcntl
 import os
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import IO
 
@@ -44,26 +48,47 @@ def slots_folder() -> Path:
     return Path(tempfile.gettempdir()) / f"shekel-test-slots-{os.getuid()}"
 
 
-def take_slot(folder: Path) -> IO[bytes]:
-    """Hold one of the slots in *folder*, waiting for one to be free.
+def places_in(folder: Path, places: int = SLOTS) -> list[Path]:
+    """Return the file of each of the *places* in *folder*, whether it is there yet or not."""
+    return [folder / f"slot-{number}" for number in range(places)]
+
+
+def take_slot(
+    folder: Path, places: int = SLOTS, before_waiting: Callable[[], None] = lambda: None,
+) -> IO[bytes]:
+    """Hold one of the *places* in *folder*, waiting for one to be free.
 
     Args:
-        folder: Where the slots are (:func:`slots_folder`).  Made if it is not there.
+        folder: Where the places are (:func:`slots_folder`).  Made if it is not there.
+        places: How many there are.
+        before_waiting: Called once if none is free yet, or another process is looking first.
 
     Returns:
-        The slot's open file.  Closing it, by hand or as a ``with`` block's end, gives the
-        slot back, and so does the end of the process.
+        The place's open file.  Closing it, by hand or as a ``with`` block's end, gives the
+        place back, and so does the end of the process.
     """
     folder.mkdir(mode=0o700, exist_ok=True)
     with (folder / "queue").open("ab") as queue:
-        fcntl.flock(queue, fcntl.LOCK_EX)
+        waits = not _locked(queue)
+        if waits:
+            before_waiting()
+            fcntl.flock(queue, fcntl.LOCK_EX)
         while True:
-            for number in range(SLOTS):
-                slot = (folder / f"slot-{number}").open("ab")
-                try:
-                    fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    slot.close()
-                else:
-                    return slot
+            for file in places_in(folder, places):
+                place = file.open("ab")
+                if _locked(place):
+                    return place
+                place.close()
+            if not waits:
+                waits = True
+                before_waiting()
             time.sleep(_LOOK_AGAIN_SECONDS)
+
+
+def _locked(file: IO[bytes]) -> bool:
+    """Lock *file* for this process if no other holds it, and return whether it did."""
+    try:
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True

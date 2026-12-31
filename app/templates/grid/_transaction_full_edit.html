@@ -44,12 +44,12 @@
     cell and cards draw too), so its context line says Credit. -#}
 {% set drawn = drawn_status(txn) %}
 {# Whether the settle verb would HONOUR a figure or an account typed here
-   (ruling R-FF, the same sentence the reconcile panel's tick obeys): a row
-   carrying purchase entries settles at their sum, so a figure typed here
-   would be written, overwritten by the settle, and never mentioned -- and
+   (ruling R-FF, the same sentence the reconcile panel's tick obeys): an
+   envelope holding purchases closes on them and records no payment, so a
+   figure typed here would be of nothing -- and
    its purchases each carry their own account, so there is no ONE payment to
    book anywhere.  ``amount_correctable`` is
-   ``not transaction_service.settles_from_entries(txn)``, resolved in the
+   ``not transaction_service.states_no_amount(txn)``, resolved in the
    route -- the template displays it, it does not compute it.  The PATCH
    handler refuses a submitted actual or account on such a row as the
    stale-form backstop.  The default keeps legacy render sites without the

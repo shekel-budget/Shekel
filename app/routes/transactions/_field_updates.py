@@ -420,7 +420,7 @@ def _refuse_what_the_purchases_answer(txn: Transaction, data: dict):
     """
     if (
         data.get("settled_amount") is not None
-        and transaction_service.settles_from_entries(txn)
+        and transaction_service.states_no_amount(txn)
     ):
         return _error_transaction_response(
             txn.id,
@@ -431,7 +431,7 @@ def _refuse_what_the_purchases_answer(txn: Transaction, data: dict):
     tender_account_id = data.get("tender_account_id")
     if (
         tender_account_id is not None
-        and transaction_service.settles_from_entries(txn)
+        and transaction_service.states_no_amount(txn)
         and tender_account_id != status_seam.tender_account_id_of(txn)
     ):
         return _error_transaction_response(

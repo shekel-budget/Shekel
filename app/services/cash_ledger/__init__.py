@@ -75,7 +75,7 @@ names the loan TERM primitives (``loan_loaders``, ``loan_resolver``,
 ``escrow_calculator``, ``recurring_transfer_query``), none of which names it --
 and the loan READING tier may import this package, which plan step X-au-g-2c-1
 SPENT: ``loan_payment_service.get_payment_history`` priced its feed through
-:func:`contributions_by_key` rather than through
+this package rather than through
 ``row_valuation.settled_contribution``, until task#3388 deleted that
 feed.  ``balance_at._plan._planned_from_shadows``
 -- the SECOND unrouted reader, which a census at that step found where the
@@ -244,8 +244,8 @@ from ._definition_cash import (
 # Pricing ONE row is private to the amount model (step#4093,
 # ruling#4123): a caller prices a set, one row being a set of one,
 # through the doors below, each loading what it prices first.  The one-row
-# forms (``_amount_source._resolve_amount`` and its two table arms,
-# ``_amount_source._contribution_of``) were re-exported here until that step.
+# forms (``_amount_source._resolve_amount`` and its two table arms among them)
+# were re-exported here until that step.
 from ._amount_source import (
     amounts_by_key,
     amounts_by_key_or_none,
@@ -257,9 +257,8 @@ from ._amount_source import (
 )
 from ._amounts import (
     ReconciledThrough,
-    contributed_amount,
-    contributions_by_key,
-    contributions_by_key_or_none,
+    remaining_by_key,
+    remaining_by_key_or_none,
     whole_amounts_by_key,
 )
 from ._inputs import load_definition_inputs, load_settlement_inputs
@@ -350,9 +349,6 @@ __all__ = [
     "cash_anchor_facts",
     "comes_out_of_set_aside",
     "coverage_for",
-    "contributed_amount",
-    "contributions_by_key",
-    "contributions_by_key_or_none",
     "dated_deltas",
     "earliest_assertion_day",
     "earliest_matched_line_day",

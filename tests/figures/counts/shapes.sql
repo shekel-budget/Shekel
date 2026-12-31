@@ -6,10 +6,9 @@ select now() at time zone 'America/New_York';
 \echo == statuses
 select id, name, is_settled from ref.statuses order by id;
 \echo == what happened, by kind and by what says when
-select case when e.transfer_id is not null then 'transfer' when bool_or(s.is_settled and t.closed_on is null) then 'payment' else 'purchase' end kind,
+select case when e.transfer_id is not null then 'transfer' when bool_or(h.is_purchase) then 'purchase' else 'payment' end kind,
        e.occurred_on is not null day_said, count(distinct h.id) shares, count(*)
 from budget.financial_events e join budget.financial_event_shares h on h.event_id=e.id
-left join budget.transactions t on t.id=h.transaction_id left join ref.statuses s on s.id=t.status_id
 group by e.id, e.transfer_id, e.occurred_on order by 1,2,3;
 \echo == sides by end and by what says when the bank took it
 select side_end, match_id is not null matched, stated_bank_day is not null stated, in_balance_id is not null ticked, after_balance_id is not null after_one, count(*)

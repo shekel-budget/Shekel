@@ -154,7 +154,7 @@ def entries_of(txn_id):
 # query without ``selectinload(Transaction.shares)`` (same shape as
 # the savings tile pre-Commit-6) and forked on the NULL-anchor case
 # differently from the grid.  The silent-degrade seam in
-# ``cash_ledger._amounts._entry_aware_amount`` (closed at the math layer
+# the envelope's reservation (closed at the math layer
 # by Commit 5, structurally closed by the canonical producer in Commit
 # 5) yielded $160.00 on the grid and $114.29 on /accounts for the
 # audit's symptom #1 / #5 tuple.  Commit 7 routes the checking detail

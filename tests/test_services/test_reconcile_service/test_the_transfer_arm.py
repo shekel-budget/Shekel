@@ -8,6 +8,7 @@ import pytest
 
 from app import ref_cache
 from app.enums import StatusEnum
+from app.exceptions import ValidationError
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import account_service, transfer_service
@@ -15,6 +16,7 @@ from app.services.reconcile_service import SettleNoun, Tally
 from app.utils.dates import display_today
 from app.utils.log_events import EVT_TRANSFERS_RECONCILED
 from app.services.row_valuation import settled_contribution, settled_figure
+from tests._empty import EMPTY_LIST
 from tests._events import event_of, events_of, side_on
 from tests._ledger_reads import (
     linked_key_of,
@@ -579,33 +581,28 @@ class TestWhatATickBooks:
             # model answers, and that is still the definition's $300.00.
             assert resolved_amount(reloaded) == Decimal("300.00")
 
-    def test_a_correction_on_a_derived_row_is_ignored_not_applied(
+    def test_a_figure_for_an_envelope_with_entries_is_refused_whole(
         self, app, seed_user, seed_entry_template,
     ):
-        """A forged box for an envelope with entries changes nothing.
+        """`$999.99` typed for an envelope with `$40.00` bought: refused, and it stays open.
 
-        The panel renders no input there, so the only way to submit one is by
-        hand.  **What refuses it is the VERB, and a review proved that is the
-        only thing that ever did**: the writer carried its own "read the box
-        only where the panel offered one" guard, and deleting that guard left
-        every test green, because ``settle_transaction`` routes an
-        entries-derived row to a branch that ignores ``actual_amount`` outright.
-        The guard is gone; this grades the rule that was doing the work.
-        `$999.99` against `$40.00` of entries books `$40.00`.
+        The panel draws no amount box there, so one drawn while it was empty posts it.
+        **What refuses it is the VERB**, which every door settles by.  The figure was
+        dropped with nothing said, and the row booked at its `$40.00`, until a Decision
+        on step#6239.
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
             _make_entry(txn, amount="40.00")
             db.session.commit()
 
-            assert self._settle(
-                seed_user, [txn.id], {txn.id: Decimal("999.99")},
-            ) == 1
+            with pytest.raises(ValidationError, match="Add or correct a purchase instead"):
+                self._settle(seed_user, [txn.id], {txn.id: Decimal("999.99")})
+            db.session.rollback()
 
-            db.session.expire_all()
-            assert settled_figure(
-                db.session.get(Transaction, txn.id),
-            ) == Decimal("40.00")
+            still_open = db.session.get(Transaction, txn.id)
+            assert still_open.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+            assert still_open.payments == EMPTY_LIST
 
     def test_income_is_offered_as_a_deposit_and_settles_to_received(
         self, app, seed_user, seed_periods,

@@ -75,26 +75,17 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ``pytest.ini`` sets ``testpaths = tests``, so ``tools/pylint/tests``
     # runs nowhere but CI.*
     #
-    # The VALUATION family (plan step X-au-c2) joins them on exactly that
-    # ground, and it is the same question ``Transaction.effective_amount``
-    # answered as a model property: ``contributed_amount`` composes a
-    # resolved amount with the status, the soft delete and an entered
-    # actual; ``contributions_by_key`` is the batch form that resolves first.
-    # Its one-parent form ``contribution_of`` was ruled here until step#4093
-    # made it private (ruling#4123: pricing one row is private, a
-    # caller prices a set).  Each answers what ONE
-    # ROW or TRANSFER is worth -- none folds, dates, sums, or reads an
-    # anchor, and the batch is a dict keyed by a row's id or a transfer
-    # leg's ``(transfer id, account id)`` rather than anything per account.
+    # What of one ROW or TRANSFER is still to come (step#6239) joins them on exactly
+    # that ground: its amount less what was recorded for it, one figure per item.
+    # It folds nothing across an account's items, dates nothing and reads no anchor,
+    # and it is a dict keyed by a row's id or a transfer leg's ``(transfer id,
+    # account id)`` rather than anything per account.  Its one-item form is private
+    # (ruling#4123: a caller prices a set).  It took the place of the VALUATION
+    # family of plan step X-au-c2 (``contributed_amount``, ``contributions_by_key``),
+    # which answered what moved for a settled item and what was to come of an open one.
     # ``settled_contribution`` is ruled one module down, where it is defined
     # (:data:`_ROW_VALUATION_MODULES`).
-    # Their leg twins -- ``planned_leg_contribution`` (plan step X-bi-6a),
-    # ``leg_contribution_of`` and ``leg_contributions_by_key`` (leaf
-    # X-bi-6-1b) -- were ruled here until leaf ``balance:X-bi-6-5`` 4
-    # deleted them (ruling#1983): a leg is valued as its parent
-    # transfer, through ``contributions_by_key``.
-    "contributed_amount",
-    "contributions_by_key",
+    "remaining_by_key",
     # What an item comes to in all, its purchases and its unspent budget
     # (ruling#4938): the figure the analytics calendar lists beside an
     # item's name.  One per item, keyed as the batch above is, over every
@@ -199,13 +190,12 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # ``stated_price`` was ruled here until that step.
     "stated_prices",
     # The BATCH form of the same answer (plan step X-au-c2b), on the same
-    # ground as ``contributions_by_key`` above: a dict keyed by a row's id or
+    # ground as ``remaining_by_key`` above: a dict keyed by a row's id or
     # a transfer leg's ``(transfer id, account id)``, one entry per item the
     # caller loaded, each its parent's amount, and nothing per
     # account.  It differs from that sibling in the question rather than the
     # tier -- what an item's amount IS (ruling E-21's budget base) rather
-    # than what it is worth -- so a reader that needs a budget stops reaching
-    # for a contribution.  Its leg twin ``leg_amounts_by_key`` (leaf
+    # than what of it is still to come.  Its leg twin ``leg_amounts_by_key`` (leaf
     # X-bi-6-1) was ruled here until ruling#1983 folded the two.
     "amounts_by_key",
     # The same batch with what was used beside each amount (step#6129): one
@@ -229,9 +219,9 @@ CASH_LEDGER_NON_PRODUCERS = frozenset({
     # body, one load for the set, and a refused item answers ``None`` alone
     # where its batch refuses the set.  Non-producers on their batches'
     # ground -- a dict keyed by a row's id or a leg's pair, each entry one
-    # parent's amount or worth, nothing folded, dated, summed or anchored.
+    # parent's amount or what is left of it, nothing folded, dated, summed or anchored.
     "amounts_by_key_or_none",
-    "contributions_by_key_or_none",
+    "remaining_by_key_or_none",
     # The settle composition's door onto the amount model's LOADER (
     # step#4093, ruling#4121): it re-selects by primary key what
     # a settle's figure would fetch an input for, and returns nothing.

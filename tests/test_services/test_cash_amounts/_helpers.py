@@ -12,10 +12,10 @@ from app.models.salary_profile import SalaryProfile
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from app.services.money_moved import on_its_way
-from app.services.cash_ledger._amounts import _entry_aware_amount
+from app.services.cash_ledger import remaining_by_key
 from tests._cards import add_card
 from tests._events import bought
-from tests._test_helpers import create_envelope_txn, planted_basis
+from tests._test_helpers import create_envelope_txn, planted_basis, priced_alone
 
 
 # The four days these tests turn on, named for the fact each one is.  They are
@@ -115,12 +115,17 @@ def _envelope(db_session, seed_user, period, estimated, entries=()):
     return txn
 
 
+def _to_come(txn):
+    """Return what of *txn* is still to come (``cash_ledger.remaining_by_key``)."""
+    return priced_alone(remaining_by_key, txn, _basis(txn))
+
+
 def _in_flight(txn):
     """Return what the IN-FLIGHT tier holds for *txn*'s un-dated purchases.
 
     Ruling **R-BAL77** (plan step ``balance:X-bi-4a``) split the three-bucket
-    reservation in two: :func:`_entry_aware_amount` holds the envelope's
-    UNSPENT budget and the plan's in-flight tier holds each un-dated purchase
+    reservation in two: :func:`_to_come` is the envelope's
+    UNSPENT budget, and the plan's in-flight tier holds each un-dated purchase
     on *txn*'s account (one on a card is the card's) at its own figure,
     ``-amount`` under an expense.  The cases that
     read it through :func:`_held_back`, in ``test_the_reservation.py`` and
@@ -140,7 +145,7 @@ def _in_flight(txn):
 
 def _held_back(txn):
     """Return ``(unspent budget, in flight, their sum)`` for *txn*."""
-    unspent = _entry_aware_amount(txn, _basis(txn))
+    unspent = _to_come(txn)
     in_flight = _in_flight(txn)
     return unspent, in_flight, unspent + in_flight
 
@@ -172,16 +177,14 @@ def _unsaved_row(
     for, keyed ``(txn_id, pay_period_id)`` the way the salary derivation is, and
     due on a day given it, since its *pay_period_id* names no stored paycheck to
     take one from and every row a definition prices has a day.
-    Every other row OWNS what it holds, is an expense, and carries no status; its
+    Every other row OWNS what it holds, is an expense, and is Projected, as every
+    row still to be paid is; its
     unsaved definition is asked only whether one-time expenses come out of it, which
     every row's is.
 
     The scenario is ``0`` on both sides, matching ``planted_basis``'s default:
     a mismatch is what ``_resolve_transaction_amount`` refuses (plan step
-    X-au-c2b).  ``status`` is ``None`` on every row: since plan step X-au-c3
-    every valuation asks the status COLUMN whether a row is worth what it
-    RECORDED or what it PLANS, and an absent status relationship is the
-    contributing default (``balance_predicates.status_contributes_to_balance``).
+    X-au-c2b).
 
     Args:
         txn_id: The row's id.
@@ -199,6 +202,7 @@ def _unsaved_row(
             scenario_id=0,
             pay_period_id=pay_period_id,
             template=template,
+            status_id=ref_cache.status_id(StatusEnum.PROJECTED),
             transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
             is_deleted=False,
             amount_ownership=AmountOwnership.own(Decimal(effective_amount)),

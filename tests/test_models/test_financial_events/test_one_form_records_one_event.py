@@ -59,8 +59,9 @@ def test_the_key_is_held_per_owner(world, whose):
             INSERT INTO budget.financial_event_sides (event_id, owner_id, account_id)
             SELECT id, :whose, :{account} FROM made
         )
-        INSERT INTO budget.financial_event_shares (event_id, owner_id, transaction_id, amount)
-        SELECT id, :whose, :{plan}, 5 FROM made
+        INSERT INTO budget.financial_event_shares
+               (event_id, owner_id, transaction_id, amount, is_purchase)
+        SELECT id, :whose, :{plan}, 5, TRUE FROM made
     """
 
     if whose == "owner":

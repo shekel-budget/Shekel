@@ -4,7 +4,7 @@ A plan is a row of ``budget.transactions`` or one side of a transfer, named as a
 it.  Each has:
 
 * ``budgeted``: its amount, with what earlier envelopes carried into it;
-* ``counts``: what it counts for, the plan until it is settled and what was recorded after;
+* ``counts``: what was recorded for it once it is settled, and its amount until then;
 * ``held``: what it still moves its account by, signed: an open envelope's unspent budget, and
   nothing once it is settled.
 
@@ -24,7 +24,8 @@ from app.services.balance_at import BalanceContext
 from app.services.movement_account import owner_accounts
 from app.services.plan_parts import plan_parts
 from app.services.planned_and_spent import planned_amounts
-from app.services.transfer_legs import PlanItem, cell_key, side_legs
+from app.services.row_valuation import fixed_contribution
+from app.services.transfer_legs import PlanItem, cell_key, parent_of, side_legs
 from tests.figures.names import plan_name
 from tests.figures.owners import Owner
 
@@ -42,7 +43,12 @@ def read(owner: Owner) -> "Iterator[tuple[tuple[str, str], Decimal]]":
     money = cash_ledger.money_by_key(items, basis)
     for figure, amounts in (
         ("budgeted", planned_amounts(money)),
-        ("counts", cash_ledger.contributions_by_key(items, basis)),
+        ("counts", {
+            key: money[key].planned if recorded is None else recorded
+            for key, recorded in (
+                (cell_key(item), fixed_contribution(parent_of(item))) for item in items
+            )
+        }),
     ):
         for key, amount in amounts.items():
             yield (plan_name(key), figure), amount

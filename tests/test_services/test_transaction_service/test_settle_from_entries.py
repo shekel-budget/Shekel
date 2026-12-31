@@ -15,7 +15,7 @@ from app.models.transaction import Transaction
 from app.services import status_seam, transaction_service
 from app.services.row_valuation import settled_figure
 from tests._cards import add_card
-from tests._events import planted
+from tests._events import payment_of, planted
 from tests._test_helpers import generate_row_of, make_expense_template
 
 from ._helpers import _make_entry, _make_template, _plan_of
@@ -132,17 +132,17 @@ class TestSettleFromEntriesExpense:
             assert _plan_of(txn) == Decimal("100.00")
 
 
-class TestSettleFromEntriesIncome:
-    """Income holding purchases is Received at what they come to.
+class TestIncomeHoldingEntriesIsNoEnvelope:
+    """Income holding purchases is Received for what is left of it, as a bill is paid.
 
     No door makes such a row: an income definition set to take purchases cannot
     be stored (``ref.leftover_answers_by_type``, step#6530), and the purchase
-    door refuses income.  A direct write can, and the rule is the same as any
-    row's that holds purchases (ruling **R-BAL78**, step#6230).
+    door refuses income.  A direct write can.  It was Received at what the purchases
+    came to until a Decision on step#6239, which departs from ruling **R-BAL78**.
     """
 
-    def test_income_with_entries_sets_received(self, app, seed_user, seed_periods):
-        """Income + entries: status=RECEIVED, actual=sum, day recorded."""
+    def test_income_with_entries_receives_what_is_left(self, app, seed_user, seed_periods):
+        """$2,500.00 with $1,000.00 and $1,200.00 recorded: $300.00 is received."""
         with app.app_context():
             template = _make_template(
                 seed_user, income=True, amount="2500.00",
@@ -150,7 +150,7 @@ class TestSettleFromEntriesIncome:
             txn = generate_row_of(template, seed_periods[0])
 
             for amount, name in (
-                ("1000.00", "Direct deposit 1"), ("1500.00", "Direct deposit 2"),
+                ("1000.00", "Direct deposit 1"), ("1200.00", "Direct deposit 2"),
             ):
                 planted(
                     txn, Decimal(amount), date(2026, 1, 5), description=name,
@@ -158,14 +158,17 @@ class TestSettleFromEntriesIncome:
                 )
             db.session.flush()
 
-            transaction_service.settle_from_entries(txn)
+            with pytest.raises(ValidationError, match="not envelope-tracked"):
+                transaction_service.settle_from_entries(txn)
+            transaction_service.settle_transaction(txn)
             db.session.commit()
 
             db.session.refresh(txn)
-            # 1000 + 1500 = 2500
+            # 2500 - (1000 + 1200) = 300, and the three come to the 2500.
+            assert payment_of(txn).amount == Decimal("300.00")
+            assert payment_of(txn).happened_on == display_today()
             assert settled_figure(txn) == Decimal("2500.00")
             assert txn.status_id == ref_cache.status_id(StatusEnum.RECEIVED)
-            assert txn.closed_on is not None
 
 
 # ── Settle-day handling ──────────────────────────────────────────────

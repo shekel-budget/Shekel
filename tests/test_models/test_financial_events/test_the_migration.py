@@ -49,11 +49,14 @@ from tests._test_helpers import (
 _MIGRATION = load_migration_module(
     "e4a91c6d7f38_money_that_moved_is_events_sides_and_shares.py",
 )
-#: The revision after it that names a share of the new tables (step#7648), stepped down before it
-#: and up after it: this one's way down drops the table that one's points at.
-_LATER = load_migration_module(
+
+#: The revisions since that changed these tables (step#6239) or point at one (step#7648), oldest
+#: first.  The way down to this one takes them first, newest first, and the way up takes them last.
+_LATER = tuple(load_migration_module(name) for name in (
     "a3f6c8e1d527_the_estimate_is_kept_beside_a_tax_payment.py",
-)
+    "dc7a2556c5de_a_share_says_whether_it_was_bought.py",
+    "e1098f65e4e1_a_paid_plan_holds_a_payment.py",
+))
 
 
 class _Was(NamedTuple):
@@ -316,33 +319,38 @@ def _rows() -> dict[str, list[dict]]:
     return {table: sorted(rows, key=lambda row: row["id"]) for table, rows in held.items()}
 
 
-def _down_to_this_one() -> None:
-    """Take the later revision's table away, which leaves the schema this one made."""
-    run_migration_callable(_LATER.downgrade, db.session)
-
-
-def _down_from_this_one() -> None:
-    """Take the database from this revision to the one before it."""
-    run_migration_callable(_MIGRATION.downgrade, db.session)
-
-
 def _down() -> None:
     """Take the database to the revision before this one."""
-    _down_to_this_one()
-    _down_from_this_one()
+    def each():
+        """In one transaction, so a refusal leaves every table where it was."""
+        for later in reversed(_LATER):
+            later.downgrade()
+        _MIGRATION.downgrade()
+
+    run_migration_callable(each, db.session)
 
 
 def _up() -> None:
     """Bring it back."""
-    run_migration_callable(_MIGRATION.upgrade, db.session)
-    run_migration_callable(_LATER.upgrade, db.session)
+    def each():
+        """In one transaction, as the way down is."""
+        _MIGRATION.upgrade()
+        for later in _LATER:
+            later.upgrade()
+
+    run_migration_callable(each, db.session)
+
+
+def _this_one_down() -> None:
+    """Take this revision's own step down, for what a later one refuses before it."""
+    run_migration_callable(_MIGRATION.downgrade, db.session)
 
 
 def _is_refused(step: Callable[[], None], saying: str) -> None:
     """Expect *step* to refuse, *saying* so, and to leave every table where it was.
 
     Args:
-        step: :func:`_down_from_this_one` or :func:`_up`.
+        step: :func:`_down`, :func:`_up` or :func:`_this_one_down`.
         saying: Part of what it says.
     """
     before = _read(_RULES)
@@ -498,14 +506,14 @@ class TestDownRefuses:
         """Rent's payment is Power's too."""
         db.session.execute(text(
             "INSERT INTO budget.financial_event_shares (event_id, owner_id, transaction_id, "
-            "amount) SELECT rent.event_id, rent.owner_id, power.transaction_id, 5.00 "
+            "amount, is_purchase) "
+            "SELECT rent.event_id, rent.owner_id, power.transaction_id, 5.00, FALSE "
             "FROM budget.financial_event_shares AS rent, budget.financial_event_shares AS power "
             "JOIN budget.financial_event_sides AS side ON side.event_id = power.event_id "
             "WHERE side.id = :power AND rent.event_id = "
             "(SELECT event_id FROM budget.financial_event_sides WHERE id = :id)"
         ), books.named("rent") | {"power": books.records["power"]})
-        _down_to_this_one()
-        _is_refused(_down_from_this_one, "it is for several plans")
+        _is_refused(_this_one_down, "it is for several plans")
 
     def test_a_bill_paid_in_two_parts(self, books):
         """Rent holds a second payment."""
@@ -514,8 +522,9 @@ class TestDownRefuses:
         money_writer.record(
             rent,
             (money_writer.NewSide(rent.account_id, an_entered_day(day_of(books.owner, 3))),),
-            money_writer.NewEvent(Decimal("5.00"), rent.user_id, name=rent.name),
+            money_writer.NewEvent(
+                Decimal("5.00"), rent.user_id, is_purchase=False, name=rent.name,
+            ),
         )
         db.session.commit()
-        _down_to_this_one()
-        _is_refused(_down_from_this_one, "its plan holds several payments")
+        _is_refused(_this_one_down, "its plan holds several payments")

@@ -27,12 +27,17 @@ from app.services import carry_forward_service, transaction_service
 from app.services.balance_at import BalanceContext
 from app.utils.dates import display_today
 from tests._cards import add_savings
+from tests._empty import EMPTY_TUPLE
 from tests._events import (
-    in_balance, matched, matches, paid, payment_of, purchases_of, shown,
+    in_balance, matched, matches, paid, paid_in_part, payment_of, payments_of, purchases_of, shown,
 )
 from tests._ledger_rows import an_assertion
+from tests._popup_presses import dialog_delete_values
+from tests._statement_forms import ReconcileFormReader
 from tests._statement_rows import a_bank_line, an_import
-from tests._test_helpers import current_pay_period, generate_row_of, resolved_amount
+from tests._test_helpers import (
+    current_pay_period, generate_row_of, leftover_answer_for, resolved_amount,
+)
 
 from ._helpers import _make_template, checking_after, foot_of, gas_with, press_yes
 
@@ -62,6 +67,24 @@ def _is(row, status):
     """Whether *row* is stored at *status*."""
     db.session.expire_all()
     return db.session.get(Transaction, row.id).status_id == ref_cache.status_id(status)
+
+
+def _page_of(browser):
+    """The companion's page as it is drawn now."""
+    return browser.get("/companion/").get_data(as_text=True)
+
+
+def _add(browser, row, page):
+    """Add $12.50 at Shell to *row*, by the add form *page* drew for it."""
+    start = page.index(f'hx-post="/transactions/{row.id}/entries')
+    reader = ReconcileFormReader()
+    reader.feed(page[page.rindex("<form", 0, start):page.index("</form>", start)])
+    answer = browser.post(
+        f"/transactions/{row.id}/entries?host=tp",
+        data=dict(reader.fields) | {"amount": "12.50", "description": "Shell"},
+    )
+    db.session.expire_all()
+    return answer
 
 
 class TestACloseOfTheirOwn:
@@ -96,19 +119,49 @@ class TestACloseOfTheirOwn:
         assert payment_of(gas) is None
 
     def test_a_purchase_can_be_added_after(self, companion_client, seed_user, now):
-        """The accident that asked for this: she closes it while adding a purchase."""
+        """The accident that asked for this: closed while adding a purchase, and undone.
+
+        The $80.00 the close recorded is taken back, so the purchase is all there is.
+        """
         gas = gas_with(seed_user, period=now)
         _close(companion_client, gas)
-        posted = {
-            "amount": "12.50", "description": "Shell",
-            "purchased_on": display_today().isoformat(),
-        }
-        adds = f"/transactions/{gas.id}/entries"
-        assert companion_client.post(adds, data=posted).status_code == 400
 
         _press(companion_client, gas)
-        assert companion_client.post(adds, data=posted).status_code == 200
+        assert _add(companion_client, gas, _page_of(companion_client)).status_code == 200
         assert [one.amount for one in purchases_of(gas)] == [Decimal("12.50")]
+        assert payment_of(gas) is None
+
+    def test_a_purchase_from_a_page_drawn_before_the_close_replaces_it(
+        self, companion_client, seed_user, now,
+    ):
+        """The accident met the other way: the add form was drawn while Gas was open.
+
+        The $80.00 the close recorded gives way to the $12.50 (**ruling#7829**), and Gas stays
+        closed: the card is answered open, with its Undo.  It was refused until step#6239.
+        """
+        gas = gas_with(seed_user, period=now)
+        drawn_open = _page_of(companion_client)
+        _close(companion_client, gas)
+        assert checking_after(seed_user, now) == Decimal("920.00")
+
+        answer = _add(companion_client, gas, drawn_open)
+
+        assert answer.status_code == 200
+        assert f'hx-post="/transactions/{gas.id}/reopen"' in answer.get_data(as_text=True)
+        assert [one.amount for one in purchases_of(gas)] == [Decimal("12.50")]
+        assert payment_of(gas) is None
+        assert _is(gas, StatusEnum.DONE)
+        # 1000.00 - 12.50
+        assert checking_after(seed_user, now) == Decimal("987.50")
+
+    def test_a_purchase_is_added_from_the_closed_card(self, companion_client, seed_user, now):
+        """The $12.50 by the form the closed card draws: the same."""
+        gas = gas_with(seed_user, period=now)
+        _close(companion_client, gas)
+
+        assert _add(companion_client, gas, _page_of(companion_client)).status_code == 200
+        assert [one.amount for one in purchases_of(gas)] == [Decimal("12.50")]
+        assert (payment_of(gas), _is(gas, StatusEnum.DONE)) == (None, True)
 
     def test_a_matched_purchase_keeps_its_match(self, companion_client, seed_user, now):
         """A purchase the bank has is no payment: the undo leaves it matched."""
@@ -194,6 +247,17 @@ def _at_nothing(seed_user, now):
     return gas
 
 
+def _in_two_payments(seed_user, now):
+    """Gas paid in two, $30.00 and then the $50.00 left: a bill once, paid in part, then turned."""
+    gas = gas_with(seed_user, period=now, track=False)
+    paid_in_part(gas, Decimal("30.00"), on=display_today())
+    gas.template.leftover_answer_id = leftover_answer_for(is_envelope=True)
+    db.session.commit()
+    paid(gas)
+    assert [one.amount for one in payments_of(gas)] == [Decimal("30.00"), Decimal("50.00")]
+    return gas
+
+
 def _in_a_typed_balance(seed_user, now):
     """Gas ticked in a balance the owner typed for checking."""
     gas = gas_with(seed_user, period=now)
@@ -240,6 +304,8 @@ class TestWhatIsTheOwners:
          "Gas was closed at an amount somebody entered, so only the account owner can reopen it."),
         (_at_nothing,
          "Nothing is spent in Gas, so only the account owner can reopen it."),
+        (_in_two_payments,
+         "Gas was paid in more than one payment, so only the account owner can reopen it."),
         (_in_a_typed_balance,
          "Gas is counted in a bank balance the account owner typed, so only the account owner "
          "can reopen it."),
@@ -255,7 +321,7 @@ class TestWhatIsTheOwners:
         """The page draws the sentence and no button; the door refuses with it, writing nothing."""
         gas = closed(seed_user, now)
         db.session.commit()
-        was = (gas.status_id, gas.version_id, payment_of(gas), matches())
+        was = (gas.status_id, gas.version_id, payments_of(gas), matches())
 
         page = companion_client.get("/companion/").get_data(as_text=True)
         assert says in page
@@ -268,8 +334,44 @@ class TestWhatIsTheOwners:
         assert says in said
         assert "THE BANK" not in said + page
         db.session.expire_all()
-        assert (gas.status_id, gas.version_id, payment_of(gas), matches()) == was
+        assert (gas.status_id, gas.version_id, payments_of(gas), matches()) == was
 
+    @pytest.mark.parametrize("closed", [
+        _from_savings, _at_a_typed_amount, _in_two_payments, _in_a_typed_balance,
+        _matched_alone, _matched_with_another,
+    ])
+    def test_nor_does_their_purchase_replace_its_amount(
+        self, companion_client, seed_user, now, closed,
+    ):
+        """No form is drawn for it, and one sent from a page drawn before is refused.
+
+        A purchase would take the amount away as the undo does, so the same amounts stay (a
+        Decision on step#6239), and the answer says whose it is.
+        """
+        gas = closed(seed_user, now)
+        db.session.commit()
+        was = (gas.status_id, gas.version_id, payments_of(gas), matches())
+        assert f'hx-post="/transactions/{gas.id}/entries' not in _page_of(companion_client)
+
+        refused = companion_client.post(f"/transactions/{gas.id}/entries?host=tp", data={
+            "amount": "12.50", "description": "Shell",
+            "purchased_on": display_today().isoformat(),
+        })
+
+        assert refused.status_code == 400
+        db.session.expire_all()
+        assert "only the account owner can reopen it" in refused.get_data(as_text=True)
+        assert purchases_of(gas) == EMPTY_TUPLE
+        assert (gas.status_id, gas.version_id, payments_of(gas), matches()) == was
+
+    def test_one_closed_at_nothing_takes_their_purchase(self, companion_client, seed_user, now):
+        """$0.00 is no amount to lose: $12.50 is all of it, and Gas is theirs to reopen."""
+        gas = _at_nothing(seed_user, now)
+        db.session.commit()
+
+        assert _add(companion_client, gas, _page_of(companion_client)).status_code == 200
+        assert [one.amount for one in purchases_of(gas)] == [Decimal("12.50")]
+        assert f'hx-post="/transactions/{gas.id}/reopen"' in _page_of(companion_client)
 
     @pytest.mark.parametrize("spent, next_one", [
         (("57.75",), Decimal("102.25")),
@@ -436,7 +538,9 @@ class TestWhoMayPress:
         page = companion_client.get("/companion/").get_data(as_text=True)
         form = page[page.index(f'hx-post="/transactions/{gas.id}/reopen"'):]
         posted = dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)">', form))
-        assert auth_client.delete(f"/transactions/{gas.id}").status_code == 200
+        assert auth_client.delete(
+            f"/transactions/{gas.id}", query_string=dialog_delete_values(auth_client, gas.id),
+        ).status_code == 200
 
         answer = companion_client.post(f"/transactions/{gas.id}/reopen", data=posted)
 

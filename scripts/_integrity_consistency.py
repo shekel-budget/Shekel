@@ -23,7 +23,7 @@ def check_data_consistency(session: scoped_session[Session]) -> list[CheckResult
         session: SQLAlchemy session.
 
     Returns:
-        List of CheckResult for checks DC-02 through DC-11.
+        List of CheckResult for checks DC-02 through DC-09.
 
     Note:
         DC-01 ("done/received transactions without actual_amount") was
@@ -46,6 +46,8 @@ def check_data_consistency(session: scoped_session[Session]) -> list[CheckResult
         payback chains longer than 1 level") was removed at step#1034's
         task#5586: the cutover's migration deleted every CC Payback row and
         no door writes one (ruling#5552), so there is no chain to measure.
+        DC-11 ("settled rows that hold two payments") was removed at
+        step#6239, which lets a bill be paid in several.
         The remaining IDs keep their historical numbers so past run logs
         stay comparable.
     """
@@ -230,33 +232,6 @@ def check_data_consistency(session: scoped_session[Session]) -> list[CheckResult
         JOIN budget.accounts a ON pd.target_account_id = a.id
         WHERE pd.target_account_id IS NOT NULL
           AND sp.user_id != a.user_id
-        """,
-    )))
-
-    # DC-11: A settled row whose money no reader can see (critical).
-    #
-    # A settled row says its day ONCE (step#6236): its payment's, or ``closed_on`` where it was
-    # closed without one.  What is recorded for a row that names no such day IS its payment
-    # (``Transaction.holds_payments``), so one that names none and holds nothing was paid on a
-    # day no page can show, with money the balance leaves out; and one that holds two has a
-    # page that cannot say which paid it.  It is no door's: the status seam writes the status,
-    # the day and the payment in one act.  The database cannot hold it, since it spans two
-    # tables; the other half, that only a settled row names a day, it does
-    # (``fk_transactions_closed_is_settled``).  A hidden row is asked too: one hidden while paid
-    # keeps the day it was paid.
-    results.append(run_check(session, CheckSpec(
-        "DC-11", "consistency", "critical",
-        "Settled rows that say no day, or hold two payments",
-        """
-        SELECT t.id AS transaction_id,
-               t.account_id, s.name AS status, COUNT(share.id) AS payments
-        FROM budget.transactions t
-        JOIN ref.statuses s ON s.id = t.status_id
-        LEFT JOIN budget.financial_event_shares share ON share.transaction_id = t.id
-        WHERE s.is_settled AND t.closed_on IS NULL
-        GROUP BY t.id, s.id
-        HAVING COUNT(share.id) <> 1
-        ORDER BY t.id
         """,
     )))
 

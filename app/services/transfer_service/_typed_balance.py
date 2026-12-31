@@ -78,11 +78,11 @@ from app.exceptions import PageOutOfDate, ValidationError
 from app.extensions import db
 from app.models.account import Account
 from app.models.transfer import Transfer
-from app.services import transaction_service
 from app.services.balance_at import BalanceContext
 from app.services.cash_ledger import (
     CashAnchorFact,
     cash_anchor_facts,
+    whole_amounts_by_key,
 )
 from app.services.money_moved import payment_of
 from app.services.transfer_legs import TransferLeg, cell_key, leg_of
@@ -407,8 +407,9 @@ def _asked_of(
     """
     legs = unanswered_payments(card, since, ctx)
     of_their_own = [leg for leg in legs if has_an_amount_of_its_own(leg.transfer)]
-    worth = transaction_service.settle_amounts_by_key(of_their_own, ctx.amounts())
-    asked = [(leg, worth[cell_key(leg)], None) for leg in of_their_own]
+    # Some are paid already, and read what was paid; the rest, what each is planned at.
+    comes_to = whole_amounts_by_key(of_their_own, ctx.amounts())
+    asked = [(leg, comes_to[cell_key(leg)], None) for leg in of_their_own]
     drop = None
     if len(since) == 1:
         drops = open_drops(card, [leg.transfer for leg in legs], ctx)

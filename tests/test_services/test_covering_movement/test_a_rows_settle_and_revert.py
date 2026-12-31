@@ -15,7 +15,7 @@ from app.services import (
     entry_service, money_writer, row_valuation, status_seam, transaction_service,
 )
 from app.services.money_moved import DayKnown, HappenedDay, moved_on, share_of
-from app.services.cash_ledger._amounts import _entry_aware_amount
+from app.services.cash_ledger import remaining_by_key
 from app.services.entry_service import EntryDetails
 from app.services.transaction_service import settle_from_entries, settles_from_entries
 from app.utils.dates import display_today
@@ -40,6 +40,7 @@ from tests._test_helpers import (
     capture_sql_statements,
     create_savings_account,
     planted_basis,
+    priced_alone,
     state_template_price,
 )
 
@@ -233,10 +234,10 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
         """The link goes with the payment, on the row and on the movement alike."""
         with app.app_context():
             txn = _bill(seed_user, seed_periods[0])
-            _settle(txn)
+            settled = _settle(txn)
             db.session.flush()
             anchor = _latest_anchor(txn.account_id)
-            status_seam.record_clearing(txn, anchor.id)
+            status_seam.record_clearing(settled.payment, anchor.id)
             db.session.flush()
             assert _the_payment(txn).side.in_balance_id == anchor.id
 
@@ -257,7 +258,9 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
             db.session.flush()
             db.session.expire(txn)
             assert not events_of(txn)
-            assert _entry_aware_amount(txn, planted_basis(txn)) == Decimal("148.32")
+            assert priced_alone(
+                remaining_by_key, txn, planted_basis(txn),
+            ) == Decimal("148.32")
 
     def test_a_settle_after_an_undo_books_the_plan_on_a_new_movement(
         self, app, seed_user, seed_periods,
@@ -275,7 +278,7 @@ class TestAnUndoTakesThePaymentAwayAndASettleWritesANewOne:
             _revert(txn)
             db.session.flush()
 
-            booked_a_human_figure = _settle(txn)
+            booked_a_human_figure = _settle(txn).corrected
             db.session.flush()
 
             payment = _the_payment(txn)

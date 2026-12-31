@@ -103,7 +103,7 @@ class TestATransferIsALegOfItsParent:
     ``query_transactions_for_range`` answers the set's OWN rows -- no
     shadow -- then one leg per transfer the set touches, on the side the
     set shows, as one list (step#2130), and the day fold prices a
-    leg through ``contributions_by_key`` keyed by ``cell_key``.  The money
+    leg through ``whole_amounts_by_key`` keyed by ``cell_key``.  The money
     cases of ``test_cash_flow_set_and_month_end.py``'s
     ``TestTheCalendarReadsTheCashFlowSet`` (R-CC23, the far leg) already grade
     what a transfer is WORTH

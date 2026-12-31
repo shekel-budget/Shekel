@@ -22,6 +22,7 @@ from app.services.tax_return_outlook import (
     tax_return_outlooks,
 )
 from tests._empty import EMPTY_LIST
+from tests._events import paid, paid_in_part
 from tests._recurring_items import every_row_of, monthly_bill
 from tests._tax_returns import (
     FEDERAL,
@@ -256,6 +257,31 @@ class TestWhatCame:
         ]
         assert recorded.came_to == Decimal("105.00")
         assert recorded.estimated == Decimal("880.00")
+
+    def test_a_refund_in_two_parts_is_what_both_came_to(self, items, seed_user, job):
+        """$100.00 on March 17 and $20.00 on March 24, then marked received with no more to come.
+
+        Expected, by the first of the two: $130.06, so $10.06 too much.  The stub entered
+        between them says $880.00, and that is kept with the second.
+        """
+        refund = row_of(items[FEDERAL, _REFUND])
+        paid_in_part(refund, Decimal("100.00"), on=date(2027, 3, 17))
+        db.session.commit()
+        still_open = _outlooks(seed_user)[FEDERAL]
+        year_end_stub(job, "9000.00")
+        paid_in_part(refund, Decimal("20.00"), on=date(2027, 3, 24))
+        paid(refund, amount=_NOTHING)
+        db.session.commit()
+
+        assert (still_open.recorded, still_open.planned is None) == (None, False)
+        federal = _outlooks(seed_user)[FEDERAL]
+        assert federal.planned is None
+        assert [(one.happened.day, one.amount) for one in federal.recorded.payments] == [
+            (date(2027, 3, 17), Decimal("100.00")), (date(2027, 3, 24), Decimal("20.00")),
+        ]
+        assert (federal.recorded.estimated, federal.recorded.came_to, federal.recorded.off_by) == (
+            FEDERAL_2026, Decimal("120.00"), Decimal("10.06"),
+        )
 
     def test_with_no_estimate_that_day_there_is_no_miss(self, items, seed_user, job):
         """The job off when it came, and on again since."""

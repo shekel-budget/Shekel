@@ -20,7 +20,7 @@ from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.scenario import Scenario
 from app.utils.dates import display_today
-from tests._events import bought, paid
+from tests._events import bought, paid, paid_in_part
 from tests._test_helpers import (
     cancelled_by_hand, capture_sql_statements, clear_the_schedule, generate_row_of,
     make_cadence_rule, make_income_template, one_off_row_of,
@@ -28,7 +28,7 @@ from tests._test_helpers import (
 from tests._unplanned import bought_once, set_aside
 from tests.oracles.recurrence_baseline import ANNUAL
 
-from ._helpers import _make_template
+from ._helpers import _make_template, gas_with
 
 NOW, YEAR = 4, 26
 
@@ -137,6 +137,14 @@ class TestTheList:
         assert _read(_page(companion_client))[0][1] == ["Gift $70 left of $100"]
         card = _page(companion_client, f"/companion/period/{paychecks[NOW + 1].id}")
         assert "$70 left" in card
+
+    def test_a_bill_paid_in_part_says_what_is_left(self, companion_client, seed_user, paychecks):
+        """$80.00 planned with $30.00 of it paid early leaves $50 (step#6239)."""
+        bill = gas_with(seed_user, period=paychecks[NOW + 1], track=False)
+        assert _read(_page(companion_client))[0][1] == ["Gas $80"]
+        paid_in_part(bill, Decimal("30.00"), on=display_today())
+
+        assert _read(_page(companion_client))[0][1] == ["Gas $50 left of $80"]
 
     def test_the_money_set_aside_for_one_time_expenses(
         self, companion_client, seed_user, paychecks,

@@ -3,7 +3,7 @@ Shekel Budget App -- Model Computed Property Tests
 
 Tests for computed properties on models:
   - Transaction: what it contributes (the retired ``effective_amount``
-    rules, now ``cash_ledger.contributions_by_key`` for a row that has not settled
+    rules, now ``cash_ledger.remaining_by_key`` for a row that has not settled
     and ``row_valuation.settled_contribution`` for one that has), is_income,
     is_expense
   - Transfer: what its amount resolves to (``_resolve_transfer_amount``)
@@ -29,8 +29,8 @@ from app.models.transfer import Transfer
 from app.services import account_service
 from app.services.cash_ledger import (
     amounts_by_key,
-    contributions_by_key,
     derived_amount_basis,
+    remaining_by_key,
 )
 from app.services.pay_calendar import PayCadence
 from app.services.pay_rhythm import FixedDays
@@ -110,16 +110,14 @@ class TestTransactionEffectiveAmount:
         ``row_valuation.owned_contribution`` until then -- an accessor whose
         readers are all settled-only, which reached a Projected row's plan only
         through the fall-through that step deleted (finding **BAL-465**).  The
-        producer for what a row that has NOT settled contributes is
-        :func:`~app.services.cash_ledger._amount_source._contribution_of`, and it always was;
-        the figure asserted is unchanged, and so is the rule under test.  It is
-        asked of the set door, ``contributions_by_key``, with the row a set of
-        one since step#4093 (ruling#4123: callers price a set).
+        producer for a row that has NOT settled is ``cash_ledger.remaining_by_key``,
+        what of it is still to come, and with nothing recorded for it that is its plan:
+        the figure asserted is unchanged.
         """
         with app.app_context():
             txn = self._make_txn(seed_user, seed_periods, "Projected", Decimal("150.00"))
             assert priced_alone(
-                contributions_by_key, txn, amount_basis_for(txn),
+                remaining_by_key, txn, amount_basis_for(txn),
             ) == Decimal("150.00")
 
     # ── The case that arrived at plan step X-c2c2c ───────────────────
@@ -314,7 +312,7 @@ class TestTransferAmountResolves:
     equivalent and the difference is the point: the property zeroed a Cancelled
     transfer, the resolver answers what the row's amount IS and leaves "does
     this count" to the caller -- the same split the transaction side already
-    has between ``_resolve_transaction_amount`` and ``contributed_amount``.
+    has between ``_resolve_transaction_amount`` and ``_remaining``.
     Each case asks it through the set door, ``amounts_by_key``, with the
     transfer a set of one since step#4093 (ruling#4123).
 

@@ -40,7 +40,6 @@ from app.services.cash_ledger import (
 )
 from app.services.generation_schedule import GenerationSchedule
 from app.services.loan_ledger import LoanCalendars
-from app.services.money_moved import purchases_of
 from app.services.one_off import (
     PlacedDates,
     another_row_answers,
@@ -545,15 +544,12 @@ def _states_and_records_nothing(row: Transaction) -> bool:
     that price becomes, so it is not one.
 
     Args:
-        row: A still-projected envelope row, so what it can hold is purchases:
-            an unpaid row has no payment (step#6229).
+        row: A still-projected row, what was recorded for it loaded or loadable.
 
     Returns:
         ``True`` when both hold.
     """
-    return (
-        row.amount_ownership.figure == Decimal("0") and not purchases_of(row)
-    )
+    return row.amount_ownership.figure == Decimal("0") and not row.shares
 
 
 def _line_beside_the_bill(rows: "Iterable[Transaction]") -> "Transaction | None":

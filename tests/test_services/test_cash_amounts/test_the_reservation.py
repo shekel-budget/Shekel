@@ -3,11 +3,10 @@
 from decimal import Decimal
 
 from app.extensions import db
-from app.services.cash_ledger._amounts import _entry_aware_amount
 from tests._repo_root import REPO_ROOT
 from tests._test_helpers import add_txn
 
-from ._helpers import _basis, _envelope, _held_back
+from ._helpers import _envelope, _held_back, _to_come
 
 
 class TestTheEntryAwareReservation:
@@ -16,7 +15,7 @@ class TestTheEntryAwareReservation:
     The six scope-doc scenarios (Section 4.2) plus the boundary shapes.  Every
     figure was the three-bucket reservation itself until plan step
     ``balance:X-bi-4a``; since ruling **R-BAL77** each case asserts the
-    UNSPENT budget (:func:`_entry_aware_amount`), the IN-FLIGHT purchases
+    UNSPENT budget (:func:`._helpers._to_come`), the IN-FLIGHT purchases
     (the plan tier's own item per un-dated purchase) and their sum, which is
     the old figure: ``max(E - P - C, U) == U + max(E - SUM(entries), 0)``.
     Before X-c2c2a each was asserted as ``5000.00 - reservation`` through the
@@ -26,14 +25,12 @@ class TestTheEntryAwareReservation:
     def test_no_entries_holds_the_full_estimate(self, app, seed_user, seed_periods):
         """Scenario 1: a tracked expense with no entries holds its estimate.
 
-        est=500, debit=0, credit=0 -> the empty-entries short circuit returns
-        ``effective_amount``, which for an unfilled Projected expense is the
-        estimate: 500.00.  (Was: 5000 - 500 = 4500.)
+        est=500, debit=0, credit=0 -> 500 - 0 = 500.00.  (Was: 5000 - 500 = 4500.)
         """
         with app.app_context():
             txn = _envelope(db.session, seed_user, seed_periods[1], "500.00")
 
-            assert _entry_aware_amount(txn, _basis(txn)) == Decimal("500.00")
+            assert _to_come(txn) == Decimal("500.00")
 
     def test_debit_under_budget_holds_the_full_reservation(self, app, seed_user, seed_periods):
         """Scenario 2: an uncleared debit under budget does not reduce it.
@@ -79,7 +76,7 @@ class TestTheEntryAwareReservation:
                 [("400.00", True, None)],
             )
 
-            assert _entry_aware_amount(txn, _basis(txn)) == Decimal("100.00")
+            assert _to_come(txn) == Decimal("100.00")
 
     def test_debit_overspend_raises_the_reservation_to_the_debits(
         self, app, seed_user, seed_periods,
@@ -190,9 +187,8 @@ class TestTheEntryAwareReservation:
     ):
         """A plain (non-envelope) expense carries no entries, so no reduction.
 
-        The pre-entries behaviour, and still the common case: no template
-        means no entries, so the short circuit returns ``effective_amount``
-        -- 1200.00.  (Was: 5000 - 1200 = 3800.)
+        The common case: nothing is recorded for it, so all of its 1200.00 is to come.
+        (Was: 5000 - 1200 = 3800.)
         """
         with app.app_context():
             txn = add_txn(
@@ -201,7 +197,7 @@ class TestTheEntryAwareReservation:
             )
             db.session.commit()
 
-            assert _entry_aware_amount(txn, _basis(txn)) == Decimal("1200.00")
+            assert _to_come(txn) == Decimal("1200.00")
 
 
 class TestTheSharesRelationshipIsNotASeam:
@@ -235,7 +231,7 @@ class TestTheSharesRelationshipIsNotASeam:
             db.session.expire(txn)
             assert "shares" not in txn.__dict__
 
-            assert _entry_aware_amount(txn, _basis(txn)) == Decimal("200.00")
+            assert _to_come(txn) == Decimal("200.00")
 
     def test_the_silent_degrade_seam_is_absent_from_source(self):
         """C5-8: the ``'shares' not in __dict__`` short-circuit is not in source.
@@ -275,9 +271,9 @@ class TestTheSharesRelationshipIsNotASeam:
         for name, sources in packages.items():
             assert sources, f"the {name} package enumerated to nothing"
         assert any(
-            source.name == "_amounts.py" for source in packages["cash_ledger"]
+            source.name == "_amount_source.py" for source in packages["cash_ledger"]
         ), (
-            "the entry-aware rule's module was not scanned: "
+            "the module of the rule for what remains was not scanned: "
             f"{[s.name for s in packages['cash_ledger']]}"
         )
         assert any(

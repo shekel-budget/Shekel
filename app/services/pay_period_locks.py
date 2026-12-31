@@ -117,9 +117,9 @@ class PeriodLockReason(enum.Enum):
     or not -- that holds a payment or a purchase, dated or not.  A movement is
     money that moved, so a row holding one is history, and deleting the period
     deleted it through the ``pay_period_id`` cascade; the movement's key
-    refuses that now, and this makes the refusal a designed one.  A payment
-    sits only under a paid row (step#6229), which ``SETTLED_TXN`` finds first,
-    so the reason this gives is a purchase under an unpaid envelope.
+    refuses that now, and this makes the refusal a designed one.  A paid row's
+    is found by ``SETTLED_TXN`` first, so the reason this gives is a purchase under
+    an unpaid envelope, or what was paid of a bill still open (step#6239).
 
     **A TRANSFER answers ``SETTLED_TXN`` for itself since plan step
     ``balance:X-bi-6-4a-3``** (rulings **R-BAL125**, **R-BAL157**): by its own
@@ -270,9 +270,8 @@ def rows_holding_a_movement(periods: "list[int] | Query") -> Query:
 
     **A transfer is never asked** (step#6229): it holds no purchase, and it
     holds a payment only while it is settled and live, which
-    :func:`settled_items` finds.  A row's payment is found there too, for the
-    same reason, so what this alone finds is a purchase under an unpaid
-    envelope.
+    :func:`settled_items` finds.  What this alone finds is what an unpaid row holds:
+    an envelope's purchases, and what was paid of a bill still open (step#6239).
 
     The pay-period doors' one reading of it: the lock classifier's
     ``HOLDS_MOVEMENT`` (per period), the reset gate's second count
@@ -343,6 +342,7 @@ class HeldMovement:
             note).
         amount: The movement's figure, signed: a refund is negative (ruling
             ``bank_import:R-II``).
+        is_purchase: Whether it is a purchase, and not a payment of the row itself.
     """
 
     period_id: int
@@ -350,6 +350,7 @@ class HeldMovement:
     item_name: str
     description: str
     amount: Decimal
+    is_purchase: bool
 
 
 def movements_held_in(periods: "list[int] | Query") -> "list[HeldMovement]":
@@ -380,7 +381,7 @@ def movements_held_in(periods: "list[int] | Query") -> "list[HeldMovement]":
         held.extend(
             HeldMovement(
                 row.pay_period_id, item, item_name, share.name,
-                movement_figure_for(row, share.amount),
+                movement_figure_for(row, share.amount), share.is_purchase,
             )
             for share in recorded_for(row)
         )
@@ -410,7 +411,7 @@ def locked_refusal(
 
     **Ruling R-PC116** (plan step ``pay_calendar:C22``, replacing ruling
     **R-CC66**'s sentence, which named the period alone): one sentence per
-    paycheck locked ``HOLDS_MOVEMENT`` naming each purchase it
+    paycheck locked ``HOLDS_MOVEMENT`` naming each purchase and payment it
     holds, with its amount and its row (:func:`_holds_sentence`), then the
     one remedy, "Remove or move it first."; then the count of the periods
     locked for any other reason, the sentence the refusal has always ended
@@ -458,9 +459,9 @@ def _holds_sentence(period: DerivedPeriod, movements: "list[HeldMovement]") -> s
     """Return what one locked paycheck holds, in ruling R-PC116's words.
 
     "The 2026-11-16 paycheck holds 2 purchases you entered (Kroger, $87.43, in
-    Groceries; Shell, $40.00, in Gas)."  A payment is never among them: it sits
-    only under a paid row, whose paycheck is locked ``SETTLED_TXN`` before
-    this reason is asked (step#6229).
+    Groceries; Shell, $40.00, in Gas)."  With what was paid of an open bill beside one
+    (step#6239), "holds 2 payments or purchases you entered (Kroger, $87.43, in
+    Groceries; Electric's payment, $70.00)", the ruling's own words.
 
     Args:
         period: The locked paycheck.
@@ -469,7 +470,12 @@ def _holds_sentence(period: DerivedPeriod, movements: "list[HeldMovement]") -> s
     Returns:
         The sentence, with its full stop.
     """
-    noun = "purchase" if len(movements) == 1 else "purchases"
+    kinds = {movement.is_purchase for movement in movements}
+    noun = (
+        "payments or purchases" if len(kinds) == 2
+        else ("purchase" if kinds == {True} else "payment")
+        + ("" if len(movements) == 1 else "s")
+    )
     names = "; ".join(_named(movement) for movement in movements)
     return (
         f"{paycheck_name(period)} holds {len(movements)} {noun} you entered "
@@ -478,11 +484,12 @@ def _holds_sentence(period: DerivedPeriod, movements: "list[HeldMovement]") -> s
 
 
 def _named(movement: HeldMovement) -> str:
-    """Return how ruling R-PC116 names one purchase.
+    """Return how ruling R-PC116 names one purchase or payment.
 
-    By its own description, its amount and the row it sits in ("Kroger,
+    A purchase by its own description, its amount and the row it sits in ("Kroger,
     $87.43, in Groceries"): the grid shows rows rather than purchases, so the
-    row says where to look.
+    row says where to look.  A payment by its row ("Electric's payment, $70.00"),
+    since its own description is that row's name again.
 
     Args:
         movement: One of :func:`movements_held_in`'s.
@@ -490,10 +497,10 @@ def _named(movement: HeldMovement) -> str:
     Returns:
         The clause.
     """
-    return (
-        f"{movement.description}, {money_text(movement.amount)}, "
-        f"in {movement.item_name}"
-    )
+    figure = money_text(movement.amount)
+    if not movement.is_purchase:
+        return f"{movement.item_name}'s payment, {figure}"
+    return f"{movement.description}, {figure}, in {movement.item_name}"
 
 
 def settled_items(periods: "list[int] | Query") -> "tuple[Query, Query]":

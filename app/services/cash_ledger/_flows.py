@@ -64,15 +64,10 @@ from app.services.money_moved import Share
 from app.services.transfer_legs import PlanItem, PlanParent, parent_of
 from app.services.tried_purchase import TriedPurchase
 from app.services.unpaid_item import UnpaidSide
-from app.utils.balance_predicates import is_projected
 
-from ._amount_source import AmountBasis, _contribution_of
-from ._amounts import _entry_aware_amount
+from ._amount_source import AmountBasis, _remaining
 from ._input_graph import PROJECTION
 from ._inputs import _load_inputs
-
-#: What a parent no longer projected moves the plan by.
-_NOTHING = Decimal("0.00")
 
 #: What a plan can hold, saved or not.
 _Planned = UnpaidSide | PlanItem | Share | TriedPurchase
@@ -107,19 +102,15 @@ def planned_deltas(
     * an account's side of something unpaid
       (:class:`~app.services.unpaid_item.UnpaidSide`), or the row or
       :class:`~app.services.transfer_legs.TransferLeg` saved for it, is
-      priced as its PARENT (**ruling#1983**): an income
-      item moves the account UP by what the parent contributes
-      (:func:`~._amount_source._contribution_of`), an expense DOWN by what it holds
-      back (:func:`~._amounts._entry_aware_amount`, the envelope
-      reservation, which for a row with no purchase and for every transfer
-      is the same contribution).  Only the DIRECTION is asked of the item,
-      because a leg's side of its transfer is what says which way it moves
+      priced as its PARENT (**ruling#1983**): it moves the account by what is
+      still to come of the parent (:func:`~._amount_source._remaining`), UP for
+      an income item and DOWN for an expense.  Only the DIRECTION is asked of the
+      item, because a leg's side of its transfer is what says which way it moves
       this account;
-    * a row or leg whose parent is no longer Projected moves it by
-      ``0.00``.  The fold's loader admits only Projected parents; the door
-      re-asks the shared ``is_projected`` predicate rather than trust it, so
-      the loader and the door cannot disagree about which items are in the
-      plan.
+    * nothing is to come of a parent that is not Projected, so its row or leg
+      moves it by ``0.00``.  The fold's loader admits only Projected parents; the
+      rule asks again rather than trust it, so the two cannot disagree about which
+      items are in the plan.
 
     **Signed as the walk signs a movement** (``Share.amount``): money
     in is positive, money out negative.  So a landing day's net is the sum
@@ -191,17 +182,12 @@ def _planned_delta(item: _Planned, basis: AmountBasis) -> Decimal:
         basis: The read pass's amount basis.
 
     Returns:
-        The item's signed figure: positive in, negative out, ``0.00`` for a
-        row or leg whose parent is no longer Projected.
+        The item's signed figure: positive in, negative out.
     """
     if isinstance(item, Share):
         # Money that moved, signed already: ``-figure`` under an envelope.
         return item.amount
     if isinstance(item, TriedPurchase):
         return -item.amount
-    parent = _parent_of(item)
-    if not is_projected(parent):
-        return _NOTHING
-    if item.is_income:
-        return _contribution_of(parent, basis)
-    return -_entry_aware_amount(parent, basis)
+    to_come = _remaining(_parent_of(item), basis)
+    return to_come if item.is_income else -to_come

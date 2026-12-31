@@ -12,7 +12,8 @@ Architecture:
   - Reads; never writes.
 """
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 from app.models.transaction import Transaction
 from app.services.card_item import (
@@ -20,8 +21,27 @@ from app.services.card_item import (
     CardItemWords,
     item_kinds_of_rows,
 )
-from app.services.entry_service._refusals import hand_purchase_refusal
-from app.services.money_moved import NamedMatch, matches_of, purchases_of
+from app.services.entry_service._refusals import (
+    amount_stays_refusal,
+    hand_purchase_refusal,
+)
+from app.services.money_moved import NamedMatch, matches_of, recorded_for
+
+
+@dataclass(frozen=True)
+class ListViewer:
+    """Who a screen draws its purchase lists for.
+
+    Attributes:
+        user_id: The SESSION's user: the rows' owner, or a companion (ruling **R-CC11**).
+        reopen_refusals: ``{row id: why they may not reopen it, or None}`` of every closed row
+            the screen draws a COMPANION (``transaction_service.companion_reopen_refusals``):
+            an amount they could not take back stays where they would add a purchase.  An
+            owner's says none, and a companion's that leaves a closed row out raises.
+    """
+
+    user_id: int
+    reopen_refusals: "Mapping[int, str | None]" = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -41,8 +61,9 @@ class PurchaseControls:
             owner's statement for a companion.
         closed: Why the row takes no purchase added by hand, or ``None`` where
             it takes one
-            (:func:`~app.services.entry_service._refusals.hand_purchase_refusal`,
-            the add door's own answer): the list prints it where the add form
+            (:func:`~app.services.entry_service._refusals.hand_purchase_refusal` and
+            :func:`~app.services.entry_service._refusals.amount_stays_refusal`).  The add
+            route refuses with it, and the owner's list prints it where the add form
             would stand, so the screen offers exactly what the doors admit
             (**ruling#4901**).
         card_item: The words of the card's own item the row is of (its Cash
@@ -58,35 +79,44 @@ class PurchaseControls:
 
 
 def purchase_controls(
-    rows: "list[Transaction]", viewer_id: int,
+    rows: "list[Transaction]", viewer: ListViewer,
 ) -> "dict[int, PurchaseControls]":
     """Return each envelope's :class:`PurchaseControls`, over ONE read.
 
     The one place the purchase lists learn both which purchases are matched and
     who is looking -- for the grid's every envelope
-    (:func:`~app.services.entry_service._lines.build_entry_lists_dict`) and
-    the fragment's one (``routes.entries._render_entry_list``) alike.
+    (:func:`~app.services.entry_service._lines.build_entry_lists_dict`), for
+    the fragment's one (``routes.entries._render_entry_list``) and for the add route's
+    refusal alike.
 
     Args:
-        rows: The rows a screen draws, ``purchases`` accessible.  Every row, not
+        rows: The rows a screen draws, what moved for each accessible.  Every row, not
             only those that track purchases: the purchase list also draws a refusal
             on a row that tracks none (the add form refused, a crafted id).
-        viewer_id: The id of the user the screen is drawn for -- the row's
-            owner, or a companion (ruling **R-CC11**).
+        viewer: Who the screen is drawn for.
 
     Returns:
         ``{row id: PurchaseControls}``.
+
+    Raises:
+        KeyError: A companion's row closed at one amount that *viewer* says nothing of.
     """
     rows = list(rows)
-    matches = matches_of(
-        [purchase.side.id for row in rows for purchase in purchases_of(row)],
-    )
+    # An envelope's own amount beside its purchases: one a bank line is matched to stays.
+    matches = matches_of([share.side.id for row in rows for share in recorded_for(row)])
     items = item_kinds_of_rows(rows)
-    return {
-        row.id: PurchaseControls(
-            matches=matches, owner_viewing=row.user_id == viewer_id,
-            closed=hand_purchase_refusal(row, item=items.get(row.id)),
+    controls = {}
+    for row in rows:
+        owner_viewing = row.user_id == viewer.user_id
+        controls[row.id] = PurchaseControls(
+            matches=matches, owner_viewing=owner_viewing,
+            closed=(
+                hand_purchase_refusal(row, item=items.get(row.id))
+                or amount_stays_refusal(
+                    row, matched=matches,
+                    reopen_refusals=None if owner_viewing else viewer.reopen_refusals,
+                )
+            ),
             card_item=CARD_ITEM_WORDS.get(items.get(row.id)),
         )
-        for row in rows
-    }
+    return controls

@@ -8,6 +8,7 @@ from app.services import cash_ledger, reconcile_service
 from app.services.pay_calendar import calendar_for
 from app.services.scenario_resolver import require_baseline_scenario
 from tests._events import event_of
+from tests._shown_amounts import shown_on
 from tests._test_helpers import reassert_balance_on
 
 #: The day a balance is typed for unless a test says otherwise.
@@ -99,6 +100,7 @@ def tick_and_save(statement, *, rows=(), purchases=(), transfers=(), typed=None)
             entry_ids=set(purchases),
             transaction_ids=set(rows), corrections={},
             transfer_ids=set(transfers), transfer_corrections=dict(typed or {}),
+            shown=shown_on(statement) if rows else {},
         ),
     )
     db.session.commit()

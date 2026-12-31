@@ -15,7 +15,7 @@ from app.models.category import Category
 from app.models.transaction import Transaction
 from app.services import statement_match
 from app.services.statement_match import NewEnvelope
-from tests._events import all_events, events_of, matches, purchases_of
+from tests._events import all_events, events_of, matches, payment_of
 from tests._ledger_rows import a_transaction
 from tests._review_pass import a_scope
 from tests._statement_rows import a_bank_line, a_rule, an_import
@@ -248,14 +248,10 @@ class TestWhatTheCreateDoorRefuses:
     def test_an_envelope_the_screen_could_not_offer_is_refused(self, app, seed_user):
         """One scope for the reader and the writer.
 
-        A row closed at a FIXED figure cannot record a new purchase: its
-        stored figure was fixed before the purchase was weighed, so the
-        purchase's own movement would be counted beside the covering
-        movement that already carries the whole close (ruling **R-BAL80**).
-        Measured on a production clone under the row-leg fold of the time,
-        `-163.95` became `+203.67` -- an expense row publishing an inflow --
-        while the anchor true-up moved `$0.00`, so the spending was never
-        recorded at all.
+        No line is filed in an envelope closed at one amount (a Decision on
+        step#6239).  A purchase added there by hand takes the amount's place, and
+        one a line made goes again when its match is undone: the envelope would
+        be left closed at $0.00, its $132.69 back in checking.
         """
         with app.app_context():
             fixed = a_transaction(
@@ -270,14 +266,12 @@ class TestWhatTheCreateDoorRefuses:
             )
             offered = _offerable(seed_user)
             assert fixed.id not in {d.transaction_id for d in offered}
-            # The row holds its payment and nothing else.
-            assert not purchases_of(fixed)
             before = all_events()
 
             with pytest.raises(ValidationError, match="not one this purchase"):
                 _record(seed_user, line, transaction_id=fixed.id)
             assert all_events() == before
-            assert not purchases_of(fixed)
+            assert payment_of(fixed).amount == Decimal("132.69")
 
     def test_another_users_category_is_refused(self, app, seed_user, seed_second_user):
         """The IDOR probe every create door in this project performs.

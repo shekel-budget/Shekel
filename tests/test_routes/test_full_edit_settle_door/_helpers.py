@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models.transaction import Transaction
-from app.services.cash_ledger import amounts_by_key, contributions_by_key
+from app.services.cash_ledger import amounts_by_key, whole_amounts_by_key
 from app.utils.dates import display_today
 from tests._events import bought
 from tests._ledger_reads import budgeted_nets_by_period, linked_key_of
@@ -14,22 +14,13 @@ from tests._test_helpers import amount_basis_for, create_envelope_txn, priced_al
 
 
 def _plan_worth(txn):
-    """What a REVERTED (Projected) row contributes -- its plan, resolved.
+    """What a REVERTED (Projected) row comes to in all: its plan again.
 
-    Asked of what the row is WORTH
-    (:func:`~app.services.cash_ledger.contributions_by_key`, the row a set of
-    one since step#4093, ruling#4123: callers price a set;
-    ``contribution_of`` until then) because the row is out of the settled
-    band: the two revert cases of
-    ``test_the_dropdown_settle.py``'s ``TestARevertTakesBackWhatTheSettleDerived``
-    assert that a row which has been reverted is worth its PLAN again, and
-    since plan step X-bx
-    ``row_valuation.settled_contribution`` refuses exactly that row rather than
-    pricing its plan column by hand (finding **BAL-465**).  The figures those
-    cases assert are unchanged, and so is the rule -- the STATUS decides which
-    figure governs, not the columns.
+    ``cash_ledger.whole_amounts_by_key``: what was bought of it plus what is left, so an $80.00
+    envelope with $48.98 bought is $80.00 again, where the paid one was $48.98.  The STATUS
+    decides which figure governs, not the columns.
     """
-    return priced_alone(contributions_by_key, txn, amount_basis_for(txn))
+    return priced_alone(whole_amounts_by_key, txn, amount_basis_for(txn))
 
 
 def _gas_envelope(seed_user, period):

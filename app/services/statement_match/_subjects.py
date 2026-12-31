@@ -405,9 +405,9 @@ class CandidateRow:  # pylint: disable=too-many-instance-attributes
         purchase in it records money that did move.
 
         **It is a narrower fact than** :attr:`records_money_moved` **being
-        false**, which a planned bill answers too.  A bill is one payment, so
-        a line near it may be that payment at another figure; an envelope is
-        set aside for any number of them.
+        false**, which a planned bill answers too.  What is left of a bill is
+        most often one payment, so a line near it may be that payment at
+        another figure; an envelope is set aside for any number of purchases.
 
         Returns:
             ``True`` for an envelope still Projected.

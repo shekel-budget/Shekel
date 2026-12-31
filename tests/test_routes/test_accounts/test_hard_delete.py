@@ -13,6 +13,7 @@ from app.utils.dates import display_today
 from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from tests._events import bought, event
+from tests._popup_presses import dialog_delete_values
 from tests._test_helpers import (
     create_account_of_type,
     generate_row_of,
@@ -157,7 +158,10 @@ class TestHardDeleteAndTheAccountsDefinitions:
                 assert auth_client.post(
                     f"/transactions/{row_id}/mark-done",
                 ).status_code == 200
-            assert auth_client.delete(f"/transactions/{row_id}").status_code == 200
+            assert auth_client.delete(
+                f"/transactions/{row_id}",
+                query_string=dialog_delete_values(auth_client, row_id),
+            ).status_code == 200
             db.session.expire_all()
             assert db.session.get(Transaction, row_id) is None
             template = db.session.get(TransactionTemplate, template_id)

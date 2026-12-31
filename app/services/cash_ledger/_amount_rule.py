@@ -81,10 +81,10 @@ class AmountRule(Enum):
     pairs with carrying a figure.  Before that leaf this member was inferred from
     ``is_override`` and from having left Projected -- states the CHECK cannot see
     -- so the schema and this dispatch could disagree about the same row.  The
-    status gate now sits ABOVE the resolver rather than inside it: an excluded row
-    is worth ``$0.00`` whatever prices it, and asking a Projected-only producer
+    status gate now sits ABOVE the resolver rather than inside it: nothing is to
+    come of an excluded row whatever prices it, and asking a Projected-only producer
     about a Cancelled row is how that used to become a refusal
-    (:func:`app.services.cash_ledger.contributed_amount`).
+    (:func:`app.services.cash_ledger.remaining_by_key`).
     """
 
     OWN = "own"
@@ -126,9 +126,9 @@ def amount_rule(txn) -> AmountRule:
       plan step X-au-h) without touching pricing;
     * a SETTLED row is priced by this dispatch like any other, because plan step
       X-au-c3 writes NO plan column at a settle -- what moved is recorded beside
-      the plan, not into it.  No money reader asks this about a settled row:
-      ``row_valuation.fixed_contribution`` answers from the record first, and the
-      dispatch is reached only for a row whose money has not moved.
+      the plan, not into it.  What is still to come of a settled row is nothing
+      (``cash_ledger._amount_source._remaining``) and what it moved is its record,
+      so neither asks this of one.
 
     **Soft deletion does not change the answer, deliberately.**  Being deleted is
     a statement about whether the row counts, and making it flip the rule would

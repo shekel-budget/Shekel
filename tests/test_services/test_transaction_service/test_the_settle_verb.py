@@ -109,15 +109,16 @@ class TestSettleTransactionTheVerb:
                 str(exc.value)
             )
 
-    def test_an_envelope_with_entries_ignores_a_supplied_actual(
+    def test_an_envelope_with_entries_refuses_a_supplied_actual(
         self, app, seed_user, seed_periods,
     ):
-        """sum(entries) wins over a caller-supplied actual, and is what settles.
+        """An envelope settles at its entries, and an amount beside them is refused.
 
         The precedence half of act 1: an envelope's entries ARE the record of
         what it cost, so a caller offering a different figure is offering an
-        opinion about a derived value.  $40 + $50 against a $500 estimate and a
-        supplied $999.99 settles at $90.00.
+        opinion about a derived value.  $40 + $50 against a $500 estimate settles
+        at $90.00; a supplied $999.99 was dropped with nothing said until a Decision
+        on step#6239, and is refused with nothing written.
         """
         with app.app_context():
             template = _make_template(seed_user)
@@ -127,9 +128,13 @@ class TestSettleTransactionTheVerb:
             _make_entry(txn.id, Decimal("50.00"), "Sam's")
             db.session.flush()
 
-            transaction_service.settle_transaction(
-                txn, submitted=Decimal("999.99"),
-            )
+            with pytest.raises(ValidationError, match="Add or correct a purchase instead"):
+                transaction_service.settle_transaction(
+                    txn, submitted=Decimal("999.99"),
+                )
+            assert txn.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+
+            transaction_service.settle_transaction(txn)
 
             assert settled_figure(txn) == Decimal("90.00")
             assert txn.status_id == ref_cache.status_id(StatusEnum.DONE)

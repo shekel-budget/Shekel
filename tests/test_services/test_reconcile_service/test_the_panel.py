@@ -16,6 +16,7 @@ from tests._empty import EMPTY_LIST, EMPTY_TUPLE
 from tests._events import bought
 from tests._paid_on import paid_on
 from tests._reconcile_ticks import OBSERVED_ON, panel_typed_for
+from tests._shown_amounts import shown_on
 from tests._test_helpers import outstanding_set_of
 from tests._test_helpers import count_amount_bases, create_account_of_type
 from tests._test_helpers import create_transfer
@@ -160,13 +161,15 @@ class TestTheCashFigureBesideTheBookedOne:
             db.session.commit()
 
             offered_cash = self._offered(seed_user)[txn.id].cash_amount
+            statement = panel_typed_for(seed_user)
             assert reconcile_service.record_reconciliation(
-                panel_typed_for(seed_user),
+                statement,
                 reconcile_service.Ticks(
                     entry_ids=set(),
                     transaction_ids={txn.id},
                     corrections={},
                     transfer_ids=set(), transfer_corrections={},
+                    shown=shown_on(statement),
                 ),
             ) == 1
             db.session.commit()
@@ -236,28 +239,6 @@ class TestTheCorrectionCountIsWhatAHumanTyped:
             assert settled_figure(
                 db.session.get(Transaction, txn.id),
             ) == Decimal("40.00")
-
-    def test_a_forged_box_on_a_derived_row_counts_zero(
-        self, app, seed_user, seed_entry_template, caplog,
-    ):
-        """A figure the verb IGNORES was not a correction.
-
-        The panel renders no box for an entries-derived row, so the only way to
-        submit one is by hand -- and ``settle_transaction`` drops it.  A count
-        that read the submission rather than the outcome would report a
-        correction the ledger never made.
-        """
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            _make_entry(txn, amount="40.00")
-            db.session.commit()
-
-            with caplog.at_level("INFO"):
-                assert self._settle(
-                    seed_user, [txn.id], {txn.id: Decimal("999.99")},
-                ) == 1
-
-            assert self._corrected_count(caplog) == 0
 
     @pytest.mark.usefixtures("seed_entry_template")
     def test_a_bill_ticked_at_its_prefill_counts_zero(self, app, seed_user, seed_periods, caplog):

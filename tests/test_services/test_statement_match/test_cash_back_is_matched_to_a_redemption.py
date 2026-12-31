@@ -454,6 +454,32 @@ class TestWhatTheMatchTabSays:
             )
         ] == [(RowKind.PURCHASE, entry.ref)]
 
+    def test_the_pane_opens_on_it_alone_though_the_card_names_the_income_too(
+        self, seed_user, card,
+    ):
+        """MATCH opens with the rows a card names (ruling#7804), of those it may match."""
+        income = _income(seed_user, card, "24.00")
+        entry = _by_hand(seed_user, card, "20.00", on=_LINE_DAY)
+        line = _line(seed_user, card)
+        named = held_as(seed_user, card, line).rows
+        assert {(row.kind, row.transaction_id or row.row_id) for row in named} == {
+            (RowKind.SETTLEMENT, income.id), (RowKind.PURCHASE, entry.ref),
+        }
+        scope = a_scope(seed_user, card)
+        review = review_set(scope)
+        subject = review.card_subject(line.id)
+
+        pane = statement_match.opened_match(scope, review, statement_match.MatchAsk(
+            subject=subject,
+            submitted=statement_match.proposed_submission(subject), query="",
+            reach=statement_match.MatchReach.THE_PERIOD,
+            picks=statement_match.CardPicks(),
+        ))
+
+        assert [(row.kind, row.row_id) for row in pane.rows] == [
+            (RowKind.PURCHASE, entry.ref),
+        ]
+
     def test_any_other_line_is_told_the_books_hold_nothing(
         self, seed_user, card,
     ):

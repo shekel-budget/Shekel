@@ -396,6 +396,34 @@ class ReviewSet:  # pylint: disable=too-many-instance-attributes
             None,
         )
 
+    def held_on_add(
+        self, line_id: int, creation: "PurchaseCreation | None",
+    ) -> "AlreadyHeld | None":
+        """Return what a card's ADD tab says the books may hold its line as.
+
+        As its form stands: where the owner has picked an envelope, the rows
+        that one adds (:meth:`held_if_added`); where they have picked none, the
+        rows the card was drawn with.
+
+        Args:
+            line_id: The bank line the card is about.
+            creation: Where its ADD tab would file it, or ``None``.
+
+        Returns:
+            The :class:`~._already_held.AlreadyHeld`, or ``None`` where no row
+            could be this line, or where ADD records nothing for it.
+        """
+        if creation is not None:
+            return self.held_if_added(creation)
+        return next(
+            (
+                item.already_held
+                for item in (*self.creatable, *self.recordable_inflows)
+                if item.line.line_id == line_id
+            ),
+            None,
+        )
+
     def held_if_added(
         self, creation: "PurchaseCreation | IncomeCreation",
         minted: "MintedEnvelopes | None" = None,

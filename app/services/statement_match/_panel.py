@@ -29,8 +29,9 @@ no value here: an OPEN SKIP renders what the act does and what it does not do,
 because there is nothing for the owner to choose between.
 
 **The MATCH tab opens on the line's own pay period and the SEARCH reaches
-further** (developer, 2026-08-30, on the measurement below).  Both halves are
-load-bearing:
+further** (developer, 2026-08-30, on the measurement below); since ruling#7804
+it opens with the rows the card is asking about too, wherever they are planned
+(:mod:`._named_rows`).  Both halves are load-bearing:
 
 * the PERIOD is what the card renders with the page, so the group the owner
   actually builds is one click deep and needs no JavaScript.  Measured
@@ -479,7 +480,9 @@ class MatchCandidates:
     Attributes:
         every: Every row offered, in the pass's own order: what the search
             reaches.
-        in_period: The ones the card opens on, before any search.
+        in_period: The ones in the line's own pay period, which the card opens
+            on before any search, beside the rows it is asking about
+            (:func:`~._named_rows.named_rows`).
     """
 
     every: "tuple[CandidateRow, ...]"

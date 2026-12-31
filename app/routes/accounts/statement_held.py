@@ -12,7 +12,7 @@ line ceiling.  It writes nothing.
 
 Services boundary: this module owns the HTTP-shaped concerns -- ownership, form
 parsing, the fragment -- and which rows count is
-:meth:`~app.services.statement_match.ReviewSet.held_if_added`'s answer.
+:meth:`~app.services.statement_match.ReviewSet.held_on_add`'s answer.
 """
 
 from flask import abort, render_template, request
@@ -71,18 +71,13 @@ def statement_reconcile_held(account_id, line_id):
     creation, refusal = read_creation(request.form, line_id)
     if refusal is not None:
         return designed_error(render_template(_HELD, refusal=refusal), 400)
-    if creation is None:
-        # Nowhere picked, so the only envelope left to ask about is the one
-        # the merchant's rule names, which is what the page was drawn with.
-        held, separate_from = item.already_held, frozenset()
-    else:
-        held = review.held_if_added(creation)
-        separate_from = creation.separate_from
     return render_template(
         _HELD,
         refusal=None,
         line=item.line,
         add=AddTab.for_purchase(item),
-        held=held,
-        separate_from=separate_from,
+        held=review.held_on_add(line_id, creation),
+        separate_from=(
+            frozenset() if creation is None else creation.separate_from
+        ),
     )

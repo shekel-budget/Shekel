@@ -23,7 +23,9 @@ row is due.
 
 **So a row's ``occurs_on`` is its date and not its name.**  It equals the walk's date for
 the row's place while the row moves with its line, and parts from it for a row that kept
-its old day and a settled one, neither of which a re-dating writes.
+its old day and a settled one, neither of which a re-dating writes.  **One act writes both:** a
+saved payday put on another day (:mod:`app.services.rows_on_a_payday`), whose day a row was a
+copy of, paid or not.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): rows and plain values in, an
 answer out; no Flask symbol, no query, no write, and today is handed in.

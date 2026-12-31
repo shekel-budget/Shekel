@@ -11,6 +11,10 @@ it stands and the calendar the change leaves, so the page can say what a rebuild
 really lose (**ruling#6242**) and a refusal writes nothing.
 :mod:`app.services.pay_period_write` carries it out beside the paydays, in one operation.
 
+**A payday put on another day keeps its paycheck**, so no bill is taken out of one: which rows
+it dates and files again is :mod:`app.services.rows_on_a_payday`'s, and :class:`LinesPlan`
+carries its answer with the rest.
+
 **Which payday takes another's place is** :class:`~app.services.payday_move.PaydayMove`'s.
 Three answers rest on it, each stated once here:
 
@@ -45,8 +49,8 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services import leftover_setting_service, transfer_service
 from app.services._line_dates import put_by_hand
-from app.services._moved_line import DatedLine
-from app.services.card_row_dates import RowDating, re_date_a_bill
+from app.services._moved_rule import PlaceDates, RuleMoved, is_owed
+from app.services.card_row_dates import RowDating
 from app.services.line_on_new_paydays import EnvelopesMoved, restated
 from app.services.pay_calendar import DerivedPeriod, PayCalendar
 from app.services.paycheck_leftover_service import choose_again
@@ -55,27 +59,17 @@ from app.services.recurrence import (
     AuthoredLine,
     OccurrencePlacement,
     authored_line,
-    occurrences,
     period_of_occurrence,
     restate_line,
     stored_cadence,
 )
+from app.services.rows_on_a_payday import (
+    RowMoved,
+    put_on_their_days,
+    re_date_by_its_schedule,
+    rows_moved,
+)
 from app.utils.leftover import LeftoverSetting, leftover_setting_of
-
-
-@dataclass(frozen=True)
-class _RuleMoved:
-    """One rule with terms that repeat by paycheck, either side of a change of paydays.
-
-    Attributes:
-        before: Its line as stored.
-        after: Its line on the new paydays (:func:`~app.services.line_on_new_paydays.restated`).
-        envelopes: The paychecks its definition is an envelope in.
-    """
-
-    before: AuthoredLine
-    after: AuthoredLine
-    envelopes: EnvelopesMoved
 
 
 @dataclass(frozen=True)
@@ -109,6 +103,8 @@ class LinesPlan:
         rules: Each rule with terms that repeat by paycheck where the start of any of them
             or the end moves, with its line afterwards.
         bills: Every bill the change keeps out of a paycheck it deletes or rebuilds.
+        rows: Every row a payday put on another day dates or files again
+            (:mod:`app.services.rows_on_a_payday`).
         after: The calendar the change leaves (:attr:`PaydayMove.after`), or ``None`` for
             a plan that moves nothing.
     """
@@ -116,6 +112,7 @@ class LinesPlan:
     answers: tuple[tuple[TransactionTemplate, LeftoverSetting], ...] = ()
     rules: tuple[tuple[RecurrenceRule, AuthoredLine], ...] = ()
     bills: tuple[KeptBill, ...] = ()
+    rows: tuple[RowMoved, ...] = ()
     after: PayCalendar | None = None
 
     @property
@@ -140,8 +137,8 @@ class LinesPlan:
             history_opens_on=self.after.history_opens_on,
         )
 
-    def made_bills(self) -> list[KeptBill]:
-        """Return each kept row that is an envelope where it is and a bill where it goes.
+    def made_bills(self) -> list[KeptBill | RowMoved]:
+        """Return each row that is an envelope where it is and a bill where it goes.
 
         One its schedule dates, such as a monthly item's, can leave an envelope's paycheck for
         a bill's: its item's answer is read as stored for the paycheck it is in, and as it
@@ -149,7 +146,7 @@ class LinesPlan:
         """
         answers = dict(self.answers)
         turned = []
-        for bill in self.bills:
+        for bill in (*self.bills, *(row for row in self.rows if row.changes_paycheck)):
             if not isinstance(bill.row, Transaction) or bill.row.is_deleted:
                 continue
             item = bill.row.template
@@ -175,9 +172,12 @@ class LinesPlan:
     def settle_bills(self, ids: Mapping[date, int]) -> None:
         """Put each kept bill in its paycheck, on its date, with what was chosen for it.
 
+        Then each row a payday put on another day dates, whose paychecks are all saved already.
+
         Args:
             ids: ``{payday: budget.pay_periods.id}``, the new paydays saved.
         """
+        put_on_their_days(self.rows)
         if not self.bills:
             return
         paychecks = {period.start_date: period for period in self._saved(ids).saved()}
@@ -192,11 +192,7 @@ class LinesPlan:
                 dates = dating[row.template].of_a_re_dated_row(
                     row, OccurrencePlacement(bill.due, row.place_in_line, period),
                 )
-                re_date = (
-                    transfer_service.re_date if isinstance(row, Transfer)
-                    else re_date_a_bill
-                )
-                re_date(row, bill.due, period.period_id, dates)
+                re_date_by_its_schedule(row, bill.due, period.period_id, dates)
             if bill.chosen is not None:
                 choose_again(row, bill.chosen)
         db.session.flush()
@@ -246,6 +242,7 @@ def planned(
             if moved.after != moved.before
         ),
         bills=_kept_bills(move, rebuilt, rules),
+        rows=rows_moved(move, rules),
         after=move.after,
     )
 
@@ -275,7 +272,7 @@ def _answers_moved(
 def _rule_moved(
     rule: RecurrenceRule, move: PaydayMove,
     answers: Mapping[TransactionTemplate, LeftoverSetting],
-) -> _RuleMoved:
+) -> RuleMoved:
     """Return *rule* either side of *move*.
 
     Args:
@@ -284,7 +281,7 @@ def _rule_moved(
         answers: :func:`_answers_moved`'s.
 
     Returns:
-        The :class:`_RuleMoved`.
+        The :class:`RuleMoved`.
     """
     stands = leftover_setting_of(rule.transaction_template)
     envelopes = EnvelopesMoved(
@@ -292,7 +289,7 @@ def _rule_moved(
         after=answers.get(rule.transaction_template, stands).envelope_paychecks(),
     )
     line = authored_line(rule)
-    return _RuleMoved(
+    return RuleMoved(
         before=line,
         after=restated(line, move, envelopes, has_bills=rule.paycheck_line is None),
         envelopes=envelopes,
@@ -332,13 +329,11 @@ class _MovedDates:
     """The dates a rule gives its places either side of a change, through what is saved.
 
     Attributes:
-        before: Each place's old date.
-        after: Its new one.
+        places: Each place's old date, and its new one.
         calendar: The calendar as it stood.
     """
 
-    before: Mapping[int, date]
-    after: Mapping[int, date]
+    places: PlaceDates
     calendar: PayCalendar
 
     def of(self, row: Transaction | Transfer) -> date | None:
@@ -352,10 +347,10 @@ class _MovedDates:
             or ``None`` where that is past the saved paychecks.  Its own date otherwise: one
             at a place no terms name, or on a day it kept, is on no date the change moved.
         """
-        day = self.before.get(row.place_in_line)
+        day = self.places.before.get(row.place_in_line)
         if day is None or not self._is_there(row, day):
             return row.occurs_on
-        return self.after.get(row.place_in_line)
+        return self.places.after.get(row.place_in_line)
 
     def _is_there(self, row: Transaction | Transfer, day: date) -> bool:
         """Whether *row* stands where its place's old date, *day*, puts it.
@@ -364,13 +359,13 @@ class _MovedDates:
         deleted, cancelled or paid bill and leaves its date, so a second one finds Mar 13's in
         Mar 16's paycheck, its place's own.
         """
-        if _is_owed(row):
+        if is_owed(row):
             return day == row.occurs_on
         return self.calendar.period_containing(day).period_id == row.pay_period_id
 
 
 def _kept_bills(
-    move: PaydayMove, rebuilt: Collection[int], rules: Mapping[RecurrenceRule, _RuleMoved],
+    move: PaydayMove, rebuilt: Collection[int], rules: Mapping[RecurrenceRule, RuleMoved],
 ) -> tuple[KeptBill, ...]:
     """Return where every bill of the *rebuilt* paychecks goes, those with nowhere left out.
 
@@ -428,7 +423,7 @@ def _bills_in(period_ids: Collection[int]) -> list[Transaction | Transfer]:
 
 def _kept_bill(
     row: Transaction | Transfer, move: PaydayMove,
-    rules: Mapping[RecurrenceRule, _RuleMoved],
+    rules: Mapping[RecurrenceRule, RuleMoved],
     dates: dict[RecurrenceRule, _MovedDates],
 ) -> KeptBill | None:
     """Return where *row* goes, or ``None`` where no saved paycheck is left for it.
@@ -452,29 +447,15 @@ def _kept_bill(
     due = row.occurs_on
     if rule in rules:
         if rule not in dates:
-            moved = rules[rule]
-            dates[rule] = _MovedDates(
-                before=_dates_through_the_horizon(DatedLine(
-                    moved.before, move.before, envelopes=moved.envelopes.before,
-                )),
-                after=_dates_through_the_horizon(DatedLine(
-                    moved.after, move.after, envelopes=moved.envelopes.after,
-                )),
-                calendar=move.before,
-            )
+            dates[rule] = _MovedDates(rules[rule].dates(move), move.before)
         due = dates[rule].of(row)
     if due is None:
         return None
     return _in_a_saved_paycheck(
         row,
         period_of_occurrence(rule, due, move.after, place_in_line=row.place_in_line),
-        due if _is_owed(row) else None,
+        due if is_owed(row) else None,
     )
-
-
-def _is_owed(row: Transaction | Transfer) -> bool:
-    """Whether *row* is still to be paid: neither hidden nor paid nor cancelled."""
-    return not row.is_deleted and not row.status.is_immutable
 
 
 def _in_a_saved_paycheck(
@@ -488,15 +469,6 @@ def _in_a_saved_paycheck(
         row=row, payday=paycheck.start_date, due=due,
         chosen=None if choice is None else choice.leftover_answer_id,
     )
-
-
-def _dates_through_the_horizon(line: DatedLine) -> dict[int, date]:
-    """Return ``{place: day}`` for *line*'s places in its calendar's saved paychecks."""
-    return {
-        occurrence.place_in_line: occurrence.day for occurrence in occurrences(
-            line.resolved, line.calendar, through=line.calendar.horizon(),
-        )
-    }
 
 
 def _follow_the_paycheck(row: Transaction | Transfer, pay_period_id: int) -> None:

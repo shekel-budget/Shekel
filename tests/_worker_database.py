@@ -4,10 +4,10 @@ Importing this module runs :func:`bootstrap_worker_database`, which clones this 
 database from ``shekel_test_template`` and points ``TEST_DATABASE_URL`` at it, so it must be
 imported before any ``app`` module is: ``tests/conftest.py`` imports it with the
 profile harness and loads its fixture modules, which need ``app``, only later, and it imports
-nothing from ``app`` itself.  The ``own_database`` fixture
-(:mod:`tests._app_fixtures`) clones the database for every test with
-:func:`clone_worker_database` and drops it with :func:`drop_worker_database` when the test
-ends, so a test's database lives exactly as long as the test (ruling#3870).
+nothing from ``app`` itself.  Every test's database is cloned with
+:func:`clone_worker_database` by the time its body starts and dropped with
+:func:`drop_worker_database` when it ends (:mod:`tests._own_database`), so it lives no longer
+than the test (ruling#3870).
 
 **Every clone, drop and catalog read goes over ONE admin connection per worker**
 (:data:`ADMIN_CONNECTION`, ruling#3900), opened as this module is imported, before any
@@ -72,20 +72,13 @@ _HOLD_THE_APP_ROLE_FIRST = (
 )
 
 
-#: What separates a world SNAPSHOT's name from the worker database it was
-#: frozen from (plan step balance:X-be-2).  One constant because two places
-#: depend on the split: the name is built with it, and the orphan sweep
-#: recovers a snapshot's OWNER with it.
-SNAPSHOT_INFIX = "__world_"
-
-
 def _like_escape(value):
     """Quote a literal for a ``LIKE`` pattern under ``ESCAPE '\\'``.
 
     ``_`` and ``%`` are wildcards, and every database name this module builds
     is full of underscores -- so a pattern interpolating one UNESCAPED matches
     names it was never meant to.  ``shekel_test_gw1_%`` matching
-    ``shekel_test_gw11`` is that bug, and it predates the snapshots.
+    ``shekel_test_gw11`` is that bug.
 
     Args:
         value: The literal text to appear in the pattern.
@@ -225,17 +218,13 @@ def bootstrap_worker_database():
             # ``_clone_node``), so this sweep runs while its siblings are live.
             # Verified on the cluster:
             # ``'shekel_test_gw11' LIKE 'shekel_test_gw1\_%'`` is false and
-            # ``'shekel_test_gw1__world_x' LIKE 'shekel_test_gw1\_%'`` is true.
+            # ``'shekel_test_gw1_4242' LIKE 'shekel_test_gw1\_%'`` is true.
             #
             # **Only this worker's own names, never another's** (task#3639,
-            # ruling#3660).  A third pattern once took every world
-            # snapshot on the cluster, ``{prefix}_%__world_%``, to collect
-            # snapshots a killed run of another ``-n`` had left.  Every run now
-            # has a cluster of its own (``scripts/test.sh``, ``balance:X-br-4``),
-            # so any snapshot on it belongs to THIS run, and the pattern could
-            # only ever take a live one: a replacement worker's sweep dropped
-            # each sibling's snapshot whose owner was between tests, and every
-            # later test declaring that world failed at its clone.
+            # ruling#3660), nor the run's prepared states, which carry no
+            # worker's name (``tests/_seeded_start_states.py``): every run has a
+            # cluster of its own (``scripts/test.sh``, ``balance:X-br-4``), so
+            # what stands there under any other name belongs to THIS run.
             cur.execute(
                 "SELECT datname FROM pg_database "
                 r"WHERE datname = %s OR datname LIKE %s ESCAPE '\'",
@@ -243,34 +232,13 @@ def bootstrap_worker_database():
             )
             candidate_orphans = [row[0] for row in cur.fetchall()]
             if candidate_orphans:
-                # **A snapshot's own connections say NOTHING about whether it
-                # is in use, and that is what makes the filter below a
-                # different question for it.**  Nothing can connect to a
-                # snapshot: it is created by ``CREATE DATABASE ... TEMPLATE``
-                # with ``ALLOW_CONNECTIONS false`` and read only AS a
-                # template, by an admin-DSN connection to another database
-                # (ruling#3870).  So it never appears in
-                # ``pg_stat_activity``, the filter can never spare it, and
-                # before this predicate a second invocation dropped a LIVE
-                # run's snapshot -- reproduced twice by review, once as 158
-                # setup errors reading ``template database ... does not
-                # exist`` a hundred tests after the intruder had gone.
-                #
-                # A snapshot is alive exactly when its OWNER is, so it
-                # inherits the owner's answer.  The owner is the whole name
-                # left of ``__world_``, and the same rule covers the family
-                # case the sweep's own docstring argues for: while a
-                # concurrent run holds ``{db_name}``, none of its children are
-                # collected either, and that run's ``CREATE DATABASE`` still
-                # fails loudly on itself as it always did.
                 cur.execute(
                     "SELECT DISTINCT datname FROM pg_stat_activity "
                     "WHERE datname IS NOT NULL",
                 )
                 active = {row[0] for row in cur.fetchall()}
                 for orphan in candidate_orphans:
-                    owner = orphan.split(SNAPSHOT_INFIX)[0]
-                    if orphan in active or owner in active:
+                    if orphan in active:
                         continue
                     cur.execute(
                         sql.SQL(
@@ -409,9 +377,8 @@ def drop_worker_database(db_name):
     """Drop the per-worker test database on the worker's admin connection.
 
     Phase 3b helper.  The ``own_database`` fixture calls it as each test ends,
-    ``setup_database`` for the bootstrap's start-up database, a world's
-    build for its scratch database, :func:`built_worlds`
-    (:mod:`tests._seeded_start_states`) for each snapshot, and
+    ``setup_database`` for the bootstrap's start-up database, a prepared
+    state's build for one it did not finish (:mod:`tests._seeded_start_states`), and
     ``pytest_sessionfinish`` (``tests/conftest.py``) for a name a session
     ended with a database standing under.  No caller
     drops a name in order to clone over it: each name is cloned once
@@ -443,11 +410,11 @@ def drop_worker_database(db_name):
 def clone_worker_database(db_name, template=None):
     """Create the per-worker test DB by cloning ``shekel_test_template``.
 
-    Phase 3b helper.  Called once per test by the ``own_database`` fixture, under
-    the name the previous test's teardown dropped, to give every test
-    the same start state the prior TRUNCATE+reseed cycle provided:
+    Phase 3b helper.  Called once per test (:mod:`tests._own_database`), under
+    the name the previous test's teardown dropped, and once for each
+    prepared state (:mod:`tests._seeded_start_states`).  The template holds an
     empty ``system.audit_log``, no rows in ``budget.*`` / ``auth.*`` /
-    ``salary.*``, full ref-data seed in ``ref.*``.  The template's
+    ``salary.*`` and the full ref-data seed in ``ref.*``; its
     contents come from ``scripts/build_test_template.py``.
 
     **Why ``STRATEGY WAL_LOG`` and not ``FILE_COPY``.**  This clone
@@ -497,12 +464,10 @@ def clone_worker_database(db_name, template=None):
     Args:
         db_name: Name of the per-worker DB to create.
         template: The database to clone FROM.  Defaults to the empty
-            ``shekel_test_template``, which is what every test that has not
-            declared a seeded start state gets.  A test carrying the
-            ``seeded_start_state`` marker passes that world's snapshot instead
-            (plan step balance:X-be-2) -- the ISOLATION is identical either
-            way, a private database per test; only the content it starts with
-            differs.
+            ``shekel_test_template``.  A test that starts from a prepared
+            state passes that state's database instead -- the ISOLATION is
+            identical either way, a private database per test; only the
+            content it starts with differs.
     """
     with ADMIN_CONNECTION.cursor() as cur:
         cur.execute(

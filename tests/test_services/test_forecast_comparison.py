@@ -262,7 +262,8 @@ class TestCheckingAndItsCard:
         """$300.00 planned; $240.00 from checking, $75.00 on the card, $65.00 paid to it.
 
         Groceries came to $315.00, $15.00 over, and the card is owed 75 - 65 = $10.00 more.  So
-        checking came to 1,000 - 240 - 65 = $695.00, $5.00 under the $700.00 shown.
+        checking came to 1,000 - 240 - 65 = $695.00, $5.00 under the $700.00 shown.  The $10.00
+        is spent though checking has not paid it, so he is judged $15.00 under (ruling#7898).
         """
         card = a_visa(seed_user)
         groceries = groceries_envelope(seed_user, seed_periods[1], "300.00")
@@ -283,6 +284,8 @@ class TestCheckingAndItsCard:
         assert (owed.card.id, owed.shown, owed.came_to, owed.more_owed) == (
             card.id, _dollars("0.00"), _dollars("-10.00"), _dollars("10.00"),
         )
+        judged = close.judged_by(settings_of(seed_user))
+        assert (judged.timing, judged.apart_from_timing) == (_dollars("10.00"), _dollars("-15.00"))
 
     def test_a_card_archived_since_is_still_compared(self, seed_user, seed_periods):
         """$80.00 of groceries went on a card archived since: they are not $80.00 under."""
@@ -353,6 +356,101 @@ class TestCheckingAndItsCard:
             ItemlessMoneyEnum.CARD_INTEREST: {Why.AMOUNT_OFF: _dollars("-0.21")},
         }
         assert [owed.more_owed for owed in close.cards] == [_dollars("0.21")]
+
+
+@pytest.mark.usefixtures("seed_periods")
+class TestWhetherItWasClose:
+    """The owner's two settings, $250.00 and 7 days as they start, on what is apart from timing."""
+
+    def _judged(self, seed_user, ends_on=_FEB_12):
+        """How the paycheck ending *ends_on* is judged by the settings as they stand."""
+        return _close(seed_user, ends_on).judged_by(settings_of(seed_user))
+
+    @pytest.mark.parametrize(("paid_on", "days", "timing"), [
+        # Planned February 10.  The 17th is 7 days late, and the 18th 8.
+        (date(2026, 2, 17), 7, "100.00"),
+        (date(2026, 2, 18), 7, "0.00"),
+        (date(2026, 2, 18), 8, "100.00"),
+        (_FEB_15, 0, "0.00"),
+    ])
+    def test_late_by_the_days_allowed_is_timing_and_by_one_more_is_not(
+        self, seed_user, paid_on, days, timing,
+    ):
+        """$100.00 of a bill is still in checking on February 12: timing, or all of it counts."""
+        row = _streaming(seed_user)
+        write_down(seed_user, _KEPT)
+        paid(row, on=paid_on)
+        settings_of(seed_user).early_late_days = days
+
+        judged = self._judged(seed_user)
+
+        assert judged.timing == _dollars(timing)
+        assert judged.apart_from_timing == _dollars("100.00") - _dollars(timing)
+
+    @pytest.mark.parametrize(("paid_on", "timing"), [
+        # Paid by January 29 and planned February 10: 12 days early, and 25 where it was put in
+        # after the forecast for a day before it.
+        (_JAN_29, {12: "-100.00"}),
+        (date(2026, 1, 16), {25: "-100.00"}),
+    ])
+    def test_early_is_counted_from_the_day_it_was_planned_for(self, seed_user, paid_on, timing):
+        """$100.00 that left checking a paycheck before it was due."""
+        row = _streaming(seed_user)
+        write_down(seed_user, _KEPT)
+        paid(row, on=paid_on)
+
+        [streaming] = _close(seed_user, _JAN_29).items
+
+        assert streaming.days_off == {day: _dollars(amount) for day, amount in timing.items()}
+
+    def test_an_envelopes_money_is_late_only_once_its_paycheck_is_over(
+        self, seed_user, seed_periods,
+    ):
+        """$100.00 of groceries, planned January 30 for the paycheck through February 12.
+
+        $60.00 left checking on February 15, 3 days after that, and $70.00 on the 25th, 13 days
+        after.  Each payment has its own days, and only the $100.00 planned was late: $60.00 by 3
+        days, which does not count, and $40.00 by 13, which does.
+        """
+        groceries = groceries_envelope(seed_user, seed_periods[2], "100.00")
+        write_down(seed_user, _KEPT)
+        for amount, on in (("60.00", _FEB_15), ("70.00", date(2026, 2, 25))):
+            bought(groceries, _dollars(amount), on, bank_day=on)
+        paid(groceries)
+
+        [late] = _close(seed_user).items
+
+        assert late.days_off == {3: _dollars("60.00"), 13: _dollars("40.00")}
+        assert self._judged(seed_user).apart_from_timing == _dollars("40.00")
+
+    @pytest.mark.parametrize(("off", "is_close"), [
+        ("250.00", True), ("250.01", False), ("-250.00", True), ("-250.01", False),
+    ])
+    def test_close_is_up_to_the_amount_either_way(self, seed_user, seed_periods, off, is_close):
+        """Money nobody planned, in or out: $250.00 is within $250.00 and a cent more is not."""
+        write_down(seed_user, _KEPT)
+        add_txn(
+            db.session, seed_user, seed_periods[1], "Surprise", off.lstrip("-"),
+            status_enum=StatusEnum.DONE if off.startswith("-") else StatusEnum.RECEIVED,
+            due_date=_JAN_20, settled_on=_JAN_20, is_income=not off.startswith("-"),
+        )
+
+        judged = self._judged(seed_user)
+
+        assert (judged.apart_from_timing, judged.is_close) == (_dollars(off), is_close)
+
+    def test_the_owner_changes_what_is_close(self, seed_user, seed_periods):
+        """$35.00 nobody planned is close at $250.00, and is not once he says $20.00."""
+        write_down(seed_user, _KEPT)
+        add_txn(
+            db.session, seed_user, seed_periods[1], "Shoes", "35.00",
+            status_enum=StatusEnum.DONE, due_date=_JAN_20, settled_on=_JAN_20,
+        )
+        assert self._judged(seed_user).is_close
+
+        settings_of(seed_user).close_within_amount = _dollars("20.00")
+
+        assert not self._judged(seed_user).is_close
 
 
 @pytest.mark.usefixtures("seed_periods")

@@ -23,6 +23,7 @@ from app.models.transaction_template import TransactionTemplate
 from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.unpaid_item import ItemKey
+from app.utils.leftover import LeftoverSetting
 
 _BILL = "transaction_template_id"
 _TRANSFER = "transfer_template_id"
@@ -136,11 +137,31 @@ def names_today(user_id: int, things: "Collection[Thing]") -> "dict[Thing, str]"
     return names
 
 
+def leftovers_today(
+    user_id: int, things: "Collection[Thing]",
+) -> "dict[Thing, LeftoverSetting]":
+    """Return what each bill or income among *things* says happens to money left over.
+
+    It is what tells an envelope, whose money is spent through its paycheck, from a bill.  An
+    item deleted since is absent, and so is anything that is not a bill or an income.
+
+    Args:
+        user_id: The owner.
+        things: What to ask of.
+    """
+    numbers = {thing.number for thing in things if thing.column == _BILL}
+    definitions = db.session.query(TransactionTemplate).filter(
+        TransactionTemplate.user_id == user_id, TransactionTemplate.id.in_(numbers),
+    )
+    return {bill_of(one.id): one.leftover_setting for one in definitions}
+
+
 __all__ = [
     "Occurrence",
     "THE_ONLY_ONE",
     "Thing",
     "bill_of",
+    "leftovers_today",
     "money_of",
     "names_today",
     "occurrence_kept",

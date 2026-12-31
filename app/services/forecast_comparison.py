@@ -17,8 +17,20 @@ how much more is owed on it than was shown, which is money still in checking::
 
     came to - shown  =  every item's difference  +  how much more is owed on each card
 
-**Nothing here is stored**: what a paycheck came to is worked out on each view, from the records
-as they stand (``CLAUDE.md`` rule 14).
+**Close is judged with timing set aside**, by the owner's two settings (ruling#7897,
+ruling#7898).  Money that only came early or late by no more days than he allows does not count,
+and neither does what is more owed on a card, which he has spent though checking has not::
+
+    apart from timing  =  the difference  -  what came early or late within the days he allows
+                                          -  how much more is owed on each card
+    close              =  that, up or down, is no more than the amount he set
+
+A thing late by more than that counts whole.  Worked: checking came out $60.00 higher than shown,
+because a $100.00 bill was paid 3 days after the paycheck ended and $40.00 more was spent than
+planned.  $60.00 - $100.00 is $40.00 lower with timing set aside.
+
+**Nothing here is stored**: what a paycheck came to, and whether that was close, is worked out on
+each view from the records and the settings as they stand (``CLAUDE.md`` rule 14).
 
 Boundary discipline (``CLAUDE.md`` Architecture): the read pass in, plain values out, no Flask
 import, no write, no clock read.
@@ -52,6 +64,7 @@ from app.services.forecast_things import (
     Occurrence,
     Thing,
     bill_of,
+    leftovers_today,
     money_of,
     names_today,
     occurrence_kept,
@@ -59,7 +72,9 @@ from app.services.forecast_things import (
     thing_kept,
     thing_of,
 )
+from app.services.pay_calendar import PayCalendar
 from app.utils.dates import add_months
+from app.utils.leftover import LeftoverSetting
 from app.utils.money import ZERO
 
 #: How long before a paycheck ends the forecast it is compared with was kept, at the least.
@@ -109,6 +124,7 @@ class ItemDifference:
         came: What has moved of it since the forecast was kept, by that day, signed the same.
         why: What made the difference, each amount signed the same way and none of them zero.
             They add up to :attr:`difference`.
+        days_off: What of it came early or late, by how many days off it was.
     """
 
     thing: Thing
@@ -116,11 +132,16 @@ class ItemDifference:
     planned: Decimal
     came: Decimal
     why: "dict[Why, Decimal]"
+    days_off: "dict[int, Decimal]"
 
     @property
     def difference(self) -> Decimal:
         """How much higher it left checking than the forecast had it: below zero is lower."""
         return self.came - self.planned
+
+    def early_or_late(self, within_days: int) -> Decimal:
+        """Return what of it came early or late by *within_days* days or fewer."""
+        return sum((amount for days, amount in self.days_off.items() if days <= within_days), ZERO)
 
 
 @dataclass(frozen=True)
@@ -142,6 +163,22 @@ class CardDifference:
     def more_owed(self) -> Decimal:
         """How much more is owed on it than was shown, which is money still in checking."""
         return self.shown - self.came_to
+
+
+@dataclass(frozen=True)
+class Judged:
+    """Whether a finished paycheck came close to what was shown, with timing set aside.
+
+    Attributes:
+        timing: What of the difference is only timing: money that came early or late by no more
+            days than the owner allows, and what is more owed on a card than was shown.
+        apart_from_timing: The rest of it: below zero is lower than shown.
+        is_close: Whether the rest is no more, up or down, than the amount the owner set.
+    """
+
+    timing: Decimal
+    apart_from_timing: Decimal
+    is_close: bool
 
 
 @dataclass(frozen=True)
@@ -174,14 +211,35 @@ class HowClose:
         """How much higher it came than was shown: below zero is lower."""
         return self.came_to - self.shown
 
+    def judged_by(self, user_settings: UserSettings) -> Judged:
+        """Return whether that is close, by the owner's two settings (the module docstring)."""
+        timing = sum(
+            (item.early_or_late(user_settings.early_late_days) for item in self.items), ZERO,
+        ) + sum((card.more_owed for card in self.cards), ZERO)
+        apart_from_timing = self.difference - timing
+        return Judged(
+            timing=timing,
+            apart_from_timing=apart_from_timing,
+            is_close=abs(apart_from_timing) <= user_settings.close_within_amount,
+        )
+
 
 class _Amount(NamedTuple):
-    """One amount of a balance, planned or moved, and the day the balance takes it in."""
+    """One amount of a balance, planned or moved.
+
+    Attributes:
+        thing: What it is of.
+        occurrence: Which of its occurrences.
+        day: The day the balance takes it in.
+        net: What it moves the balance by.
+        late_after: The last day it can move and not be late (:func:`_late_after`).
+    """
 
     thing: Thing
     occurrence: Occurrence
     day: date
     net: Decimal
+    late_after: date
 
 
 @dataclass(frozen=True)
@@ -304,8 +362,12 @@ def _sides(
         account.id: account for account, _forecast in kept.values() if is_revolving(account)
     }
     del cards[cash_flow.balance.id]
+    leftovers = leftovers_today(ctx.user_id, {
+        thing_kept(item) for _account, forecast in kept.values() for item in forecast.items
+    })
     sides = [
-        _side(ctx, account, kept[account.id][1] if account.id in kept else None, kept_on)
+        _side(ctx, account, kept[account.id][1] if account.id in kept else None, kept_on,
+              leftovers)
         for account in (cash_flow.balance, *cards.values())
     ]
     return [side for side in sides if side.now[0].day <= ends_on]
@@ -313,6 +375,7 @@ def _sides(
 
 def _side(
     ctx: BalanceContext, account: Account, forecast: KeptForecast | None, kept_on: date,
+    leftovers: "dict[Thing, LeftoverSetting]",
 ) -> _Side:
     """Return *account* as *forecast* had it and as it is now.
 
@@ -325,13 +388,16 @@ def _side(
         account: The account.
         forecast: Its forecast of *kept_on*, or ``None`` for a card added since.
         kept_on: The day the forecasts compared were kept.
+        leftovers: What happens to money left over of each bill and income in the forecasts.
     """
     one_thing = {
         bill_of(item.id): money_of(_RECORDED_AS[kind])
         for kind, item in held_items_on(account.id).items() if kind in _RECORDED_AS
     }
     now = [
-        _amount(one_thing, thing_of(step.of), occurrence_of(step.of), step.day, step.net)
+        _filed(one_thing, _Amount(
+            thing_of(step.of), occurrence_of(step.of), step.day, step.net, late_after=step.day,
+        ))
         for step in itemized_steps(account, ctx).steps
     ]
     had_moved = defaultdict(lambda: ZERO)
@@ -340,38 +406,58 @@ def _side(
         for amount in (opened, *(one for one in since if one.day <= kept_on)):
             had_moved[amount.thing] += amount.net
         return _Side(account, had_moved, [], now, {})
+    planned = []
     for item in forecast.items:
         thing = thing_kept(item)
         had_moved[one_thing.get(thing, thing)] += item.moved
+        planned += [
+            _filed(one_thing, _Amount(
+                thing, occurrence_kept(move), move.lands_on, move.amount,
+                late_after=_late_after(leftovers.get(thing), move.lands_on, ctx.calendar()),
+            ))
+            for move in item.moves
+        ]
     return _Side(
         account=account,
         had_moved=had_moved,
-        planned=[
-            _amount(
-                one_thing, thing_kept(item), occurrence_kept(move), move.lands_on, move.amount,
-            )
-            for item in forecast.items for move in item.moves
-        ],
+        planned=planned,
         now=now,
         names={thing_kept(item): item.name for item in forecast.items},
     )
 
 
-def _amount(
-    one_thing: "dict[Thing, Thing]", thing: Thing, occurrence: Occurrence, day: date, net: Decimal,
-) -> _Amount:
-    """Return an amount, filed under the money it is where its item is only where that is recorded.
+def _late_after(leftover: LeftoverSetting | None, day: date, calendar: PayCalendar) -> date:
+    """Return the last day money planned for *day* can move and not be late.
+
+    A bill's is that day.  An envelope's is the last of its paycheck: the plan takes the whole of
+    it on payday, and it is there to be spent until the next one.  So of $100.00 for groceries,
+    planned January 2, what the bank takes on January 16, the day after that paycheck ended, is 1
+    day late and not 14.
+
+    Args:
+        leftover: What happens to money left over of its item, which says whether that is an
+            envelope; ``None`` for one deleted since, a transfer, and money no item holds.
+        day: The day it was planned for.
+        calendar: The owner's pay calendar.
+    """
+    if leftover is None:
+        return day
+    paycheck = calendar.period_containing(day)
+    if paycheck is None or not leftover.is_envelope_on(paycheck.start_date):
+        return day
+    return paycheck.end_date
+
+
+def _filed(one_thing: "dict[Thing, Thing]", amount: _Amount) -> _Amount:
+    """Return *amount*, under the money it is where its item is only where that is recorded.
 
     Args:
         one_thing: The card's own items, by the money each is (:data:`_RECORDED_AS`).
-        thing: What it is of.
-        occurrence: Which of its occurrences.  Such money comes round at no place of its own.
-        day: The day the balance takes it in.
-        net: What it moves the balance by.
+        amount: The amount.  Such money comes round at no place of its own.
     """
-    if thing in one_thing:
-        return _Amount(one_thing[thing], THE_ONLY_ONE, day, net)
-    return _Amount(thing, occurrence, day, net)
+    if amount.thing not in one_thing:
+        return amount
+    return amount._replace(thing=one_thing[amount.thing], occurrence=THE_ONLY_ONE)
 
 
 def _items(
@@ -391,7 +477,7 @@ def _items(
     found = []
     for thing in things:
         had_moved = sum((side.had_moved.get(thing, ZERO) for side in sides), ZERO)
-        why = _why(had_moved, _rounds(planned[thing], now[thing], kept_on, ends_on))
+        why, days_off = _why(had_moved, _rounds(planned[thing], now[thing], kept_on, ends_on))
         if why:
             found.append(ItemDifference(
                 thing=thing,
@@ -399,6 +485,7 @@ def _items(
                 planned=_sum(planned[thing], through=ends_on),
                 came=_sum(now[thing], through=ends_on) - had_moved,
                 why=why,
+                days_off=days_off,
             ))
     return tuple(sorted(found, key=lambda one: (-abs(one.difference), one.thing)))
 
@@ -408,22 +495,91 @@ class _Round:
     """One occurrence of a thing, as the forecast had it and as it is now.
 
     Attributes:
-        was_planned: Whether the forecast had any of it still to come.
-        due: What it had still to come by the paycheck's last day.
-        due_after: What it had still to come after it.
-        counted: What has moved of it on the days the forecast had counted already.
-        came: What has moved of it since, by the paycheck's last day.
-        comes_after: What has moved of it after that day, or is planned to.
-        is_gone: Whether nothing is left of it.
+        planned: What the forecast had still to come of it, by day.
+        now: Every amount of it today, by day.
+        kept_on: The day the forecast was kept.
+        ends_on: The paycheck's last day.
     """
 
-    was_planned: bool
-    due: Decimal
-    due_after: Decimal
-    counted: Decimal
-    came: Decimal
-    comes_after: Decimal
-    is_gone: bool
+    planned: "list[_Amount]"
+    now: "list[_Amount]"
+    kept_on: date
+    ends_on: date
+
+    @property
+    def due(self) -> Decimal:
+        """What it had still to come by the paycheck's last day."""
+        return _sum(self.planned, through=self.ends_on)
+
+    @property
+    def due_after(self) -> Decimal:
+        """What it had still to come after that day."""
+        return _sum(self.planned, after=self.ends_on)
+
+    @property
+    def counted(self) -> Decimal:
+        """What has moved of it on the days the forecast had counted already."""
+        return _sum(self.now, through=self.kept_on)
+
+    @property
+    def came(self) -> Decimal:
+        """What has moved of it since, by the paycheck's last day."""
+        return _sum(self.now, after=self.kept_on, through=self.ends_on)
+
+    @property
+    def comes_after(self) -> Decimal:
+        """What has moved of it after that day, or is planned to."""
+        return _sum(self.now, after=self.ends_on)
+
+    def early(self, amount: Decimal) -> "dict[int, Decimal]":
+        """Return how many days early each part of *amount* came.
+
+        Args:
+            amount: What of it came by the paycheck's last day and was planned after it, signed
+                as the difference it made.
+        """
+        first_planned = min((one.day for one in self.planned if one.day > self.ends_on),
+                            default=None)
+        return _by_days(amount, first_planned, [
+            one for one in self.now if one.day <= self.ends_on
+        ])
+
+    def late(self, amount: Decimal) -> "dict[int, Decimal]":
+        """Return how many days late each part of *amount* came, or is planned to.
+
+        Args:
+            amount: What of it was planned by the paycheck's last day and was not in by then,
+                signed as the difference it made.
+        """
+        last_planned = max((one.late_after for one in self.planned if one.day <= self.ends_on),
+                           default=None)
+        return _by_days(amount, last_planned, [
+            one for one in self.now if one.day > self.ends_on
+        ])
+
+
+def _by_days(
+    crossed: Decimal, planned_day: date | None, amounts: "list[_Amount]",
+) -> "dict[int, Decimal]":
+    """Return how much of what crossed a paycheck's last day was how many days off.
+
+    The amounts nearest their day account for it first, each as far as it goes: of $100.00 late,
+    paid $60.00 after 5 days and $40.00 after 23, each part has its own days.
+
+    Args:
+        crossed: What crossed, signed as the difference it made.
+        planned_day: The day it was planned for, on the side of the last day it left; ``None``
+            where none was, and then nothing says how far off it is.
+        amounts: Each amount of it on the side it came to.
+    """
+    if planned_day is None:
+        return {}
+    found = {}
+    for days, amount in sorted((abs((one.day - planned_day).days), one.net) for one in amounts):
+        part = min(abs(amount), abs(crossed)).copy_sign(crossed)
+        crossed -= part
+        found[days] = found.get(days, ZERO) + part
+    return found
 
 
 def _rounds(
@@ -442,20 +598,14 @@ def _rounds(
         for amount in sorted(amounts, key=lambda one: one.day):
             grouped[amount.occurrence].append(amount)
     return [
-        _Round(
-            was_planned=occurrence in planned_for,
-            due=_sum(planned_for.get(occurrence, ()), through=ends_on),
-            due_after=_sum(planned_for.get(occurrence, ()), after=ends_on),
-            counted=_sum(now_for.get(occurrence, ()), through=kept_on),
-            came=_sum(now_for.get(occurrence, ()), after=kept_on, through=ends_on),
-            comes_after=_sum(now_for.get(occurrence, ()), after=ends_on),
-            is_gone=occurrence not in now_for,
-        )
+        _Round(planned_for.get(occurrence, []), now_for.get(occurrence, []), kept_on, ends_on)
         for occurrence in dict.fromkeys((*planned_for, *now_for))
     ]
 
 
-def _why(had_moved: Decimal, rounds: "list[_Round]") -> "dict[Why, Decimal]":
+def _why(
+    had_moved: Decimal, rounds: "list[_Round]",
+) -> "tuple[dict[Why, Decimal], dict[int, Decimal]]":
     """Return what made a thing's difference, each reason held to what it was really off.
 
     For each occurrence the forecast planned, money that crossed the paycheck's last day is late
@@ -476,13 +626,15 @@ def _why(had_moved: Decimal, rounds: "list[_Round]") -> "dict[Why, Decimal]":
         rounds: Its occurrences (:func:`_rounds`).
 
     Returns:
-        ``{reason: amount}``, none of them zero.  They add up to all that has moved of it by the
-        paycheck's last day, less all the forecast had of it by then.
+        ``{reason: amount}``, none of them zero, which add up to all that has moved of it by the
+        paycheck's last day, less all the forecast had of it by then; and what of it was early
+        or late, ``{days off: amount}``.
     """
     crossed, why = defaultdict(lambda: ZERO), defaultdict(lambda: ZERO)
+    days_off = defaultdict(lambda: ZERO)
     unexplained = sum((one.counted for one in rounds), ZERO) - had_moved
     for one in rounds:
-        if not one.was_planned:
+        if not one.planned:
             continue
         paid_before = _as_far_as(unexplained, one.counted)
         unexplained -= paid_before
@@ -490,15 +642,20 @@ def _why(had_moved: Decimal, rounds: "list[_Round]") -> "dict[Why, Decimal]":
         its_crossed = _as_far_as(off, one.due_after - one.comes_after)
         is_early = _as_far_as(its_crossed, one.due + one.due_after) != ZERO
         crossed[Why.EARLY if is_early else Why.LATE] += its_crossed
-        why[Why.NO_LONGER_PLANNED if one.is_gone else Why.AMOUNT_OFF] += off - its_crossed
-    unplanned = sum((one.came for one in rounds if not one.was_planned), ZERO)
+        for days, part in (one.early if is_early else one.late)(its_crossed).items():
+            days_off[days] += part
+        why[Why.AMOUNT_OFF if one.now else Why.NO_LONGER_PLANNED] += off - its_crossed
+    unplanned = sum((one.came for one in rounds if not one.planned), ZERO)
     unexplained += unplanned
     added = _as_far_as(unexplained, unplanned)
     why[Why.ADDED_SINCE] += added
     why[Why.PUT_IN_LATER] += unexplained - added
     if min(why.values()) < ZERO < max(why.values()):
         why = {Why.AMOUNT_OFF: sum(why.values(), ZERO)}
-    return {reason: amount for reason, amount in (crossed | why).items() if amount != ZERO}
+    return (
+        {reason: amount for reason, amount in (crossed | why).items() if amount != ZERO},
+        days_off,
+    )
 
 
 def _sum(
@@ -525,6 +682,7 @@ __all__ = [
     "CardDifference",
     "HowClose",
     "ItemDifference",
+    "Judged",
     "MONTHS_BEFORE",
     "Why",
     "how_close",

@@ -15,7 +15,7 @@ from app.exceptions import RecurrenceConflict
 from app.models.salary_profile import SalaryProfile
 from app.services import pay_period_write, recurrence_engine, status_seam
 from app.services.pay_calendar import calendar_for
-from app.services.recurrence import placed_periods, rule_occurrences
+from app.services.recurrence import placed_occurrences, placed_periods, rule_occurrences
 from app.services.recurrence._months import clamped_day, month_ordinal
 from app.services.balance_at import BalanceContext
 from app.services.generation_schedule import GenerationSchedule
@@ -616,11 +616,8 @@ class TestGenerateForTemplate:
 class TestThePlacedPeriodsBound:
     """``ending_on_or_after`` bounds a period's END, never its START.
 
-    **The predicate two production surfaces share** -- the Recurring surface's
-    next-date column through
-    :func:`~app.services.recurrence.placed_occurrences`, and the form's
-    occurrence preview through its projection,
-    :func:`~app.services.recurrence.placed_periods`, which this package's
+    **The predicate of the Recurring surface's next-date column**
+    (:func:`~app.services.recurrence.placed_occurrences`), which this package's
     :func:`_matched_periods` reads too -- and the generation seam applies the
     identical comparison to its ``effective_from``.  Nothing asserted it when
     plan step R4b-2 wrote it: a neutral review mutated the comparison to
@@ -655,7 +652,9 @@ class TestThePlacedPeriodsBound:
         bound = straddled.start_date + timedelta(days=1)
         assert bound < straddled.end_date, "the fixture gave no interior day"
 
-        kept = placed_periods(placements, ending_on_or_after=bound)
+        kept = [
+            one.period for one in placed_occurrences(placements, ending_on_or_after=bound)
+        ]
 
         assert straddled in kept, (
             "a period the bound falls INSIDE must be kept: the bound means "
@@ -676,7 +675,9 @@ class TestThePlacedPeriodsBound:
         straddled = placed[3]
         bound = straddled.end_date + timedelta(days=1)
 
-        kept = placed_periods(placements, ending_on_or_after=bound)
+        kept = [
+            one.period for one in placed_occurrences(placements, ending_on_or_after=bound)
+        ]
 
         assert straddled not in kept
         assert len(kept) == len(placed) - 4

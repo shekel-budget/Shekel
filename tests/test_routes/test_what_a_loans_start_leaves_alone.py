@@ -296,8 +296,9 @@ class TestTheTransfersOwnWords:
     ):
         """The loan's own payment, February and March paid, made every paycheck.
 
-        January's installment is place 1, before the first paycheck, so February's is 2 and
-        March's is 3: the new dates start at place 4, today or later.  Read after the save
+        January's installment is place 1, New Year's Day, which the bank takes on the first
+        payday, Jan 2, and it is still owed (step#1253).  February's is 2 and March's is 3: the
+        new dates start at place 4, today or later.  Read after the save
         had replaced the dates, place 1 was Jan 2 and March's payment answered Jan 30.
         Which payday they start on is task#5691's (ruling#5684).
         """
@@ -316,7 +317,7 @@ class TestTheTransfersOwnWords:
             RecurrenceUnitEnum.PERIOD,
         )
         assert (place, starts_on >= _MAR_20) == (4, True)
-        assert [day for day in _live_dates(own) if day < _MAR_20] == paid
+        assert [day for day in _live_dates(own) if day < _MAR_20] == [date(2026, 1, 1), *paid]
 
     @pytest.mark.usefixtures("on_apr_2")
     def test_the_31st_in_a_short_month_is_still_the_31st(self, auth_client, seed_user):

@@ -36,6 +36,7 @@ from app.utils.business_days import (
     bank_holidays,
     federal_holidays,
     is_business_day,
+    last_closed_day_after,
     shift_to_business_day,
     earliest_nominal_paid_after,
     shortest_collision_free_cadence,
@@ -189,6 +190,28 @@ class TestBankDay:
         assert bank_day(friday, before=False) == friday
         assert bank_day(friday + timedelta(days=1), before=True) == friday
         assert not is_business_day(friday)
+
+
+@pytest.mark.parametrize("day, last", [
+    # The banks open the next day: a Thursday, a holiday Monday, and the Thursday before
+    # Friday, Jul 3, which a Saturday holiday leaves open.
+    (date(2026, 1, 15), date(2026, 1, 15)),
+    (date(2026, 1, 19), date(2026, 1, 19)),
+    (date(2026, 7, 2), date(2026, 7, 2)),
+    # One holiday: Thanksgiving.
+    (date(2026, 11, 25), date(2026, 11, 26)),
+    # A weekend.
+    (date(2026, 1, 9), date(2026, 1, 11)),
+    # Three together, a weekend and Dr. King's on Monday, Jan 19, from before them and inside.
+    (date(2026, 1, 16), date(2026, 1, 19)),
+    (date(2026, 1, 17), date(2026, 1, 19)),
+    (date(2026, 1, 18), date(2026, 1, 19)),
+    # And Christmas, a Friday, with the weekend after it.
+    (date(2026, 12, 24), date(2026, 12, 27)),
+])
+def test_the_last_closed_day_after_a_day_is_the_last_straight_after_it(day, last):
+    """All of 2026's closed days that follow it together, and none past the next open day."""
+    assert last_closed_day_after(day) == last
 
 
 class TestFederalHolidays:

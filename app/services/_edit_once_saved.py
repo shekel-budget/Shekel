@@ -19,7 +19,12 @@ from typing import NamedTuple
 
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
-from app.services._line_dates import day_due, keeps_its_cards_day
+from app.services._line_dates import (
+    comes_back_with_its_money,
+    day_due,
+    goes_with_its_money,
+    keeps_its_cards_day,
+)
 from app.services.card_line_left import on_the_days_they_had
 from app.services.card_row_dates import RowDates, RowDating
 from app.services.definition_accounts import (
@@ -70,8 +75,8 @@ class EditOnceSaved:
     """What a save still to be made leaves.
 
     Attributes:
-        repeat: What the schedule means then, its stop and its books the ones the form's
-            accounts give it.
+        was: What the schedule means as it stands.
+        repeat: What it means then, its stop and its books the ones the form's accounts give it.
         dating: How the save's pass dates each row it writes
             (:meth:`~app.services.card_row_dates.RowDating.once_saved`).
         schedule: The save's pass, which says the rows it reaches.
@@ -79,6 +84,7 @@ class EditOnceSaved:
         accounts: The ones the save leaves the definition on, by the day.
     """
 
+    was: ResolvedRecurrence
     repeat: ResolvedRecurrence
     dating: RowDating
     schedule: GenerationSchedule
@@ -99,6 +105,23 @@ class EditOnceSaved:
             self.rows[row_id], self.accounts,
             self.repeat.terms_at(one.place_in_line).unit, one.day,
         )
+
+    def goes_with_its_money(self, row_id: int, one: Occurrence) -> bool:
+        """Whether the save takes an unpaid row that keeps its date to another paycheck.
+
+        Args:
+            row_id: The row's id.
+            one: What :attr:`repeat` gives the place it has once saved.
+
+        Returns:
+            :func:`~app.services._line_dates.goes_with_its_money`'s answer; for a row hidden
+            with its archived item, what bringing the item back does
+            (:func:`~app.services._line_dates.comes_back_with_its_money`).
+        """
+        row, calendar = self.rows[row_id], self.schedule.calendar
+        if row.is_deleted:
+            return comes_back_with_its_money(row, self.repeat, calendar, one)
+        return goes_with_its_money(row, self.repeat, calendar, one, was=(self.was,))
 
     def day_of(
         self, row_id: int, paycheck: DerivedPeriod | None, place_in_line: int | None,
@@ -122,10 +145,9 @@ class EditOnceSaved:
         dates = self.dating.of_a_kept_row(row, paycheck, place_in_line)
         if not self._is_written(row, dates):
             return self.day_left_alone(row_id)
-        payday = row.payday if paycheck is None else paycheck.start_date
         return DayLeft(
             dates.day_named(row.occurs_on, is_held=False),
-            self._moves_on(dates.off_a_card, place_in_line, payday),
+            self._moves_on(dates.off_a_card, place_in_line, row.payday),
         )
 
     def day_left_alone(self, row_id: int) -> DayLeft:
@@ -246,6 +268,7 @@ def once_saved(
         ctx, comes_on=comes_on, takes_effect=TakesEffect(on=takes_effect_on),
     )
     return EditOnceSaved(
+        was=line.resolved,
         repeat=repeat,
         dating=RowDating.once_saved(template, left, repeat, comes_on),
         schedule=schedule,

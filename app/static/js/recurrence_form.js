@@ -854,6 +854,9 @@ function initRecurrenceForm() {
     });
     var leftover = document.querySelector(LEFTOVER_ANSWERS + ':checked:enabled');
     if (leftover) params.set('leftover_answer_id', leftover.value);
+    // Which paycheck one due on a day the bank is closed is in, where the form asks.
+    var closedDay = document.getElementById('business_day_before');
+    if (!closedDay.disabled) params.set('business_day_before', closedDay.value);
 
     dates.show(previewUrl, params);
   }

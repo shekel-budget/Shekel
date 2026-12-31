@@ -127,7 +127,7 @@ from app.utils.by_day import ByDay
 from app.utils.dates import CALENDAR_DATE_MAX, CALENDAR_DATE_MIN
 from app.utils.due_days import day_on_a_card
 from app.utils.leftover import EnvelopePaychecks
-from app.utils.money_day import ClosedDays, money_day
+from app.utils.money_day import ClosedDays
 
 if TYPE_CHECKING:  # pragma: no cover -- typing only: _placement imports this module
     from app.services.recurrence._placement import OccurrencePlacement
@@ -428,11 +428,8 @@ class ResolvedRecurrence:  # pylint: disable=too-many-instance-attributes
         Returns:
             :func:`~app.utils.money_day.money_day`'s answer.
         """
-        return money_day(
-            due,
-            before=self.closed_days.before,
-            on_a_card=self.closed_days.on_a_card.on(due),
-            is_envelope=self.envelopes.on(payday),
+        return self.closed_days.money_day(
+            due, is_envelope=self.envelopes.on(payday),
             dated_by_a_payday=terms.dated_by_a_payday,
         )
 

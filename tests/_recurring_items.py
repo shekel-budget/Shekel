@@ -44,8 +44,11 @@ def empty_savings(seed_user, name="Savings"):
     return account
 
 
-def monthly_bill(seed_user, account, starts_on, price="100.00"):
-    """A monthly bill on *account* from *starts_on*, its rows generated and committed."""
+def monthly_bill(seed_user, account, starts_on, price="100.00", before=False):
+    """A monthly bill on *account* from *starts_on*, its rows generated and committed.
+
+    *before* is whether a closed bank takes it the business day before.
+    """
     template = TransactionTemplate(
         user_id=seed_user["user"].id,
         newest_account_id=account.id,
@@ -53,6 +56,7 @@ def monthly_bill(seed_user, account, starts_on, price="100.00"):
         transaction_type_id=ref_cache.txn_type_id(TxnTypeEnum.EXPENSE),
         leftover_answer_id=leftover_answer_for(),
         name="Streaming",
+        business_day_before=before,
     )
     db.session.add(template)
     db.session.flush()
@@ -66,13 +70,14 @@ def monthly_bill(seed_user, account, starts_on, price="100.00"):
     return template
 
 
-def monthly_transfer(seed_user, card, starts_on, price="200.00"):
-    """A monthly fixed transfer into *card* from *starts_on*, generated and committed."""
+def monthly_transfer(seed_user, card, starts_on, price="200.00", before=False):
+    """A monthly fixed transfer into *card*, the rest as :func:`monthly_bill` takes it."""
     template = TransferTemplate(
         user_id=seed_user["user"].id,
         newest_from_account_id=seed_user["account"].id,
         newest_to_account_id=card.id,
         name="Extra to the card",
+        business_day_before=before,
     )
     db.session.add(template)
     db.session.flush()
@@ -86,11 +91,16 @@ def monthly_transfer(seed_user, card, starts_on, price="200.00"):
     return template
 
 
-def monthly_item(seed_user, kind, first):
-    """A $100.00 *kind* every month from *first*, its rows generated and committed."""
+def monthly_item(seed_user, kind, first, before=False):
+    """A $100.00 *kind* every month from *first*, its rows generated and committed.
+
+    *before* is as :func:`monthly_bill` takes it.
+    """
     if kind == "transfer":
-        return monthly_transfer(seed_user, empty_savings(seed_user), first, price="100.00")
-    return monthly_bill(seed_user, seed_user["account"], first)
+        return monthly_transfer(
+            seed_user, empty_savings(seed_user), first, price="100.00", before=before,
+        )
+    return monthly_bill(seed_user, seed_user["account"], first, before=before)
 
 
 def recurring_item(seed_user, kind, cadence, starts_on, price, **rule):

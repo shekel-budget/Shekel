@@ -2,8 +2,8 @@
 
 :mod:`tests.test_services.test_balance_at.test_the_day_an_items_money_moves` holds which day that
 is.  This holds that each balance reads it: checking's and savings', saved rows and dates no
-paycheck is saved for alike, and what a loan still owes.  **An item stays in its paycheck**: one
-whose money's day is in another counts on its own paycheck's nearest day.
+paycheck is saved for alike, and what a loan still owes.  **One its owner put in another
+paycheck stays in it**, and counts on that paycheck's nearest day.
 
 The schedule is the ``seed_periods`` fixture unless a case says otherwise: ten saved biweekly
 paychecks from Friday, 2026-01-02, the last from May 8 to May 21.  An item every month from Feb 1
@@ -23,7 +23,9 @@ from app.services.balance_at import (
     cash_daily_balance_series,
     loan_closing_date,
 )
-from tests._recurring_items import empty_savings, monthly_bill, monthly_transfer
+from tests._recurring_items import (
+    empty_savings, every_row_of, monthly_bill, monthly_transfer, row_answering,
+)
 from tests._test_helpers import (
     LoanSpec, create_loan_account, create_transfer, rebuild_calendar,
 )
@@ -139,39 +141,67 @@ def test_a_loan_payment_nobody_gave_a_day_counts_from_its_installment(seed_user,
     assert _owed_either_side(loan, ctx, [_FEB_1]) == [(Decimal("10000.00"), Decimal("9800.00"))]
 
 
-@pytest.mark.parametrize("before, counts_on", [
-    (True, date(2026, 1, 19)), (False, date(2026, 1, 20)),
+@pytest.mark.parametrize("saved", [4, 3, 2])
+@pytest.mark.parametrize("due, before, leaves_on", [
+    (date(2026, 1, 18), True, date(2026, 1, 16)), (date(2026, 1, 18), False, date(2026, 1, 20)),
+    (date(2026, 1, 19), True, date(2026, 1, 16)), (date(2026, 1, 19), False, date(2026, 1, 20)),
 ])
-def test_one_whose_day_is_before_its_paycheck_counts_on_its_first_day(
-    seed_user, before, counts_on,
+def test_one_due_where_two_paychecks_meet_leaves_once_and_on_that_day(
+    seed_user, saved, due, before, leaves_on,
 ):
-    """Paid each Monday, and due Monday, Jan 19, a bank holiday.
+    """Paid each Monday, Jan 19 a bank holiday: due that day, or the Sunday the last one ends.
 
-    The business day before is Friday, Jan 16, in the paycheck of Jan 12, so it counts on Jan
-    19, the first day of its own.
+    Before, it leaves Jan 12's paycheck on Friday, Jan 16.  After, it leaves Jan 19's on
+    Tuesday.  With four paychecks saved it has a row, with two it has none, and with three the
+    last saved one ends that Sunday, so it has one only where it goes before.
     """
-    rebuild_calendar(seed_user["user"].id, date(2025, 12, 29), 4, 7)
-    monthly_bill(
-        seed_user, seed_user["account"], date(2026, 1, 19),
-    ).business_day_before = before
-    assert _moves(seed_user["account"], date(2026, 1, 25)) == {counts_on: Decimal("-100.00")}
+    rebuild_calendar(seed_user["user"].id, date(2025, 12, 29), saved, 7)
+    bill = monthly_bill(seed_user, seed_user["account"], due, before=before)
+    assert _moves(seed_user["account"], date(2026, 1, 31)) == {leaves_on: Decimal("-100.00")}
+    assert len(every_row_of(bill)) == {4: 1, 3: int(before), 2: 0}[saved]
 
 
-@pytest.mark.parametrize("before, counts_on", [
-    (True, date(2026, 1, 16)), (False, date(2026, 1, 18)),
+@pytest.mark.parametrize("pays", ["a bill", "savings", "a loan"])
+def test_the_balance_as_a_paycheck_ends_has_all_it_pays(seed_user, pays):
+    """$100.00 due on Monday, Jan 19, a payday and a bank holiday, leaves on Friday, Jan 16.
+
+    Two paychecks are saved, so Jan 12's, which pays it and ends on Sunday, Jan 18, is still to
+    come.  Asked for that Sunday and nothing later, checking has it gone: due after the day asked
+    about, and taken before it.
+    """
+    checking = seed_user["account"]
+    rebuild_calendar(seed_user["user"].id, date(2025, 12, 29), 2, 7)
+    if pays == "a bill":
+        monthly_bill(seed_user, checking, date(2026, 1, 19), before=True)
+    else:
+        monthly_transfer(
+            seed_user, _loan(seed_user) if pays == "a loan" else empty_savings(seed_user),
+            date(2026, 1, 19), price="100.00", before=True,
+        )
+    held = [
+        balance_at(checking, BalanceContext.build(seed_user["user"].id, _JAN_2), day)
+        for day in (date(2026, 1, 15), date(2026, 1, 18))
+    ]
+    assert held[1] - held[0] == Decimal("-100.00")
+
+
+@pytest.mark.parametrize("before", [True, False])
+@pytest.mark.parametrize("put_in, counts_on", [
+    (1, date(2026, 1, 29)), (3, date(2026, 2, 13)),
 ])
-def test_one_whose_day_is_after_its_paycheck_counts_on_its_last_day(
-    seed_user, before, counts_on,
+def test_one_its_owner_put_in_another_paycheck_counts_on_its_nearest_day(
+    seed_user, seed_periods, before, put_in, counts_on,
 ):
-    """Paid each Monday, and due Sunday, Jan 18, the last day of the paycheck of Jan 12.
+    """Due Sunday, Feb 1, and put in Jan 16's paycheck, or in Feb 13's.
 
-    The business day after is Tuesday, Jan 20, in the next one, so it counts on Jan 18.
+    Its money moves in Jan 30's, whichever way it goes, so it counts on the last day of the one,
+    Jan 29, or on the first of the other.
     """
-    rebuild_calendar(seed_user["user"].id, date(2025, 12, 29), 4, 7)
-    monthly_bill(
-        seed_user, seed_user["account"], date(2026, 1, 18),
-    ).business_day_before = before
-    assert _moves(seed_user["account"], date(2026, 1, 25)) == {counts_on: Decimal("-100.00")}
+    bill = monthly_bill(seed_user, seed_user["account"], _FEB_1, before=before)
+    row = row_answering(bill, _FEB_1)
+    row.pay_period_id = seed_periods[put_in].id
+    row.is_override = True
+    assert _moves(seed_user["account"], date(2026, 2, 20)) == {counts_on: Decimal("-100.00")}
 
 
 @pytest.mark.usefixtures("seed_periods")

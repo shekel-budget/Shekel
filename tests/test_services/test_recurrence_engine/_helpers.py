@@ -11,7 +11,7 @@ from app.models.ref import TransactionType
 from app import ref_cache
 from app.services import entry_service
 from app.services.pay_calendar import PayCalendar, calendar_for
-from app.services.recurrence import placed_periods, rule_occurrences
+from app.services.recurrence import placed_occurrences, rule_occurrences
 from tests._events import bought, event
 from tests.oracles.recurrence_baseline import EVERY_PERIOD
 from tests._test_helpers import (
@@ -233,7 +233,7 @@ def _matched_periods(rule, calendar, effective_from):
     **The contract the retired ``recurrence_engine.match_periods`` adapter
     had**, expressed over the two PRODUCTION functions that replaced it at plan
     step R4b-2 -- :func:`~app.services.recurrence.rule_occurrences` and
-    :func:`~app.services.recurrence.placed_periods`.  It composes them rather
+    :func:`~app.services.recurrence.placed_occurrences`.  It composes them rather
     than reimplementing the filter, deliberately: a helper that re-stated the
     predicate would let the assertions it serves keep passing while production
     drifted, which is the shape a neutral review flagged in this step's first
@@ -259,9 +259,9 @@ def _matched_periods(rule, calendar, effective_from):
         The matched :class:`~app.services.pay_calendar.DerivedPeriod` values,
         ascending by occurrence date, one entry per occurrence.
     """
-    return placed_periods(
+    return [placement.period for placement in placed_occurrences(
         rule_occurrences(rule, calendar), ending_on_or_after=effective_from,
-    )
+    )]
 
 
 def _matches(rule, periods):

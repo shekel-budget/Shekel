@@ -235,6 +235,22 @@ def bank_day(day: date, *, before: bool) -> date:
     )
 
 
+def last_closed_day_after(day: date) -> date:
+    """Return the last day before the banks are next open once *day* is over.
+
+    How much further a list of days through *day* has to look for what is due after it and
+    taken by it: due on Saturday, Nov 30, and taken on Friday the 29th.
+
+    Args:
+        day: The last day of the list.
+
+    Returns:
+        The last of the closed days straight after *day*, or *day* itself where the banks open
+        the next day.
+    """
+    return bank_day(day + timedelta(days=1), before=False) - timedelta(days=1)
+
+
 def is_business_day(day: date) -> bool:
     """Return whether *day* is one an employer would pay on.
 

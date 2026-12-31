@@ -1,5 +1,5 @@
 """
-Shekel Budget App -- The DAY a generated row carries, from a cadence's own coordinates
+Shekel Budget App -- The DAY a generated row carries, and the one that places it
 
 The pure core behind :func:`~app.services.recurrence.compute_due_date` and
 :func:`~app.services.recurrence.scheduling_day_of_month`: which day of the
@@ -46,7 +46,7 @@ Pure: no Flask, no ORM, no clock, no database.  It imports only the leaves
 from datetime import date
 
 from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
-from app.services.pay_calendar import DerivedPeriod
+from app.services.pay_calendar import DerivedPeriod, PayCalendar
 from app.services.recurrence._month_coordinate import (
     WeekdayReading,
     month_coordinate,
@@ -55,6 +55,8 @@ from app.services.recurrence._offer import (
     emits_period_starts,
     fires_on_day_of_month,
 )
+from app.utils.leftover import EnvelopePaychecks
+from app.utils.money_day import ClosedDays
 
 
 def cadence_scheduled_day(
@@ -129,6 +131,42 @@ def is_dated_by_a_payday(
         placement: Which pay period funds an occurrence.
     """
     return emits_period_starts(unit) or placement is not PeriodPlacementEnum.CONTAINING_DATE
+
+
+def placing_day(
+    occurrence: date, calendar: PayCalendar, *, closed_days: ClosedDays,
+    envelopes: EnvelopePaychecks, dated_by_a_payday: bool,
+) -> date:
+    """Return the day that says which paycheck *occurrence* is in: the day its money moves.
+
+    **A bill is in the paycheck its money leaves from** (a Decision on step#1253), so the paycheck
+    with the money in it is the one that pays.  $500.00 due Thursday, Nov 28, 2030, a payday and
+    Thanksgiving, goes on Wednesday the 27th: the earlier paycheck pays it, and the one of the
+    28th is not charged for money already gone.
+
+    The date still names the occurrence, prices it and says when it is late.
+
+    **Whether it is an envelope is asked of the paycheck holding the day it is due.**  An item can
+    be one in some paychecks and not in others, and the paycheck is what is being asked: read of
+    the one it lands in, each question would wait for the other.
+
+    Args:
+        occurrence: The date the cadence names.
+        calendar: The owner's pay calendar.
+        closed_days: What the definition says of a day its bank is closed.
+        envelopes: The paychecks it is an envelope in.
+        dated_by_a_payday: Whether the terms it was planned under date it by its paycheck.  Such
+            an occurrence is looked up by the date itself.
+
+    Returns:
+        The day to ask the calendar about.
+    """
+    due_in = calendar.span_containing(occurrence)
+    return closed_days.money_day(
+        occurrence,
+        is_envelope=envelopes.on(occurrence if due_in is None else due_in.start_date),
+        dated_by_a_payday=dated_by_a_payday,
+    )
 
 
 def date_row(

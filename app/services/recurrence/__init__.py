@@ -294,11 +294,14 @@ from app.services.recurrence._placement import (
     BooksWalk,
     OccurrencePlacement,
     books_admit,
+    is_reached,
+    leaving_day,
     occurrence_placements,
     occurrence_walk,
     paydays_taken,
     place,
     placed,
+    placed_if_saved,
     placements_below_the_books,
     projected_occurrence_placements,
 )
@@ -331,6 +334,7 @@ from app.services.recurrence._row_date import (
     dated_by_a_payday,
     period_of_occurrence,
 )
+from app.services.recurrence._row_day import placing_day
 from app.services.recurrence._stored import (
     authored_line,
     cadence_at,
@@ -462,6 +466,8 @@ __all__ = [
     "has_ended",
     "is_authorable",
     "is_its_own_place",
+    "is_reached",
+    "leaving_day",
     "has_day_of_month_coordinate",
     "is_offerable_nominal_day",
     "modelled_placement",
@@ -478,6 +484,8 @@ __all__ = [
     "picker_model",
     "place",
     "placed",
+    "placed_if_saved",
+    "placing_day",
     "placed_occurrences",
     "price_series_at",
     "placed_periods",

@@ -270,8 +270,9 @@ the step that adds the key settles both:
 - **A card payment that follows its statements' due dates** (step#1033). A change of the card's
   terms can put two due dates in one month. What it fills once is the statement.
 
-Business-day shifting is not built (`_occurrence.py` refuses it), so nothing moves an occurrence out
-of its bucket today; when it is built, the bucket is the unshifted date's.
+A day its bank is closed moves an item's money and never its due day (step#1253), so the bucket is
+the due day's and nothing moves an occurrence out of it. Which paycheck it is in is another
+question: the one holding the day its money moves (`recurrence/_row_day.py`, `placing_day`).
 
 **A skip is stored on the rule, as R-PC95 ruled** (ruling#530, whose picked text names the fix that
 deletes its guard: "Its fix stores a skipped occurrence on the rule"). It is kept with the

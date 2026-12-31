@@ -136,7 +136,6 @@ from app.services.balance_at import (
     DefinitionFacts,
     definition_books,
     definition_card_days,
-    definition_closed_days,
     definition_due_dates,
     resolved_with_books,
 )
@@ -146,6 +145,7 @@ from app.services.definition_accounts import (
     moves_money_in,
     row_account_columns,
 )
+from app.services.definition_closed_days import definition_closed_days
 from app.services.definition_unarchive import (
     UnarchiveScope,
     books_named,
@@ -678,7 +678,7 @@ def _resolved_over(
         books=books,
         due_dates=definition_due_dates(line, definition, due_dates),
         card_days=definition_card_days(definition, books.opened, card_rows),
-        closed_days=definition_closed_days(definition, card_rows),
+        closed_days=definition_closed_days(definition, card_rows.account),
     ))
 
 

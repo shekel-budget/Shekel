@@ -557,8 +557,8 @@ def rows_an_edit_adds(
     The day those it adds come onto a card, and every occurrence the definition names as it
     stands, the ones its books drop and the ones deleted included
     (:class:`~app.services.recurrence.RowsComeOn` says why those are not the edit's to
-    date); the place its typed date is for; and which of its unpaid rows their owner put where
-    they are.
+    date); the place its typed date is for; which of its unpaid rows their owner put where
+    they are; and what its schedule meant, which put the others where they are.
     Each edit door asks this where it captures its other before-images, since the edit
     overwrites the rule and the accounts it is read off, and hands the one answer to both
     the save's refusal and its regeneration.
@@ -590,7 +590,7 @@ def rows_an_edit_adds(
             "recurrence rule cannot be walked.",
             type(template).__name__, template.id, exc_info=True,
         )
-        walk = None
+        resolved = walk = None
     return RowsComeOn(
         submission.rows_come_on(template.recurrence_rule, today),
         frozenset() if walk is None else frozenset(
@@ -599,6 +599,7 @@ def rows_an_edit_adds(
         ),
         typed_place=submission.typed_place,
         put_by_hand=None if walk is None else _rows_put_by_hand(template, ctx),
+        was=resolved,
     )
 
 

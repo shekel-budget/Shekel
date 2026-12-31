@@ -37,7 +37,12 @@ from operator import attrgetter
 from typing import TypeVar
 
 from app.services._edit_once_saved import DayLeft, EditOnceSaved, once_saved
-from app.services._line_dates import LineDates, has_passed, takes_its_new_day
+from app.services._line_dates import (
+    LineDates,
+    has_passed,
+    stands_on_its_new_day,
+    takes_its_new_day,
+)
 from app.services.line_places import DefinitionLine, LinePlace
 from app.services.line_start import BeginningLine, once_it_begins
 from app.services.loan_next_due import settle_on_its_loan
@@ -56,7 +61,7 @@ from app.services.recurrence import (
     RecurrenceSubmission,
     books_admit,
     occurrences,
-    place as paycheck_of,
+    placed_if_saved,
 )
 from app.services.recurring_definition import UnsavedDefinition
 from app.utils.dates import CALENDAR_DATE_MAX
@@ -589,20 +594,20 @@ def _on_its_date(
         where the saved paychecks do not reach the date, and :func:`_on_its_dates` says which.
     """
     calendar, repeat = line.ctx.calendar(), saved.repeat
-    terms = repeat.terms_at(row.number)
-    paycheck = paycheck_of(one.day, calendar, terms.placement)
-    placement = OccurrencePlacement(one.day, row.number, paycheck)
-    is_its_date = row.day == one.day
+    placement = placed_if_saved(repeat, calendar, one)
     stays = row.is_by_hand or saved.keeps_its_cards_day(row.row.row_id, one)
     if takes_its_new_day(
         placement, is_past=has_passed(repeat, calendar, one, line.today),
-        is_there_now=is_its_date and not row.has_its_own_date,
+        is_there_now=stands_on_its_new_day(
+            placement, answers=row.day, put_on=row.row.put_on,
+            goes_elsewhere=saved.goes_with_its_money(row.row.row_id, one),
+        ),
         by_hand=stays, is_typed=is_typed,
     ):
         return _on_a_new_date(saved, placement, row.due)
-    if not stays and line.is_not_saved_yet(one.day, terms):
+    if not stays and line.is_not_saved_yet(one, repeat):
         return None
-    return _staying(line, saved, row, paycheck if is_its_date else None)
+    return _staying(line, saved, row, placement.period if row.day == one.day else None)
 
 
 def _on_its_dates(
@@ -726,12 +731,12 @@ def _still_to_be_planned(
     for one in occurrences(repeat, calendar, through=CALENDAR_DATE_MAX):
         if one.place_in_line in settled:
             continue
-        terms = repeat.terms_at(one.place_in_line)
-        paycheck = paycheck_of(one.day, calendar, terms.placement)
+        placement = placed_if_saved(repeat, calendar, one)
+        paycheck = placement.period
         last_day = one.day if paycheck is None else paycheck.end_date
         if last_day < line.today or not books_admit(repeat, calendar, one):
             continue
-        if paycheck is None and not line.is_not_saved_yet(one.day, terms):
+        if paycheck is None and not line.is_not_saved_yet(one, repeat):
             continue
         now = (
             on_day(one.day)
@@ -743,9 +748,7 @@ def _still_to_be_planned(
         )
         yield ComingDate(
             place_in_line=one.place_in_line, due_now=now.day if is_due_now else None,
-            left=saved.day_of_one_added(
-                OccurrencePlacement(one.day, one.place_in_line, paycheck),
-            ),
+            left=saved.day_of_one_added(placement),
             paycheck=paycheck,
         )
 

@@ -418,12 +418,13 @@ class TestDueDateGeneration:
     def test_due_date_feb_clamping(self, app, seed_user):
         """fires_on_day=30 clamped to Feb 28 in a non-leap year (2026).
 
-        Custom period covers all of February to ensure Feb 28 falls inside.
+        Custom period covers all of February to ensure Feb 28 falls inside, and runs to Monday,
+        Mar 2, the day the bank takes what is due on that Saturday (step#1253).
         min(30, 28) = 28, so due_date == 2026-02-28.
         """
         with app.app_context():
             period = self._make_custom_period(
-                seed_user, date(2026, 2, 1), date(2026, 2, 28),
+                seed_user, date(2026, 2, 1), date(2026, 3, 2),
             )
             template = self._make_template_with_rule(
                 seed_user, MONTHLY, fires_on_day=30,
@@ -606,17 +607,18 @@ class TestDueDateGeneration:
     # -- Period spanning two months --------------------------------------------
 
     def test_due_date_period_spanning_two_months(self, app, seed_user):
-        """fires_on_day=1, period Jan 17 - Feb 1: due_date is Feb 1, not Jan 1.
+        """fires_on_day=1, period Jan 17 - Feb 2: due_date is Feb 1, not Jan 1.
 
         The period spans two months. Jan 1 is before the period start;
-        Feb 1 is the occurrence the rule places in [Jan 17, Feb 1], and the
+        Feb 1 is the occurrence the rule places in [Jan 17, Feb 2], and the
         row is due on it (plan step R5-a dates a row from its occurrence --
-        it scanned the period's two endpoint months until then).
+        it scanned the period's two endpoint months until then).  It ends on Monday, Feb 2, the
+        day the bank takes what is due on that Sunday (step#1253).
         due_date == 2026-02-01.
         """
         with app.app_context():
             period = self._make_custom_period(
-                seed_user, date(2026, 1, 17), date(2026, 2, 1),
+                seed_user, date(2026, 1, 17), date(2026, 2, 2),
             )
             template = self._make_template_with_rule(
                 seed_user, MONTHLY, fires_on_day=1,

@@ -288,20 +288,19 @@ and nothing in the seam imports it.  ``_resolution`` also holds the
 loan-payment IDENTITY and ruling R-R56's arm since R16-b-2 (``_plan`` reads
 them and ``_loan_figures`` sits above ``_plan``).  ``_memoize`` sits at the
 floor, with ``_assertions``, ``_asset_return``, ``_checked``,
-``_definition_books``, ``_definition_card_days``, ``_definition_closed_days``,
-``_definition_due_dates``, ``_definition_walk``, ``_fold``, ``_least_payment``,
-``_recorded_transfers`` and ``_statements_due`` -- the modules that import no sibling at
-runtime (an AST census of 2026-12-25, on step#1226's branch; ``_definition_closed_days``
-is step#1253's).
+``_definition_books``, ``_definition_card_days``, ``_definition_due_dates``,
+``_definition_walk``, ``_fold``, ``_least_payment``, ``_recorded_transfers`` and
+``_statements_due`` -- the twelve modules that import no sibling at runtime (an
+AST census of 2026-12-25, on step#1226's branch, which added ``_checked``).
 ``_context`` sits at the TOP since task#4520
 (its class docstring says why): it imports ``_card_payment_doors`` (the card
 rule's door its amount basis binds), ``_asset_contributions``, ``_asset_fold``,
 ``_cash_estimate``, ``_cash_fold``, ``_owner_definitions``, ``_plan``,
 ``_resolution`` and ``_unpaid`` (the records its caches hold), ``_memoize``,
 ``_definition_books``, ``_recurrence_memos`` (its mixin, ruling R-BAL146,
-which imports ``_definition_books``, ``_definition_card_days``,
-``_definition_closed_days`` and ``_definition_due_dates``) and ``_loan_memos`` (its
-second mixin, in that ruling's shape since task#5011, which imports ``_memoize``), and no
+which imports ``_definition_books``, ``_definition_card_days`` and
+``_definition_due_dates``) and ``_loan_memos`` (its second mixin, in that
+ruling's shape since task#5011, which imports ``_memoize``), and no
 module of the package imports it at runtime: each names ``BalanceContext`` as
 a type only, and only this package's face, above, imports it to export it.
 ``_memoize_once`` lives in ``_memoize`` (in ``_context`` until
@@ -388,7 +387,6 @@ from ._definition_books import (
     row_books_opened_on,
 )
 from ._definition_card_days import CardRowMemo, definition_card_days
-from ._definition_closed_days import definition_closed_days
 from ._definition_due_dates import definition_due_dates
 from ._memoize import require_scenario
 from ._grid import (
@@ -592,7 +590,6 @@ __all__ = [
     "current_paycheck_contributions",
     "definition_books",
     "definition_card_days",
-    "definition_closed_days",
     "definition_due_dates",
     "empty_grid_view",
     "expenses_paid_from",

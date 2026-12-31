@@ -29,7 +29,7 @@ Services-boundary discipline (``CLAUDE.md`` Architecture): rows and plain values
 answer out; no Flask symbol, no query, no write, and today is handed in.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import cached_property
@@ -55,11 +55,16 @@ from app.services.recurrence import (
     RuleReading,
     books_admit,
     follows_card_due_dates,
+    leaving_day,
     occurrences,
+    placed_if_saved,
 )
 from app.services.rule_day import sits_off_its_rule_day
+from app.services.saved_money_day import is_on_a_card
 from app.utils.by_day import ByDay
 from app.utils.dates import CALENDAR_DATE_MAX
+from app.utils.leftover import EnvelopePaychecks
+from app.utils.money_day import ClosedDays
 
 
 @dataclass(frozen=True)
@@ -78,8 +83,9 @@ class LineDates:
         comes_on: What the save this pass is says of its rows
             (:class:`~app.services.recurrence.RowsComeOn`), or ``None`` for a pass that is no
             save.  Read for the place its date was typed for, whose row moves wherever its
-            owner put it, and for the rows their owner put where they are
-            (:meth:`_day_put_by_hand`).
+            owner put it, for the rows their owner put where they are
+            (:meth:`_day_put_by_hand`), and for the paycheck the schedule had put the others in
+            (:meth:`_goes_with_its_money`).
     """
 
     resolved: ResolvedRecurrence
@@ -156,7 +162,8 @@ class LineDates:
 
         Returns:
             The placement whose date and paycheck it takes.  ``None`` for a row with no
-            place, one already on its place's date, a settled one, one whose new date has passed
+            place, one already where it puts it
+            (:func:`stands_on_its_new_day`), a settled one, one whose new date has passed
             (:func:`has_passed`) or is in no saved paycheck, one kept on a card the rest have
             left (:func:`keeps_its_cards_day`), and one whose owner put it on
             another date or in another paycheck
@@ -173,8 +180,9 @@ class LineDates:
         put_on = self._day_put_by_hand(row)
         if not takes_its_new_day(
             placement, is_past=self._has_passed(placement),
-            is_there_now=row.occurs_on == placement.occurrence and (
-                put_on is None or put_on == placement.occurrence
+            is_there_now=stands_on_its_new_day(
+                placement, answers=row.occurs_on, put_on=put_on,
+                goes_elsewhere=self._goes_with_its_money(row, placement),
             ),
             by_hand=put_on is not None or self._keeps_its_cards_day(
                 row, placement.occurrence,
@@ -186,6 +194,22 @@ class LineDates:
         ):
             return None
         return placement
+
+    def _goes_with_its_money(
+        self, row: Transaction | Transfer, placement: OccurrencePlacement,
+    ) -> bool:
+        """Whether the save this pass is takes *row*'s money out of the paycheck it is in.
+
+        See :func:`goes_with_its_money`.  ``False`` on any other pass, which changes nothing of
+        the day a bill's money leaves.
+        """
+        if self.comes_on is None or self.comes_on.was is None:
+            return False
+        return goes_with_its_money(
+            row, self.resolved, self.calendar,
+            Occurrence(placement.place_in_line, placement.occurrence),
+            was=(self.comes_on.was,),
+        )
 
     def _keeps_its_cards_day(self, row: Transaction | Transfer, day: date) -> bool:
         """Whether *day*, the date *row*'s place has, is another card's than its own.
@@ -388,6 +412,111 @@ def has_passed(
     return occurrence.day < today or not books_admit(resolved, calendar, occurrence)
 
 
+def stands_on_its_new_day(
+    new: OccurrencePlacement, *, answers: date, put_on: date | None, goes_elsewhere: bool,
+) -> bool:
+    """Whether an unpaid row is where *new* puts it already.
+
+    **It is on its date, and what is changing did not take it to another paycheck.**  Which
+    paycheck it sits in does not say so: a bill put in another one by hand, then handed back to
+    its schedule for its price, is its owner's to move still (**ruling#5682**), and one whose
+    "Funded from" is changed alone is not moved either.
+
+    Args:
+        new: The date the row's place has, and the paycheck that funds it.
+        answers: The date the row answers now.
+        put_on: The day it is due where its owner put it there (:func:`day_put_by_hand`), or
+            ``None``.  One carried into the next paycheck and left due the 25th is on that date
+            still, and only another one typed for it moves it.
+        goes_elsewhere: :func:`goes_with_its_money`'s answer.
+    """
+    if answers != new.occurrence:
+        return False
+    if put_on is not None:
+        return put_on == new.occurrence
+    return not goes_elsewhere
+
+
+def goes_with_its_money(
+    row: Transaction | Transfer, now: ResolvedRecurrence, calendar: PayCalendar,
+    one: Occurrence, *, was: Iterable[ResolvedRecurrence],
+) -> bool:
+    """Whether unpaid *row*, which keeps its date, leaves the paycheck its schedule had it in.
+
+    **A bill is in the paycheck its money leaves from** (a Decision on step#1253), so what
+    changes the day the money leaves can change the paycheck and not the date.  $500.00 due on
+    a payday the banks are closed is that paycheck's while it comes out the day after, and the
+    one before it is charged once its owner says the day before.  Putting it on a card or
+    making it an envelope can do the same.
+
+    **What the bank does is all that is compared, by the terms the row was planned under.**
+    "Funded from" changed makes a bill due with a paycheck, which no bank moves, and it takes
+    no saved row to another: one due Sunday, May 10 stays with those due on a weekday.
+
+    **A row that stays on its account when its item goes to another is taken from its own**
+    (:func:`~app.services.definition_accounts.keeps_its_accounts`): $75.00 typed over and kept
+    on checking still waits for the bank, though the item is on a card.
+
+    Args:
+        row: The row, before any write but its owner's answer on which account it is.
+        now: The schedule as it is, or as a save would leave it.
+        calendar: The owner's pay calendar.
+        one: The row's date, and its place in *now*.
+        was: What may have said which paycheck it goes in, until now.
+
+    Returns:
+        ``True`` where the bank takes it on another day than by one of *was*, which puts it in
+        the very paycheck it sits in, and *now* puts it in another.  ``False`` for a row
+        *was* puts anywhere else: its owner put it there.
+    """
+    def sits_where(schedule: ResolvedRecurrence) -> bool:
+        """Whether *schedule* puts the row in the paycheck it is in."""
+        paycheck = placed_if_saved(schedule, calendar, one).period
+        return paycheck is not None and paycheck.period_id == row.pay_period_id
+
+    bank_now = now.closed_days
+    if keeps_its_accounts(row):
+        bank_now = replace(bank_now, on_a_card=ByDay(is_on_a_card(row)))
+    return not sits_where(now) and any(
+        sits_where(before) and leaving_day(before, calendar, one) != leaving_day(
+            replace(before, closed_days=bank_now, envelopes=now.envelopes), calendar, one,
+        )
+        for before in was
+    )
+
+
+def comes_back_with_its_money(
+    row: Transaction | Transfer, now: ResolvedRecurrence, calendar: PayCalendar,
+    one: Occurrence,
+) -> bool:
+    """Whether a row its item's archive hid comes back in another paycheck, on the same date.
+
+    **No edit made while an item is archived reaches its hidden rows**
+    (:mod:`app.routes._unarchive_act`), and none is remembered, so each way its money could
+    have left is asked of the paycheck it sits in: the business day before and the one after.
+    The day it is due, as on a card, is in the paycheck of one of the two.  **One changed by
+    hand comes back where it was.**
+
+    Args:
+        row: The hidden row, unpaid.
+        now: Its schedule as it is, or as a save would leave it.
+        calendar: The owner's pay calendar.
+        one: Its date, and its place in *now*.
+
+    Returns:
+        :func:`goes_with_its_money`'s answer over the two.
+    """
+    return not row.is_override and goes_with_its_money(
+        row, now, calendar, one,
+        was=(
+            replace(
+                now, closed_days=ClosedDays(before=before), envelopes=EnvelopePaychecks(),
+            )
+            for before in (True, False)
+        ),
+    )
+
+
 def takes_its_new_day(
     new: OccurrencePlacement, *, is_past: bool, is_there_now: bool, by_hand: bool,
     is_typed: bool,
@@ -400,13 +529,13 @@ def takes_its_new_day(
     Args:
         new: That date, and the paycheck that funds it.
         is_past: Whether it is one nothing unpaid can be due on (:func:`has_passed`).
-        is_there_now: Whether *new*'s date is the one its row answers and the day it is due.
+        is_there_now: Whether its row is there already (:func:`stands_on_its_new_day`).
         by_hand: Whether its owner put its row where it is (:func:`put_by_hand`), or kept it
             on the card whose day it has (:func:`keeps_its_cards_day`).
         is_typed: Whether the save was given *new*'s date for this very occurrence.
 
     Returns:
-        ``True`` for another day than it has, not passed (**ruling#5204**) and in a
+        ``True`` for another day or paycheck than it has, not passed (**ruling#5204**) and in a
         saved paycheck, unless its owner put the row elsewhere.  **A date typed for it since
         is the later word**: a bill carried into the next paycheck and then typed as due the
         25th is due the 25th (**ruling#5860**), where a later one also moved by hand stays.
@@ -454,11 +583,14 @@ def endless(resolved: ResolvedRecurrence) -> ResolvedRecurrence:
 
 __all__ = [
     "LineDates",
+    "comes_back_with_its_money",
     "day_due",
     "day_put_by_hand",
     "endless",
+    "goes_with_its_money",
     "has_passed",
     "keeps_its_cards_day",
     "put_by_hand",
+    "stands_on_its_new_day",
     "takes_its_new_day",
 ]

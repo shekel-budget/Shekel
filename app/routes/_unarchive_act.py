@@ -35,7 +35,7 @@ from app.models.transfer_template import TransferTemplate
 from app.routes._commit_helpers import StaleConflictContext, handle_stale_conflict
 from app.services import definition_unarchive, recurrence_engine
 from app.services.balance_at import BalanceContext
-from app.services.definition_return import give_up_the_time_archived
+from app.services.definition_return import follow_their_money, give_up_the_time_archived
 from app.services.deleted_occurrences import remember
 from app.utils.balance_predicates import is_projected_clause
 from app.utils.dates import display_today
@@ -161,6 +161,7 @@ def _bring_back(
         template, since, today, ctx=BalanceContext.build(current_user.id), remove=acts.remove,
     )
     acts.put_on_its_accounts(definition_unarchive.hidden_rows_that_follow(template))
+    follow_their_money(template, BalanceContext.build(current_user.id))
     # Read before anything is restored.  The pass that brings the rows into line builds
     # its own.
     scope = definition_unarchive.unarchive_scope_on(

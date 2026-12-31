@@ -216,7 +216,7 @@ class PricedWalk:
     The value :attr:`~._context.BalanceContext.estimates` holds per definition.
 
     Attributes:
-        through: The last OCCURRENCE day priced.
+        through: The last day priced through (:func:`~app.services.recurrence.is_reached`).
         occurrences: Every occurrence through it on a projected paycheck that
             no row answers, ascending, each priced.
     """
@@ -285,7 +285,7 @@ def priced_occurrences(
         definition_key(template): [
             priced
             for priced in ctx.estimates[definition_key(template)].occurrences
-            if priced.unwritten.days.occurrence <= through
+            if priced.unwritten.is_reached(through)
         ]
         for template in templates
     }
@@ -418,7 +418,7 @@ def _loan_payments(
         if payment.unwritten is not None
         and payment.unwritten.key.definition_id == template.id
         and payment.unwritten.paychecks.planned_for.is_projected
-        and payment.unwritten.days.occurrence <= through
+        and payment.unwritten.is_reached(through)
         and stop.admits(payment.unwritten.days.occurrence)
     ]
 
@@ -495,11 +495,10 @@ class EstimatedCashTier:
         its attribution day is inside that paycheck.
 
         **The walk reaches the END of the paycheck holding *last_day*.**  An
-        occurrence is placed on the paycheck containing it or the first one
-        starting on or after it, so its paycheck ends on or after it.  An
-        occurrence attributed by *last_day* is therefore on the paycheck
-        holding *last_day* or an earlier one, and falls on or before that
-        paycheck's end.
+        occurrence attributed by *last_day* is on that paycheck or an earlier
+        one, since its day is inside its paycheck, and a walk through a
+        paycheck's end holds every occurrence of it and of those before it
+        (:func:`~app.services.recurrence.is_reached`).
 
         Args:
             last_day: The last day the reader asks about.
@@ -570,8 +569,8 @@ class EstimatedCashTier:
         read through the same :meth:`_occurrences` and so the same walk
         (:func:`priced_occurrences`).  The walk reaches the end of the
         paycheck holding *last_day*, which covers every occurrence placed on a
-        paycheck whose payday falls by *last_day*: an occurrence is placed on
-        the paycheck containing it or the first one starting on or after it.
+        paycheck whose payday falls by *last_day*
+        (:func:`~app.services.recurrence.is_reached`).
 
         Args:
             last_day: The last day the reader samples.

@@ -44,6 +44,19 @@ class ClosedDays:
     before: bool = False
     on_a_card: ByDay[bool] = ByDay(False)
 
+    def money_day(self, due: date, *, is_envelope: bool, dated_by_a_payday: bool) -> date:
+        """Return the day the money of an occurrence due on *due* moves (:func:`money_day`).
+
+        Args:
+            due: The day its terms give it.
+            is_envelope: See :func:`money_day`, as the next is.
+            dated_by_a_payday: Whether its own terms date it by its paycheck.
+        """
+        return money_day(
+            due, before=self.before, on_a_card=self.on_a_card.on(due),
+            is_envelope=is_envelope, dated_by_a_payday=dated_by_a_payday,
+        )
+
 
 def money_day(
     due: date, *, before: bool, on_a_card: bool, is_envelope: bool, dated_by_a_payday: bool,

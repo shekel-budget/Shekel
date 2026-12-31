@@ -44,6 +44,7 @@ from app.models.transfer import Transfer
 from app.models.transfer_template import TransferTemplate
 from app.services.definition_accounts import MoneyAccounts, accounts_on
 from app.services.pay_calendar import DerivedPeriod
+from app.services.recurrence import is_reached
 from app.services.saved_money_day import money_day_of
 from app.services.transfer_legs import PlanItem, transfer_side_leg
 
@@ -168,6 +169,17 @@ class UnpaidItem:
     def place_in_line(self) -> int | None:
         """Its place in its definition's line, or ``None``."""
         return self.key.place
+
+    def is_reached(self, through: date) -> bool:
+        """Whether a list of its definition's items through *through* holds it.
+
+        :func:`~app.services.recurrence.is_reached`'s answer, for a reader that takes the
+        beginning of a longer list.
+
+        Args:
+            through: The last day asked about.
+        """
+        return is_reached(self.days.occurrence, self.paychecks.planned_for, through)
 
     @property
     def saved_row(self) -> Record:

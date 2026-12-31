@@ -116,7 +116,8 @@ class DefinitionFacts:
             (:func:`~._definition_card_days.definition_card_days`'s answer
             over *books*).
         closed_days: What it says of a due day its bank is closed
-            (:func:`~._definition_closed_days.definition_closed_days`'s answer, step#1253).
+            (:func:`~app.services.definition_closed_days.definition_closed_days`'s answer,
+            step#1253).
     """
 
     books: DefinitionBooks
@@ -140,7 +141,7 @@ def resolved_with_books(
     its task#4849 the days its rows came onto their card, which the
     books compare (:func:`~._definition_card_days.definition_card_days`), and which way its
     money goes when its bank is closed
-    (:func:`~._definition_closed_days.definition_closed_days`).  Two
+    (:func:`~app.services.definition_closed_days.definition_closed_days`).  Two
     callers, one body:
     :meth:`~app.services.balance_at.BalanceContext.resolved_for` memoises it
     for every reader of a definition's occurrences, keyed by exactly these

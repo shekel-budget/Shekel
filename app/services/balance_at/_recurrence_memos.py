@@ -23,6 +23,7 @@ Boundary discipline (``CLAUDE.md``): no Flask symbol, no writes.
 from collections.abc import Iterable
 
 from app.services.definition_accounts import accounts_of
+from app.services.definition_closed_days import definition_closed_days
 from app.services.recurrence import (
     AuthoredLine,
     BooksWalk,
@@ -39,7 +40,6 @@ from ._definition_books import (
     resolved_with_books,
 )
 from ._definition_card_days import definition_card_days
-from ._definition_closed_days import definition_closed_days
 from ._definition_due_dates import definition_due_dates
 
 
@@ -165,7 +165,8 @@ class RecurrenceMemosMixin:
         **And with the days its rows came onto their card** (task#4849;
         the argument is :mod:`._definition_card_days`'), so every reader asks
         the books about the day the card's row is due.  **And with which way its money
-        goes when its bank is closed** (step#1253; :mod:`._definition_closed_days`).
+        goes when its bank is closed** (step#1253;
+        :mod:`~app.services.definition_closed_days`).
 
         Memoised by the line and its :class:`~._definition_books.DefinitionFacts`: two
         definitions stating one line over accounts that open on one day, both envelopes or
@@ -217,7 +218,7 @@ class RecurrenceMemosMixin:
             card_days=definition_card_days(
                 definition, books.opened, self._card_rows, comes_on,
             ),
-            closed_days=definition_closed_days(definition, self._card_rows),
+            closed_days=definition_closed_days(definition, self._card_rows.account),
         )
         key = (line, facts)
         if key not in self._recurrences:

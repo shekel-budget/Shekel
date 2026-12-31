@@ -11,6 +11,11 @@ the 12 shapes ruling R-R6 and plan defect D3 predicted), so it now records the
 FORWARD engine.  What it recorded before is in that commit's diff; a snapshot
 is a record of what shipped, not of what was replaced.
 
+**And at step#1253**, which puts an item in the paycheck its money leaves from:
+415 lines, each due on a weekend or a bank holiday at the end of a paycheck and
+taken on the next day a bank is open, in the paycheck after it.  Each was worked
+out from the calendar alone, before the engine was asked.
+
 **What it captures.**  For each rule SHAPE, the exact answer the engine gives
 to the only two questions it is asked in production:
 

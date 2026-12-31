@@ -54,10 +54,12 @@ from app.services.recurrence import (
     Closing,
     EndBound,
     MonthReading,
+    Occurrence,
     ResolvedRecurrence,
     ResolvedStretch,
     occurrences,
-    place as paycheck_funding,
+    placed,
+    placed_if_saved,
     stored_cadence,
     where_its_repeat_began,
 )
@@ -114,6 +116,11 @@ class LinePlace:
     is_unpaid: bool
     scheduled: date | None
     row: PlaceRow | None = None
+
+    @property
+    def as_occurrence(self) -> Occurrence:
+        """Its number and :attr:`day`, as its schedule's walk names them."""
+        return Occurrence(self.number, self.day)
 
     @property
     def is_held(self) -> bool:
@@ -356,22 +363,19 @@ class DefinitionLine:
             place_in_line=place.number, occurrence=place.day,
         )
 
-    def is_not_saved_yet(self, day: date, repeat: ResolvedStretch) -> bool:
-        """Whether the paycheck funding *day* is one the owner has still to add.
+    def is_not_saved_yet(self, one: Occurrence, repeat: ResolvedRecurrence) -> bool:
+        """Whether the paycheck funding *one* is one the owner has still to add.
 
         Args:
-            day: A date of *repeat*'s.
-            repeat: The terms *day* is planned under, which say which paycheck funds it.
+            one: A date of *repeat*'s, at the place whose terms say which paycheck funds it.
+            repeat: The schedule it is of: the line's, or the one a save would leave.
 
         Returns:
-            ``False`` for a day in a saved paycheck, and for one before the first, which none
+            ``False`` for a date in a saved paycheck, and for one before the first, which none
             will ever hold.
         """
-        calendar = self.ctx.calendar()
-        return (
-            paycheck_funding(day, calendar, repeat.placement) is None
-            and day >= calendar.saved()[0].start_date
-        )
+        paycheck = placed(repeat, self.ctx.calendar(), one).period
+        return paycheck is not None and paycheck.is_projected
 
     def is_not_planned_yet(self, place: LinePlace) -> bool:
         """Whether *place* is still to come in a paycheck not saved yet, so no row holds it.
@@ -387,7 +391,7 @@ class DefinitionLine:
         """
         return (
             place.is_unpaid and place.number not in self.rows
-            and self.is_not_saved_yet(place.day, self.resolved.terms_at(place.number))
+            and self.is_not_saved_yet(place.as_occurrence, self.resolved)
         )
 
     def is_due_now(self, place: LinePlace) -> bool:
@@ -465,10 +469,9 @@ class DefinitionLine:
 
     def _its_paycheck_has_ended(self, place: LinePlace) -> bool:
         """Whether the paycheck that would fund *place*, which no row holds, is over."""
-        paycheck = paycheck_funding(
-            place.day, self.ctx.calendar(),
-            self.resolved.terms_at(place.number).placement,
-        )
+        paycheck = placed_if_saved(
+            self.resolved, self.ctx.calendar(), place.as_occurrence,
+        ).period
         if paycheck is None:
             return place.day < self.today
         return paycheck.end_date < self.today

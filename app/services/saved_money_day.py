@@ -1,5 +1,5 @@
 """
-Shekel Budget App -- The day a SAVED row's money moves
+Shekel Budget App -- The day a SAVED row's money moves, and the paycheck its schedule puts it in
 
 :func:`money_day_of` asks the one rule (:func:`app.utils.money_day.money_day`) of a row: a bill, an
 income or a transfer the database holds.  An occurrence nothing has saved is asked through its
@@ -9,17 +9,29 @@ definition instead (:meth:`~app.services.recurrence.ResolvedRecurrence.money_day
 goes.**  A row its owner moved to another account or another day is on that one, whatever the
 definition says now.
 
-Services-boundary discipline (``CLAUDE.md`` Architecture): a row in, a day out; no query of its
-own, since a row is loaded with its accounts and its definition with its schedule, no write and no
-Flask symbol.
+**Which paycheck its schedule puts it in is its definition's alone to say**
+(:func:`scheduled_paycheck_of`): a row moved to the card by hand is where the schedule put it
+before that.  The walk that places an occurrence nothing has saved asks the same
+(:func:`~app.services.recurrence.placing_day`), so a pass and the row it wrote agree.
+
+Services-boundary discipline (``CLAUDE.md`` Architecture): a row in, a day or a paycheck out; no
+write and no Flask symbol.  A row is loaded with its accounts and its definition with its
+schedule; the second question reads the definition's accounts, by id, for a day the banks are
+closed.
 """
 
 from datetime import date
 
+from app.extensions import db
+from app.models.account import Account
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.account_projection import is_revolving
-from app.services.recurrence import dated_by_a_payday
+from app.services.definition_closed_days import definition_closed_days
+from app.services.pay_calendar import DerivedPeriod, PayCalendar
+from app.services.recurrence import dated_by_a_payday, period_of_occurrence, placing_day
+from app.utils.business_days import bank_day
+from app.utils.leftover import leftover_setting_of
 from app.utils.money_day import money_day
 
 
@@ -61,15 +73,24 @@ def money_day_going(row: Transaction | Transfer, *, before: bool) -> date:
     Raises:
         app.services.recurrence.RecurrenceResolutionError: See :func:`money_day_of`.
     """
-    is_transfer = isinstance(row, Transfer)
     return money_day(
         row.due_date,
         before=before,
-        # A card is refused as a transfer's source, so only the end it reaches can be one.
-        on_a_card=is_revolving(row.to_account if is_transfer else row.account),
-        is_envelope=not is_transfer and row.tracks_purchases,
+        on_a_card=is_on_a_card(row),
+        is_envelope=isinstance(row, Transaction) and row.tracks_purchases,
         dated_by_a_payday=_dated_by_a_payday(row),
     )
+
+
+def is_on_a_card(row: Transaction | Transfer) -> bool:
+    """Return whether *row*'s money is on a card, or goes to one, whatever its item is on.
+
+    A card is refused as a transfer's source, so only the end it reaches can be one.
+
+    Args:
+        row: The row.
+    """
+    return is_revolving(row.to_account if isinstance(row, Transfer) else row.account)
 
 
 def _dated_by_a_payday(row: Transaction | Transfer) -> bool:
@@ -81,10 +102,70 @@ def _dated_by_a_payday(row: Transaction | Transfer) -> bool:
     Args:
         row: A row with a due day.
     """
-    if row.stated_due_date is None:
-        return True
+    return row.stated_due_date is None or _repeats_on_paydays(row)
+
+
+def _repeats_on_paydays(row: Transaction | Transfer) -> bool:
+    """Return whether *row*'s schedule dates it by its paychecks; ``False`` with no schedule."""
     rule = None if row.template is None else row.template.recurrence_rule
     return rule is not None and dated_by_a_payday(rule, row.place_in_line)
 
 
-__all__ = ["money_day_going", "money_day_of"]
+def scheduled_day_of(row: Transaction | Transfer, due: date, calendar: PayCalendar) -> date:
+    """Return the day that says which paycheck *row*'s item is in when it is due *due*.
+
+    :func:`~app.services.recurrence.placing_day` by what its definition says now.
+
+    Args:
+        row: A row of a definition.
+        due: The day its schedule gives it, or gave it.
+        calendar: The owner's pay calendar.
+
+    Returns:
+        The day, *due* itself on any day the banks are open.
+
+    Raises:
+        app.services.recurrence.RecurrenceResolutionError: See :func:`money_day_of`.
+    """
+    if bank_day(due, before=False) == due:
+        return due
+    definition = row.template
+    return placing_day(
+        due, calendar,
+        closed_days=definition_closed_days(
+            definition, lambda account_id: db.session.get(Account, account_id),
+        ),
+        envelopes=leftover_setting_of(definition).envelope_paychecks(),
+        dated_by_a_payday=_repeats_on_paydays(row),
+    )
+
+
+def scheduled_paycheck_of(
+    row: Transaction | Transfer, due: date, calendar: PayCalendar,
+) -> DerivedPeriod | None:
+    """Return the saved paycheck *row*'s schedule puts it in when it is due *due*.
+
+    Args:
+        row: A row of a definition that repeats.
+        due: The date its schedule names it by, its ``occurs_on`` or another its place takes.
+        calendar: The owner's pay calendar.
+
+    Returns:
+        The paycheck, or ``None`` where no saved one is its.
+
+    Raises:
+        app.services.recurrence.RecurrenceResolutionError: See :func:`money_day_of`.
+    """
+    return period_of_occurrence(
+        row.template.recurrence_rule, scheduled_day_of(row, due, calendar), calendar,
+        place_in_line=row.place_in_line,
+    )
+
+
+__all__ = [
+    "is_on_a_card",
+    "money_day_going",
+    "money_day_of",
+    "scheduled_day_of",
+    "scheduled_paycheck_of",
+]

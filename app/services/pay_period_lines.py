@@ -56,10 +56,11 @@ from app.services.recurrence import (
     OccurrencePlacement,
     authored_line,
     occurrences,
-    period_of_occurrence,
     restate_line,
     stored_cadence,
 )
+from app.services.saved_money_day import scheduled_paycheck_of
+from app.utils.business_days import last_closed_day_after
 from app.utils.leftover import LeftoverSetting, leftover_setting_of
 
 
@@ -185,7 +186,7 @@ class LinesPlan:
         for bill in self.bills:
             row, period = bill.row, paychecks[bill.payday]
             if bill.due is None:
-                _follow_the_paycheck(row, period.period_id)
+                follow_the_paycheck(row, period.period_id)
             else:
                 if row.template not in dating:
                     dating[row.template] = RowDating.of(row.template)
@@ -366,7 +367,8 @@ class _MovedDates:
         """
         if _is_owed(row):
             return day == row.occurs_on
-        return self.calendar.period_containing(day).period_id == row.pay_period_id
+        own = scheduled_paycheck_of(row, day, self.calendar)
+        return own is not None and own.period_id == row.pay_period_id
 
 
 def _kept_bills(
@@ -467,7 +469,7 @@ def _kept_bill(
         return None
     return _in_a_saved_paycheck(
         row,
-        period_of_occurrence(rule, due, move.after, place_in_line=row.place_in_line),
+        scheduled_paycheck_of(row, due, move.after),
         due if _is_owed(row) else None,
     )
 
@@ -491,20 +493,33 @@ def _in_a_saved_paycheck(
 
 
 def _dates_through_the_horizon(line: DatedLine) -> dict[int, date]:
-    """Return ``{place: day}`` for *line*'s places in its calendar's saved paychecks."""
+    """Return ``{place: day}`` for *line*'s places in its calendar's saved paychecks.
+
+    With those of any closed days straight after the last, one of which the last can pay
+    (:func:`~app.services.saved_money_day.scheduled_paycheck_of` says which).
+    """
     return {
         occurrence.place_in_line: occurrence.day for occurrence in occurrences(
-            line.resolved, line.calendar, through=line.calendar.horizon(),
+            line.resolved, line.calendar,
+            through=last_closed_day_after(line.calendar.horizon()),
         )
     }
 
 
-def _follow_the_paycheck(row: Transaction | Transfer, pay_period_id: int) -> None:
-    """Put *row* in the paycheck that took its own one's place, and change nothing else."""
+def follow_the_paycheck(row: Transaction | Transfer, pay_period_id: int) -> None:
+    """Put *row* in the paycheck its schedule has it in now, and change nothing else.
+
+    One that took its own one's place on the calendar, or the one its money leaves from since
+    its item was archived (:func:`~app.services.definition_return.follow_their_money`).
+
+    Args:
+        row: The row, which its owner did not move: nothing a move does for one follows.
+        pay_period_id: The paycheck.
+    """
     if isinstance(row, Transfer):
         transfer_service.follow_its_paycheck(row, pay_period_id)
     else:
         row.pay_period_id = pay_period_id
 
 
-__all__ = ["KeptBill", "LinesPlan", "planned"]
+__all__ = ["KeptBill", "LinesPlan", "follow_the_paycheck", "planned"]

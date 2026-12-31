@@ -56,6 +56,11 @@ class Thing(NamedTuple):
             return None
         return ref_cache.itemless_money_kind_member(self.number)
 
+    @property
+    def is_transfer(self) -> bool:
+        """Whether it is a transfer, so each amount of it may be on two accounts at once."""
+        return self.column in (_TRANSFER, _ONE_TRANSFER)
+
 
 class Occurrence(NamedTuple):
     """Which of a thing's occurrences an amount is of.

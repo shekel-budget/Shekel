@@ -12,8 +12,11 @@ as the steps it is made of (:func:`app.services.balance_at.itemized_steps`).  Ta
 other item by item, nothing is left over to explain.
 
 **Checking and its cards are taken together**, so an item planned from checking and bought on
-the card is one item, and a payment from one to the other cancels.  What is left of a card is
-how much more is owed on it than was shown, which is money still in checking::
+the card is one item, and a payment from one to the other cancels.  Each bank dates its own side
+of that payment, and it is one payment: it counts on both on the day it has on checking, or one
+that left checking February 12 and reached the card the 13th would be half in and half out of
+the paycheck between them.  What is left of a card is how much more is owed on it than was shown,
+which checking has not paid::
 
     came to - shown  =  every item's difference  +  how much more is owed on each card
 
@@ -40,7 +43,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from enum import Enum, auto
@@ -173,6 +176,9 @@ class CardDifference:
         shown: Its balance as the forecast showed it for the paycheck's last day: what is owed is
             below zero.  For a card added since, its balance the day the forecast was kept.
         came_to: Its balance that day by today's records, signed the same.
+
+    A payment from checking is in both from the day it is out of checking (the module docstring),
+    so for the days it is on its way less is owed here than on the card's own page.
     """
 
     card: Account
@@ -181,7 +187,7 @@ class CardDifference:
 
     @property
     def more_owed(self) -> Decimal:
-        """How much more is owed on it than was shown, which is money still in checking."""
+        """How much more is owed on it than was shown, which checking has not paid."""
         return self.shown - self.came_to
 
 
@@ -275,21 +281,12 @@ class _Amount(NamedTuple):
     late_after: date
 
 
-class _Kept(NamedTuple):
-    """An account's forecast, and the balance it showed for the paycheck's last day."""
-
-    account: Account
-    forecast: KeptForecast
-    shown: Decimal
-
-
 @dataclass(frozen=True)
 class _Side:
     """One of the accounts compared, as the forecast had it and as it is now.
 
     Attributes:
         account: The account.
-        shown: The balance the forecast showed for the paycheck's last day.
         had_moved: What each thing had moved by the day the forecast was kept.
         planned: Each amount still to come then.
         now: Each amount of its balance today, what it opened with first.
@@ -297,14 +294,17 @@ class _Side:
     """
 
     account: Account
-    shown: Decimal
     had_moved: "dict[Thing, Decimal]"
     planned: "list[_Amount]"
     now: "list[_Amount]"
     names: "dict[Thing, str]"
 
+    def shown(self, ends_on: date) -> Decimal:
+        """Return the balance the forecast showed for *ends_on*."""
+        return sum(self.had_moved.values(), ZERO) + _sum(self.planned, through=ends_on)
+
     def came_to(self, ends_on: date) -> Decimal:
-        """Return the balance the Budget screen shows for *ends_on* today."""
+        """Return its balance on *ends_on* today: for checking, what the Budget screen shows."""
         return _sum(self.now, through=ends_on)
 
 
@@ -353,7 +353,8 @@ def how_close(
         came_to=checking.came_to(ends_on),
         items=_items(ctx.user_id, sides, compared.kept_on, ends_on),
         cards=tuple(
-            CardDifference(card.account, card.shown, card.came_to(ends_on)) for card in cards
+            CardDifference(card.account, card.shown(ends_on), card.came_to(ends_on))
+            for card in cards
         ),
         files_reach=min(
             (
@@ -439,42 +440,72 @@ def _sides(
         kept_on: The day the forecast was kept.
         ends_on: The paycheck's last day.
     """
-    kept = {
-        account.id: _Kept(account, forecast, shown)
-        for account, forecast, shown in db.session.query(
-            Account, KeptForecast, _balance_shown(ends_on),
-        ).join(KeptForecast, KeptForecast.account_id == Account.id)
-        .filter(Account.user_id == ctx.user_id, KeptForecast.kept_on == kept_on)
-        .options(selectinload(KeptForecast.items).selectinload(KeptForecastItem.moves))
-    }
-    cards = {card.id: card for card in cash_flow.members} | {
-        one.account.id: one.account for one in kept.values() if is_revolving(one.account)
-    }
+    cards = {card.id: card for card in cash_flow.members}
+    forecasts = {}
+    for account, forecast in db.session.query(Account, KeptForecast).join(
+        KeptForecast, KeptForecast.account_id == Account.id,
+    ).filter(
+        Account.user_id == ctx.user_id, KeptForecast.kept_on == kept_on,
+    ).options(selectinload(KeptForecast.items).selectinload(KeptForecastItem.moves)):
+        forecasts[account.id] = forecast
+        if is_revolving(account):
+            cards[account.id] = account
     del cards[cash_flow.balance.id]
     leftovers = leftovers_today(ctx.user_id, {
-        thing_kept(item) for one in kept.values() for item in one.forecast.items
+        thing_kept(item) for forecast in forecasts.values() for item in forecast.items
     })
+    amounts_now = {
+        account: amounts for account in (cash_flow.balance, *cards.values())
+        if (amounts := _amounts_now(ctx, account))[0].day <= ends_on
+    }
     sides = [
-        _side(ctx, kept[account.id], leftovers) if account.id in kept
-        else _side_added_since(ctx, account, kept_on)
-        for account in (cash_flow.balance, *cards.values())
+        _side(ctx, account, forecasts[account.id], leftovers, now) if account.id in forecasts
+        else _side_added_since(account, kept_on, now)
+        for account, now in zip(amounts_now, _each_payment_once(amounts_now.values()))
     ]
-    return [side for side in sides if side.now[0].day <= ends_on]
+    return [
+        replace(side, planned=planned)
+        for side, planned in zip(sides, _each_payment_once(side.planned for side in sides))
+    ]
+
+
+def _each_payment_once(accounts: "Iterable[list[_Amount]]") -> "list[list[_Amount]]":
+    """Return each account's amounts, a payment between two of them on the same day on both.
+
+    That is the day it has on the first of them, checking before its cards: what checking came to
+    is the Budget screen's own figure, so its days are the ones that stand.
+
+    Args:
+        accounts: Each account's amounts, checking's first.
+    """
+    days = {}
+
+    def once(amount: _Amount) -> _Amount:
+        """Return *amount*, on the day its payment has on the first account it is of."""
+        if not amount.thing.is_transfer:
+            return amount
+        day = days.setdefault((amount.thing, amount.occurrence), amount.day)
+        return amount._replace(day=day, late_after=day)
+
+    return [[once(amount) for amount in amounts] for amounts in accounts]
 
 
 def _side(
-    ctx: BalanceContext, kept: _Kept, leftovers: "dict[Thing, LeftoverSetting]",
+    ctx: BalanceContext, account: Account, forecast: KeptForecast,
+    leftovers: "dict[Thing, LeftoverSetting]", now: "list[_Amount]",
 ) -> _Side:
     """Return an account as its forecast had it and as it is now.
 
     Args:
         ctx: The owner's read pass.
-        kept: The account and its forecast.
+        account: The account.
+        forecast: Its forecast.
         leftovers: What happens to money left over of each bill and income in the forecasts.
+        now: Each amount of its balance today.
     """
-    recorded_as = _recorded_as(kept.account)
+    recorded_as = _recorded_as(account)
     had_moved, planned = defaultdict(lambda: ZERO), []
-    for item in kept.forecast.items:
+    for item in forecast.items:
         thing = thing_kept(item)
         had_moved[recorded_as.get(thing, thing)] += item.moved
         planned += [
@@ -485,16 +516,15 @@ def _side(
             for move in item.moves
         ]
     return _Side(
-        account=kept.account,
-        shown=kept.shown,
+        account=account,
         had_moved=had_moved,
         planned=planned,
-        now=_amounts_now(ctx, kept.account),
-        names={thing_kept(item): item.name for item in kept.forecast.items},
+        now=now,
+        names={thing_kept(item): item.name for item in forecast.items},
     )
 
 
-def _side_added_since(ctx: BalanceContext, card: Account, kept_on: date) -> _Side:
+def _side_added_since(card: Account, kept_on: date, now: "list[_Amount]") -> _Side:
     """Return a card added since the forecast was kept, which so has none of that day.
 
     It is taken as it stood on *kept_on* by today's records, or as it opened if that was later,
@@ -502,18 +532,16 @@ def _side_added_since(ctx: BalanceContext, card: Account, kept_on: date) -> _Sid
     forecast.
 
     Args:
-        ctx: The owner's read pass.
         card: The card.
         kept_on: The day the forecasts compared were kept.
+        now: Each amount of its balance today, what it opened with first.
     """
-    now = _amounts_now(ctx, card)
     opened, *since = now
     had_moved = defaultdict(lambda: ZERO)
     for amount in (opened, *(one for one in since if one.day <= kept_on)):
         had_moved[amount.thing] += amount.net
     return _Side(
         account=card,
-        shown=sum(had_moved.values(), ZERO),
         had_moved=had_moved,
         planned=[],
         now=now,

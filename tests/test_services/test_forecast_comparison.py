@@ -18,6 +18,7 @@ import pytest
 from app.enums import CardItemKindEnum, ItemlessMoneyEnum, StatusEnum
 from app.extensions import db
 from app.models.account import Account
+from app.services import transfer_service
 from app.services.balance_at import BalanceContext, grid_balance_view
 from app.services.definition_delete import permanently_delete_definition
 from app.services.forecast_comparison import Why, how_close
@@ -31,7 +32,7 @@ from tests._events import bought, paid, reopened
 from tests._kept_forecasts import settings_of, write_down
 from tests._recurring_items import monthly_bill, row_answering
 from tests._statement_rows import an_import
-from tests._test_helpers import add_txn, generate_row_of
+from tests._test_helpers import add_txn, an_entered_day, generate_row_of
 
 _KEPT = date(2026, 1, 17)
 _JAN_20 = date(2026, 1, 20)
@@ -39,6 +40,7 @@ _JAN_21 = date(2026, 1, 21)
 _JAN_29 = date(2026, 1, 29)
 _FEB_10 = date(2026, 2, 10)
 _FEB_12 = date(2026, 2, 12)
+_FEB_13 = date(2026, 2, 13)
 _FEB_15 = date(2026, 2, 15)
 _FEB_26 = date(2026, 2, 26)
 _MAR_1 = date(2026, 3, 1)
@@ -382,6 +384,96 @@ class TestCheckingAndItsCard:
             ItemlessMoneyEnum.CARD_INTEREST: {Why.AMOUNT_OFF: _dollars("-0.21")},
         }
         assert [owed.more_owed for owed in close.cards] == [_dollars("0.21")]
+
+
+def _paid_by_its_banks(payment, left_on, reached_on):
+    """Pay a transfer: out of the one account on *left_on*, and into the other on *reached_on*."""
+    transfer_service.settle_transfer(payment.id, payment.user_id, side_days=(
+        transfer_service.SideDay(payment.from_account_id, an_entered_day(left_on)),
+        transfer_service.SideDay(payment.to_account_id, an_entered_day(reached_on)),
+    ))
+
+
+class TestAPaymentToItsCard:
+    """$400.00 from checking to a card owed $400.00 is one payment, though each bank dates its own.
+
+    The paycheck ends February 12, and checking opened with $1,000.00.  Whether checking has paid
+    the card yet is never a miss, so nothing here counts, whatever day either bank gives it.
+    """
+
+    @staticmethod
+    def _owing_400(seed_user, seed_periods):
+        """A card owed $400.00 since January 3."""
+        card = a_visa(seed_user)
+        post_charge(seed_user, card, seed_periods[0], "400.00", date(2026, 1, 3))
+        return card
+
+    @staticmethod
+    def _off_and_more_owed(seed_user):
+        """How far off checking came and how much more the card is owed, and nothing beside it."""
+        close = _close(seed_user)
+        assert close.items == EMPTY_TUPLE
+        judged = close.judged_by(settings_of(seed_user))
+        assert (judged.apart_from_timing, judged.is_close) == (_dollars("0.00"), True)
+        [owed] = close.cards
+        return close.difference, owed.more_owed
+
+    @pytest.mark.parametrize("is_planned", [True, False])
+    @pytest.mark.parametrize(("banks", "off"), [
+        ((_FEB_12, _FEB_12), "-400.00"),
+        ((_FEB_12, _FEB_13), "-400.00"),
+        ((_FEB_13, _FEB_12), "0.00"),
+        ((_FEB_13, _FEB_13), "0.00"),
+    ])
+    def test_not_planned_by_the_last_day_it_is_paid_early_once_checking_has(
+        self, seed_user, seed_periods, is_planned, banks, off,
+    ):
+        """Planned for February 15, or by nobody: $1,000.00 was shown, and $400.00 owed.
+
+        Out of checking by the 12th, it came to $600.00 with $400.00 less owed.  Out on the 13th,
+        it is as it was shown, though the card has the money a day before.
+        """
+        card = self._owing_400(seed_user, seed_periods)
+        if not is_planned:
+            write_down(seed_user, _KEPT)
+        payment = one_off_payment(seed_user, card, seed_periods[3], "400.00", _FEB_15)
+        if is_planned:
+            write_down(seed_user, _KEPT)
+        _paid_by_its_banks(payment, *banks)
+
+        assert self._off_and_more_owed(seed_user) == (_dollars(off), _dollars(off))
+
+    @pytest.mark.parametrize(("banks", "off"), [
+        ((_FEB_12, _FEB_13), "0.00"),
+        ((_FEB_13, _FEB_12), "400.00"),
+    ])
+    def test_planned_by_the_last_day_it_is_paid_late_until_checking_has(
+        self, seed_user, seed_periods, banks, off,
+    ):
+        """Planned for February 10: $600.00 was shown, and nothing owed.
+
+        Out of checking by the 12th, it is as it was shown.  Out on the 13th, it came to
+        $1,000.00 with $400.00 more owed.
+        """
+        card = self._owing_400(seed_user, seed_periods)
+        payment = one_off_payment(seed_user, card, seed_periods[2], "400.00", _FEB_10)
+        write_down(seed_user, _KEPT)
+        _paid_by_its_banks(payment, *banks)
+
+        assert self._off_and_more_owed(seed_user) == (_dollars(off), _dollars(off))
+
+    def test_a_plan_that_has_two_days_is_one_payment_too(self, seed_user, seed_periods):
+        """Due February 15 and put in the paycheck before: out of checking by the 12th.
+
+        Checking holds it back by the end of its paycheck, and the card counts it from its day.
+        Paid the 12th on both, it came to the $600.00 that was shown.
+        """
+        card = self._owing_400(seed_user, seed_periods)
+        payment = one_off_payment(seed_user, card, seed_periods[2], "400.00", _FEB_15)
+        write_down(seed_user, _KEPT)
+        _paid_by_its_banks(payment, _FEB_12, _FEB_12)
+
+        assert self._off_and_more_owed(seed_user) == (_dollars("0.00"), _dollars("0.00"))
 
 
 @pytest.mark.usefixtures("seed_periods")

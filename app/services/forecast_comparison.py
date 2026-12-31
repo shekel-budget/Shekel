@@ -46,12 +46,13 @@ from decimal import Decimal
 from enum import Enum, auto
 from typing import NamedTuple
 
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import selectinload
 
 from app.enums import CardItemKindEnum, ItemlessMoneyEnum
 from app.extensions import db
 from app.models.account import Account
-from app.models.kept_forecast import KeptForecast, KeptForecastItem
+from app.models.kept_forecast import KeptForecast, KeptForecastItem, KeptForecastMove
 from app.models.user import UserSettings
 from app.services.account_projection import is_revolving
 from app.services.account_resolver import resolve_cash_flow_set
@@ -181,15 +182,26 @@ class Judged:
     is_close: bool
 
 
+class Shown(NamedTuple):
+    """What one forecast showed for a paycheck's last day.
+
+    Attributes:
+        kept_on: The day it was kept.
+        balance: The balance it showed.
+    """
+
+    kept_on: date
+    balance: Decimal
+
+
 @dataclass(frozen=True)
 class HowClose:
     """What Shekel showed for a finished paycheck, what it came to, and what made the difference.
 
     Attributes:
-        kept_on: The day the forecast was kept.
-        is_months_before: Whether that was :data:`MONTHS_BEFORE` months before the paycheck's
-            last day or longer.  Where it was not, none is that old yet, and this is the oldest.
-        shown: The balance the forecast showed for the paycheck's last day.
+        forecasts: What every forecast that speaks for the paycheck's last day showed for it,
+            the oldest first.
+        compared: Which of them it is compared with here.
         came_to: The balance the Budget screen shows for it now.
         items: Each item that came out different, the largest first.
         cards: Each card, in the owner's order.
@@ -198,9 +210,8 @@ class HowClose:
             ever imported for is not waited for.
     """
 
-    kept_on: date
-    is_months_before: bool
-    shown: Decimal
+    forecasts: "tuple[Shown, ...]"
+    compared: Shown
     came_to: Decimal
     items: "tuple[ItemDifference, ...]"
     cards: "tuple[CardDifference, ...]"
@@ -209,7 +220,7 @@ class HowClose:
     @property
     def difference(self) -> Decimal:
         """How much higher it came than was shown: below zero is lower."""
-        return self.came_to - self.shown
+        return self.came_to - self.compared.balance
 
     def judged_by(self, user_settings: UserSettings) -> Judged:
         """Return whether that is close, by the owner's two settings (the module docstring)."""
@@ -242,12 +253,21 @@ class _Amount(NamedTuple):
     late_after: date
 
 
+class _Kept(NamedTuple):
+    """An account's forecast, and the balance it showed for the paycheck's last day."""
+
+    account: Account
+    forecast: KeptForecast
+    shown: Decimal
+
+
 @dataclass(frozen=True)
 class _Side:
     """One of the accounts compared, as the forecast had it and as it is now.
 
     Attributes:
         account: The account.
+        shown: The balance the forecast showed for the paycheck's last day.
         had_moved: What each thing had moved by the day the forecast was kept.
         planned: Each amount still to come then.
         now: Each amount of its balance today, what it opened with first.
@@ -255,14 +275,11 @@ class _Side:
     """
 
     account: Account
+    shown: Decimal
     had_moved: "dict[Thing, Decimal]"
     planned: "list[_Amount]"
     now: "list[_Amount]"
     names: "dict[Thing, str]"
-
-    def shown(self, ends_on: date) -> Decimal:
-        """Return the balance the forecast showed for *ends_on*."""
-        return sum(self.had_moved.values(), ZERO) + _sum(self.planned, through=ends_on)
 
     def came_to(self, ends_on: date) -> Decimal:
         """Return the balance the Budget screen shows for *ends_on* today."""
@@ -271,16 +288,21 @@ class _Side:
 
 def how_close(
     ctx: BalanceContext, user_settings: UserSettings | None, ends_on: date,
+    forecasts_back: int | None = None,
 ) -> HowClose | None:
     """Return how close the paycheck ending on *ends_on* came to what Shekel had shown for it.
 
-    Compared with the last forecast kept :data:`MONTHS_BEFORE` months before that day or longer,
-    or with the oldest where none is that old.
+    Compared with one of the forecasts that speak for that day.  They are counted back from the
+    paycheck, the newest first at 0: one is kept a paycheck, so the same count is the same time
+    ahead for every paycheck, whatever day each payday fell on.  Where the owner picks none, it
+    is the last one kept :data:`MONTHS_BEFORE` months before that day or longer.  Where none is as
+    old as either, it is the oldest.
 
     Args:
         ctx: The owner's read pass, holding no purchase its owner is only trying.
         user_settings: The owner's settings, which name the account the Budget screen opens on.
         ends_on: The last day of a finished paycheck, as the pay schedule has it now.
+        forecasts_back: How many forecasts back from the newest, 0 or more, or ``None``.
 
     Returns:
         The :class:`HowClose`, or ``None`` where no forecast speaks for that day.
@@ -296,45 +318,73 @@ def how_close(
     cash_flow = resolve_cash_flow_set(ctx.user_id, user_settings)
     if cash_flow is None:
         return None
-    long_before = add_months(ends_on, -MONTHS_BEFORE)
-    kept_on = _day_to_compare(cash_flow.balance.id, ends_on, long_before)
-    if kept_on is None:
+    forecasts = _forecasts_for(cash_flow.balance.id, ends_on)
+    if not forecasts:
         return None
-    sides = _sides(ctx, cash_flow, kept_on, ends_on)
+    compared = _one_to_compare(forecasts, ends_on, forecasts_back)
+    sides = _sides(ctx, cash_flow, compared.kept_on, ends_on)
     checking, *cards = sides
     return HowClose(
-        kept_on=kept_on,
-        is_months_before=kept_on <= long_before,
-        shown=checking.shown(ends_on),
+        forecasts=forecasts,
+        compared=compared,
         came_to=checking.came_to(ends_on),
-        items=_items(ctx.user_id, sides, kept_on, ends_on),
+        items=_items(ctx.user_id, sides, compared.kept_on, ends_on),
         cards=tuple(
-            CardDifference(card.account, card.shown(ends_on), card.came_to(ends_on))
-            for card in cards
+            CardDifference(card.account, card.shown, card.came_to(ends_on)) for card in cards
         ),
         is_so_far=not all(_files_reach(side.account.id, ends_on) for side in sides),
     )
 
 
-def _day_to_compare(account_id: int, ends_on: date, long_before: date) -> date | None:
-    """Return the day of the forecast a paycheck ending on *ends_on* is compared with.
+def _balance_shown(ends_on: date) -> "ColumnElement[Decimal]":
+    """Return the balance a :class:`KeptForecast` showed for *ends_on*, as its query reads it.
+
+    What every item had moved by the day the forecast was kept, plus what was still to come by
+    *ends_on* (:mod:`app.models.kept_forecast`).
+    """
+    moved = select(func.sum(KeptForecastItem.moved)).where(
+        KeptForecastItem.forecast_id == KeptForecast.id,
+    ).correlate(KeptForecast)
+    to_come = select(func.coalesce(func.sum(KeptForecastMove.amount), ZERO)).join(
+        KeptForecastItem, KeptForecastItem.id == KeptForecastMove.item_id,
+    ).where(
+        KeptForecastItem.forecast_id == KeptForecast.id, KeptForecastMove.lands_on <= ends_on,
+    ).correlate(KeptForecast)
+    return moved.scalar_subquery() + to_come.scalar_subquery()
+
+
+def _forecasts_for(account_id: int, ends_on: date) -> "tuple[Shown, ...]":
+    """Return what each forecast of an account kept before *ends_on* showed for it, oldest first.
 
     Args:
         account_id: The account the Budget screen opens on.
-        ends_on: The paycheck's last day, which the forecast was kept before and reaches.
-        long_before: The day it was kept on or before, where one was.
-
-    Returns:
-        The newest day by *long_before*, else the oldest there is; ``None`` for no forecast.
+        ends_on: The paycheck's last day.
     """
-    days = [
-        day for (day,) in db.session.query(KeptForecast.kept_on).filter(
-            KeptForecast.account_id == account_id,
-            KeptForecast.kept_on < ends_on,
-            KeptForecast.reaches_to >= ends_on,
-        )
-    ]
-    return max((day for day in days if day <= long_before), default=min(days, default=None))
+    kept = db.session.query(KeptForecast.kept_on, _balance_shown(ends_on)).filter(
+        KeptForecast.account_id == account_id,
+        KeptForecast.kept_on < ends_on,
+        KeptForecast.reaches_to >= ends_on,
+    ).order_by(KeptForecast.kept_on)
+    return tuple(Shown(kept_on, balance) for kept_on, balance in kept)
+
+
+def _one_to_compare(
+    forecasts: "tuple[Shown, ...]", ends_on: date, forecasts_back: int | None,
+) -> Shown:
+    """Return which of *forecasts*, one or more and the oldest first, a paycheck is held up to.
+
+    Args:
+        forecasts: What each showed for the paycheck's last day.
+        ends_on: That day.
+        forecasts_back: How many back from the newest, or ``None`` for the last one kept
+            :data:`MONTHS_BEFORE` months before or longer.
+    """
+    if forecasts_back is None:
+        long_before = add_months(ends_on, -MONTHS_BEFORE)
+        old_enough = [one for one in forecasts if one.kept_on <= long_before]
+    else:
+        old_enough = forecasts[:max(len(forecasts) - forecasts_back, 0)]
+    return old_enough[-1] if old_enough else forecasts[0]
 
 
 def _sides(
@@ -352,78 +402,104 @@ def _sides(
         ends_on: The paycheck's last day.
     """
     kept = {
-        account.id: (account, forecast)
-        for account, forecast in db.session.query(Account, KeptForecast)
-        .join(KeptForecast, KeptForecast.account_id == Account.id)
+        account.id: _Kept(account, forecast, shown)
+        for account, forecast, shown in db.session.query(
+            Account, KeptForecast, _balance_shown(ends_on),
+        ).join(KeptForecast, KeptForecast.account_id == Account.id)
         .filter(Account.user_id == ctx.user_id, KeptForecast.kept_on == kept_on)
         .options(selectinload(KeptForecast.items).selectinload(KeptForecastItem.moves))
     }
     cards = {card.id: card for card in cash_flow.members} | {
-        account.id: account for account, _forecast in kept.values() if is_revolving(account)
+        one.account.id: one.account for one in kept.values() if is_revolving(one.account)
     }
     del cards[cash_flow.balance.id]
     leftovers = leftovers_today(ctx.user_id, {
-        thing_kept(item) for _account, forecast in kept.values() for item in forecast.items
+        thing_kept(item) for one in kept.values() for item in one.forecast.items
     })
     sides = [
-        _side(ctx, account, kept[account.id][1] if account.id in kept else None, kept_on,
-              leftovers)
+        _side(ctx, kept[account.id], leftovers) if account.id in kept
+        else _side_added_since(ctx, account, kept_on)
         for account in (cash_flow.balance, *cards.values())
     ]
     return [side for side in sides if side.now[0].day <= ends_on]
 
 
 def _side(
-    ctx: BalanceContext, account: Account, forecast: KeptForecast | None, kept_on: date,
-    leftovers: "dict[Thing, LeftoverSetting]",
+    ctx: BalanceContext, kept: _Kept, leftovers: "dict[Thing, LeftoverSetting]",
 ) -> _Side:
-    """Return *account* as *forecast* had it and as it is now.
-
-    A card with no forecast was added since.  It is taken as it stood on *kept_on* by today's
-    records, or as it opened if that was later, with nothing planned on it: what was owed before
-    Shekel knew of the card is no miss of the forecast.
+    """Return an account as its forecast had it and as it is now.
 
     Args:
         ctx: The owner's read pass.
-        account: The account.
-        forecast: Its forecast of *kept_on*, or ``None`` for a card added since.
-        kept_on: The day the forecasts compared were kept.
+        kept: The account and its forecast.
         leftovers: What happens to money left over of each bill and income in the forecasts.
     """
-    one_thing = {
-        bill_of(item.id): money_of(_RECORDED_AS[kind])
-        for kind, item in held_items_on(account.id).items() if kind in _RECORDED_AS
-    }
-    now = [
-        _filed(one_thing, _Amount(
-            thing_of(step.of), occurrence_of(step.of), step.day, step.net, late_after=step.day,
-        ))
-        for step in itemized_steps(account, ctx).steps
-    ]
-    had_moved = defaultdict(lambda: ZERO)
-    if forecast is None:
-        opened, *since = now
-        for amount in (opened, *(one for one in since if one.day <= kept_on)):
-            had_moved[amount.thing] += amount.net
-        return _Side(account, had_moved, [], now, {})
-    planned = []
-    for item in forecast.items:
+    recorded_as = _recorded_as(kept.account)
+    had_moved, planned = defaultdict(lambda: ZERO), []
+    for item in kept.forecast.items:
         thing = thing_kept(item)
-        had_moved[one_thing.get(thing, thing)] += item.moved
+        had_moved[recorded_as.get(thing, thing)] += item.moved
         planned += [
-            _filed(one_thing, _Amount(
+            _filed(recorded_as, _Amount(
                 thing, occurrence_kept(move), move.lands_on, move.amount,
                 late_after=_late_after(leftovers.get(thing), move.lands_on, ctx.calendar()),
             ))
             for move in item.moves
         ]
     return _Side(
-        account=account,
+        account=kept.account,
+        shown=kept.shown,
         had_moved=had_moved,
         planned=planned,
-        now=now,
-        names={thing_kept(item): item.name for item in forecast.items},
+        now=_amounts_now(ctx, kept.account),
+        names={thing_kept(item): item.name for item in kept.forecast.items},
     )
+
+
+def _side_added_since(ctx: BalanceContext, card: Account, kept_on: date) -> _Side:
+    """Return a card added since the forecast was kept, which so has none of that day.
+
+    It is taken as it stood on *kept_on* by today's records, or as it opened if that was later,
+    with nothing planned on it: what was owed before Shekel knew of the card is no miss of the
+    forecast.
+
+    Args:
+        ctx: The owner's read pass.
+        card: The card.
+        kept_on: The day the forecasts compared were kept.
+    """
+    now = _amounts_now(ctx, card)
+    opened, *since = now
+    had_moved = defaultdict(lambda: ZERO)
+    for amount in (opened, *(one for one in since if one.day <= kept_on)):
+        had_moved[amount.thing] += amount.net
+    return _Side(
+        account=card,
+        shown=sum(had_moved.values(), ZERO),
+        had_moved=had_moved,
+        planned=[],
+        now=now,
+        names={},
+    )
+
+
+def _amounts_now(ctx: BalanceContext, account: Account) -> "list[_Amount]":
+    """Return each amount of *account*'s balance today, what it opened with first."""
+    recorded_as = _recorded_as(account)
+    return [
+        _filed(recorded_as, _Amount(
+            thing_of(step.of), occurrence_of(step.of), step.day, step.net, late_after=step.day,
+        ))
+        for step in itemized_steps(account, ctx).steps
+    ]
+
+
+def _recorded_as(account: Account) -> "dict[Thing, Thing]":
+    """Return a card's own items for interest and cash back, by the money each records."""
+    return {
+        bill_of(item.id): money_of(_RECORDED_AS[kind])
+        for kind, item in held_items_on(account.id).items() if kind in _RECORDED_AS
+    }
 
 
 def _late_after(leftover: LeftoverSetting | None, day: date, calendar: PayCalendar) -> date:
@@ -448,16 +524,16 @@ def _late_after(leftover: LeftoverSetting | None, day: date, calendar: PayCalend
     return paycheck.end_date
 
 
-def _filed(one_thing: "dict[Thing, Thing]", amount: _Amount) -> _Amount:
+def _filed(recorded_as: "dict[Thing, Thing]", amount: _Amount) -> _Amount:
     """Return *amount*, under the money it is where its item is only where that is recorded.
 
     Args:
-        one_thing: The card's own items, by the money each is (:data:`_RECORDED_AS`).
+        recorded_as: The card's own items, by the money each records (:func:`_recorded_as`).
         amount: The amount.  Such money comes round at no place of its own.
     """
-    if amount.thing not in one_thing:
+    if amount.thing not in recorded_as:
         return amount
-    return amount._replace(thing=one_thing[amount.thing], occurrence=THE_ONLY_ONE)
+    return amount._replace(thing=recorded_as[amount.thing], occurrence=THE_ONLY_ONE)
 
 
 def _items(
@@ -684,6 +760,7 @@ __all__ = [
     "ItemDifference",
     "Judged",
     "MONTHS_BEFORE",
+    "Shown",
     "Why",
     "how_close",
 ]

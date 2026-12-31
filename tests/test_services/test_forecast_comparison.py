@@ -49,12 +49,12 @@ def _dollars(amount):
     return Decimal(amount)
 
 
-def _close(seed_user, ends_on=_FEB_12, as_of=_MAR_1):
+def _close(seed_user, ends_on=_FEB_12, as_of=_MAR_1, forecasts_back=None):
     """How close the paycheck ending *ends_on* came, read on *as_of*, once its parts add up."""
     db.session.commit()
     db.session.expire_all()
     ctx = BalanceContext.build(seed_user["user"].id, as_of=as_of)
-    close = how_close(ctx, settings_of(seed_user), ends_on)
+    close = how_close(ctx, settings_of(seed_user), ends_on, forecasts_back)
     if close is None:
         return None
     [period] = [one for one in ctx.reported_periods() if one.end_date == ends_on]
@@ -75,7 +75,7 @@ def _why(close):
 
 def _shown_and_came(close):
     """What was shown and what it came to."""
-    return close.shown, close.came_to
+    return close.compared.balance, close.came_to
 
 
 def _streaming(seed_user):
@@ -455,24 +455,68 @@ class TestWhetherItWasClose:
 
 @pytest.mark.usefixtures("seed_periods")
 class TestWhichForecast:
-    """The last kept three months before the paycheck ends or longer, else the oldest."""
+    """The last kept three months before the paycheck ends or longer, unless he picks another.
 
-    @pytest.mark.parametrize("ends_on, kept_on, is_months_before", [
+    Counted back from the newest, 0; the oldest where none is as old as was asked.
+    """
+
+    @pytest.mark.parametrize("ends_on, kept_on", [
         # Three months before are January 23, and February 7 to the day.
-        (date(2026, 4, 23), _KEPT, True),
-        (date(2026, 5, 7), date(2026, 2, 7), True),
+        (date(2026, 4, 23), _KEPT),
+        (date(2026, 5, 7), date(2026, 2, 7)),
         # None is as old as December 26 or October 29, so the oldest there is.
-        (date(2026, 3, 26), _KEPT, False),
-        (_JAN_29, _KEPT, False),
+        (date(2026, 3, 26), _KEPT),
+        (_JAN_29, _KEPT),
     ])
-    def test_the_one_compared_with(self, seed_user, ends_on, kept_on, is_months_before):
+    def test_the_one_compared_with(self, seed_user, ends_on, kept_on):
         """Kept January 17, and February 7 and 14, and read on May 21."""
         for day in (_KEPT, date(2026, 2, 7), date(2026, 2, 14)):
             [_kept] = write_down(seed_user, day)
 
         close = _close(seed_user, ends_on, as_of=date(2026, 5, 21))
 
-        assert (close.kept_on, close.is_months_before) == (kept_on, is_months_before)
+        assert close.compared.kept_on == kept_on
+
+    @pytest.mark.parametrize(("forecasts_back", "shown", "why"), [
+        (0, "650.00", {"Paint": {Why.AMOUNT_OFF: Decimal("10.00")}}),
+        (1, "700.00", {"Paint": {Why.ADDED_SINCE: Decimal("-40.00")}}),
+        (2, "1000.00", {
+            "Repairs": {Why.ADDED_SINCE: Decimal("-300.00")},
+            "Paint": {Why.ADDED_SINCE: Decimal("-40.00")},
+        }),
+        # It was never shown four forecasts back, so by the oldest there is.
+        (4, "1000.00", {
+            "Repairs": {Why.ADDED_SINCE: Decimal("-300.00")},
+            "Paint": {Why.ADDED_SINCE: Decimal("-40.00")},
+        }),
+    ])
+    def test_the_plan_came_nearer_with_each_forecast(
+        self, seed_user, seed_periods, forecasts_back, shown, why,
+    ):
+        """The paycheck of February 27 to March 12, in three forecasts, each nearer than the last.
+
+        $1,000.00 on January 17; $700.00 on February 7, once $300.00 of repairs was planned; and
+        $650.00 on February 14, once $50.00 of paint was.  The paint cost $40.00: it came to
+        1,000 - 300 - 40 = $660.00.
+        """
+        paycheck = seed_periods[4]
+        write_down(seed_user, _KEPT)
+        repairs = add_txn(db.session, seed_user, paycheck, "Repairs", "300.00", due_date=_MAR_1)
+        write_down(seed_user, date(2026, 2, 7))
+        paint = add_txn(db.session, seed_user, paycheck, "Paint", "50.00", due_date=_MAR_1)
+        write_down(seed_user, date(2026, 2, 14))
+        paid(repairs, on=_MAR_1)
+        paid(paint, on=_MAR_1, amount=_dollars("40.00"))
+
+        close = _close(seed_user, date(2026, 3, 12), date(2026, 3, 13), forecasts_back)
+
+        assert close.forecasts == (
+            (_KEPT, _dollars("1000.00")),
+            (date(2026, 2, 7), _dollars("700.00")),
+            (date(2026, 2, 14), _dollars("650.00")),
+        )
+        assert _shown_and_came(close) == (_dollars(shown), _dollars("660.00"))
+        assert _why(close) == why
 
     def test_none_speaks_for_a_paycheck_that_had_ended(self, seed_user):
         """The paycheck of January 15 was over before the first was kept."""

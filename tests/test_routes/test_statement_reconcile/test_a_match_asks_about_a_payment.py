@@ -668,7 +668,11 @@ class TestOnThePage:
         assert not is_projected(payment)
 
     def test_an_answer_redraws_nothing(self, client, seed_user, payment):
-        """The list redraws for its boxes and its search alone, which carry the mark."""
+        """The list redraws for its boxes and its search, which carry the mark, and for a pick.
+
+        A pick is of an envelope under ADD or an account under TRANSFER, which say what the
+        card is asking about (ruling#7804): neither is in this pane, so no answer here is one.
+        """
         line = _line(seed_user)
         page = ReconcilePage(client, seed_user["account"]).picks(line, "-200.00")
         start, end = PaneSpan(line.id, page.page).span
@@ -678,8 +682,12 @@ class TestOnThePage:
         assert controls_inside_the_trigger(pane) == {
             f"rows-{line.id}", f"q-{line.id}", answer,
         }
-        for part in pane.split("hx-trigger=\"")[1].split("\"")[0].split(", "):
-            assert part.split("target:")[1].endswith("[data-reprices]")
+        assert [
+            part.split("target:")[1]
+            for part in pane.split("hx-trigger=\"")[1].split("\"")[0].split(", ")
+        ] == ["[data-reprices]", "[type=search][data-reprices]", "[data-rec-pick]"]
+        assert not any("data-rec-pick" in tag.split(">")[0] for tag in pane.split("<input")[1:])
+        assert "<select" not in pane
         # The redraw starts the list at its top, so it brings the row he ticked back.  It listens
         # as it is drawn, and a newer tick stops the read before it (step#7148, its decision of
         # 2026-12-26): held on the card, which no redraw replaces.

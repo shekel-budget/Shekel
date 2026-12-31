@@ -28,6 +28,7 @@ from app.services.cash_ledger import account_opening_fact
 from app.services.money_writer import HandEdit
 from app.services.pay_calendar import calendar_for
 from app.services.statement_match import (
+    CardPicks,
     Consent,
     MatchAsk,
     MatchReach,
@@ -124,7 +125,7 @@ class _AtTheBank(_Asked):
         review = review_set(scope)
         return opened_match(scope, review, MatchAsk(
             subject=review.card_subject(line.id), submitted=self.submitted(line, said=said),
-            query="", reach=MatchReach.EVERY_ROW,
+            query="", reach=MatchReach.EVERY_ROW, picks=CardPicks(),
         ))
 
     def offers_ok(self, line):

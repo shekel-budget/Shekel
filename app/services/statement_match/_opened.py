@@ -14,7 +14,8 @@ row-set half rather than filling a gap R-KA left: that ruling DID settle the
 reach, at the line's own pay period -- *one card is at most 15 rows* -- and
 this is the override rather than an answer to an open question.
 
-The scripted pane opens on the line's own pay period and the
+The scripted pane opens on the line's own pay period, with the rows the card is
+asking about wherever they are planned (ruling#7804, :mod:`._named_rows`), and the
 SEARCH reaches the rest, which is what keeps a 27-card page off finding
 **N-374**; the scriptless render has no search at all, so a period-bounded list
 is a bound the owner cannot widen -- which is the cap **N-374** refused.  The
@@ -108,6 +109,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ._dating import row_days
+from ._named_rows import CardPicks, named_rows
 from ._offers import Correspondence
 from ._panel import MatchCandidates
 from ._preview import preview_hand_build
@@ -136,9 +138,10 @@ class MatchReach(enum.Enum):
     difference is whether the owner can ask a second question.
     """
 
-    #: The line's own pay period, which the SEARCH widens.  What the live
-    #: fragment offers, because it is re-derived on every tick and every
-    #: keystroke and 67 rows a keystroke is the payload **N-374** is about.
+    #: The line's own pay period and the rows the card is asking about
+    #: (ruling#7804), which the SEARCH widens.  What the live fragment offers,
+    #: because it is re-derived on every tick and every keystroke and 67 rows a
+    #: keystroke is the payload **N-374** is about.
     THE_PERIOD = "period"
 
     #: Every unexplained row on the account.  What a render with no search
@@ -451,9 +454,9 @@ class OpenedAsk:
 class MatchAsk:
     """What ONE render asks of one card's MATCH pane.
 
-    A parameter object rather than four more arguments, which is this
+    A parameter object rather than five more arguments, which is this
     project's remedy where a PUBLIC function goes over the argument ceiling --
-    and these four are one cohesive entity: *which card, holding what, and how
+    and these five are one cohesive entity: *which card, holding what, and how
     far it may look*.  The pass it is answered against
     (:class:`~._scope.ReviewScope` and :class:`~._reads.ReviewSet`) is not
     here, because that is a fact about the REQUEST rather than about the ask.
@@ -472,12 +475,17 @@ class MatchAsk:
         reach: How far this render may offer rows (:class:`MatchReach`).
             Ignored while :attr:`query` holds a search, which is over every
             unexplained row on the account whoever asked.
+        picks: What the card's ADD and TRANSFER tabs hold, which says what the
+            card is asking about (:func:`~._named_rows.named_rows`).  **No
+            default**: a pane drawn for no pick lists none of the rows a pick
+            made the card name.
     """
 
     subject: "CardSubject"
     submitted: MatchSubmission
     query: str
     reach: MatchReach
+    picks: CardPicks
 
 
 def opened_match(
@@ -506,20 +514,23 @@ def opened_match(
     # named -- and drops the field itself, so the fence is gone rather than
     # kept.
     submitted = ask.submitted
+    named = frozenset()
     if ask.query.strip():
         offered = candidates.matching(ask.query)
     elif ask.reach is MatchReach.EVERY_ROW:
         offered = candidates.every
     else:
         offered = candidates.in_period
-    shown = {(row.kind, row.row_id) for row in offered}
+        named = named_rows(scope, review, ask.subject.line, ask.picks)
+    shown = named | {(row.kind, row.row_id) for row in offered}
     return OpenedMatch(
         subject=ask.subject,
-        # **The offer UNION the owner's own picks**, walked over ``every`` so
+        # **The offer UNION the owner's own ticks**, walked over ``every`` so
         # one order serves both halves: ``in_period`` and ``matching`` are each
-        # a subsequence of it, so nothing is reordered by being widened.  The
-        # picks are asked of the submission's own ``subjects``, the one
-        # producer of which rows it names.
+        # a subsequence of it, so nothing is reordered by being widened, and a
+        # row the card names that this line may not be matched to is in none
+        # of it.  The ticks are asked of the submission's own ``subjects``, the
+        # one producer of which rows it names.
         rows=tuple(
             row for row in candidates.every
             if (row.kind, row.row_id) in shown

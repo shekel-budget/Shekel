@@ -192,18 +192,21 @@ it where many tests write the same rows, not where a few do.
     place of twelve gave the program 10.8 ms and took 97 s. All measured 2026-12-29. A computer of
     fewer than eight cores, as CI's runners are, leaves none.
   - **The memory is shared by the run.** A worker keeps what it loaded until its run ends, whether
-    it holds a slot or not, so twelve slots bound no memory: on 2026-12-30 six full runs held over
+    it holds a slot or not, so twelve slots bound no memory: on 2026-12-30 six large runs held over
     50 GB, and the kernel killed the databases of all six. So a run takes a place of its size before
     its first worker (`tests/_machine_room.py`), and waits, in the order asked, while none is free.
     Two runs that name up to 750 test functions may be open (about 1,000 tests; 4.3 GB each at the
     most), one that names up to 4,500 (about 6,000 tests; 6 GB) and one that names more (11 GB).
-    Each size has a line of its own, so a small run never waits for a large one. A run in one
-    process, as ten tests or fewer are, takes no place and holds about 0.5 GB.
+    Each size has a line of its own, so a small run never waits for a large one. A run that waits
+    tests the files as they are when its turn comes, with the packages and the database image of
+    when it was started, so its worktree is left alone until it ends. A run in one process, as ten
+    tests or fewer are, takes no place and holds about 0.5 GB.
   - **Six full runs started together, measured 2026-12-31** with a release's rehearsal and other
     sessions at work. The first passed 32,261 tests in 29 minutes and held 10.9 GB at the most. The
     other five waited at 0.3 GB each, naming it, and the next began by itself within half a minute
-    of its end. All six never held more than 12.6 GB, the computer always had 16 GB available, and
-    the kernel killed nothing. A run of 91 tests started beside them did not wait, and took 35 s.
+    of its end; the trial was stopped there, the other four still waiting. Until then all six never
+    held more than 12.6 GB, the computer always had 16 GB available, and the kernel killed nothing.
+    A run of 91 tests started beside them did not wait, and took 35 s.
   - **What a full run's worker holds**, measured 2026-12-31: 157 MB once the app is loaded, 505 once
     it has collected 32,234 tests, and 750 to 810 at the end. That last growth is SQLAlchemy's cache
     of compiled statements. A smaller one is no saving: 100 statements in place of 500 gave back 45
@@ -214,12 +217,13 @@ it where many tests write the same rows, not where a few do.
     tests together held 23 GB at the most, against 75.
   - **A run whose database goes away stops and says so last** (`tests/_lost_database.py`). A server
     that loses one process to the kernel closes every connection, and a worker never opens its own
-    again, so such a run printed an error for each test left, up to 25,000, and no totals. Now each
-    worker stops at its first failure with the server gone, and below pytest's totals the run's last
-    line says there is no result and to run it again, with exit code 2. Tried 2026-12-31 on a run of
-    1,045 tests in twelve workers: with one of its database's processes killed partway it ended in 8
-    seconds, and in 5 with the whole container killed partway, as the workers started, or while the
-    run waited its turn. A run whose tests had all passed by then keeps its result.
+    again, so such a run failed each test left: one printed 25,358 lines of errors. Now each worker
+    stops at its first failure with the server gone, and one that cannot start for want of a server
+    is tried again for some seconds. Below pytest's totals the run's last line says there is no
+    result and to run it again, with exit code 2. Tried 2026-12-31 on a run of 1,045 tests in twelve
+    workers: with one of its database's processes killed partway it ended in 8 seconds, and in 5
+    with the whole container killed partway, as the workers started, or while the run waited its
+    turn. A run whose tests had all passed by then keeps its result.
   - The wrapper names the other runs it can see, with their folders. A tree from before the slots or
     the sizes takes none, and runs beside the others.
 

@@ -55,10 +55,11 @@ Must-knows for the test suite. Full standards: `docs/testing-standards.md`
   longer, and the wait for a slot is no part of a test's time limit.
 - **Few runs of each size are open at once, and the suite sees to that itself** (step#7843): two
   that name up to 750 test functions, one up to 4,500 and one larger, since the memory holds no more
-  (`tests/_machine_room.py`). A run past that waits before its first worker, prints whom it waits
-  for and starts by itself. It waits for runs of its own size alone, so a small run never waits for
-  a large one to end. A full run may so take the time of the one before it too: start it in the
-  background. **Do not hold a run back for a peer's, and do not lower `-n` for one.** A run
+  (`tests/_machine_room.py`). A run past that waits before its first worker, names those that are
+  open and starts by itself. It waits for runs of its own size alone, so a small run never waits for
+  a large one to end. A full run may so take the time of each before it too: start it in the
+  background, and **leave the worktree's files alone until it ends**, since it tests them as they
+  are when its turn comes. **Do not hold a run back for a peer's, and do not lower `-n` for one.** A run
   starts one worker for each 10 tests it names (`tests/_worker_count.py`), so no `-n` is needed
   either. The wrapper names the other runs it can see, by their folder. Two runs share nothing
   else: each has a cluster of its own. **The computer's first two cores are left to Josh's own

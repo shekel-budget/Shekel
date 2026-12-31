@@ -5,6 +5,8 @@ takes one before a run's first worker starts.  Each case uses a folder of its ow
 computer's, so none waits on another session's run.
 """
 
+import os
+import re
 import threading
 import time
 from contextlib import ExitStack
@@ -106,32 +108,46 @@ class TestThePlaces:
     ) -> None:
         """The next in line names the run that holds the place, and so does the one behind it.
 
-        Each says once more when its turn came.
+        It is named alone, though another held the place before it.  Each that waits says once
+        more when its turn came.
         """
+        holder = f"{REPO_ROOT.name} (pid {os.getpid()})"
+        take_room(_LARGE, tmp_path / "slots").close()
         with take_room(_LARGE, tmp_path / "slots") as place:
             assert capsys.readouterr().err == ""
             asking = [_asking(_LARGE, tmp_path / "slots") for _ in range(2)]
             waiting = _said(capsys, 2)
-            holder = Path(place.name).read_text(encoding="utf-8")
+            assert Path(place.name).read_text(encoding="utf-8") == holder
         for thread, taken in asking:
             assert taken.wait(10)
             thread.join(10)
 
-        assert holder.startswith(f"{REPO_ROOT.name} (pid ")
         assert waiting == 2 * [
-            "[tests] This run waits its turn, and starts by itself. It is a large run (each holds "
-            f"up to 11 GB of memory), and 1 may be open at once. Open now: {holder}. Runs of "
-            "another size have a line of their own."
+            "[tests] This run waits its turn, and starts by itself. Leave this worktree's files "
+            "alone until it ends: it tests them as they are when its turn comes. It is a large "
+            "run (each holds up to 11 GB of memory), and 1 may be open at once. Open now: "
+            f"{holder}. Runs of its size that asked before it go first; those of another size "
+            "have a line of their own."
         ]
-        assert _said(capsys, 2) == 2 * ["[tests] Its turn came after 0.0 minutes."]
+        came = _said(capsys, 2)
+        assert len(came) == 2
+        assert all(
+            re.fullmatch(r"\[tests\] Its turn came after \d+\.\d minutes\.", line) for line in came
+        )
 
 
 class TestTheSuiteTakesOne:
     """A run's first process takes a place of the run's size as xdist is about to start workers."""
 
-    def test_the_hook_takes_a_place_and_keeps_it(self, monkeypatch, tmp_path: Path) -> None:
-        """A run of eleven tests holds one of the two small places, so a third small one waits."""
-        _file_of(tmp_path / "test_it.py", 11)
+    @pytest.mark.parametrize(
+        ("tests", "size"), [(11, _SMALL), (751, _MIDDLE), (4_501, _LARGE)],
+        ids=lambda value: value.name if isinstance(value, Size) else str(value),
+    )
+    def test_the_hook_takes_a_place_of_the_runs_size_and_keeps_it(
+        self, monkeypatch, tmp_path: Path, tests: int, size: Size,
+    ) -> None:
+        """With every other place of that size held too, one more run of it waits."""
+        _file_of(tmp_path / "test_it.py", tests)
         monkeypatch.setattr(conftest, "_SLOTS", tmp_path / "slots")
         config = SimpleNamespace(
             args=["test_it.py"], invocation_params=SimpleNamespace(dir=tmp_path),
@@ -140,9 +156,12 @@ class TestTheSuiteTakesOne:
 
         conftest.pytest_xdist_setupnodes(config)
 
-        with take_room(_SMALL, tmp_path / "slots"):
-            thread, taken = _asking(_SMALL, tmp_path / "slots")
+        with ExitStack() as held:
+            for _ in range(size.at_once - 1):
+                held.enter_context(take_room(size, tmp_path / "slots"))
+            thread, taken = _asking(size, tmp_path / "slots")
             assert not taken.wait(0.2)
+            del config  # the place goes with it
         assert taken.wait(10)
         thread.join(10)
 

@@ -2,9 +2,10 @@
 
 When the computer runs out of memory the kernel kills one process of a run's PostgreSQL, and the
 server then closes every connection it holds.  A worker never opens its one admin connection again
-(:mod:`tests._worker_database`), so each test after that is an error: on 2026-12-30 six runs
-printed up to 25,000 of them, started new workers in place of the old, and ended in a traceback
-with no totals.  Nothing said the code was not at fault.
+(:mod:`tests._worker_database`), so each test after that is an error.  Of the runs lost so on
+2026-12-30 one printed 25,358 lines of errors, and another ended in a traceback with no totals,
+xdist having started a new worker in place of one that had ended.  None said that the code was not
+at fault.
 
 :class:`LostDatabase` is the plugin that ends such a run, registered by ``tests/conftest.py`` in
 every process of it.  It asks the connection each time a test fails, so a run stops at the first

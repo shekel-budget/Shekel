@@ -2,7 +2,7 @@
 
 A run's workers load what it names and keep it until the run ends, so what a run holds is
 memory, and the slots (:mod:`tests._machine_slots`) share out only the processors.  On
-2026-12-30 six full runs were open: twelve of their 72 workers could work at a time, all 72 held
+2026-12-30 six large runs were open: twelve of their 72 workers could work at a time, all 72 held
 their 400 to 820 MB, and the kernel killed the databases of all six.
 
 So a run takes a place before it starts its first worker, and its first process holds it until
@@ -13,7 +13,12 @@ dies, however it dies, has given it back.
 **Each size has a line of its own**, so a run never waits for a larger one to end.  Together the
 sizes below hold about 26 GB at their most, and sessions that wait or run ten tests about 0.5 each.
 The computer has about 70 GB with its compressed swap.  The desktop, the containers and the
-sessions take 16 of it, CI up to 18.5 and a release rehearsal up to 8.
+sessions take 16 of it, CI up to 18.5 and a release rehearsal up to 8.  All of these at their most
+in the same minute are about 1 GB too many, and a run that then loses its database says so
+(:mod:`tests._lost_database`).
+
+**A run that waits has read none of the tests or the app yet**: its workers read them once its turn
+comes, so it tests the files as they are then, and it says to leave them alone.
 
 **What takes no place**: a run in one process, as one of ten tests or fewer is, and one that only
 collects.  A place is taken before any slot, so no process waits for one while it holds the other.
@@ -42,7 +47,7 @@ class Size:
         most_tests: The most test functions such a run names; a parametrized test is one of
             them, so the tests that run are about a third more.
         at_once: How many such runs may be open at once.
-        gigabytes: The most memory one held at its end, its database included.
+        gigabytes: What one held at its end, its database included, rounded up.
     """
 
     name: str
@@ -91,9 +96,11 @@ def take_room(size: Size, folder: Path) -> IO[bytes]:
     def say_so() -> None:
         waited.append(True)
         _say(
-            f"This run waits its turn, and starts by itself. It is a {size.name} run (each holds "
-            f"up to {size.gigabytes:g} GB of memory), and {size.at_once} may be open at once. "
-            f"Open now: {_holders(line, size)}. Runs of another size have a line of their own."
+            "This run waits its turn, and starts by itself. Leave this worktree's files alone "
+            "until it ends: it tests them as they are when its turn comes. It is a "
+            f"{size.name} run (each holds up to {size.gigabytes:g} GB of memory), and "
+            f"{size.at_once} may be open at once. Open now: {_holders(line, size)}. Runs of its "
+            "size that asked before it go first; those of another size have a line of their own."
         )
 
     place = take_slot(line, size.at_once, say_so)
@@ -108,8 +115,8 @@ def take_room(size: Size, folder: Path) -> IO[bytes]:
 def _holders(line: Path, size: Size) -> str:
     """Name the runs that hold the places of *line*: what each wrote in the one it took.
 
-    Read by a run that has found none free, so the last to write in a place holds it.  One may
-    not have written yet.
+    Read by a run that has found none free, or another run looking first.  So the last to write
+    in a place holds it, or has just ended, and one may not have written yet.
     """
     written = [
         file.read_text(encoding="utf-8") if file.exists() else ""

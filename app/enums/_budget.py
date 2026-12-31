@@ -329,6 +329,9 @@ class ItemlessMoneyEnum(enum.Enum):
     With an item for everything else, these are all a balance is made of
     (:class:`app.services.balance_at.ItemizedSteps`).  Interest and cash back that ARE
     recorded are the card's own items' (:class:`CardItemKindEnum`).
+
+    Values match ``ref.itemless_money_kinds.name``, the catalogue behind
+    ``budget.kept_forecast_items.money_kind_id``.
     """
 
     OPENING = "opening"

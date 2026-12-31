@@ -1,7 +1,7 @@
 // What the open window's form does before a press is sent: opens and shuts the parts folded
 // away in it, follows the amount and the account typed, shows the box the browser refuses,
-// holds a press that has nowhere to put a day typed for a payment, and keeps what is typed
-// around a purchase.
+// holds a press that has nowhere to put a day or an account given for a payment, and keeps
+// what is typed around a purchase.
 //
 // The window itself, and what becomes of a press once sent, are item_window.js's.
 
@@ -39,6 +39,16 @@ document.addEventListener('input', function(e) {
     only.hidden = Number(e.target.value) === Number(e.target.defaultValue);
 });
 
+// What closing an envelope records or gives back is said of its plan as drawn, so it is not
+// said while another is typed: a close pressed then goes by the one typed.
+document.addEventListener('input', function(e) {
+    if (!e.target.matches('[data-planned]')) return;
+    const another = Number(e.target.value) !== Number(e.target.defaultValue);
+    activePopover.querySelectorAll('[data-of-the-plan]').forEach(function(said) {
+        said.hidden = another;
+    });
+});
+
 // The green button names the account picked: "Paid from Savings".
 document.addEventListener('change', function(e) {
     if (!e.target.matches('[data-tender]')) return;
@@ -57,21 +67,26 @@ document.addEventListener('invalid', function(e) {
     if (part && part.hidden) showFold(part, true);
 }, true);
 
-// A day changed for the payment has nowhere to go in a press that makes none, a Save or a
-// Move (step#5160).  The server refuses that press, and a refusal closes the window with
-// every other box typed in it: the browser holds the press here instead, pointing at the
-// day in the server's words.  Every press is judged again, so Paid, or the day put back,
-// goes through.  Capture on "click": Enter clicks the form's first submit, and the browser
-// checks the boxes only after the click.
+/** Whether a payment's day or account is another than the one drawn. */
+function isAnother(box) {
+    if (box.matches('select')) return !box.selectedOptions[0].defaultSelected;
+    return box.value !== '' && box.value !== box.defaultValue;
+}
+
+// A day or an account changed for the payment has nowhere to go in a press that makes none,
+// a Save or a Move (step#5160).  The server refuses that press, and a refusal closes the
+// window with every other box typed in it: the browser holds the press here instead,
+// pointing at the box in the server's words.  Every press is judged again, so Paid, or the
+// box put back, goes through.  Capture on "click": Enter clicks the form's first submit, and
+// the browser checks the boxes only after the click.
 document.addEventListener('click', function(e) {
     const button = e.target.closest('button[type="submit"]');
     if (!button || !button.form || !activePopover || !activePopover.contains(button)) return;
-    const day = button.form.elements.moved_on;
-    if (!day) return;
-    const changed = day.value !== '' && day.value !== day.form.elements.moved_on_as_rendered.value;
     const pays = button.name === 'act'
         || button.form.querySelector('[data-marks-paid]:checked') !== null;
-    day.setCustomValidity(changed && !pays ? day.dataset.unpaidSays : '');
+    button.form.querySelectorAll('[data-unpaid-says]').forEach(function(box) {
+        box.setCustomValidity(isAnother(box) && !pays ? box.dataset.unpaidSays : '');
+    });
 }, true);
 
 // --- An envelope's purchases (templates/item_window/_purchases.html) ---

@@ -38,7 +38,7 @@ from app.services.planned_and_spent import PlannedAndSpent
 from app.services.status_seam import UndoAct, cancel_refusal, undo_act
 from app.services.transaction_service import credit_offered
 from app.services.unplanned_paycheck import UnplannedPaycheck
-from app.utils.balance_predicates import is_cancelled, is_projected
+from app.utils.balance_predicates import is_cancelled
 from app.utils.money import money_text
 
 
@@ -130,11 +130,6 @@ class ItemActs:
     def main(self) -> ItemAct | None:
         """The act the item was opened for, or ``None`` where there is none to offer."""
         return next(iter(self._at(ActPlace.MAIN)), None)
-
-    @property
-    def second(self) -> tuple[ItemAct, ...]:
-        """What stands under the main act."""
-        return self._at(ActPlace.SECOND)
 
     @property
     def foot(self) -> tuple[ItemAct, ...]:
@@ -304,40 +299,6 @@ def transfer_acts(xfer: Transfer, reads: TransferReads) -> ItemActs:
             _skip(xfer), *_transfer_repeat(xfer),
         )
     return ItemActs(acts)
-
-
-def companion_acts(
-    txn: Transaction, *, holds_purchases: bool, reopen_refusals: dict[int, str | None],
-) -> ItemActs:
-    """Return what a companion can do with a row of theirs, each in the words they have.
-
-    The names are the ones picked for that page (ruling#7345, ruling#7349, step#7082),
-    which the owner's window left as they were.
-
-    Args:
-        txn: The row their card is drawn for.
-        holds_purchases: Whether anything is bought under it.
-        reopen_refusals: Why each closed row is not theirs to open again, or ``None``
-            where it is (``transaction_service.companion_reopen_refusals``).
-
-    Returns:
-        The :class:`ItemActs`: one act, or none for a cancelled row.
-    """
-    if is_projected(txn):
-        if txn.tracks_purchases:
-            act = ItemAct(
-                ActKey.CLOSE, ActPlace.FOOT,
-                "Close this envelope" if holds_purchases else "All spent, nothing to list",
-            )
-        else:
-            act = ItemAct(ActKey.PAY, ActPlace.MAIN, "Mark Paid")
-        return ItemActs((act,))
-    if txn.id in reopen_refusals:
-        return ItemActs((ItemAct(
-            ActKey.UNDO, ActPlace.FOOT, "Undo, open it again",
-            why_not=_why(reopen_refusals[txn.id]),
-        ),))
-    return ItemActs(())
 
 
 #: Everything the item says of itself opens to be changed.

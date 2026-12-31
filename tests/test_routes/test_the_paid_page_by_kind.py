@@ -309,8 +309,8 @@ class TestWhatAnEnvelopeSays:
         next_payday = derived_span(seed_periods_today[NOW + 1]).start_date
         assert button.question == (
             f"{_REOPEN} The $48.80 it carried into the "
-            f"{next_payday.strftime('%b %-d')} paycheck comes out of that paycheck. Marking "
-            "it paid again does not put it back; carrying it forward again does."
+            f"{next_payday.strftime('%b %-d')} paycheck comes out of that paycheck. Closing "
+            "it again does not put it back; carrying it forward again does."
         )
 
         assert button.press(auth_client).status_code == 200

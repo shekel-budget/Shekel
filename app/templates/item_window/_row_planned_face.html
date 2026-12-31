@@ -56,7 +56,7 @@
   {% endcall %}
   {% if picks_account %}
   {% call field("tender-" ~ txn.id, 'Into' if txn.is_income else 'From') %}
-  {{ account_picker("tender-" ~ txn.id, tender_accounts, tender_account_id) }}
+  {{ account_picker("tender-" ~ txn.id, tender_accounts, tender_account_id, changed_account_records_nothing) }}
   {% endcall %}
   {% endif %}
 </div>

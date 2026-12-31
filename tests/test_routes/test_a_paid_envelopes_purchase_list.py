@@ -337,7 +337,7 @@ class TestReopenSaysWhatItUndoes:
             assert self._button(auth_client, source).question == (
                 "Reopen Groceries? Its 1 purchase stays, and the $442.04 left of its "
                 f"budget is held back again. The $442.04 it carried into the {payday} "
-                "paycheck comes out of that paycheck. Marking it paid again does not "
+                "paycheck comes out of that paycheck. Closing it again does not "
                 "put it back; carrying it forward again does."
             )
             assert self._button(auth_client, target) is None, "CONTROL: it is not paid"

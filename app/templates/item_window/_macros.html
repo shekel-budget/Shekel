@@ -53,10 +53,12 @@
 
 {#- **The account a payment moves through** (ruling **R-CC15**, ruling#3227): the row's own,
     then every other it may name.  The one drawn chosen is always listed, so an untouched
-    save is the echo the door drops.  `locked_by`: the id of the note that says a bank line
-    fills it, or none. -#}
-{% macro account_picker(box_id, accounts, chosen, locked_by=none) %}
+    save is the echo the door drops.  Another picked for an item not yet paid holds a press
+    that records nothing, in the words of `nothing_to_record`, as a day changed does.
+    `locked_by`: the id of the note that says a bank line fills it, or none. -#}
+{% macro account_picker(box_id, accounts, chosen, nothing_to_record=none, locked_by=none) %}
 <select name="tender_account_id" id="{{ box_id }}" data-tender
+        {%- if nothing_to_record %} data-unpaid-says="{{ nothing_to_record }}"{% endif %}
         {%- if locked_by %} class="form-select form-select-sm bank-locked" disabled aria-describedby="{{ locked_by }}"
         {%- else %} class="form-select form-select-sm"{% endif %}>
   {% for account in accounts|sort(attribute='name') %}

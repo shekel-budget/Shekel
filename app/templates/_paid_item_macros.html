@@ -31,7 +31,7 @@ Undo this {{ 'deposit' if txn.is_income else 'payment' }}?
 {%- else %} {{ txn.name }} was closed at $0.00, and it
 {%- endif %} is waiting to be {{ again }} again at its planned {{ money(planned) }}.
 {%- endif %}
-{%- if carry %} The {{ money(carry.amount) }} it carried into the {{ carry.target.pay_period.start_date.strftime('%b %-d') }} paycheck comes out of that paycheck. Marking it paid again does not put it back; carrying it forward again does.
+{%- if carry %} The {{ money(carry.amount) }} it carried into the {{ carry.target.pay_period.start_date.strftime('%b %-d') }} paycheck comes out of that paycheck. Closing it again does not put it back; carrying it forward again does.
 {%- endif %}
 {%- if left_in_credit and left_in_credit.by_an_undo %} {{ left_in_credit.card.name }} will be {{ money(left_in_credit.figure) }} in credit.
 {%- endif %}

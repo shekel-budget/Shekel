@@ -186,13 +186,14 @@ def reject_tender_without_settled_status(
     :func:`reject_figure_without_settled_status`'s twin for the record's third
     fact (plan step ``credit_card:CC-5-3``): the account a payment moved
     through is a statement about money that MOVED, so beside a status under
-    which nothing moves it has nothing to record.  A FORM never reaches it --
-    :func:`~app.services.status_seam.tender_for_status` drops an untouched
-    picker on the way OUT of the settled band, ruling **R-EG**'s argument
-    applied to the tender -- so what lands here is a submission asserting
-    both facts on purpose: "it was paid from the card" and "it did not
+    which nothing moves it has nothing to record.  An untouched picker never
+    reaches it (:func:`~app.services.status_seam.tender_for_status` drops one),
+    so what lands here is a submission asserting
+    both facts on purpose: "it was paid from Savings" and "it did not
     move".  Refused rather than dropped, for the reason the figure's twin
     gives: a silently discarded field is how a user's stated fact vanishes.
+    The item's window holds such a press before it is sent
+    (``static/js/popup_form.js``), so nothing else typed there is lost.
 
     A ``Transaction`` alone: a transfer's money moves on its legs, and the
     transfer service names each leg's account itself.
@@ -210,10 +211,18 @@ def reject_tender_without_settled_status(
     """
     if new_status_id in settled_status_ids():
         return
-    raise ValidationError(
-        f"{row.name} is not settling, so a 'Paid from' account has "
-        "nothing to record: it states which account the money MOVED through. "
-        "Mark it paid to record the payment, or leave the account as it was."
+    raise ValidationError(changed_account_records_nothing(row.name))
+
+
+def changed_account_records_nothing(name: str) -> str:
+    """Return the sentence for another account picked beside a press that records no payment.
+
+    Args:
+        name: The item's.
+    """
+    return (
+        f"{name} is not being marked paid, so the new account has nothing to record. Mark it "
+        "paid to record the payment there, or put the account back as it was."
     )
 
 

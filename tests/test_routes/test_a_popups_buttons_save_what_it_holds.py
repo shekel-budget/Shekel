@@ -265,10 +265,10 @@ class TestCreditOnABill:
         )
 
     def test_every_other_box_is_saved_too(self, auth_client, seed_user, bought, visa):
-        """The note, due date, name, category and companion tick, in the one press.
+        """The note, due date, name, category and companion tick; the card's day is as said.
 
-        The due date is moved to yesterday, so that is the day it goes on the card: a late
-        bill goes on its due day, whichever the press leaves it with (step#7758).
+        The due date is moved to yesterday and the card's day left at three days ago, the day
+        the window says it takes.
         """
         due = display_today() - timedelta(days=1)
         rent = seed_user["categories"]["Rent"]
@@ -282,7 +282,8 @@ class TestCreditOnABill:
 
         assert response.status_code == 200
         assert recorded(bought.id) == (
-            _id(StatusEnum.DONE), Decimal("50.00"), visa.id, due,
+            _id(StatusEnum.DONE), Decimal("50.00"), visa.id,
+            display_today() - timedelta(days=3),
         )
         row = _stored(Transaction, bought.id)
         assert (row.notes, row.due_date, row.name, row.category_id) == (

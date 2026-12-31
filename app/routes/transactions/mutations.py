@@ -309,6 +309,12 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
     # For the message that says what the press did (step#7758): asked before any write too.
     before = ItemBefore.read(txn)
 
+    # And the day a card takes the row on where none is typed: the one its window names, which
+    # a due date typed in the same press does not change.
+    card_day = None if asked.credit is None else (
+        asked.credit.day or transaction_service.credit_day(txn)
+    )
+
     # **The three excepts cover the WHOLE tail, commit included, and they were
     # split by the order the phases were written in rather than by a
     # decision** -- the same unification :func:`mark_done_regular` records.
@@ -357,8 +363,7 @@ def _apply_regular_update(txn, data, *, target_period, asked: Asked):
                 return refusal
             if asked.credit is not None:
                 transaction_service.mark_as_credit(
-                    txn, card_account_id=asked.credit.card_account_id,
-                    day=asked.credit.day,
+                    txn, card_account_id=asked.credit.card_account_id, day=card_day,
                 )
             elif not (asked.undoes or unlocks):
                 _apply_status(txn, data, new_status_id)

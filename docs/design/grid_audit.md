@@ -392,9 +392,12 @@ a panel at the right, which would hide about three paychecks; the rest as the mo
 - **One way to close**: the X. Escape, a press outside, and a drag down on a phone do the same.
 - **The short message** stands at the screen's foot for six seconds, also after the page has loaded
   again (`app/services/item_receipt.py`, `app/routes/_act_said.py`). It has an Undo only where that
-  one press leaves the item exactly as it was: not where an amount was typed in the same press, and
-  not at a repeating item's first move, after which it is held as changed by hand. A purchase has no
-  message, since the open window shows it.
+  one press leaves the item exactly as it was: not where an amount was typed in the same press, not
+  at a repeating item's first move, after which it is held as changed by hand, and not after a No to
+  a balance question, which the app keeps. A purchase has no message, since the open window shows
+  it.
+- **A day or an account given for a payment holds a press that pays nothing**
+  (`static/js/popup_form.js`): the window stays, with all that was typed, and the box says why.
 - **A phone's page is loaded again only when a change needs it**: a row that moves or goes, a change
   to another row, or a press that did not go through. Any other change draws the row, the totals and
   the Plan tab in place.

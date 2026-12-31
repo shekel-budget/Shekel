@@ -228,6 +228,9 @@ def _payment_boxes(
         ),
         "late_on_a_card": _late_on_a_card(txn, reads.credit_cards),
         "changed_day_records_nothing": changed_day_records_nothing(txn.name),
+        "changed_account_records_nothing": (
+            status_seam.changed_account_records_nothing(txn.name)
+        ),
         # What the card holds once the payment has left it, where that is in credit
         # (task#3095, ruling#3955).
         "left_in_credit": transaction_service.payment_leaves_in_credit(txn, ctx),

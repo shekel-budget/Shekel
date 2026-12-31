@@ -1,6 +1,6 @@
 """What can be done with a grid item, in each state, and why what cannot be is refused.
 
-Every page draws an item's acts from this one list (step#7758), so what each kind offers in
+An item's window draws its acts from this one list (step#7758), so what each kind offers in
 each state is written out here whole: an act dropped from a state, or one that appears in a
 state it means nothing in, fails by name.  The items are real rows; what a page has read of
 them is stated by each case, since the list asks nothing again.
@@ -19,6 +19,7 @@ from app.services.card_item import CARD_ITEM_WORDS
 from app.services.entry_service import PurchaseList
 from app.services.item_acts import (
     ActKey,
+    ActPlace,
     DeleteReads,
     PaidReads,
     PurchaseMatches,
@@ -31,7 +32,6 @@ from app.services.planned_and_spent import PlannedAndSpent
 from app.services.unplanned_paycheck import UnplannedPaycheck
 from app.utils.dates import display_today
 from tests._cards import add_card
-from tests._empty import EMPTY_TUPLE
 from tests._events import bought, paid
 from tests._plans import a_plan, savings_of
 from tests._test_helpers import (
@@ -80,11 +80,16 @@ def _match(day, match_id=7):
     )
 
 
+def _second(acts):
+    """The whole name of each act that stands under the main one."""
+    return [act.words for act in acts.all if act.place is ActPlace.SECOND]
+
+
 def _laid_out(acts):
     """``{place: [each act's whole name]}``, in the order each place shows them."""
     return {
         "main": None if acts.main is None else acts.main.words,
-        "second": [act.words for act in acts.second],
+        "second": _second(acts),
         "foot": [act.words for act in acts.foot],
         "menu": [act.words for act in acts.menu],
     }
@@ -274,7 +279,7 @@ class TestTheMoneySetAsideForOneTimeExpenses:
 
         assert acts.main.words == "Put $90.00 back"
         assert acts.main.does == f"$90.00 goes back to {seed_user['account'].name}."
-        assert [act.words for act in acts.second] == ["Add purchase"]
+        assert _second(acts) == ["Add purchase"]
         assert [act.words for act in acts.foot] == ["Edit", "Move"]
 
     @pytest.mark.parametrize("said", [{"has_begun": False}, {"taken": "120.00"}])
@@ -456,44 +461,3 @@ class TestSkipping:
         acts = item_acts.row_acts(bill, _reads(set_back_refusal="Checking opens after it."))
 
         assert acts.main.why_not == WhyNot("Checking opens after it.")
-
-
-class TestTheCompanionsPage:
-    """One act a card, in the words picked for that page."""
-
-    def test_a_bill(self, bill):
-        """Mark Paid."""
-        acts = item_acts.companion_acts(bill, holds_purchases=False, reopen_refusals={})
-
-        assert [act.words for act in acts.all] == ["Mark Paid"]
-
-    @pytest.mark.parametrize(("holds", "says"), [
-        (True, "Close this envelope"), (False, "All spent, nothing to list"),
-    ])
-    def test_an_envelope(self, envelope, holds, says):
-        """Named for whether anything is listed under it (ruling#7349)."""
-        acts = item_acts.companion_acts(envelope, holds_purchases=holds, reopen_refusals={})
-
-        assert [act.words for act in acts.all] == [says]
-
-    @pytest.mark.parametrize(("refusal", "why_not"), [
-        (None, None), ("The owner closed it.", WhyNot("The owner closed it.")),
-    ])
-    def test_a_closed_row(self, bill, refusal, why_not):
-        """Opened again, or the reason it is not theirs to."""
-        paid(bill, on=display_today())
-        db.session.commit()
-
-        (undo,) = item_acts.companion_acts(
-            bill, holds_purchases=False, reopen_refusals={bill.id: refusal},
-        ).all
-
-        assert (undo.words, undo.why_not) == ("Undo, open it again", why_not)
-
-    def test_a_skipped_row_offers_nothing(self, bill):
-        """It is the owner's to put back."""
-        cancelled_by_hand(db.session, bill)
-
-        assert item_acts.companion_acts(
-            bill, holds_purchases=False, reopen_refusals={},
-        ).all == EMPTY_TUPLE

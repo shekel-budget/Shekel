@@ -631,7 +631,7 @@ class TestThePatchDoorTakesTheTender:
             payload["tender_account_id"] = str(checking.id)
             response = auth_client.patch(f"/transactions/{txn.id}", data=payload)
             assert response.status_code == 400
-            assert "is not settling, so a 'Paid from' account" in (
+            assert "is not being marked paid, so the new account has nothing to record" in (
                 unescape(response.get_data(as_text=True))
             )
             db.session.expire_all()

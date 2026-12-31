@@ -95,8 +95,8 @@ class CreditPress(NamedTuple):
         card_account_id: The card picked, or ``None`` where the window drew no
             picker (one card) or none was picked.
         day: The day typed for the payment, or ``None`` where nobody typed one,
-            which puts the bill on the card on the day it has of its own
-            (``transaction_service.mark_as_credit``).
+            which puts the bill on the card on the day it had of its own as the window
+            was drawn (``transaction_service.credit_day``).
     """
 
     card_account_id: int | None

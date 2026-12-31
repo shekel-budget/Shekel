@@ -137,13 +137,21 @@ def _answered_for(
         The balance, or ``None`` with none.
     """
     order = {fact.anchor_id: position for position, fact in enumerate(balances)}
-    answered = db.session.query(UnexplainedDropAnswer.anchor_id).filter(
-        UnexplainedDropAnswer.account_id == card.id,
-    )
     return max(
-        (anchor_id for anchor_id, in answered if anchor_id != asking_again),
+        balances_no_payment_explains(card.id) - {asking_again},
         key=order.__getitem__, default=None,
     )
+
+
+def balances_no_payment_explains(account_id: int) -> frozenset[int]:
+    """Return each balance of a card that he has said no payment explains, by id.
+
+    Args:
+        account_id: The card.  No other account keeps any.
+    """
+    return frozenset(anchor_id for anchor_id, in db.session.query(
+        UnexplainedDropAnswer.anchor_id,
+    ).filter(UnexplainedDropAnswer.account_id == account_id))
 
 
 def open_drops(

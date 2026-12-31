@@ -39,7 +39,7 @@
 <div id="unplanned-{{ txn.id }}">
   {% if unplanned.can_be_put_back %}
   <div class="item-window__acts mt-2 mb-2">
-    <button type="submit" form="{{ edit_form_id(txn) }}" name="act" value="paid"
+    <button type="submit" form="{{ edit_form_id(txn) }}" name="act" value="paid" data-of-the-plan
             class="item-window__act item-window__act--go">Put {{ money(held.left) }} back</button>
   </div>
   {% endif %}

@@ -21,6 +21,12 @@ money** (:func:`~app.services.one_time_answer.terms_after_a_move`), and moved ba
 once more.  So that rule says what a move back would leave, and the Undo is there where that
 is the answer it had.
 
+**What he said of a balance is kept by the Undo of a payment**
+(:func:`~app.services.transfer_service.said_not_in`).  Asked whether a card's payment is in
+the balance he typed, he presses No by mistake, then Paid, then this message's Undo: the No
+would stand, and Paid would never ask again.  So a press that says one offers no Undo, and he
+changes the answer in the payment's own window.
+
 **Which door a press goes to is not here**: that is a URL (:mod:`app.routes._act_said`).
 
 Architecture: no Flask imports; ORM rows in, frozen dataclasses out; writes nothing.
@@ -36,7 +42,7 @@ from app.enums import StatusEnum
 from app.models.transaction import Transaction
 from app.models.transfer import Transfer
 from app.services.money_writer import match_that_made
-from app.services.movement_account import credit_cards, owner_accounts
+from app.services.movement_account import owner_accounts
 from app.services.one_time_answer import (
     NOT_ASKED,
     columns_of,
@@ -47,6 +53,7 @@ from app.services.pay_calendar import calendar_for
 from app.services.row_valuation import settled_figure
 from app.services.status_seam import card_paid_on
 from app.services.stored_fields import KEPT_BY_THE_APP, stored_fields
+from app.services.transfer_service import said_not_in
 from app.utils.balance_predicates import (
     is_cancelled,
     is_projected,
@@ -68,6 +75,11 @@ _A_MOVES_OWN = frozenset({"pay_period_id", *columns_of(NOT_ASKED)})
 _ITS_ITEM = "its item"
 _LEFT_OVER = "its money left over"
 _ITS_MATCH = "the match that made it"
+
+#: What was said of the balances a transfer's money is not in, wherever that is kept, and the
+#: two columns that keep it while the transfer is unpaid.
+_ITS_ANSWERS = "what was said of its balances"
+_KEPT_WHILE_UNPAID = frozenset({"after_balance_id", "paying_after_balance_id"})
 
 
 class TakenBackBy(Enum):
@@ -121,11 +133,13 @@ class ItemBefore:
         Args:
             item: The row or transfer, its template loaded or loadable.
         """
-        held = stored_fields(item, left_out=KEPT_BY_THE_APP)
+        held = stored_fields(item, left_out=KEPT_BY_THE_APP | _KEPT_WHILE_UNPAID)
         held[_ITS_ITEM] = None if item.template is None else item.template.version_id
         held[_ITS_MATCH] = match_that_made(item)
         if isinstance(item, Transaction):
             held[_LEFT_OVER] = item.leftover_outcome_id
+        else:
+            held[_ITS_ANSWERS] = said_not_in(item)
         return cls(held)
 
     def changed_in(self, item: Transaction | Transfer) -> frozenset[str]:
@@ -236,7 +250,7 @@ def _of_a_status(
 def _says_it_is_paid(item: Transaction | Transfer, name: str) -> str:
     """Return the sentence of an item just paid, received, closed or put on a card.
 
-    The card is named where the owner has others it could have been, as its window names it.
+    The card is named where the owner has another, the one the item lives on counted too.
     """
     figure = money_text(settled_figure(item))
     if isinstance(item, Transfer):
@@ -245,6 +259,6 @@ def _says_it_is_paid(item: Transaction | Transfer, name: str) -> str:
         return f"{name} closed."
     card = card_paid_on(item)
     if card is not None:
-        several = len(credit_cards(item, owner_accounts(item.user_id))) > 1
+        several = len(owner_accounts(item.user_id).cards) > 1
         return f"{name} is on {card.name if several else 'your credit card'}."
     return f"{name} {'received' if item.is_income else 'paid'}, {figure}."

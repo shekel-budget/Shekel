@@ -41,6 +41,10 @@ _REFUSED = (
     "Water is not being marked paid, so the new day has nothing to record. Mark it paid to "
     "record the payment on that day, or put the day back as it was."
 )
+_NO_ACCOUNT = (
+    "Water is not being marked paid, so the new account has nothing to record. Mark it paid "
+    "to record the payment there, or put the account back as it was."
+)
 
 
 def _days_ago(count):
@@ -165,9 +169,14 @@ class TestBesideThePressThatPaysIt:
         assert recorded(bill.id)[3] == display_today()
 
 
-def test_the_day_box_carries_the_doors_own_sentence(auth_client, bill):
-    """The words the browser points at the day with are the refusal's, to the letter."""
-    assert f'data-unpaid-says="{_REFUSED}"' in bills_popup(auth_client, bill)
+def test_each_box_carries_the_doors_own_sentence(auth_client, bill):
+    """The words the browser points at the day or the account with are the refusal's."""
+    html = bills_popup(auth_client, bill)
+
+    assert [
+        re.search(rf'name="{box}"[^>]*data-unpaid-says="([^"]*)"', html).group(1)
+        for box in ("moved_on", "tender_account_id")
+    ] == [_REFUSED, _NO_ACCOUNT]
 
 
 class TestBesideAPressThatLeavesItUnpaid:
@@ -191,6 +200,23 @@ class TestBesideAPressThatLeavesItUnpaid:
         assert recorded(bill.id) == (_id(StatusEnum.PROJECTED), None, None, None)
         row = db.session.get(Transaction, bill.id)
         assert (row.notes, row.pay_period_id) == (None, paycheck)
+
+    @pytest.mark.parametrize("says", ["Save", "Only change the plan"])
+    def test_another_account_is_refused_and_nothing_saved(
+        self, auth_client, bill, savings, says,
+    ):
+        """Savings picked: it says what the account is for, and the amount typed is not saved."""
+        response = press(
+            bills_popup(auth_client, bill), says, tender_account_id=str(savings.id),
+            estimated_amount="64.12",
+        ).send(auth_client)
+
+        assert response.status_code == 400
+        assert _NO_ACCOUNT in response.get_data(as_text=True)
+        assert recorded(bill.id) == (_id(StatusEnum.PROJECTED), None, None, None)
+        assert press(
+            bills_popup(auth_client, bill), "Save",
+        ).posted["estimated_amount"] == ["50.00"]
 
     @pytest.mark.parametrize("typed", [{}, {"moved_on": ""}])
     def test_a_day_nobody_typed_does_not_stop_it(self, auth_client, bill, typed):

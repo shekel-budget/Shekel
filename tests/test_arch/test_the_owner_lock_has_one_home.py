@@ -34,7 +34,8 @@ the repository root's own (``gunicorn.conf.py``, ``run.py``):
   referenced only by its homes (:data:`_HOMES`): the one statement of the lock
   (``take_owner_write_lock``) by ``app/db_transaction.py`` and
   ``app/services/user_write_lock.py``; the every-owner form by the two-factor
-  reset script (``scripts/reset_mfa.py``, ruling#3823), and by the
+  reset script (``scripts/reset_mfa.py``, ruling#3823) and the nightly writing
+  down of forecasts (``scripts/keep_forecasts.py``, step#7101), and by the
   deploy's three ledger reconciles until task#3077 deleted them;
   the lock's KEY
   (``_USER_WRITE_LOCK_NAMESPACE``)
@@ -61,8 +62,8 @@ the repository root's own (``gunicorn.conf.py``, ``run.py``):
   as "inside a home".  And inside EVERY home, the functions allowed to
   reference each locking name are pinned by name
   (:data:`_PINNED_CALLERS`): ``db_transaction``'s listener and locker, the
-  every-owner form alone calling the statement, and the reset script's
-  ``reset_mfa`` alone calling the every-owner form -- so a second function
+  every-owner form alone calling the statement, and one function of each of
+  those two scripts alone calling the every-owner form -- so a second function
   in a home taking every owner's lock fails too.
 
 **What it does not see, stated rather than implied**: a lock reached through
@@ -132,6 +133,10 @@ _HOMES: dict[str, frozenset[str]] = {
         # three ledger reconciles were its homes too, until
         # task#3077 deleted them.
         "scripts/reset_mfa.py",
+        # The nightly writing down of what each owner is shown for the paychecks
+        # ahead, before it reads any of a plan (step#7101): a save landing
+        # between two of its reads would leave half of each in one forecast.
+        "scripts/keep_forecasts.py",
     }),
     _NAMESPACE: frozenset({_USER_WRITE_LOCK}),
     _REQUEST_OWNER: frozenset({"app/utils/logging_config.py"}),
@@ -162,7 +167,7 @@ _USER_WRITE_LOCK_BINDINGS = frozenset({_NAMESPACE, _PRIMITIVE, _EVERY_OWNER})
 #: take the statement, the before-request hook and the sign-in door call the
 #: open-transaction lock, and only the boundary registers the hook; in
 #: ``user_write_lock`` only the every-owner form calls the statement, and in
-#: the reset script only ``reset_mfa`` calls the every-owner form.
+#: each script that takes every owner's, one function calls that form.
 _PINNED_CALLERS: dict[str, dict[str, frozenset[str]]] = {
     _DB_TRANSACTION: {
         _PRIMITIVE: frozenset({"_bind_transaction_mode", _LOCK_OPEN}),
@@ -171,6 +176,7 @@ _PINNED_CALLERS: dict[str, dict[str, frozenset[str]]] = {
     },
     _USER_WRITE_LOCK: {_PRIMITIVE: frozenset({_EVERY_OWNER})},
     "scripts/reset_mfa.py": {_EVERY_OWNER: frozenset({"reset_mfa"})},
+    "scripts/keep_forecasts.py": {_EVERY_OWNER: frozenset({"keep_every_owners"})},
 }
 
 

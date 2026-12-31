@@ -12,7 +12,7 @@
 {%- macro payday_save(can_save=false, oob=false) -%}
 {#- The window's Save.  Off until the list says what the day picked would do, and off again as
     another is picked (payday_window.js): each answer sends it again as it is to be. -#}
-<button type="submit" id="payday-save" class="btn btn-primary btn-sm flex-grow-1"
+<button type="submit" id="payday-save" class="item-window__act item-window__act--save"
         {%- if oob %} hx-swap-oob="true"{% endif %}{% if not can_save %} disabled{% endif %}>Save</button>
 {%- endmacro -%}
 

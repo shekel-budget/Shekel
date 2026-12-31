@@ -49,7 +49,7 @@ class TestTheItemIsEditedOnTheDefinition:
             assert re.search(r'<select name="category_id"', html)
             assert 'name="leftover_answer_id"' in html
             assert 'name="companion_visible"' in html
-            assert "Make this repeat" in html
+            assert "Make it repeat" in html
             assert f"/templates/{row.template_id}/edit" in html
 
             recurring = _recurring(seed_user, seed_periods_today)
@@ -58,7 +58,7 @@ class TestTheItemIsEditedOnTheDefinition:
             assert not re.search(r'<select name="category_id"', html)
             assert 'name="leftover_answer_id"' not in html
             assert 'name="companion_visible"' not in html
-            assert "Make this repeat" not in html
+            assert "Make it repeat" not in html
 
     def test_the_category_select_offers_active_categories_and_the_rows_own(
         self, app, auth_client, seed_user, seed_periods_today,

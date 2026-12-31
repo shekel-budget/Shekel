@@ -17,6 +17,7 @@ from sqlalchemy.orm.exc import StaleDataError
 
 from app.exceptions import ValidationError
 from app.extensions import db
+from app.routes._act_said import say_what_was_done
 from app.routes._render_helpers import render_transaction_cell
 from app.routes.transactions._bp import transactions_bp
 from app.routes.transactions._helpers import (
@@ -26,6 +27,7 @@ from app.routes.transactions._helpers import (
     _stale_transaction_response,
 )
 from app.services import transaction_service
+from app.services.item_receipt import ItemBefore, receipt_of
 from app.utils.auth_helpers import require_owner
 
 logger = logging.getLogger(__name__)
@@ -51,6 +53,7 @@ def mark_credit(txn_id):
     txn = _get_owned_transaction(txn_id)
     if txn is None:
         return "Not found", 404
+    before = ItemBefore.read(txn)
     try:
         transaction_service.mark_as_credit(txn)
         db.session.commit()
@@ -61,5 +64,6 @@ def mark_credit(txn_id):
         return _error_transaction_response(txn_id, _INVALID_REFERENCE_MSG)
     except ValidationError as exc:
         return _error_transaction_response(txn_id, str(exc))
-    response = render_transaction_cell(txn)
-    return response, 200, {"HX-Trigger": "gridRefresh"}
+    return say_what_was_done(
+        render_transaction_cell(txn), "gridRefresh", receipt_of(txn, before), txn,
+    )

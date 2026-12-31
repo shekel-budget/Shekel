@@ -121,13 +121,14 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
     def test_full_edit_paid_button_gated_by_settled_status(
         self, app, auth_client, seed_user, seed_periods_today
     ):
-        """The desktop full-edit card offers Paid on a projected expense but
-        suppresses it once the row is settled (TPLB-06).
+        """The window offers Paid on a projected expense but not once the row is
+        settled (TPLB-06).
 
         The old predicate ``status_id != STATUS_DONE`` is true for a settled
         row, so Paid was offered where mark_done is an invalid state-machine
         transition (route 400).  ``Status.is_settled`` is the canonical
-        'already paid' guard, matching _mobile_card_actions.html.
+        'already paid' guard, which the one list of acts reads
+        (``services.item_acts``).
         """
         with app.app_context():
             txn = self._create_test_txn(seed_user, seed_periods_today)
@@ -136,7 +137,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             projected_html = auth_client.get(
                 f"/transactions/{txn.id}/full-edit"
             ).data.decode()
-            assert "Mark as paid" in projected_html
+            assert 'name="act" value="paid"' in projected_html
 
             # SETTLED: the Paid action is suppressed.  Driven through the
             # SEAM rather than by assigning ``status_id``: since plan step
@@ -155,7 +156,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             settled_html = auth_client.get(
                 f"/transactions/{txn.id}/full-edit"
             ).data.decode()
-            assert "Mark as paid" not in settled_html
+            assert 'name="act" value="paid"' not in settled_html
 
     def test_create_transaction(self, app, auth_client, seed_user, seed_periods_today):
         """POST /transactions creates a new one-off (a rule-less definition and its row)."""
@@ -425,7 +426,7 @@ class TestTransactionCRUD(_TestTransactionCRUDMembers):
             assert response.status_code == 200
             html = response.data.decode()
             assert f'hx-delete="/transactions/{txn.id}"' in html
-            assert "Delete this row" in html
+            assert "Delete it" in html
             assert 'hx-target="#txn-cell-' in html
             # The dialog: what it is, what it is worth, and that it is final.
             assert "Delete &quot;Test Expense&quot;?" in html

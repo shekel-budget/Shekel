@@ -46,7 +46,6 @@ from app.routes._period_population import populate_new_periods
 from app.routes.grid._bp import grid_bp
 from app.routes.grid._figures import _phone_figures, _read_figures
 from app.routes.grid._rows import (
-    _build_entry_lists,
     _build_grid_row_data,
     _drawn_items,
 )
@@ -367,8 +366,7 @@ def index():
     periods extending to the right.  The number of visible periods is
     controlled by query params or user settings.  Orchestrates
     :func:`_resolve_grid_context` (period range + early returns),
-    :func:`~app.routes.grid._figures._read_figures`, :func:`_build_grid_row_data`,
-    :func:`_build_entry_lists` and
+    :func:`~app.routes.grid._figures._read_figures`, :func:`_build_grid_row_data` and
     :func:`~app.routes.grid._figures._phone_figures`, then dispatches to
     ``grid/grid.html``.
     """
@@ -486,12 +484,6 @@ def index():
         # rejects.
         today=display_today(),
         all_periods=ctx.all_periods,
-        # The inline purchase list of each envelope card, its paycheck spans
-        # off the pass's own calendar, which the items were loaded by.
-        entry_lists=_build_entry_lists(
-            figures.parts, figures.money, ctx.balance_ctx.calendar(),
-            figures.owner,
-        ),
         matched_by_row_period=row_data.matched_by_row_period,
         # What the C key and the palette's Credit do on each cell drawn (
         # task#3114, ruling#3112): press at once, or open the

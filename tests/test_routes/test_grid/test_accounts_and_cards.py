@@ -374,15 +374,15 @@ class TestTheCardsRowsSeenFromEachSide:
     def test_a_mark_paid_answers_the_card_rows_own_phone_card(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """The phone's Mark Paid on a row on the card: that one card, refused or settled.
+        """Paid on a phone's row of the card: that one row, refused or settled.
 
-        Posts what ``_mobile_card_actions.html`` emits (``render``,
-        ``card_prefix``, ``can_edit``): the same card with a banner on a
-        refused figure (the designed 422), the settled one on success.
+        Posts what the row's button emits (``render``, ``card_prefix``): the
+        same row under a banner on a refused figure (the designed 422), the
+        settled one on success.
         """
         with app.app_context():
             _, _, rows = self._world(seed_user, seed_periods_today)
-            form = {"render": "mobile_card", "card_prefix": "tp", "can_edit": "1"}
+            form = {"render": "mobile_card", "card_prefix": "tp"}
             # A figure the schema refuses: the designed 422 re-renders THIS card
             # with the per-field message in its banner and settles nothing.
             refused = auth_client.post(

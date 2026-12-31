@@ -21,7 +21,10 @@ from app.services.row_valuation import settled_figure
 from app.utils.dates import day_with_year_if_not_this
 from tests._empty import EMPTY_TUPLE
 from tests._events import Kind, event_of, payment_of, purchases_of, shown, unmatched
+from tests._popups import bills_popup
 from tests._test_helpers import one_off_row_of, leftover_answer_for
+from tests._the_only import the_only
+from tests.figures.page import parsed
 from tests.test_routes._undo_button import undo_button
 
 
@@ -115,8 +118,8 @@ def _closed_at_one_amount(seed_user, period):
 
 
 def _add(client, row, period, amount="40.00"):
-    """Send the popup's add form: *amount* at Kroger, on *period*'s first day."""
-    answer = client.post(f"/transactions/{row.id}/entries?host=", data={
+    """Send the window's add form: *amount* at Kroger, on *period*'s first day."""
+    answer = client.post(f"/transactions/{row.id}/entries", data={
         "amount": amount, "direction": entry_service.CHARGE, "description": "Kroger",
         "purchased_on": period.start_date.isoformat(),
     })
@@ -142,48 +145,45 @@ def test_a_purchase_takes_the_place_of_the_payment(app, auth_client, seed_user, 
         assert settled_figure(row) == Decimal("65.00")
 
 
-def test_the_popup_is_drawn_again_whole(app, auth_client, seed_user, seed_periods):
-    """The popup was about the payment, so the answer that took it away is a new popup.
+def test_the_window_is_drawn_again_whole(app, auth_client, seed_user, seed_periods):
+    """The window was about the payment, so the answer that took it away is a new window.
 
-    Its amount box is gone, Reopen stands where Undo payment did, and the version it saves by
-    is the envelope's new one, which a Save of the old popup would be refused for.  The cell
-    under it is answered with it.  A second purchase changes none of that: the list alone.
+    Its amount box is gone, Reopen stands where Undo did, and the version it saves by
+    is the envelope's new one, which a Save of the old window would be refused for.  The cell
+    under it is answered with it.
     """
     with app.app_context():
         row = _closed_at_one_amount(seed_user, seed_periods[0])
         before = auth_client.get(f"/transactions/{row.id}/full-edit").get_data(as_text=True)
         assert 'name="settled_amount"' in before
-        assert undo_button(before).words == "Undo payment"
+        assert undo_button(before).words == "Undo"
         drawn_at = row.version_id
 
         answer = _add(auth_client, row, seed_periods[0])
 
-        popup = answer.get_data(as_text=True)
-        assert answer.headers["HX-Retarget"] == f"#txn-full-edit-{row.id}"
-        assert f'id="txn-full-edit-{row.id}"' in popup
-        assert 'name="settled_amount"' not in popup
-        assert undo_button(popup).words == "Reopen"
+        window = answer.get_data(as_text=True)
+        assert f'id="txn-full-edit-{row.id}"' in window
+        assert 'name="settled_amount"' not in window
+        assert undo_button(window).words == "Reopen"
         assert row.version_id > drawn_at
-        assert f'name="version_id" value="{row.version_id}"' in popup
-        assert f'hx-get="/transactions/{row.id}/entries' in popup
-        assert f'id="txn-cell-{row.id}-{row.pay_period_id}" hx-swap-oob="true"' in popup
-
-        second = _add(auth_client, row, seed_periods[0], "25.00")
-
-        assert "HX-Retarget" not in second.headers
-        assert f'id="txn-full-edit-{row.id}"' not in second.get_data(as_text=True)
+        assert f'name="version_id" value="{row.version_id}"' in window
+        listed = the_only(purchases_of(row)).ref
+        assert f'hx-get="/transactions/{row.id}/entries?editing={listed}"' in window
+        assert f'id="txn-cell-{row.id}-{row.pay_period_id}" hx-swap-oob="true"' in window
 
 
 def test_no_page_says_anything_of_it(app, auth_client, seed_user, seed_periods):
-    """The list has its add form and no sentence: the owner asked for none (ruling#7828)."""
+    """The window has its add form and no sentence: the owner asked for none (ruling#7828)."""
     with app.app_context():
         row = _closed_at_one_amount(seed_user, seed_periods[0])
 
-        page = auth_client.get(f"/transactions/{row.id}/entries?host=").get_data(as_text=True)
+        page = bills_popup(auth_client, row)
 
-        assert f'hx-post="/transactions/{row.id}/entries' in page
-        assert "$100.00" not in page
-        assert "txn-card-meta mt-2" not in page
+        assert f'hx-post="/transactions/{row.id}/entries"' in page
+        window = the_only(list(parsed(page).inside("item-window")))
+        part = the_only([one for one in window.children if "data-purchases" in one.attributes])
+        assert "$100.00" not in part.text()
+        assert not list(part.inside("item-window__why"))
 
 
 def test_an_amount_the_bank_shows_is_kept_and_the_page_says_why(
@@ -202,7 +202,7 @@ def test_an_amount_the_bank_shows_is_kept_and_the_page_says_why(
             "until that match is undone."
         )
 
-        page = auth_client.get(f"/transactions/{row.id}/entries?host=")
+        page = auth_client.get(f"/transactions/{row.id}/entries")
         assert says in _said(page)
         assert "hx-post=" not in page.get_data(as_text=True)
 

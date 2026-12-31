@@ -20,7 +20,7 @@ from tests._test_helpers import one_off_row_of
 
 def _edit_form(client, row, purchase):
     """The edit form of *purchase* as the list draws it: its address, and what it posts."""
-    door = f"/transactions/{row.id}/entries/{purchase.ref}?host="
+    door = f"/transactions/{row.id}/entries/{purchase.ref}"
     page = client.get(f"/transactions/{row.id}/entries", query_string={"editing": purchase.ref})
     assert page.status_code == 200
     held = form_fields(page.get_data(as_text=True), door, attribute="hx-patch")
@@ -56,6 +56,8 @@ def test_the_form_is_refused_and_the_tick_stands(auth_client, seed_user):
     refused = auth_client.patch(door, data={**held, "description": "Kroger Fuel"})
 
     assert refused.status_code == 409
-    assert "changed by another action" in refused.get_data(as_text=True)
+    assert "This purchase was changed after this page was drawn, so nothing was saved." in (
+        refused.get_data(as_text=True)
+    )
     db.session.expire_all()
     assert purchases_of(envelope) == (as_ticked,)

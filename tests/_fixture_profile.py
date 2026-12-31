@@ -49,9 +49,11 @@ _FIXTURE_PROFILE_DIR = pathlib.Path(__file__).parent / ".fixture-profile"
 # row writer, and the row order in the summary table.  The leading
 # ``setup_`` prefix tags steps that contribute to "Fixture setup
 # total" in the aggregator (vs. ``call`` and ``teardown`` which are
-# reported but not part of the fixture-percent column).  The names
-# match the labels in the published baseline so a future reader can
-# diff the two tables cell-for-cell.
+# reported but not part of the fixture-percent column).  The clone is
+# made as the test first connects or as its set-up ends (step#7615), so
+# ``call``, which spans both, holds ``setup_clone_template``'s time too.
+# The names match the labels in the published baseline so a future
+# reader can diff the two tables cell-for-cell.
 _FIXTURE_PROFILE_STEPS = (
     "setup_restore_ref_cache",
     "setup_clone_template",

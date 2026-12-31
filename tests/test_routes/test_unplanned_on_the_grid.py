@@ -254,7 +254,7 @@ class TestItsPopup:
 
         day = order.payday.strftime("%-m/%-d")
         assert self._panel(auth_client, unplanned) == (
-            "Put $250.00 back Cancel this envelope Set aside $350.00 Came out of it $80.00 "
+            "Put $250.00 back Set aside $350.00 Came out of it $80.00 "
             f"Bought straight from it $20.00 Left $250.00 Came out of it Order {day} $80.00"
         )
 
@@ -286,7 +286,7 @@ class TestItsPopup:
 
         says = self._panel(auth_client, ahead)
 
-        assert says.startswith("Cancel this envelope Set aside $350.00")
+        assert says.startswith("Set aside $350.00")
         assert "Once this paycheck begins, any one-time expense you add or import will." in says
 
     def test_put_it_back(self, auth_client, seed_user, unplanned):
@@ -345,7 +345,9 @@ class TestItsPopup:
         popup = bills_popup(auth_client, groceries)
 
         assert "unplanned-" not in popup
-        assert press(popup, "Paid").send(auth_client).status_code == 200
+        assert press(
+            popup, "All spent, nothing to list",
+        ).send(auth_client).status_code == 200
 
 
 class TestAPurchaseStraightFromIt:
@@ -353,7 +355,7 @@ class TestAPurchaseStraightFromIt:
 
     @staticmethod
     def _buy(client, row, amount="12.34"):
-        """What the list answers a purchase with."""
+        """What the window answers a purchase with."""
         answer = client.post(f"/transactions/{row.id}/entries", data={
             "amount": amount, "description": "Farm stand",
             "entry_date": display_today().isoformat(),
@@ -363,19 +365,19 @@ class TestAPurchaseStraightFromIt:
         return _pieces(answer.get_data(as_text=True))
 
     def test_the_figures_over_the_list_follow(self, auth_client, unplanned):
-        """350 - 12.34 = $337.66, in the popup and in the cell under it."""
+        """350 - 12.34 = $337.66, in the window, drawn whole, and in the cell under it."""
         drawn = self._buy(auth_client, unplanned)
 
         panel = drawn[f"unplanned-{unplanned.id}"]
-        assert panel.attributes["hx-swap-oob"] == "true"
+        assert "hx-swap-oob" not in panel.attributes
         assert "Put $337.66 back" in panel.text()
         assert "Bought straight from it $12.34 Left $337.66" in panel.text()
         assert drawn[_cell_id(unplanned)].text() == "$338 left of $350"
 
-    def test_under_another_envelope_nothing_more_is_sent(
+    def test_another_envelope_has_no_such_figures(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Groceries' popup has no such figures to follow."""
+        """Groceries' window says what is left of it, by its own bar."""
         groceries = _groceries(seed_user, seed_periods_today[_RUNNING])
 
         drawn = self._buy(auth_client, groceries)
@@ -384,12 +386,11 @@ class TestAPurchaseStraightFromIt:
 
 
 class TestOnAPhone:
-    """The card says what is left, and a tap opens the popup rather than the card."""
+    """The row says what is left, and a tap opens its window as any row's does."""
 
-    def test_its_card(self, auth_client, seed_user, unplanned):
-        """It names the popup a tap opens and holds nothing to unfold; Groceries unfolds."""
+    def test_its_row(self, auth_client, seed_user, unplanned):
+        """It names the window a tap opens, and holds nothing to unfold."""
         _ordered(seed_user, unplanned, "80.00")
-        groceries = _groceries(seed_user, unplanned.pay_period)
         pieces = _pieces(grid_page(auth_client))
 
         heading = pieces[f"card-heading-tp-{unplanned.id}"]
@@ -400,11 +401,6 @@ class TestOnAPhone:
         )
         assert "aria-expanded" not in heading.attributes
         assert f"card-expansion-tp-{unplanned.id}" not in pieces
-
-        ordinary = pieces[f"card-heading-tp-{groceries.id}"]
-        assert "data-txn-id" not in ordinary.attributes
-        assert ordinary.attributes["aria-expanded"] == "false"
-        assert f"card-expansion-tp-{groceries.id}" in pieces
 
     def test_a_change_draws_it_again_in_its_place(self, auth_client, seed_user, unplanned):
         """Each piece the phone is sent for it has the element it replaces on the page."""

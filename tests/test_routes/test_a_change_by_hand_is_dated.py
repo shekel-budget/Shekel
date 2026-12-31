@@ -114,7 +114,7 @@ class TestTheBillsPopup:
         _pressed(auth_client, bills_popup(auth_client, envelope), "Reopen")
         assert _dated() == [False, False]
 
-        _pressed(auth_client, bills_popup(auth_client, envelope), "Paid")
+        _pressed(auth_client, bills_popup(auth_client, envelope), "Close it now")
 
         assert _dated() == [False, False]
 

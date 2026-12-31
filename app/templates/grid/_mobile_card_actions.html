@@ -1,108 +1,36 @@
-{# Mobile card action button row -- per-card affordances for the
-   per-card expansion.
+{# What a companion can do with a bill or an envelope, at the foot of what its row opens onto
+   (`render_one_card`, `_grid_row_macros.html`).  The owner's row opens the item's window,
+   whose acts are its own.  Each button is a thumb's size, 44 px (WCAG 2.5.5).
 
-   Emitted once per matched transaction by ``render_row_card`` (in
-   ``grid/_grid_row_macros.html``) inside the shared per-card
-   ``<div class="collapse mobile-card-expansion">`` wrapper.  Tapping
-   the card toggles the wrapper via the delegated handler in
-   ``app/static/js/mobile_grid.js`` (Bootstrap ``collapse`` API); this
-   partial supplies the buttons that live alongside any progress
-   detail and inline entries list inside that wrapper.
-
-   The collapse is owned by ``render_row_card`` rather than this
-   partial so progress, entries, and actions all share one tap-to-
-   toggle.  Direct callers that include this partial without going
-   through the macro (legacy unit-test scaffolding) just emit the
-   button row in-place.
-
-   Buttons emitted (each ``>= 44 x 44 CSS px`` per CLAUDE.md HTMX
-   patterns / mobile-first v3 plan Section 1 rule 7 / WCAG 2.5.5):
-
-     - **Mark Paid** -- a ``<form hx-post>`` that posts to
-       ``transactions.mark_done`` -- or, for a transfer LEG (plan step
-       balance:X-bi-6-1, ruling R-BAL87), to ``transfers.mark_done``
-       with the leg's ``leg_account_id``, so the transfer's own door
-       settles the pair and renders this card back.  Suppressed when
-       the item is already settled or Cancelled -- the guard below is
-       `status_id == STATUS_PROJECTED` (no point offering an action that the
-       state machine rejects).  CSRF travels through the
-       ``htmx:configRequest`` handler in ``app/static/js/app.js`` which
-       injects ``X-CSRFToken`` on every HTMX request -- matching the
-       existing button pattern in ``_transaction_full_edit.html:91``.
-       **A companion's envelope has "Close this envelope" instead**, asked
-       first (``_close_envelope.html``, ruling#7349): this one-press button
-       was pressed by accident on the way to adding a purchase.
-     - **Undo, open it again** -- a companion's, on an envelope closed the
-       way their own close does it (step#7082): posts to
-       ``transactions.reopen`` with the version the card was drawn at.  On
-       a closed row that is not theirs to reopen its place says why.
-     - **Open Full** -- triggers the existing bottom-sheet popover via
-       the ``txn-expand-btn`` + ``data-txn-id`` delegated handler in
-       ``grid_edit.js`` (a leg carries ``data-xfer-id`` +
-       ``data-leg-account-id`` instead, and the same handler opens the
-       TRANSFER's popover).  Suppressed when ``can_edit=False``.  Since
-       the C3 rebuild (decision 2, docs/design/grid_audit.md) the
-       sheet IS the anchored action card with the Estimated / Actual
-       inputs at the top, so it covers amount editing directly.
-
-   The old **Edit Amount** button was removed during the C3 rebuild
-   (audit item C2): its ``hx-target`` pointed into
-   the CSS-hidden desktop table, so on mobile the quick-edit form
-   swapped into an element the user could never see -- a confirmed
-   dead control (verified live 2026-06-11) made redundant by the
-   action card's amount fields one tap away behind Open Full.
+     * **Close this envelope**, asked first (`_close_envelope.html`, ruling#7349): a
+       one-press button was pressed by accident on the way to adding a purchase.
+     * **Mark Paid**, a bill's: posts to `transactions.mark_done` and swaps this one card in
+       place.  Drawn only while the bill is Projected, the one state it can be paid from; a
+       page drawn before another device paid it is told so over the card.
+     * **Undo, open it again**, on an envelope closed the way their own close does it
+       (step#7082): posts to `transactions.reopen` with the version the card was drawn at.
+       On a closed row that is not theirs to reopen its place says why.
 
    Context (* required):
-     txn *               -- a Transaction, or a TransferLeg.
-     can_edit *          -- bool; companion render passes False to
-                            drop the owner-only buttons.
-     reopen_refusals     -- a companion's closed rows alone (the macro's
-                            own argument): the Undo, or why there is none.
+     txn *            -- a Transaction.  A companion sees no transfer (ruling R-BAL73).
+     id_prefix        -- the card's id namespace, posted back so the answer finds the card.
+     reopen_refusals  -- the macro's own argument: the Undo, or why there is none.
 #}
-{% if not can_edit and txn.tracks_purchases and txn.status_id == STATUS_PROJECTED %}
+{% if txn.tracks_purchases and txn.status_id == STATUS_PROJECTED %}
 {% include "grid/_close_envelope.html" %}
 {% else %}
+{% set _card = card_dom_id(txn, id_prefix or '') %}
 <div class="d-flex gap-2 px-3 py-2 bg-surface-raised border-bottom">
-  {# Mark Paid renders ONLY from Projected -- the exact precondition
-     of the projected -> done|received transition (grid audit D2,
-     ruled 2026-07-11).  The previous not-is_settled guard also
-     exposed the button on Cancelled rows
-     (is_settled=False, is_immutable=True), where mark_done is an
-     invalid transition; before the designed error fragments the
-     resulting 400 body was silently dropped, so the tap did nothing
-     visible.  Mirrors the desktop card's Paid button and the cell's
-     paybtn.  A stale card that still shows the button (another
-     device changed the status) gets the designed 400 banner. #}
   {% if txn.status_id == STATUS_PROJECTED %}
-    {# Mark Paid posts to mark_done and swaps THIS card in place.  The
-       target is the card wrapper id `card-<prefix-><id>` emitted by
-       `render_one_card` (the per-tab-namespaced sibling of the
-       expansion id), so the in-place outerHTML swap resolves on the
-       mobile grid AND the companion page -- the desktop cell it once
-       targeted only existed in the CSS-hidden table on /grid and not at
-       all on companion.  The hidden inputs tell the route to
-       return one re-rendered card instead of the desktop cell, with
-       `HX-Trigger: balanceChanged` for the owner, whose page then draws
-       its other figures again, and nothing for a companion.
-       `id_prefix` may be undefined when this partial is included
-       outside the macro (legacy test scaffolding); the guards default
-       to the bare `card-<id>` form. #}
-    {% set _card_prefix = id_prefix if id_prefix is defined and id_prefix else "" %}
-    <form {% if txn is transfer_leg %}hx-post="{{ url_for('transfers.mark_done', xfer_id=txn.transfer.id) }}"{% else %}hx-post="{{ url_for('transactions.mark_done', txn_id=txn.id) }}"{% endif %}
-          hx-target="#{{ card_dom_id(txn, _card_prefix) }}"
-          hx-swap="outerHTML"
-          class="d-inline flex-fill">
-      {% if txn is transfer_leg %}
-      <input type="hidden" name="leg_account_id" value="{{ txn.account_id }}">
-      {% endif %}
-      <input type="hidden" name="render" value="mobile_card">
-      <input type="hidden" name="card_prefix" value="{{ _card_prefix }}">
-      <input type="hidden" name="can_edit" value="{{ '1' if can_edit else '0' }}">
-      <button type="submit" class="btn btn-success btn-sm w-100 btn-touch-44"
-              aria-label="Mark {{ txn.name }} as paid">
-        <i class="bi bi-check2"></i> Mark Paid
-      </button>
-    </form>
+  <form hx-post="{{ url_for('transactions.mark_done', txn_id=txn.id) }}"
+        hx-target="#{{ _card }}" hx-swap="outerHTML" class="d-inline flex-fill">
+    <input type="hidden" name="render" value="mobile_card">
+    <input type="hidden" name="card_prefix" value="{{ id_prefix or '' }}">
+    <button type="submit" class="btn btn-success btn-sm w-100 btn-touch-44"
+            aria-label="Mark {{ txn.name }} as paid">
+      <i class="bi bi-check2"></i> Mark Paid
+    </button>
+  </form>
   {% endif %}
 
   {% if reopen_refusals and txn.id in reopen_refusals %}
@@ -111,7 +39,7 @@
     <p class="small text-muted mb-0"><i class="bi bi-lock" aria-hidden="true"></i> {{ _refused }}</p>
     {% else %}
     <form hx-post="{{ url_for('transactions.reopen', txn_id=txn.id) }}"
-          hx-target="#{{ card_dom_id(txn, id_prefix or '') }}"
+          hx-target="#{{ _card }}"
           hx-swap="outerHTML"
           hx-disabled-elt="find button[type=submit]"
           class="d-inline flex-fill">
@@ -124,15 +52,6 @@
       </button>
     </form>
     {% endif %}
-  {% endif %}
-
-  {% if can_edit %}
-    <button type="button"
-            class="btn btn-outline-secondary btn-sm flex-fill txn-expand-btn btn-touch-44"
-            {% if txn is transfer_leg %}data-xfer-id="{{ txn.transfer.id }}" data-leg-account-id="{{ txn.account_id }}"{% else %}data-txn-id="{{ txn.id }}"{% endif %}
-            aria-label="Open full edit for {{ txn.name }}">
-      <i class="bi bi-arrows-fullscreen"></i> Open Full
-    </button>
   {% endif %}
 </div>
 {% endif %}

@@ -558,29 +558,6 @@
   font-size: 0.75rem;
 }
 
-/* One paycheck's own answer, on its envelope's card: two buttons of one width,
-   tall enough to press with a thumb. */
-.leftover-seg {
-  display: flex;
-  width: 100%;
-}
-
-.leftover-seg .btn {
-  display: flex;
-  flex: 1 1 0;
-  align-items: center;
-  justify-content: center;
-  padding-inline: 0.35rem;
-  --bs-btn-active-bg: var(--shekel-accent);
-  --bs-btn-active-border-color: var(--shekel-accent);
-}
-
-@media (max-width: 767.98px) {
-  .leftover-seg .btn {
-    min-height: 44px;
-  }
-}
-
 /* =============================================
    TOKEN TABLE HEAD (shared data-table column headers)
    Quiet uppercase column labels over a strong hairline -- the
@@ -712,45 +689,33 @@
     display: block;
   }
 
-  .purchase-edit .form-check,
-  .purchase-add .form-check {
+  .purchase-edit .form-check {
     position: relative;
     display: flex;
     align-items: center;
     gap: 0.5rem;
     margin-right: 0;
     padding-left: 0;
-  }
-
-  .purchase-edit .form-check {
     flex: 1 0 100%;
   }
 
-  .purchase-edit .form-check-input,
-  .purchase-add .form-check-input {
+  .purchase-edit .form-check-input {
     float: none;
     width: 1.25rem;
     height: 1.25rem;
     margin: 0;
   }
 
-  .purchase-edit .form-check-label,
-  .purchase-add .form-check-label {
+  .purchase-edit .form-check-label {
     flex: 1;
     font-size: 1rem;
     line-height: 44px;
   }
 
-  .purchase-edit .form-check-label::after,
-  .purchase-add .form-check-label::after {
+  .purchase-edit .form-check-label::after {
     content: "";
     position: absolute;
     inset: 0;
-  }
-
-  .purchase-add .btn {
-    min-width: 44px;
-    min-height: 44px;
   }
 
   /* Save stays first for a keyboard and stands last for a thumb. */
@@ -841,8 +806,7 @@
    CHANGE ONE PAYDAY (step#7747, ruling#7814)
    A paycheck's date is a button on the Budget page: the date as it was,
    over a dotted line that says it can be pressed.  Its window is the
-   popup (grid.css), a little wider, since each line of its list is a
-   name and a figure beside it.
+   one small window (item_window.css).
    ============================================= */
 .payday-btn {
   padding: 2px 2px 1px;
@@ -866,8 +830,15 @@
   border-radius: 3px;
 }
 
-.txn-full-edit-popover:has(.payday-window) {
-  width: 330px;
+/* Save stands in the window's foot, in view under a long list, and takes the
+   room the quieter buttons beside it leave. */
+.payday-foot {
+  gap: 8px;
+}
+
+.payday-foot .item-window__act {
+  flex: 1;
+  width: auto;
 }
 
 /* One on every line of a long list, so no taller than the line. */

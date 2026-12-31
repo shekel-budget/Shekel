@@ -58,8 +58,8 @@ class EntryCreateSchema(BaseSchema):
 
     **``account_id`` is the account the purchase's money moved through** (plan
     step ``credit_card:CC-5-2``, ruling **R-CC15**): the card, for a swipe in
-    a checking envelope added on a phone, whose "Paid with" posts it (the popup
-    posts the tick below instead).  OPTIONAL, and absent means the row's own account --
+    a checking envelope, which "Paid with" posts.  OPTIONAL, and absent means the
+    row's own account --
     the form posts it only when the owner has a card to choose (ruling
     **R-CC34**), so a form with no picker submits exactly what it did before
     this step.  The schema says only that it is a row id; WHOSE account it is,
@@ -70,7 +70,9 @@ class EntryCreateSchema(BaseSchema):
 
     **``on_card`` is the CC tick and ``card_account_id`` its pick**
     (task#2930, ruling#2888): ticked, the purchase goes on the owner's
-    card, and the form draws the pick only for two or more cards.  The add
+    card, and the pick says which of two or more.  No page posts either since
+    step#7758, whose window has "Paid with" on both sizes; one drawn before it
+    does, and its card purchase is not filed on checking unasked.  The add
     door wrote the CC flag from the tick until then; it writes none now
     (``entry_service.EntryDetails``).  Which card, and whose, is the door's.
     **The tick still posts as ``is_credit``** (``data_key``), so an add form

@@ -27,6 +27,7 @@ from app.models.transaction import Transaction
 from app.services import companion_service, transaction_service, transfer_service
 from app.services.balance_at import BalanceContext
 from tests._empty import EMPTY_LIST
+from tests._popups import bills_popup
 from tests._the_only import the_only
 from tests._test_helpers import (
     create_savings_account,
@@ -224,38 +225,36 @@ class TestThePhone:
     """This Period draws a cancelled item; Plan, which opens nothing, does not."""
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_this_period_draws_its_card_with_open_full_alone(self, app, auth_client, seed_user):
-        """The grey word at the right of the card, and one button under it."""
+    def test_this_period_draws_its_row_and_no_button(self, app, auth_client, seed_user):
+        """The grey word at the right of the row, which is its own press as any row is."""
         with app.app_context():
             txn_id = _bill(seed_user)
             _cancel(auth_client, txn_id)
             card = _card(_grid(auth_client), f"card-tp-{txn_id}")
         assert '<span class="cancelled-word text-nowrap">Cancelled</span>' in card
         assert 'aria-label="Water: $61.00 -- Cancelled"' in card
-        assert re.findall(r"<button[^>]*>", card) == re.findall(
-            r'<button[^>]*txn-expand-btn[^>]*>', card,
-        )
-        assert card.count("<button") == 1
+        assert f'data-txn-id="{txn_id}" aria-haspopup="dialog"' in card
+        assert "<button" not in card
         assert "font-mono" not in card
 
     @pytest.mark.usefixtures("seed_periods_today")
-    def test_a_cancelled_envelopes_card_holds_no_purchase_list(self, app, auth_client, seed_user):
-        """The list and its Add form go with the cancel, and Open Full is left alone."""
+    def test_a_cancelled_envelopes_window_takes_no_purchase(self, app, auth_client, seed_user):
+        """The Add form goes with the cancel."""
         with app.app_context():
             template = make_expense_template(
                 db.session, seed_user, name="Groceries", amount="400.00",
                 is_envelope=True,
             )
-            txn_id = generate_row_of(
+            row = generate_row_of(
                 template, current_pay_period(seed_user["user"].id),
-            ).id
+            )
             db.session.commit()
-            planned = _card(_grid(auth_client), f"card-tp-{txn_id}")
-            _cancel(auth_client, txn_id)
-            card = _card(_grid(auth_client), f"card-tp-{txn_id}")
-        assert f'id="entry-list-tp-{txn_id}"' in planned
-        assert "entry-list-" not in card
-        assert card.count("<button") == 1
+            row_id = row.id
+            planned = bills_popup(auth_client, row)
+            _cancel(auth_client, row_id)
+            cancelled = bills_popup(auth_client, db.session.get(Transaction, row_id))
+        assert f'id="buy-{row_id}"' in planned
+        assert "buy-" not in cancelled
 
     @pytest.mark.usefixtures("seed_periods_today")
     def test_the_plan_tab_leaves_it_out(self, app, auth_client, seed_user):

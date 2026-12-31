@@ -1,411 +1,13 @@
 /**
- * grid_edit.js -- Grid editing via the anchored action card.
+ * grid_edit.js -- What a press on the grid opens, and the small box in an empty cell.
  *
- * C3 rebuild (decision 2, docs/design/grid_audit.md): clicking a
- * transaction's cell (amountClicked, below) opens ONE anchored card --
- * the full-edit partial in #txn-popover -- carrying the status
- * actions, the inline amount edit, the purchases section, and the
- * rare deep-edit fields behind a "More options" collapse.  The old
- * tier-1 inline quick-edit remains only for the empty-cell
- * quick-create path (data-mode="create" forms).
+ * A press on an item, by pointer or key, opens its window (item_window.js): a bill's, an
+ * envelope's, a deposit's or a transfer's.  An empty cell opens a small box in the cell
+ * first (data-mode="create"), whose three dots open the window with every field.
  */
 
-var activePopover = null;
-var activePopoverAnchor = null;
-var activePopoverResizeObserver = null;
-// Quick-edit form that was underneath the cell when the popover opened.
-// mousedown on the expand button sets suppressRevert so the focusout
-// handler leaves the quick form in place while the popover loads; this
-// reference lets closeFullEdit finish that revert when the popover goes
-// away.  isConnected guard in revertQuickEditForm makes it a no-op when
-// a successful save has already swapped the cell.
-var activePopoverQuickForm = null;
-
-// In-flight action-card fetch.  Lets a rapid second open (or a close) abort
-// the first request: without this guard a late first response would draw the
-// WRONG transaction's form anchored at the second cell.
-// closeFullEdit() aborts it -- and positionPopover() calls closeFullEdit() on
-// every open -- so openPopoverFrom just starts a fresh controller.
-var activePopoverFetchController = null;
-
-// Whether a phone's card opened the popover, not a cell of the table: its answers
-// land in cells a phone hides, so a refusal is said in the popover and the page is
-// read again once it closes (step#6598).  Never asked of the window's width, since a
-// phone can be turned with it open.  A change here runs
-// tests/manual/verify_popup_over_a_card.py: pytest sees none of it.
-var popupOverCard = false;
-
-// The presses in a popover not yet answered, each by its request, and whether the
-// page is to be read again once nothing is left to wait for.
-const waitingPresses = new Set();
-var pageReadOwed = false;
-
-// How long an unanswered press may hold a card's popover open: a phone with no signal
-// hears neither an answer nor a failure.
-const LONGEST_WAIT_MS = 20000;
-
-// Fallback dimensions used only before content has been injected and the
-// popover has zero offsetHeight/Width.  Real values come from
-// popover.offsetHeight / offsetWidth once renderPopoverContent runs.
-var POPOVER_ESTIMATED_HEIGHT = 300;
-var POPOVER_ESTIMATED_WIDTH = 280;
-// Viewport gutter so the popover never hugs the edge.
-var POPOVER_VIEWPORT_MARGIN = 8;
-
 /**
- * The highest the popover may start: under the top bar, which is stuck to the
- * window's top and drawn over the popover, so a card placed any higher hides
- * its title and its close button.
- */
-function popoverTopLimit() {
-    var bar = document.querySelector('.shekel-navbar');
-    var barBottom = bar ? Math.max(bar.getBoundingClientRect().bottom, 0) : 0;
-    return barBottom + POPOVER_VIEWPORT_MARGIN;
-}
-
-/**
- * Compute and apply a desktop position for the popover relative to its
- * anchor cell, measuring the popover's actual rendered size when available.
- *
- * Placement strategy (in order):
- *   1. If the popover fits below the cell, open below.
- *   2. Else if it fits above the cell, flip and open above.
- *   3. Else pick the side with more room and clamp the top edge under the
- *      top bar (popoverTopLimit).  The .txn-full-edit-popover CSS
- *      max-height, measured from that same edge, + overflow keeps the
- *      popover fully visible and internally scrollable in this worst case.
- *
- * Horizontal placement starts at the cell's left edge and clamps to keep
- * the popover inside the viewport on both sides.
- */
-function applyDesktopPlacement(popover, cell) {
-    if (!popover || !cell) return;
-
-    // Before the popover is measured: its CSS max-height reads the limit.
-    var topLimit = popoverTopLimit();
-    popover.style.setProperty('--popover-top-limit', topLimit + 'px');
-
-    var cellRect = cell.getBoundingClientRect();
-    // offsetHeight/offsetWidth are zero before the popover has content or
-    // while it is still display:none, so fall back to conservative estimates.
-    var popoverHeight = popover.offsetHeight || POPOVER_ESTIMATED_HEIGHT;
-    var popoverWidth = popover.offsetWidth || POPOVER_ESTIMATED_WIDTH;
-
-    var viewportH = window.innerHeight;
-    var viewportW = window.innerWidth;
-    var spaceBelow = viewportH - cellRect.bottom;
-    var spaceAbove = cellRect.top - topLimit;
-
-    var topPos;
-    if (popoverHeight <= spaceBelow) {
-        // Fits below -- default placement directly beneath the cell.
-        topPos = cellRect.bottom;
-    } else if (popoverHeight <= spaceAbove) {
-        // Does not fit below but does fit above -- flip over the cell.
-        topPos = cellRect.top - popoverHeight;
-    } else if (spaceBelow >= spaceAbove) {
-        // Fits neither side.  Anchor to whichever side has more room;
-        // the clamp below keeps it on-screen and the CSS max-height
-        // makes the overflow scroll internally rather than disappear
-        // behind the viewport edge.
-        topPos = cellRect.bottom;
-    } else {
-        topPos = cellRect.top - popoverHeight;
-    }
-
-    // Clamp EVERY placement into the viewport, not just the fits-neither
-    // case: an off-screen anchor cell (e.g. a palette action on a row
-    // scrolled out of view) produces a cellRect outside the viewport, and
-    // the fits-below/fits-above branches would otherwise position the
-    // card invisibly off-screen.
-    var maxTop = viewportH - popoverHeight - POPOVER_VIEWPORT_MARGIN;
-    if (topPos > maxTop) topPos = maxTop;
-    if (topPos < topLimit) topPos = topLimit;
-
-    var leftPos = cellRect.left;
-    if (leftPos + popoverWidth > viewportW - POPOVER_VIEWPORT_MARGIN) {
-        leftPos = viewportW - popoverWidth - POPOVER_VIEWPORT_MARGIN;
-    }
-    if (leftPos < POPOVER_VIEWPORT_MARGIN) leftPos = POPOVER_VIEWPORT_MARGIN;
-
-    popover.style.top = topPos + 'px';
-    popover.style.left = leftPos + 'px';
-}
-
-/**
- * Reposition the currently-open popover using its stored anchor cell and
- * actual rendered size.  No-op when no popover is open or on mobile
- * (where the CSS bottom sheet handles positioning).
- *
- * Used by the ResizeObserver -- so the popover follows content growth
- * (e.g., the lazy-loaded individual-purchases list) -- and by the window
- * resize listener.
- */
-function repositionActivePopover() {
-    if (!activePopover || !activePopoverAnchor) return;
-    if (window.innerWidth < 768) return;
-    applyDesktopPlacement(activePopover, activePopoverAnchor);
-}
-
-/**
- * Install the cross-cutting lifecycle handlers that keep the popover
- * correctly positioned after content is injected: an immediate reposition
- * using real dimensions, a ResizeObserver so the popover follows content
- * size changes (the individual-purchases list loads lazily and grows the
- * popover after the initial paint), and a window resize listener.
- *
- * closeFullEdit() tears all of these down.
- */
-function attachPopoverResizeHandling() {
-    repositionActivePopover();
-
-    if (typeof ResizeObserver === 'function' && activePopover) {
-        activePopoverResizeObserver = new ResizeObserver(function() {
-            repositionActivePopover();
-        });
-        activePopoverResizeObserver.observe(activePopover);
-    }
-
-    window.addEventListener('resize', repositionActivePopover);
-    // The card is position:fixed, so PAGE scroll detaches it from its
-    // anchor cell (the historical "popover in the wrong place" bug --
-    // only the grid wrapper's own scroll was handled).  Re-anchor on
-    // every window scroll; the rect is re-read each pass so the card
-    // tracks the cell.
-    window.addEventListener('scroll', repositionActivePopover, { passive: true });
-}
-
-/**
- * Position and show the popover for what opened it: below (or above) the
- * opener's cell, or as a phone's sheet.
- *
- * The popover uses position:fixed so coordinates are relative to the
- * viewport.  This allows it to escape the grid-scroll-wrapper's
- * overflow:auto clipping -- the sticky footer cannot obscure the
- * popover's action buttons.
- *
- * The initial placement here happens before the popover has content and
- * therefore uses the fallback dimensions.  Once renderPopoverContent()
- * injects HTML, attachPopoverResizeHandling() reruns the placement with the
- * real offsetHeight/offsetWidth and wires up observers that keep it aligned
- * as the content grows.
- *
- * Returns the popover element for further setup, or null when there is none to
- * open: one still waiting for its answer stays (closeFullEdit).
- */
-function positionPopover(opener) {
-    var popover = document.getElementById('txn-popover');
-    if (!popover) return null;
-
-    // Close any existing popover first.
-    if (!closeFullEdit()) return null;
-    popupOverCard = Boolean(opener.closest('.mobile-card-wrapper'));
-    const cell = opener.closest('td, th');
-
-    // Mobile: bottom sheet -- CSS handles positioning via fixed position.
-    if (window.innerWidth < 768) {
-        const backdrop = document.createElement('div');
-        backdrop.className = 'bottom-sheet-backdrop';
-        backdrop.id = 'bottom-sheet-backdrop';
-        backdrop.addEventListener('click', closeFullEdit);
-        document.body.appendChild(backdrop);
-
-        // Clear any leftover desktop inline positioning.
-        popover.style.top = '';
-        popover.style.left = '';
-        activePopoverAnchor = cell;
-        return popover;
-    }
-
-    // Desktop: remember the anchor cell for later reposition passes and
-    // apply an initial (estimated) placement now.  The real placement is
-    // refined once content is injected.
-    activePopoverAnchor = cell;
-    applyDesktopPlacement(popover, cell);
-    return popover;
-}
-
-/**
- * Wire mobile bottom-sheet behaviour: drag-to-dismiss handle and iOS
- * keyboard avoidance via the visualViewport API.  No-op on desktop
- * (window.innerWidth >= 768) so the desktop popover keeps the existing
- * fixed-position behaviour from applyDesktopPlacement().
- *
- * Must run AFTER popover.innerHTML has been populated, because innerHTML
- * assignment wipes any children we added beforehand.  Touch listeners use
- * { passive: true } to match the project convention (mobile_grid.js swipe
- * handlers; see v3 plan R-8); they do not need preventDefault() because
- * touch-action: none on the handle (see grid.css) already stops the
- * browser from claiming the gesture for vertical scroll.
- *
- * Dismiss threshold is 30 % of the sheet's rendered height -- below that,
- * touchend snaps the sheet back via the CSS transition; above it, the
- * sheet closes through closeFullEdit().
- *
- * Stores the visualViewport resize handler on popover._adjustForKeyboard
- * so closeFullEdit() can remove it during teardown without re-deriving
- * the closure.
- */
-function applyMobileBottomSheetBehavior(popover) {
-    if (window.innerWidth >= 768) return;
-
-    var handle = document.createElement('div');
-    handle.className = 'bottom-sheet-handle';
-    popover.insertBefore(handle, popover.firstChild);
-
-    var startY = 0;
-    var currentTranslate = 0;
-    var popoverHeight = 0;
-
-    handle.addEventListener('touchstart', function(e) {
-        startY = e.touches[0].clientY;
-        popoverHeight = popover.offsetHeight;
-        popover.classList.add('dragging');
-    }, { passive: true });
-
-    handle.addEventListener('touchmove', function(e) {
-        var dy = e.touches[0].clientY - startY;
-        // Clamp to downward drags only; an upward drag must not lift the
-        // sheet above its docked position.
-        if (dy < 0) dy = 0;
-        currentTranslate = dy;
-        popover.style.transform = 'translateY(' + dy + 'px)';
-    }, { passive: true });
-
-    handle.addEventListener('touchend', function() {
-        popover.classList.remove('dragging');
-        if (currentTranslate > popoverHeight * 0.30) {
-            closeFullEdit();
-        } else {
-            popover.style.transform = 'translateY(0)';
-        }
-        currentTranslate = 0;
-    }, { passive: true });
-
-    if (window.visualViewport) {
-        const adjustForKeyboard = function() {
-            // When the iOS soft keyboard opens, visualViewport.height
-            // shrinks and offsetTop becomes positive.  Pin the sheet's
-            // bottom edge so it floats above the keyboard rather than
-            // being hidden behind it.
-            popover.style.bottom = (window.innerHeight
-                - window.visualViewport.height
-                - window.visualViewport.offsetTop) + 'px';
-        };
-        window.visualViewport.addEventListener('resize', adjustForKeyboard);
-        popover._adjustForKeyboard = adjustForKeyboard;
-    }
-}
-
-/**
- * Inject loaded HTML into the popover and wire its full lifecycle:
- * mobile bottom-sheet behaviour, an optional hx-target override (set
- * BEFORE htmx.process so HTMX binds the right target), reposition +
- * resize observers, initial focus, and the click-outside / grid-scroll
- * close listeners.
- *
- * @param {HTMLElement} popover - The #txn-popover element.
- * @param {string} html - The fetched partial markup.
- * @param {{hxTarget?: string, focusSelector?: string, label?: string}} [options]
- *   hxTarget: form hx-target to set before htmx.process (create path,
- *   whose form lives outside the td so its own "closest td" would miss).
- *   focusSelector: the input to focus (defaults to the first number / text /
- *   select).  label: what a screen reader calls the popover.
- */
-function renderPopoverContent(popover, html, options = {}) {
-    popover.innerHTML = html;
-    popover.setAttribute('aria-label', options.label || 'Edit transaction');
-    popover.classList.remove('d-none');
-    activePopover = popover;
-
-    if (window.innerWidth < 768) {
-        document.body.style.overflow = 'hidden';
-        // Drag handle + visualViewport keyboard avoidance.  Must run after
-        // innerHTML assignment above; innerHTML wipes the popover's
-        // children, so a handle injected earlier would be discarded.
-        applyMobileBottomSheetBehavior(popover);
-    }
-
-    // Override the form's hx-target before HTMX processes it (create path).
-    if (options.hxTarget) {
-        const form = popover.querySelector('form');
-        if (form) form.setAttribute('hx-target', options.hxTarget);
-    }
-
-    // Process any HTMX attributes in the loaded content.
-    htmx.process(popover);
-
-    // Reposition using the real rendered size now that content is in the
-    // DOM, and install observers that react to future size changes (the
-    // individual-purchases list is lazy-loaded and grows the popover).
-    attachPopoverResizeHandling();
-
-    // Focus the first box a person can type in: one the bank fills is turned off
-    // (ruling#7314), and one under "More options" is not on the screen.  With none,
-    // the card's own first button, so the keyboard is in the card either way.  The
-    // card is left at its top: on a phone the box can be below the part that is
-    // showing, and what stands above it is what the card was opened to read.
-    const boxes = popover.querySelectorAll(
-        options.focusSelector || 'input[type="number"], input[type="text"], select'
-    );
-    const firstOpen = Array.from(boxes).find(function(box) {
-        return !box.disabled && box.offsetParent !== null;
-    }) || popover.querySelector('button:not(:disabled)');
-    if (firstOpen) firstOpen.focus({ preventScroll: true });
-
-    // Add click-outside listener after a tick to avoid catching the trigger click.
-    setTimeout(function() {
-        document.addEventListener('click', handleClickOutside);
-    }, 0);
-
-    // Close the popover if the grid scrolls -- position:fixed means
-    // the popover would float detached from its cell otherwise.
-    var wrapper = document.querySelector('.grid-scroll-wrapper, .list-scroll-sm');
-    if (wrapper) {
-        wrapper.addEventListener('scroll', closeFullEdit);
-    }
-}
-
-/**
- * Open the popover for `opener`, holding what the address `url` draws: the one
- * way anything opens it, payday_window.js too.
- *
- * A later open, or a close, aborts the fetch, so a late answer never fills the
- * popover of another cell.  An answer that is no form (a 404, a 500) is never
- * drawn as one.  `options` are renderPopoverContent's.
- *
- * Returns whether it opened: one still waiting for its answer stays
- * (closeFullEdit).
- */
-function openPopoverFrom(url, opener, options) {
-    const popover = positionPopover(opener);
-    if (!popover) return false;
-    // Stashed after positionPopover, whose closeFullEdit clears it.
-    activePopoverQuickForm = opener.closest('.txn-quick-edit');
-
-    activePopoverFetchController = new AbortController();
-    fetch(url, {
-        headers: { 'HX-Request': 'true' },
-        signal: activePopoverFetchController.signal
-    })
-    .then(function(r) {
-        if (!r.ok) throw new Error(url + ' answered ' + r.status);
-        return r.text();
-    })
-    .then(function(html) {
-        renderPopoverContent(popover, html, options);
-    })
-    .catch(function(err) {
-        // A newer open / close aborted this fetch -- intentional, not an error.
-        if (err.name === 'AbortError') return;
-        console.error('Shekel: the popover failed to load', err);
-        closeFullEdit();
-    });
-    return true;
-}
-
-/**
- * What a popover's fetch says of where it was opened from: the paycheck of the
+ * What a window's fetch says of where it was opened from: the paycheck of the
  * cell or the card its trigger is in (says_its_paycheck,
  * grid/_grid_row_macros.html), so its Save lands there.  A trigger in neither,
  * on the transfers page, says nothing.
@@ -417,223 +19,59 @@ function openedFrom(triggerEl) {
     return query;
 }
 
-/** Open the full edit popover of a transaction, at the cell its trigger is in. */
+/**
+ * Put back, once the window it opened shuts, the small box the trigger is in.
+ *
+ * Nothing to do where a save has swapped the cell: revertQuickEditForm asks whether the box
+ * is still on the page.
+ */
+function puttingBackTheBoxOf(triggerEl) {
+    const quickForm = triggerEl.closest('.txn-quick-edit');
+    return function() { revertQuickEditForm(quickForm); };
+}
+
+/** Open the window of a bill, an envelope or a deposit. */
 function openFullEdit(txnId, triggerEl) {
-    openPopoverFrom(
-        '/transactions/' + txnId + '/full-edit?' + openedFrom(triggerEl), triggerEl);
+    openItemWindow(triggerEl, '/transactions/' + txnId + '/full-edit?' + openedFrom(triggerEl), {
+        onClose: puttingBackTheBoxOf(triggerEl)
+    });
 }
 
 /**
- * Open the full edit popover of a transfer.
+ * Open the window of a transfer.
  *
  * legAccountId (optional): the account of the transfer LEG whose grid cell
- * asked (balance:X-bi-6-1).  Sent as ?leg_account_id= so the popover's form
- * and quick buttons target that cell and post the id back for its re-render;
- * the transfers page passes none and the popover targets #xfer-cell-<id>.
+ * asked (balance:X-bi-6-1).  Sent as ?leg_account_id= so the window's form
+ * targets that cell and posts the id back for its re-render; the transfers
+ * page passes none and the window targets #xfer-cell-<id>.
  *
  * paidWaits (optional): Paid was pressed and first asks whether the card's typed
- * balance already holds the payment (ruling#6698), so the popover says so.
+ * balance already holds the payment (ruling#6698), so the window says so.
  */
 function openTransferFullEdit(xferId, triggerEl, legAccountId, paidWaits) {
     const query = openedFrom(triggerEl);
     if (legAccountId) query.set('leg_account_id', legAccountId);
     if (paidWaits) query.set('paid_waits', '1');
-    openPopoverFrom('/transfers/' + xferId + '/full-edit?' + query, triggerEl);
+    openItemWindow(triggerEl, '/transfers/' + xferId + '/full-edit?' + query, {
+        onClose: puttingBackTheBoxOf(triggerEl)
+    });
 }
 
-/** Open the full create popover for the empty cell its trigger is in. */
+/** Open the window that adds an item to an empty cell, with every field. */
 function openFullCreate(categoryId, periodId, txnTypeId, accountId, triggerEl) {
-    // Give the cell a stable id so the popover form can target it.
     const cell = triggerEl.closest('td');
-    if (!cell.id) {
-        cell.id = 'empty-cell-' + categoryId + '-' + periodId;
-    }
-
-    // The create form lives outside the td, so override its hx-target to
-    // the cell and focus the amount input.
-    openPopoverFrom('/transactions/new/full?category_id=' + categoryId +
-        '&period_id=' + periodId +
-        '&transaction_type_id=' + encodeURIComponent(txnTypeId) +
-        '&account_id=' + accountId, triggerEl, {
+    // A name of the cell's own, by which the form, which stands outside it, finds it.
+    if (!cell.id) cell.id = 'empty-cell-' + categoryId + '-' + periodId;
+    openItemWindow(triggerEl, '/transactions/new/full?' + new URLSearchParams({
+        category_id: categoryId,
+        period_id: periodId,
+        transaction_type_id: txnTypeId,
+        account_id: accountId
+    }), {
         hxTarget: '#' + cell.id,
-        focusSelector: 'input[type="number"]'
+        focusSelector: 'input[type="number"]',
+        onClose: puttingBackTheBoxOf(triggerEl)
     });
-}
-
-/**
- * Close the full edit popover and clean up listeners.
- *
- * One a phone's card opened stays while a press in it is unanswered, since its
- * refusal has nowhere else to be said; a sheet being dragged shut goes back up.
- * Closed after an answer, it reads the page again: one press moves the card, the
- * Plan tab's line and every later balance, and the page is their one producer.
- *
- * Returns whether it closed.
- */
-function closeFullEdit() {
-    if (popupOverCard && activePopover && waitingPresses.size) {
-        activePopover.style.transform = '';
-        return false;
-    }
-
-    // Abort any in-flight action-card fetch so a late response cannot
-    // repopulate or reopen the card after it has been closed or replaced.
-    // This is also the sequence guard: positionPopover() calls closeFullEdit()
-    // at the start of every open, cancelling the previous cell's request.
-    if (activePopoverFetchController) {
-        activePopoverFetchController.abort();
-        activePopoverFetchController = null;
-    }
-
-    var backdrop = document.getElementById('bottom-sheet-backdrop');
-    if (backdrop) backdrop.remove();
-    document.body.style.overflow = '';
-
-    // Disconnect the ResizeObserver before clearing innerHTML so the
-    // final shrink-to-zero resize does not retrigger placement on a
-    // popover we are about to close.
-    if (activePopoverResizeObserver) {
-        activePopoverResizeObserver.disconnect();
-        activePopoverResizeObserver = null;
-    }
-    window.removeEventListener('resize', repositionActivePopover);
-    window.removeEventListener('scroll', repositionActivePopover);
-
-    var popover = document.getElementById('txn-popover');
-    if (popover) {
-        // Tear down mobile drag-to-dismiss state.  The visualViewport
-        // resize handler ref was stashed on popover._adjustForKeyboard by
-        // applyMobileBottomSheetBehavior; remove the listener now so the
-        // closure does not retain the popover after teardown.  Inline
-        // transform/bottom that the drag handler set must be cleared so
-        // the next open starts from the docked baseline rather than
-        // mid-drag.
-        if (window.visualViewport && popover._adjustForKeyboard) {
-            window.visualViewport.removeEventListener('resize', popover._adjustForKeyboard);
-            delete popover._adjustForKeyboard;
-        }
-        popover.style.transform = '';
-        popover.style.bottom = '';
-
-        popover.classList.add('d-none');
-        popover.innerHTML = '';
-    }
-    activePopover = null;
-    activePopoverAnchor = null;
-
-    // Revert the quick-edit form that was sitting under the popover.
-    // No-op when a successful save already swapped the cell (the
-    // isConnected guard inside revertQuickEditForm catches that path).
-    if (activePopoverQuickForm) {
-        revertQuickEditForm(activePopoverQuickForm);
-        activePopoverQuickForm = null;
-    }
-    document.removeEventListener('click', handleClickOutside);
-
-    // Remove the scroll listener that renderPopoverContent added to close
-    // the popover when the grid scrolls.
-    var wrapper = document.querySelector('.grid-scroll-wrapper, .list-scroll-sm');
-    if (wrapper) {
-        wrapper.removeEventListener('scroll', closeFullEdit);
-    }
-
-    popupOverCard = false;
-    readThePageIfOwed();
-    return true;
-}
-
-// Every request of a card's popover says what opened it: the server says a
-// refusal in the popover then (routes/_refused_press.py, POPUP_OVER_CARD_HEADER
-// -- the two names must stay in sync).
-document.addEventListener('htmx:configRequest', function(e) {
-    if (popupOverCard && activePopover?.contains(e.target)) {
-        e.detail.headers['Shekel-Popup-Over-Card'] = '1';
-        e.detail.timeout = LONGEST_WAIT_MS;
-    }
-});
-
-// A press waits until its request ends.  The REQUEST is asked: htmx tells the button,
-// which another press's answer may have redrawn away.  "readystatechange" comes before
-// htmx handles the answer, "loadend" after.
-document.addEventListener('htmx:beforeRequest', function(e) {
-    if (!activePopover?.contains(e.target) || e.detail.requestConfig.verb === 'get') return;
-    const press = e.detail.xhr;
-    const button = e.target;
-    const overCard = popupOverCard;
-    let holder = null;
-    waitingPresses.add(press);
-    press.addEventListener('readystatechange', function() {
-        if (press.readyState !== XMLHttpRequest.DONE) return;
-        waitingPresses.delete(press);
-        // A lost answer too: the press may have been stored.
-        if (overCard) pageReadOwed = true;
-        if (!button.isConnected) holder = putBackUnseen(button);
-    });
-    press.addEventListener('loadend', function() {
-        holder?.remove();
-        readThePageIfOwed();
-    });
-});
-
-/**
- * Put a pressed button back on the page, unseen, while its answer is handled.
- *
- * htmx raises an answer's news ("the balances changed") on the button; off the page
- * nobody hears, and the totals stay old (finding#7145).  What it stood in comes with
- * it: htmx reads there how to place the answer.  Returns what holds it.
- */
-function putBackUnseen(button) {
-    let root = button;
-    while (root.parentNode) root = root.parentNode;
-    const holder = document.createElement('div');
-    holder.className = 'd-none';
-    holder.append(root);
-    document.body.append(holder);
-    return holder;
-}
-
-// "Read the page again" (app.js does it) waits for every other press, which the read
-// would miss, and for a popover opened since, whose typing it would throw away.
-document.addEventListener('gridRefresh', function(e) {
-    pageReadOwed = waitingPresses.size > 0
-        || Boolean(activePopover && !activePopover.contains(e.target));
-    if (pageReadOwed) e.stopPropagation();
-}, true);
-
-/** Read the page again if a press asked for it and nothing is left to wait for. */
-function readThePageIfOwed() {
-    if (pageReadOwed && !waitingPresses.size && !activePopover) {
-        htmx.trigger(document.body, 'gridRefresh');
-    }
-}
-
-/**
- * Click-outside handler -- closes the popover when clicking anywhere else.
- */
-function handleClickOutside(event) {
-    // A MODAL is app chrome, not "outside".  The shared confirmation dialog
-    // (_confirm_modal.html) lives at a fixed place in base.html, so a click on
-    // its Confirm button, its Cancel, or its backdrop is a click outside this
-    // popover by containment -- and closing the card there destroys the very
-    // element the confirmed request targets.  Measured while wiring the grid's
-    // Delete control (plan step bank_import:X-gb): the entries list's own
-    // delete posts into #entry-list-<id>, which lives INSIDE the card, so
-    // confirming it removed the purchase and swapped the response into
-    // nothing.  Before that step an hx-confirm drew the BROWSER's dialog,
-    // which produces no document click at all, so the card survived and this
-    // guard was not needed.
-    // ``closest`` is an Element method; the line this guard precedes used
-    // ``contains``, which tolerates any node, so a text-node target must not
-    // throw its way past it.
-    var target = event.target;
-    if (target && target.closest && target.closest('.modal, .modal-backdrop')) {
-        return;
-    }
-
-    const popover = document.getElementById('txn-popover');
-    if (popover && !popover.contains(event.target)) {
-        closeFullEdit();
-    }
 }
 
 /**
@@ -773,9 +211,8 @@ document.addEventListener('keydown', function(e) {
  * Open the action card for whatever a grid cell holds: a transaction (the
  * opener carries data-txn-id) or a transfer LEG (data-xfer-id plus
  * data-leg-account-id, balance:X-bi-6-1).  The one dispatch every opener --
- * the cell's amount, the mobile card's Open Full button, the Enter key and
- * the command palette -- goes through, so a leg cannot reach the
- * transaction popover by any of them.
+ * the cell's amount, a phone's row, the Enter key and the command palette --
+ * goes through, so a leg cannot reach the transaction popover by any of them.
  */
 function openCellFullEdit(opener) {
     if (opener.dataset.xferId) {
@@ -787,7 +224,7 @@ function openCellFullEdit(opener) {
     openFullEdit(parseInt(opener.dataset.txnId, 10), opener);
 }
 
-// A one-click Paid -- the cell's tick, the phone card's Mark Paid -- on a payment
+// A one-click Paid -- the cell's tick, the phone row's Paid -- on a payment
 // nobody has said is in the card's typed balance, or not (ruling#6698).  Nothing was
 // saved, and the server's answer raises this on the button pressed.
 document.addEventListener('askBeforePaid', function(e) {
@@ -839,15 +276,14 @@ document.addEventListener('click', function(e) {
         return;
     }
 
-    // Open full edit popover (expand button in quick-edit mode, and the
-    // mobile card's Open Full button -- for a transaction or a leg -- or
-    // the whole card, for one that opens its popup at a tap: such a card
-    // carries `data-txn-id` where the others carry `data-mobile-txn-id`)
-    var editBtn = e.target.closest(
-        '.txn-expand-btn[data-txn-id], .txn-expand-btn[data-xfer-id], '
-        + '.mobile-txn-card[data-txn-id]');
-    if (editBtn) {
-        openCellFullEdit(editBtn);
+    // The expand button of a cell's quick edit, or a phone's whole row, whose Paid button
+    // answers for itself.  A companion's row carries neither attribute and opens in place
+    // (mobile_grid.js).
+    var opener = e.target.closest(
+        '.txn-expand-btn[data-txn-id], .mobile-txn-card[data-txn-id], '
+        + '.mobile-txn-card[data-xfer-id]');
+    if (opener && !e.target.closest('[data-pays-now]')) {
+        openCellFullEdit(opener);
         return;
     }
 
@@ -868,12 +304,6 @@ document.addEventListener('click', function(e) {
             parseInt(createBtn.dataset.accountId, 10),
             createBtn
         );
-        return;
-    }
-
-    // Close popover (close/cancel buttons)
-    if (e.target.closest('[data-action="close-popover"]')) {
-        closeFullEdit();
         return;
     }
 });

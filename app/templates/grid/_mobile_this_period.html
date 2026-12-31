@@ -45,29 +45,8 @@
                             period_id) -> list[PlanPart]` dict
                             from the grid route (Phase 1, Commit 2).
      entry_sums *        -- dict[part.key -> entry summary]; consumed
-                            by `render_row_card` for the progress-bar
-                            render path on Projected envelopes with
-                            entries.
-     entry_lists         -- (optional) dict from
-                            `entry_service.build_entry_lists_dict`
-                            mapping envelope part.key -> its
-                            `entry_service.PurchaseList`.
-                            Forwarded to `render_row_card` so the
-                            inline `_transaction_entries.html`
-                            renders server-side instead of the
-                            per-card HTMX `hx-trigger="load"`
-                            fan-out that blew past the 30-per-minute
-                            rate-limit ceiling.  When undefined or
-                            missing the part's key, the inline entries
-                            section is skipped (matching the
-                            non-envelope render path).
-     today               -- (optional) the USER's civil day
-                            (`display_today()`), the date pickers'
-                            `max` inside
-                            `_transaction_entries.html`.  Only
-                            consumed indirectly through
-                            `render_row_card`; required whenever
-                            `entry_lists` is provided.
+                            by `render_row_card` for what an envelope
+                            has spent.
      columns *           -- dict[period_id -> GridColumn].  Missing the key
                             for `period.period_id`, the card-header totals
                             and the Projected Balance card are omitted.
@@ -198,7 +177,7 @@
                 {% endif %}
               {% endif %}
             {% endif %}
-            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks, true, 'tp', entry_lists, today) }}
+            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks, true, 'tp') }}
           {% endif %}
         {% endfor %}
       </ul>
@@ -248,7 +227,7 @@
                 {% endif %}
               {% endif %}
             {% endif %}
-            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks, true, 'tp', entry_lists, today) }}
+            {{ render_row_card(rk, period, matched_by_row_period, entry_sums, budgets, figure_notes, bill_marks, true, 'tp') }}
           {% endif %}
         {% endfor %}
       </ul>

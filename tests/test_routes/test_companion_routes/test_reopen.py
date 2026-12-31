@@ -189,17 +189,17 @@ class TestTheCard:
         assert f'name="version_id" value="{gas.version_id}"' in card
 
     def test_the_undo_answers_open_with_its_form(self, companion_client, seed_user, now):
-        """The reopened card is the companion's: its add form, its close, no owner button."""
+        """The reopened card is the companion's: its add form, its close, no owner's window."""
         gas = gas_with(seed_user, BOUGHT, period=now)
         _close(companion_client, gas)
-        answer = _press(companion_client, gas, can_edit="1", render="cell")
+        answer = _press(companion_client, gas, render="cell")
         card = answer.get_data(as_text=True)
         assert f'id="card-tp-{gas.id}"' in card
         assert 'mobile-card-expansion show"' in card
         assert f"/transactions/{gas.id}/entries" in card
         assert f"/transactions/{gas.id}/close" in card
         assert "/reopen" not in card
-        assert "Open Full" not in card
+        assert "aria-haspopup" not in card
         assert "HX-Trigger" not in answer.headers
 
     def test_the_page_draws_it_and_closes_every_card(self, companion_client, seed_user, now):
@@ -211,18 +211,18 @@ class TestTheCard:
         assert 'mobile-card-expansion show"' not in page
 
     def test_the_owners_pages_draw_none(self, auth_client, seed_user, now):
-        """The owner's undo is the popup's: the phone page has no button and no sentence."""
+        """The owner's undo is the window's: their row has no button and no sentence."""
         gas = gas_with(seed_user, BOUGHT, period=now)
         answer = auth_client.post(
             f"/transactions/{gas.id}/mark-done",
-            data={"render": "mobile_card", "card_prefix": "tp", "can_edit": "1"},
+            data={"render": "mobile_card", "card_prefix": "tp"},
         ).get_data(as_text=True)
         page = auth_client.get("/grid").get_data(as_text=True)
         assert f"card-tp-{gas.id}" in answer and f"card-tp-{gas.id}" in page
         for drawn in (answer, page):
             assert "/reopen" not in drawn
             assert "account owner can" not in drawn
-        assert 'mobile-card-expansion show"' not in answer
+            assert "mobile-card-expansion" not in drawn
 
 
 def _from_savings(seed_user, now):

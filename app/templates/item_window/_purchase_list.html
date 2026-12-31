@@ -1,0 +1,57 @@
+{#- **What was bought from an envelope in this paycheck, each purchase pressed whole to change
+    or delete it** (step#7758, ruling#7757), the newest first, under the form that adds one.
+
+    A press draws this list again with that purchase open in its place, by itself: nothing
+    around it changed, and what is being typed above it stays.  A purchase saved or deleted
+    changes what the whole window says, so that draws the window.
+
+    A long store wraps rather than being cut (ruling#6691), since the store is what tells one
+    purchase from another.  A second small line names the account where the card mark would not
+    say which: another account that holds cash, or one of two or more cards.
+
+    Context:
+      txn           -- the envelope, or a card's own Cash back, Interest or Fees
+      purchase_list -- its `entry_service.PurchaseList`
+      editing_id    -- the purchase that is open, or none
+      today         -- the user's today
+      card_id       -- the window's id -#}
+{% from "_money_macros.html" import money %}
+{% set card_item = purchase_list.card_item %}
+{% set list_id = "entry-list-" ~ txn.id %}
+<div id="{{ list_id }}">
+  {% if purchase_list.lines %}
+  <h3 class="item-window__heading item-window__heading--total">
+    {{ card_item.entries | capitalize if card_item else 'Bought so far' }}
+    {% if not card_item %}<span class="font-mono">{{ money(purchase_list.money.spent) }}</span>{% endif %}
+  </h3>
+  {% for line in purchase_list.lines | reverse %}
+  {% set is_open = line.id == editing_id %}
+  {% set names_account = purchase_list.tick_cards | length > 1 if line.on_a_card else line.account_id != txn.account_id %}
+  <button type="button" class="item-window__purchase" id="purchase-{{ line.id }}"
+          aria-expanded="{{ 'true' if is_open else 'false' }}"
+          hx-get="{{ url_for('entries.list_entries', txn_id=txn.id, editing=none if is_open else line.id) }}"
+          hx-target="#{{ list_id }}" hx-swap="outerHTML">
+    <span class="item-window__store">{{ line.name }}{% if names_account %}<small>{{ line.account_name }}</small>{% endif %}</span>
+    {% if line.on_a_card -%}
+    <i class="bi bi-credit-card item-window__card" role="img" title="On {{ line.account_name }}" aria-label="On {{ line.account_name }}"></i>
+    {%- endif %}
+    {% if line.match -%}
+    <i class="bi bi-check2 item-window__posted" role="img" title="Matched to your bank" aria-label="Matched to your bank"></i>
+    {%- elif line.posted_on is not none -%}
+    {% set posted = 'Marked as posted' if line.account_is_card else 'Posted ' ~ line.posted_on.strftime('%b %-d') -%}
+    <i class="bi bi-check2 item-window__posted" role="img" title="{{ posted }}" aria-label="{{ posted }}"></i>
+    {%- endif %}
+    {% if line.out_of_period -%}
+    <i class="bi bi-exclamation-circle text-info" role="img" title="Bought outside this paycheck's days" aria-label="Bought outside this paycheck's days"></i>
+    {%- endif %}
+    <span class="item-window__day">{{ line.bought_on.strftime('%b %-d') }}</span>
+    <span class="font-mono">{{ money(line.amount) }}</span>
+  </button>
+  {% if is_open %}{% include "item_window/_purchase_edit.html" %}{% endif %}
+  {% endfor %}
+  {% elif card_item %}
+  <h3 class="item-window__heading">{{ card_item.entries | capitalize }}</h3>
+  <p class="mb-1">No {{ card_item.entries }} recorded</p>
+  {% endif %}
+  {% if purchase_list.closed %}<p class="item-window__why">{{ purchase_list.closed }}</p>{% endif %}
+</div>

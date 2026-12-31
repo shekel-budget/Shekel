@@ -572,6 +572,29 @@ td.htmx-loading::after {
   z-index: 11000;
 }
 
+/* What a press on a grid item did (_act_said.html), under an open item window and the shade
+   behind a phone's: what is pressed next comes first. */
+#act-said {
+  z-index: 1028;
+}
+
+.act-said {
+  --bs-toast-bg: var(--shekel-header-bg);
+  --bs-toast-color: var(--shekel-header-text);
+  --bs-toast-border-color: var(--shekel-border-strong);
+  --bs-toast-border-radius: 10px;
+  --bs-toast-font-size: 0.95rem;
+}
+
+.act-said__undo {
+  border: 0;
+  background: none;
+  color: var(--shekel-accent-light);
+  font-weight: 600;
+  min-height: 44px;
+  padding: 0 8px;
+}
+
 /* A balance typed that differs from the records (accounts/_bank_check_toast.html):
    something to look at, never a save that failed, so it keeps the page's surface
    and takes the warning colour at its edge alone. */

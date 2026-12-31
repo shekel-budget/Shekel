@@ -110,6 +110,8 @@ from app.services.status_seam._record import (
 )
 from app.services.status_seam._refusals import (
     StatusBearingRow,
+    cancel_refusal,
+    changed_account_records_nothing,
     day_is_in_the_future,
     deleted_row_payment_refusal,
     reject_figure_without_settled_status,
@@ -165,6 +167,8 @@ __all__ = [
     "reject_an_undo_of_nothing",
     "undo_act",
     "undo_refusal",
+    "cancel_refusal",
+    "changed_account_records_nothing",
     "deleted_row_payment_refusal",
     "reject_figure_without_settled_status",
     "reject_tender_without_settled_status",

@@ -3,6 +3,7 @@ picked and never typed, and the add form's account.
 """
 
 import html
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -14,7 +15,9 @@ from app.utils.dates import display_today
 
 from tests._cards import add_card
 from tests._events import all_events, event, event_of, events_of
+from tests._popups import bills_popup
 from tests._test_helpers import create_account_of_type, one_off_row_of
+from tests.test_routes._undo_button import said
 
 from ._helpers import _add_entry, _create_other_user_txn
 
@@ -38,38 +41,33 @@ class TestListEntries:
             assert b"50.00" in resp.data
             assert b"30.00" in resp.data
 
-    def test_empty_state_message(self, app, auth_client, seed_entry_template):
-        """GET with no entries shows empty state message."""
+    def test_the_window_says_what_is_left_and_what_was_bought(
+        self, app, auth_client, seed_entry_template,
+    ):
+        """Nothing bought: $500.00 left, and no list.  $200.00 bought: 500 - 200 = $300.00."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            resp = auth_client.get(f"/transactions/{txn.id}/entries")
-            assert resp.status_code == 200
-            assert b"No purchases recorded yet" in resp.data
+            empty = said(bills_popup(auth_client, txn))
+            assert "$500.00 left of $500.00" in empty
+            assert "Bought so far" not in empty
 
-    def test_shows_remaining_balance(self, app, auth_client, seed_entry_template):
-        """GET shows correct remaining balance (estimated - sum of entries)."""
-        with app.app_context():
-            txn = seed_entry_template["transaction"]
-            # Estimated = $500, entry = $200 -> remaining = $300.
             _add_entry(txn, "200.00", "Costco")
 
-            resp = auth_client.get(f"/transactions/{txn.id}/entries")
-            assert resp.status_code == 200
-            assert b"300.00" in resp.data
-            assert b"Remaining" in resp.data
+            window = said(bills_popup(auth_client, txn))
+            assert "$300.00 left of $500.00" in window
+            assert "Bought so far $200.00" in window
 
-    def test_remaining_negative_overspent(self, app, auth_client, seed_entry_template):
-        """Overspent remaining is displayed with text-danger class."""
+    def test_overspent_it_says_by_how_much(self, app, auth_client, seed_entry_template):
+        """$300.00 and $230.00 bought: 530 - 500 = $30.00 over, in the colour of money over."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
-            # Estimated = $500, entries total = $530 -> remaining = -$30.
             _add_entry(txn, "300.00", "Costco")
             _add_entry(txn, "230.00", "Target")
 
-            resp = auth_client.get(f"/transactions/{txn.id}/entries")
-            assert resp.status_code == 200
-            assert b"text-danger" in resp.data
-            assert b"30.00" in resp.data
+            window = bills_popup(auth_client, txn)
+
+            assert "$30.00 over $500.00" in said(window)
+            assert "item-window__amount--over" in window
 
     @pytest.mark.usefixtures("seed_periods")
     def test_nonexistent_transaction_returns_404(self, app, auth_client):
@@ -110,7 +108,7 @@ class TestListEntries:
             assert b"hx-patch" in resp.data
 
     def test_out_of_period_entry_shows_warning(self, app, auth_client, seed_entry_template):
-        """Entries with dates outside the pay period show a warning icon."""
+        """A purchase bought outside the pay period says so on its line."""
         with app.app_context():
             txn = seed_entry_template["transaction"]
             # Period 0 is 2026-01-02 to 2026-01-15.
@@ -119,7 +117,7 @@ class TestListEntries:
 
             resp = auth_client.get(f"/transactions/{txn.id}/entries")
             assert resp.status_code == 200
-            assert b"Date outside pay period range" in resp.data
+            assert b"Bought outside this paycheck" in resp.data
 
 
 # ---- Create entry (POST) ------------------------------------------------
@@ -566,27 +564,26 @@ class TestASignIsPICKEDAndNeverTyped:
 
         Reads the rendered entry list rather than asserting on the template
         source: what a browser is handed is the subject.  The EDIT form renders
-        only for the entry being edited (``?editing=<id>``), so the list is
-        asked for in both states rather than once.
+        only for the entry being edited (``?editing=<id>``), and the ADD form
+        stands over the list in its window, so each is asked for where it is.
         """
         with app.app_context():
             txn = seed_entry_template["transaction"]
             entry = _add_entry(txn, "50.00", "Kroger")
 
-            listing = auth_client.get(
-                f"/transactions/{txn.id}/entries",
-            ).data.decode()
+            adding = bills_popup(auth_client, txn)
             editing = auth_client.get(
                 f"/transactions/{txn.id}/entries?editing={entry.ref}",
             ).data.decode()
 
-            assert listing.count('name="direction"') == 1, (
-                "the ADD form states the direction"
+            assert adding.count('name="direction"') == 1, (
+                "the ADD form has the refund tick, and unticked is a charge"
             )
-            assert editing.count('name="direction"') == 2, (
-                "the EDIT form states it too, beside the add form"
+            assert re.findall(
+                r'name="direction" value="(\w+)"', editing,
+            ) == ["refund", "charge"], (
+                "the EDIT form's tick, and the charge it posts beside its amount without it"
             )
-            assert '<option value="refund"' in editing
             # The stored sign PRESELECTS the control, and the box shows the
             # magnitude -- so opening a refund and saving it unchanged writes
             # the same figure back rather than flipping it.

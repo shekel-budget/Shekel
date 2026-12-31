@@ -3,8 +3,7 @@ Shekel Budget App -- Grid route package: the rows of a window, and the Plan tab'
 
 What turns what each loaded item has in each paycheck (:func:`~app.services.plan_parts
 .plan_parts`) into what a template lists: the row keys and matched parts of a window
-(:func:`_build_grid_row_data`), the envelope cards' purchase lists
-(:func:`_build_entry_lists`) and the phone's Plan tab (:func:`_build_plan_view`).
+(:func:`_build_grid_row_data`) and the phone's Plan tab (:func:`_build_plan_view`).
 
 Moved out of :mod:`~app.routes.grid.page` at step#4866, whose read of a phone's figures
 (:mod:`~app.routes.grid.partials`) draws from the builders the page draws from.
@@ -12,16 +11,9 @@ Moved out of :mod:`~app.routes.grid.page` at step#4866, whose read of a phone's 
 
 from typing import NamedTuple
 
-from flask_login import current_user
-
 from app.services import grid_view_service
-from app.services.entry_service import (
-    ListViewer,
-    PurchaseList,
-    build_entry_lists_dict,
-)
 from app.services.grid_view_service import RowKey
-from app.services.plan_parts import PartKey, PlanPart
+from app.services.plan_parts import PlanPart
 from app.services.transfer_legs import PlanItem
 from app.utils.balance_predicates import is_cancelled
 from app.utils.period_projections import SIX_MONTHS
@@ -55,9 +47,6 @@ class _GridRowData(NamedTuple):
     ``R0914`` local-count threshold and names each value at the call
     site.
 
-    **No purchase list is among them** (pay-calendar plan step C4-a-3):
-    :func:`_build_entry_lists` builds those for the page alone.
-
     Attributes:
         income_row_keys: Ordered income-section row keys for the row
             window (the visible window, or the full projection when
@@ -89,10 +78,6 @@ def _build_grid_row_data(parts, periods, show_all, all_categories):
     review.  Cell matching works off the un-filtered ``parts`` list --
     an item hidden from row-key generation has nothing in the visible
     window, so its cells were never going to render.
-
-    **It builds no ENTRY maps** since pay-calendar plan step C4-a-3, and
-    :class:`_GridRowData` carries why: this runs twice per render and only one
-    of the two runs draws a purchase list.
 
     Returns a :class:`_GridRowData` carrying ``income_row_keys``,
     ``expense_row_keys`` and ``matched_by_row_period``.
@@ -137,48 +122,6 @@ def _drawn_items(
     return [part.item for cell in matched_by_row_period.values() for part in cell]
 
 
-def _build_entry_lists(
-    parts, money, calendar, owner,
-) -> dict[PartKey, PurchaseList]:
-    """Build the purchase list each ENVELOPE card opens onto, for the page.
-
-    Called once, by :func:`~app.routes.grid.page.index`: the phone's read draws no purchase
-    list, since each is redrawn by the purchase saved in it and may hold what the owner is
-    typing (step#4866).
-
-    Drawn on the server rather than by each card asking for its own
-    (``hx-trigger="load"``): with 6 paychecks and about 10 envelopes in each, one page sent
-    some 60 requests, past the ``RATELIMIT_DEFAULT`` ceiling of "30 per minute", and the
-    cards over it stuck on the loading spinner.
-
-    Args:
-        parts: What every item the page loaded has in each paycheck, rows and transfer
-            sides alike (finding#2050) -- NOT the visible-window slice.  A
-            side holds no purchase and tracks none, so the map holds none.
-            The mobile card macro indexes it by ``part.key``
-            for any row it draws, and narrowing it to the rendered window
-            is a behaviour question plan step C4-a-3 did not open (R-PC35's own
-            rejected list).
-        money: The page's ONE ``{cell_key: PlannedAndSpent}`` map.
-        calendar: The owner's pay calendar, whose spans the out-of-period purchase
-            warning is judged against.
-        owner: The owner's accounts, from which
-            each envelope's add-purchase picker and CC tick are derived (plan
-            step ``credit_card:CC-5-2``, task#3232), and which say what is on
-            a card.
-
-    Returns:
-        ``{part.key -> its PurchaseList}``.
-    """
-    return build_entry_lists_dict(
-        parts, money, calendar, owner,
-        # The OWNER is looking: the grid is owner-only, so its purchase
-        # lists name the owner's bank lines (plan step
-        # ``credit_card:CC-5-4a-5``).
-        ListViewer(current_user.id),
-    )
-
-
 def _build_plan_view(
     balance_ctx, current_period, all_parts, grid_view, all_categories,
 ):
@@ -191,7 +134,7 @@ def _build_plan_view(
     slice anchored at ``current_period`` and walking forward far enough to
     cover :data:`PLAN_WINDOW_MONTHS` months of the OWNER's paychecks.
 
-    **No entry sums or entry lists are computed** (pay-calendar plan step
+    **No entry sums are computed** (pay-calendar plan step
     C4-a-3): Plan renders future periods read-only and envelope entries are
     by design a current / past concept.
 

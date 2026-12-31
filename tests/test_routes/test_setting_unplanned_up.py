@@ -39,8 +39,8 @@ _DOOR = "/templates/unplanned"
 #: What each answer does for this money.
 _CLOSES = "Carry Forward closes it, and what is left stays in checking."
 _MOVES = (
-    "Carry Forward moves what is left into the current paycheck. Marking it Paid carries "
-    "nothing."
+    "Carry Forward moves what is left into the current paycheck. Putting it back yourself "
+    "carries nothing."
 )
 
 

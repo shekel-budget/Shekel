@@ -407,7 +407,7 @@ class TestTheAddPurchaseFormReadsTheUsersClock:
 
     @pytest.mark.usefixtures("auth_client", "seed_periods_today")
     def test_the_mobile_card_form_takes_no_day_after_the_users_own(
-        self, app, seed_user, monkeypatch,
+        self, app, seed_user, seed_companion, monkeypatch,
     ):
         """The last day the rendered form takes comes from ``display_today``.
 
@@ -455,13 +455,11 @@ class TestTheAddPurchaseFormReadsTheUsersClock:
             )
             assert period is not None
             txn = self._envelope_txn(seed_user, period)
-            # The card's purchase list is drawn for whoever is signed in
-            # (``render_mobile_card`` reads ``current_user``), and every route
-            # that renders it sits behind the login gate; this direct call
-            # supplies the owner the gate would have.
-            login_user(seed_user["user"])
-            html = _mobile_card.render_mobile_card(
-                txn, card_prefix="tp", can_edit=True,
-            )
+            # The card holds the form for a companion alone, whose page has no
+            # window (``render_mobile_card`` reads ``current_user``), and every
+            # route that renders it sits behind the login gate; this direct call
+            # supplies the companion the gate would have.
+            login_user(seed_companion["user"])
+            html = _mobile_card.render_mobile_card(txn, card_prefix="tp")
 
         assert_the_day_is_empty_and_ends_on(html, self._SENTINEL)

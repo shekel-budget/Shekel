@@ -1,0 +1,36 @@
+{#- **An envelope's own part of its window**: what is left of it, adding a purchase, and what was
+    bought.  Included by `_row.html`, outside the form.
+
+    A purchase is what an open envelope is opened for, so its form is in view; on a closed one,
+    and on the money set aside for one-time expenses, which come out of it by themselves, it is
+    one press away.  A skipped one takes none, and lists what it held when it was skipped, since
+    that counts (step#6230). -#}
+{% set takes_one = not purchase_list.closed and not cancelled %}
+{% if not (cancelled or unplanned or card_item) %}
+{#- The list's own figures: what the cell pressed says of this paycheck. -#}
+{% set here = purchase_list.money %}
+{% if undo %}
+<div class="item-window__amount item-window__amount--done">
+  <span class="item-window__figure">{{ money(settled[txn.id]) }}</span>
+  <small>spent{% if here.over > 0 %}, {{ money(here.over) }} over plan{% elif here.left > 0 %}, {{ money(here.left) }} under plan{% endif %}</small>
+</div>
+{% else %}
+<div class="item-window__amount{{ ' item-window__amount--over' if here.over > 0 else '' }}">
+  <span class="item-window__figure">{{ money(here.over if here.over > 0 else here.left) }}</span>
+  <small>{{ 'over' if here.over > 0 else 'left of' }} {{ money(here.planned) }}</small>
+</div>
+{% endif %}
+{#- The figure above says it in words. -#}
+{% if here.planned > 0 %}
+<progress class="item-window__bar{{ ' item-window__bar--over' if here.over > 0 }}" max="100" value="{{ purchase_list.used_pct }}" aria-hidden="true"></progress>
+{% endif %}
+{% endif %}
+<div id="purchases-{{ txn.id }}" data-purchases>
+  {% if takes_one and (undo or unplanned) %}
+  {% call fold_button(card_id ~ '-add', "item-window__act item-window__act--opens", "buy-" ~ txn.id ~ "-amount") %}Add a purchase{% endcall %}
+  {% call fold(card_id ~ '-add', "") %}{% include "item_window/_purchase_add.html" %}{% endcall %}
+  {% elif takes_one %}
+  {% include "item_window/_purchase_add.html" %}
+  {% endif %}
+  {% include "item_window/_purchase_list.html" %}
+</div>

@@ -77,16 +77,17 @@ class World:
         })
 
     def paid(self, row, account=None) -> None:
-        """Mark *row* paid: the cell's one click, or its popup's Paid (Received) from *account*.
+        """Mark *row* paid: the cell's one click, or its window's Paid (Received) from *account*.
 
-        Only the popup names an account, in its "Paid from" ("Received into") box.
+        Only the window names an account, behind "Another day or account".
         """
         if account is None:
             self.post(f"/transactions/{row.id}/mark-done")
             return
         page = self.client.get(f"/transactions/{row.id}/full-edit").get_data(as_text=True)
+        says = "Received in" if row.is_income else "Paid from"
         response = press(
-            page, "Received" if row.is_income else "Paid", tender_account_id=str(account.id),
+            page, f"{says} {row.account.name}", tender_account_id=str(account.id),
         ).send(self.client)
         assert response.status_code == 200, response.get_data(as_text=True)[:500]
 

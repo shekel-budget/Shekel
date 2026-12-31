@@ -350,7 +350,7 @@ class TestWhatIsRefused:
         card = a_visa(seed_user)
         row = _paid(_bill(seed_user, seed_periods[0]), card)
 
-        with pytest.raises(ValidationError, match="Pharmacy is not settling"):
+        with pytest.raises(ValidationError, match="Pharmacy is not being marked paid"):
             _correct(row, seed_user["account"], status=StatusEnum.PROJECTED)
 
         _assert_unmoved(row.id, card)
@@ -379,7 +379,7 @@ class TestWhatIsRefused:
 
         assert str(refused.value) == (
             f"Pharmacy is already paid from {accounts[was].name}. If it was paid from "
-            f'{accounts[pressed].name}, change "Paid from" on it.'
+            f"{accounts[pressed].name}, change its account under Edit."
         )
         _assert_unmoved(row.id, accounts[was])
 

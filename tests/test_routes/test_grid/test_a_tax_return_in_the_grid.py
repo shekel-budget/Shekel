@@ -19,6 +19,7 @@ from app.enums import TxnTypeEnum
 from app.extensions import db
 from tests._empty import EMPTY_LIST
 from tests._grid_reads import by_id, grid_page
+from tests._popups import bills_popup
 from tests._statement_forms import form_fields
 from tests._tax_returns import FEDERAL, STATE, row_of, tax_return_item, year_end_stub, years_of_pay
 from tests._test_helpers import freeze_today
@@ -85,16 +86,26 @@ def _cell(page, row):
 
 
 def _phone_card(page, name):
-    """``(its figure, the lines a tap opens)`` of *name*'s card on the phone's list."""
+    """``(its row, its figure, how many marks it has)`` of *name*'s card on a phone's list."""
     card = the_only([
         wrapper for wrapper in parsed(page).inside("mobile-card-wrapper")
         if name in " ".join(wrapper.texts())
     ])
     line = the_only(list(card.inside("mobile-txn-card")))
-    return (
-        _seen(the_only(list(line.inside("font-mono")))),
-        [line.text() for line in card.inside("text-muted") if line.tag == "p"],
-    )
+    figure = the_only(list(line.inside("font-mono")))
+    return card, _seen(figure), len(list(line.inside("text-accent")))
+
+
+def _said_in_its_window(client, row):
+    """What the window a tap on *row*'s card opens says of the amount in its box.
+
+    The box is described by it, so a screen reader reads the two together.
+    """
+    window = dict(by_id(parsed(bills_popup(client, row))))
+    described = window[f"amount-{row.id}"].attributes.get("aria-describedby")
+    return [] if described is None else [
+        line.text() for said in described.split() for line in window[said].children
+    ]
 
 
 def _plan_row(page, row):
@@ -126,14 +137,19 @@ def test_a_phone_draws_it_the_same_way(rows, auth_client):
     """This paycheck's cards, and April's lines on the Plan tab."""
     page = grid_page(auth_client, _THREE)
 
-    assert _phone_card(page, _REFUND) == ("$130", EMPTY_LIST)
-    assert _phone_card(page, _OWED) == ("", EMPTY_LIST)
+    assert _phone_card(page, _REFUND)[1:] == ("$130", 0)
+    assert _phone_card(page, _OWED)[1:] == ("", 0)
+    for name in (_REFUND, _OWED):
+        assert _said_in_its_window(auth_client, rows[name]) == EMPTY_LIST
     assert _plan_row(page, rows["State refund"]) == ("$612", EMPTY_LIST)
     assert _plan_row(page, rows["State tax owed"]) == ("", EMPTY_LIST)
 
 
 def test_a_year_not_worked_out_says_so_wherever_it_is_drawn(rows, job, auth_client):
-    """The job off, all four rows draw no figure and a mark says which return and year."""
+    """The job off, all four rows draw no figure and a mark says which return and year.
+
+    A phone has no pointer to hold over the mark, so there the item's window says it.
+    """
     job.is_active = False
     db.session.commit()
     page = grid_page(auth_client, _THREE)
@@ -142,7 +158,8 @@ def test_a_year_not_worked_out_says_so_wherever_it_is_drawn(rows, job, auth_clie
         label, drawn, notes = _cell(page, rows[name])
         assert f"{name}: $0.00 -- Projected" in label
         assert (drawn, notes) == ("", [_not_worked_out("federal")])
-        assert _phone_card(page, name) == ("", [_not_worked_out("federal")])
+        assert _phone_card(page, name)[1:] == ("", 1)
+        assert _said_in_its_window(auth_client, rows[name]) == [_not_worked_out("federal")]
     for name in ("State refund", "State tax owed"):
         assert _plan_row(page, rows[name]) == ("", [_not_worked_out("state")])
 
@@ -185,7 +202,7 @@ def test_a_zero_he_typed_prints(rows, job, auth_client):
 
 
 def test_a_companion_shown_one_is_told_too(app, rows, job, seed_companion):
-    """Her page draws the owner's phone cards, so the mark's sentence is in hers as well."""
+    """A row of theirs opens no window, so what a tap unfolds under it says the sentence."""
     assert seed_companion
     rows[_REFUND].template.companion_visible = True
     job.is_active = False
@@ -193,6 +210,9 @@ def test_a_companion_shown_one_is_told_too(app, rows, job, seed_companion):
 
     page = sign_in_seed_companion(app).get("/companion/")
     assert page.status_code == 200
-    assert _phone_card(page.get_data(as_text=True), _REFUND) == (
-        "", [_not_worked_out("federal")],
-    )
+    card, *drawn = _phone_card(page.get_data(as_text=True), _REFUND)
+    assert drawn == ["", 1]
+    unfolded = the_only(list(card.inside("mobile-card-expansion")))
+    assert [
+        line.text() for line in unfolded.inside("text-muted") if line.tag == "p"
+    ] == [_not_worked_out("federal")]

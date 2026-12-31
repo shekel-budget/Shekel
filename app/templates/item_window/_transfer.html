@@ -1,0 +1,58 @@
+{% extends "item_window/_window.html" %}
+{% from "_paid_item_macros.html" import transfer_undo_question %}
+{% from "grid/_grid_row_macros.html" import says_its_paycheck %}
+{% from "item_window/_macros.html" import fold, move_list %}
+{#- **A transfer's window** (step#7758): what `routes.transfers.forms.render_full_edit` read of
+    it, in the frame every item shares (`_window.html`).
+
+    Opened from a leg's grid cell it answers into that cell, which `leg_account_id` and
+    `shown_in` name (plan step balance:X-bi-6-1, ruling **R-BAL87**); from the transfers page
+    it answers into that page's. -#}
+{% set name = xfer.name or 'Transfer' %}
+{% set item = xfer %}
+{% set form_id = "xfer-edit-" ~ xfer.id %}
+{% set form_url = url_for('transfers.update_transfer', xfer_id=xfer.id) %}
+{% set cell_id = leg_dom_id(xfer.id, leg_account_id, shown_in) if leg_account_id else "xfer-cell-" ~ xfer.id %}
+{% set skip_url = url_for('transfers.cancel_transfer', xfer_id=xfer.id) %}
+{% set item_url = url_for('transfers.edit_transfer_template', template_id=xfer.transfer_template_id) if xfer.transfer_template_id else none %}
+{% set match_accounts = {xfer.from_account_id: xfer.from_account.name, xfer.to_account_id: xfer.to_account.name} %}
+{% set says_where = says_its_paycheck(shown_in) if leg_account_id else "" %}
+{% set refusal_says = refusal.facts if refusal else none %}
+{% set refusal_is_an_answer = answer_refused %}
+{% set undo_question = transfer_undo_question(xfer, undo, settled[xfer.id]) if undo else none %}
+{% set cancelled = xfer.status_id == STATUS_CANCELLED %}
+{% set planned = not undo and not cancelled %}
+
+{#- Where it goes, unless that is what it is called. -#}
+{% block when %}
+{%- set goes = xfer.from_account.name ~ ' to ' ~ xfer.to_account.name %}
+{%- set due = planned and xfer.stated_due_date is not none %}
+{%- if name != goes %}{{ goes }}{{ ', due ' if due }}{% elif due %}Due {% endif %}
+{%- if due %}{{ xfer.due_date.strftime('%b %-d') }}{% endif %}
+{% endblock %}
+
+{% block face %}
+{% if cancelled %}
+<div class="item-window__amount"><span class="item-window__figure text-muted">Skipped</span></div>
+{% include "item_window/_put_back.html" %}
+{% elif undo %}
+{% include "item_window/_transfer_paid_face.html" %}
+{% endif %}
+{% endblock %}
+
+{% block boxes %}
+{#- This is the window (`TransferUpdateSchema.from_popup`): a press refused because it was
+    out of date, or lacked an answer, draws it again.  Then the leg whose cell asked. -#}
+<input type="hidden" name="from_popup" value="true">
+{% if leg_account_id %}
+<input type="hidden" name="leg_account_id" value="{{ leg_account_id }}">
+{% endif %}
+{% if planned %}{% include "item_window/_transfer_planned_face.html" %}{% endif %}
+{% call fold(edit_id) %}{% include "item_window/_transfer_edit.html" %}{% endcall %}
+{% endblock %}
+
+{% block more_folds %}
+{% if acts.find('move') %}
+{% call fold(move_id) %}{{ move_list(form_id, near_paychecks, edit_id, card_id ~ '-paycheck', payoff_moves) }}{% endcall %}
+{% endif %}
+{% endblock %}

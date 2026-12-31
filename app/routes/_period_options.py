@@ -49,10 +49,14 @@ against the owner (``routes/transactions/_helpers`` and
 including a closed one.  What this list decides is what the browser OFFERS.
 """
 
+from collections.abc import Sequence
 from datetime import date
 
 from app.services.pay_calendar import DerivedPeriod, PayCalendar
 from app.utils.dates import display_today
+
+#: How many paychecks an item's Move names; the rest are in Edit's list.
+_NEAR_PAYCHECKS = 3
 
 
 def period_move_options(
@@ -123,3 +127,27 @@ def period_move_options(
         period for period in calendar.saved()
         if period.end_date >= today or period.period_id == current_period_id
     ]
+
+
+def near_paychecks(
+    options: Sequence[DerivedPeriod], current_period_id: int,
+) -> tuple[DerivedPeriod, ...]:
+    """Return the paychecks an item's Move names, each its own button (step#7758).
+
+    The one before the item's own, where it may still be moved there, and the ones after
+    it: three in all.  A bill is moved to the paycheck beside its own, so those are one
+    press, and any other is picked from the list Edit draws of them all.
+
+    Worked: in the Jan 14 paycheck, with the Dec 31 one under way, it names Dec 31, Jan 28
+    and Feb 11; in the Dec 31 one itself, Jan 14, Jan 28 and Feb 11.
+
+    Args:
+        options: :func:`period_move_options`' answer for the item, earliest first.
+        current_period_id: The paycheck the item is in, one of *options*.
+    """
+    own = next(
+        place for place, period in enumerate(options)
+        if period.period_id == current_period_id
+    )
+    near = (*options[max(own - 1, 0):own], *options[own + 1:])
+    return near[:_NEAR_PAYCHECKS]

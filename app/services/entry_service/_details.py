@@ -111,7 +111,8 @@ class EntryDetails:
             account of the owner's that holds cash, and their other cards
             (``movement_account.purchase_accounts``; see
             :func:`purchase_account_id`).  A swipe on a card is this field from
-            a phone's form and *on_card*, the CC tick, from the popup's.
+            an add form; *on_card*, the CC tick, is the Reconcile page's, and a
+            page's drawn before step#7758.
 
     **The posting day was deliberately NOT here until plan step
     ``bank_import:X-f6a-3b``, and the premise that kept it out was true only of
@@ -152,16 +153,15 @@ def purchase_account_id(txn: Transaction, details: EntryDetails) -> int:
     **since plan step ``CC-5-3``**: the ONE spelling of which accounts a
     purchase may name (``purchase_accounts``: the row's own, every account of
     the ROW OWNER's that holds cash, and their other cards, which are what the
-    two add forms offer; the popup's "Paid from" lists no card, ruling#3227),
-    beside the settle verb's in one module.  Its argument -- the owner gate over
-    ``txn.user_id`` (ruling **R-CC11**), the 404, the refusals and why the
-    books boundary is not asked there -- is that module's docstring; this door's own half is
-    the ``None`` arm and the tick's.  The review of this leaf's first cut found the door
-    admitting every non-loan account under a docstring that claimed parity
-    with the picker; the grid half (the second commit of CC-5-2) made the
-    predicate one function rather than two spellings that agreed, and
-    ``CC-5-3`` moved it out of this module rather than copy it for the
-    second door.
+    two add forms offer), beside the settle verb's in one module.  Its argument
+    -- the owner gate over ``txn.user_id`` (ruling **R-CC11**), the 404, the
+    refusals and why the books boundary is not asked there -- is that module's
+    docstring; this door's own half is the ``None`` arm and the tick's.  The
+    review of this leaf's first cut found the door admitting every non-loan
+    account under a docstring that claimed parity with the picker; the grid
+    half (the second commit of CC-5-2) made the predicate one function rather
+    than two spellings that agreed, and ``CC-5-3`` moved it out of this module
+    rather than copy it for the second door.
 
     **A ticked purchase names the owner's card** (task#2930,
     ruling#2888): the card ``movement_account.the_card`` answers, the

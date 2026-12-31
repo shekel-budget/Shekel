@@ -1,11 +1,11 @@
 """
 Shekel Budget App -- a phone's grid shows a change everywhere it draws it (step#4866)
 
-A phone draws one item in several places: its card, its paycheck's totals, and its line and
+A phone draws one item in several places: its row, its paycheck's totals, and its line and
 every later balance on the Plan tab.  After a change ``GET /grid/phone`` draws them all again,
 and what it draws must be what loading the page again would draw.  So each case here presses
-the page's own controls, asks the page's own address for the read, and holds the two answers
-to each other element by element.
+what the row's own window draws (step#7758), asks the page's own address for the read, and
+holds the two answers to each other element by element.
 
 The figures are by hand.  Checking holds $1,000.00.  This paycheck takes in a $500.00
 paycheck and plans Groceries at $200.00 (an envelope), Water at $61.00 and $50.00 moved to
@@ -24,8 +24,9 @@ from app.extensions import db
 from app.models.transaction import Transaction
 from tests._cards import add_savings, payoffs_around_a_charge
 from tests._events import event_of
-from tests._form_controls import rendered_form_controls
+from tests._form_controls import press, rendered_form_choices, rendered_form_controls
 from tests._grid_reads import by_id, grid_page, read_address, read_again, whole
+from tests._popups import bills_popup
 from tests._test_helpers import (
     add_txn,
     create_envelope_txn,
@@ -37,8 +38,8 @@ from tests.figures.page import parsed
 
 #: What the ids of the pieces the read puts back begin with.
 _PIECES = (
-    "card-heading-tp-", "card-detail-tp-", "mobile-tp-summary-",
-    "mobile-tp-income-total-", "mobile-tp-expense-total-",
+    "card-heading-tp-", "mobile-tp-summary-", "mobile-tp-income-total-",
+    "mobile-tp-expense-total-",
 )
 
 
@@ -46,7 +47,7 @@ class _World(NamedTuple):
     """The ids a case presses, and the two paychecks it reads.
 
     Attributes:
-        groceries: What the ids of the envelope's card end with.
+        groceries: What the ids of the envelope's row end with.
         water: The bill's.
         savings: The transfer's, seen from checking.
     """
@@ -55,7 +56,6 @@ class _World(NamedTuple):
     card: int
     groceries_id: int
     water_id: int
-    transfer_id: int
     groceries: str
     water: str
     savings: str
@@ -86,7 +86,7 @@ def _world(auth_client, seed_user, seed_periods_today):
     db.session.commit()
     return _World(
         client=auth_client, card=card.id, groceries_id=groceries.id,
-        water_id=water.id, transfer_id=transfer.id,
+        water_id=water.id,
         groceries=f"tp-{groceries.id}", water=f"tp-{water.id}",
         savings=f"tp-xfer-{transfer.id}-{seed_user['account'].id}",
         this_paycheck=now.id, next_paycheck=payoffs[1].pay_period_id,
@@ -117,46 +117,59 @@ def _says(html, name):
     return dict(by_id(parsed(html)))[name].text()
 
 
-# ── Pressing what the page draws ────────────────────────────────────
+# ── Pressing what the row's window draws ────────────────────────────
 
 
-def _card(page, name):
-    """The markup of one card of *page*, up to the next."""
-    start = page.index(f'id="{name}"')
-    end = page.find('class="mobile-card-wrapper"', start)
-    return page[start:end if end != -1 else page.index('id="mobile-plan"', start)]
+def _pay_the_bill(world):
+    """Press Paid in Water's window."""
+    window = bills_popup(world.client, db.session.get(Transaction, world.water_id))
+    return press(window, "Paid from Checking").send(world.client)
 
 
-def _pay_the_bill(world, page):
-    """Press Mark Paid on Water's card."""
-    return _mark_paid(world, page, world.water, f"/transactions/{world.water_id}/mark-done")
+def _save_the_bill(world):
+    """Type $64.12 over Water's $61.00 in its window, and save the plan alone."""
+    window = bills_popup(world.client, db.session.get(Transaction, world.water_id))
+    return press(window, "Only change the plan", estimated_amount="64.12").send(world.client)
 
 
-def _pay_the_transfer(world, page):
-    """Press Mark Paid on the savings transfer's card."""
-    return _mark_paid(
-        world, page, world.savings, f"/transfers/instance/{world.transfer_id}/mark-done",
+def _transfers_window(world):
+    """The savings transfer's window, asked for as its row asks."""
+    row = dict(by_id(parsed(grid_page(world.client))))[f"card-heading-{world.savings}"]
+    drawn = world.client.get(
+        f"/transfers/{row.attributes['data-xfer-id']}/full-edit",
+        query_string={"leg_account_id": row.attributes["data-leg-account-id"]},
     )
+    assert drawn.status_code == 200
+    return drawn.get_data(as_text=True)
 
 
-def _mark_paid(world, page, card, door):
-    """Send what the one form of *card* holds to *door*, which it must post to."""
-    markup = _card(page, f"card-{card}")
-    assert f'hx-post="{door}"' in markup
-    return world.client.post(door, data=rendered_form_controls(markup, None))
+def _save_the_transfer(world):
+    """Type $60.00 over its $50.00, and save the plan alone."""
+    return press(
+        _transfers_window(world), "Only change the plan", amount="60.00",
+    ).send(world.client)
 
 
-def _buy(amount, **ticked):
-    """Add a purchase of *amount* in the Groceries card's own list."""
-    def press(world, _page_before):
-        """Send what the list's add form holds, with the amount and a store typed."""
-        address = f"/transactions/{world.groceries_id}/entries?host=tp"
-        form = world.client.get(address).get_data(as_text=True)
-        return world.client.post(address, data={
-            **rendered_form_controls(form, None),
-            "amount": amount, "description": "Store", **ticked,
-        })
-    return press
+def _buy(amount, on_card=False):
+    """Add a purchase of *amount* in the Groceries window, on the card where *on_card*."""
+    def add(world):
+        """Send what the window's own form holds, with the amount and a store typed."""
+        address = f"/transactions/{world.groceries_id}/entries"
+        window = bills_popup(world.client, db.session.get(Transaction, world.groceries_id))
+        assert f'hx-post="{address}"' in window
+        form = _form(window, f"buy-{world.groceries_id}")
+        typed = {"amount": amount, "description": "Store"}
+        if on_card:
+            assert str(world.card) in rendered_form_choices(form, None)["account_id"]
+            typed["account_id"] = str(world.card)
+        return world.client.post(address, data={**rendered_form_controls(form, None), **typed})
+    return add
+
+
+def _form(page, form_id):
+    """The one form of *page* with the id *form_id*."""
+    start = page.rindex("<form", 0, page.index(f'id="{form_id}"'))
+    return page[start:page.index("</form>", start) + len("</form>")]
 
 
 def _the_purchase(world):
@@ -165,30 +178,31 @@ def _the_purchase(world):
 
 
 def _change_the_purchase_to(amount):
-    """Edit the one purchase of Groceries to *amount*, in the card's own list."""
-    def press(world, _page_before):
-        """Open the purchase's edit row, and save it with the amount typed over."""
+    """Edit the one purchase of Groceries to *amount*, in the window."""
+    def change(world):
+        """Press the purchase's line, and save what opens with the amount typed over."""
         lists = f"/transactions/{world.groceries_id}/entries"
         bought = _the_purchase(world)
-        form = world.client.get(f"{lists}?host=tp&editing={bought}").get_data(as_text=True)
-        edit = form[form.index("hx-patch="):]
-        return world.client.patch(f"{lists}/{bought}?host=tp", data={
-            **rendered_form_controls(f"<form {edit[:edit.index('</form>')]}</form>", None),
+        opened = world.client.get(f"{lists}?editing={bought}").get_data(as_text=True)
+        assert f'hx-patch="{lists}/{bought}"' in opened
+        return world.client.patch(f"{lists}/{bought}", data={
+            **rendered_form_controls(_form(opened, f"purchase-{bought}-form"), None),
             "amount": amount,
         })
-    return press
+    return change
 
 
-def _delete_the_purchase(world, _page_before):
-    """Press the X beside the one purchase of Groceries."""
+def _delete_the_purchase(world):
+    """Press Delete in the one purchase of Groceries, opened."""
+    lists = f"/transactions/{world.groceries_id}/entries"
     bought = _the_purchase(world)
-    return world.client.delete(
-        f"/transactions/{world.groceries_id}/entries/{bought}?host=tp",
-    )
+    opened = world.client.get(f"{lists}?editing={bought}").get_data(as_text=True)
+    assert f'hx-delete="{lists}/{bought}"' in opened
+    return world.client.delete(f"{lists}/{bought}")
 
 
 class TestTheReadSaysWhatThePageSays:
-    """After each change a card can make, every place the phone draws it."""
+    """After each change a row's window can make, every place the phone draws it."""
 
     @pytest.mark.parametrize(("already", "change", "item", "heading", "this_ends", "next_ends"), [
         # Paid at what was planned: the balances stand, and the line has its tick.
@@ -196,9 +210,15 @@ class TestTheReadSaysWhatThePageSays:
             None, _pay_the_bill, "water", "Water ✓ $61", "$1,189.00", "$1,114.00",
             id="a bill paid",
         ),
+        # $3.12 more than planned: 1,189 - 3.12, and every balance after it.
         pytest.param(
-            None, _pay_the_transfer, "savings", "Savings ✓ $50", "$1,189.00", "$1,114.00",
-            id="a transfer paid",
+            None, _save_the_bill, "water", "Water $64", "$1,185.88", "$1,110.88",
+            id="a bill planned at more",
+        ),
+        # $10.00 more: 1,189 - 10.
+        pytest.param(
+            None, _save_the_transfer, "savings", "Savings $60", "$1,179.00", "$1,104.00",
+            id="a transfer planned at more",
         ),
         # $30.00 over: 1,189 - 30, and every balance after it.
         pytest.param(
@@ -218,7 +238,7 @@ class TestTheReadSaysWhatThePageSays:
         # $30.00 of the $200.00 leaves checking a paycheck later, with the card's $75.00:
         # 1,189 + 30 = 1,219, then 1,219 - 105.
         pytest.param(
-            None, _buy("30.00", is_credit="true"),
+            None, _buy("30.00", on_card=True),
             "groceries", "Groceries $30 / $200", "$1,219.00", "$1,114.00",
             id="a purchase on the card",
         ),
@@ -233,9 +253,9 @@ class TestTheReadSaysWhatThePageSays:
         """
         with app.app_context():
             if already is not None:
-                assert already(world, grid_page(world.client)).status_code == 200
+                assert already(world).status_code == 200
             before = grid_page(world.client)
-            answer = change(world, before)
+            answer = change(world)
             assert answer.status_code == 200, answer.get_data(as_text=True)[:300]
             assert answer.headers.get("HX-Trigger") == "balanceChanged"
 
@@ -251,6 +271,20 @@ class TestTheReadSaysWhatThePageSays:
             read, f"mobile-tp-summary-{world.this_paycheck}",
         )
 
+    def test_a_transfer_paid_loads_the_page(self, app, world):
+        """Its other side is another cell of a computer's table, so its door asks for the page.
+
+        The page then says what was planned was paid: the balances stand.
+        """
+        with app.app_context():
+            answer = press(_transfers_window(world), "Mark paid").send(world.client)
+            assert answer.status_code == 200, answer.get_data(as_text=True)[:300]
+            assert answer.headers.get("HX-Trigger") == "gridRefresh"
+            page = grid_page(world.client)
+        assert _says(page, f"card-heading-{world.savings}") == "Savings ✓ $50"
+        assert "$1,189.00 Projected" in _says(page, f"plan-toggle-{world.this_paycheck}")
+        assert "$1,114.00 Projected" in _says(page, f"plan-toggle-{world.next_paycheck}")
+
     @pytest.mark.parametrize("seen", [
         "?periods=1&offset=1", "?periods=3&offset=2&show_all=1", "?account_id={card}",
         "?periods=1&offset=1&account_id={card}",
@@ -263,18 +297,17 @@ class TestTheReadSaysWhatThePageSays:
 
 
 class TestWhatTheReadLeavesAlone:
-    """A card may be open with a purchase half typed: nothing in the read is in its way."""
+    """What stays where it is while the figures are drawn again."""
 
-    def test_no_list_form_or_whole_card_is_in_it(self, app, world):
-        """The page draws all three; the read, none."""
+    def test_a_row_keeps_its_place_and_its_refusal(self, app, world):
+        """The read draws the row's own line, never the wrapper that holds a refusal over it."""
         with app.app_context():
-            assert _buy("30.00")(world, None).status_code == 200
             page = grid_page(world.client)
             read = _read(world.client, page)
-        for drawn in (f'id="entry-list-{world.groceries}"', f'id="card-{world.groceries}"',
-                      f'id="card-expansion-{world.groceries}"', "<form", "hx-post="):
-            assert drawn in page
-            assert drawn not in read
+        for name in (world.groceries, world.water, world.savings):
+            assert f'id="card-{name}"' in page
+            assert f'id="card-{name}"' not in read
+            assert f'id="card-heading-{name}"' in read
 
     def test_what_asks_for_it_is_in_nothing_it_draws_again(self, app, world):
         """An element its own answer replaces loses the change made while it was asking."""

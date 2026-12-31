@@ -182,7 +182,6 @@ class TestMobileCardErrorFragment:
                 data={
                     "render": "mobile_card",
                     "card_prefix": "tp",
-                    "can_edit": "1",
                 },
             )
             assert resp.status_code == 400
@@ -295,14 +294,14 @@ class TestTransferErrorFragment:
 
 
 class TestEntryListErrorFragment:
-    """Entry-list rejections return the list + banner at the host id."""
+    """A refused purchase returns what its form named, saying why: here the owner's window."""
 
-    def test_create_entry_schema_422_renders_list_banner(
+    def test_create_entry_schema_422_renders_the_window_and_why(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A bad entry amount re-renders the entry list with the reason.
+        """A bad entry amount draws the window again with the reason.
 
-        The 422 body must be the ``#entry-list-<id>`` fragment (the
+        The 422 body must be the ``#txn-full-edit-<id>`` fragment (the
         request's own hx-target) with a danger banner carrying the
         flattened field message, replacing the old raw ``str(errors)``
         dict repr the client dropped.
@@ -321,6 +320,6 @@ class TestEntryListErrorFragment:
             assert resp.status_code == 422
             assert resp.headers.get(DESIGNED_FRAGMENT_HEADER) == "1"
             body = resp.data.decode()
-            assert f'id="entry-list-{txn.id}"' in body
+            assert f'id="txn-full-edit-{txn.id}"' in body
             assert "alert-danger" in body
             assert "amount" in body

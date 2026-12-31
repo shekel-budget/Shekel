@@ -1,0 +1,18 @@
+{#- **What happened to a paid transfer**: the amount and the day, or each account's day where
+    they differ (step#7758).  It is corrected under Edit. -#}
+{% from "_money_macros.html" import money %}
+{% set moved = undo.moved %}
+<div class="item-window__amount item-window__amount--done">
+  <span class="item-window__figure">{{ money(settled[xfer.id]) }}</span>
+  {% if settled[xfer.id] != budgets[xfer.id] %}<small>planned {{ money(budgets[xfer.id]) }}</small>{% endif %}
+</div>
+<div class="item-window__said">
+  <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+  <span>
+    {%- if not moved %}Closed at $0.00
+    {%- elif moved.left_on == moved.reached_on %}Paid {{ moved.left_on.strftime('%b %-d') }}
+    {%- else %}Left {{ xfer.from_account.name }} {{ moved.left_on.strftime('%b %-d') }}, reached {{ xfer.to_account.name }} {{ moved.reached_on.strftime('%b %-d') }}
+    {%- endif %}
+    {%- if undo.matches %}, matched to your bank{% endif -%}
+  </span>
+</div>

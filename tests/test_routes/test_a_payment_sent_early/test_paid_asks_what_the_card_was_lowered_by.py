@@ -140,7 +140,7 @@ class TestPaidOnTheGrid:
         popup = _popup(client, payment, "&paid_waits=1")
         assert _WAITS in _says(popup) and _ASKS in _says(popup)
         with pytest.raises(BrowserHoldsThePress, match="balance_answer"):
-            press(popup, "Save")
+            press(popup, None)
 
     @_YES
     def test_the_popup_it_opens_marks_it_paid(self, client, card, payment, ends_at, already_in):
@@ -148,7 +148,7 @@ class TestPaidOnTheGrid:
         popup = _popup(client, payment, "&paid_waits=1")
 
         assert _sent(
-            client, press(popup, "Save", **_said(popup, already_in)),
+            client, press(popup, None, **_said(popup, already_in)),
         ).status_code == 200
 
         assert payment.status_id == ref_cache.status_id(StatusEnum.DONE)
@@ -193,7 +193,7 @@ class TestThePopup:
         assert said["balance_sent_amount"] == ["600.00"]
         assert said["amount"] == ["250.00"]
 
-    @pytest.mark.parametrize("button", ["Save", "Paid"])
+    @pytest.mark.parametrize("button", ["Save", "Mark paid"])
     def test_yes(self, client, card, payment, ends_at, button):
         """Paid for the $600.00 on Jan 27, on both accounts, and nothing more is asked."""
         popup = _popup(client, payment)
@@ -220,7 +220,7 @@ class TestThePopup:
         """Marked Paid for the $250.00 it asks, which that balance did not have."""
         popup = _popup(client, payment)
 
-        assert _sent(client, press(popup, "Paid", **_said(popup, False))).status_code == 200
+        assert _sent(client, press(popup, "Mark paid", **_said(popup, False))).status_code == 200
 
         assert event_of(payment).amount == Decimal("250.00")
         assert side_on(event_of(payment), card).after_balance_id == _last_balance(card)
@@ -266,17 +266,17 @@ class TestThePopup:
         assert ends_at() == Decimal("750.00")
 
     def test_paid_waits_for_the_answer(self, client, payment):
-        """Paid with neither chosen: nothing is saved, and the popup it draws holds the save."""
+        """Paid with neither chosen: nothing is saved, and Enter in the popup it draws is held."""
         before = all_events()
 
-        response = _sent(client, press(_popup(client, payment), "Paid"))
+        response = _sent(client, press(_popup(client, payment), "Mark paid"))
 
         assert response.status_code == 400
         assert all_events() == before and is_projected(payment)
         drawn = response.get_data(as_text=True)
         assert _WAITS in _says(drawn) and _ASKS in _says(drawn)
         with pytest.raises(BrowserHoldsThePress, match="balance_answer"):
-            press(drawn, "Save")
+            press(drawn, None)
 
     def test_an_amount_typed_over_it_waits_too(self, client, payment):
         """$300.00 typed over what the card works out (**ruling#7164**), with neither chosen.

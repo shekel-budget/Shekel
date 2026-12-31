@@ -52,7 +52,7 @@ class _Forms(HTMLParser):
     than about the parser.
 
     * a CHECKED checkbox followed by a hidden partner of the same name -- the
-      shape ``grid/_transaction_full_edit.html`` uses for its flags -- came out
+      shape ``item_window/_row_item_fields.html`` uses for its flags -- came out
       ``false``, because the controls were folded into a dict and the LAST
       value won.  Werkzeug's ``MultiDict`` gives ``request.form[key]`` the
       FIRST, so the flag survives once both are posted in order, which

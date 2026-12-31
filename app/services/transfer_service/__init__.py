@@ -155,6 +155,7 @@ from app.services.transfer_service._restore import (
     restore_transfer,
 )
 from app.services.transfer_service._side_days import SideDay
+from app.services.transfer_service._status import day_paid_on
 from app.services.transfer_service._typed_balance import (
     PaymentAnswer,
     PaymentAsked,
@@ -166,7 +167,7 @@ from app.services.transfer_service._typed_balance import (
     record_payment_answers,
     still_asked,
 )
-from app.services.transfer_service._undo import undo_transfer
+from app.services.transfer_service._undo import SaidNotIn, said_not_in, undo_transfer
 from app.services.transfer_service._update import (
     settle_transfer,
     update_transfer,
@@ -188,6 +189,7 @@ __all__ = [
     "OpeningQuestion",
     "OpeningUnanswered",
     "RetypeAnswer",
+    "SaidNotIn",
     "TransferAsked",
     "TransfersUnanswered",
     "an_opening_lacked_a_transfer",
@@ -211,6 +213,7 @@ __all__ = [
     "date_transfers_of_a_new_repeat",
     "dated_from",
     "day_after_its_balance",
+    "day_paid_on",
     "days_a_statement_shows",
     "delete_a_month",
     "delete_transfer",
@@ -237,6 +240,7 @@ __all__ = [
     "record_payment_answers",
     "restore_transfer",
     "reject_unmodeled_source",
+    "said_not_in",
     "settle_as_said",
     "settle_transfer",
     "still_asked",

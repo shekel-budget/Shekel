@@ -1,0 +1,23 @@
+{#- **The short message after a press on a grid item**: what was done, and an Undo where one
+    press takes it back whole (`services.item_receipt`, `routes._act_said`).  One at a time, at
+    the screen's foot, for six seconds; a finger or a pointer on it holds it there (Bootstrap's
+    toast).
+
+    The Undo's answer is the page loading again, so it has nothing to draw.  Its header says
+    where it was pressed, for a refusal to be said where it can be read
+    (`routes._refused_press`: the two names must stay in sync). -#}
+{% macro act_said(said) %}
+{% if said %}
+<div class="toast act-said w-auto" role="status" aria-atomic="true" data-bs-delay="6000" data-toast-auto-show>
+  <div class="d-flex align-items-center gap-2 px-3">
+    <span class="py-2">{{ said.says }}</span>
+    {% if said.undo %}
+    <button type="button" class="act-said__undo"
+            hx-patch="{{ said.undo.url }}" hx-vals='{{ said.undo.sends | tojson }}'
+            hx-headers='{"Shekel-Undo-In-A-Message": "1"}'
+            hx-swap="none" hx-disabled-elt="this">Undo</button>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endmacro %}

@@ -260,10 +260,7 @@ class TestPopoverIntegration:
             txn = seed_entry_template["transaction"]
             resp = auth_client.get(f"/transactions/{txn.id}/full-edit")
             assert resp.status_code == 200
-            assert b"Purchases" in resp.data
-            # Verify the lazy-load hx-get URL is present.
-            expected_url = f"/transactions/{txn.id}/entries"
-            assert expected_url.encode() in resp.data
+            assert f'hx-post="/transactions/{txn.id}/entries"'.encode() in resp.data
 
     def test_non_tracked_txn_no_entries_section(
         self, app, auth_client, seed_user, seed_periods,
@@ -288,4 +285,5 @@ class TestPopoverIntegration:
 
             resp = auth_client.get(f"/transactions/{txn.id}/full-edit")
             assert resp.status_code == 200
-            assert b"Purchases" not in resp.data
+            assert b"Phone Bill" in resp.data
+            assert f"/transactions/{txn.id}/entries".encode() not in resp.data

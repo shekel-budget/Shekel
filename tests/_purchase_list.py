@@ -1,4 +1,4 @@
-"""The purchase list a bill's card and its popup draw, and an envelope to fill one."""
+"""The purchase list a companion's card draws, and an envelope to fill one."""
 
 from flask.testing import FlaskClient
 
@@ -35,5 +35,9 @@ def list_page(client: FlaskClient, url: str) -> Element:
 
 
 def list_url(row: Transaction, opened: int | None = None) -> str:
-    """The address of *row*'s list, with the purchase *opened* as its form."""
-    return f"/transactions/{row.id}/entries" + ("" if opened is None else f"?editing={opened}")
+    """The address of *row*'s list on a companion's card, with the purchase *opened* as its form.
+
+    Without the card's host it is the owner's window's list (``item_window/_purchase_list.html``).
+    """
+    editing = "" if opened is None else f"&editing={opened}"
+    return f"/transactions/{row.id}/entries?host=tp{editing}"

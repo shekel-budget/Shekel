@@ -12,6 +12,10 @@ draws no tick, and one sent anyway is refused, a companion told only that the
 owner can (R-CC132).  CC-380's case was a tick on a bank-matched purchase admitted
 with the match standing.
 
+**The owner's window draws the tick as two halves**, the account and the card, one of them
+picked (step#7758); a companion's list draws a box and its hidden twin.  Both post it as
+``is_credit``, and "the tick" here is that.
+
 What is graded is what the edit form POSTS -- read off the rendered page,
 control by control -- and what the door does with it, read back after a commit.
 """
@@ -20,6 +24,7 @@ from __future__ import annotations
 
 import ast
 import html as html_lib
+import re
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -56,16 +61,27 @@ from tests.test_routes.test_cc5_4a5b_purchase_and_credit_doors import (
 
 
 def _ticked(fields):
-    """The form's controls with CC ticked, as a browser posts them: box, then hidden twin."""
-    if ("is_credit", "true") in fields:
-        return list(fields)
-    at = fields.index(("is_credit", "false"))
-    return [*fields[:at], ("is_credit", "true"), *fields[at:]]
+    """The form's controls with the card's half picked, which posts alone."""
+    return _halved(fields, "true")
 
 
 def _unticked(fields):
-    """The form's controls with CC left off: the hidden twin alone posts."""
-    return [pair for pair in fields if pair != ("is_credit", "true")]
+    """The form's controls with the other account's half picked, which posts alone."""
+    return _halved(fields, "false")
+
+
+def _halved(fields, is_credit):
+    """*fields* with the half that posts *is_credit* picked, of the two one is picked of."""
+    assert [name for name, _value in fields].count("is_credit") == 1
+    return [
+        (name, is_credit) if name == "is_credit" else (name, value) for name, value in fields
+    ]
+
+
+def _box_ticked(fields):
+    """A companion's form with its box ticked, as a browser posts it: box, then hidden twin."""
+    at = fields.index(("is_credit", "false"))
+    return [*fields[:at], ("is_credit", "true"), *fields[at:]]
 
 
 def _as_current(fields, entry):
@@ -124,6 +140,12 @@ def _swipe(seed_user, txn, card):
     return event(entry.side.id)
 
 
+def _halves(page):
+    """What the two halves of the opened purchase's "Paid with" say, in order."""
+    drawn = page.index('aria-label="Paid with"')
+    return re.findall(r"<label [^>]*>([^<]*)</label>", page[drawn:page.index("</div>", drawn)])
+
+
 def _caption(page):
     """The page's text as one line of words, entities decoded: what a reader sees."""
     return " ".join(html_lib.unescape(page).split())
@@ -145,7 +167,7 @@ class TestTheEditFormDrawsTheTickAsTheDoorReadsIt:
     def test_one_card_draws_the_tick_off_and_names_the_card(
         self, app, auth_client, seed_user,
     ):
-        """One card and a checking purchase: the tick unticked, titled for the card, no pick."""
+        """One card and a checking purchase: checking's half picked, the card's beside it."""
         with app.app_context():
             add_card(seed_user, "Visa")
             txn = _groceries(seed_user)
@@ -155,12 +177,12 @@ class TestTheEditFormDrawsTheTickAsTheDoorReadsIt:
             assert ("is_credit", "true") not in fields
             assert ("is_credit", "false") in fields
             assert all(name != "card_account_id" for name, _value in fields)
-            assert 'title="Bought on Visa"' in page
+            assert _halves(page) == ["Checking", "Credit card"]
 
     def test_a_purchase_on_a_card_is_drawn_ticked_with_its_card_picked(
         self, app, auth_client, seed_user,
     ):
-        """Two cards and a purchase on the Amex: ticked, and the pick names the Amex."""
+        """Two cards and a purchase on the Amex: the card's half, and the pick names the Amex."""
         with app.app_context():
             add_card(seed_user, "Visa")
             amex = add_card(seed_user, "Amex")
@@ -288,8 +310,8 @@ class TestTheTickMovesThePurchase:
     ):
         """The old form ticked its box only for the flag: saved over a card purchase, refused.
 
-        The review of task#3142 (M2).  A grid tab open across the deploy
-        draws the Visa purchase's box off and posts no ``tick_drawn``; read
+        The review of task#3142 (M2).  A grid tab open across that deploy
+        drew the Visa purchase's box off and posted no ``tick_drawn``; read
         as the new tick it would be an un-tick and move the purchase onto
         checking while the owner only renamed it.
         """
@@ -415,7 +437,7 @@ class TestThePostingDayGoesWithTheOldAccount:
     ):
         """One card: the account it leaves, the day and the card it would go to, all named.
 
-        The tick is described by the sentence, so it is read out with the box.
+        The Posted box is described by the sentence, so it is read out with the day.
         """
         with app.app_context():
             add_card(seed_user, "Capital One")
@@ -425,10 +447,10 @@ class TestThePostingDayGoesWithTheOldAccount:
             page = _list(auth_client, txn.id, editing=kroger.ref)
 
             assert (
-                f"Moving this to another account clears its Posted day ({day}), because that "
-                "day was Checking's. If you know when Capital One took it, type that day."
+                f"Moving it clears its Posted day ({day}), because that day was Checking's. If "
+                "you know when Capital One took it, type that day."
             ) in _caption(page)
-            note = f"cc-clears-entry-list-{txn.id}-{kroger.ref}"
+            note = f"purchase-{kroger.ref}-form-posts"
             assert f'id="{note}"' in page
             assert f'aria-describedby="{note}"' in page
 
@@ -658,11 +680,11 @@ class TestAMatchedPurchaseStaysOnItsBanksAccount:
             fields, url = _edit_form(before)
 
             _refused_as_out_of_date(
-                companion_client.patch(url, data=MultiDict(_ticked(fields))),
+                companion_client.patch(url, data=MultiDict(_box_ticked(fields))),
             )
             refused(
                 companion_client.patch(
-                    url, data=MultiDict(_as_current(_ticked(fields), kroger)),
+                    url, data=MultiDict(_as_current(_box_ticked(fields), kroger)),
                 ),
                 "Kroger is matched to a line on the bank statement, so only the account owner "
                 "can change or delete it.",

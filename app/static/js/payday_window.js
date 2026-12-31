@@ -1,48 +1,48 @@
 /**
  * payday_window.js -- the window that puts one payday on another day (step#7747).
  *
- * It is the app's one small window (#txn-popover): grid_edit.js places it, draws it as a
- * sheet on a phone and closes it.  This opens it from whatever carries data-payday-window,
- * the address that draws it: a paycheck's date on the Budget page, "Change day" in Settings.
+ * It is the app's one small window (item_window.js), opened from whatever carries
+ * data-payday-window, the address that draws it: a paycheck's date on the Budget page,
+ * "Change day" in Settings.
  *
- * After grid_edit.js in base.html, whose functions and state it uses.
+ * After item_window.js in base.html, whose function it calls.
  */
 (function() {
-  // What opened the window, which gets the keyboard back when it is put away.
-  let openedBy = null;
+  // The question what the day picked would do, while it waits for its answer, or null.
+  let asking = null;
+
+  // An answer on its way for another day, or for a window that has shut, would turn Save on
+  // under a list that is not of the day in the box.
+  function stopAsking() {
+    if (asking) asking.abort();
+    asking = null;
+  }
 
   document.addEventListener('click', function(e) {
     const opener = e.target.closest('[data-payday-window]');
     if (!opener) return;
-    const opened = openPopoverFrom(opener.dataset.paydayWindow, opener, {
-      focusSelector: 'input[type="date"]', label: 'Change this payday',
+    openItemWindow(opener, opener.dataset.paydayWindow, {
+      focusSelector: 'input[type="date"]',
+      onClose: function() {
+        stopAsking();
+        // Shut by its X or Escape, it leaves the keyboard nowhere, or on itself as on a phone:
+        // back to what opened it.  A press elsewhere has put the keyboard where it was meant.
+        if (document.activeElement.matches('body, #txn-popover')) {
+          opener.focus({ preventScroll: true });
+        }
+      }
     });
-    if (opened) openedBy = opener;
   });
 
-  // Another day is not the one the list was drawn for, so Save waits for the new list.  Each
-  // answer sends the button again (pay_periods/_payday_moves.html), so one still on its way
-  // for the day before this one is stopped: it would turn Save on under the wrong list.
+  document.addEventListener('htmx:beforeRequest', function(e) {
+    if (e.target.id === 'payday-day') asking = e.detail.xhr;
+  });
+
+  // Another day is not the one the list was drawn for, so Save waits for the new list
+  // (each answer sends the button again, pay_periods/_payday_moves.html).
   document.addEventListener('input', function(e) {
     if (e.target.id !== 'payday-day') return;
     document.getElementById('payday-save').disabled = true;
-    htmx.trigger(e.target, 'htmx:abort');
+    stopAsking();
   });
-
-  // Cancel, the cross and Escape put the keyboard back on what opened the window.  Asked
-  // before grid_edit.js closes it (capture), and done once it has.
-  function giveBackTheKeyboard() {
-    const opener = openedBy;
-    setTimeout(function() {
-      if (!activePopover && opener.isConnected) opener.focus({ preventScroll: true });
-    }, 0);
-  }
-  document.addEventListener('click', function(e) {
-    if (e.target.closest('.payday-window [data-action="close-popover"]')) giveBackTheKeyboard();
-  }, true);
-  document.addEventListener('keydown', function(e) {
-    if (e.key === 'Escape' && activePopover && activePopover.querySelector('.payday-window')) {
-      giveBackTheKeyboard();
-    }
-  }, true);
 })();

@@ -27,6 +27,7 @@ from tests._statement_rows import a_bank_line, a_rule, an_import
 from tests._test_helpers import (
     create_account_of_type,
     create_transfer,
+    derived_span,
     make_investment_account,
     make_salary_profile,
 )
@@ -220,7 +221,7 @@ def test_an_edit_form_opens_on_what_is_stored(auth_client, seed_user, seed_perio
         match_pct=Decimal("0.5000"), match_cap_pct=Decimal("0.0600"),
     )
     bill = a_transaction(
-        seed_user, name="Water", amount="80.00", period=seed_periods_today[0],
+        seed_user, name="Water", amount="80.00", period=seed_periods_today[5],
     )
     db.session.commit()
 
@@ -230,7 +231,9 @@ def test_an_edit_form_opens_on_what_is_stored(auth_client, seed_user, seed_perio
     assert _marked(
         auth_client, f"/accounts/{fund.id}/investment", "employer_contribution_type_id",
     ) == ["Match"]
-    assert _marked(auth_client, f"/transactions/{bill.id}/full-edit", "status_id") == ["Projected"]
+    assert _marked(auth_client, f"/transactions/{bill.id}/full-edit", "pay_period_id") == [
+        derived_span(seed_periods_today[5]).label,
+    ]
 
 
 def test_a_new_category_is_filed_under_the_group_shown(auth_client, seed_user):

@@ -1,0 +1,99 @@
+{#- **Everything else a transfer says of itself**, behind Edit (step#7758).  Included by
+    `_transfer.html` inside the form; `_row_edit.html` says why a paid one's payment is boxes
+    and its plan is words.
+
+    **One amount for both accounts and one day a side** (ruling **R-BAL108**).  Each side is
+    matched on its own account's statement or not at all (ruling#7314): either's line gives
+    the one amount, and each gives the day of its own side alone.
+
+    A side given a day holds it, so an untouched Save states nothing.  One nobody gave a day
+    is drawn empty with the worked-out day under it (ruling **R-BAL164**), so any day typed
+    there is that side's own.  Where an account was opened with the money in it, that is said
+    under its day instead (step#7251, ruling#7411). -#}
+{% from "_balance_question.html" import balance_question_fields, payer_beside_its_opening %}
+{% from "_match_macros.html" import line_figures, other_items, padlock, undo_the_match %}
+{% from "_opening_question.html" import opening_in_popup %}
+{% from "_paid_item_macros.html" import plan_facts, plan_list %}
+{% from "item_window/_macros.html" import due_box, field, notes_box, paycheck_box %}
+{% from "transfers/_goal_box_macros.html" import goal_boxes_in_the_popup %}
+{% set match_note = card_id ~ '-matched' %}
+{% set date_is_its_own = not xfer.recurs or date_left_by_a_move %}
+{% if undo and undo.matches %}
+<div class="item-window__matched" id="{{ match_note }}">
+  {{ padlock() }} Matched to the bank's {% for match in undo.matches %}{{ line_figures(match, signed=false) }}{% if undo.matches | length > 1 %} on {{ match_accounts[match.account_id] }}{% endif %}{% if match.others %}, which it shares with {{ other_items(match) }}{% endif %}{% if not loop.last %}{{ ',' if match.others }} and its {% endif %}{% endfor %}.
+  {%- if undo.matches | length == 1 %} To change what is locked here, {{ undo_the_match(undo.matches[0]) }} first.
+  {%- else %} To change the amount, undo both matches first: {% for match in undo.matches %}{{ undo_the_match(match, "the one on " ~ match_accounts[match.account_id]) }}{{ ', ' if not loop.last }}{% endfor %}. To change one account's day, undo that account's match alone.
+  {%- endif %}
+</div>
+{% endif %}
+
+{% if planned %}
+<div class="item-window__pair">
+  {{ paycheck_box(card_id ~ '-paycheck', periods, xfer.pay_period_id, payoff_moves) }}
+  {{ due_box("due-" ~ xfer.id, xfer, date_is_its_own, xfer.recurs) }}
+</div>
+{% for question in openings.values() if not question.waits %}
+{% set opening_id = 'opening-' ~ question.account.id ~ '-of-' ~ xfer.id %}
+{{ opening_in_popup(question, opening_id, false, holds=paid_waits) }}
+{% if paying_question and paying_question.after and not question.arriving %}
+{{ payer_beside_its_opening(paying_question, balance_question, "transfer-amount-" ~ xfer.id, opening_id) }}
+{% endif %}
+{% endfor %}
+{% elif undo %}
+{% call field("settled-amount-" ~ xfer.id, "Amount moved") %}
+<input type="number" step="0.01" min="0" max="10000000" inputmode="decimal" name="settled_amount"
+       id="settled-amount-{{ xfer.id }}" value="{{ settled[xfer.id] }}"
+       {%- if undo.matches %} class="form-control form-control-sm bank-locked" disabled aria-describedby="{{ match_note }}"
+       {%- else %} class="form-control form-control-sm"{% endif %}>
+{% endcall %}
+{% if balance_question %}
+{{ balance_question_fields(balance_question, "balance_answer", "settled-amount-" ~ xfer.id, paying=paying_question) }}
+{% endif %}
+{% for box in side_boxes %}
+{% set match = undo.on_account(box.account_id) %}
+{% set opening = openings.get(box.account_id) %}
+{% set opening_id = 'opening-' ~ box.account_id ~ '-of-' ~ xfer.id %}
+{% set was_in_it = opening is not none and opening.already_counted %}
+{% set captioned = box.caption is not none and not match and not was_in_it %}
+{% call field(box.field ~ "-" ~ xfer.id, ('Left ' if loop.first else 'Reached ') ~ box.account_name ~ ' on') %}
+<input type="date" name="{{ box.field }}" id="{{ box.field }}-{{ xfer.id }}"
+       value="{{ box.prefill.day.isoformat() if box.prefill is not none else '' }}"
+       min="{{ settle_day_min.isoformat() }}" max="{{ today.isoformat() }}"
+       {%- if match %} class="form-control form-control-sm bank-locked" disabled aria-describedby="{{ match_note }}"
+       {%- else %} class="form-control form-control-sm"
+       {%- if was_in_it %} aria-describedby="{{ opening_id }}-said"{% elif captioned %} aria-describedby="{{ box.field }}-caption-{{ xfer.id }}"{% endif %}
+       {%- endif %}>
+{% if captioned %}<div class="form-text" id="{{ box.field }}-caption-{{ xfer.id }}">{{ box.caption }}</div>{% endif %}
+{% endcall %}
+{% if opening is not none %}
+{{ opening_in_popup(opening, opening_id, true) }}
+{% if paying_question and paying_question.after and not opening.arriving %}
+{{ payer_beside_its_opening(paying_question, balance_question, "settled-amount-" ~ xfer.id, opening_id) }}
+{% endif %}
+{% endif %}
+{% endfor %}
+{% endif %}
+
+{% if cancelled %}
+<div class="small text-body-secondary mb-2">{{ plan_list(budgets[xfer.id], xfer.due_date, period.label) }}</div>
+{% else %}
+{#- A bank line gives the amount and the day, and not what the money was for, so a matched
+    one's goal is open too (step#7072), and so is its category: no balance reads one. -#}
+{{ goal_boxes_in_the_popup(xfer, goal_boxes, is_paid=undo is not none) }}
+{% call field("xfer-category-" ~ xfer.id, "Category") %}
+<select name="category_id" id="xfer-category-{{ xfer.id }}" class="form-select form-select-sm">
+  <option value="">-- None --</option>
+  {% for category in categories|sort(attribute='display_name') %}
+  <option value="{{ category.id }}"{{ ' selected' if xfer.category_id == category.id else '' }}>{{ category.display_name }}</option>
+  {% endfor %}
+</select>
+{% endcall %}
+{% endif %}
+{{ notes_box("xfer-notes-" ~ xfer.id, xfer.notes) }}
+{% if undo %}
+{{ plan_facts(undo, budgets[xfer.id], xfer.due_date, period.label, due_is_its_repeats=not date_is_its_own) }}
+{% endif %}
+{% if planned and acts.find('recurring') %}
+<a class="item-window__link item-window__link--start" href="{{ item_url }}">Change how it repeats</a>
+{% endif %}
+<button type="submit" class="item-window__act item-window__act--save">Save</button>

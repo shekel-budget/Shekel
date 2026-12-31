@@ -18,6 +18,7 @@ from tests._test_helpers import (
 from tests._test_helpers import clear_the_schedule
 from tests.oracles.recurrence_baseline import MONTHLY_FIRST
 from tests.test_routes._row_cards import one_time_transfer, submit_transfer_card, transfer_card
+from tests.test_routes._undo_button import said
 
 from ._helpers import _savings, _survivors, _recurring, _future
 
@@ -146,13 +147,14 @@ class TestTheDueDateGate:
     def test_the_card_renders_text_on_a_recurring_transfer(
         self, app, auth_client, seed_user, seed_periods_today,
     ):
-        """A recurring transfer's card shows its due date as words, with no box to type in."""
+        """A recurring transfer's window says its due date, with no box to type in."""
         with app.app_context():
             savings = _savings(seed_user)
             xfer = _recurring(seed_user, savings, _future(seed_periods_today)[0])
             html = transfer_card(auth_client, xfer)
             assert 'name="due_date"' not in html
-            assert "Set by this recurring transfer" in html
+            assert f"Due {xfer.due_date:%b %-d}" in said(html)
+            assert "Change how it repeats" in html
 
     def test_moving_the_date_lands_on_the_transfer(
         self, app, auth_client, seed_user, seed_periods_today,

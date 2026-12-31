@@ -1,5 +1,5 @@
 """
-Shekel Budget App -- the Jinja context processors.
+Shekel Budget App -- the Jinja context processors, and what every page asks of the last press.
 
 The four processors Flask runs for each template the application renders, each
 adding its values to what the route passed: the welcome checklist, the
@@ -7,7 +7,9 @@ companion role's id, the security-event banner and the tax-law notice.  The
 last reads the owner gate, :func:`_current_user_is_owner`.  The owner's
 two-factor enrolment banner was a fifth until step#3452: every account must
 have two-factor, and the login gate holds one without it at setup, so no page
-it could show on is reached.  ``create_app`` calls
+it could show on is reached.  Beside them, a function ``base.html`` calls:
+what a press kept for the next page (:mod:`app.utils.next_page`), which is
+gone once read, so no fragment may ask for it.  ``create_app`` calls
 :func:`register_context_processors` and owns nothing about what any of them
 computes.
 
@@ -27,16 +29,19 @@ from app.enums import RoleEnum
 from app.services import tax_law_alarm
 from app.services.onboarding_service import OnboardingChecklist
 from app.utils import dates
+from app.utils.next_page import said_before_this_page
 from app.utils.security_events import KIND_DISPLAY, banner_visible_for
 
 
 def register_context_processors(app: Flask) -> None:
     """Register the welcome-checklist, companion-role, security-event and
-    tax-law-notice context processors on *app*, in that order.
+    tax-law-notice context processors on *app*, in that order, and what the last
+    press says to the next page.
 
     Args:
         app: The Flask application being built.
     """
+    app.add_template_global(said_before_this_page)
 
     @app.context_processor
     def inject_onboarding():

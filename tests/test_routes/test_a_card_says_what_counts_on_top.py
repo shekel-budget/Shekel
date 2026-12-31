@@ -34,6 +34,7 @@ from tests._card_payments import one_off_payment
 from tests._card_terms import a_visa
 from tests._events import bought, event
 from tests._held_clock import held_at
+from tests._purchase_list import list_html, list_url
 from tests._statement_forms import form_fields
 from tests._test_helpers import add_txn, create_account_via_service
 from tests._typed_balances import true_up_card
@@ -561,11 +562,15 @@ class TestTheDayTheCardsBooksOpen:
 
 
 class TestThePurchaseRow:
-    """The posted indicator's caption, in the envelope the purchase is under."""
+    """The posted indicator's caption, in the list a companion's page draws of the envelope.
+
+    The owner's window says it where a purchase is opened (``test_an_envelopes_window.py``).
+    """
 
     def _titles(self, client, row):
         """Every indicator caption in *row*'s purchase list, and its screen-reader word."""
-        page = client.get(f"/transactions/{row.id}/entries").get_data(as_text=True)
+        row.template.companion_visible = True
+        page = list_html(client, list_url(row))
         return [
             (" ".join(html_lib.unescape(title).split()), " ".join(word.split()))
             for title, word in re.findall(
@@ -575,21 +580,24 @@ class TestThePurchaseRow:
             )
         ]
 
-    @pytest.mark.parametrize("row_on_the_card", [False, True], ids=["ticked_cc", "own_row"])
-    def test_on_a_card(self, auth_client, seed_user, seed_periods, row_on_the_card):
-        """Not ticked, it counts on top; ticked, the next balance typed holds it.
-
-        The same for a purchase ticked CC under a checking row and for one under a row
-        that lives on the card.
-        """
+    @pytest.fixture(name="swiped", params=[False, True], ids=["ticked_cc", "own_row"])
+    def _swiped(self, request, seed_user, seed_periods):
+        """The Visa, and an envelope with $55.00 bought on it: one on checking, one its own."""
         card = a_visa(seed_user)
         row = groceries_envelope(
-            seed_user, seed_periods[1], "500.00",
-            on_card=card if row_on_the_card else None,
+            seed_user, seed_periods[1], "500.00", on_card=card if request.param else None,
         )
         swipe_card(seed_user, row, card, "55.00", _JAN_18)
         true_up_card(card, "55.00", _JAN_20)
-        assert self._titles(auth_client, row) == [(
+        return card, row
+
+    def test_on_a_card(self, auth_client, companion_client, swiped):
+        """Not ticked, it counts on top; ticked, the next balance typed holds it.
+
+        The owner ticks it on the card's list, and the companion's page reads it.
+        """
+        card, row = swiped
+        assert self._titles(companion_client, row) == [(
             "Not yet seen to post, so it counts on top of the balance you type for the "
             "card. Tick it on the card's list once it posts.",
             "Still outstanding",
@@ -597,13 +605,13 @@ class TestThePurchaseRow:
 
         assert _tick_all(auth_client, card).status_code == 200
 
-        assert self._titles(auth_client, row) == [(
+        assert self._titles(companion_client, row) == [(
             "Marked as posted, so the next balance you type for the card holds it",
             "Marked as posted",
         )]
 
     def test_on_checking_the_words_are_what_they_were(
-        self, auth_client, seed_user, seed_periods,
+        self, companion_client, seed_user, seed_periods,
     ):
         """One not posted and one posted Jan 18, from checking."""
         row = groceries_envelope(seed_user, seed_periods[1], "500.00")
@@ -611,7 +619,7 @@ class TestThePurchaseRow:
         bought(row, Decimal("55.00"), _JAN_18, bank_day=_JAN_18)
         db.session.commit()
 
-        assert self._titles(auth_client, row) == [
+        assert self._titles(companion_client, row) == [
             (
                 "Not yet seen on a statement, so the budget is still held back. Confirm "
                 "it at your next balance true-up.",
@@ -624,14 +632,17 @@ class TestThePurchaseRow:
             ),
         ]
 
-    def test_the_grids_first_render_says_it_too(
-        self, auth_client, seed_user, seed_periods,
+    def test_the_pages_first_render_says_it_too(
+        self, companion_client, seed_user, seed_periods,
     ):
-        """The phone card draws the list from the grid's own context, key by key."""
+        """The page draws the list from its own context, key by key."""
         card = a_visa(seed_user)
-        swiped_from_checking(seed_user, seed_periods, card, _JAN_18)
+        row = groceries_envelope(seed_user, seed_periods[1], "500.00")
+        swipe_card(seed_user, row, card, "55.00", _JAN_18)
+        row.template.companion_visible = True
+        db.session.commit()
 
-        page = auth_client.get("/grid")
+        page = companion_client.get("/companion/")
 
         assert page.status_code == 200
         assert "so it counts on top of the balance you type for the card" in " ".join(

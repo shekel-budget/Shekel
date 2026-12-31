@@ -244,10 +244,10 @@ class TestEntryListInlineRendering:
         Asserts the inline entries list div is in the response body and
         that the entries route URL appears (used by the add-entry form's
         ``hx-post`` inside the inline include).  The companion view
-        renders through the This Period partial (``id_prefix='tp'``), so
-        the inline list carries the per-tab-namespaced id
-        ``entry-list-tp-<id>`` -- distinct from the full-edit popover's
-        bare ``entry-list-<id>`` so the two never collide.  The CRUD
+        gives its rows the prefix ``tp``, so
+        the inline list carries the namespaced id
+        ``entry-list-tp-<id>`` -- distinct from the owner's window's
+        bare ``entry-list-<id>``.  The CRUD
         url_for output carries ``host=tp`` so the namespace survives the
         round-trip.  The old ``hx-trigger="load"`` lazy-load attribute
         MUST NOT be present -- its presence on a recurring envelope card
@@ -264,7 +264,7 @@ class TestEntryListInlineRendering:
         assert resp.status_code == 200
         html = resp.data.decode()
         # Inline entries section is in the DOM, namespaced to the
-        # This Period tab (the add-entry form inside
+        # page's rows (the add-entry form inside
         # _transaction_entries.html hx-posts to the entries route, so
         # the URL appears and carries the host prefix).
         assert f'id="entry-list-tp-{txn.id}"' in html
@@ -307,12 +307,11 @@ class TestCardTapToExpand:
     form all live inside the collapsed ``.mobile-card-expansion`` that
     opens only when the delegated tap handler in
     ``app/static/js/mobile_grid.js`` matches
-    ``.mobile-txn-card[data-mobile-txn-id]``.  The companion route
-    renders the shared card with ``can_edit=False``; before the fix that
-    flag suppressed ``data-mobile-txn-id``, so companion cards emitted
-    the action bar into the HTML but the card could never be tapped
-    open -- the spouse saw the line items yet could not view existing
-    purchases, add a purchase, or mark anything paid.
+    ``.mobile-txn-card[data-mobile-txn-id]``.  Their cards once went
+    without ``data-mobile-txn-id``, so the action bar was in the HTML but
+    the card could never be tapped open -- the companion saw the line
+    items yet could not view existing purchases, add a purchase, or mark
+    anything paid.
 
     These tests assert the tappability precondition (the attribute)
     rather than mere string presence.  The string-presence assertions
@@ -322,7 +321,7 @@ class TestCardTapToExpand:
 
     @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
     def test_companion_card_has_tap_to_expand_attribute(self, app, seed_user, seed_periods_today):
-        """Companion (can_edit=False) card carries data-mobile-txn-id.
+        """A companion's card carries data-mobile-txn-id.
 
         Without the attribute the tap handler in mobile_grid.js skips
         the card and the expansion never opens, sealing the entries
@@ -342,24 +341,20 @@ class TestCardTapToExpand:
         assert f'data-mobile-txn-id="{txn.id}"' in html
 
     @pytest.mark.usefixtures("seed_periods_today", "seed_companion")
-    def test_companion_card_keeps_owner_only_controls_hidden(
+    def test_a_companions_card_opens_no_window(
         self, app, seed_user, seed_periods_today,
     ):
-        """can_edit=False still drops the owner-only Edit/Open buttons.
-
-        Tap-to-expand is universal, but the owner-only affordances
-        (Edit Amount, Open Full) must remain absent for the companion
-        even though the card is now reachable.
-        """
+        """Their row unfolds, and never asks for the item's window, which is the owner's."""
         template = _make_template(
             seed_user, companion_visible=True, name="Groceries",
         )
-        generate_row_of(template, seed_periods_today[0])
+        row = generate_row_of(template, seed_periods_today[0])
         db.session.commit()
 
         comp = sign_in_seed_companion(app)
         resp = comp.get(f"/companion/period/{seed_periods_today[0].id}")
         assert resp.status_code == 200
         html = resp.data.decode()
-        assert "Edit Amount" not in html
-        assert "Open Full" not in html
+        assert f'data-mobile-txn-id="{row.id}"' in html
+        assert "data-txn-id" not in html
+        assert "aria-haspopup" not in html

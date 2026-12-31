@@ -6,11 +6,13 @@
  * (templates/_balance_question.html), and draws it hidden and disabled where it waits on
  * another control: the amount box it names in ``data-asks-of-amount``, until that holds
  * another amount than it was drawn with, and on the reconcile list the row's tick in
- * ``data-asks-of-tick``, until that is on.  An open one is ``required``, so the browser
- * holds the save until it is answered.  In the popup of a payment asked about for what the
- * card's balance is lower by it is so only while the box ``data-held-by-amount`` names holds
- * another amount: a note saves without an answer.  The save itself refuses Paid, or another
- * amount, with none.
+ * ``data-asks-of-tick``, until that is on.  What ``data-gives-way-to-amount`` marks is shown
+ * until then: the window's own box for the day, which the question asks once it is open.
+ *
+ * An open question is ``required``, so the browser holds the save until it is answered.  In the
+ * popup of a payment asked about for what the card's balance is lower by it is so only while
+ * the box ``data-held-by-amount`` names holds another amount: a note saves without an answer.
+ * The save itself refuses Paid, or another amount, with none.
  *
  * What an answer does is drawn under it and shown while it is the one chosen
  * (``data-shown-by`` names its radio): the day a payment was sent is a box of the Yes,
@@ -72,6 +74,9 @@
   function sync() {
     document.querySelectorAll('[data-asks-of-amount], [data-asks-of-tick]')
       .forEach(function(question) { show(question, asks(question)); });
+    document.querySelectorAll('[data-gives-way-to-amount]').forEach(function(part) {
+      show(part, !holdsAnother(part.dataset.givesWayToAmount));
+    });
     document.querySelectorAll('[data-held-by-amount]').forEach(function(answer) {
       answer.required = holdsAnother(answer.dataset.heldByAmount);
     });

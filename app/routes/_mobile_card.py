@@ -1,8 +1,8 @@
 """
 Shekel Budget App -- The phone card a card-targeted request is answered with.
 
-The mobile / companion card's action bar posts ``render=mobile_card`` (with
-its tab prefix and its edit flag) to a row's door or to a transfer's, and
+The Paid on a phone's row, and each button of a companion's card, posts
+``render=mobile_card`` with its tab prefix to a row's door or to a transfer's, and
 either door answers with that ONE card re-rendered in place.  This module is
 the shared home of both halves of that answer, beside
 ``app/routes/_render_helpers.py`` and on its package-level convention:
@@ -47,27 +47,29 @@ from app.utils.dates import display_today
 class RenderTarget:
     """The response surface a request renders into.
 
-    Bundles the three render-routing fields the mobile / companion card
-    action bar posts (``render=mobile_card`` plus the per-tab
-    ``card_prefix`` and the ``can_edit`` flag) so a door and its helpers
-    thread one value instead of three parallel arguments.  The desktop grid
+    Bundles the two render-routing fields a phone's row and a companion's card
+    post (``render=mobile_card`` plus the per-tab ``card_prefix``) so a door and
+    its helpers thread one value.  The desktop grid
     and full-edit popover omit these, so the default (empty
     ``render_mode``) resolves to the cell.  The transaction doors read it
     for a row; the transfer doors hold it inside their ``_LegRequest`` for
-    a side, because the card's one form posts the same three fields for
-    both shapes (``grid/_mobile_card_actions.html``).
+    a side, because a row's Paid posts the same fields for both shapes
+    (``card_heading`` in ``grid/_grid_row_macros.html``).
+
+    **Whose page asked is not among them**: it was posted as ``can_edit`` until
+    step#7758, and is whose row it is and who is signed in
+    (:func:`render_mobile_card`).
     """
 
     render_mode: str
     card_prefix: str
-    can_edit: bool
 
     @classmethod
     def from_form(cls) -> "RenderTarget":
         """Read the surface this request asked to be answered on off its form.
 
-        The mobile / companion card action bar posts ``render=mobile_card``
-        plus the per-tab ``card_prefix`` and the ``can_edit`` flag so the
+        A phone's row and a companion's card post ``render=mobile_card``
+        plus the per-tab ``card_prefix`` so the
         response is a single re-rendered card (in-place swap, no reload); the
         desktop grid and full-edit popover omit these, so the response
         defaults to the cell.  Read off ``request.form`` directly -- these are
@@ -80,29 +82,32 @@ class RenderTarget:
         return cls(
             request.form.get("render", ""),
             request.form.get("card_prefix", ""),
-            request.form.get("can_edit") == "1",
         )
 
 
 def render_mobile_card(
-    item: PlanItem, *, card_prefix: str, can_edit: bool,
-    error: str | None = None,
+    item: PlanItem, *, card_prefix: str, error: str | None = None,
 ) -> str:
     """Render a single mobile card -- a row's or a transfer side's -- for an HTMX swap.
 
-    The mobile / companion Mark Paid form targets the card wrapper
+    What was pressed targets the card wrapper
     (``hx-target="#card-<prefix-><id>"``, ``hx-swap="outerHTML"``), so
     this returns exactly that one card re-rendered in its post-action
-    state -- the settled badge shows and the Mark Paid button drops --
-    without the full-page reload the desktop ``gridRefresh`` path uses.
+    state -- the settled badge shows and the button that paid it drops --
+    and the page is not loaded again.
+
+    **Whose row it is decides which card it is** (step#7758): the owner's is one
+    row whose tap opens the item's window, and a companion's opens in place, onto
+    the purchases and what they may do.  Never a posted field: the browser said
+    which until then.
 
     Reuses the canonical producers so the swapped-in card is identical
     to the page-load card: :func:`grid_view_service.build_row_keys` for
     the row label, :func:`~app.routes._render_helpers.what_is_drawn` for what
     the item has in the card's paycheck and which one the card says it is in,
     :func:`build_entry_sums_dict` for the progress aggregate, and
-    :func:`build_entry_lists_dict` for the inline
-    envelope entries.  Ownership scoping uses ``item.user_id`` (the data
+    :func:`build_entry_lists_dict` for the purchases a companion's
+    envelope opens onto.  Ownership scoping uses ``item.user_id`` (the data
     owner; a side's is its transfer's) so the companion path resolves the
     linked owner's categories, not the companion's own (empty) set.  It read
     that value off the paycheck (``txn.pay_period.user_id``) until plan step
@@ -114,12 +119,10 @@ def render_mobile_card(
     side's card is drawn by the code a row's is.  A side tracks no purchases
     and holds none (:attr:`~app.services.transfer_legs.TransferLeg.purchases`),
     so its sums and its purchase list are empty by the same predicates a
-    bill's are.  A side's card renders on its OWNER's grid alone -- a
+    bill's are.  A side's card renders on its OWNER's grid alone: a
     transfer names no definition, so no companion sees one
     (:attr:`~app.models.transaction.Transaction.visible_to_companion`'s rule,
-    ruling **R-BAL73**) -- and its form posts ``can_edit=1`` as the owner's
-    row card does, so *can_edit* reads ``True`` for it as it did when the
-    transfer twin hard-coded it.
+    ruling **R-BAL73**).
 
     **It reads the owner's accounts, since plan step ``credit_card:CC-5-2``**,
     for the envelope's add-purchase account picker and CC tick, and for what is
@@ -135,7 +138,6 @@ def render_mobile_card(
             (``"tp"`` for This Period and the companion view; ``""`` for
             prefix-less direct renders).  Drives the wrapper id so the
             outerHTML swap resolves.
-        can_edit: ``True`` for the owner card, ``False`` for companion.
         error: Optional rejection message.  When set, the card renders
             a danger banner naming why the mutation was refused (the
             designed error-fragment path; see
@@ -187,13 +189,6 @@ def render_mobile_card(
     read_pass = fragment_pass(item)
     part, shown_in = what_is_drawn(item, read_pass)
     money = money_by_key([item], read_pass.amounts())
-    # The purchase list, drawn for an item that TRACKS PURCHASES and for no
-    # other: the builder's own filter (``build_entry_lists_dict`` emits an
-    # entry only for such an item) and this guard read the one predicate.
-    # The build is gated rather than left to that filter because the builder
-    # asks every item it is handed for its purchase controls, which reads a
-    # row's id, and a side has none.
-    #
     # **The READ ORDER, stated here because a part's paycheck is asked of the
     # calendar by ``require_period``, which requires every caller to state its
     # own**: the ROW is read first (the refresh after a
@@ -215,21 +210,11 @@ def render_mobile_card(
     # because the purchase door admits the row's own account plus every account
     # of the owner's that holds cash whatever page the card is on (ruling#3227).
     accounts = owner_accounts(owner_id)
-    # **A companion's card alone** (step#7082, ruling#7345), and whose row it
-    # is decides, never ``can_edit``, which the browser posts back.
+    # **A companion's card alone** (step#7082, ruling#7345), and whose row it is decides.
     reopen_refusals = (
         None if owns_it
         else transaction_service.companion_reopen_refusals([item], money)
     )
-    entry_lists = {}
-    if item.tracks_purchases:
-        entry_lists = build_entry_lists_dict(
-            [part], money, read_pass.calendar(), accounts,
-            # The SESSION's user decides whether the card's purchase list may
-            # name the owner's bank lines, never ``can_edit`` below, which the
-            # browser posts back (plan step ``credit_card:CC-5-4a-5``).
-            ListViewer(current_user.id, reopen_refusals or {}),
-        )
     return render_template(
         "grid/_mobile_card_single.html",
         rk=row_keys[0],
@@ -242,8 +227,15 @@ def render_mobile_card(
             marks_by_part([part], money, read_pass, display_today()) if owns_it else {}
         ),
         entry_sums=build_entry_sums_dict([part], money, accounts),
-        entry_lists=entry_lists,
-        can_edit=can_edit,
+        # What a companion's envelope opens onto; the owner's purchases are in its window.
+        entry_lists=(
+            {} if reopen_refusals is None
+            else build_entry_lists_dict(
+                [part], money, read_pass.calendar(), accounts,
+                ListViewer(current_user.id, reopen_refusals),
+            )
+        ),
+        can_edit=owns_it,
         id_prefix=card_prefix,
         # The USER's civil day, never the process's.  This reaches
         # ``grid/_transaction_entries.html``'s date pickers as their ``max``,
@@ -257,7 +249,7 @@ def render_mobile_card(
         today=display_today(),
         error=error,
         reopen_refusals=reopen_refusals,
-        # A companion's card is answered OPEN: an envelope closed by mistake shows its
-        # Undo at once, and a reopened one its form.  The owner's folds as it did.
+        # A companion's card is answered OPEN: an envelope closed by mistake shows its Undo
+        # at once, and a reopened one its form.
         is_open=not owns_it,
     )

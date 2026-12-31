@@ -25,8 +25,8 @@ Checking holds $1,000.00 and the Visa owes $0.00; an $80.00 bill recorded paid
 from Checking on Oct 9 leaves $920.00, and moved to the Visa, Checking holds
 $1,000.00 again and the Visa owes $80.00, bought Oct 9.  Paid on a row waiting
 to be paid names :func:`paid_from_accounts` alone.  A purchase names those or a
-card the CC tick could mean (:func:`purchase_accounts`): the popup asks by two
-controls and a phone's form by one (step#7082's Decision).
+card (:func:`purchase_accounts`), which a form asks by one control (step#7082's
+Decision).
 
 **What "Paid from" may name there is the picker's predicate** (ruling#3227,
 developer 2026-11-10, which replaces rulings **R-CC37** and **R-CC39**): the
@@ -262,12 +262,10 @@ def payment_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, .
 def purchase_accounts(txn: Transaction, owner: OwnerAccounts) -> tuple[Account, ...]:
     """Return every account a NEW purchase under *txn* may be filed on, its own first.
 
-    The two answers the add forms offer, as one list: the cash "Paid from" lists
-    (:func:`paid_from_accounts`) and the cards the CC tick could mean
-    (:func:`credit_cards`).  A phone's form asks both by one group of buttons that
-    post the account (step#7082's Decision), so its gate
-    (:func:`admitted_purchase_account_id`) admits both; the popup's "Paid from"
-    still lists no card (ruling#3227), its tick naming those.
+    What an add form's "Paid with" offers, as one list: the accounts that hold cash
+    (:func:`paid_from_accounts`) and the cards it could be on instead
+    (:func:`credit_cards`).  One group of buttons posts the account (step#7082's
+    Decision), so its gate (:func:`admitted_purchase_account_id`) admits both.
 
     Args:
         txn: The row, its ``account`` a joined load, so this reads no query.

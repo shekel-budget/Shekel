@@ -41,12 +41,16 @@ Module map:
 * :mod:`app.routes.transactions.companion_envelope` -- a companion closes an
   envelope, or opens again one closed by mistake (step#7082).
 * :mod:`app.routes.transactions.carry_forward` -- carry-forward routes.
+
+A purchase's routes (:mod:`app.routes.entries`) answer with the window of the envelope it is
+in, so this package gives them :func:`render_window` and what it takes.
 """
 
 # Re-export ``transactions_bp`` from the leaf declaration module so
 # consumers that ``from app.routes.transactions import transactions_bp``
 # (notably ``app/__init__.py`` at factory time) resolve without an edit.
 from app.routes.transactions._bp import transactions_bp
+from app.routes.transactions._item_window import PurchaseNotice, render_window, window_dom_id
 
 # Import sub-modules for the side effect of registering their route
 # decorators against ``transactions_bp``.  The ``noqa`` markers suppress
@@ -61,4 +65,4 @@ from app.routes.transactions import companion_envelope  # noqa: F401, E402
 from app.routes.transactions import carry_forward  # noqa: F401, E402
 
 
-__all__ = ["transactions_bp"]
+__all__ = ["PurchaseNotice", "render_window", "transactions_bp", "window_dom_id"]

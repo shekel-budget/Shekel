@@ -33,7 +33,7 @@ from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_card, add_savings
 from tests._events import payment_of
 from tests._statement_forms import ReconcileFormReader
 from tests._test_helpers import add_txn
-from tests.test_routes._undo_button import undo_button
+from tests.test_routes._undo_button import said, undo_button
 
 _EIGHT_HUNDRED = Decimal("800.00")
 # The paycheck ``seed_periods_today`` puts today in.
@@ -154,32 +154,6 @@ class TestWhatTheRowIsDrawnAs:
         )
 
 
-class TestWhereItsStatusMayGo:
-    """The set is of stored statuses, one for a row on the card and one on checking alike.
-
-    A save's own check reads it (``transactions.mutations``); a paid row's page
-    draws no Status box to offer it.
-    """
-
-    @pytest.mark.parametrize("on_the_card", [True, False])
-    def test_a_paid_row_offers_itself_and_projected(
-        self, seed_user, seed_periods_today, on_the_card,
-    ):
-        """Paid on the Visa, or on checking: Paid, staying as it is, and Projected.
-
-        On the Visa the set named Credit in Paid's place until ruling#5810,
-        and the door read a posted Credit back as Paid.
-        """
-        if on_the_card:
-            _card, row = _on_the_card(seed_user, seed_periods_today)
-        else:
-            row = _paid_on_checking(seed_user, seed_periods_today)
-
-        assert transaction_service.offerable_status_ids(_fresh(row.id)) == {
-            _status(StatusEnum.DONE), _status(StatusEnum.PROJECTED),
-        }
-
-
 class TestTheCell:
     """The desktop cell: the CC chip and badge, no tick, no C key."""
 
@@ -233,23 +207,20 @@ class TestTheCell:
 
 
 class TestThePage:
-    """The row's page: Credit named, Undo payment, its account open, no Paid and no Status box."""
+    """The row's window: that it is on the card, Undo, its account open, and no way to pay it."""
 
-    def test_a_row_on_the_card_is_credit_with_undo_payment_and_no_paid(
+    def test_a_row_on_the_card_says_so_with_undo_and_no_paid(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """Context line Credit; Undo payment; no Paid, no Credit press, no Status box."""
+        """ "On your credit card", the day and Undo; no Paid, and nothing to put on a card."""
         _card, row = _on_the_card(seed_user, seed_periods_today)
 
         html = _popover(auth_client, row.id)
 
-        meta = re.search(r'<div class="txn-card-meta mb-2">(.*?)</div>', html, re.S).group(1)
-        assert re.sub(r"\s+", " ", meta).strip().endswith("&middot; Credit &middot; Due " + (
-            display_today().strftime("%-m/%-d")
-        ))
-        assert undo_button(html).words == "Undo payment"
-        assert 'aria-label="Mark as paid"' not in html
-        assert 'aria-label="Mark as credit card"' not in html
+        assert f"$800.00 On your credit card {display_today():%b %-d}" in said(html)
+        assert undo_button(html).words == "Undo"
+        assert "Paid from" not in said(html)
+        assert "Put on credit card" not in said(html)
         assert 'name="status_id"' not in html
 
     def test_paid_from_lists_the_card_beside_the_owners_cash_accounts(
@@ -282,7 +253,7 @@ class TestThePage:
     def test_what_the_card_took_and_when_stay_correctable(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """"Amount paid" holds $800.00 and "Money moved on" today: facts about the card."""
+        """"Amount paid" holds $800.00 and "Paid on" today: facts about the card."""
         _card, row = _on_the_card(seed_user, seed_periods_today)
 
         html = _popover(auth_client, row.id)
@@ -304,8 +275,8 @@ class TestThePage:
 
         html = _popover(auth_client, row.id)
 
-        assert "&middot;\n    Paid &middot;" in html
-        assert undo_button(html).words == "Undo payment"
+        assert f"$800.00 Paid {display_today():%b %-d}" in said(html)
+        assert undo_button(html).words == "Undo"
         assert 'name="tender_account_id"' in html
         assert 'name="status_id"' not in html
 
@@ -412,7 +383,7 @@ class TestTheMobileCardAndThePlanRow:
     def test_the_grid_page_draws_cc_on_the_card_and_the_plan_row(
         self, auth_client, seed_user, seed_periods_today,
     ):
-        """This Period's card: CC, "-- Credit", no Mark Paid; the Plan row: CC, no tick."""
+        """This Period's row: CC, "-- Credit", and no tick; the Plan row: CC, no tick."""
         _card, row = _on_the_card(seed_user, seed_periods_today)
 
         response = auth_client.get("/grid")
@@ -425,8 +396,6 @@ class TestTheMobileCardAndThePlanRow:
         assert '<span class="badge-credit ms-1">CC</span>' in card
         assert "badge-done" not in card
         assert "$800.00 -- Credit" in card
-        assert "Mark Paid" not in card
-        assert "Open Full" in card, "precondition: the slice holds the card's actions"
         plan = html[html.index('id="plan-accordion"'):]
         assert '<span class="badge-credit ms-1">CC</span>' in plan
         assert "badge-done" not in plan

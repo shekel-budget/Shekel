@@ -1,11 +1,12 @@
 """
-Shekel Budget App -- the Credit press says its day and asks which card (task#3056)
+Shekel Budget App -- "Put on credit card" takes its day and asks which card (task#3056)
 
-The popover's Credit press shows the day it puts the row on the card and lets
-the owner type the real one, using a "Money moved on" box; with no card in the
-app it asks him to add one, and with two or more it asks which.  It is a submit
-of the popover's form (step#5160), so each press here is built from the rendered
-popover (:func:`tests._form_controls.press`), and what the form's other boxes do
+The window has one box for the day a payment moved, drawn with today (step#7758).  Left
+alone, the press puts the bill on the card on the bill's own day, and where that is not
+today the window says which; a day typed there is the day.  With no card in the app the
+button says to add one, and with two or more it asks which.  It is a submit
+of the window's form (step#5160), so each press here is built from the rendered
+window (:func:`tests._form_controls.press`), and what the form's other boxes do
 under it is ``test_a_popups_buttons_save_what_it_holds``'s.  Credit's own door
 takes the C key's press and the palette's, which post nothing: it reads the
 row's own day and its one card.
@@ -17,17 +18,22 @@ closing on the 5th and due on the 27th.  Each figure is the row's own.
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from app import ref_cache
 from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from app.services import transaction_service
+from app.utils.dates import display_today
 from tests._card_terms import a_visa
 from tests._cards import add_card
 from tests._events import payment_of
 from tests._form_controls import press
+from tests.test_routes._undo_button import said
 from tests._test_helpers import add_txn, create_account_of_type, restate_account_opening
 
+_ON_CARD = "Put on credit card"
 _EIGHT_HUNDRED = Decimal("800.00")
 _JAN_3 = date(2026, 1, 3)
 _JAN_5 = date(2026, 1, 5)
@@ -50,25 +56,11 @@ def _popover(auth_client, row_id):
     return response.get_data(as_text=True)
 
 
-def _block(html, row_id):
-    """The Credit press's block, up to the popover's form, which must be drawn."""
-    marker = f'id="credit-press-{row_id}"'
-    assert marker in html, "the popover draws no Credit press block"
-    block = html[html.index(marker):]
-    return block[:block.index("<form")]
-
-
-def _says(html, row_id):
-    """What the block's sentence says, whitespace folded."""
-    block = _block(html, row_id)
-    start = block.index(">", block.index('class="form-text"')) + 1
-    return " ".join(block[start:block.index("</div>", start)].split())
-
-
-def _credit_button(html):
-    """The Credit button's opening tag, up to its label."""
-    end = html.index('aria-label="Mark as credit card"')
-    return html[html.rindex("<button", 0, end):end]
+def _cannot_press_it(html):
+    """Assert the window has the button and no way to send it: it opens the reason instead."""
+    assert _ON_CARD in said(html)
+    with pytest.raises(AssertionError, match=f"0 buttons say '{_ON_CARD}'"):
+        press(html, _ON_CARD)
 
 
 def _read(row_id):
@@ -87,7 +79,7 @@ class TestWhatThePressPosts:
         row = _groceries(seed_user, seed_periods[0])
 
         response = press(
-            _popover(auth_client, row.id), "Credit", credit_on="2026-01-05",
+            _popover(auth_client, row.id), _ON_CARD, moved_on="2026-01-05",
         ).send(auth_client)
 
         assert response.status_code == 200
@@ -96,13 +88,29 @@ class TestWhatThePressPosts:
             visa.id, _JAN_5, _EIGHT_HUNDRED,
         )
 
+    def test_today_can_be_named_for_a_late_bill(self, auth_client, seed_user, seed_periods):
+        """Today typed for the bill due Jan 3: the $800.00 is on the Visa from today.
+
+        The box is drawn empty, so today is a day typed.  Drawn with today it was a box
+        nobody had touched, and the charge went on Jan 3.
+        """
+        a_visa(seed_user)
+        row = _groceries(seed_user, seed_periods[0])
+
+        response = press(
+            _popover(auth_client, row.id), _ON_CARD, moved_on=display_today().isoformat(),
+        ).send(auth_client)
+
+        assert response.status_code == 200
+        assert _read(row.id)[1].happened_on == display_today()
+
     def test_an_empty_box_is_the_row_s_own_day(self, auth_client, seed_user, seed_periods):
         """The box cleared before the press: the row's own Jan 3, not a cleared day."""
         a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0])
 
         response = press(
-            _popover(auth_client, row.id), "Credit", credit_on="",
+            _popover(auth_client, row.id), _ON_CARD, moved_on="",
         ).send(auth_client)
 
         assert response.status_code == 200
@@ -116,7 +124,7 @@ class TestWhatThePressPosts:
         row = _groceries(seed_user, seed_periods[0])
 
         response = press(
-            _popover(auth_client, row.id), "Credit", credit_card_account_id=str(amex.id),
+            _popover(auth_client, row.id), _ON_CARD, credit_card_account_id=str(amex.id),
         ).send(auth_client)
 
         assert response.status_code == 200
@@ -131,8 +139,8 @@ class TestWhatThePressPosts:
         """
         a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0])
-        asked = press(_popover(auth_client, row.id), "Credit")
-        asked.posted["credit_on"] = ["Jan 5th"]
+        asked = press(_popover(auth_client, row.id), _ON_CARD)
+        asked.posted["moved_on"] = ["Jan 5th"]
 
         response = asked.send(auth_client)
 
@@ -154,7 +162,7 @@ class TestWhatThePressPosts:
         theirs = add_card(seed_second_user, name="Theirs")
         db.session.commit()
         row = _groceries(seed_user, seed_periods[0])
-        asked = press(_popover(auth_client, row.id), "Credit", estimated_amount="64.12")
+        asked = press(_popover(auth_client, row.id), _ON_CARD, estimated_amount="64.12")
         asked.posted["credit_card_account_id"] = [str(theirs.id)]
 
         response = asked.send(auth_client)
@@ -168,25 +176,44 @@ class TestWhatThePressPosts:
 
 
 class TestThePopoverSaysItsDayAndCard:
-    """What the popover shows beside Credit, and what its press posts."""
+    """What the window says of the card press, and what the press posts."""
 
-    def test_one_card_is_named_and_the_day_is_shown(self, auth_client, seed_user, seed_periods):
-        """The Visa alone: Jan 3 in the box, "Credit puts this on Visa", no picker."""
+    def test_one_card_asks_nothing_and_a_late_bills_day_is_said(
+        self, auth_client, seed_user, seed_periods,
+    ):
+        """The Visa alone: no picker, and Jan 3 named beside the box, which is empty.
+
+        The two buttons record different days, so the box shows neither.
+        """
         a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0])
 
         html = _popover(auth_client, row.id)
 
-        block = _block(html, row.id)
-        assert f'id="credit-on-{row.id}"' in block
-        assert f'id="credit-card-{row.id}"' not in block
-        assert _says(html, row.id) == "Credit puts this on Visa on the day shown."
-        posted = press(html, "Credit").posted
-        assert posted["credit_on"] == ["2026-01-03"]
+        assert f'id="credit-card-{row.id}"' not in html
+        assert (
+            "Left empty: its due day, Jan 3, on a credit card, and today from any other "
+            "account."
+        ) in said(html)
+        posted = press(html, _ON_CARD).posted
+        assert posted["moved_on"] == posted["moved_on_as_rendered"] == [""]
         assert "credit_card_account_id" not in posted
 
+    def test_a_bill_not_yet_due_says_nothing_of_the_card(
+        self, auth_client, seed_user, seed_periods_today,
+    ):
+        """Due today: each press takes the day the box shows, so there is one day to say."""
+        add_card(seed_user)
+        row = add_txn(
+            db.session, seed_user, seed_periods_today[4], "Groceries", _EIGHT_HUNDRED,
+            due_date=display_today(),
+        )
+        db.session.commit()
+
+        assert "Left empty" not in said(_popover(auth_client, row.id))
+
     def test_two_cards_ask_which(self, auth_client, seed_user, seed_periods):
-        """The Visa and the Amex: a picker with neither chosen, "the card you pick"."""
+        """The Visa and the Amex: a picker with neither chosen."""
         visa = a_visa(seed_user)
         amex = add_card(seed_user, name="Amex")
         db.session.commit()
@@ -194,30 +221,30 @@ class TestThePopoverSaysItsDayAndCard:
 
         html = _popover(auth_client, row.id)
 
-        block = _block(html, row.id)
-        picker = block[block.index(f'id="credit-card-{row.id}"'):block.index("</select>")]
-        assert press(html, "Credit").posted["credit_card_account_id"] == [""]
+        picker = html.partition(f'id="credit-card-{row.id}"')[2].partition("</select>")[0]
+        assert press(html, _ON_CARD).posted["credit_card_account_id"] == [""]
         assert '<option value="" selected>Pick one</option>' in picker
         assert f'<option value="{visa.id}">Visa</option>' in picker
         assert f'<option value="{amex.id}">Amex</option>' in picker
-        assert _says(html, row.id) == "Credit puts this on the card you pick on the day shown."
+        assert "Which card" in said(html)
 
     def test_no_card_asks_to_add_one(self, auth_client, seed_user, seed_periods):
-        """No card in the app: Credit is drawn disabled beside a link to add one."""
+        """No card in the app: the button says so, with a link to add one."""
         row = _groceries(seed_user, seed_periods[0])
 
         html = _popover(auth_client, row.id)
 
-        block = _block(html, row.id)
-        assert "there is no card in the app to put it on" in block
-        assert 'href="/accounts/new"' in block
-        assert f'disabled aria-describedby="credit-press-{row.id}"' in _credit_button(html)
-        assert "credit_on" not in press(html, "Save").posted
+        _cannot_press_it(html)
+        assert (
+            "There is no credit card in Shekel to put it on. Add your card first."
+        ) in said(html)
+        assert '<a href="/accounts/new">Add your card</a>' in html
+        assert "Left empty" not in said(html)
 
     def test_a_zero_row_says_there_is_nothing_to_put_on(
         self, auth_client, seed_user, seed_periods,
     ):
-        """$0.00 Groceries: Credit disabled beside the sentence; a press anyway is refused.
+        """$0.00 Groceries: the button says why; a press anyway is refused.
 
         The 400 names why, and the row read back is still Projected with no
         payment: the door rolled the settle back.
@@ -231,10 +258,8 @@ class TestThePopoverSaysItsDayAndCard:
 
         html = _popover(auth_client, row.id)
 
-        block = _block(html, row.id)
-        assert "Groceries is $0.00, so there is nothing to put on the card" in block
-        assert "credit_on" not in press(html, "Save").posted
-        assert f'disabled aria-describedby="credit-press-{row.id}"' in _credit_button(html)
+        _cannot_press_it(html)
+        assert "Groceries is $0.00, so there is nothing to put on the card" in said(html)
 
         response = auth_client.post(f"/transactions/{row.id}/mark-credit")
 
@@ -245,7 +270,7 @@ class TestThePopoverSaysItsDayAndCard:
         assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
 
     def test_a_settled_row_draws_no_credit_press(self, auth_client, seed_user, seed_periods):
-        """Paid on checking: no Credit, so no day and no card beside it."""
+        """Paid on checking: the window has no such button."""
         a_visa(seed_user)
         row = _groceries(seed_user, seed_periods[0])
         transaction_service.settle_transaction(row)
@@ -253,7 +278,7 @@ class TestThePopoverSaysItsDayAndCard:
 
         html = _popover(auth_client, row.id)
 
-        assert f'id="credit-press-{row.id}"' not in html
+        assert _ON_CARD not in said(html)
 
 
 class TestCreditsOwnDoorReadsNoBox:
@@ -266,7 +291,7 @@ class TestCreditsOwnDoorReadsNoBox:
 
         response = auth_client.post(
             f"/transactions/{row.id}/mark-credit",
-            data={"settled_on": "2026-01-05", "credit_on": "2026-01-05"},
+            data={"settled_on": "2026-01-05", "moved_on": "2026-01-05"},
         )
 
         assert response.status_code == 200
@@ -325,7 +350,7 @@ class TestABillOfAnAccountOpenedLater:
         row = self._groceries(seed_user, seed_periods[0])
 
         response = press(
-            _popover(auth_client, row.id), "Credit", credit_on="2026-01-05",
+            _popover(auth_client, row.id), _ON_CARD, moved_on="2026-01-05",
         ).send(auth_client)
 
         assert response.status_code == 200
@@ -340,12 +365,12 @@ class TestABillOfAnAccountOpenedLater:
         row = self._groceries(seed_user, seed_periods[0])
 
         response = press(
-            _popover(auth_client, row.id), "Paid", credit_on="2026-01-05",
+            _popover(auth_client, row.id), "Paid from Second Checking", moved_on="2026-01-05",
         ).send(auth_client)
 
         assert response.status_code == 400
-        said = response.get_data(as_text=True)
-        assert "Second Checking" in said and "books open on 2026-01-10" in said
+        reason = response.get_data(as_text=True)
+        assert "Second Checking" in reason and "books open on 2026-01-10" in reason
         row, payment = _read(row.id)
         assert payment is None
         assert row.status_id == ref_cache.status_id(StatusEnum.PROJECTED)

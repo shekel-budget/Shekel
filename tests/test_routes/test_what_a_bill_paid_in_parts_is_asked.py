@@ -17,6 +17,8 @@ from decimal import Decimal
 
 import pytest
 
+from app import ref_cache
+from app.enums import StatusEnum
 from app.extensions import db
 from app.models.transaction import Transaction
 from tests._events import bought, matched, paid, paid_in_part, payments_of
@@ -24,7 +26,10 @@ from tests._plans import a_plan, day_of
 from tests._popup_presses import delete_values, refused
 from tests._statement_rows import a_bank_line, an_import
 from tests._test_helpers import generate_row_of, make_expense_template
+from tests._the_only import the_only
+from tests.figures.page import parsed
 from tests.test_routes._undo_a_match import UNPAID, ask_to_undo
+from tests.test_routes._undo_button import undo_button, why_not
 from tests.test_routes.test_cc5_4a3_captions import _popover
 
 _FIFTY = Decimal("50.00")
@@ -116,6 +121,37 @@ class TestTheDeletesQuestion:
             'Delete "Groceries" and the 1 purchase under it?',
             "Your balance still expects $60.00 to leave for it.",
         ]
+
+
+class TestItsWindow:
+    """Whose words are the window's own: Skip, and Undo or Reopen (step#7758)."""
+
+    def test_it_is_not_skipped_and_says_what_to_do(self, auth_client, electric):
+        """$70.00 of it left the bank, so the press that would skip it opens why it may not."""
+        assert why_not(_popover(auth_client, electric.id), "Skip it this time") == (
+            "Electric has $70.00 paid toward it, so it cannot be skipped. If that did not "
+            "happen, take it back, then skip it. If it did and nothing more is to come, change "
+            "its amount to $70.00 and mark it paid."
+        )
+
+    def test_closed_with_nothing_left_it_is_reopened_and_keeps_its_payments(
+        self, auth_client, seed_user, electric,
+    ):
+        """$70.00 and $50.00 paid, then marked Paid, which records nothing and says the day."""
+        paid_in_part(electric, _FIFTY, on=day_of(seed_user, 5))
+        assert paid(electric, on=day_of(seed_user, 6)) is None
+        db.session.commit()
+
+        page = _popover(auth_client, electric.id)
+        state = the_only(list(parsed(page).inside("item-window__said")))
+        assert state.text() == f"Closed {_day(day_of(seed_user, 6))}"
+        button = undo_button(page)
+        assert button.words == "Reopen"
+
+        assert button.press(auth_client).status_code == 200
+        db.session.expire_all()
+        assert electric.status_id == ref_cache.status_id(StatusEnum.PROJECTED)
+        assert [abs(one.amount) for one in payments_of(electric)] == [_SEVENTY, _FIFTY]
 
 
 class TestTheItemsPage:

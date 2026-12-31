@@ -36,7 +36,6 @@ from app.models.transfer import Transfer
 from app.services.state_machine import (
     PlanFact,
     _build_transitions,
-    allowed_transitions,
     edit_is_locked,
     verify_transition,
 )
@@ -145,9 +144,9 @@ class TestProjectedReachesEveryStatus:
         away, until step#1034 took Credit out of the statuses (ruling#5810).
         """
         with app.app_context():
-            reachable = allowed_transitions(
-                _txn(ref_cache.status_id(StatusEnum.PROJECTED))
-            )
+            reachable = _build_transitions()["transaction"][
+                ref_cache.status_id(StatusEnum.PROJECTED)
+            ]
             every = {ref_cache.status_id(m) for m in StatusEnum}
             names = {ref_cache.status_id(m): m.value for m in StatusEnum}
             assert reachable == every, (
@@ -181,7 +180,7 @@ class TestLegalTransitionsFromDoneReceived:
         names = {v: k for k, v in ids.items()}
         with app.app_context():
             for current in ("done", "received"):
-                reachable = allowed_transitions(_txn(ids[current]))
+                reachable = _build_transitions()["transaction"][ids[current]]
                 assert reachable == {ids[current], ids["projected"]}, (
                     f"{current} reaches "
                     f"{sorted(names.get(i, i) for i in reachable)}"

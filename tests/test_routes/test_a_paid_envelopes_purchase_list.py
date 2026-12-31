@@ -32,6 +32,7 @@ from app.services import (
 from app.services.balance_at import BalanceContext
 from app.services.row_valuation import settled_figure
 from tests._events import bought, event, matches, payment_of, shown, unmatched
+from tests._popups import bills_popup
 from tests._statement_forms import form_fields
 from tests._test_helpers import (
     generate_row_of,
@@ -73,10 +74,16 @@ def _carried(seed_user, periods, spent="57.96"):
 
 
 def _list(client, row, **query):
-    """Return *row*'s purchase list as the popover loads it."""
+    """Return *row*'s purchase list as a press in its window draws it."""
     response = client.get(f"/transactions/{row.id}/entries", query_string=query)
     assert response.status_code == 200
     return response.data.decode()
+
+
+def _purchases_part(client, row):
+    """Return the part of *row*'s window that adds a purchase and lists them, to its end."""
+    page = bills_popup(client, row)
+    return page[page.index(f'<div id="purchases-{row.id}"'):]
 
 
 def _said(page):
@@ -87,11 +94,10 @@ def _said(page):
 def _save(client, row, purchase, **changed):
     """Open *purchase*'s edit form, change the named fields, and press Save.
 
-    The form is named by its whole ``hx-patch``, as the list renders it for the popover
-    (``?host=`` and no prefix), and the Save goes there, as a browser's does
-    (ruling#4560: a part of an address names no form).
+    The form is named by its whole ``hx-patch``, as the window draws it, and the Save goes
+    there, as a browser's does (ruling#4560: a part of an address names no form).
     """
-    door = f"/transactions/{row.id}/entries/{purchase.ref}?host="
+    door = f"/transactions/{row.id}/entries/{purchase.ref}"
     held = form_fields(
         _list(client, row, editing=purchase.ref), door, attribute="hx-patch",
     )
@@ -121,19 +127,23 @@ class TestAPaidEnvelopeIsCorrectedInPlace:
             assert source.rolled_into is target
             assert resolved_amount(target) == Decimal("932.04")
 
-    def test_the_list_offers_the_add_form_the_pencil_and_the_x(
+    def test_the_window_adds_one_and_opens_each_to_change_or_delete(
         self, app, auth_client, seed_user, seed_periods,
     ):
-        """The controls an unpaid envelope's list draws, and no notice."""
+        """What an unpaid envelope's has, the add form one press away, and no notice."""
         with app.app_context():
             source, _target, purchase = _carried(seed_user, seed_periods)
 
-            page = _list(auth_client, source)
+            page = _purchases_part(auth_client, source)
 
-            assert f'hx-post="/transactions/{source.id}/entries' in page
-            assert f"editing={purchase.ref}" in page
-            assert f'hx-delete="/transactions/{source.id}/entries/{purchase.ref}' in page
+            form = page.index(f'hx-post="/transactions/{source.id}/entries"')
+            assert "Add a purchase" in page[:form]
+            assert f'hx-get="/transactions/{source.id}/entries?editing={purchase.ref}"' in page
             assert "has settled" not in page
+            assert (
+                f'hx-delete="/transactions/{source.id}/entries/{purchase.ref}"'
+                in _list(auth_client, source, editing=purchase.ref)
+            )
 
     def test_marked_paid_without_a_carry_is_open_too(
         self, app, auth_client, seed_user, seed_periods,
@@ -225,9 +235,9 @@ class TestAnEnvelopePaidAtATypedActual:
 
     @staticmethod
     def _add(client, row, amount):
-        """Add *amount* at Kroger by the add form *row*'s list draws, as a browser would."""
-        door = f"/transactions/{row.id}/entries?host="
-        held = dict(form_fields(_list(client, row), door, attribute="hx-post"))
+        """Add *amount* at Kroger by the add form *row*'s window draws, as a browser would."""
+        door = f"/transactions/{row.id}/entries"
+        held = dict(form_fields(_purchases_part(client, row), door, attribute="hx-post"))
         assert {"amount", "description"} <= set(held)
         added = client.post(door, data=held | {"amount": amount, "description": "Kroger"})
         assert added.status_code == 200, added.data.decode()
@@ -247,7 +257,7 @@ class TestAnEnvelopePaidAtATypedActual:
 
             assert settled_figure(target) == Decimal("20.00")
             assert payment_of(target) is None
-            assert "$480.00" in _said(_list(auth_client, target))
+            assert "spent, $480.00 under plan" in _said(bills_popup(auth_client, target))
 
     def test_a_carried_one_takes_it_and_the_next_paycheck_follows(
         self, app, auth_client, seed_user, seed_periods,
@@ -332,7 +342,7 @@ class TestReopenSaysWhatItUndoes:
             assert self._button(auth_client, source).question == (
                 "Reopen Groceries? Its 1 purchase stays, and the $442.04 left of its "
                 f"budget is held back again. The $442.04 it carried into the {payday} "
-                "paycheck comes out of that paycheck. Marking it paid again does not "
+                "paycheck comes out of that paycheck. Closing it again does not "
                 "put it back; carrying it forward again does."
             )
             assert self._button(auth_client, target) is None, "CONTROL: it is not paid"

@@ -199,7 +199,7 @@ def test_the_words_tell_the_two_apart(spare, place):
     else:
         spare.has_it()
         if place == "popup once paid":
-            _pressed(spare.client, spare.row, "Paid", **spare.in_popup(False, True))
+            _pressed(spare.client, spare.row, "Mark paid", **spare.in_popup(False, True))
         page = spare.drawn()
 
     assert _asks_of_spare(page) == [
@@ -222,7 +222,7 @@ class TestInThePopup:
         """Paid with them, and what was said shows as the popup opens again."""
         said = spare.has_it().in_popup(first, second)
 
-        assert _pressed(spare.client, spare.row, "Paid", **said).status_code == 200
+        assert _pressed(spare.client, spare.row, "Mark paid", **said).status_code == 200
 
         assert not is_projected(spare.row)
         assert spare.comes_to == comes_to
@@ -237,7 +237,7 @@ class TestInThePopup:
 
         assert "paying_balance_answer" not in press(page, "Save", **spare.in_popup(True)).posted
         with pytest.raises(BrowserHoldsThePress, match="paying_balance_answer"):
-            press(page, "Paid", **spare.in_popup(False))
+            press(page, "Mark paid", **spare.in_popup(False))
         with pytest.raises(AssertionError, match="offers no enabled 'paying_balance_answer'"):
             press(page, "Save", **spare.in_popup(True, False))
 
@@ -246,12 +246,12 @@ class TestInThePopup:
         page = spare.has_it().drawn()
 
         assert "paying_balance_answer" not in press(
-            page, "Paid", **spare.in_popup(False, card=False),
+            page, "Mark paid", **spare.in_popup(False, card=False),
         ).posted
 
     def test_a_no_about_the_card_hides_it_once_paid(self, spare):
         """Both were answered, and the card's answer is changed: nothing more is said of Spare."""
-        _pressed(spare.client, spare.row, "Paid", **spare.has_it().in_popup(False, True))
+        _pressed(spare.client, spare.row, "Mark paid", **spare.has_it().in_popup(False, True))
         page = spare.drawn()
 
         assert "paying_balance_answer" in press(page, "Save").posted
@@ -264,7 +264,7 @@ class TestInThePopup:
         drawn = [_drawn_open(spare.has_it().drawn())]
         _pressed(spare.client, spare.row, "Save", **spare.in_popup(False, card=False))
         drawn.append(_drawn_open(spare.drawn()))
-        _pressed(spare.client, spare.row, "Paid", **spare.in_popup(None, False))
+        _pressed(spare.client, spare.row, "Mark paid", **spare.in_popup(None, False))
         drawn.append(_drawn_open(spare.drawn()))
 
         assert drawn == [False, False, True]
@@ -273,15 +273,15 @@ class TestInThePopup:
         """Kept while unpaid, it is shut behind Change, and the second is asked by it."""
         spare.not_yet().has_it()
         with pytest.raises(BrowserHoldsThePress, match="paying_balance_answer"):
-            press(spare.drawn(), "Paid", **spare.in_popup())
+            press(spare.drawn(), "Mark paid", **spare.in_popup())
 
-        _pressed(spare.client, spare.row, "Paid", **spare.in_popup(None, False))
+        _pressed(spare.client, spare.row, "Mark paid", **spare.in_popup(None, False))
 
         assert spare.comes_to == _STILL_TO_GO
 
     def test_the_second_changed_once_paid(self, spare):
         """Its popup draws both as they count, and the second is his to change and back."""
-        _pressed(spare.client, spare.row, "Paid", **spare.has_it().in_popup(False, True))
+        _pressed(spare.client, spare.row, "Mark paid", **spare.has_it().in_popup(False, True))
         read = []
         for second in (False, True):
             _pressed(spare.client, spare.row, "Save", **spare.says(

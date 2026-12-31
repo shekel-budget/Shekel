@@ -217,4 +217,4 @@ def test_a_payment_beside_them_is_on_the_card_too(seed_user):
 
     assert _on_cc(groceries) == Decimal("320.00")
     assert [line.amount for line in drawn.lines] == [Decimal("20.00")]
-    assert drawn.remaining == Decimal("180.00")
+    assert drawn.money.left == Decimal("180.00")

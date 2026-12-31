@@ -612,7 +612,7 @@ class TestThePopupAsks:
         _is_unpaid(payment)
 
         assert _pressed(
-            client, payment, "Paid", balance_answer=_said(balance, True),
+            client, payment, "Mark paid", balance_answer=_said(balance, True),
             balance_sent_on=_JAN_27.isoformat(),
         ).status_code == 200
         _is_paid(payment, _JAN_27)

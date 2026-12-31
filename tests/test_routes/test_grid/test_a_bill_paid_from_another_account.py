@@ -112,7 +112,7 @@ def test_an_envelope_keeps_its_whole_figure(world):
 def test_a_payment_put_back_on_savings_reloads_the_grid_it_leaves(
     world, on_savings_grid, answers,
 ):
-    """Paid from checking, then "Paid from" set to Savings and saved, from each grid."""
+    """Paid from checking, then its account set to Savings and saved, from each grid."""
     bill = world.bill("Vet", "120.00", account=world.savings)
     world.paid(bill, world.checking)
     popup = world.client.get(f"/transactions/{bill.id}/full-edit").get_data(as_text=True)

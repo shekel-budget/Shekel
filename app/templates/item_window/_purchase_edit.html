@@ -1,0 +1,108 @@
+{#- **The purchase that was pressed**, open under its own line: what it was, where the money
+    went, when the bank took it, Save and Delete.  Pressing the line again shuts it.
+
+    **Matched to a bank line, its amount, the day it posted, its account and its being there at
+    all are that line's** until the match is undone (ruling#563, ruling#7314): the boxes stay,
+    turned off, and post nothing, which the door reads as "leave it alone"; there is no Delete,
+    and the note leads to the match (ruling#7558).
+
+    Included by `_purchase_list.html` with `line`, `list_id` and `card_item`. -#}
+{% from "_match_macros.html" import line_figures, other_items, padlock, undo_the_match %}
+{% from "item_window/_macros.html" import field %}
+{% from "item_window/_purchase_macros.html" import amount_and_store, half, refund_tick %}
+{% set match = line.match %}
+{% set form_id = "purchase-" ~ line.id ~ "-form" %}
+{% set match_note = form_id ~ "-matched" if match else none %}
+{% set cards = purchase_list.tick_cards %}
+{#- **Where the money went, as two halves that MOVE the purchase** (task#3142, ruling#2888): onto
+    the card, or off it to the envelope's own account.  They post as `is_credit`, which is how
+    the door hears it, and draw the purchase as it is, so an untouched Save moves nothing. -#}
+{% set could_move = cards or line.on_a_card %}
+{% set picks_card = cards | length > 1 %}
+{% set off_card = purchase_list.accounts[0].name if line.on_a_card else line.account_name %}
+{% set on_card = purchase_list.paid_with[1].words if cards | length == 1 else 'Credit card' %}
+{% set posted_note = form_id ~ "-posts" if line.posted_on is none or could_move else none %}
+<div class="item-window__opened">
+  <form class="item-window__buy" id="{{ form_id }}"
+        hx-patch="{{ url_for('entries.update_entry', txn_id=txn.id, entry_id=line.id) }}"
+        hx-target="#{{ card_id }}" hx-swap="outerHTML"
+        hx-disabled-elt="button[form='{{ form_id }}']">
+    {#- The optimistic-locking pin (commit C-18): a change made since is refused, never written
+        over. -#}
+    <input type="hidden" name="version_id" value="{{ line.version }}">
+    {% if match %}
+    <p class="item-window__matched" id="{{ match_note }}">
+      {{ padlock() }} Matched to the bank's {{ line_figures(match) }}{% if match.others %}, which it shares with {{ other_items(match) }}{% endif %}. To change what is locked here{% if could_move %}, {{ 'take it off ' ~ line.account_name if line.on_a_card else 'put it on a card' }}{% endif %} or delete it, {{ undo_the_match(match) }} first.
+    </p>
+    {% endif %}
+    {{ amount_and_store(form_id ~ "-amount", line.amount | abs, line.name, locked_by=match_note) }}
+    <div class="item-window__pair">
+      {% call field(form_id ~ "-bought", "Bought") %}
+      <input type="date" name="purchased_on" id="{{ form_id }}-bought" value="{{ line.bought_on.isoformat() }}"
+             max="{{ today.isoformat() }}" class="form-control form-control-sm">
+      {% endcall %}
+      {#- Empty until the bank is seen to take the money, and emptied to take that back; a day
+          still to come would take the budget out of the forecast before the money (ruling
+          **R-FM**), so `max` is today and the service refuses a later one. -#}
+      {% call field(form_id ~ "-posted", "Posted") %}
+      <input type="date" name="settled_on" id="{{ form_id }}-posted"
+             value="{{ line.posted_on.isoformat() if line.posted_on else '' }}"
+             min="{{ line.bought_on.isoformat() }}" max="{{ today.isoformat() }}"
+             {%- if match %} class="form-control form-control-sm bank-locked" disabled aria-describedby="{{ match_note }}"
+             {%- else %}{% if posted_note %} aria-describedby="{{ posted_note }}"{% endif %} class="form-control form-control-sm"{% endif %}>
+      {% endcall %}
+    </div>
+    {% if line.out_of_period %}<p class="form-text mt-0 mb-2">Bought outside this paycheck's days.</p>{% endif %}
+    {% if not match %}
+    {% if line.posted_on is none %}
+    <p class="form-text mt-0 mb-2" id="{{ posted_note }}">
+      {%- if line.account_is_card %}Not seen to post yet, so it counts on top of the balance you type for the card.
+      {%- else %}Not seen on a statement yet, so its budget is still held back.
+      {%- endif -%}
+    </p>
+    {% endif %}
+    {% if could_move %}
+    <div class="item-window__halves" role="radiogroup" aria-label="Paid with">
+      {{ half(form_id ~ "-off", "is_credit", "false", off_card, not line.on_a_card) }}
+      {{ half(form_id ~ "-on", "is_credit", "true", on_card, line.on_a_card) }}
+    </div>
+    {#- The form's word that the halves are drawn as the purchase IS (the schema's
+        `tick_drawn`). -#}
+    <input type="hidden" name="tick_drawn" value="true">
+    {#- With none of the offered cards its own, an archived one, the prompt stands and posts
+        nothing, so an untouched Save leaves the purchase there. -#}
+    {% if picks_card %}
+    {% call field(form_id ~ "-card", "Which card") %}
+    <select name="card_account_id" id="{{ form_id }}-card" class="form-select form-select-sm">
+      <option value="">Pick one</option>
+      {% for card in cards | sort(attribute='name') %}
+      <option value="{{ card.id }}"{{ ' selected' if line.on_a_card and card.id == line.account_id }}>{{ card.name }}</option>
+      {% endfor %}
+    </select>
+    {% endcall %}
+    {% endif %}
+    {#- **A move clears the Posted day** (`settle_day_after_move`), said before the Save
+        (ruling#7061) and, where the halves alone move it, once the other one is picked. -#}
+    {% if line.posted_on is not none %}
+    <p class="form-text mt-0 mb-2" id="{{ posted_note }}"{% if not picks_card %} data-was-on-card="{{ 'true' if line.on_a_card else 'false' }}"{% endif %}>
+      Moving it clears its Posted day ({{ line.posted_on.strftime('%b %-d') }}), because that day was {{ line.account_name }}'s. If you know when {{ 'the new account' if picks_card else (off_card if line.on_a_card else cards[0].name) }} took it, type that day.
+    </p>
+    {% endif %}
+    {% endif %}
+    {{ refund_tick(form_id ~ "-refund", line.amount < 0) }}
+    <input type="hidden" name="direction" value="charge">
+    {% endif %}
+    {#- Shown by `static/js/popup_form.js` (ruling#7433). -#}
+    <p class="item-window__hold" role="alert" data-changed-says hidden>Save this one first, or press it again to close it without saving.</p>
+  </form>
+  {#- Outside the form: htmx would send its boxes with the Delete. -#}
+  <div class="item-window__two">
+    <button type="submit" form="{{ form_id }}" class="item-window__act item-window__act--save">Save</button>
+    {% if not match %}
+    <button type="button" class="item-window__act"
+            hx-delete="{{ url_for('entries.delete_entry', txn_id=txn.id, entry_id=line.id) }}"
+            hx-target="#{{ card_id }}" hx-swap="outerHTML"
+            hx-confirm="Delete {{ line.name }}, {{ money(line.amount) }}?">Delete</button>
+    {% endif %}
+  </div>
+</div>

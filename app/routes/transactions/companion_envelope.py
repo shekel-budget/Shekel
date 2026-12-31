@@ -55,12 +55,12 @@ _reopen_schema = TransactionReopenSchema()
 
 
 def _their_card(target: RenderTarget) -> RenderTarget:
-    """Return the surface both presses answer on: the card, without the owner's buttons.
+    """Return the surface both presses answer on: the card, whatever the request named.
 
     Args:
         target: The surface the request named, read for its id prefix alone.
     """
-    return RenderTarget("mobile_card", target.card_prefix, can_edit=False)
+    return RenderTarget("mobile_card", target.card_prefix)
 
 
 def _out_of_date(name: str, not_done: str) -> str:
@@ -180,6 +180,4 @@ def reopen(txn, target):
         logger.info("Stale-data conflict on reopen id=%d", txn_id)
         return _error_transaction_response(txn_id, out_of_date, card, status=409)
     logger.info("user_id=%d reopened transaction %d", current_user.id, txn_id)
-    return render_mobile_card(
-        txn, card_prefix=card.card_prefix, can_edit=card.can_edit,
-    )
+    return render_mobile_card(txn, card_prefix=card.card_prefix)

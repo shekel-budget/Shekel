@@ -202,7 +202,7 @@ class TestWhatIsTypedOverThePaymentGoesWithIt:
         press(
             page_of(auth_client, row), "Save", due_date=before.isoformat(),
         ).send(auth_client)
-        press(page_of(auth_client, row), "Credit").send(auth_client)
+        press(page_of(auth_client, row), "Put on credit card").send(auth_client)
         assert payment_of(fresh(row)).happened_on == before, "CONTROL: it is on the card"
         page = page_of(auth_client, row)
         with pytest.raises(BrowserHoldsThePress, match="settled_on"):

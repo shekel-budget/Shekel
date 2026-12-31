@@ -95,7 +95,7 @@ class _Popup:
         return _words(page)
 
     def press(self, button, *, query="", **put):
-        """Press *button* with *put* in its boxes, and read the transfer again."""
+        """Press *button*, ``None`` for Enter, with *put* in its boxes; read it again."""
         response = press(self.drawn(query), button, **put).send(self.client)
         db.session.expire_all()
         return response
@@ -184,13 +184,10 @@ class TestItAsksAsItOpens:
         assert is_projected(into.row) and into.row.notes == "For the roof"
         assert _INTO in into.says()
 
-    @pytest.mark.parametrize("button, put", [
-        ("Paid", {}), ("Save", {"status_id": StatusEnum.DONE}),
-    ])
-    def test_paid_waits_in_the_browser(self, into, button, put):
-        """By its button or by Status, the press is held and nothing is sent."""
+    def test_paid_waits_in_the_browser(self, into):
+        """The press is held and nothing is sent."""
         with pytest.raises(BrowserHoldsThePress, match="opening_answer_to"):
-            into.press(button, **{name: str(_id(member)) for name, member in put.items()})
+            into.press("Mark paid")
 
     def test_a_yes_for_one_account_waits_for_the_other(self, popup):
         """A Yes is a Paid."""
@@ -204,7 +201,7 @@ class TestItAsksAsItOpens:
 class TestWhatAnAnswerDoes:
     """Pressed from the popup, not yet Paid."""
 
-    @pytest.mark.parametrize("button", ["Save", "Paid"])
+    @pytest.mark.parametrize("button", ["Save", "Mark paid"])
     def test_a_yes_marks_it_paid(self, into, button):
         """Savings had it: $1,000.00 then and now, and checking is $200.00 lower."""
         before = into.reads(into.checking, _JAN_19)
@@ -220,7 +217,7 @@ class TestWhatAnAnswerDoes:
 
     def test_no_and_paid(self, into):
         """1,000 + 200 = $1,200.00 from today."""
-        into.press("Paid", opening_answer_to=_said(into.savings, False).posted)
+        into.press("Mark paid", opening_answer_to=_said(into.savings, False).posted)
 
         assert into.reads(into.savings, _JAN_16) == Decimal("1000.00")
         assert into.reads(into.savings, _JAN_19) == Decimal("1200.00")
@@ -255,11 +252,14 @@ class TestWhatAnAnswerDoes:
         assert into.reads(into.savings, _JAN_19) == Decimal("1000.00")
 
     def test_a_yes_beside_cancelled(self, into):
-        """Refused in the popup, which says what to do."""
-        response = into.press(
-            "Save", opening_answer_to=_said(into.savings, True).posted,
-            status_id=str(_id(StatusEnum.CANCELLED)),
+        """Refused in the popup, which says what to do; no page sends the two together."""
+        sent = press(
+            into.drawn(), "Save", opening_answer_to=_said(into.savings, True).posted,
         )
+        sent.posted["status_id"] = [str(_id(StatusEnum.CANCELLED))]
+
+        response = sent.send(into.client)
+        db.session.expire_all()
 
         assert response.status_code == 400
         assert "Answer No to cancel it." in _words(response.get_data(as_text=True))
@@ -292,7 +292,7 @@ class TestPaidPressedElsewhere:
     """The grid's tick, the phone's Mark Paid, the palette and the Transfers page."""
 
     def test_it_opens_the_popup_on_the_question(self, into):
-        """Nothing is saved; the popup has Status at Paid and says what it waits for."""
+        """Nothing is saved; the popup says what Paid waits for, and Enter in it means Paid."""
         response = into.client.post(f"/transfers/instance/{into.row.id}/mark-done")
         assert response.status_code == 400
         assert "askBeforePaid" in response.headers["HX-Trigger"]
@@ -306,12 +306,12 @@ class TestPaidPressedElsewhere:
         ) in words
         assert _INTO in words
         with pytest.raises(BrowserHoldsThePress, match="opening_answer_to"):
-            into.press("Save", query="?paid_waits=1")
+            into.press(None, query="?paid_waits=1")
 
-    def test_the_save_that_answers_does_what_was_pressed(self, into):
-        """A No with Save marks it Paid, since Paid is what he pressed."""
+    def test_enter_beside_the_answer_does_what_was_pressed(self, into):
+        """A No and Enter mark it Paid, since Paid is what he pressed."""
         into.press(
-            "Save", query="?paid_waits=1", opening_answer_to=_said(into.savings, False).posted,
+            None, query="?paid_waits=1", opening_answer_to=_said(into.savings, False).posted,
         )
 
         assert into.row.status_id == _id(StatusEnum.DONE)
@@ -323,10 +323,11 @@ class TestPaidPressedElsewhere:
         assert "required data-held-by-paid" not in into.drawn()
 
     def test_answered_on_another_page_since(self, into):
-        """The popup opens as it would for anyone, Status where it is."""
+        """The popup opens as it would for anyone, and Enter in it saves."""
         into.press("Save", opening_answer_to=_said(into.savings, False).posted)
 
         assert "Not marked Paid yet" not in into.says("?paid_waits=1")
+        assert "act" not in press(into.drawn("?paid_waits=1"), None).posted
 
 
 class TestASaveThePopupWasNotDrawnFor:
@@ -336,7 +337,7 @@ class TestASaveThePopupWasNotDrawnFor:
         """Only the reason and the question are sent: the date he typed stays in its box."""
         popup.plan(popup.checking, popup.savings, _JAN_19)
 
-        response = popup.press("Paid", due_date=_JAN_16.isoformat())
+        response = popup.press("Mark paid", due_date=_JAN_16.isoformat())
 
         assert response.status_code == 400
         assert response.headers["HX-Retarget"] == "#popup-refusal"
@@ -418,7 +419,7 @@ class TestWhatShowsAfterwards:
         popup.pays(_said(popup.savings, True))
 
         response = popup.press(
-            "Undo payment", **{field: _said(popup.savings, already).posted},
+            "Undo", **{field: _said(popup.savings, already).posted},
         )
 
         assert response.status_code == 200

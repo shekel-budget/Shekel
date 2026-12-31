@@ -1,4 +1,4 @@
-"""Press the grid's cells, cards and popups in a real browser, and see each say its paycheck.
+"""Press the grid's cells, rows and windows in a real browser, and see each say its paycheck.
 
 step#6533.  A cell is named by its plan and its paycheck, and a press says which paycheck's cell or
 card it came from, so it is answered for that one and its answer lands there.  The element around a
@@ -35,7 +35,7 @@ from app.models.transfer import Transfer
 from tests._cards import add_card
 from tests._form_controls import press
 from tests._popups import bills_popup, recorded
-from tests.manual._app_window import COMPUTER, AppWindow, chromium
+from tests.manual._app_window import COMPUTER, AppWindow
 from tests.manual._grid_items import three_items
 
 #: A phone held upright.
@@ -127,13 +127,18 @@ class Grid(AppWindow):
         self.wait_for_the_popup()
 
     def wait_for_the_popup(self) -> None:
-        """Wait for the popup's form, and what draws it to end."""
-        self.page.wait_for_selector("#txn-popover form[hx-patch]")
+        """Wait for the window, and what draws it to end."""
+        self.page.wait_for_selector("#txn-popover [data-item-name]")
         self.settle()
 
     def in_the_popup(self, says: str) -> None:
         """Press the popup's button that says *says*."""
         self.page.locator("#txn-popover button:visible", has_text=says).first.click()
+        self.settle()
+
+    def shut_the_popup(self) -> None:
+        """Press the window's X."""
+        self.page.locator('#txn-popover [data-action="close-popover"]').click()
         self.settle()
 
     def tick(self, name: str) -> None:
@@ -164,9 +169,8 @@ class Grid(AppWindow):
         self.page.wait_for_timeout(200)
         self.key("Enter")
 
-    def buy(self, envelope: Transaction, amount: str, *, on: str = "") -> None:
-        """Add a purchase of *amount* to *envelope*'s list, on a card's when *on* names it."""
-        form = f"#entry-list-{on}{envelope.id} form[hx-post]"
+    def buy(self, form: str, amount: str) -> None:
+        """Add a purchase of *amount* by the window's *form*."""
         self.page.fill(f'{form} [name="amount"]', amount)
         self.page.fill(f'{form} [name="description"]', "Store")
         self.page.locator(f"{form} button[type=submit]").click()
@@ -177,13 +181,6 @@ class Grid(AppWindow):
         assert self.said
         assert self.said == [(asked, [str(paycheck)]) for asked, _sent in self.said]
         assert not self.errors, self.errors
-
-
-@pytest.fixture(name="browser", scope="module")
-def _browser() -> Iterator[Browser]:
-    """One Chromium for the module, each case in a window of its own."""
-    with chromium() as browser:
-        yield browser
 
 
 def _move_them(client: FlaskClient, world: World) -> None:
@@ -251,7 +248,7 @@ class TestAPopupLandsInTheCellThatOpenedIt:
     """Opened by a click on the amount, and by the keyboard's Enter."""
 
     @pytest.mark.parametrize("by", ("click", "Enter"))
-    @pytest.mark.parametrize("button", ("Save", "Paid"))
+    @pytest.mark.parametrize("button", ("Only change the plan", "Paid"))
     def test_a_bills(self, computer, world, by, button):
         """$64.12 over $61.00: the cell says $64, and is paid when Paid was pressed."""
         if by == "click":
@@ -272,7 +269,7 @@ class TestAPopupLandsInTheCellThatOpenedIt:
         """$64.12 over $50.00, saved from checking's side."""
         computer.open_popup(_transfer(world))
         computer.page.fill('#txn-popover [name="amount"]', "64.12")
-        computer.in_the_popup("Save")
+        computer.in_the_popup("Only change the plan")
 
         assert not computer.popup_is_open()
         assert "$64" in computer.says(_transfer(world))
@@ -281,13 +278,13 @@ class TestAPopupLandsInTheCellThatOpenedIt:
     def test_a_purchase_in_it_draws_the_cell_again(self, computer, world):
         """$30.00 bought with the popup open: its cell follows at once, and is still one cell."""
         computer.open_popup(_groceries(world))
-        computer.buy(world.groceries, "30.00")
+        computer.buy(f"#buy-{world.groceries.id}", "30.00")
 
         assert computer.popup_is_open()
         assert "$30 / $200" in computer.says(_groceries(world))
         computer.every_request_said(world.now)
 
-        computer.in_the_popup("Close")
+        computer.shut_the_popup()
         computer.open_popup(_groceries(world))
         computer.every_request_said(world.now)
 
@@ -343,64 +340,68 @@ class TestAPressInTheCell:
         computer.every_request_said(world.now)
 
 
-class TestAPhonesCard:
-    """Each press on a card, and the popup it opens."""
+class TestAPhonesRow:
+    """The window a tap on it opens, and each press in that.
+
+    An item moved out of the paycheck in another tab still has its row on the page.  The read
+    that follows a press draws no such row, so the page is loaded again and the row is gone.
+    """
+
+    @staticmethod
+    def _row(phone: Grid, item: Transaction) -> Locator:
+        """*item*'s row on This Period."""
+        return phone.page.locator(f'.mobile-txn-card[data-txn-id="{item.id}"]')
 
     def _open(self, phone: Grid, item: Transaction) -> None:
-        """Tap *item*'s card."""
-        phone.page.locator(f'[data-mobile-txn-id="{item.id}"]:visible').first.tap()
-        phone.settle()
-
-    def _open_full(self, phone: Grid, item: Transaction) -> None:
-        """Open *item*'s popup from its card, which is open."""
-        phone.page.locator(f'.txn-expand-btn[data-txn-id="{item.id}"]:visible').first.tap()
+        """Tap *item*'s row."""
+        self._row(phone, item).tap()
         phone.wait_for_the_popup()
 
-    def test_mark_paid_then_its_popup(self, phone, world):
-        """The card drawn again says the same paycheck, so the popup it opens saves.
+    def test_paid_and_then_put_right(self, phone, world, moved):
+        """The row drawn again says the same paycheck, so the window it opens then saves.
 
         $61.00 paid, then corrected to $64.12.
         """
         self._open(phone, world.water)
-        phone.page.locator(
-            '.mobile-card-expansion.show button[aria-label^="Mark "]:visible').first.tap()
-        phone.settle()
-        self._open(phone, world.water)
-        self._open_full(phone, world.water)
-        phone.page.fill('#txn-popover [name="settled_amount"]', "64.12")
-        phone.in_the_popup("Save")
-
+        phone.in_the_popup("Paid")
         assert not phone.popup_is_open()
-        assert recorded(world.water.id)[1] == Decimal("64.12")
+        assert ("GET /grid" in phone.sent) is moved
+        if moved:
+            assert not self._row(phone, world.water).count()
+        else:
+            self._open(phone, world.water)
+            phone.in_the_popup("Edit")
+            phone.page.fill('#txn-popover [name="settled_amount"]', "64.12")
+            phone.in_the_popup("Save")
+            assert not phone.popup_is_open()
+
+        assert recorded(world.water.id)[1] == Decimal("61.00" if moved else "64.12")
         assert [asked for asked, _said in phone.said] == [
-            f"POST /transactions/{world.water.id}/mark-done",
             f"GET /transactions/{world.water.id}/full-edit",
             f"PATCH /transactions/{world.water.id}",
-        ]
+        ] * (1 if moved else 2)
         phone.every_request_said(world.now)
 
-    def test_a_purchase_on_it(self, phone, world, moved):
-        """Its list says it with a purchase added, and is drawn again holding it.
-
-        The card's own figure follows by the read of what This Period holds, so an item moved
-        out of it keeps the old one until the page is loaded again.
-        """
+    def test_a_purchase_in_it(self, phone, world, moved):
+        """Its list says it with a purchase added; the row follows, and waits for the X if gone."""
         self._open(phone, world.groceries)
-        phone.buy(world.groceries, "30.00", on="tp-")
+        phone.buy(f"#buy-{world.groceries.id}", "30.00")
 
         assert phone.said[-1][0] == f"POST /transactions/{world.groceries.id}/entries"
-        assert "$30.00" in phone.page.locator(
-            f"#entry-list-tp-{world.groceries.id}").inner_text()
-        assert moved or "$30 / $200" in phone.page.locator(
-            f"#card-tp-{world.groceries.id} .mobile-txn-card").first.inner_text()
+        assert "$30.00" in phone.page.locator(f"#entry-list-{world.groceries.id}").inner_text()
+        assert moved or "$30 / $200" in self._row(phone, world.groceries).inner_text()
+        assert "GET /grid" not in phone.sent
         phone.every_request_said(world.now)
 
-    def test_the_popup_it_opens(self, phone, world):
-        """Open Full is told the card's paycheck, and says it with Save."""
+        phone.shut_the_popup()
+        assert ("GET /grid" in phone.sent) is moved
+        assert self._row(phone, world.groceries).count() == (0 if moved else 1)
+
+    def test_a_save(self, phone, world):
+        """The window is told the row's paycheck, and says it with a save."""
         self._open(phone, world.water)
-        self._open_full(phone, world.water)
         phone.page.fill('#txn-popover [name="estimated_amount"]', "64.12")
-        phone.in_the_popup("Save")
+        phone.in_the_popup("Only change the plan")
 
         assert [asked for asked, _said in phone.said] == [
             f"GET /transactions/{world.water.id}/full-edit",

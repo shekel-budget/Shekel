@@ -1,7 +1,7 @@
 """An envelope's purchase list: one whole line per purchase, and what stands around them.
 
-``grid/_transaction_entries.html`` draws the list on the grid's phone card, on the
-companion's page and in the popover, and is handed ONE value, a :class:`PurchaseList`
+The envelope's window (``item_window/_purchases.html``) and a phone's card
+(``grid/_transaction_entries.html``) each draw it from ONE value, a :class:`PurchaseList`
 (step#6232).  It was handed the table's rows and six maps keyed by purchase until then, and
 each page that draws it named every one of them; the phone card once forgot the map of
 posted purchases, and Jinja read the missing name as "no": every posted purchase said
@@ -25,6 +25,7 @@ from decimal import Decimal
 
 from app.models.account import Account
 from app.services.account_projection import is_revolving
+from app.services.card_item import CardItemWords
 from app.services.money_moved import NamedMatch, Share, movement_figure_for
 from app.services.movement_account import (
     OwnerAccounts,
@@ -37,6 +38,7 @@ from app.services.plan_parts import PartKey, PlanPart
 from app.services.planned_and_spent import PlannedAndSpent
 
 from ._controls import ListViewer, PurchaseControls, purchase_controls
+from ._sums import pct_complete
 
 
 @dataclass(frozen=True)
@@ -89,38 +91,90 @@ class PurchaseLine:  # pylint: disable=too-many-instance-attributes
 
 
 @dataclass(frozen=True)
+class PayChoice:
+    """One account a purchase form's "Paid with" offers.
+
+    Attributes:
+        account_id: The account a purchase paid with it is filed on.
+        words: What the choice is called.
+        is_card: Whether it is a credit card.
+    """
+
+    account_id: int
+    words: str
+    is_card: bool
+
+
+@dataclass(frozen=True)
 class PurchaseList:
-    """Everything ``grid/_transaction_entries.html`` draws one envelope's purchases from.
+    """Everything a page draws one envelope's purchases from.
 
     Attributes:
         lines: The purchases, by the day each was made and then the order recorded.
-        remaining: What was planned less everything recorded under it, a payment as well
-            as a purchase (**ruling#6878**), below zero where more was spent than planned.
-        accounts: The accounts "Paid from" offers a NEW purchase, the row's own first
-            (:func:`~app.services.movement_account.purchase_choices`).  The
-            popup's form draws its picker for two or more; a phone's offers the first
-            beside the cards, and the owner the rest behind a link (ruling#7345).
-        tick_cards: The cards the CC tick offers: none draws no tick, and two or more draw
-            a "Which card" pick beside it (ruling#2888).  A row of a card's own item
-            (``controls.card_item``) offers none whatever cards the owner has: its entries
-            are money that card itself moved, so no other card can have charged them.
-        controls: Who is looking, why the row takes no purchase added by hand, and the words
-            of a card's own item.
+        money: What was planned and everything recorded under it in this paycheck, a payment
+            as well as a purchase (**ruling#6878**).
+        accounts: The accounts that hold cash a NEW purchase may be paid from, the row's
+            own first (:func:`~app.services.movement_account.purchase_choices`).
+        tick_cards: The cards a purchase could be on instead: two or more draw
+            a "Which card" pick (ruling#2888).  A row of a card's own item
+            (*card_item*) offers none whatever cards the owner has: its entries are money
+            that card itself moved, so no other card can have charged them.
+        closed: Why the row takes no purchase added by hand, in the add door's own words,
+            or ``None`` where it takes one (**ruling#4901**).
+        card_item: The words of the card's own item the row is of, its Cash back, Interest
+            or Fees, or ``None`` for any other row (step#1038, step#1247).
     """
 
     lines: list[PurchaseLine]
-    remaining: Decimal
+    money: PlannedAndSpent
     accounts: tuple[Account, ...]
     tick_cards: tuple[Account, ...]
-    controls: PurchaseControls
+    closed: str | None
+    card_item: CardItemWords | None
 
     @property
-    def own_is_card(self) -> bool:
-        """Whether the row's own account is itself a credit card.
+    def used_pct(self) -> Decimal:
+        """How much of the plan is used, from 0 to 100, for the bar under its figure."""
+        return pct_complete(self.money.used, self.money.planned)
 
-        A phone's form names each card there, where it otherwise says "Credit card".
+    @property
+    def paid_with(self) -> tuple[PayChoice, ...]:
+        """What a form asks of a new purchase at once: the row's own account, then each card.
+
+        Empty where there is no card it could be on, and so nothing to ask (ruling
+        **R-CC34**).  The one card is called "Credit card"; where there are more, or the row
+        itself lives on a card, each is called by its name.
         """
-        return is_revolving(self.accounts[0])
+        if not self.tick_cards:
+            return ()
+        own = self._own_choice()
+        only = len(self.tick_cards) == 1 and not own.is_card
+        return (own, *(
+            PayChoice(card.id, "Credit card" if only else card.name, True)
+            for card in self.tick_cards
+        ))
+
+    @property
+    def paid_with_another(self) -> tuple[PayChoice, ...]:
+        """The accounts behind "another account" (ruling#7345), A to Z.
+
+        The owner's window alone asks for them: a companion's form offers :attr:`paid_with`.
+
+        The row's own leads them where :attr:`paid_with` is empty, so that the account a
+        purchase goes on when nothing is picked is there to be seen.
+        """
+        if len(self.accounts) == 1:
+            return ()
+        others = tuple(
+            PayChoice(account.id, account.name, False)
+            for account in sorted(self.accounts[1:], key=lambda account: account.name)
+        )
+        return others if self.tick_cards else (self._own_choice(), *others)
+
+    def _own_choice(self) -> PayChoice:
+        """Return the row's own account as a choice: what a form begins with."""
+        own = self.accounts[0]
+        return PayChoice(own.id, own.name, is_revolving(own))
 
 
 def build_entry_lists_dict(
@@ -148,7 +202,7 @@ def build_entry_lists_dict(
             one :func:`~app.services.cash_ledger.money_by_key` call.
         calendar: The rows' owner's pay calendar.
         owner: The rows' OWNER's accounts, never a companion's own (ruling **R-CC11**).
-        viewer: Who is looking, so only the owner's lists name bank lines.
+        viewer: Who is looking, by whom a row says whether it takes another purchase.
 
     Returns:
         One list per envelope and paycheck; empty when there is none.
@@ -190,7 +244,7 @@ def entry_list_view(
         calendar: The row's owner's pay calendar.
         choices: What the forms offer a purchase under this row, and the accounts its
             purchases were paid from.
-        controls: What the list's controls may do and say, and to whom, read for the rows
+        controls: What the list's controls may do and say, read for the rows
             these purchases are under.
 
     Returns:
@@ -205,10 +259,11 @@ def entry_list_view(
             )
             for share in part.purchases
         ],
-        remaining=-part.against(money).variance,
+        money=part.against(money),
         accounts=choices.accounts,
         tick_cards=choices.cards if controls.card_item is None else (),
-        controls=controls,
+        closed=controls.closed,
+        card_item=controls.card_item,
     )
 
 

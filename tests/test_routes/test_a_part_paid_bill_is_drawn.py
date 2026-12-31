@@ -13,6 +13,7 @@ import pytest
 
 from app.extensions import db
 from tests._electric_in_parts import JAN_17, JAN_20, electric_planned, seventy_paid
+from tests._empty import EMPTY_LIST
 from tests._events import bought, paid, paid_in_part
 from tests._test_helpers import add_txn, freeze_today, leftover_answer_for
 from tests._the_only import the_only
@@ -63,15 +64,17 @@ def _cell(client, row):
 
 
 def _phone(client, url):
-    """The one line a phone draws at *url*, and what its card says once it is opened."""
+    """The one line a phone draws at *url*, and how full each bar it unfolds to is.
+
+    The owner's unfolds to nothing: a tap on it opens the item's window (step#7758).
+    """
     page = _page(client, url)
     line = the_only(list(page.inside("mobile-txn-card")))
     figure = list(line.inside("font-mono"))[0]
-    opened = the_only(list(page.inside("mobile-txn-progress")))
     return _Drawn(
-        line.attributes["aria-label"], " ".join(figure.text().split()), _bar(opened),
-        "text-danger" in figure.classes,
-    ), " ".join(opened.text().split())
+        line.attributes["aria-label"], " ".join(figure.text().split()),
+        is_red="text-danger" in figure.classes,
+    ), [_bar(opened) for opened in page.inside("mobile-txn-progress")]
 
 
 def test_the_tables_cell(auth_client, electric):
@@ -146,14 +149,12 @@ def test_a_bill_made_an_envelope_after_its_first_payment(auth_client, electric):
 
 
 def test_a_phones_card(auth_client, electric):
-    """The same figure on its line, and what is left under its bar once it is opened."""
+    """The same figure on its line, whose tap opens its window."""
     seventy_paid(electric)
 
     assert _phone(auth_client, "/grid?periods=1") == (
-        _Drawn(
-            "Electric: $70.00 / $120.00 -- $50.00 remaining -- 1 payment", "$70 / $120", "58.33",
-        ),
-        "1 payment $50 left",
+        _Drawn("Electric: $70.00 / $120.00 -- $50.00 remaining -- 1 payment", "$70 / $120"),
+        EMPTY_LIST,
     )
 
 
@@ -164,5 +165,5 @@ def test_a_companions_card(app, electric):
     seventy_paid(electric)
 
     assert _phone(sign_in_seed_companion(app), "/companion/") == (
-        _Drawn("Electric: $50.00 left of $120.00", "$50 left", "58.33"), "",
+        _Drawn("Electric: $50.00 left of $120.00", "$50 left"), ["58.33"],
     )

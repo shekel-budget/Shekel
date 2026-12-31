@@ -10,6 +10,7 @@ from app.models.transaction import Transaction
 from app.models.transaction_template import TransactionTemplate
 from tests._test_helpers import generate_row_of, make_expense_template
 from tests._test_helpers import clear_the_schedule
+from tests.test_routes._undo_button import why_not
 
 from ._helpers import _one_off, _recurring
 
@@ -115,8 +116,8 @@ class TestDelete:
             card = auth_client.get(f"/transactions/{row_id}/full-edit")
             assert card.status_code == 200
             html = card.data.decode()
-            assert "where a merchant&#39;s bank spending goes" in html
-            assert "Delete this row" not in html
+            assert "where a merchant's bank spending goes" in why_not(html, "Delete it")
+            assert 'hx-delete="/transactions/' not in html
 
             resp = auth_client.delete(f"/transactions/{row_id}")
 

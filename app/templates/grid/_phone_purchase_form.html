@@ -1,16 +1,14 @@
-{# A phone card's add form (ruling#7345), first in the card because it is what the
+{# A companion's add form (ruling#7345), first in the card because it is what the
    card is opened for (`_purchase_add.html` includes it): a large amount, the
    store, one answer to where the money went, and one wide button.
 
-   Reads `txn`, `purchase_list`, `today` and the list's host, as the popup's form
-   (`_popup_purchase_form.html`) does.  What it asks differently:
+   Reads `txn`, `purchase_list`, `today` and the list's host.  The owner's window has
+   its own (`item_window/_purchase_add.html`), at a computer's size.
 
-     * **Paid with** is one group of buttons posting `account_id`, where the popup
-       has "Paid from" and the CC tick: the row's own account, picked to begin
-       with, and each card the tick could mean.  The owner's other accounts are
-       further buttons of the same group, behind the link; a companion is offered
-       none.  With one account to name there is nothing to ask, and the door files
-       the purchase on the row's (ruling R-CC34).
+     * **Paid with** is one group of buttons posting `account_id`, the first of them
+       picked to begin with: what `PurchaseList.paid_with` offers.  With one account to
+       name there is nothing to ask, and the door files the purchase on the row's
+       (ruling R-CC34).
      * **The day** is empty and behind the link, and the door dates a purchase
        with none the day it is saved: a page left open overnight would otherwise
        post yesterday from where nobody sees it.  `max` is the user's today, since
@@ -20,19 +18,7 @@
 
    Nothing typed is under 16 px, or an iPhone zooms the page in.
 #}
-{% set own = purchase_list.accounts[0] %}
-{% set cards = purchase_list.tick_cards %}
-{% set others = purchase_list.accounts[1:] if purchase_list.controls.owner_viewing else () %}
-{% set one_card = cards|length == 1 and not purchase_list.own_is_card %}
-
-{% macro pay_button(account, label, icon, picked=false) %}
-<div class="col-6 d-grid">
-  <input type="radio" class="btn-check" autocomplete="off" name="account_id" value="{{ account.id }}"
-         id="pay-{{ entry_list_host_id }}-{{ account.id }}"{{ ' checked' if picked }}>
-  <label class="btn btn-touch-44 d-flex align-items-center justify-content-center"
-         for="pay-{{ entry_list_host_id }}-{{ account.id }}"><i class="bi bi-{{ icon }} me-2" aria-hidden="true"></i>{{ label }}</label>
-</div>
-{% endmacro %}
+{% set paid_with = purchase_list.paid_with %}
 
 <form class="purchase-form pt-3 pb-2"
       hx-post="{{ url_for('entries.create_entry', txn_id=txn.id, host=entry_list_host) }}"
@@ -51,32 +37,23 @@
   <input type="text" name="description" required id="store-{{ entry_list_host_id }}"
          class="form-control form-control-lg mb-3">
 
-  {% if cards %}
+  {% if paid_with %}
   <fieldset class="mb-3">
     <legend class="form-label small text-muted mb-1">Paid with</legend>
     <div class="row g-2">
-      {{ pay_button(own, own.name, 'credit-card' if purchase_list.own_is_card else 'bank', picked=true) }}
-      {% for card in cards %}
-      {{ pay_button(card, 'Credit card' if one_card else card.name, 'credit-card') }}
+      {% for choice in paid_with %}
+      <div class="col-6 d-grid">
+        <input type="radio" class="btn-check" autocomplete="off" name="account_id" value="{{ choice.account_id }}"
+               id="pay-{{ entry_list_host_id }}-{{ choice.account_id }}"{{ ' checked' if loop.first }}>
+        <label class="btn btn-touch-44 d-flex align-items-center justify-content-center"
+               for="pay-{{ entry_list_host_id }}-{{ choice.account_id }}"><i class="bi bi-{{ 'credit-card' if choice.is_card else 'bank' }} me-2" aria-hidden="true"></i>{{ choice.words }}</label>
+      </div>
       {% endfor %}
     </div>
   </fieldset>
   {% endif %}
 
   <div class="collapse" id="more-{{ entry_list_host_id }}">
-    {% if others %}
-    <fieldset class="mb-3">
-      <legend class="form-label small text-muted mb-1">{{ 'Or paid with' if cards else 'Paid with' }}</legend>
-      <div class="row g-2">
-        {% if not cards %}
-        {{ pay_button(own, own.name, 'credit-card' if purchase_list.own_is_card else 'bank', picked=true) }}
-        {% endif %}
-        {% for account in others|sort(attribute='name') %}
-        {{ pay_button(account, account.name, 'bank') }}
-        {% endfor %}
-      </div>
-    </fieldset>
-    {% endif %}
     <div class="form-check d-flex align-items-center gap-2 btn-touch-44 mb-2">
       <input type="checkbox" class="form-check-input mt-0" name="direction" value="refund"
              id="refund-{{ entry_list_host_id }}">
@@ -93,6 +70,6 @@
   <button type="button" class="btn btn-link w-100 btn-touch-44" data-bs-toggle="collapse"
           data-bs-target="#more-{{ entry_list_host_id }}" aria-expanded="false"
           aria-controls="more-{{ entry_list_host_id }}">
-    {{ 'Refund, another day or another account' if others else 'Refund, or another day' }}
+    Refund, or another day
   </button>
 </form>

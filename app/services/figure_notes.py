@@ -3,12 +3,14 @@ Shekel Budget App -- What a grid cell says of the figure it draws
 
 A figure Shekel worked out can need a word beside it: why a card's payment asks what it does
 (:mod:`app.services.card_payment_notes`), or that a tax return's year is not worked out yet
-(step#7648).  Each is a sentence, drawn as the tip on a small icon beside the figure, and on a
-phone's card in the part a tap opens.
+(step#7648).  Each is a sentence, drawn as the tip on a small icon beside the figure.  A phone's
+row has the icon alone: the item's window says the sentence under its amount (step#7758), and a
+companion's row, which has no window, where it unfolds.
 
 **Every surface that draws an item publishes this map**: the grid page (its cell, its phone
-card and its Plan row), the companion's page, and the fragment a click swaps in.  A template
-INDEXES it, so a surface that forgets it raises rather than drawing no marker.
+card and its Plan row), the companion's page, and the fragment a click swaps in; an item's window
+asks for its own.  A template INDEXES it, so a surface that forgets it raises rather than drawing
+no marker.
 
 Boundary discipline (``CLAUDE.md``): no Flask symbol, no write.
 """

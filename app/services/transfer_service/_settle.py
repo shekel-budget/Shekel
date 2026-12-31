@@ -17,8 +17,8 @@ panel's tick):
 * the grid's shadow "Mark Paid" (``_mark_done_shadow``), which froze;
 * the transfers page's "Mark Done" (``routes/transfers/mutations.mark_done``),
   which did not;
-* the transfer full-edit Status dropdown (``_execute_transfer_update``), which
-  did not;
+* the transfer popup's Status box (``_execute_transfer_update``), whose place its
+  "Mark paid" has taken, which did not;
 * a transaction PATCH landing on a shadow (``_apply_shadow_update``), which did
   not.
 
@@ -199,7 +199,7 @@ def settle(
             matcher's bank day on ``observed``, each for the side on the
             statement's account.  A settle entering the band admits every
             stated day.  Empty for a Paid press, which places both sides by the
-            writer's fallback day (``_status._fallback_day``: the owner's today,
+            writer's fallback day (``_status.day_paid_on``: the owner's today,
             or a due date).
 
     Returns:

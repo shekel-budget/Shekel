@@ -157,8 +157,15 @@ def _is_the_banner_card(response, row_id, sentence):
     assert "mobile-txn-card" not in body
 
 
-def _is_the_banner_list(response, root_id, sentence):
-    """Assert *response* is R-CC103's purchase list: the banner alone, under *root_id*."""
+def _is_the_banner_list(response, row_id, host, sentence):
+    """Assert *response* is R-CC103's purchase list: the banner alone, in the list's place.
+
+    A phone's card asks for its own list, named after its *host*.  The owner's window, whose
+    host is empty, asks for the whole window, so there the banner is sent to the part that
+    holds the add form and the list.
+    """
+    root_id = f"entry-list-{host}-{row_id}" if host else f"purchases-{row_id}"
+    assert response.headers.get("HX-Retarget") == (None if host else f"#{root_id}")
     body = response.get_data(as_text=True)
     assert response.status_code == 404
     assert response.headers.get("Shekel-Designed-Fragment") == "1"
@@ -170,10 +177,10 @@ def _is_the_banner_list(response, root_id, sentence):
 
 
 def _card_mark_paid(auth_client, row_id):
-    """The phone card's Mark Paid on *row_id* (This Period's ``tp`` tab)."""
+    """Paid on *row_id*'s phone row (This Period's ``tp`` tab)."""
     return auth_client.post(
         f"/transactions/{row_id}/mark-done",
-        data={"render": "mobile_card", "card_prefix": "tp", "can_edit": "1"},
+        data={"render": "mobile_card", "card_prefix": "tp"},
     )
 
 
@@ -184,9 +191,9 @@ def _a_purchase_form():
             "purchased_on": display_today().isoformat()}
 
 
-#: The five places a gone row is answered (review 6, M2): Mark Paid on the
-#: desktop cell and on the phone card, the popover's Save, and add purchase on
-#: the popover's list and on the phone's (``?host=tp``).
+#: The five places a gone row is answered (review 6, M2): Paid on the table's
+#: cell and on the phone's row, the window's Save, and add purchase in the
+#: window and at the address a companion's list posts to (``?host=tp``).
 _SURFACES = ("cell", "card", "save", "list", "list_tp")
 
 
@@ -213,8 +220,4 @@ def _is_the_gone_answer(response, surface, row_id, sentence, word="Deleted"):
     elif surface == "card":
         _is_the_banner_card(response, row_id, sentence)
     else:
-        root = (
-            f"entry-list-tp-{row_id}" if surface == "list_tp"
-            else f"entry-list-{row_id}"
-        )
-        _is_the_banner_list(response, root, sentence)
+        _is_the_banner_list(response, row_id, "tp" if surface == "list_tp" else "", sentence)

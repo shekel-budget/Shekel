@@ -49,12 +49,24 @@ def test_the_grids_cell(auth_client):
     assert "$330.00" not in page
 
 
-def test_its_purchase_list(auth_client, unplanned):
-    """The list's foot says what remains under the one purchase in it."""
-    purchases = _page(auth_client, f"/transactions/{unplanned.id}/entries")
+def test_its_window(auth_client, unplanned):
+    """What is left at its top, and the button that gives it back."""
+    window = " ".join(parsed(bills_popup(auth_client, unplanned)).text().split())
 
-    assert "$250.00" in purchases
-    assert "$330.00" not in purchases
+    assert "Left $250.00" in window and "Put $250.00 back" in window
+    assert "$330.00" not in window
+
+
+def test_a_companions_page(companion_client, unplanned):
+    """Their row says what is left, to the dollar and to the cent."""
+    unplanned.template.companion_visible = True
+    db.session.commit()
+
+    page = _page(companion_client, "/companion/")
+
+    assert "$250 left" in _words(page)
+    assert "$250.00 left of $350.00" in page
+    assert "$330" not in page
 
 
 @pytest.mark.usefixtures("unplanned")

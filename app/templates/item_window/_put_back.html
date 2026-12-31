@@ -1,0 +1,19 @@
+{#- **The way back of a skipped item**, a bill's and a transfer's: its window's one act, or
+    why it may not be planned again (`planned_rows_books.revert_refusal`).
+
+    It is the window's own save asking for Projected, so a note typed beside it is kept, and
+    the version it posts is what keeps an old page from taking a payment away: an item put
+    back and paid in another tab is another version.  It asks nothing first, since a skip
+    undoes it.  Not the undo act, which a skipped item refuses
+    (`status_seam.reject_an_undo_of_nothing`). -#}
+{% from "item_window/_macros.html" import fold, fold_button, why_it_waits %}
+{% set back = acts.main %}
+<div class="item-window__acts">
+  {% if back.why_not %}
+  {% call fold_button(card_id ~ '-why-back', "item-window__act") %}{{ back.words }}{% endcall %}
+  {% call fold(card_id ~ '-why-back', "item-window__why") %}{{ why_it_waits(back.why_not) }}{% endcall %}
+  {% else %}
+  <button type="submit" form="{{ form_id }}" name="status_id" value="{{ STATUS_PROJECTED }}"
+          class="item-window__act">{{ back.words }}</button>
+  {% endif %}
+</div>

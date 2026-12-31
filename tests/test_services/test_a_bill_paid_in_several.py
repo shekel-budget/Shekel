@@ -451,8 +451,8 @@ class TestWhatWouldLoseThePayment:
         db.session.rollback()
 
         assert str(refused.value) == (
-            "Electric has $70.00 paid toward it, so it cannot be cancelled. If that did not "
-            "happen, take it back, then cancel. If it did and nothing more is to come, change "
+            "Electric has $70.00 paid toward it, so it cannot be skipped. If that did not "
+            "happen, take it back, then skip it. If it did and nothing more is to come, change "
             "its amount to $70.00 and mark it paid."
         )
         assert stands_at(part_paid, StatusEnum.PROJECTED)
@@ -473,8 +473,8 @@ class TestWhatWouldLoseThePayment:
         db.session.rollback()
 
         assert str(refused.value) == (
-            "Refund has $70.00 received toward it, so it cannot be cancelled. If that did not "
-            "happen, take it back, then cancel. If it did and nothing more is to come, change "
+            "Refund has $70.00 received toward it, so it cannot be skipped. If that did not "
+            "happen, take it back, then skip it. If it did and nothing more is to come, change "
             "its amount to $70.00 and mark it received."
         )
         assert stands_at(refund, StatusEnum.PROJECTED)

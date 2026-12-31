@@ -2,16 +2,14 @@
 Shekel Budget App -- Transaction Service: the TYPE rule
 
 Which settled status a row of a given TYPE takes -- income is Received, an
-expense is Paid -- and the two things that follow from it: the refusal when a
-door asks for the other one, and the narrowed set a dropdown may OFFER.
+expense is Paid -- and what follows from it: the refusal when a door asks for
+the other one.
 
-**A dropdown's options are stored statuses, and a refusal speaks as the screen
-does.**  A row put on the card is stored Paid and drawn Credit
-(``grid_view_service.drawn_status``), which is a label and no status
-(ruling#5810): the popover labels the row's own option with it, and that option
-posts Paid.  So what is offered (:func:`offerable_status_ids`) and what is
-posted are the state machine's own ids, and the sentence refusing one names no
-status the screen does not draw (:func:`verify_requested_status`).
+**A refusal speaks as the screen does.**  A row put on the card is stored Paid
+and drawn as on the card (``grid_view_service.drawn_status``), which is a label
+and no status (ruling#5810): what a door is asked for is the state machine's own
+id, and the sentence refusing one names no status the screen does not draw
+(:func:`verify_requested_status`).
 
 **It is a display convention with an enforced consequence**, which is why it is
 a leaf of its own rather than a line inside the settle.  Every reader of the
@@ -28,8 +26,7 @@ from app import ref_cache
 from app.enums import StatusEnum
 from app.exceptions import ValidationError
 from app.models.transaction import Transaction
-from app.services.card_item import item_kind_of_row
-from app.services.state_machine import allowed_transitions, verify_transition
+from app.services.state_machine import verify_transition
 from app.services.status_seam import undo_act, undo_refusal
 
 
@@ -90,40 +87,17 @@ def settled_status_id(txn: Transaction) -> int:
 def _mismatched_settled_status_ids(txn: Transaction) -> frozenset[int]:
     """Return the TYPE-specific settled statuses *txn* does NOT take.
 
-    One expression for the two things that need it, the refusal
-    (:func:`reject_mismatched_settled_status`) and the dropdown's pre-hint
-    (:func:`offerable_status_ids`).  Stated once so the enforced rule and the
-    displayed rule cannot drift, which is the same reason
-    :func:`._row_rules.settles_from_entries` is published.
-
     **It is the TYPE PAIR minus this row's, NOT the settled band minus this
-    row's -- and since plan step X-am those two sets are EQUAL, which makes the
-    distinction easier to lose and no less real.**  The band held a third
-    member, ``Settled``, the archive, which was not type-specific: an expense
-    reached it from Paid and an income row from Received.  A first draft
-    subtracted the whole band, so ``Settled`` counted as "mismatched" for every
-    row and :func:`offerable_status_ids` removed it from every dropdown --
-    silently retiring the only control that offered the archive, while the state
-    machine still called ``Paid -> Settled`` legal and the seam still preserved
-    the settle day across it.  Caught by adversarial review, and two assertions
-    written in the same step said the opposite ("the full-edit Status dropdown
-    can still reach it"), which is what made it a mistake rather than a
-    decision.
+    row's**, though the two are equal today.  The question is which settled
+    statuses belong to a type OTHER than this row's; "is settled" is another
+    predicate that happens to select the same two.  Until plan step X-am the band
+    held a third, ``Settled``, the archive, which no type owned: read off the
+    band, it was refused to every row.  A set that must not widen with the band
+    cannot be derived from the band.
 
-    **So the pair stays written out rather than collapsing to
-    ``settled_status_ids()``, and the coincidence is the reason, not an
-    argument against it.**  The question this asks is *which settled statuses
-    belong to a TYPE OTHER THAN THIS ROW'S* -- and "is settled" is a different
-    predicate that happens to select the same two rows today.  Reading the band
-    here would re-arm the exact defect above the moment a settled status exists
-    that no transaction type settles into, as ``Settled`` was.  A set that must
-    not widen with the band cannot be derived from the band.
-
-    A SET rather than an equality, and deliberately: an inline equality against
-    a resolved status id is the D6-09 shape the project's own census test
-    refuses outside ``balance_predicates``, and the set form is both honest
-    about what is being asked and the one that composes with
-    :func:`app.services.state_machine.allowed_transitions`.
+    A SET rather than an equality: an inline equality against a resolved status id
+    is the D6-09 shape the project's own census test refuses outside
+    ``balance_predicates``.
 
     Args:
         txn: The row, read for ``is_income``.
@@ -163,11 +137,8 @@ def reject_mismatched_settled_status(
     meaningless for a pair whose whole point is that one leg is each).  Every
     one of the 143 non-shadow settled rows agrees with its own type.
 
-    The full-edit dropdown pre-hints the same rule
-    (:func:`offerable_status_ids`), so reaching this refusal takes a crafted
-    request or a stale form -- which is exactly the layering the route's own
-    purchase-tracking guard uses, and the reason this is a designed 400 rather
-    than a programming error.
+    No screen offers the other one, so reaching this refusal takes a crafted
+    request: a designed 400 rather than a programming error.
 
     Args:
         txn: The row being settled, read for ``is_income``.
@@ -187,55 +158,8 @@ def reject_mismatched_settled_status(
     )
 
 
-def offerable_status_ids(txn: Transaction) -> frozenset[int]:
-    """Return the statuses a DOOR may offer for *txn* -- the dropdown's set.
-
-    ``state_machine.allowed_transitions`` narrowed by this module's type rule.
-    The state machine grades the STATUS and cannot see the row's type, so its
-    answer for a Projected row contains both Paid and Received; exactly one of
-    them is reachable for any given row, and offering the other is offering a
-    control that 400s at :func:`reject_mismatched_settled_status`.
-
-    It is the pre-hint half of one rule rather than a second rule, which is the
-    shape the status dropdown was already built to (grid audit D2: "options the
-    state machine would reject render disabled, so an illegal transition cannot
-    be picked instead of failing as a 400 after Save").  The enforcement stays
-    at the verb; this only decides what the user is shown.
-
-    **There is deliberately NO exemption for a row already sitting in the
-    mismatched status.**  A first draft carried one -- ``- {txn.status_id}``, so
-    such a row could still re-submit its own status -- and it was UNREACHABLE:
-    the only mismatched rows in existence are the 17 income-typed Paid transfer
-    SHADOWS, and ``routes/transactions/forms`` branches a shadow to the transfer
-    popover before this is called, while ``TransactionUpdateSchema`` carries no
-    ``transaction_type_id`` for a PATCH to flip.  A guard whose only possible
-    test cannot fail is not a guard (finding **N-184**), and this module's own
-    seam deleted one for that reason at plan step X-f1c.
-
-    **Staying put is offered as the stored status**, on every row.  A row on
-    the card is stored Paid, so its set is Paid and Projected; the popover
-    labels the Paid it is on as the row is drawn, Credit, so the owner is
-    offered no "Paid" there (task#3054) and its untouched Save posts Paid.
-    Until ruling#5810 the set named Credit's own ``ref.statuses`` row there,
-    and the door read a posted one back as Paid.
-
-    **A row of a card's own item is offered staying put alone** (step#1038;
-    ``status_seam.card_item_refusal`` says why, and the seam refuses the rest).
-
-    Args:
-        txn: The row the dropdown is being rendered for.
-
-    Returns:
-        The legal successor ids, the row's own among them, minus the settled
-        status this row's type does not take.
-    """
-    if txn.status.is_settled and item_kind_of_row(txn) is not None:
-        return frozenset({txn.status_id})
-    return allowed_transitions(txn) - _mismatched_settled_status_ids(txn)
-
-
 def verify_requested_status(txn: Transaction, requested: int) -> None:
-    """Refuse a move the popover's Save asks for that the row cannot make, in plain words.
+    """Refuse a move the window asks for that the row cannot make, in plain words.
 
     The state machine grades the move on the STORED status
     (``state_machine.verify_transition``), and its sentence names that status,
@@ -251,8 +175,8 @@ def verify_requested_status(txn: Transaction, requested: int) -> None:
     _gates``); the status seam re-runs the state machine's own.
 
     Args:
-        txn: The row the popover was drawn for, before any field is written.
-        requested: The ``ref.statuses.id`` the Status dropdown posted.
+        txn: The row the window was drawn for, before any field is written.
+        requested: The ``ref.statuses.id`` its button posted.
 
     Raises:
         ValidationError: When the state machine refuses the move.  A 400 at

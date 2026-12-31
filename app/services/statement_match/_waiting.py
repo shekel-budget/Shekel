@@ -41,6 +41,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from ._offers import BankLine
     from ._reads import ReviewSet
     from ._scope import ReviewScope
+    from ._subjects import CandidateRow
 
 
 class Standing(enum.Enum):
@@ -64,8 +65,9 @@ class WaitingLine:
             it and nothing holds the rule back; else ``None``.  Never beside *suggested*.
         choices: What else it may be answered with.
         refusal: Why the last press recorded nothing for it, or ``None``.
-        is_open: Whether its choices are drawn open: a line nothing answers for, one that
-            came back, and the one the page was asked to open.
+        is_open: Whether its choices are drawn open: a line nothing answers for, one whose
+            match asks him something first, one that came back, and the one the page was asked
+            to open.
     """
 
     line: "BankLine"
@@ -75,6 +77,11 @@ class WaitingLine:
     choices: Choices
     refusal: "str | None"
     is_open: bool
+
+    @property
+    def turned_down(self) -> "tuple[CandidateRow, ...]":
+        """Return the items any answer but a Yes says this line is not: its suggested match's."""
+        return () if self.suggested is None else self.suggested.proposal.rows
 
 
 @dataclass(frozen=True)
@@ -192,6 +199,7 @@ def _waiting_line(
         line=item.line, standing=standing, suggested=suggested, by_rule=by_rule,
         choices=choices, refusal=refusal,
         is_open=refusal is not None or echo.asked_to_open(item.line.line_id)
+        or (suggested is not None and suggested.asks)
         or standing in (Standing.UNANSWERED, Standing.PAYS_ANOTHER),
     )
 

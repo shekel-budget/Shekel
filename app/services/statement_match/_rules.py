@@ -61,6 +61,7 @@ from ._offerable import (
     offerable_template_rows,
     placeable_among,
 )
+from ._sign import is_inflow
 
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from app.enums import CardItemKindEnum
@@ -191,55 +192,6 @@ class LinePipeline(enum.Enum):
 #: membership test below states set membership, and named once so
 #: :func:`pipeline_for` and its exhaustiveness test cannot drift.
 CONTAINER_ANSWERS = frozenset({RuleAnswer.TEMPLATE, RuleAnswer.NEW_ENVELOPE})
-
-
-def is_inflow(amount: Decimal) -> bool:
-    """Return whether a bank line's *amount* is money ARRIVING.
-
-    **THE ONE STATEMENT OF THE BANK'S SIGN CONVENTION** (plan step
-    ``bank_import:X-gj-2b``).  ``bank_statement_lines.amount`` and
-    :attr:`~._offers.BankLine.amount` are both signed POSITIVE INTO the
-    account, and until this step every reader that needed the direction spelled
-    the comparison itself.  **The count went UP, not down**, which is why this
-    exists: re-measured over both trees, ``app/services/statement_match/`` held
-    **4** such comparisons at ``04980186`` (the two door refusals and the two
-    list partitions) and **6** at ``1bfeff07``, because ``pipeline_for``'s first
-    signature took a BOOL and three call sites spelled
-    ``is_inflow=line.amount > 0`` to feed it -- under a commit titled *the SIGN
-    stops routing*.  :class:`~._panel.AddAct` already carried the standing rule
-    against exactly that, and says the two spellings *would not even agree*.
-    Six spellings of one convention are six places to write it backwards, and
-    what it decides is which way real money moved.
-
-    **The partition is TOTAL, and the schema is why.**
-    ``ck_bank_statement_lines_amount_real_nonzero`` declares ``amount <> 0``,
-    so ``not is_inflow(amount)`` IS *money leaving* rather than *money leaving
-    or nothing at all*. That is what lets every caller take two arms instead of
-    three, and it is a fact about the table rather than about any reader here
-    -- which is why there is no branch for zero and no case asserting one: a
-    guard no mutation can reach, graded by a test that grades nothing, is what
-    :meth:`~._bars.CreationBars.bar_for` records having had to delete.  The
-    CONSTRAINT is what carries the guarantee and it is graded directly, by
-    ``test_statement_import_schema.TestALineMustMoveMoney`` and by
-    ``test_income.test_the_reviewed_pass.TestWhichLinesGetAnActAndWhichSTILLDoNot.
-    test_a_zero_line_cannot_exist``.
-
-    (An earlier draft of this paragraph named a class
-    ``TestTheSchemaIsWhatMakesTheTwoDoorsTotal``, which **has never existed** in
-    this repository -- it was carried over from
-    :func:`~._income._load_line`'s own docstring, where plan step
-    ``bank_import:X-gf-1`` wrote it and nothing checked it.  A citation nobody
-    opens is what this project files findings about.)
-
-    Args:
-        amount: The line's own figure, on the bank's convention. A
-            :class:`~decimal.Decimal`, never a float -- the comparison is
-            exact and the caller's column is ``NUMERIC(12, 2)``.
-
-    Returns:
-        Whether the bank moved money INTO the account on this line.
-    """
-    return amount > 0
 
 
 def pipeline_for(

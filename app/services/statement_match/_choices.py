@@ -41,7 +41,7 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from typing import TypeAlias
 
     from ._already_held import AlreadyHeld
-    from ._creations import IncomeCreation, PurchaseCreation
+    from ._creations import IncomeCreation, NewEnvelope, PurchaseCreation
     from ._item_lines import ItemChoice
     from ._leftovers import RecordableInflow
     from ._reads import ReviewSet
@@ -66,6 +66,8 @@ class EnvelopeChoice:
         is_new: Whether the line's paycheck does not have it yet, so picking it puts it there.
         category: What it is filed under, where the list says so to tell two of one name
             apart; else ``None``.
+        makes: The envelope picking it makes, where a store's rule asks for one of a name and
+            category the paycheck has none of; else ``None``.
     """
 
     value: str
@@ -74,6 +76,7 @@ class EnvelopeChoice:
     is_closed: bool = False
     is_new: bool = False
     category: "str | None" = None
+    makes: "NewEnvelope | None" = None
 
 
 @dataclass(frozen=True)
@@ -270,6 +273,7 @@ def _envelopes(
         (one for one in here if one.value == named),
         EnvelopeChoice(
             value=named, name=placement.home_name, is_new=not placement.is_card_item,
+            makes=placement.new_envelope,
         ),
     )
     return (first, *(one for one in here if one.value != named))

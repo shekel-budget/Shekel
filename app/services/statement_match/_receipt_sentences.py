@@ -47,7 +47,7 @@ on the value the door returned.
 
 from __future__ import annotations
 
-from ._rules import is_inflow
+from ._sign import is_inflow
 
 
 def match_summary(accepted) -> str:
@@ -170,7 +170,7 @@ def created_summary(recorded) -> str:
     on_the_statement = -recorded.amount
     # **The VERB is the DOOR's answer, not this figure's sign** (plan step
     # ``bank_import:X-gj-2b-3``): ``records_a_refund`` is set by
-    # ``_born_purchase`` from ``_rules.is_inflow``, which is this package's one
+    # ``_born_purchase`` from ``_sign.is_inflow``, which is this package's one
     # statement of the bank's sign convention.
     took_or_gave = "gave back" if recorded.records_a_refund else "took"
     return (
@@ -248,7 +248,7 @@ def skip_summary(skipped) -> str:
     and the bank stays exactly where it was.  An owner who read *skipped* as
     *resolved* would be reading the hero's own figure wrong.
 
-    **The DIRECTION is asked through** :func:`~._rules.is_inflow`, this
+    **The DIRECTION is asked through** :func:`~._sign.is_inflow`, this
     package's one statement of the bank's sign convention, rather than by
     testing the sign here -- the rule :func:`created_summary` records having
     been corrected on, where a second spelling of a direction printed a refund
@@ -285,7 +285,7 @@ def transfer_summary(made) -> str:
     the transfer's name says which two accounts and which way, ``Checking to
     Card``, so no second account name is composed here, and it is the name
     the grid shows the transfer under.  The DIRECTION on this account is
-    asked through :func:`~._rules.is_inflow`, for :func:`skip_summary`'s
+    asked through :func:`~._sign.is_inflow`, for :func:`skip_summary`'s
     reason.
 
     Args:

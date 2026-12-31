@@ -267,7 +267,7 @@ def _refusal_for(
         return f"{core}  Nothing was changed."
     return (
         f"{core}  Match "
-        f"it to rows you already hold instead, or leave it where it is.  "
+        f"it to items you already have instead, or leave it where it is.  "
         f"Nothing was changed."
     )
 
@@ -379,7 +379,7 @@ class CreationBars:
 
         Args:
             amount: The line's own figure, on the bank's convention, for which
-                way the money went (:func:`~._rules.is_inflow`).
+                way the money went (:func:`~._sign.is_inflow`).
             merchant_id: The line's merchant row, or ``None`` where the source
                 names none -- which keys no rule and is filed under no category
                 this account can be asked about, so it is never barred.  The

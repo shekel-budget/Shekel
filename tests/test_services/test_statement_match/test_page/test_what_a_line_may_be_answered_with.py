@@ -14,6 +14,7 @@ from app.services import transaction_service
 from app.services.statement_match import NEW_ENVELOPE, PurchaseCreation, place_token
 from app.services.statement_match._came_back import FormEcho
 from app.services.statement_match._choices import EnvelopeChoice
+from app.services.statement_match._creations import NewEnvelope
 from tests._empty import EMPTY_TUPLE
 from tests._filed_lines import a_one_off_envelope, an_envelope
 from tests._ledger_rows import a_purchase
@@ -145,7 +146,12 @@ class TestAStoresRule:
 
         first, *rest = _adding(seed_user).envelopes
 
-        assert first == EnvelopeChoice(value=NEW_ENVELOPE, name="Eating Out", is_new=True)
+        assert first == EnvelopeChoice(
+            value=NEW_ENVELOPE, name="Eating Out", is_new=True,
+            makes=NewEnvelope(
+                name="Eating Out", category_id=seed_user["categories"]["Groceries"].id,
+            ),
+        )
         assert [one.name for one in rest] == ["Books"]
 
     def test_that_could_not_be_followed_says_why(self, seed_user):

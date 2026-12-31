@@ -271,17 +271,19 @@ def import_statement(account_id):
     (step#1241, :class:`~app.services.statement_import.StatementLineInTheWay`):
     the page of the lines posted on its day, each with the imports that show
     it and its own Remove, which is the repair the refusal's sentence names.
-    Every other outcome comes back to the statements page.
+    **A file that is recorded leads to Reconcile** (step#7759, ruling#7757), where its lines
+    are waiting to be answered.  Every other outcome comes back to the statements page.
 
     Args:
         account_id: The account to import into.
 
     Returns:
-        A redirect back to the statements page, with a flash saying what
-        happened, or to the page of the recorded line's day for a refusal a
-        recorded line stands behind.  The filed lines themselves are on the
-        statements page, listed with their undo controls, rather than in the
-        flash: a flash cannot carry a form, and it is gone on the next load.
+        A redirect to the Reconcile page once the file is recorded, back to
+        the statements page for a refusal, or to the page of the recorded
+        line's day for a refusal a recorded line stands behind; each with a
+        flash saying what happened.  The lines a rule filed are in
+        Reconcile's Done, each with its Undo, rather than in the flash: a
+        flash cannot carry a form, and it is gone on the next load.
     """
     account = load_cash_account_or_404(account_id)
     target = url_for("accounts.statements", account_id=account_id)
@@ -441,10 +443,12 @@ def import_statement(account_id):
                 once the file is recorded.
 
         Returns:
-            The page of bank lines posted on the recorded line's day, for a
-            refusal a recorded line stands behind; the statements page for
-            every other outcome.
+            The Reconcile page once the file is recorded; the page of bank
+            lines posted on the recorded line's day, for a refusal a recorded
+            line stands behind; the statements page for any other refusal.
         """
+        if refusal is None:
+            return url_for("accounts.statement_reconcile", account_id=account_id)
         if isinstance(refusal, StatementLineInTheWay):
             return url_for(
                 "accounts.statement_lines", account_id=account_id,

@@ -88,9 +88,9 @@ class TestTheHandlerItself:
         assert events[0].context_user_id == baseline_less_owner["user_id"]
 
     @pytest.mark.parametrize("door,payload", [
-        ("/accounts/{checking}/statements/reconcile", {"tab": "to_explain"}),
+        ("/accounts/{checking}/statements/reconcile", {"act-1": "skip"}),
         ("/accounts/{checking}/statements/reconcile/merchants",
-         {"tab": "to_explain"}),
+         {"answered_line": "1"}),
         ("/accounts/{checking}/statements/reconcile/line/1/match", {}),
     ])
     def test_a_reconcile_door_answers_rather_than_falling_silent(
@@ -111,8 +111,7 @@ class TestTheHandlerItself:
         204 satisfies "not a 5xx" on its own.
 
         The raise comes from ``ReviewScope.build``.  Every door proves the
-        account first (``load_cash_account_or_404``) and the two ``/reconcile``
-        POSTs read their tab before it, either of which can 404 -- what
+        account first (``load_cash_account_or_404``), which can 404 -- what
         matters here is that the MATCH pane builds the scope BEFORE it looks
         the line up, which is why its case may name a line the world does not
         hold.  If that order ever inverted this would fail loudly with a 404

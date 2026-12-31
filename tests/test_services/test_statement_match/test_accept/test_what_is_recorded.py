@@ -172,7 +172,7 @@ class TestTheGroupMustSum:
         # service's own words about the control it offers (R-FZ(a)), so the
         # sentence names the choice and both acts.
         assert "choose what to do with the difference" in str(caught.value)
-        assert "row with no category" in str(caught.value)
+        assert "item of its own, with no category yet" in str(caught.value)
         assert not salary.status.is_settled
         assert not allowance.status.is_settled
 

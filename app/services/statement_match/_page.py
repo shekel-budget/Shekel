@@ -19,7 +19,7 @@ from app.models.account import Account
 
 from ._came_back import FormEcho
 from ._compared import Comparison, comparison
-from ._done import DoneLine, DoneList, done_lines, done_on
+from ._done import DoneLine, DoneList, Listed, done_lines, done_on
 from ._facts import Fact, facts
 from ._opened_panes import NO_PANES, OpenedPanes, opened_panes
 from ._reads import review_set
@@ -73,16 +73,19 @@ class LinesNow:
         done: Those with an answer.
         waiting: Those with none, in their lists.
         opened: The lists of his items drawn under them.
+        gone: The ids of those the page has no longer: a line whose import was taken back
+            since, or one of another account.
     """
 
     done: "tuple[DoneLine, ...]"
     waiting: Waiting
     opened: OpenedPanes
+    gone: "tuple[int, ...]"
 
 
 def reconcile_page(
     scope: ReviewScope, agreement: "BankAgreement | None", *,
-    everything: bool = False, echo: FormEcho = FormEcho(),
+    listed: Listed = Listed.SINCE_THE_IMPORT, echo: FormEcho = FormEcho(),
 ) -> ReconcilePage:
     """Return everything the Reconcile page draws for one account.
 
@@ -90,8 +93,7 @@ def reconcile_page(
         scope: The pass.
         agreement: The account's two records day by day, or ``None`` for an account with no
             import.
-        everything: Whether Done lists every answer the account holds, rather than those since
-            its last import.
+        listed: Which of the account's answers Done lists.
         echo: What the request's form holds for the lines to draw.
 
     Returns:
@@ -113,7 +115,7 @@ def reconcile_page(
     )
     return ReconcilePage(
         waiting=waiting,
-        done=done_lines(scope.owner_id, scope.account_id, everything=everything),
+        done=done_lines(scope.owner_id, scope.account_id, listed),
         compared=compared,
         facts=facts(review.bounds, compared),
         opened=opened_panes(scope, review, waiting.line_ids, echo),
@@ -137,17 +139,17 @@ def lines_now(
         echo: What the press submitted and the doors refused.
 
     Returns:
-        The :class:`LinesNow`.  A line that is neither, one of another account or one the page
-        does not ask about, is in neither.
+        The :class:`LinesNow`.
     """
     done = done_on(ctx.user_id, account_id, line_ids)
     still = frozenset(line_ids) - {one.line.line_id for one in done}
     if not still:
-        return LinesNow(done=done, waiting=Waiting(lines=()), opened=NO_PANES)
+        return LinesNow(done=done, waiting=Waiting(lines=()), opened=NO_PANES, gone=())
     scope = ReviewScope.build(ctx, account_id)
     review = review_set(scope)
     waiting = waiting_lines(scope, review, echo, still)
     return LinesNow(
         done=done, waiting=waiting,
         opened=opened_panes(scope, review, waiting.line_ids, echo),
+        gone=tuple(sorted(still - waiting.line_ids)),
     )

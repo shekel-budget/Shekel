@@ -394,7 +394,10 @@ class TestThePlaceArmAtTheCreateDoor:
             )
             db.session.flush()
 
-            with pytest.raises(ValidationError, match="already holds a row"):
+            with pytest.raises(
+                ValidationError,
+                match="already has Amazon, in a form that cannot take a purchase",
+            ):
                 add_purchase(
                     seed_user,
                     PurchaseCreation(

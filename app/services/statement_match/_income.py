@@ -144,7 +144,8 @@ from ._creations import (
 )
 from ._offers import merchant_label
 from ._placement import inflow_placement_for
-from ._rules import LinePipeline, is_inflow
+from ._rules import LinePipeline
+from ._sign import is_inflow
 from ._resolve import load_line
 from ._scope import ReviewScope
 from ._subjects import CandidateRow
@@ -160,7 +161,7 @@ _logger = logging.getLogger(__name__)
 _NOT_ARRIVING = (
     "Only money ARRIVING in the account can be recorded this way, and that "
     "line is money going out.  Record it as a purchase, or match it to the "
-    "row it belongs to.  Nothing was changed."
+    "item it belongs to.  Nothing was changed."
 )
 
 #: Why a merchant credit is not this door's (ruling **R-II**): the owner has
@@ -212,7 +213,7 @@ def _load_line(
     come back ``PURCHASE`` -- and the sentences are not interchangeable: money
     leaving, money the purchase door would refuse too (its own bar's sentence,
     which for a payment to this card says to match its transfer), and a refund
-    that door records.  :func:`~._rules.is_inflow` and
+    that door records.  :func:`~._sign.is_inflow` and
     :func:`~._bars.reject_barred_line` are the statements the routing and the
     purchase door themselves decide by, so nothing is re-derived.
 

@@ -138,7 +138,7 @@ class TestARowNobodyAnsweredFor:
             f"Food Lion, $54.12 on {line.posted_on}, was not added: your "
             f"records already hold $50.00 leaving that no bank line "
             f"explains, and this line could be that money.  Nothing was "
-            f"changed.  Match it to the row it is, or say it is separate from "
+            f"changed.  Match it to the item it is, or say it is separate from "
             f"all of them, then add it again."
         )
 

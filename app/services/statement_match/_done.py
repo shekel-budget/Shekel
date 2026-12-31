@@ -5,8 +5,8 @@ transfer the answer made, or a line put aside.  Each says what the bank called i
 went, and each has an Undo.  Those are two kinds of record, a match and a skip, so each is read
 once and the two are put in one order here.
 
-**The page lists what was answered since the last import** (:func:`done_lines`), which is what
-he may still want to take back, and the rest on asking.
+**The page lists what was answered since the last import** (:class:`Listed`), which is what he
+may still want to take back, and the rest on asking.
 
 Services-boundary discipline (``CLAUDE.md`` Architecture): reads only, plain data in, frozen
 values out, no Flask import.
@@ -14,6 +14,7 @@ values out, no Flask import.
 
 from __future__ import annotations
 
+import enum
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -40,6 +41,14 @@ if TYPE_CHECKING:  # pragma: no cover -- annotations only
 
 #: Where money coming in went, when it was recorded under no category.
 _MONEY_IN = "money in"
+
+
+class Listed(enum.Enum):
+    """Which of an account's answered lines a page lists."""
+
+    SINCE_THE_IMPORT = "since_the_import"
+    EVERYTHING = "everything"
+    SKIPPED = "skipped"
 
 
 @dataclass(frozen=True)
@@ -74,32 +83,51 @@ class DoneList:
 
     Attributes:
         lines: The lines, newest answer first.
-        earlier_count: How many more he has answered on this account that *lines* leaves out.
+        listed: Which of the account's answered lines these are.
+        left_out_count: How many more he has answered on this account.
     """
 
     lines: "tuple[DoneLine, ...]"
-    earlier_count: int
+    listed: Listed
+    left_out_count: int
+
+    @property
+    def is_the_skipped(self) -> bool:
+        """Return whether only the lines he put aside are listed."""
+        return self.listed is Listed.SKIPPED
+
+    @property
+    def is_everything(self) -> bool:
+        """Return whether every answered line is listed because the page was asked for them."""
+        return self.listed is Listed.EVERYTHING
 
 
-def done_lines(owner_id: int, account_id: int, *, everything: bool = False) -> DoneList:
-    """Return what was answered on one account since its last import, or all of it.
+def done_lines(
+    owner_id: int, account_id: int, listed: Listed = Listed.SINCE_THE_IMPORT,
+) -> DoneList:
+    """Return what was answered on one account: since its last import, ever, or put aside.
 
     Args:
         owner_id: The user the route proved owns the account.
         account_id: The account.
-        everything: Whether to list every answer the account holds.
+        listed: Which answers to list.
 
     Returns:
         The :class:`DoneList`.  An account with no import lists everything.
     """
-    since = None if everything else newest_import_at(account_id)
-    lines = _answered(
-        owner_id, account_id,
-        () if since is None else (StatementMatch.created_at >= since,),
-        () if since is None else (StatementLineSkip.created_at >= since,),
+    since = (
+        newest_import_at(account_id) if listed is Listed.SINCE_THE_IMPORT else None
     )
+    matched = () if listed is Listed.SKIPPED else _matched(
+        owner_id, account_id,
+        *(() if since is None else (StatementMatch.created_at >= since,)),
+    )
+    lines = _newest_first(matched + _put_aside(
+        owner_id, account_id,
+        *(() if since is None else (StatementLineSkip.created_at >= since,)),
+    ))
     held = accepted_counts(owner_id, account_id).total + skipped_count(owner_id, account_id)
-    return DoneList(lines=lines, earlier_count=held - len(lines))
+    return DoneList(lines=lines, listed=listed, left_out_count=held - len(lines))
 
 
 def done_on(
@@ -115,34 +143,49 @@ def done_on(
     Returns:
         A :class:`DoneLine` for each that has one, newest answer first.
     """
-    return _answered(
-        owner_id, account_id,
-        (StatementMatch.bank_line_id.in_(line_ids),),
-        (StatementLineSkip.bank_statement_line_id.in_(line_ids),),
+    return _newest_first(
+        _matched(owner_id, account_id, StatementMatch.bank_line_id.in_(line_ids))
+        + _put_aside(
+            owner_id, account_id, StatementLineSkip.bank_statement_line_id.in_(line_ids),
+        )
     )
 
 
-def _answered(
-    owner_id: int, account_id: int, matched: tuple, skipped: tuple,
-) -> "tuple[DoneLine, ...]":
-    """Return one account's answered lines, newest answer first.
+def _newest_first(lines: "tuple[DoneLine, ...]") -> "tuple[DoneLine, ...]":
+    """Return *lines* with the newest answer first, those of one instant by their records."""
+    return tuple(sorted(
+        lines, key=lambda one: (one.answered_at, one.act_id), reverse=True,
+    ))
+
+
+def _matched(owner_id: int, account_id: int, *narrowed) -> "tuple[DoneLine, ...]":
+    """Return one account's matched lines, in no order.
 
     Args:
         owner_id: The owner.
         account_id: The account.
-        matched: The clauses that narrow its matches.
-        skipped: The clauses that narrow its skips.
+        *narrowed: The clauses that narrow its matches; none for every one.
     """
-    acts = acts_where(owner_id, account_id, *matched)
+    acts = acts_where(owner_id, account_id, *narrowed)
     shares = shares_named(acts)
-    lines = [
+    return tuple(
         DoneLine(
             line=as_bank_line(act.line), act_id=act.id, where=_where(act, shares[act.id]),
             by_itself=act.filed_at_import, answered_at=act.created_at,
         )
         for act in acts
-    ]
-    put_aside = (
+    )
+
+
+def _put_aside(owner_id: int, account_id: int, *narrowed) -> "tuple[DoneLine, ...]":
+    """Return the lines one account's owner skipped, in no order.
+
+    Args:
+        owner_id: The owner.
+        account_id: The account.
+        *narrowed: The clauses that narrow its skips; none for every one.
+    """
+    skips = (
         db.session.query(StatementLineSkip.id, StatementLineSkip.created_at, BankStatementLine)
         .join(BankStatementLine, db.and_(
             BankStatementLine.id == StatementLineSkip.bank_statement_line_id,
@@ -150,19 +193,16 @@ def _answered(
         ))
         .filter(
             StatementLineSkip.account_id == account_id,
-            StatementLineSkip.user_id == owner_id, *skipped,
+            StatementLineSkip.user_id == owner_id, *narrowed,
         )
     )
-    lines.extend(
+    return tuple(
         DoneLine(
             line=as_bank_line(line), act_id=skip_id, where=None, by_itself=False,
             answered_at=answered_at,
         )
-        for skip_id, answered_at, line in put_aside
+        for skip_id, answered_at, line in skips
     )
-    return tuple(sorted(
-        lines, key=lambda one: (one.answered_at, one.act_id), reverse=True,
-    ))
 
 
 def _where(act: StatementMatch, shares: "Sequence[Share]") -> str:

@@ -259,7 +259,7 @@ def reject_not_a_redemption(
             raise ValidationError(
                 f"{_CALLS_IT_CASH_BACK}, so it can be matched "
                 f'{cash_back.only_to}, and "{row.label}" is not.  If they are '
-                f"the same money, delete that row, and then add the line here."
+                f"the same money, delete that item, and then add the line here."
                 f"  Nothing was changed."
             )
 
@@ -287,9 +287,9 @@ def leftover_refusal(
     if not cash_back.is_one(line):
         return None
     return (
-        f"{_CALLS_IT_CASH_BACK}, so the difference cannot become a "
-        f"row outside this card's {cash_back.under.item} item.  Put it on one "
-        f"of the rows you ticked.  Nothing was changed."
+        f"{_CALLS_IT_CASH_BACK}, so the difference cannot be recorded "
+        f"outside this card's {cash_back.under.item} item.  Put it on one of "
+        f"the items you ticked.  Nothing was changed."
     )
 
 

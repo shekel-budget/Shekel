@@ -49,8 +49,8 @@ from ._on_two_accounts import (
 def _change_it_to(account_name):
     """Return how money on another account comes to be a line's on *account_name*."""
     return (
-        f"Change that row on the grid so it is on {account_name}, and you can "
-        "match it here.  If the row gives you no way to change its account, "
+        f"Change that item on the grid so it is on {account_name}, and you can "
+        "match it here.  If the item gives you no way to change its account, "
         f"delete it and record it once on {account_name}."
     )
 
@@ -106,7 +106,7 @@ class TestWhatToDoAboutIt:
         assert (len(held.rows), held.total) == (2, Decimal("-62.00"))
         assert held.what_to_do == (
             "Groceries: Food Lion ($12.00) is on Everyday Card.  If this line "
-            "is that money, match it to that row instead of recording it "
+            "is that money, match it to that item instead of recording it "
             "here.  Groceries: Food Lion ($50.00) is on Checking.  If this "
             f"line is that money, do not add it too.  {_CHANGE_IT}"
         )
@@ -200,7 +200,7 @@ class TestWhatToDoAboutIt:
         assert held.what_to_do.startswith(
             "Groceries: Food Lion ($50.00) (suggested for Shell 2024-01-10) "
             "is on Everyday Card.  If this line is that money, match it to "
-            "that row instead of recording it here.  Groceries: Food Lion "
+            "that item instead of recording it here.  Groceries: Food Lion "
             "($51.00) is on Checking.  ",
         )
 
@@ -274,8 +274,8 @@ class TestARefusal:
             "to no bank line, and this line could be that money.  Nothing was "
             "changed.  Capital One payment ($480.00) is on Rainy Day.  If this "
             "line is that money, do not make a transfer of it too.  Change "
-            "that row on the grid so it is on Checking, and you can match it "
-            "here.  If the row gives you no way to change its account, delete "
+            "that item on the grid so it is on Checking, and you can match it "
+            "here.  If the item gives you no way to change its account, delete "
             "it and record it once on Checking.  If this line is separate, say "
             "so, then press Transfer again."
         )
@@ -310,7 +310,7 @@ class TestARuleThatWaits:
         )
         assert item.warning == (
             f"Your rule for this store didn't add this one: {why}.  "
-            "Check those rows before recording it as something new."
+            "Check those items before recording it as something new."
         )
         [withheld] = filing.withheld
         assert withheld.reason == why
@@ -333,7 +333,7 @@ class TestARuleThatWaits:
         ) in withheld.reason
         first, second = withheld.said_once
         assert first == (
-            "If a line is a row on Everyday Card, match it to that row."
+            "If a line is an item on Everyday Card, match it to that item."
         )
         assert second.startswith("If a line is money on another account, ")
 
@@ -382,7 +382,7 @@ class TestARuleThatWaits:
             "it automatically could count the same money twice"
         )
         assert item.warning.endswith(
-            "Match it against those rows before recording it as something new.",
+            "Match it against those items before recording it as something new.",
         )
 
 

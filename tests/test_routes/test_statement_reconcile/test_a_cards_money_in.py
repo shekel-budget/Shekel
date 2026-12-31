@@ -498,9 +498,9 @@ class TestACashBackLinesOtherPanes:
         assert "so it did not move between your accounts." in said
         assert f'name="other_account-{line.id}"' not in page
         assert (
-            "delete that row, and then record this line here."
+            "delete that item, and then record this line here."
         ) in said
-        assert "Change that row on the grid" not in said
+        assert "Change that item on the grid" not in said
 
     def test_the_question_a_transfer_pane_asks_is_not_answered_for_one(
         self, auth_client, seed_user, card,

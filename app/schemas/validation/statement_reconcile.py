@@ -217,9 +217,9 @@ def reconcile_transfer_payload(form, key: str) -> "dict | None":
     if not other:
         return None
     item = {"line_id": key, "other_account_id": other}
-    rows = form.get(f"{_TRANSFER_SEPARATE_PREFIX}{key}")
+    rows = _rows_ruled_out(form, f"{_TRANSFER_SEPARATE_PREFIX}{key}")
     if rows:
-        item["separate_from"] = row_tokens(rows)
+        item["separate_from"] = rows
     month = form.get(f"{_LOAN_MONTH_PREFIX}{key}")
     if month:
         item["loan_month"] = month
@@ -227,6 +227,22 @@ def reconcile_transfer_payload(form, key: str) -> "dict | None":
     if opening:
         item["opening_answer"] = opening
     return item
+
+
+def _rows_ruled_out(form, name: str) -> "list[str]":
+    """Return every row a line is said not to be, under one field's name.
+
+    A line with a suggested match says it twice (step#7759): its *No* rules out the items of
+    the match, and *None of these* the others listed under it.
+
+    Args:
+        form: The request's ``MultiDict``.
+        name: The field.
+
+    Returns:
+        One token for each row, in the order sent; empty where nothing was said.
+    """
+    return [token for rows in form.getlist(name) if rows for token in row_tokens(rows)]
 
 
 def _what_add_was_shown(form, key: str) -> dict:
@@ -246,9 +262,9 @@ def _what_add_was_shown(form, key: str) -> dict:
     line = form.get(f"{_LINE_PREFIX}{key}")
     if line:
         shown["reviewed_line"] = line
-    rows = form.get(f"{_SEPARATE_PREFIX}{key}")
+    rows = _rows_ruled_out(form, f"{_SEPARATE_PREFIX}{key}")
     if rows:
-        shown["separate_from"] = row_tokens(rows)
+        shown["separate_from"] = rows
     return shown
 
 
@@ -339,6 +355,18 @@ def _stated_acts(form) -> "list[tuple[str, str]]":
         (key, acts[key])
         for key in sorted(acts, key=order_token_key) if acts[key]
     ]
+
+
+def pressed_lines(form) -> "tuple[str, ...]":
+    """Return the bank line of every act a press states, as submitted.
+
+    Args:
+        form: The request's ``MultiDict``.
+
+    Returns:
+        The ids, ascending: the lines its answer draws again (step#7759).
+    """
+    return tuple(key for key, _act in _stated_acts(form))
 
 
 def reconcile_payload(form) -> "tuple[dict, tuple[str, ...]]":

@@ -23,7 +23,6 @@ from app.models.account import Account
 from app.services.balance_at import BalanceContext
 from app.services.card_terms import set_terms
 from app.services.statement_import import last_import_page
-from app.services.statement_match import Tab
 from app.utils.dates import days_in_range, display_today
 from tests._card_charges import plan_charge, post_charge
 from tests._card_payments import due_date_payment, payday_payoff
@@ -394,6 +393,7 @@ class TestPages:
     def test_the_window_each_page_opens_on(self, read_only, seed_user, world):
         """Today is in the fifth paycheck.  Spending opens on the last month that is over, and
         every other page on the window today is in, its first list or its first section.
+        Reconcile opens on what was answered since the last import, which no window asks for.
 
         Each names that window alone, though nothing is spent or earned in most of them, so many
         say the same amounts.  The grid is asked for in the whole schedule, which it never opens
@@ -412,7 +412,7 @@ class TestPages:
             "salary": f"job-{job}-{now}",
             "settings": "general",
             bank: "page-1",
-            f"{bank}/reconcile": "to_explain",
+            f"{bank}/reconcile": "none of its windows",
             "grid": "none of its windows",
         }
         page = read_only(*opens_on, f"{bank}/lines")
@@ -508,9 +508,7 @@ def _the_windows_are_all_there(named, world, job):
             *come, str(display_today() - _DAY), str(display_today())},
         f"{lists}/lines": come,
         f"{lists}/agreement/day": come,
-        f"{lists}/reconcile": {
-            "to_explain", "explained", "filed_at_import", "transfers", "skipped",
-        },
+        f"{lists}/reconcile": {"everything", "skipped"},
         lists: {"page-1"},
         "salary": {f"job-{job}-{paycheck}" for paycheck in paychecks},
         "settings": {"general", "pay-periods", "tax"},
@@ -591,13 +589,12 @@ class TestWhichPages:
                 and "/page-" in name} == {f"{listed}/page-1", f"{listed}/page-2"}
 
     def test_a_page_is_asked_whole_and_as_its_own_form_asks_it(self, asked, seed_user, world):
-        """Each Reconcile list past its cut, and a card's typed 0.00 as what is owed."""
+        """Every line answered on Reconcile, and a card's typed 0.00 as what is owed."""
         card = add_card(seed_user).id
         url = asked()
-        for tab in Tab:
-            query = parse_qs(urlsplit(
-                url[f"accounts/{world.checking}/statements/reconcile/{tab.value}"]).query)
-            assert query == {"tab": [tab.value], "all": ["1"]}
+        for view, query in {"everything": {"all": ["1"]}, "skipped": {"skipped": ["1"]}}.items():
+            assert parse_qs(urlsplit(
+                url[f"accounts/{world.checking}/statements/reconcile/{view}"]).query) == query
         typed = "accounts/{}/anchor-difference/typed-0.00"
         assert {
             account: parse_qs(urlsplit(url[typed.format(account)]).query)

@@ -183,7 +183,7 @@ class TestARowThatMOVEDSinceTheReviewIsRefused:
             replace(truthful_row, cash_amount=Decimal("-999.00")),
         }))
 
-        with pytest.raises(ValidationError, match="same row more than once"):
+        with pytest.raises(ValidationError, match="same item more than once"):
             statement_match.accept_match(crafted, scope)
 
         assert not matches()

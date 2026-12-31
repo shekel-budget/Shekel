@@ -53,7 +53,7 @@ from app.services.transfer_service import (
     unmodeled_source_refusal,
 )
 
-from ._rules import is_inflow
+from ._sign import is_inflow
 from ._scope import future_line_refusal, no_period_refusal
 from ._verbs import TRANSFER_SHUT_NO_OTHER_END, TRANSFER_SHUT_PAYMENT_RETURNED
 

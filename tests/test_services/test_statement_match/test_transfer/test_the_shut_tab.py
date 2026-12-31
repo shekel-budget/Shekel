@@ -74,7 +74,7 @@ class TestTheLinesOwnDayShutsTheTab:
 
         assert waits == (
             f"Your bank posts this line on {day.isoformat()}, which has not "
-            "happened yet.  A row records the day its money moved, so there "
+            "happened yet.  An item says the day its money moved, so there "
             "is nothing to record until then."
         )
         assert _door_refusal(seed_user, line, savings) == (

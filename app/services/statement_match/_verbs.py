@@ -141,7 +141,7 @@ _WORDS: "dict[Verb, tuple[str, str]]" = {
 #: for: the books hold the line at its own figure, and a transfer made beside
 #: that row counts the money twice.
 TRANSFER_SHUT_BY_A_PROPOSAL = (
-    "The app found rows of yours that this line pairs with, so making a "
+    "Shekel found items of yours that this line goes with, so making a "
     "transfer of it could count the same money twice.  Match it to them "
     "instead."
 )
@@ -154,7 +154,7 @@ TRANSFER_SHUT_BY_A_PROPOSAL = (
 TRANSFER_SHUT_PAYMENT_RETURNED = (
     "That line is a payment to this card that went back out.  The app cannot "
     "record it yet: no transfer may leave a card, and it bought nothing, so "
-    "it is not a purchase either.  Match it to a row of yours, or skip it."
+    "it is not a purchase either.  Match it to an item of yours, or skip it."
 )
 
 #: Why TRANSFER is shut where no other account of the owner's could be the
@@ -214,7 +214,7 @@ SKIP_SHUT_PAYS_AN_ACCOUNT = (
 #: proposal's line is not in, so no envelope was worked out for it and there
 #: is nothing for the ADD panel to offer.
 ADD_SHUT_BY_A_PROPOSAL = (
-    "The app found rows of yours that this line pairs with, so it did not "
+    "Shekel found items of yours that this line goes with, so it did not "
     "work out where a new purchase would go."
 )
 
@@ -224,8 +224,8 @@ ADD_SHUT_BY_A_PROPOSAL = (
 #: and it is a real state: an account whose every row this statement already
 #: explains has nothing left to pair.
 MATCH_SHUT_NO_ROWS = (
-    "Your records hold no unexplained row near the days these statements "
-    "cover, so there is nothing here to match this against."
+    "None of your items near the days these statements cover is without a "
+    "bank line, so there is nothing here to match this to."
 )
 
 #: Why MATCH is shut for a line the card's statement calls cash back where no

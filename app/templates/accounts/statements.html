@@ -26,7 +26,7 @@
    filed_at_import (AcceptedGroup, the acts an import performed with no
    press -- a standing rule's, and a card's cash back -- newest first),
    filed_limit (how many of them this card shows) and filed_label (the
-   list's name, the Reconcile tab's own label, ruling#5726). #}
+   list's name, ruling#5726). #}
 
 {% block content %}
 <div class="d-flex justify-content-between align-items-center gap-2 mb-3 flex-wrap">
@@ -35,38 +35,13 @@
     <span class="acctd-type-tag">Bank statements</span>
   </div>
   <div class="d-flex align-items-center gap-2">
-    {# THE WAY IN TO THE NEW SCREEN (plan step bank_import:X-gj-1b).  One page
-       on four verbs replaced the review queue, the register and the
-       workbench, and plan step bank_import:X-gi-2 deleted all three.  A *Review matches* button stood beside this one and opened
-       the QUEUE, which is ruling R-HU's own sequencing -- nothing removed on
-       the way in -- and plan step bank_import:X-gi-1 DELETED it rather than
-       repointing it, because its destination is this button's: the queue's
-       work is reached from here, so a repoint puts two controls on one header
-       leading to one URL.
-
-       IT IS NOT "the queue IS the inbox tab", which is what this comment said
-       until adversarial review 2026-09-05 measured it against ruling R-KB of
-       the same day: the queue rendered 27, the inbox tab renders 18, and the
-       9 between them are the parked card payments on the Transfers tab. The
-       queue's work is the inbox tab PLUS Transfers, and both are one click
-       from here on the tab bar -- which is why the deletion still stands and
-       the sentence justifying it does not. #}
     <a class="btn btn-sm btn-primary"
        href="{{ url_for('accounts.statement_reconcile', account_id=account.id) }}">
       <i class="bi bi-list-check"></i> Reconcile
     </a>
-    {# IT SAYS "EXPLAINED" BECAUSE THAT IS THE TAB IT OPENS (plan step
-       bank_import:X-gj-1c, ruling R-HU).  It read "Already decided" and
-       pointed at the REGISTER, which listed BOTH halves of the accepted set;
-       the Reconcile screen splits them by who agreed to them (R-GT), so no
-       one tab is "already decided" -- an act an import filed is decided
-       and is on the other one.  Keeping the old words over the new
-       destination would be the caption-over-a-count shape that deleted the
-       "already explained" chip in the same step.  The tab bar carries the
-       reader to Filed at import in one click. #}
     <a class="btn btn-sm btn-outline-secondary"
-       href="{{ url_for('accounts.statement_reconcile', account_id=account.id, tab='explained') }}">
-      <i class="bi bi-check2-square"></i> Explained
+       href="{{ url_for('accounts.statement_reconcile', account_id=account.id, all=1, _anchor='bank-done') }}">
+      <i class="bi bi-check2-square"></i> Everything you've answered
     </a>
     <a class="btn btn-sm btn-outline-secondary"
        href="{{ url_for('accounts.statement_agreement', account_id=account.id) }}">
@@ -351,19 +326,9 @@
   <div class="card-header d-flex justify-content-between align-items-center">
     <span>
       <i class="bi bi-signpost-split"></i> {{ filed_label }}
-      {# WHERE ALL OF THEM ARE, and it is a TAB rather than a page since plan
-         step bank_import:X-gj-1c.  It named "the page of what you have already
-         decided", which was the register and listed every accepted act; the
-         Reconcile screen splits those into two tabs by WHO agreed to them
-         (ruling R-GT), and the acts this card receipts are by definition the
-         ones nobody pressed.  Sending their owner to Explained would send them
-         to the half that holds none of them, which is the same
-         page-that-cannot-answer shape this sentence was corrected for once
-         already at X-gf-2. #}
       <span class="text-muted small">-- {{ filed_limit }} most recent, newest
-      first; every one is on Reconcile's
-      <a href="{{ url_for('accounts.statement_reconcile', account_id=account.id, tab='filed_at_import') }}">{{ filed_label }}</a>
-      tab</span>
+      first; every one is under Done on
+      <a href="{{ url_for('accounts.statement_reconcile', account_id=account.id, all=1, _anchor='bank-done') }}">Reconcile</a></span>
     </span>
     <span class="badge text-bg-secondary">{{ filed_at_import | length }}</span>
   </div>

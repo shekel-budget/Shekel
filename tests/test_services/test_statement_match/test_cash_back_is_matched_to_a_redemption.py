@@ -202,7 +202,7 @@ class TestTheMoney:
             "This card's statement calls this line cash back, so it can be "
             "matched only to cash back recorded under this card's Cash back "
             'item, and "Rewards" is not.  If they are the same money, delete '
-            "that row, and then add the line here.  Nothing was changed."
+            "that item, and then add the line here.  Nothing was changed."
         )
         assert not matches()
 
@@ -239,8 +239,8 @@ class TestTheMoney:
             _match(seed_user, card, **members, residual="5.00")
         assert str(refused.value) == (
             "This card's statement calls this line cash back, so the "
-            "difference cannot become a row outside this card's Cash back "
-            "item.  Put it on one of the rows you ticked.  Nothing was changed."
+            "difference cannot be recorded outside this card's Cash back "
+            "item.  Put it on one of the items you ticked.  Nothing was changed."
         )
 
         _match(
@@ -262,7 +262,7 @@ class TestTheMoney:
         with pytest.raises(ValidationError) as refused:
             _match(seed_user, card, line=line, entries=entries)
 
-        assert "Put it on one of the rows you ticked." in str(refused.value)
+        assert "Put it on one of the items you ticked." in str(refused.value)
         assert "no category" not in str(refused.value)
 
     def test_two_redemptions_that_add_up_are_matched_with_nothing_asked(
@@ -299,7 +299,7 @@ class TestTheMoney:
         ]
         assert options[0].refusal.startswith(
             "This card's statement calls this line cash back, so the "
-            "difference cannot become a row"
+            "difference cannot be recorded outside"
         )
         assert [option.refusal for option in options[1:]] == [None, None]
 
@@ -504,10 +504,10 @@ class TestWhatTheOwnerIsTold:
         assert held.listed_rows == EMPTY_TUPLE
         assert held.what_to_do == (
             "Rewards ($25.00) is on Checking.  If this line is that money, "
-            f"delete that row, and then record this line here.  {_WHY}"
+            f"delete that item, and then record this line here.  {_WHY}"
         )
         assert held.check_first == (
-            "Check those rows before recording it as something new."
+            "Check those items before recording it as something new."
         )
 
     def test_each_row_is_told_its_own_act(self, seed_user, card):
@@ -523,9 +523,9 @@ class TestWhatTheOwnerIsTold:
         assert (len(held.rows), held.total) == (3, Decimal("69.00"))
         assert held.what_to_do == (
             "Cash back: Redeemed by hand ($20.00) is on Visa.  If this line "
-            "is that money, match it to that row instead of recording it "
+            "is that money, match it to that item instead of recording it "
             "here.  Rewards ($24.00) is on Visa.  Bonus ($25.00) is on "
-            "Checking.  If this line is one of those, delete that row, and "
+            "Checking.  If this line is one of those, delete that item, and "
             f"then record this line here.  {_WHY}"
         )
 
@@ -561,7 +561,7 @@ class TestWhatTheOwnerIsTold:
 
         assert (
             "Rewards ($25.00) is on Visa.  If this line is that money, delete "
-            f"that row, and then record this line here.  {_WHY}  If this line "
+            f"that item, and then record this line here.  {_WHY}  If this line "
             "is separate, say so, then "
         ) in reason
 
@@ -592,12 +592,12 @@ class TestNothingHeldBackIsFiledInstead:
             "This card's statement calls this cash back, and your records "
             "already hold $25.00 arriving that no bank line explains, dated "
             "near it, so recording it automatically could count the same money "
-            "twice.  Check those rows before recording it as something new."
+            "twice.  Check those items before recording it as something new."
         )
         assert withheld.said_once == (
             "If a cash back line is one you have already recorded as cash "
-            "back, match it to that row.  If it is money you wrote down as "
-            "something else, delete that row, and then add the line: it can be "
+            "back, match it to that item.  If it is money you wrote down as "
+            "something else, delete that item, and then add the line: it can be "
             "matched only to cash back recorded under this card's Cash back "
             "item.  If it is separate, say so when you add it.",
         )
@@ -623,7 +623,7 @@ class TestNothingHeldBackIsFiledInstead:
         assert [item.row_id for item in held.rows] == [row.id]
         assert held.what_to_do == (
             "Rewards ($25.00) is planned on Visa in the 01/19 - 02/01 "
-            "paycheck.  If this line is that money, delete that row, and then "
+            "paycheck.  If this line is that money, delete that item, and then "
             f"record this line here.  {_WHY}"
         )
         self._file(seed_user, card, line)

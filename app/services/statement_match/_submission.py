@@ -76,6 +76,7 @@ from app.services.transfer_service import BalanceAnswer
 from app.utils.digit_strings import parse_row_id
 
 from ._offers import BankLine
+from ._sign import bank_figure
 from ._subjects import CandidateRow, RowKind
 
 
@@ -384,8 +385,8 @@ class ReviewedRow:
         """
         if self.cash_amount != row.cash_amount:
             return (
-                f'"{row.label}" was reviewed at {self.cash_amount} and now '
-                f"stands at {row.cash_amount}"
+                f'"{row.label}" was reviewed at {bank_figure(self.cash_amount)} '
+                f"and is now {bank_figure(row.cash_amount)}"
             )
         if is_out_of_date(self.version_id, row.version_id):
             return f'"{row.label}" has been edited since this page was shown'

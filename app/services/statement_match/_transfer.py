@@ -24,7 +24,7 @@ nobody named.
 
 **The amount, the day and the direction are the LOCKED line's.**  Money
 leaving this account went TO the other one; money arriving came FROM it
-(:func:`~._rules.is_inflow`, the package's one statement of the bank's sign).
+(:func:`~._sign.is_inflow`, the package's one statement of the bank's sign).
 The transfer is placed in the paycheck holding the bank's day, and due on
 that day, save a payment into a loan the owner said pays a month: that one
 is due on the month's installment, the date that says which month a loan
@@ -128,7 +128,7 @@ from ._offers import BankLine
 from ._payment_asks import NOTHING_CHANGED
 from ._reads import ReviewSet
 from ._resolve import load_line
-from ._rules import is_inflow
+from ._sign import is_inflow
 from ._scope import ReviewScope, future_line_refusal
 from ._subjects import CandidateRow
 from ._transfer_ends import TRANSFER_SUBJECT, CameBackTransfer

@@ -598,7 +598,7 @@ def _apply_creations(tally, batch: ReviewedBatch, adds: AddPass) -> None:
         # a purchase your records did not have, dated the day your bank took
         # it* -- is false of a refund in both halves.  The direction is
         # ``CreatedPurchase.records_a_refund``, which the create door resolved
-        # through ``_rules.is_inflow`` while it held the line, so nothing here
+        # through ``_sign.is_inflow`` while it held the line, so nothing here
         # tests a sign.
         # **One of the card's own charges is in none of the three**
         # (step#1247): no purchase, no refund, and the row its item placed is

@@ -111,7 +111,8 @@ from ._creations import (
 from ._offers import as_bank_line, merchant_label
 from ._outcome import FiledMerchant
 from ._naming import name_the_filed_definition
-from ._rules import LinePipeline, is_inflow
+from ._rules import LinePipeline
+from ._sign import is_inflow
 from ._scope import ReviewScope, reject_impossible_days
 from ._valuation import recorded_row
 
@@ -215,7 +216,7 @@ def _load_line(
         raise ValidationError(
             "That line is money coming IN, and you have not said where this "
             "merchant's spending goes -- so it is not a refund this app can "
-            "file. Record it as income, or match it to the row it belongs to, "
+            "file. Record it as income, or match it to the item it belongs to, "
             "instead. Nothing was changed."
         )
     return line
@@ -569,7 +570,7 @@ def create_purchase_from_line(
         pay_period_id=period.period_id,
         # **The DIRECTION, stated where the line is in hand** (ruling
         # **bank_import:R-II**, plan step ``bank_import:X-gj-2b-3``).  Asked
-        # through :func:`~._rules.is_inflow`, this package's one statement of
+        # through :func:`~._sign.is_inflow`, this package's one statement of
         # the bank's sign convention, so the receipt reads a fact this door
         # established rather than re-deriving a direction from the purchase's
         # own sign -- the rule ``_panel.AddAct`` states for the card and

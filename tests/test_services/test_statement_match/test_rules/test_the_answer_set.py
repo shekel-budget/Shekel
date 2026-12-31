@@ -18,7 +18,7 @@ from app.services.statement_match import (
     RuleSubmission,
     state_rules,
 )
-from app.services.statement_match._rules import is_inflow
+from app.services.statement_match._sign import bank_figure, is_inflow
 from app.services.statement_match._stating import _columns_of
 
 from tests._empty import EMPTY_TUPLE
@@ -434,6 +434,18 @@ class TestTheBanksSignConvention:
         assert is_inflow(Decimal("-0.01")) is False
 
 
+@pytest.mark.parametrize("amount, said", [
+    ("-4.05", "$4.05"),
+    ("50.00", "+$50.00"),
+    ("-1234.50", "$1,234.50"),
+    ("0.00", "$0.00"),
+])
+def test_only_money_arriving_is_marked_with_its_sign(amount, said):
+    """Most lines are money leaving, so the plain figure is theirs, and nothing moved is
+    neither."""
+    assert bank_figure(Decimal(amount)) == said
+
+
 class TestWhichPipelineALineEnters:
     """:func:`pipeline_for` -- the ONE place the two acts are told apart.
 
@@ -493,7 +505,7 @@ class TestWhichPipelineALineEnters:
 
     #: One real figure per direction, on the bank's own convention.  Stated as
     #: DATA here rather than taken from :func:`~app.services.statement_match.
-    #: _rules.is_inflow`, so this table grades that convention instead of
+    #: _sign.is_inflow`, so this table grades that convention instead of
     #: inheriting it: a test that asked the production predicate which sign
     #: means *arriving* would pass with the predicate inverted.
     AMOUNTS = {True: Decimal("28.29"), False: Decimal("-57.96")}

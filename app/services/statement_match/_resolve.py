@@ -549,9 +549,8 @@ def _reject_day_restated(line: BankStatementLine, reviewed: "ReviewedLine") -> N
     moved = reviewed.disagrees_with(line)
     if moved is not None:
         raise ValidationError(
-            f"This match was reviewed against a different day -- {moved}."
-            "  Nothing was changed.  Reload the page to review it against "
-            "what the bank states now."
+            f"This match was reviewed against a different day: {moved}.  "
+            "Nothing was changed.  Look at it as it stands now, then match it."
         )
 
 
@@ -627,7 +626,7 @@ def resolve_rows(
         # there; it was not, because that count is taken over the collapsed
         # mapping and 2 rows over 1 subject compares 1 against 1.
         raise ValidationError(
-            "This match names the same row more than once.  Reload the page "
+            "This match names the same item more than once.  Reload the page "
             "and try again; nothing was changed."
         )
     landed_on = (
@@ -650,7 +649,7 @@ def resolve_rows(
         # points at is describing two states of one row, which is finding
         # **N-336**'s shape with the halves inside one submission.
         raise ValidationError(
-            "This match says its difference belongs to a row it does not "
+            "This match says its difference belongs to an item it does not "
             "include.  Reload the page and try again; nothing was changed."
         )
     offered = unexplained(
@@ -666,10 +665,9 @@ def resolve_rows(
     ]
     if len(found) != len(reviewed):
         raise ValidationError(
-            "One of the rows in this match is no longer available to match -- "
-            "it may have been deleted, cancelled, or matched to another "
-            "statement line.  Reload the page and try again; nothing was "
-            "changed."
+            "One of those items is no longer available to match: it may have "
+            "been marked paid, deleted, cancelled, or matched to another bank "
+            "line.  Nothing was changed."
         )
     _reject_moved_since_review(found, reviewed)
     return found
@@ -722,7 +720,6 @@ def _reject_moved_since_review(
         moved = reviewed[(row.kind, row.row_id)].disagrees_with(row)
         if moved is not None:
             raise ValidationError(
-                f"This match was reviewed against different figures -- {moved}."
-                "  Nothing was changed.  Reload the page to review it against "
-                "what your records hold now."
+                f"This match was reviewed against different figures: {moved}.  "
+                "Nothing was changed.  Look at it as it stands now, then match it."
             )

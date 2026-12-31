@@ -74,7 +74,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ._creations import NEW_ENVELOPE
-from ._rules import is_inflow
+from ._sign import is_inflow
 from ._sentence import for_added_income
 from ._verbs import Verb, VerbOffer
 
@@ -235,7 +235,7 @@ class AddTab:
             # Money ARRIVING that a rule files as a purchase is a REFUND
             # (ruling **R-II**).  Stated here, where the line is in hand, so no
             # template restates the partition -- and asked through
-            # :func:`~._rules.is_inflow`, which is the ONE statement of the
+            # :func:`~._sign.is_inflow`, which is the ONE statement of the
             # bank's sign convention this package has.
             records_a_refund=is_inflow(item.line.amount),
             income_category=None,

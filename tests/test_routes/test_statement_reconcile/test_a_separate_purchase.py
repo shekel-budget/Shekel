@@ -419,7 +419,7 @@ class TestARowOnAnotherAccountIsAskedAboutToo:
             "you have matched to no bank line. Groceries: Food Lion ($50.00) is "
             "on Checking. If this line is that money, do not add it too. Change "
             "that row on the grid so it is on Everyday Card, and you can match "
-            "it here. If the row gives you no way to change its account, delete "
+            "it here. If the item gives you no way to change its account, delete "
             "it and record it once on Everyday Card."
         ) in " ".join(card.split())
         assert "data-rec-one-click" not in card

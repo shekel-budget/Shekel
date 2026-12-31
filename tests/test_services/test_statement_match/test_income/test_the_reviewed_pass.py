@@ -205,7 +205,7 @@ class TestWhichLinesGetAnActAndWhichSTILLDoNot:
 
         A FIRING control on a database guarantee rather than on app code: drop
         ``amount <> 0`` and this fails, which is the warning that
-        :func:`~._rules.is_inflow` -- the one place the two doors' partition is
+        :func:`~._sign.is_inflow` -- the one place the two doors' partition is
         spelled since plan step ``bank_import:X-gj-2b`` -- has a third arm that
         no case covers, because *not arriving* would stop meaning *leaving*.
         """

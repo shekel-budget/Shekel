@@ -283,7 +283,7 @@ class TestTheGuardsHoldCashBackBack:
             f"{_THE_CARD_SAYS}your records already hold $25.00 arriving that "
             f"you have matched to no bank line, on {checking.name}, so "
             f"recording it automatically could count the same money twice.  "
-            f"Check those rows before recording it as something new.",
+            f"Check those items before recording it as something new.",
         ]}
         (held_back,) = filing.withheld
         assert held_back.said_once == (

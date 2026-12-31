@@ -1,122 +1,503 @@
-/* Shekel's Reconcile page (bank_import:X-gj-1b): a statement's lines
-   against the books, its four verb tabs, one card per bank line, the cards
-   of acts already applied, and the sticky footer band.
+/* Shekel's Reconcile page (step#7759): each bank line, what it was, and what
+   has been answered; then what an undo will change.
 
-   Cut verbatim from the tail of accounts.css at step#1035 (task#5551),
-   which an edit there had taken past the 1,000-line ceiling every file a
-   card edits is held under.  Load-order contract (see base.html): this file
-   loads IMMEDIATELY after accounts.css, where its rules sat, so every
-   equal-specificity tie resolves as it did, and before utilities.css (which
+   Load-order contract (see base.html): this file loads IMMEDIATELY after
+   accounts.css, where its rules once sat, and before utilities.css (which
    must stay last).  Tokens only -- no raw hex, no !important. */
 
-/* ── The Reconcile page (bank_import:X-gj-1b) ───────────────────────────
-   One page on four verbs, locked at Loop A round 4 on 2026-08-29.  Every
-   colour here is a token, so both themes are one set of variable values and
-   nothing is hardcoded; amber is the D11 CAUTION role and every use of it on
-   this screen is inventoried below, beside `.rec-risk-glyph`.  That inventory
-   is the one a reader auditing "what is amber" reads, and it has now been
-   wrong twice -- it said "exactly one signal" over three, and three over four
-   -- so it is a LIST rather than a count.
+/* ── The Reconcile page (step#7759, ruling#7757) ─────────────────────────
+   How many lines need him and how far apart the bank and Shekel are, then
+   the lines, each in the list it belongs to.  A line is a day, a name with
+   what it is matched to under it, a figure and an answer; what else it may
+   be answered with is under it, in from the day.
 
-   EACH CARD HAS TWO RADIO GROUPS (step#1928, ruling#7666), so it works with no
-   JavaScript.  `.rec-verb` is its four tabs, and says only which pane is shown.
-   `data-rec-act` is what Apply does with it, blank for nothing, and every sign of
-   that on the card (its tint, the pressed control on the summary, the check on a
-   tab and a button, the panel's sentence) is a rule over that group, so none can
-   say another act than the one submitted. */
+   NO SCRIPT DECIDES WHAT SHOWS.  A line's No is its tick, drawn as words:
+   while it is ticked the line's choices are folded away.  So the state is
+   the control the server reads, and not a class something has to keep. */
 
-.rec-hero {
+.bank-page {
+  max-width: 880px;
+  margin: 0 auto;
+}
+
+.bank-page [hidden] { display: none; }
+
+.bank-back,
+.bank-note a,
+.bank-rest a { color: var(--shekel-accent); }
+
+.bank-top {
   display: flex;
-  flex-wrap: wrap;
-  gap: 2rem;
-  padding: 0.75rem 0 0.25rem;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin: 0.4rem 0 1.25rem;
 }
 
-.rec-figure-wide { flex: 1 1 100%; }
-
-/* The provenance line, right of the four figures (the locked direction).
-   `margin-left: auto` is what pushes it to the far end of the hero row.  It
-   keeps working after the row wraps -- a lone item on its own flex line is
-   still pushed to that line's right end, which is why the narrow-viewport
-   rule below has to take the margin back rather than rely on the wrap. */
-.rec-provenance {
-  margin-left: auto;
-  align-self: flex-end;
-  margin-bottom: 0;
-  text-align: right;
-  color: var(--shekel-text-secondary);
-}
-
-.rec-caption {
-  font-size: 0.6875rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--shekel-text-muted);
-}
-
-.rec-number {
-  font-size: 1.5rem;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  color: var(--shekel-number-ink);
+.bank-top h1 {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 600;
   line-height: 1.2;
 }
 
-.rec-number-absent {
-  font-size: 1.125rem;
+.bank-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin-bottom: 0.15rem;
+  font-size: 0.86rem;
+  text-decoration: none;
+}
+
+.bank-back:hover { text-decoration: underline; }
+
+.bank-sub {
+  margin: 0.25rem 0 0;
+  color: var(--shekel-text-muted);
+}
+
+.bank-sub b { font-weight: 500; color: var(--shekel-text-secondary); }
+.bank-sub .bi { color: var(--shekel-done); }
+.bank-apart { color: var(--shekel-warning); }
+
+.bank-tools {
+  display: flex;
+  flex-shrink: 0;
+  gap: 0.5rem;
+}
+
+/* ── A list and its heading ─────────────────────────────────────────── */
+
+.bank-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 1.4rem 0 0.4rem;
+}
+
+.bank-head h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.bank-head small { font-weight: 400; color: var(--shekel-text-muted); }
+
+.bank-list {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  border: 1px solid var(--shekel-border-subtle);
+  border-radius: 12px;
+  background: var(--shekel-surface);
+}
+
+.bank-line { padding: 0.75rem 1rem; }
+.bank-line + .bank-line { border-top: 1px solid var(--shekel-border-subtle); }
+.bank-list-done .bank-line { padding-block: 0.5rem; }
+
+/* The line a link led to: one among up to several hundred alike. */
+.bank-line:target {
+  background: color-mix(in srgb, var(--shekel-accent) 12%, transparent);
+  scroll-margin-top: 5rem;
+}
+
+.bank-line-new { animation: bank-line-new 1.4s ease-out; }
+
+@keyframes bank-line-new {
+  from { background: color-mix(in srgb, var(--shekel-done) 22%, transparent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bank-line-new { animation: none; }
+}
+
+/* The figure has a fixed column, so the figures line up down the page. */
+.bank-row {
+  display: grid;
+  grid-template-columns: 4.2rem minmax(0, 1fr) 6.4rem auto;
+  align-items: center;
+  gap: 0.25rem 0.9rem;
+}
+
+.bank-day {
+  font-size: 0.86rem;
+  color: var(--shekel-text-muted);
+}
+
+.bank-name { overflow-wrap: anywhere; }
+
+.bank-name small {
+  display: block;
+  color: var(--shekel-text-muted);
+}
+
+.bank-name small b { font-weight: 600; color: var(--shekel-text-primary); }
+.bank-name .bi { margin: 0 0.25rem; font-size: 0.8em; color: var(--shekel-done); }
+.bank-day-under { display: none; }
+.bank-where { color: var(--shekel-text-muted); }
+
+.bank-amount {
+  text-align: right;
+  font-weight: 600;
+  color: var(--shekel-number-ink);
+}
+
+.bank-row-done .bank-amount { font-weight: 500; }
+
+/* Yes, No and Undo end every row at one edge. */
+.bank-answer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.4rem;
+  min-width: 4.5rem;
+}
+
+.bank-quiet {
+  padding: 0.45rem 0.5rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-size: 0.86rem;
+  color: var(--shekel-text-muted);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.bank-quiet:hover {
+  color: var(--shekel-text-primary);
+  background: var(--shekel-surface-raised);
+}
+
+.bank-yes {
+  min-height: 36px;
+  padding: 0.35rem 0.9rem;
+  border: 1px solid var(--shekel-done);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--shekel-done) 14%, transparent);
+  font-weight: 600;
+  color: var(--shekel-text-primary);
+  white-space: nowrap;
+}
+
+.bank-yes:hover { background: color-mix(in srgb, var(--shekel-done) 28%, transparent); }
+
+/* The surface is the ink on solid green in both themes: 6.5:1 dark, 4.9:1 light. */
+.bank-yes-all,
+.bank-yes-all:hover {
+  background: var(--shekel-done);
+  color: var(--shekel-surface);
+}
+
+.bank-yes-all:hover { filter: brightness(1.08); }
+
+.bank-page :is(a, button, summary, select, input):focus-visible,
+.bank-tick:focus-visible + .bank-quiet,
+.btn-check:focus-visible + .bank-choice {
+  outline: 2px solid var(--shekel-accent);
+  outline-offset: 2px;
+}
+
+/* ── No, and what it opens ──────────────────────────────────────────── */
+
+.bank-line:has(.bank-tick:checked) .bank-choices { display: none; }
+.bank-tick:checked + .bank-quiet .bank-never-mind,
+.bank-tick:not(:checked) + .bank-quiet .bank-no { display: none; }
+
+/* The one Yes over a list says "all" only while every line under it is ticked, and goes with
+   the last of them. */
+.bank-section:has(.bank-tick:not(:checked)) .bank-all,
+.bank-section:not(:has(.bank-tick:not(:checked))) .bank-the-others,
+.bank-section:not(:has(.bank-tick:checked)) .bank-yes-all { display: none; }
+
+.bank-choices,
+.bank-changes,
+.bank-refusal,
+.bank-note,
+.bank-always { font-size: 0.9rem; }
+
+.bank-line > :not(.bank-row) { margin-left: calc(4.2rem + 0.9rem); }
+
+.bank-choices { padding-top: 0.6rem; }
+
+.bank-lead {
+  margin: 0 0 0.5rem;
   color: var(--shekel-text-secondary);
 }
 
-.rec-off { color: var(--shekel-warning); }
-.rec-agreed { color: var(--shekel-done); }
-.rec-accent { color: var(--shekel-accent); }
+.bank-buttons,
+.bank-others,
+.bank-held-answers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.bank-buttons { margin-bottom: 0.5rem; }
+.bank-others .bank-adds { display: contents; }
+
+.bank-choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--shekel-border-strong);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--shekel-text-primary);
+  cursor: pointer;
+}
+
+.bank-choice small { margin-left: 0.4rem; color: var(--shekel-text-muted); }
+
+.bank-picked,
+.btn-check:checked + .bank-choice {
+  border-color: var(--shekel-accent);
+  background: color-mix(in srgb, var(--shekel-accent) 12%, transparent);
+}
+
+/* A finger leaves what it pressed looking pressed, so only a pointer that can rest there does. */
+@media (hover: hover) {
+  .bank-choice:hover {
+    border-color: var(--shekel-accent);
+    background: color-mix(in srgb, var(--shekel-accent) 12%, transparent);
+  }
+}
+
+.bank-choice-quiet,
+.bank-more > summary {
+  border-color: transparent;
+  color: var(--shekel-text-secondary);
+}
+
+/* ── The choices that ask for something first ───────────────────────────
+   Each is a disclosure whose words stay in the row while what it holds
+   opens under all of them.  A browser that cannot place a disclosure's
+   content apart from its words gives the open one a row to itself. */
+
+.bank-more > summary {
+  display: inline-block;
+  min-height: 38px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.bank-more > summary::-webkit-details-marker { display: none; }
+
+.bank-more > summary:hover,
+.bank-more[open] > summary {
+  color: var(--shekel-text-primary);
+  background: var(--shekel-surface-raised);
+}
+
+.bank-more[open] { flex: 1 1 100%; }
+
+@supports selector(::details-content) {
+  .bank-more { display: contents; }
+  .bank-more:not([open])::details-content { display: none; }
+  .bank-more[open]::details-content { flex: 1 1 100%; order: 1; }
+}
+
+.bank-fields {
+  display: grid;
+  gap: 0.6rem;
+  max-width: 34rem;
+  padding: 0.5rem 0 0.4rem;
+}
+
+.bank-field {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--shekel-text-secondary);
+}
+
+.bank-go {
+  justify-self: start;
+  min-height: 38px;
+  padding: 0.4rem 1rem;
+  border: 1px solid var(--shekel-accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--shekel-accent) 18%, transparent);
+  font-weight: 600;
+  color: var(--shekel-text-primary);
+}
+
+.bank-go:hover { background: color-mix(in srgb, var(--shekel-accent) 32%, transparent); }
+
+/* ── Could it be money he already has? ──────────────────────────────── */
+
+.bank-held { margin-bottom: 0.6rem; }
+.bank-held > .bank-note { margin-bottom: 0.6rem; }
+
+.bank-held-items {
+  margin: 0 0 0.6rem;
+  padding-left: 1.1rem;
+  color: var(--shekel-text-primary);
+}
+
+.bank-held-match { display: none; }
+
+.bank-held:has(.bank-held-is:checked) .bank-held-match,
+.bank-asks {
+  display: grid;
+  gap: 0.6rem;
+  max-width: 34rem;
+  padding: 0.6rem 0;
+}
+
+/* An envelope is offered once he says it is none of them. */
+.bank-choices:has(.bank-held-none:not(:checked)) .bank-adds { display: none; }
+
+/* ── His items a line could be ──────────────────────────────────────── */
+
+.bank-items,
+.bank-item-lists {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.bank-item-list {
+  max-height: 15rem;
+  overflow-y: auto;
+  border: 1px solid var(--shekel-border-subtle);
+  border-radius: 8px;
+}
+
+/* A list that asks something is as tall as it needs: an answer below the fold of a box that
+   scrolls by itself is one he does not know is there (ruling#6760). */
+.bank-item-list:has(.bank-item-asks) { max-height: none; }
+
+.bank-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.8125rem;
+}
+
+.bank-item + .bank-item { border-top: 1px solid var(--shekel-border-subtle); }
+.bank-item:hover { background: var(--shekel-row-hover); }
+.bank-item > label { cursor: pointer; }
+.bank-item-name { color: var(--shekel-text-primary); }
+.bank-item-days { display: block; color: var(--shekel-text-secondary); }
+.bank-item-day { margin-right: 0.6rem; }
+.bank-item-figure { text-align: right; color: var(--shekel-number-ink); }
+
+.bank-item-asks,
+.bank-item-asks legend,
+.bank-difference legend,
+.bank-question legend { font-size: 0.875rem; }
+
+.bank-item > .bank-item-asks { grid-column: 2 / -1; }
+
+/* ── What a line says for itself ────────────────────────────────────── */
+
+.bank-changes {
+  margin-block: 0.15rem 0;
+  color: var(--shekel-text-secondary);
+}
+
+.bank-refusal {
+  margin-block: 0.5rem 0;
+  color: var(--shekel-text-primary);
+}
+
+.bank-refusal .bi { color: var(--shekel-warning); }
+
+.bank-note {
+  margin-block: 0.4rem 0;
+  color: var(--shekel-text-secondary);
+}
+
+.bank-items .bank-note,
+.bank-items .bank-refusal { margin-top: 0; }
+
+/* Nothing is being found where nothing can ask: the link beside it is the way there. */
+@media (scripting: none) {
+  .bank-finding { display: none; }
+}
+
+.bank-note b { font-weight: 500; color: var(--shekel-text-primary); }
+
+/* The bank's own words, which tell one Walmart from another. */
+.bank-raw {
+  margin: 0.4rem 0 0;
+  font-size: 0.78rem;
+  color: var(--shekel-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.bank-always {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding-top: 0.4rem;
+  color: var(--shekel-text-secondary);
+}
+
+.bank-rest {
+  margin: 0.6rem 0 0;
+  font-size: 0.9rem;
+  color: var(--shekel-text-muted);
+}
+
+/* ── A phone ────────────────────────────────────────────────────────────
+   No column of days: the day leads the line under the name.  What a thumb
+   presses is 44px tall. */
+
+@media (max-width: 767.98px) {
+  .bank-top h1 { font-size: 1.35rem; }
+  .bank-wide { display: none; }
+
+  .bank-tools .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .bank-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .bank-day { display: none; }
+  .bank-day-under { display: inline; }
+  .bank-answer { min-width: 0; margin-right: -0.5rem; }
+  .bank-quiet { min-height: 44px; padding-block: 0.65rem; }
+
+  /* A Yes of its own gets a row the width of the line. */
+  .bank-row-own { grid-template-columns: minmax(0, 1fr) auto; }
+  .bank-row-own .bank-answer { grid-column: 1 / -1; margin-right: 0; }
+  .bank-row-own .bank-answer form { flex: 1; }
+  .bank-row-own .bank-yes { width: 100%; }
+
+  .bank-yes,
+  .bank-choice,
+  .bank-go,
+  .bank-more > summary { min-height: 46px; }
+
+  .bank-more > summary { padding-block: 0.7rem; }
+  .bank-buttons .bank-choice { flex: 1 1 auto; }
+  .bank-line > :not(.bank-row) { margin-left: 0; }
+  .bank-fields :is(input:not([type="checkbox"], [type="radio"]), select) { min-height: 46px; }
+}
+
+/* ── Pieces two other pages borrow ──────────────────────────────────────
+   The tabs over the list of stores with rules, the sentence above them, and
+   the bank's own words in the question an undo asks. */
 
 .rec-done {
   color: var(--shekel-text-secondary);
   margin-bottom: 0.75rem;
-}
-
-.rec-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 0.75rem;
-}
-
-.rec-chip {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.35rem;
-  padding: 0.15rem 0.6rem;
-  border: 1px solid var(--shekel-border-subtle);
-  border-radius: 999px;
-  font-size: 0.8125rem;
-  color: var(--shekel-text-secondary);
-  text-decoration: none;
-}
-
-a.rec-chip:hover { border-color: var(--shekel-accent); }
-.rec-chip-flat { cursor: default; }
-.rec-chip-count { color: var(--shekel-number-ink); font-weight: 500; }
-
-/* THE BAR WRAPS RATHER THAN PUSHING THE PAGE SIDEWAYS.  It held three tabs
-   until plan step bank_import:X-gj-1c added the two settled ones, and five do
-   not fit a phone: measured headless at 360-500 px, the row wanted 519 px and
-   took the whole DOCUMENT with it, leaving Transfers, Skipped and the legend
-   toggle off the right edge with no way to them but scrolling the page
-   sideways.  Wrapping keeps every tab reachable at every width and costs the
-   wide layout nothing, the row being far inside one line there.
-
-   `row-gap` is what stops a wrapped second line touching the first; the
-   bottom border stays under the whole block, which is what makes two rows
-   still read as one bar. */
-/* What the account's OPENING already accounts for (balance:X-f3c-2b-2b).
-   Below the chip row rather than inside it: it is a sentence ending in an
-   act, not a count, and a chip carrying the same count and day three lines
-   above it was the duplication this replaced. */
-.rec-books-bound {
-  margin-bottom: 0.75rem;
-  max-width: 68ch;
 }
 
 .rec-tabs {
@@ -153,488 +534,12 @@ a.rec-chip:hover { border-color: var(--shekel-accent); }
   font-variant-numeric: tabular-nums;
 }
 
-.rec-legend-toggle,
-.rec-legend-close {
-  background: none;
-  border: none;
-  color: var(--shekel-text-muted);
-  padding: 0 0.4rem;
-}
-
-.rec-legend {
-  font-size: 0.8125rem;
-  color: var(--shekel-text-secondary);
-  margin-bottom: 0.75rem;
-}
-
-.rec-section-rule {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin: 1.25rem 0 0.5rem;
-  padding-bottom: 0.25rem;
-  border-bottom: 1px solid var(--shekel-border-subtle);
-  font-size: 0.6875rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--shekel-text-muted);
-}
-
-.rec-section-count { font-variant-numeric: tabular-nums; }
-
-/* ── One card per bank line ─────────────────────────────────────────── */
-
-.rec-card {
-  border: 1px solid var(--shekel-border-subtle);
-  border-radius: 6px;
-  margin-bottom: 8px;
-  background: var(--shekel-surface);
-}
-
-.rec-card:hover { border-color: var(--shekel-border-strong); }
-.rec-card.rec-current { border-color: var(--shekel-accent); }
-
-/* An act tints the card and takes the accent border.  `:has()` is what lets the
-   state live on the control the door reads rather than on a class some
-   script has to keep in step with it. */
-.rec-card:has([data-rec-act]:checked:not([value=""])) {
-  border-color: var(--shekel-accent);
-  background: color-mix(in srgb, var(--shekel-accent) 5%, var(--shekel-surface));
-}
-
-.rec-summary {
-  display: grid;
-  /* THE AMOUNT COLUMN IS A FIXED TRACK, so figures line up down the list --
-     the locked direction's own words ("right-aligned so amounts line up
-     across cards").  It was `auto`, which sizes to each card's OWN content,
-     so every amount sat at a different x and the column could not be scanned:
-     a reader looking for the big number had to read each one.  Fixed at
-     7.5rem, which holds -$999,999.99 in the mono face; the merchant column
-     takes the loss because it is prose and is already truncated. */
-  grid-template-columns: minmax(0, 1fr) 7.5rem minmax(0, 1.4fr) auto;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.6rem 0.75rem;
-  cursor: pointer;
-  list-style: none;
-}
-
-.rec-summary::-webkit-details-marker { display: none; }
-
-.rec-merchant {
-  color: var(--shekel-text-primary);
-  font-weight: 500;
-}
-
-.rec-day {
-  font-size: 0.75rem;
-  font-weight: 400;
-  color: var(--shekel-text-muted);
-  margin-left: 0.35rem;
-}
-
 .rec-raw {
   font-size: 0.75rem;
   color: var(--shekel-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.rec-amount {
-  text-align: right;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  color: var(--shekel-number-ink);
-}
-
-.rec-out { color: var(--shekel-danger); }
-
-.rec-sentence { color: var(--shekel-text-secondary); }
-.rec-ink-verb { font-weight: 600; color: var(--shekel-text-primary); }
-.rec-ink-choose { font-weight: 600; color: var(--shekel-accent); }
-.rec-ink-strong,
-.rec-ink-typed { font-weight: 500; color: var(--shekel-text-primary); }
-.rec-ink-plain { color: var(--shekel-text-secondary); }
-.rec-ink-muted { color: var(--shekel-text-muted); }
-
-/* AMBER IS THE CAUTION ROLE (the design language's D11).  A withheld rule, a
-   declined tier and a parked payment are never amber.
-
-   THREE THINGS ON THIS SCREEN ARE (a fourth, an applied act that no longer
-   held, went with step#7250).  This comment claimed ONE until plan step
-   bank_import:X-gj-1b and THREE until X-gj-1c, each time a count nobody could
-   check against the markup beside it -- which is the class this arc has now
-   measured wrong several times, in this very comment, twice:
-     1. a line whose money the books may already hold, charge or deposit: a
-        row written down within 14 days of it that could be the same money
-        (`statement_match/_already_held.py` says which rows count), which is
-        how one paycheck, or one shop, gets counted twice.  Until step#4856
-        it was a deposit alone, by its own pay period.  It renders TWICE for one
-        signal -- `.rec-risk-glyph` on the card and `.rec-risk` in the panel --
-        which is one fact disclosed at two grains, not two signals;
-     2. the hero's OFF BY when it is non-zero (`.rec-off`), which is the whole
-        screen's own question and is money by definition;
-     3. a door's refusal, in Bootstrap's own `alert-warning` rather than in
-        these tokens -- the match pane's and the offer's.  Named here because
-        a reader auditing "what is amber" reads THIS comment, and a signal
-        that borrows another stylesheet's amber is still amber to them. */
-.rec-risk-glyph { color: var(--shekel-warning); }
-
-.rec-risk {
-  border-color: var(--shekel-warning);
-  color: var(--shekel-warning);
-  background: color-mix(in srgb, var(--shekel-warning) 12%, transparent);
-}
-
-.rec-caret {
-  color: var(--shekel-text-muted);
-  font-size: 0.75rem;
-}
-
-.rec-card[open] .rec-caret { transform: rotate(180deg); display: inline-block; }
-
-/* THE CONTROL SLOT holds the OK, or once the card has an act the act itself, as
-   wide as the widest of them so the amounts stay in one column down the list
-   (ruling#7666). */
-.rec-ok {
-  min-width: 6.25rem;
-  text-align: right;
-}
-
-.rec-ok-btn,
-.rec-told { white-space: nowrap; }
-
-.rec-told { display: none; }
-
-[data-rec-act][value="match"]:checked ~ .rec-told[data-verb="match"],
-[data-rec-act][value="add"]:checked ~ .rec-told[data-verb="add"],
-[data-rec-act][value="transfer"]:checked ~ .rec-told[data-verb="transfer"],
-[data-rec-act][value="skip"]:checked ~ .rec-told[data-verb="skip"] {
-  display: inline-block;
-}
-
-[data-rec-act]:checked:not([value=""]) ~ .rec-ok-btn { display: none; }
-
-/* The radios are drawn nowhere, so the slot shows where the keyboard is. */
-.rec-ok:has([data-rec-act]:focus-visible) {
-  outline: 2px solid var(--shekel-accent);
-  outline-offset: 2px;
-}
-
-/* THE ACT'S CONTROL IS MONEY GREEN AND CHECKED, on the summary and in the panel,
-   because it consents to a money act.  Bootstrap's own button variables, so its
-   hover and pressed states stay the one colour. */
-.rec-told,
-.rec-card:has([data-rec-act][value="match"]:checked) .rec-cta[data-verb="match"],
-.rec-card:has([data-rec-act][value="add"]:checked) .rec-cta[data-verb="add"],
-.rec-card:has([data-rec-act][value="transfer"]:checked) .rec-cta[data-verb="transfer"],
-.rec-card:has([data-rec-act][value="skip"]:checked) .rec-cta[data-verb="skip"] {
-  /* THE WORDS TAKE THE GREEN MEANT FOR A GREEN TINT, as the grid's Income band
-     does.  In --shekel-done they came to 3.67:1 in an open card in the light
-     theme and 4.42:1 in the dark, under the design language's 4.5:1. */
-  --rec-told-bg: color-mix(in srgb, var(--shekel-done) 12%, transparent);
-  --bs-btn-color: var(--shekel-section-income-text);
-  --bs-btn-border-color: var(--shekel-done);
-  --bs-btn-bg: var(--rec-told-bg);
-  --bs-btn-hover-color: var(--shekel-section-income-text);
-  --bs-btn-hover-border-color: var(--shekel-done);
-  --bs-btn-hover-bg: var(--rec-told-bg);
-  --bs-btn-active-color: var(--shekel-section-income-text);
-  --bs-btn-active-border-color: var(--shekel-done);
-  --bs-btn-active-bg: var(--rec-told-bg);
-}
-
-.rec-told::before,
-.rec-card:has([data-rec-act][value="match"]:checked) .rec-cta[data-verb="match"]::before,
-.rec-card:has([data-rec-act][value="add"]:checked) .rec-cta[data-verb="add"]::before,
-.rec-card:has([data-rec-act][value="transfer"]:checked) .rec-cta[data-verb="transfer"]::before,
-.rec-card:has([data-rec-act][value="skip"]:checked) .rec-cta[data-verb="skip"]::before {
-  content: "\2713\00a0";
-}
-
-/* ── The opened card ────────────────────────────────────────────────── */
-
-.rec-panel {
-  border-top: 1px solid var(--shekel-border-subtle);
-  background: var(--shekel-surface-raised);
-  padding: 0.75rem;
-  border-radius: 0 0 5px 5px;
-}
-
-.rec-verb {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-  pointer-events: none;
-}
-
-.rec-verb-strip {
-  display: flex;
-  gap: 0.25rem;
-  border-bottom: 1px solid var(--shekel-border-subtle);
-  margin-bottom: 0.75rem;
-}
-
-.rec-verb-tab {
-  padding: 0.3rem 0.7rem;
-  border-bottom: 2px solid transparent;
-  font-size: 0.6875rem;
-  letter-spacing: 0.06em;
-  color: var(--shekel-text-muted);
-  cursor: pointer;
-}
-
-.rec-verb-shut { color: var(--shekel-text-muted); opacity: 0.65; }
-
-/* The act's own tab, whichever is shown. */
-.rec-card:has([data-rec-act][value="match"]:checked) .rec-verb-tab[data-verb="match"]::after,
-.rec-card:has([data-rec-act][value="add"]:checked) .rec-verb-tab[data-verb="add"]::after,
-.rec-card:has([data-rec-act][value="transfer"]:checked) .rec-verb-tab[data-verb="transfer"]::after,
-.rec-card:has([data-rec-act][value="skip"]:checked) .rec-verb-tab[data-verb="skip"]::after {
-  content: "\00a0\2713";
-  color: var(--shekel-section-income-text);
-}
-
-.rec-pane { display: none; }
-
-/* The four pairs.  Written out rather than generated, because a verb whose
-   pane nothing shows is a blank panel and there is no fifth. */
-.rec-verb:nth-of-type(1):checked ~ .rec-panes .rec-pane:nth-child(1),
-.rec-verb:nth-of-type(2):checked ~ .rec-panes .rec-pane:nth-child(2),
-.rec-verb:nth-of-type(3):checked ~ .rec-panes .rec-pane:nth-child(3),
-.rec-verb:nth-of-type(4):checked ~ .rec-panes .rec-pane:nth-child(4) {
-  display: block;
-}
-
-.rec-verb:nth-of-type(1):checked ~ .rec-verb-strip .rec-verb-tab:nth-child(1),
-.rec-verb:nth-of-type(2):checked ~ .rec-verb-strip .rec-verb-tab:nth-child(2),
-.rec-verb:nth-of-type(3):checked ~ .rec-verb-strip .rec-verb-tab:nth-child(3),
-.rec-verb:nth-of-type(4):checked ~ .rec-verb-strip .rec-verb-tab:nth-child(4) {
-  color: var(--shekel-text-primary);
-  border-bottom-color: var(--shekel-accent);
-  opacity: 1;
-}
-
-.rec-verb:focus-visible ~ .rec-verb-strip .rec-verb-tab {
-  outline: 2px solid var(--shekel-accent);
-  outline-offset: 2px;
-}
-
-.rec-waits { color: var(--shekel-text-secondary); }
-
-.rec-rows {
-  max-height: 15rem;
-  overflow-y: auto;
-  border: 1px solid var(--shekel-border-subtle);
-  border-radius: 4px;
-}
-
-.rec-rows-proposed { margin-bottom: 0.5rem; }
-/* A list that asks something is as tall as it needs: an answer below the fold of a box
-   that scrolls by itself is one he does not know is there (ruling#6760). */
-.rec-rows:has(.rec-row-asks) { max-height: none; }
-
-.rec-row-pick {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.3rem 0.5rem;
-  font-size: 0.8125rem;
-}
-
-.rec-row-pick + .rec-row-pick { border-top: 1px solid var(--shekel-border-subtle); }
-.rec-row-pick:hover { background: var(--shekel-row-hover); }
-.rec-row-label { margin: 0; cursor: pointer; }
-/* What a ticked payment asks (ruling#6760): the row's own size, under its name or under
-   the act that writes the bank's amount to it.  `.small` in a row is under 10px.  The
-   question about an account's opening balance is this size on the bank's list and under a
-   Transfer too (step#7251). */
-.rec-row-asks,
-.rec-row-asks legend { font-size: 0.8125rem; }
-.rec-row-pick > .rec-row-asks { grid-column: 2 / -1; }
-.rec-row-name { color: var(--shekel-text-primary); }
-
-/* The dates a reviewer verifies a row BY (plan step bank_import:X-gz,
-   ruling R-BI9): supporting DATA on its own line under the name, in secondary
-   ink at the row's own size -- the grid's `.cell-caption` rule.  It was one
-   0.75rem muted stamp beside the name, which the design language reserves
-   for de-emphasis and which the developer could not read (N-368 finding F2). */
-.rec-row-days {
-  display: block;
-  color: var(--shekel-text-secondary);
-}
-
-.rec-row-day { margin-right: 0.6rem; }
-
-.rec-row-figure {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  color: var(--shekel-number-ink);
-}
-
-.rec-sums {
-  margin-top: 0.5rem;
-  color: var(--shekel-text-secondary);
-}
-
-
-.rec-notes {
-  margin-top: 0.75rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--shekel-border-subtle);
-  color: var(--shekel-text-secondary);
-}
-
-/* The PANEL's own footer: what this writes, Close, and one button named by
-   the verb.  ONE band per opened card, replacing the one-per-open-pane band
-   that emitted the same control twice on 102 of the developer's 239 cards.
-   Where the whole band is scripted-only -- a card with no act at all -- the
-   server renders it `hidden`, and Bootstrap's `[hidden]{display:none!important}`
-   outranks this rule, so the display here cannot un-hide it. */
-.rec-panel-foot {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  margin-top: 0.75rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--shekel-border-subtle);
-}
-
-.rec-panel-acts {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-left: auto;
-}
-
-.rec-panel-acts > .btn { white-space: nowrap; }
-
-/* What the band says, and Leave out, follow the ACT and not the tab shown. */
-.rec-will,
-.rec-leave { display: none; }
-
-.rec-will strong {
-  font-weight: 600;
-  color: var(--shekel-text-primary);
-}
-
-.rec-card:has([data-rec-act][value="match"]:checked) .rec-will[data-verb="match"],
-.rec-card:has([data-rec-act][value="add"]:checked) .rec-will[data-verb="add"],
-.rec-card:has([data-rec-act][value="transfer"]:checked) .rec-will[data-verb="transfer"],
-.rec-card:has([data-rec-act][value="skip"]:checked) .rec-will[data-verb="skip"] {
-  display: inline;
-}
-
-.rec-card:has([data-rec-act]:checked:not([value=""])) .rec-leave { display: inline-block; }
-.rec-card:has([data-rec-act]:checked:not([value=""])) .rec-untold { display: none; }
-
-/* THE PRIMARY BUTTON FOLLOWS THE CHECKED TAB, keyed by the verb's own value
-   and not by position.  The panes above pair by `nth-child` because all four
-   are always rendered; only OPEN verbs get a button here, so their positions
-   depend on the line and a positional pairing would reveal the wrong one.
-   Written out rather than generated, for the reason the pane switcher gives:
-   there is no fifth verb. */
-.rec-cta { display: none; }
-
-.rec-verb[value="match"]:checked ~ .rec-panel-foot .rec-cta[data-verb="match"],
-.rec-verb[value="add"]:checked ~ .rec-panel-foot .rec-cta[data-verb="add"],
-.rec-verb[value="transfer"]:checked ~ .rec-panel-foot .rec-cta[data-verb="transfer"],
-.rec-verb[value="skip"]:checked ~ .rec-panel-foot .rec-cta[data-verb="skip"] {
-  display: inline-flex;
-}
-
-.rec-empty {
-  text-align: center;
-  padding: 2.5rem 1rem;
-  color: var(--shekel-text-muted);
-}
-
-/* ── One card per act already applied ───────────────────────────────── */
-
-/* THE SAME CARD ONE TENSE OVER (plan step bank_import:X-gj-1c, ruling R-HU).
-   It reuses .rec-card and .rec-summary whole, so an act's amount sits in the
-   same fixed track a bank line's does and the two tabs read as one list.  What
-   it adds is the cursor -- an act card does not open, having nothing to
-   disclose -- and the two bands that render only when there is something in
-   them. */
-.rec-act .rec-summary { cursor: default; }
-
-/* THE CARD A MATCHED ITEM'S PAGE LED TO (ruling#7314): one among up to a few
-   hundred alike, so the one the link named is outlined, clear of the top. */
-.rec-act:target {
-  outline: 2px solid var(--shekel-accent);
-  outline-offset: 2px;
-  scroll-margin-top: 5rem;
-}
-
-.rec-by-rule {
-  color: var(--shekel-text-muted);
-  font-size: 0.75rem;
-  margin-left: 0.35rem;
-}
-
-/* THE MEMBER ROWS THE SENTENCE COULD NOT FIT.  Muted, because it completes a
-   sentence rather than making a second claim -- the card's own line already
-   says how many there are. */
-.rec-act-rows {
-  border-top: 1px solid var(--shekel-border-subtle);
-  padding: 0.4rem 0.75rem;
-  color: var(--shekel-text-muted);
-}
-
-.rec-more { margin: 0.75rem 0 0; }
-
-/* ── The sticky footer band ─────────────────────────────────────────── */
-
-.rec-footer {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-top: 1rem;
-  padding: 0.6rem 0.75rem;
-  border-top: 1px solid var(--shekel-border-strong);
-  background: var(--shekel-summary-bg);
-}
-
-.rec-sweeps { display: flex; flex-wrap: wrap; gap: 1rem; }
-
-.rec-footer-end {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  margin-left: auto;
-}
-
-.rec-keys { font-size: 0.75rem; color: var(--shekel-text-muted); }
-
-/* ── Under 900px the card drops to two rows ─────────────────────────── */
-
-@media (max-width: 900px) {
-  .rec-summary {
-    /* `auto` here and a fixed track on the wide layout, deliberately: the
-       direction's "amounts line up across cards" is about the scannable list,
-       and 7.5rem of a phone's ~20rem would take 37% of the row from the
-       merchant name.  The cards stack rather than tabulate at this width, so
-       there is no column to scan down. */
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: 0.4rem;
-  }
-
-  .rec-sentence { grid-column: 1 / -1; }
-  .rec-ok { grid-column: 1 / -1; justify-self: end; min-width: 0; }
-  .rec-hero { gap: 1.25rem; }
-  .rec-provenance { margin-left: 0; text-align: left; }
-  .rec-number { font-size: 1.25rem; }
-  .rec-panel { padding: 0.6rem 0.5rem; }
 }
 
 /* ── What an undo will change ───────────────────────────────────────────

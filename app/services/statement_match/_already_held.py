@@ -103,7 +103,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from ._near import names_the_merchant
 from ._pairing import within_window
-from ._rules import is_inflow
+from ._sign import is_inflow
 from ._sentence import listed
 from ._submission import as_reviewed
 
@@ -594,6 +594,15 @@ class AlreadyHeld:
         ]
 
     @property
+    def has_one_to_match(self) -> bool:
+        """Return whether the line may be matched to any row found, as it stands.
+
+        What says whether *It's one of these* has a list to open: a row on another account is
+        in no list of what this line could be matched to.
+        """
+        return bool(self._to_match)
+
+    @property
     def _all_to_match(self) -> bool:
         """Return whether the line may be matched to every row found."""
         return len(self._to_match) == len(self.rows)
@@ -669,7 +678,7 @@ class AlreadyHeld:
             One sentence.
         """
         act = "Match it against" if self._all_to_match else "Check"
-        return f"{act} those rows before recording it as something new."
+        return f"{act} those items before recording it as something new."
 
     @property
     def listed_rows(self) -> "tuple[CandidateRow, ...]":
@@ -696,7 +705,7 @@ class AlreadyHeld:
                 "recording it here."
             )
         matched = self._if_it_is(
-            self._to_match, "match it to that row instead of recording it here",
+            self._to_match, "match it to that item instead of recording it here",
         )
         rule = self.home.cash_back
         if rule is not None:
@@ -708,7 +717,7 @@ class AlreadyHeld:
                         in self._placed_here + self._placed_elsewhere
                         if not rule.is_a_redemption(row)
                     ],
-                    "delete that row, and then record this line here",
+                    "delete that item, and then record this line here",
                 ),
                 f"This card's statement calls this line cash back, so it can "
                 f"be matched {rule.only_to}.",
@@ -787,8 +796,8 @@ class AlreadyHeld:
         """
         here = self.account_name
         return (
-            f"Change that row on the grid so it is on {here}, and you can "
-            f"match it here.  If the row gives you no way to change its "
+            f"Change that item on the grid so it is on {here}, and you can "
+            f"match it here.  If the item gives you no way to change its "
             f"account, delete it and record it once on {here}."
         )
 
@@ -803,7 +812,7 @@ class AlreadyHeld:
         """
         if self._all_to_match:
             return (
-                "Match it to the row it is, or say it is separate from all "
+                "Match it to the item it is, or say it is separate from all "
                 f"of them, then {again}."
             )
         return (
@@ -831,13 +840,13 @@ class AlreadyHeld:
         if rule is not None:
             return (
                 f"If a cash back line is one you have already recorded as "
-                f"cash back, match it to that row.  If it is money you wrote "
-                f"down as something else, delete that row, and then add the "
+                f"cash back, match it to that item.  If it is money you wrote "
+                f"down as something else, delete that item, and then add the "
                 f"line: it can be matched {rule.only_to}.  If it is "
                 f"separate, say so when you add it.",
             )
         matched = (
-            f"If a line is a row on {self.account_name}, match it to that row.",
+            f"If a line is an item on {self.account_name}, match it to that item.",
         )
         return (
             *(matched if self._on_this_account else ()),

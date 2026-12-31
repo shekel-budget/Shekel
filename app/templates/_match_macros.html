@@ -18,11 +18,11 @@
 <span class="text-nowrap">{{ match.line.posted_on.strftime('%-m/%-d') }} {{ money(match.line.amount if signed else match.line.amount | abs) }}</span>
 {%- endmacro %}
 
-{#- **Where a match is undone**: the Reconcile page opened at it.  It is on the tab of who
-    accepted it, and the whole tab is asked for (`all`), since a tab lists its newest alone
-    and this one may be older. -#}
+{#- **Where a match is undone**: the Reconcile page opened at its bank line.  Everything he has
+    answered is asked for (`all`), since the page lists what was answered since the last
+    import and this may be older. -#}
 {% macro match_url(match) -%}
-{{ url_for('accounts.statement_reconcile', account_id=match.account_id, tab='filed_at_import' if match.filed_at_import else 'explained', all=1, _anchor='act-' ~ match.match_id) }}
+{{ url_for('accounts.statement_reconcile', account_id=match.account_id, all=1, _anchor='line-' ~ match.line.line_id) }}
 {%- endmacro %}
 
 {#- **The way to a match's own Undo** (ruling#7314), in the words a sentence needs. -#}

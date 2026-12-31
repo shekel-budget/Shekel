@@ -170,10 +170,10 @@ class TestYesIsAMatchAtTheBanksAmount:
         db.session.expire_all()
 
         assert str(caught.value) == (
-            "Your bank shows -500.00 and these do not match it.  "
+            "Your bank has $500.00 and these do not match it.  "
             '"Transfer to Everyday Card (transfer leg)" is one half of a '
             "transfer whose other half the other account's statement already "
-            "shows, which holds this half at -450.00.  A transfer's two halves "
+            "shows, which holds this half at $450.00.  A transfer's two halves "
             "must stay equal, so the two statements disagree about it: check "
             "both, and undo the other account's match first if that one is "
             "wrong.  Nothing was changed."
@@ -251,7 +251,7 @@ class TestTransferAsksFirst:
             f"ONLINE TRANSFER, $500.00 on {line.posted_on}, was not made a "
             "transfer: your records already hold $450.00 leaving that no bank "
             "line explains, and this line could be that money.  Nothing was "
-            "changed.  Match it to the row it is, or say it is separate from "
+            "changed.  Match it to the item it is, or say it is separate from "
             "all of them, then press Transfer again."
         )
         assert transfers_of(seed_user) == [transfer]

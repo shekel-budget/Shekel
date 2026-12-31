@@ -28,6 +28,7 @@ from ._subjects import RowKind
 if TYPE_CHECKING:  # pragma: no cover -- annotations only
     from collections.abc import Mapping
     from datetime import date
+    from decimal import Decimal
 
     from app.services.money_moved import Share
 

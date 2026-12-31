@@ -454,7 +454,7 @@ class TestARuleNamesTheDestinationTheCardChose:
             "this case needs a templated destination or it grades nothing"
         )
 
-        rule = rule_naming(7, destination)
+        rule = rule_naming(7, destination.template_id)
 
         assert rule.answer is RuleAnswer.TEMPLATE
         assert rule.template_id == destination.template_id
@@ -483,7 +483,7 @@ class TestARuleNamesTheDestinationTheCardChose:
         )
         assert destination.placed_on == seed_user["account"].id
 
-        rule = rule_naming(7, destination)
+        rule = rule_naming(7, destination.template_id)
 
         assert rule.answer is RuleAnswer.TEMPLATE
         assert rule.template_id == destination.template_id
@@ -515,7 +515,7 @@ class TestARuleNamesTheDestinationTheCardChose:
         )
 
         state_rules(
-            (rule_naming(merchant_id, destination),),
+            (rule_naming(merchant_id, destination.template_id),),
             seed_user["user"].id, seed_user["account"].id,
         )
         db.session.commit()

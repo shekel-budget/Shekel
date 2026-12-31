@@ -16,7 +16,7 @@ from app.services.statement_match import (
     file_new_swipes,
     skip_line,
 )
-from app.services.statement_match._done import done_lines, done_on
+from app.services.statement_match._done import Listed, done_lines, done_on
 from tests._empty import EMPTY_TUPLE
 from tests._events import matched
 from tests._filed_lines import add_income, add_purchase, an_envelope
@@ -183,7 +183,7 @@ class TestSinceTheLastImport:
         done = _done(seed_user)
 
         assert [one.line.line_id for one in done.lines] == [third, second, first]
-        assert done.earlier_count == 0
+        assert done.left_out_count == 0
 
     def test_leaves_out_what_was_answered_before_it_and_counts_it(self, seed_user, statement):
         """Another file comes in tomorrow: Done starts again, and three are one press away."""
@@ -192,10 +192,10 @@ class TestSinceTheLastImport:
 
         done = _done(seed_user)
 
-        assert (done.lines, done.earlier_count) == (EMPTY_TUPLE, 3)
-        everything = _done(seed_user, everything=True)
+        assert (done.lines, done.left_out_count) == (EMPTY_TUPLE, 3)
+        everything = _done(seed_user, listed=Listed.EVERYTHING)
         assert [one.line.line_id for one in everything.lines] == lines[::-1]
-        assert everything.earlier_count == 0
+        assert everything.left_out_count == 0
 
     def test_another_accounts_import_changes_nothing(self, seed_user, statement):
         """The card's file is not Checking's."""

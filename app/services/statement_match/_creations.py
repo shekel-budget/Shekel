@@ -502,7 +502,7 @@ class CreatedPurchase:  # pylint: disable=too-many-instance-attributes
             **bank_import:R-II**).  **A FIELD the door states rather than a
             sign a consumer tests**, which is the rule
             :class:`~._panel.AddAct` states in as many words: the door holds
-            the bank line and asks :func:`~._rules.is_inflow`, this package's
+            the bank line and asks :func:`~._sign.is_inflow`, this package's
             one statement of the bank's sign convention, so nothing downstream
             re-derives a direction from :attr:`amount`.  The receipt is what
             needs it -- *recorded as a purchase your records did not have* is

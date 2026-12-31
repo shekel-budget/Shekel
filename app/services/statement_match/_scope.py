@@ -144,7 +144,7 @@ def impossible_days_refusal(line: BankLine) -> str:
         f"{line.transaction_on.isoformat()} and taken on "
         f"{line.posted_on.isoformat()}, so its money left before it was "
         f"spent.  A purchase cannot reach your bank before you make it, so "
-        f"nothing here can record one.  Match it to a row you already hold "
+        f"nothing here can record one.  Match it to an item you already have "
         f"instead."
     )
 
@@ -214,7 +214,7 @@ def future_line_refusal(posted_on: "date") -> str:
     """
     return (
         f"Your bank posts this line on {posted_on.isoformat()}, which has not "
-        "happened yet.  A row records the day its money moved, so there is "
+        "happened yet.  An item says the day its money moved, so there is "
         "nothing to record until then."
     )
 

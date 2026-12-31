@@ -1,48 +1,52 @@
+{% from "_money_macros.html" import money %}
 {% from "_opening_question.html" import opening_of_a_line %}
-{% from "accounts/_statement_queue_macros.html" import held_answer %}
 
 {# WHAT A TRANSFER ASKS, for the account just picked (step#5047, task#5274).
 
-   `accounts.statement_reconcile_transfer` renders this into the TRANSFER
-   tab's own `transfer-question-<line>` element when its account picker
-   changes: the rows the line could already be, among them the transfers with
-   that account (ruling#5258, ruling#5461), into a loan, which month the
-   payment pays (ruling#5265), and, of an account opened on the line's day or
-   after, whether what it was opened with already had the money (step#7251).  The
-   door asks each again at Apply.
+   accounts.statement_reconcile_transfer draws this under the line's list of accounts: the items
+   the line could already be, among them the transfers with that account (ruling#5258,
+   ruling#5461); into a loan, which month the payment pays (ruling#5265); and, of an account
+   opened on the line's day or after, whether what it was opened with already had the money
+   (step#7251).  The door asks each again at the press.
 
-   A CARD THE LAST PRESS REFUSED DRAWS IT IN THE DOCUMENT (task#5524, R-BI3),
-   answered as its owner left it: with scripting off the picker's request
-   never runs, and this is the only way the question reaches them.
+   A LINE THE LAST PRESS REFUSED DRAWS IT IN THE PAGE (task#5524, R-BI3), answered as he left it:
+   with no script the list's own request never runs, and this is the only way it reaches him.
 
-   Context: refusal (the door's own sentence where it refused the account, or
-   None), and where that is None, question (a TransferQuestion, carrying what
-   the owner answered, or None where no account is picked) and line (the
+   Context: refusal (the door's own sentence where it refused the account, or none), and where
+   that is none, question (a TransferQuestion, or none where no account is picked) and line (the
    BankLine). #}
 {% if refusal %}
-<div class="alert alert-warning d-flex gap-2 align-items-start mb-2 py-2" role="alert">
-  <i class="bi bi-exclamation-triangle mt-1"></i>
-  <div class="small">{{ refusal }}</div>
-</div>
+<p class="bank-refusal" role="alert"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ refusal }}</p>
 {% elif question %}
-{% if question.held %}{{ held_answer(line, "This is a separate transfer", question.held, question.separate_from, "transfer_separate-") }}{% endif %}
+{% if question.held %}
+{# One box says it is none of them, and carries exactly these items as this page shows them
+   (ruling#5151); it comes back ticked only while they are all still what he answered for. #}
+<div class="bank-held-items-asked">
+  <p class="mb-1">This could be money you already have:
+    {% for row in question.held.listed_rows %}{{ row.label }} {{ money(row.cash_amount | abs) }}{% if row.planned_in %}, planned in the {{ row.planned_in }} paycheck{% endif %}{% set other = question.held.suggested_for(row) %}{% if other %}, suggested for {{ other.merchant_label }} on {{ other.posted_on | day_with_year_if_not_this }}{% endif %}{% if not loop.last %}; {% endif %}{% endfor %}{% if question.held.listed_rows %}.{% endif %}
+    {{ question.held.what_to_do }}</p>
+  <div class="form-check">
+    <input class="form-check-input" type="checkbox"
+           id="transfer_separate-{{ line.line_id }}" name="transfer_separate-{{ line.line_id }}"
+           value="{{ question.held.rows | reviewed_rows_token }}"
+           {% if question.held.is_answered_by(question.separate_from) %}checked{% endif %}>
+    <label class="form-check-label" for="transfer_separate-{{ line.line_id }}">This is a separate transfer, not any of those.</label>
+  </div>
+</div>
+{% endif %}
 {% if question.loan_month %}
-{# THE UNPAID MONTH ARRIVES CHOSEN (ruling#5265): the loan's record says it
-   is the month the money pays unless the owner says it is extra toward
-   principal, which is offered only before that month's due day.  On a card
-   that came back the owner's own answer is chosen, or none where it is
-   offered no longer (`LoanMonthQuestion.chosen`). #}
-<fieldset class="mb-2">
-  <legend class="form-label small mb-1">
-    {{ question.loan_month.loan_name }} is a loan. Which month does this pay?
-  </legend>
+{# The unpaid month arrives chosen (ruling#5265): the loan's record says it is the month the
+   money pays, unless he says it is extra toward principal, offered only before that month's due
+   day.  On a line that came back, his own answer is chosen (`LoanMonthQuestion.chosen`). #}
+<fieldset>
+  <legend>{{ question.loan_month.loan_name }} is a loan. Which month does this pay?</legend>
   {% for answer in question.loan_month.answers %}
   <div class="form-check">
     <input class="form-check-input" type="radio"
            id="loan_month-{{ line.line_id }}-{{ loop.index }}"
            name="loan_month-{{ line.line_id }}"
            value="{{ answer.token }}"{% if answer == question.month_chosen %} checked{% endif %}>
-    <label class="form-check-label small" for="loan_month-{{ line.line_id }}-{{ loop.index }}">
+    <label class="form-check-label" for="loan_month-{{ line.line_id }}-{{ loop.index }}">
       {{ answer.words }}{% if loop.first %}, which is unpaid{% endif %}
     </label>
   </div>

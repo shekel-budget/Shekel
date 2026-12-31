@@ -563,10 +563,9 @@ def _placed_or_held(
         definition.id, scenario_id, period.period_id,
     ) or another_row_answers(definition.id, scenario_id, period.start_date):
         raise ValidationError(
-            f"This pay period already holds a row of {definition.name} that "
-            f"cannot take a purchase, and an item holds one row per "
-            f"paycheck.  Reload the page and pick another place.  Nothing "
-            f"was changed."
+            f"This paycheck already has {definition.name}, in a form that "
+            f"cannot take a purchase, and it can be there only once.  Pick "
+            f"another place.  Nothing was changed."
         )
     _reject_before_the_envelopes_books(
         accounts_of(definition).on(period.start_date).account_id, act,

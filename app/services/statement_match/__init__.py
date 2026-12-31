@@ -114,14 +114,11 @@ The public surface, and what each piece is for:
   **What this exports is what something outside the package imports.**  Whether a
   bank line already explains a record is not here: ``money_moved`` answers it
   (:func:`app.services.money_moved.explained`).
-* :func:`reconcile_page` and :class:`Tab` -- everything the RECONCILE screen
-  displays, for one of its five tabs (plan step ``bank_import:X-gj-1a``,
-  rulings **R-HP** and **R-HW**): one card per bank line carrying the verb it
-  ends on, which of the four verbs have a door, the sentence as spans, the
-  hero, the holding chips and the tab counts.  **Only these two are exported**,
-  because only the route imports anything: the card values are what the
-  template reads off the page it is handed, and a surface nobody imports is
-  one nobody asked for.
+* :func:`reconcile_page` and :func:`lines_now` -- everything the RECONCILE page draws, and
+  any of its lines as the books hold them now, which is what a press answers with
+  (step#7759).  :class:`Listed` says which answered lines it lists,
+  :class:`FormEcho` what a refused press left on a line, and :func:`always_offers` which
+  rule a saved line could become.
 * :func:`preview_hand_build` -- what the hand-build form's two sides come to
   RIGHT NOW, so ruling **R-FN**'s *a difference is a transaction the user
   accepts* has a figure to accept.  It runs the accept door's own reads and
@@ -136,11 +133,8 @@ The public surface, and what each piece is for:
   what they were; what changes is that :func:`review_set` stops asking.  A
   line carries at most ONE answer, so :func:`skip_line` refuses a line an
   accepted match already explains and ABSORBS a repeat of the same decision.
-  **Where a recorded skip is FOUND and undone is the Reconcile page's Skipped
-  tab** (plan step ``bank_import:X-gj-4c-2``), which reads that store through
-  :func:`reconcile_page` -- so the reader is not exported either, for the
-  reason nothing else on that page is: only the route imports, and it imports
-  the page.
+  **Where a recorded skip is FOUND and undone is the Reconcile page's Done
+  list**, which :func:`reconcile_page` reads.
 * :func:`awaiting_review_count` -- how many bank lines the review is still
   asking the owner about, which is the figure the GRID's bank control renders.
   Since plan step ``bank_import:X-gm`` it is ``len`` over
@@ -219,6 +213,7 @@ from ._undone import (
 from ._batch import Consent, ReviewedBatch, apply_reviewed
 from ._came_back import (
     FormEcho,
+    refusal_reasons,
     refused_adds,
     refused_matches,
     refused_transfers,
@@ -256,12 +251,7 @@ from ._offers import (
     corrected_purchase_day,
     merchant_label,
 )
-from ._offered_rules import (
-    OfferedAnswer,
-    RuleDoorAccepts,
-    RuleOffer,
-    rules_worth_offering,
-)
+from ._offered_rules import AlwaysOffer, always_offers
 from ._outcome import BatchOutcome
 from ._subjects import CandidateRow, Candidates, RowKind
 from ._submission import (
@@ -308,6 +298,7 @@ from ._reads import (
     review_set,
 )
 from ._verdict import RuleVerdict
+from ._sign import bank_figure
 from ._section import (
     MerchantSection,
     MerchantSummary,
@@ -341,7 +332,9 @@ from ._opened import (
 )
 from ._verbs import Verb, VerbOffer
 from ._vocabulary import SOURCE_WORDS
-from ._reconcile import Tab, reconcile_page
+from ._reconcile import Tab
+from ._done import Listed
+from ._page import LinesNow, ReconcilePage, lines_now, reconcile_page
 from ._filing import (
     RECEIPT_LIMIT,
     ImportFiling,
@@ -443,9 +436,7 @@ __all__ = [
     "Verb",
     "VerbOffer",
     "RowKind",
-    "OfferedAnswer",
-    "RuleDoorAccepts",
-    "RuleOffer",
+    "AlwaysOffer",
     "StatedRules",
     "WithheldLine",
     "accept_match",
@@ -453,15 +444,17 @@ __all__ = [
     "accepted_register",
     "apply_reviewed",
     "FormEcho",
+    "refusal_reasons",
     "refused_adds",
     "refused_matches",
     "refused_transfers",
     "as_reviewed",
     "as_reviewed_line",
+    "bank_figure",
     "awaiting_review_count",
     "candidates_for",
     "corrected_purchase_day",
-    "rules_worth_offering",
+    "always_offers",
     "create_purchase_from_line",
     "record_income_from_line",
     "make_transfer_from_line",
@@ -483,6 +476,10 @@ __all__ = [
     "refused_match",
     "propose",
     "reconcile_page",
+    "ReconcilePage",
+    "lines_now",
+    "LinesNow",
+    "Listed",
     "release_match",
     "release_matches",
     "review_set",

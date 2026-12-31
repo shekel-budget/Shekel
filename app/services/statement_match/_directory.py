@@ -14,8 +14,8 @@ pass has an unexplained outflow for it AND nobody has answered -- **0 rows**
 that day.  The register showed the 30 answered, and went at plan step
 ``bank_import:X-gi-3`` with the screen that rendered it -- which is what
 leaves THIS surface the only one that shows an answer.
-:func:`~._offered_rules.rules_worth_offering` offers a rule only for a merchant
-the pass just filed spending for.  So **32 of 62 -- every unanswered one -- were
+:func:`~._offered_rules.always_offers` offers a rule only for a merchant
+a press just filed spending for.  So **32 of 62 -- every unanswered one -- were
 on no surface at all**, and there was no way to say where ``Duke Energy`` (8
 lines, `$2,232.34`), ``T-Mobile`` (8 lines, `$540.00`) or ``Audible`` (7 lines,
 `$111.72`) goes without first finding an unexplained line from it.

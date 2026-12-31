@@ -33,7 +33,7 @@ Not {{ 'in' if question.arriving else 'yet out of' }} the {{ figure }} {{ opened
                 none where it is drawn for a ticked row alone.
      space   -- the margins it stands in. #}
 {% macro opening_of_a_line(question, field, control, chosen=none, holds_the_save=false, tick_id=none, space="") %}
-<fieldset class="rec-row-asks{% if space %} {{ space }}{% endif %}"
+<fieldset class="bank-item-asks{% if space %} {{ space }}{% endif %}"
           {%- if tick_id is not none %} data-asks-of-tick="{{ tick_id }}" hidden disabled{% endif %}>
   <legend class="form-label mb-1">{{ opening_legend(question) }}</legend>
   {{ balance_answers(

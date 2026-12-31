@@ -724,7 +724,7 @@ class TestARefundIsWithheldWhenTheBooksMayAlreadyHoldIt:
         # **bank_import:R-HC**): this warning is RENDERED on the reconcile
         # screen, so "check it on the reconcile screen" sent the owner where
         # they already were.
-        assert "Match it against those rows" in line.warning
+        assert "Match it against those items" in line.warning
         assert "reconcile screen" not in line.warning
 
     def test_a_refund_whose_period_holds_nothing_still_files(self):
@@ -840,7 +840,7 @@ class TestAnOutflowIsWithheldWhenTheBooksMayAlreadyHoldIt:
         )
         assert line.warning == (
             "Your rule for this store didn't add this one: "
-            f"{line.verdict.withheld}.  Match it against those rows before "
+            f"{line.verdict.withheld}.  Match it against those items before "
             "recording it as something new."
         )
         assert line.already_held is held

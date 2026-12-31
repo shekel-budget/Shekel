@@ -7,10 +7,14 @@ issues are interaction speed and scannability, not data correctness.
 
 Last evaluated: 2026-06-10. Each section after "Rebuild decisions" carries its own date.
 
-**What an amount opens is the one small window since 2026-12-30** (step#7758, the last section). The
+**What an amount opens is the one small window since 2026-12-30** (step#7758, its own section). The
 popover of the findings below, the action card that replaced it and "the card" of the sections of
-2026-12 are what stood before it. What those sections settled holds in the window, but where the
-last one says otherwise.
+2026-12 are what stood before it. What those sections settled holds in the window, but where that
+one says otherwise.
+
+**The top of the page and the blank cells are the last section's since 2026-12-31** (step#7761). The
+buttons the sections before it name there, "Add Transaction" and "All Rows" among them, are what
+stood before it.
 
 ## Method and scope
 
@@ -133,6 +137,7 @@ spreadsheet that grew a real interface; the forward, period-by-period view is th
     the figure permanently non-zero and the badge would stop being read.
   - **Desktop only.** Importing means picking a downloaded file off a filesystem. Below `md` the
     label collapses and the control renders as a bare bank glyph, so it is gated, not shrunk.
+    **On a phone too since 2026-12-31** (ruling#7757), one of three icons there.
   - **Also.** Both doors were renamed to name the act, and the two destinations registered as Ctrl+K
     actions read off the rendered control, so the palette cannot point where the header does not.
     Which accounts get a door is `account_resolver.serves_cash_detail`, promoted out of
@@ -321,7 +326,8 @@ Read on the app at `9514714a0`, over a copy of production made the same day.
 **Josh's pick (ruling#7679):** a button beside Add Transaction, plain where Add Transaction is
 colored, since it adds nothing. On a phone it is the first of the small buttons, and its icon says
 its name to a screen reader. The row holds all of it on one line from about 1,500 px wide, and wraps
-to two below that, as it did below about 1,350 px before.
+to two below that, as it did below about 1,350 px before. Since step#7761 it stands between Bank and
+Add, and the row is one line on any computer screen (the last section).
 
 ## The bills he pays (step#7066, 2026-12-30): the audit and Loop A
 
@@ -405,3 +411,41 @@ a panel at the right, which would hide about three paychecks; the rest as the mo
 **What was measured**, the card of that morning against the window as built: a bill went from 11
 things to press to 8, an envelope with two purchases from 21 to 13, a transfer from 10 to 7, a paid
 transfer from 8 to 4, a closed envelope from 21 to 8.
+
+## The top of the page and its blank cells (step#7761, 2026-12-31): the audit and Loop A
+
+Thirteen buttons in three groups stood around the balance, and a dash in every empty cell around the
+bills he came for. Read on the app over a copy of production made the same day.
+
+| Surface | What it held | What it should hold | Verdict |
+|---|---|---|---|
+| The balance (`_checked_balance.html`, `_anchor_edit.html`) | A heading, "your bank should show, today", the figure and a pencil, and how the last check came out | The figure, first and largest on the page, and the rest in one line under it; a press on it types what the bank shows, as before | Lead with it |
+| 3P, 6P, 6M, 1Y, 2Y and All Rows | Six buttons | One list between the two arrows, which says what is shown and holds "Show every row" too | Fold |
+| Import statements, or Review statements | A button whose name changed, on a computer alone | Bank, with the number of lines that wait, on a phone too | Rename |
+| Can I afford it? | A button | The same | Leave |
+| Add Transaction, Add Transfer | Two buttons | One, Add: "Bill, envelope or income" and "Transfer" | Fold |
+| Ctrl K, twice | A button here, and words in the top bar | A button in the top bar | Merge |
+| An empty cell | A dash | Nothing, and a plus when he points at it or reaches it with a key | Blank it |
+| A plan struck out beside what was paid | Wherever the two differed by a cent, so "$120 $120", or "$0" | Only where the dollars shown differ, and never $0 | Narrow |
+| A phone's paycheck | Said twice, in a heading between the arrows and in the list under it | Once, in the list between the arrows | Merge |
+
+**Josh's pick (ruling#7757):** as the mockup drew it.
+
+**As built**, where the mockup did not say (the choices among these are decisions on step#7761):
+
+- **The top bar's Ctrl K is drawn by the grid page itself**, since the list of commands opens
+  nowhere else. A press opens the list, as the button that went did.
+- **"Show every row" stays on** from one paycheck or range to the next, until it is turned off. The
+  range and the rows are two answers.
+- **A phone's payday is changed from a small calendar beside the list**, "Change this payday". The
+  heading that opened that window is the one the list took the place of.
+- **A phone's list has a heading for each year**, since a paycheck's dates alone do not name one.
+- **The line under the balance says "your bank" once**: "your bank should show, matched Dec 27". The
+  dashboard and the account's page, with no such words before it, keep "matched your bank on".
+- **The whole of an empty cell takes the press.** With no dash to aim at, a press near its edge must
+  not do nothing. The plus only fades in, so nothing in the table moves under the pointer.
+- **With a list open, the arrow keys and Enter are the list's**: the grid's cursor stands still.
+
+**What was measured**: 13 buttons became 6, each of the old ones one press away or two. With every
+row shown, 662 of the 792 cells of 6 paychecks are empty and now blank, and 5,976 of the 6,864 of 2
+years. On a phone of 360 pixels every button is at least 44 by 44.

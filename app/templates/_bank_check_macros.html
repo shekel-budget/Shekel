@@ -5,13 +5,13 @@
    ``check`` is a ``services.bank_check.BankCheck``.  Which of the four things is said is
    its own answer, never a sign or a day compared here:
 
-     your bank had $216.46 less on Dec 25    the last balance typed differs
+     your bank had $25.00 less on Dec 25     the last balance typed differs
      matched your bank on Dec 25             it matches
      last checked Dec 5                      it matched, and is older than the owner's setting
      last checked Dec 22, by your bank file  a file imported since covers the day typed for
 
    ``under_what_it_shows`` is for the budget grid, whose line opens "your bank should show"
-   (ruling#7757).  The words after it do not name the bank a second time: "it had $216.46
+   (ruling#7757).  The words after it do not name the bank a second time: "it had $25.00
    less on Dec 25", "matched Dec 25". #}
 {% macro check_words(check, under_what_it_shows=false) -%}
   {%- if check.read_through is not none -%}

@@ -568,6 +568,7 @@ def test_another_window_closed_loads_nothing(computer):
     """
     window = _type_the_balance(computer)
     _close(computer, window)
+    computer.page.get_by_role("button", name="Add", exact=True).click()
     computer.page.locator('[data-bs-target="#addTransactionModal"]').click()
     computer.page.wait_for_timeout(OPENED_MS)
     computer.page.locator("#addTransactionModal .btn-close").click()

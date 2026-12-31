@@ -58,7 +58,6 @@ _JAN_16 = date(2026, 1, 16)
 _JAN_18 = date(2026, 1, 18)
 _JAN_19 = date(2026, 1, 19)
 _JAN_20 = date(2026, 1, 20)
-_JAN_21 = date(2026, 1, 21)
 _JAN_22 = date(2026, 1, 22)
 _JAN_26 = date(2026, 1, 26)
 _FEB_16 = date(2026, 2, 16)
@@ -468,7 +467,7 @@ class TestThePaydaysAreRebuilt:
     (_JAN_16, _JAN_19, True, _JAN_16),
     (_JAN_20, _JAN_19, False, _JAN_20),
     (_JAN_20, _JAN_19, True, _JAN_12),
-    (_JAN_21, _JAN_18, False, _JAN_12),
+    (date(2026, 1, 21), _JAN_18, False, _JAN_12),
 ])
 def test_one_payday_put_on_another_day_takes_what_leaves_from_it(
     auth_client, seed_user, kind, going, is_paid,

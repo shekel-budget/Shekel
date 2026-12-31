@@ -31,7 +31,7 @@ from app.services.balance_at import BalanceContext, cash_balance_at
 from app.services.grid_view_service import drawn_status
 from app.services.leftover_setting_service import AnswerSave, save_answer
 from tests._card_terms import a_visa
-from tests._cards import DRAWN_CREDIT, DRAWN_PAID
+from tests._cards import DRAWN_CREDIT, DRAWN_PAID, add_savings
 from tests._carried_envelopes import press_carry_forward
 from tests._electric_in_parts import (
     FIFTY,
@@ -141,6 +141,90 @@ class TestPaid:
         assert (held(part_paid), part_paid.closed_on) == (both, None)
         assert stands_at(part_paid, StatusEnum.PROJECTED)
         assert (left_of(part_paid), paychecks_end(part_paid)) == (_NOTHING, Decimal("880.00"))
+
+
+def _by_paid(_seed_user, row):
+    """Paid, naming no account."""
+    transaction_service.settle_transaction(row)
+
+
+def _by_paid_from_checking(seed_user, row):
+    """Paid with "Paid from" as the popup opens it, on the bill's own account."""
+    transaction_service.settle_transaction(row, tender_account_id=seed_user["account"].id)
+
+
+def _by_a_bank_line(seed_user, row):
+    """Checking's own statement shows the $50.00."""
+    matched(a_bank_line(
+        seed_user, an_import(seed_user), amount="-50.00", posted_on=_JAN_19,
+        description="CITY ELECTRIC",
+    ), row)
+
+
+def _by_a_tick(seed_user, row):
+    """The balance typed for checking on Jan 20 has it."""
+    typed = balance_typed_for(seed_user["account"].id, JAN_20)
+    in_balance(db.session.get(AccountAnchorHistory, typed.anchor_id), row)
+
+
+class TestTheFirstPartFromElsewhere:
+    """What is left comes out of the bill's own account, wherever the first part came from."""
+
+    @pytest.mark.parametrize("press", [
+        _by_paid, _by_paid_from_checking, _by_a_bank_line, _by_a_tick,
+    ])
+    @pytest.mark.parametrize("other", [add_savings, a_visa])
+    def test_the_rest_leaves_checking(
+        self, seed_user, seed_periods, monkeypatch, other, press,
+    ):
+        """$70.00 from savings, or on the Visa, and $50.00 left of a bill on checking.
+
+        Checking was to end at 1000 - 50 = $950.00, and does: the $1,000.00 typed for the tick
+        checks the records and moves nothing (ruling#5020).  It reads Paid, since the bill is not
+        all on the card, and the other account's balance does not move.
+        """
+        freeze_today(monkeypatch, JAN_20)
+        first_from = other(seed_user)
+        row = electric_planned(seed_user, seed_periods)
+        paid_in_part(row, SEVENTY, on=JAN_17, account=first_from)
+        db.session.commit()
+        assert paychecks_end(row) == Decimal("950.00"), "precondition: the forecast"
+        before = cash_balance_at(first_from, read_pass(row), JAN_29)
+
+        press(seed_user, row)
+        db.session.commit()
+
+        assert [
+            (one.side.account_id, abs(one.amount)) for one in payments_of(row)
+        ] == [(first_from.id, SEVENTY), (seed_user["account"].id, FIFTY)]
+        assert stands_at(row, StatusEnum.DONE)
+        assert drawn_status(row) == DRAWN_PAID
+        assert paychecks_end(row) == Decimal("950.00")
+        assert cash_balance_at(first_from, read_pass(row), JAN_29) == before
+
+    def test_the_rest_of_a_bill_on_the_card_keeps_its_day(
+        self, seed_user, seed_periods, monkeypatch,
+    ):
+        """$70.00 of a bill on the Visa came from checking: the $50.00 is the Visa's from Jan 16.
+
+        A charge counts from the bill's own date, as Credit's does, and not from today.
+        """
+        freeze_today(monkeypatch, JAN_20)
+        card = a_visa(seed_user)
+        row = add_txn(
+            db.session, seed_user, seed_periods[1], "Electric", "120.00", due_date=JAN_16,
+            account=card,
+        )
+        paid_in_part(row, SEVENTY, on=JAN_17, account=seed_user["account"])
+
+        transaction_service.settle_transaction(row)
+        db.session.commit()
+
+        assert {
+            (one.side.account_id, abs(one.amount), one.happened_on) for one in payments_of(row)
+        } == {
+            (seed_user["account"].id, SEVENTY, JAN_17), (card.id, FIFTY, JAN_16),
+        }
 
 
 class TestOnACard:

@@ -183,7 +183,7 @@ def _settle_one(
             is where the tick books, and the tick names no tender: every row
             offered here is planned on it, and an unpaid row's payment is
             written on the row's own account
-            (``status_seam.tender_account_id_of``).
+            (``status_seam.booked_tender_id``).
         shown: ``{row id: figure}``, what the list said each row's tick would book when it was
             drawn (:attr:`~._offers.OutstandingTransaction.amount`), as the page posted it.
 

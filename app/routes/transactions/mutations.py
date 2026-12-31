@@ -686,7 +686,7 @@ def mark_done_regular(txn, submitted, target):
     txn_id = txn.id
     try:
         # NO account is named, so the verb's seam books on its default, the
-        # row's own (``status_seam.tender_account_id_of``).  Naming another is
+        # row's own (``status_seam.booked_tender_id``).  Naming another is
         # the popover's "Paid from", at the PATCH door.
         transaction_service.settle_transaction(txn, submitted=submitted)
         db.session.commit()

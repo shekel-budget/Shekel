@@ -18,8 +18,8 @@ that act itself.
 
 **The record's third fact is the TENDER since plan step ``credit_card:CC-5-3``**
 (rulings **R-CC15**, **R-CC42**): the account the payment books on,
-a write-side field of :class:`Settlement` and, on a read, the payment's own
-account (:func:`tender_account_id_of`, the seam's one default).
+a write-side field of :class:`Settlement` (:func:`booked_tender_id`) and, on a read, the
+payment's own account (:func:`tender_account_id_of`).
 
 **A bill can be paid in several payments** (step#6239), and each is corrected or taken back by
 itself, so what is asked of a paid row's record is asked of one of them: :func:`payment_meant`
@@ -87,9 +87,8 @@ class Settlement:
     written as the payment's own account -- the card, for a
     bill the owner charged; the row's own account for every settle through
     ``CC-5-2``.  It is a WRITE-side field: ``None`` means the door named no
-    tender and the seam books on its one default
-    (:func:`tender_account_id_of`: a settled row's payment's account, else the
-    row's own).  A record READ back (:func:`recorded_settlement`) leaves it
+    tender and the seam books a new payment on its one default, the row's own
+    account (:func:`booked_tender_id`).  A record READ back (:func:`recorded_settlement`) leaves it
     ``None``, because a read carries no instruction.  No transfer
     door names a tender: each side books on its end of the transfer
     (:mod:`._side`).
@@ -380,22 +379,18 @@ def _account_paid_from(row: Transaction) -> Optional[int]:
 
 
 def tender_account_id_of(row: Transaction) -> int:
-    """Return the account a settle of *row* books on when no tender is named.
+    """Return the account *row* says it is paid from, which "Paid from" opens on.
 
-    **The ONE default for the tender**, read by the seam's writer
-    (``_payment._record``, for a :class:`Settlement` whose ``account_id`` is
-    ``None``) and by the full-edit popover to preselect its "Paid from"
-    picker -- so what the screen shows selected and what an untouched Save
-    books cannot differ, and an untouched picker posts an ECHO the door
-    drops (``_seam.tender_for_status``).
-
-    **A settled row answers the account it was paid from and every other row its own**
+    **A paid row answers the account it was paid from and every other row its own**
     -- where it is EXPECTED to be paid from (ruling **R-CC16**).  Undoing a payment takes
     where it moved away with it (ruling#2030), so a bill planned on Savings,
-    paid from Checking and then undone is on Savings again, and the next Paid
-    books it there unless "Paid from" names another.  So does the rest of a bill paid
-    in part, whatever account the first part came from.  One paid from two accounts answers
+    paid from Checking and then undone is on Savings again.  One paid from two accounts answers
     its own: each payment's account is read and changed on that payment.
+
+    **An untouched picker names nothing**: what it posts equals this, and the door drops it
+    as an ECHO (``_seam.tender_for_status``).  So what an open row's picker shows is what its
+    next payment is booked on where no other is named (:func:`booked_tender_id`): its own
+    account in both.
 
     Args:
         row: The transaction about to settle, be corrected or be drawn.
@@ -408,7 +403,7 @@ def tender_account_id_of(row: Transaction) -> int:
 
 
 def booked_tender_id(row: Transaction, named: Optional[int]) -> int:
-    """Return the account a settle of *row* books its payment on: the one named, else the default.
+    """Return the account a NEW payment of *row* is booked on: the one named, else its own.
 
     **The one spelling of "where does this settle's money land"** (
     task#3234), asked by the seam's writer (``_payment._record``, with
@@ -417,14 +412,19 @@ def booked_tender_id(row: Transaction, named: Optional[int]) -> int:
     tender its door named), so the day a payment is dated by and the account
     it is booked on cannot be read off two different accounts.
 
+    **It reads nothing the row was paid before** (step#6239): $70.00 of a $120.00 bill on
+    Checking paid from Savings leaves $50.00 to come out of Checking, so that is where the rest
+    is booked.  The seam asks once the row is Paid, when :func:`tender_account_id_of` answers
+    where the first part came from.
+
     Args:
-        row: The transaction about to settle.
+        row: The transaction a payment of is about to be recorded.
         named: The tender a door named, already gated, or ``None``.
 
     Returns:
-        *named* when it is not ``None``, else :func:`tender_account_id_of`.
+        *named* when it is not ``None``, else the row's own account.
     """
-    return tender_account_id_of(row) if named is None else named
+    return row.account_id if named is None else named
 
 
 def card_paid_on(row: Transaction) -> Optional[Account]:

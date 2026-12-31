@@ -378,8 +378,8 @@ def render_full_edit(txn, *, page_refusal):
         # owner's cards too (ruling#6496; the SAME tuple its gate asks,
         # ``movement_account.payment_accounts``) -- and which one to preselect: what the row
         # RECORDS as its tender (a paid row's payment's account, else the
-        # row's own; ``status_seam.tender_account_id_of``, the seam's one
-        # default), so an untouched Save posts an echo the door drops.  The card
+        # row's own; ``status_seam.tender_account_id_of``), so an untouched
+        # Save posts an echo the door drops.  The card
         # renders it only when there is a choice (ruling **R-CC34**).
         # Resolved for the OWNER (``txn.user_id``; this door is owner-only,
         # so the two coincide), as every picker is.

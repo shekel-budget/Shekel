@@ -12,9 +12,10 @@ must-knows; a fact lives in one tier and the other tiers point at it.
 ## Test Infrastructure
 
 - Tests use a real PostgreSQL database (`TEST_DATABASE_URL`, or the default in `app/config.py`).
-- `conftest.py` builds the app once per worker, and the `own_database` fixture
-  (`tests/_app_fixtures.py`) clones each test's database from the template and drops it when the
-  test ends, so nothing is truncated.
+- `conftest.py` builds the app once per worker. Each test has a database of its own, a copy made by
+  the time its body starts and dropped when it ends (the `own_database` fixture,
+  `tests/_app_fixtures.py`), so nothing is truncated. What it is a copy of is below, under What a
+  test's database starts from.
 - **A template that prints a name nothing gave it fails the test that draws it**, and so does one
   that compares it, looks in it or loops over it as it stands (step#7646). The app prints it as
   nothing. Asking whether it is there (`{% if x %}`, `x or y`, `x | default(y)`) is allowed, since a
@@ -60,6 +61,36 @@ mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/`
 - **A name something else fixes and the body does not read takes an underscore**: a listener's
   `_connection`, a stand-in's `**_kwargs`, an entry of a table of functions.
 
+## What a test's database starts from
+
+Every test's database is a copy: of the empty template, or of a **prepared state**, a database that
+already holds some rows (`tests/_seeded_start_states.py`). A copy takes as long whichever it is, so
+rows many tests need are made once a run and copied, not written in each test (step#7615).
+
+- **`seed_user` and `seed_periods` are prepared.** A test only asks for them. Asked for before
+  anything has reached the test's database, they are in the copy it starts from. Asked for later,
+  the same functions write the same rows there and then, and
+  `tests/test_arch/test_the_seeded_owner_starts_from_a_copy.py` holds every row and sequence of the
+  two equal. So stopping the clock first costs nothing, and a row or a query first makes the test
+  write its own. `seed_periods_today` is written in each test: a copy would be right on one day
+  only, and saves 0.9% (2026-12-30).
+- **The seeded owner is always made on 2024-01-05**, the day the account's books open, whatever day
+  the test has stopped the clock at. The app takes the later of two rows by the moment each was
+  made, so the owner's rows must come before all that a test writes.
+- **A world that one module's tests share is named by a marker**,
+  `@pytest.mark.seeded_start_state("name")`, and its builder is registered in the module that
+  defines it. `seeded_world` is what the builder returned. A test that declares a world does not ask
+  for `seed_user` too: the world holds an owner already, and a second is refused on its email.
+- **A state is built before any test's set-up runs**, so it sees no test's clock, key or stand-in,
+  and depends on the day at most through `display_today()`.
+- **A fixture that connects by psycopg itself, or starts a program that does, asks for
+  `made_database` first.** SQLAlchemy makes the test's database at its first connection. Anything
+  else finds it in the test's body, and in a fixture may be too early, which fails with
+  `does not exist`.
+
+A state takes 19 MB of the run's memory (2026-12-30), once a run and not once a worker. One is worth
+it where many tests write the same rows, not where a few do.
+
 ## Test Run Guidelines
 
 - **Invoke via `./scripts/test.sh`, not bare `pytest`.**
@@ -91,9 +122,14 @@ mistake and not a habit. step#7323 cleared 6,400 and 1,853 of them from `tests/`
   - **PostgreSQL joins in the order a query is written** (`PGOPTIONS` in `scripts/test.sh`). Trying
     the orders cost more than running them over a few rows. A plan a test reads is planned that way.
 
-  Tried on the same day and worth nothing: autovacuum off, `wal_level=minimal`, `shared_buffers`
-  from 32 MB to 1 GB, and freezing the collected tests out of the garbage collector. Collecting the
-  whole suite costs each worker 5.5 s, spread over pytest's own work.
+  **And since 2026-12-30 the seeded owner is copied, not written in each test** (step#7615, What a
+  test's database starts from): 194.7 ms a test before, 163.3 ms after, on 782 tests each run one
+  after another both ways, one process on a busy computer. A figure here is only good beside the one
+  taken with it.
+
+  Tried on the day of step#7589 and worth nothing: autovacuum off, `wal_level=minimal`,
+  `shared_buffers` from 32 MB to 1 GB, and freezing the collected tests out of the garbage
+  collector. Collecting the whole suite costs each worker 5.5 s, spread over pytest's own work.
 
 - **Container-spawning deploy tests are excluded by default.** The `tests/test_deploy` integration
   tests that drive a real `docker` daemon are marked `@pytest.mark.docker`, and `./scripts/test.sh`
@@ -407,8 +443,9 @@ each writes to its own database. Cluster-scoped state (roles, tablespaces, repli
 cluster-wide settings) is shared by every database on the cluster, so by every worker of the run.
 
 **No test changes cluster state another worker reads** (step#2954). A database is itself a cluster
-object, and every test creates one and drops it when it ends, but only under its own worker's names:
-`shekel_test_<worker>` and that name's world snapshots (`tests/_worker_database.py`). The one
+object, and every test creates one and drops it when it ends, but only under its own worker's name,
+`shekel_test_<worker>` (`tests/_worker_database.py`). The prepared states are shared: the first
+worker builds each under the run's one lock, and nothing changes or drops it after. The one other
 cluster-scoped thing every worker reads, the `shekel_app` role, is created by the baked test-db
 image before the template is built (`scripts/build_test_db_image.py`, task#3636), as production's
 database container creates it (`deploy/postgres/provision_roles.sh`) before the deploy migrates. It
@@ -417,11 +454,11 @@ clone. A test that needs other cluster state gets it from the image the same way
 it races every other worker, and there is no way to keep it on one worker.
 
 **No test checks that the per-test copies are separate, because PostgreSQL refuses every leak**
-(ruling#3870). No one can connect to a seed: the template and each world snapshot are created with
-connections switched off, so a test writes only to its own clone. A test's clone is created with no
-drop before it and dropped when the test ends, so one left standing makes the next clone under that
-name refuse (`already exists`) rather than be reused. A snapshot is created once, so a second world
-under its name is refused at its create rather than overwriting the first.
+(ruling#3870). No one can connect to what a test is copied from: the template and each prepared
+state have connections switched off, so a test writes only to its own clone. A test's clone is
+created with no drop before it and dropped when the test ends, so one left standing makes the next
+clone under that name refuse (`already exists`) rather than be reused. A prepared state takes its
+name last, once it is whole, so one that a build died making is never found.
 
 **A test's environment never reaches the harness** (ruling#3900). A test may set any libpq setting
 (`PGHOSTADDR`, `PGSERVICE`, `PGOPTIONS` and the rest) with `monkeypatch`, as
@@ -437,8 +474,8 @@ connection is never reopened, since a reopen would read the environment of that 
 **State a test keeps in its PROCESS is the same.** A module global, a cache or a counter is seen
 only by the tests that happen to run on that worker, in whatever order they run, and any test can
 run on any worker and in any CI shard. A cost paid once per process belongs in a session-scoped
-fixture, as the seeded worlds are (`_seeded_snapshots` in `tests/_app_fixtures.py`, which builds
-every world the run declares in one pass, ruling#3767).
+fixture, as the prepared states are (`start_states` in `tests/_app_fixtures.py`, which builds or
+finds every state the run asks for in one pass, ruling#3767).
 
 The suite once kept such tests on one worker with `@pytest.mark.xdist_group` and `--dist=loadgroup`.
 pytest 9.2.0 with pytest-xdist 3.8.0 silently stopped honouring them, and the suite failed whenever

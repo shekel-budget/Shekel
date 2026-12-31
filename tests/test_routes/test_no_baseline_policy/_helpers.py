@@ -172,17 +172,13 @@ _CONVERTER_ROWS = {
 def _build_baseline_less_owner():
     """An OWNER holding every account kind, with the baseline removed.
 
-    **Built ONCE per xdist worker and frozen into a snapshot database** (plan
-    step balance:X-be-2, finding **N-387**); every test that declares this
-    world still gets its own private clone of that snapshot, so per-test
-    isolation is exactly what it was.  Once per WORKER, not once per run: the
-    253 cases scatter across ``-n 12``, so the world is built up to twelve
-    times a session rather than 253 times a worker.
+    **Built ONCE a run, into a database of its own** (plan step balance:X-be-2,
+    finding **N-387**; step#7615); every test that declares this world still
+    gets its own private copy of that, so per-test isolation is exactly what it
+    was.
 
     As a per-test fixture this cost 302 ms of setup for 22 ms of requests,
-    236 times over; the file went 82.26 s -> 18.73 s serially.  The full split,
-    and what of it this does NOT remove, is stated once in the seeded-start-
-    state block comment in ``tests/_seeded_start_states.py``.
+    236 times over; the file went 82.26 s -> 18.73 s serially (2026-08-30).
 
     Every kind is present deliberately: the door that 500'd the property page
     is reachable only through a Property that SECURES a configured loan, and
@@ -192,10 +188,8 @@ def _build_baseline_less_owner():
     is ``collateral_account_id``, and the sweep asserts the property page's
     answer rather than only its status.
 
-    It returns IDS and no ORM objects, which the seam requires: the dict is
-    computed once, at build time, and handed to every test that declares the
-    world, so an object in it would be bound to a session that closed with the
-    build.
+    It returns ids and no rows, since what a test here does with one is put it in
+    a URL.
 
     Returns:
         A dict of the row ids each parametrised URL and assertion needs.
@@ -604,9 +598,7 @@ def _is_answered_by_its_own_row(rule):
 #:   :func:`route_table_app` for why collection may not touch one.
 #: * **The per-test drop and re-clone STAYS, because the clone is the
 #:   isolation.**  A seeded start state changes what a test starts WITH, never
-#:   whether it gets its own database; the same sentence is in
-#:   ``tests/_seeded_start_states.py``'s seeded-start-state block, which is
-#:   where the mechanism lives.
+#:   whether it gets its own database (``tests/_seeded_start_states.py``).
 #:
 #: **What it costs, and where that cost actually lives.**  Measured serially
 #: 2026-08-29, 252 items in 81.16 s: per-item SETUP is **87%** of that (236

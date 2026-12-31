@@ -181,8 +181,8 @@ _REF_TABLE_SEEDS = (
     # ``docs/plans/implementation_plan_recurrence_redesign.md``).  A rule
     # recurs every ``interval_n`` ``RecurrenceUnit``s; ``PeriodPlacement``
     # carries the resulting occurrence DATE onto the pay PERIOD a row lives
-    # in; ``BusinessDayShift`` is the weekend/holiday adjustment step R8
-    # turns on (every rule is seeded at ``none``).  The migration
+    # in; ``BusinessDayShift`` is what a pay schedule does with a payday on a
+    # non-business day (``budget.pay_eras``).  The migration
     # ``e7a4d95c2b18`` inline-seeds the identical rows so a freshly upgraded
     # DB resolves those enums before this idempotent reseed runs -- the same
     # dual-seed pattern the posting refs use.  Names match the enum

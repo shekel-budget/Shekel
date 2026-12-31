@@ -25,8 +25,8 @@ from app.services.recurrence import (
     cadence_at,
     compute_due_date,
     follows_card_due_dates,
-    period_of_occurrence,
 )
+from app.services.saved_money_day import scheduled_paycheck_of
 from app.utils.due_days import day_on_a_card
 
 
@@ -68,13 +68,11 @@ def sits_off_its_rule_day(row: Transaction | Transfer, calendar: PayCalendar) ->
         calendar: The owner's calendar.
 
     Returns:
-        ``True`` when the row's paycheck is not the one its ``occurs_on`` falls in, or
-        its due date is not the one its rule gives it there (:func:`rule_day_of_row`).
+        ``True`` when the row's paycheck is not the one its schedule puts its ``occurs_on`` in
+        (:func:`~app.services.saved_money_day.scheduled_paycheck_of`), or its due date is not
+        the one its rule gives it there (:func:`rule_day_of_row`).
     """
-    own = period_of_occurrence(
-        row.template.recurrence_rule, row.occurs_on, calendar,
-        place_in_line=row.place_in_line,
-    )
+    own = scheduled_paycheck_of(row, row.occurs_on, calendar)
     if own is None or row.pay_period_id != own.period_id:
         return True
     return row.due_date != rule_day_of_row(row, own)

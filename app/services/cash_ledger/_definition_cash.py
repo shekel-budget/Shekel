@@ -65,7 +65,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import TYPE_CHECKING, NoReturn
+from typing import TYPE_CHECKING, NamedTuple, NoReturn
 
 from app import ref_cache
 from app.enums import TaxReturnKindEnum
@@ -76,7 +76,6 @@ from app.services.definition_accounts import accounts_of
 from app.services.recurring_transfer_query import loan_payment_config
 from app.services.salary_row_pricing import salary_net_on
 from app.services.tax_refund import tax_year_settled_on
-from app.services.unpaid_item import ItemDays
 from app.utils.money import round_money
 
 from ._amount_basis import AmountBasis
@@ -95,6 +94,26 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 _NOTHING = Decimal("0.00")
 
 
+class PricingDays(NamedTuple):
+    """The three days of an item that say what it is worth.
+
+    **Never the day its money moves** (:attr:`~app.services.unpaid_item.ItemDays.money_day`,
+    step#1253): a bank closed on the day a bill is due moves its money and leaves its amount
+    alone, so no rule here can read that day, and pricing a saved row never works it out.
+
+    Attributes:
+        occurrence: The date the definition's repeat names it by, which says which tax year a
+            refund is; ``None`` where it names none.
+        due_date: The day it is due, which says which installment a loan payment pays (ruling
+            **R-R104**); ``None`` only for a transfer with no definition and no day.
+        priced_on: The day rule 3 reads the definition's price series on.
+    """
+
+    occurrence: date | None
+    due_date: date | None
+    priced_on: date | None
+
+
 @dataclass(frozen=True)
 class DefinitionRow:
     """What prices one row by its definition, whether the row is saved or not.
@@ -110,9 +129,7 @@ class DefinitionRow:
     Attributes:
         template: The definition; ``None`` for a row whose definition was deleted in this
             session, which rule 3 refuses.
-        days: Its three days.  Rule 3 reads the definition's price series on the one it is
-            priced on, the day it is due says which installment a loan payment pays (ruling
-            **R-R104**), and the date its repeat names it by says which tax year a refund is.
+        days: The days that say what it is worth.
         to_account_id: The account it pays into; ``None`` for a bill or income.
         series_number: The price series it reads (:func:`~app.services.recurrence
             .price_series_at`, step#5216's task#6205): an older one than its definition's
@@ -129,7 +146,7 @@ class DefinitionRow:
     """
 
     template: Definition | None
-    days: ItemDays
+    days: PricingDays
     to_account_id: int | None
     series_number: int | None
     is_income: bool
@@ -149,7 +166,7 @@ class DefinitionRow:
         is_transfer = isinstance(record, Transfer)
         return cls(
             template=record.template,
-            days=ItemDays(record.occurs_on, record.due_date, record.priced_on),
+            days=PricingDays(record.occurs_on, record.due_date, record.priced_on),
             to_account_id=record.to_account_id if is_transfer else None,
             series_number=record.series_number,
             is_income=not is_transfer and record.is_income,
@@ -161,7 +178,9 @@ class DefinitionRow:
         """Return what prices *item*, an unpaid item of a definition with no saved row."""
         return cls(
             template=item.definition,
-            days=item.days,
+            days=PricingDays(
+                item.days.occurrence, item.days.due_date, item.days.priced_on,
+            ),
             to_account_id=item.accounts.to_account_id,
             series_number=item.series_number,
             is_income=item.accounts.to_account_id is None and item.definition.is_income,
@@ -174,7 +193,7 @@ class DefinitionRow:
     ) -> DefinitionRow:
         """Return what prices transfer *template* due on *day*, asked of no one of its rows."""
         return cls(
-            template=template, days=ItemDays(day, day, day), to_account_id=to_account_id,
+            template=template, days=PricingDays(day, day, day), to_account_id=to_account_id,
             series_number=None, is_income=False, period=None,
         )
 
@@ -542,7 +561,7 @@ def _series_cash(
     """Rule 3: a row is worth what its definition states on the day it is priced.
 
     That is its due date, but for one a card dated later
-    (:attr:`~app.services.unpaid_item.ItemDays.priced_on`).  Read off the price series the
+    (:attr:`PricingDays.priced_on`).  Read off the price series the
     row names, so a bill an old schedule left due keeps that schedule's price (**ruling#4960**).
 
     Rule 3 reads no live producer, so the basis source it is handed is never asked.

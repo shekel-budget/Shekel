@@ -1,7 +1,7 @@
 """what Shekel showed for the paychecks ahead is written down
 
 Revision ID: 490b55ccd3b5
-Revises: e1098f65e4e1
+Revises: 8b2d5f7a1c64
 Create Date: 2026-12-31
 
 step#7101, task#7882 (the card's decisions)::
@@ -44,7 +44,7 @@ revision = "490b55ccd3b5"
 # ``dev``'s newest when this was written, 2026-12-31 (one head).  Another lane landing a
 # revision first makes two heads, which git merges cleanly and ``flask db upgrade`` refuses:
 # re-point this at the measured head as the last edit before the pull request.
-down_revision = "e1098f65e4e1"
+down_revision = "8b2d5f7a1c64"
 branch_labels = None
 depends_on = None
 
@@ -193,7 +193,7 @@ def downgrade():
             f"Cannot downgrade past 490b55ccd3b5: forecasts Shekel wrote down are stored "
             f"({named}), and the schema it restores has no place for them.  They cannot be "
             f"worked out again.  List them with: SELECT * FROM budget.kept_forecasts;  The way "
-            f"back past a stored forecast is restoring a dump taken at or before e1098f65e4e1."
+            f"back past a stored forecast is restoring a dump taken at or before 8b2d5f7a1c64."
         )
     for table in reversed(_TABLES):
         op.drop_table(table, schema="budget")

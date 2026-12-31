@@ -186,6 +186,9 @@ class UnsavedDefinition:
         ended_accounts: The accounts the form would leave the definition on up to a day,
             each with that day (step#5218,
             :func:`~app.services.definition_accounts.moved`); none for one not made yet.
+        business_day_before: What the form leaves it saying of a due day its bank is closed:
+            ``True`` where its money moves the business day before (step#1253).  Named as the
+            template names it, for the reason the accounts are.
     """
 
     newest_to_account_id: int | None
@@ -193,21 +196,25 @@ class UnsavedDefinition:
     newest_from_account_id: int | None = None
     leftover_setting: LeftoverSetting = NO_SETTING
     ended_accounts: tuple[EndedSet, ...] = ()
+    business_day_before: bool = False
 
     @classmethod
     def on(
         cls, accounts: ByDay[MoneyAccounts],
         leftover_setting: LeftoverSetting = NO_SETTING,
+        *, business_day_before: bool = False,
     ) -> "UnsavedDefinition":
         """Return a definition that moves its money in *accounts*.
 
         Args:
             accounts: The accounts, by the day a bill is due.
             leftover_setting: See :attr:`leftover_setting`.
+            business_day_before: See :attr:`business_day_before`.
         """
         return cls(
             **as_the_item_holds_them(accounts.newest._asdict()),
             ended_accounts=ended_sets(accounts), leftover_setting=leftover_setting,
+            business_day_before=business_day_before,
         )
 
 
@@ -550,8 +557,8 @@ def rows_an_edit_adds(
     The day those it adds come onto a card, and every occurrence the definition names as it
     stands, the ones its books drop and the ones deleted included
     (:class:`~app.services.recurrence.RowsComeOn` says why those are not the edit's to
-    date); the place its typed date is for; and which of its unpaid rows their owner put where
-    they are.
+    date); the place its typed date is for; which of its unpaid rows their owner put where
+    they are; and what its schedule meant, which put the others where they are.
     Each edit door asks this where it captures its other before-images, since the edit
     overwrites the rule and the accounts it is read off, and hands the one answer to both
     the save's refusal and its regeneration.
@@ -583,7 +590,7 @@ def rows_an_edit_adds(
             "recurrence rule cannot be walked.",
             type(template).__name__, template.id, exc_info=True,
         )
-        walk = None
+        resolved = walk = None
     return RowsComeOn(
         submission.rows_come_on(template.recurrence_rule, today),
         frozenset() if walk is None else frozenset(
@@ -592,6 +599,7 @@ def rows_an_edit_adds(
         ),
         typed_place=submission.typed_place,
         put_by_hand=None if walk is None else _rows_put_by_hand(template, ctx),
+        was=resolved,
     )
 
 

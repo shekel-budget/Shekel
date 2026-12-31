@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal
 
 from app import ref_cache
-from app.enums import BusinessDayShiftEnum, TxnTypeEnum
+from app.enums import TxnTypeEnum
 from app.extensions import db
 from app.models.ref import AccountType, RecurrenceUnit
 from app.models.transaction_template import TransactionTemplate
@@ -181,7 +181,6 @@ def _rule_on_cadence(owner, cadence, interval_n=None, unit_id=None):
             else db.session.get(RecurrenceUnit, unit_id).has_day_of_month
         ),
         placement_id=ref_cache.period_placement_id(cadence.placement),
-        shift_id=ref_cache.business_day_shift_id(BusinessDayShiftEnum.NONE),
         starts_on=date(2026, 1, 1),
     )
     owner.recurrence_rule = rule

@@ -62,6 +62,7 @@ from tests.test_routes.test_what_a_loans_start_leaves_alone import (
     _stored,
 )
 
+_JAN_1 = date(2026, 1, 1)
 _FEB_1 = date(2026, 2, 1)
 _FEB_15 = date(2026, 2, 15)
 _MAR_1 = date(2026, 3, 1)
@@ -82,8 +83,9 @@ _PAYDAYS_GONE = [
     date(2026, 2, 27), _MAR_13,
 ]
 
-#: Originated Dec 10, due the 1st: its first installment is Jan 1 2026, before the first
-#: paycheck, so February's payment is place 2 and March's is place 3.
+#: Originated Dec 10, due the 1st: its first installment is New Year's Day, which the bank takes
+#: on Jan 2, the first payday (step#1253).  So January's payment is place 1 and still owed
+#: wherever it is not paid, February's is place 2 and March's is place 3.
 _DEC_10 = date(2025, 12, 10)
 
 #: Three years old, due the 18th: its first installment is Mar 18 2023.
@@ -181,7 +183,7 @@ class TestWhereItStarts:
         # The list said nothing was due where April's was, so the page never said it goes.
         assert lines[:2] == [(_APR_1, _APR_10), (None, _APR_24)]
         assert _stored(own) == (_APR_10, 4)
-        assert _live_dates(own) == [_FEB_1, _MAR_1, _APR_10, _APR_24, _MAY_8]
+        assert _live_dates(own) == [_JAN_1, _FEB_1, _MAR_1, _APR_10, _APR_24, _MAY_8]
 
     def test_every_paycheck_made_monthly(self, auth_client, seed_user):
         """Six paid through Mar 13: Mar 27 stays due as March's second, and April is next.
@@ -300,7 +302,7 @@ class TestALaterSaveLeavesIt:
     def _holds(self, own):
         """Whether it is where the change of rhythm left it."""
         return (_stored(own), _live_dates(own)) == (
-            (_APR_10, 4), [_FEB_1, _MAR_1, _APR_10, _APR_24, _MAY_8],
+            (_APR_10, 4), [_JAN_1, _FEB_1, _MAR_1, _APR_10, _APR_24, _MAY_8],
         )
 
     def test_renamed(self, auth_client, own):
@@ -370,7 +372,7 @@ class TestALaterSaveLeavesIt:
         _set_payment_day(auth_client, loan, 20)
 
         assert _stored(own) == (_APR_10, 4)
-        assert _live_dates(own) == [_FEB_1, _MAR_1, _APR_10, _MAY_8]
+        assert _live_dates(own) == [_JAN_1, _FEB_1, _MAR_1, _APR_10, _MAY_8]
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -391,7 +393,7 @@ class TestItWasArchived:
         _press(auth_client, own, "unarchive")
 
         assert _stored(own) == (_APR_10, 4)
-        assert _live_dates(own) == [_FEB_1, _MAR_1, _APR_10, _APR_24, _MAY_8]
+        assert _live_dates(own) == [_JAN_1, _FEB_1, _MAR_1, _APR_10, _APR_24, _MAY_8]
 
 
 @pytest.mark.usefixtures("seed_periods")
@@ -399,10 +401,10 @@ class TestItsAmount:
     """An amount typed with the new repeat is the new schedule's (**ruling#4960**)."""
 
     def test_the_payment_still_due_keeps_its_price(self, auth_client, seed_user):
-        """$1,200.00 a month made $600.00 a paycheck, March still owed.
+        """$1,200.00 a month made $600.00 a paycheck, January and March still owed.
 
-        Mar 1 is $1,200.00 and each payday from Apr 10 is $600.00.  Through May 8:
-        1,200 + 600 + 600 + 600 = $3,000.00.
+        Jan 1 and Mar 1 are $1,200.00 each and each payday from Apr 10 is $600.00.  Through
+        May 8: 1,200 + 1,200 + 600 + 600 + 600 = $4,200.00.
         """
         own = _own(
             seed_user, _loan(seed_user, _DEC_10),
@@ -412,11 +414,11 @@ class TestItsAmount:
 
         _changed(auth_client, own, amount="600.00", **_repeats(_EVERY_PAYCHECK))
 
-        assert _live_dates(own) == [_FEB_1, _MAR_1, _APR_10, _APR_24, _MAY_8]
+        assert _live_dates(own) == [_JAN_1, _FEB_1, _MAR_1, _APR_10, _APR_24, _MAY_8]
         assert [
             price_read_at(row_answering(own, day), _MAR_20)
-            for day in (_MAR_1, _APR_10, _APR_24, _MAY_8)
-        ] == [Decimal("1200.00")] + [Decimal("600.00")] * 3
+            for day in (_JAN_1, _MAR_1, _APR_10, _APR_24, _MAY_8)
+        ] == [Decimal("1200.00")] * 2 + [Decimal("600.00")] * 3
 
 
 @pytest.mark.usefixtures("seed_periods")

@@ -46,7 +46,7 @@ function recurrenceDates(preview) {
     }
     say(preview.getAttribute('data-pick-kept-text'));
     pressed.line.querySelectorAll(
-      '.coming-dates__after, .coming-dates__arrow, .coming-dates__paycheck'
+      '.coming-dates__after, .coming-dates__arrow, .coming-dates__moves, .coming-dates__paycheck'
     ).forEach(function(part) { part.remove(); });
     pressed.dot.checked = true;
     preview.append(pressed.line);

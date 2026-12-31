@@ -158,7 +158,7 @@ def estimated_from_definitions(
     return [
         PlannedPayment(
             due_date=unwritten.days.due_date,
-            effective_date=landing_day(unwritten.days.due_date, as_of),
+            effective_date=landing_day(unwritten.days.money_day, as_of),
             cash=cash[row],
             is_estimated=True,
             unwritten=unwritten,

@@ -7,7 +7,7 @@ origination, as its balance and every movement into it are, and its opening
 RECORD bounds nothing.  Three readers ask it, and each is graded here:
 
 * the floor a definition's walk starts above
-  (``balance_at._definition_books.definition_books_opened_on``), which
+  (``balance_at._definition_books.books_floor_of``), which
   generation and the unarchive's walk both read;
 * the bound the held-rows loader filters by
   (``definition_unarchive._could_be_held``), which must reach a loan whose

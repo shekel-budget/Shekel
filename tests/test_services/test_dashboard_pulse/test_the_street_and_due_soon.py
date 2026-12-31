@@ -5,11 +5,14 @@ period's due-soon rows it is drawn from.
 from datetime import date, timedelta
 from decimal import Decimal
 
+import pytest
+
 from app.extensions import db
 from app.services import dashboard_service
 from tests._cards import add_card
 from tests._carried_envelopes import spend_on_payday
 from tests._empty import EMPTY_DICT
+from tests._recurring_items import monthly_item
 from tests._test_helpers import (
     add_txn,
     dashboard_section,
@@ -40,7 +43,7 @@ def _held(boxes):
 
 
 class TestTheStreet:
-    """One box a day, each bill in the box of the day it is budgeted to (ruling#7060).
+    """One box a day, each bill in the box of the day it comes out (ruling#7060, ruling#7744).
 
     The current period is ``seed_periods[5]``: Mar 13 to Mar 26, 2026, 14 days, and the
     day the tests are held at is Mar 20.
@@ -59,8 +62,8 @@ class TestTheStreet:
         assert [box["day"] for box in boxes if box["is_today"]] == [date(2026, 3, 20)]
         assert _held(boxes) == EMPTY_DICT
 
-    def test_each_bill_is_in_the_box_of_its_due_date(self, seed_user, seed_periods):
-        """The first day, one between, and the last, each in its own box."""
+    def test_each_bill_is_in_the_box_of_the_day_it_comes_out(self, seed_user, seed_periods):
+        """The first day and the last, each in its own box; one due Sunday, Mar 22 in Monday's."""
         for name, day in (
             ("On the last", 26), ("Between", 22), ("On the first", 13),
         ):
@@ -72,9 +75,30 @@ class TestTheStreet:
 
         assert _held(_boxes(seed_user)) == {
             date(2026, 3, 13): [["On the first"]],
-            date(2026, 3, 22): [["Between"]],
+            date(2026, 3, 23): [["Between"]],
             date(2026, 3, 26): [["On the last"]],
         }
+
+    @pytest.mark.usefixtures("seed_periods")
+    @pytest.mark.parametrize("before, comes_out", [
+        (True, date(2026, 3, 20)), (False, date(2026, 3, 23)),
+    ])
+    @pytest.mark.parametrize("kind, name", [
+        ("bill", "Streaming"), ("transfer", "Transfer to Savings"),
+    ])
+    def test_one_due_on_a_sunday_is_on_the_day_it_comes_out(
+        self, seed_user, kind, name, before, comes_out,
+    ):
+        """Due Sunday, Mar 22: in Friday the 20th's box or Monday the 23rd's, and due the 22nd."""
+        monthly_item(seed_user, kind, date(2026, 3, 22)).business_day_before = before
+        db.session.commit()
+
+        boxes = _boxes(seed_user)
+
+        assert _held(boxes) == {comes_out: [[name]]}
+        assert [
+            bill["due_date"] for box in boxes for bills in box["due"] for bill in bills
+        ] == [date(2026, 3, 22)]
 
     def test_every_bill_of_a_day_is_in_its_box(self, seed_user, seed_periods):
         """Seven bills due the payday: all seven, by name, and none folded into a count.

@@ -47,13 +47,13 @@ from app.utils.by_day import ByDay
 
 @dataclass(frozen=True)
 class CardRowMemo:
-    """What one pass has read for :func:`definition_card_days`, filled by it.
+    """What one pass has read of cards and of the rows on them, filled as it is asked.
 
     Attributes:
-        accounts: ``account id -> Account`` for every destination asked about.  **Held
-            so the session keeps it**: the identity map holds weak references, so a page
-            reading fifty definitions over one account would otherwise load it fifty
-            times.
+        accounts: ``account id -> Account`` for every destination asked about
+            (:meth:`account`).  **Held so the session keeps it**: the identity map holds
+            weak references, so a page reading fifty definitions over one account would
+            otherwise load it fifty times.
         rows: ``(definition model, card id, opening day) -> {definition id:
             {what the row answers: (the account it is on, the day it saved)}}``, one
             query per key, so a card with fifty repeating bills costs one read and not fifty.
@@ -61,6 +61,12 @@ class CardRowMemo:
 
     accounts: dict[int, Account | None] = field(default_factory=dict)
     rows: dict[tuple[type, int, date], dict[int, dict]] = field(default_factory=dict)
+
+    def account(self, account_id: int) -> Account | None:
+        """Return the account *account_id* names, read once a pass (:attr:`accounts`)."""
+        if account_id not in self.accounts:
+            self.accounts[account_id] = db.session.get(Account, account_id)
+        return self.accounts[account_id]
 
 
 def definition_card_days(
@@ -100,8 +106,7 @@ def definition_card_days(
     if not asked or not any(opened.answers):
         return ByDay(None)
     for account_id in asked:
-        if account_id not in memo.accounts:
-            memo.accounts[account_id] = db.session.get(Account, account_id)
+        memo.account(account_id)
     dating = RowDating.of(definition, comes_on=comes_on).accounts
     # By the item's own stretches: a transfer's source can move while its card stays, and
     # the books with it.

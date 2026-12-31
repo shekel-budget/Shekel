@@ -20,12 +20,12 @@ from app.services.balance_at import BalanceContext, cash_balance_at
 from app.services.cash_ledger import (
     AmountRule,
     DefinitionRow,
+    PricingDays,
     amount_rule,
     amounts_by_key,
     definition_cash_by_row,
     is_worked_out,
 )
-from app.services.unpaid_item import ItemDays
 from tests._tax_reports import report_on
 from tests._tax_returns import (
     FEDERAL,
@@ -63,7 +63,7 @@ def _in_2028(item):
     """What prices *item*'s 2028 occurrence, which no saved row answers."""
     day = date(2028, 3 if item.is_income else 4, 15)
     return DefinitionRow(
-        template=item, days=ItemDays(day, day, day), to_account_id=None,
+        template=item, days=PricingDays(day, day, day), to_account_id=None,
         series_number=None, is_income=item.is_income, period=None,
     )
 
@@ -97,7 +97,8 @@ class TestWhatARowIsWorth:
           2027-03-14: 1,000.00
           2027-03-15: 1,000.00 + 130.06 + 611.85 = 1,741.91, and 04-15 takes nothing
           2028-03-15: 1,741.91 + 522.75          = 2,264.66
-          2028-04-15: 2,264.66 -  37.84          = 2,226.82
+          2028-04-15: 2,264.66, a Saturday: the bank takes the tax on Monday (ruling#7743)
+          2028-04-17: 2,264.66 -  37.84          = 2,226.82
         """
         years_of_pay(seed_user, saved=40)
         the_four(seed_user)
@@ -106,7 +107,7 @@ class TestWhatARowIsWorth:
         assert {
             day.isoformat(): cash_balance_at(seed_user["account"], ctx, day) for day in (
                 date(2027, 3, 14), date(2027, 3, 15), date(2027, 4, 15), date(2028, 3, 14),
-                date(2028, 3, 15), date(2028, 4, 14), date(2028, 4, 15),
+                date(2028, 3, 15), date(2028, 4, 15), date(2028, 4, 16), date(2028, 4, 17),
             )
         } == {
             "2027-03-14": Decimal("1000.00"),
@@ -114,8 +115,9 @@ class TestWhatARowIsWorth:
             "2027-04-15": Decimal("1741.91"),
             "2028-03-14": Decimal("1741.91"),
             "2028-03-15": Decimal("2264.66"),
-            "2028-04-14": Decimal("2264.66"),
-            "2028-04-15": Decimal("2226.82"),
+            "2028-04-15": Decimal("2264.66"),
+            "2028-04-16": Decimal("2264.66"),
+            "2028-04-17": Decimal("2226.82"),
         }
 
     def test_a_pay_stub_moves_the_row_and_the_tab_together(self, seed_user):
@@ -207,7 +209,7 @@ def test_a_row_no_date_names_is_refused(seed_user):
     item = tax_return_item(seed_user, FEDERAL, date(2027, 3, 15))
     day = date(2027, 3, 15)
     row = DefinitionRow(
-        template=item, days=ItemDays(None, day, day), to_account_id=None,
+        template=item, days=PricingDays(None, day, day), to_account_id=None,
         series_number=None, is_income=True, period=None,
     )
 

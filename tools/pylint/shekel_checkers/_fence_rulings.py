@@ -447,6 +447,9 @@ _FENCED_MODULE_RULINGS = {
         # the account exists (task#2933); ``is_revolving``
         # delegates to it.
         "is_revolving_type",
+        # The accounts of a form's that ``is_revolving`` says are cards, by id
+        # (step#1253): which choices are marked, never money.
+        "revolving_ids",
         # Whether a transfer or its definition pays into a card
         # (task#3530): ``is_revolving`` of the account its money goes to, a
         # yes or no that dates and sums nothing.

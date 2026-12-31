@@ -91,6 +91,7 @@ from app.services.recurrence._offer import (
     fixed_interval,
     follows_card_due_dates,
 )
+from app.services.recurrence._row_day import is_dated_by_a_payday
 from app.utils.dates import DAYS_PER_WEEK
 
 #: What each cadence UNIT is called on the form, singular and plural.
@@ -185,6 +186,11 @@ class CadenceWire:
             (:func:`~app.services.recurrence._offer.fixed_interval`, the same
             answer :func:`~app.services.recurrence.is_authorable` refuses any
             other interval with).
+        dated_by_a_payday: Whether its bills are due when a paycheck begins, so no
+            closed bank moves them and the form does not ask which way one would
+            (step#1253, **ruling#7744**).  Answered by
+            :func:`~app.services.recurrence._row_day.is_dated_by_a_payday`, which the
+            rule itself reads (:func:`~app.utils.money_day.money_day`).
     """
 
     unit_id: int
@@ -193,6 +199,7 @@ class CadenceWire:
     takes_a_monthly_limit: bool
     needs_a_card: bool
     fixed_interval: int | None
+    dated_by_a_payday: bool
 
 
 @dataclass(frozen=True)
@@ -291,6 +298,9 @@ def cadence_options(
                     takes_a_monthly_limit=takes_a_monthly_limit(cadence.unit),
                     needs_a_card=follows_card_due_dates(cadence.unit),
                     fixed_interval=fixed_interval(cadence.unit),
+                    dated_by_a_payday=is_dated_by_a_payday(
+                        cadence.unit, cadence.placement,
+                    ),
                 ),
                 unit_label_one=label_one,
                 unit_label_many=label_many,

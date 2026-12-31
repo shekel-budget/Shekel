@@ -27,7 +27,6 @@ from sqlalchemy.exc import IntegrityError
 
 from app import ref_cache
 from app.enums import (
-    BusinessDayShiftEnum,
     PeriodPlacementEnum,
     RecurrenceUnitEnum,
     StatusEnum,
@@ -276,9 +275,9 @@ def test_server_default_fills_omitted_recurrence_integers(seed_user):
     db.session.execute(db.text(
         "INSERT INTO budget.recurrence_stretches "
         "(rule_id, from_place, series_number, unit_id, unit_has_day_of_month, "
-        "placement_id, shift_id, starts_on) "
+        "placement_id, starts_on) "
         "VALUES (:rule_id, 1, 1, :unit_id, :unit_has_day_of_month, :placement_id, "
-        ":shift_id, DATE '2026-01-02')"
+        "DATE '2026-01-02')"
     ), {
         "rule_id": rule_id,
         "unit_id": ref_cache.recurrence_unit_id(RecurrenceUnitEnum.PERIOD),
@@ -287,9 +286,6 @@ def test_server_default_fills_omitted_recurrence_integers(seed_user):
         ),
         "placement_id": ref_cache.period_placement_id(
             PeriodPlacementEnum.CONTAINING_DATE,
-        ),
-        "shift_id": ref_cache.business_day_shift_id(
-            BusinessDayShiftEnum.NONE,
         ),
     })
     db.session.commit()

@@ -380,6 +380,9 @@ class LoanPaymentTransferSchema(BaseSchema):
     ``extra_principal`` is optional (default 0.00): a standing monthly
     overpayment added to the payment in BOTH derive and manual mode
     (spec Sec. 6.1), stored in ``loan_payment_settings``.
+    ``business_day_before`` is whether a bank closed on the due day takes it the
+    business day before (step#1253); left out, it goes the business day after,
+    where every item starts (ruling#7743).
     """
 
     @pre_load
@@ -396,6 +399,7 @@ class LoanPaymentTransferSchema(BaseSchema):
         load_default=Decimal("0.00"), places=2, as_string=True,
         validate=validate.Range(min=0),
     )
+    business_day_before = fields.Boolean(load_default=False)
 
 
 class LoanPaymentExtraSchema(BaseSchema):

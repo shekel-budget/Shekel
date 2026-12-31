@@ -275,7 +275,6 @@ class TestTheAuthoredSurfaceIsWholeAndClosed:
                 "placement_id": ref_cache.period_placement_id(
                     resolved.newest.placement,
                 ),
-                "shift_id": ref_cache.business_day_shift_id(resolved.newest.shift),
                 "starts_on": resolved.newest.starts_on,
                 "nominal_day": resolved.newest.nominal_day,
                 # The member's value is what the column names (plan step

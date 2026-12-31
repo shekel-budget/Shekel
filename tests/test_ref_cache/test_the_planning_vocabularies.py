@@ -108,12 +108,12 @@ class TestTwoAxisRecurrenceRefCache:
     """The two-axis recurrence vocabulary resolves (redesign step R2a).
 
     ``ref.recurrence_units`` / ``ref.period_placements`` /
-    ``ref.business_day_shifts`` are the tables the redesign expresses a rule
-    in: ``every <interval_n> <unit>``, placed onto a pay period by
-    ``<placement>``, with a weekend/holiday ``<shift>``.  Nothing reads them
-    until step R2b adds the FKs, so what these tests protect is the dual-seed
-    contract: the migration seeded rows whose ``name`` matches every enum
-    ``.value``, and ``ref_cache`` resolves each to a distinct positive ID.
+    ``ref.business_day_shifts`` are the tables the redesign made to express a
+    rule in: ``every <interval_n> <unit>``, placed onto a pay period by
+    ``<placement>``.  The third is a pay schedule's alone since step#1253, and
+    no rule's.  What these tests protect is the dual-seed contract: the
+    migration seeded rows whose ``name`` matches every enum ``.value``, and
+    ``ref_cache`` resolves each to a distinct positive ID.
 
     The parity is asserted per-table and in BOTH directions (no missing row,
     no extra row) because a value present in the enum but absent from the
@@ -166,8 +166,8 @@ class TestTwoAxisRecurrenceRefCache:
     def test_business_day_shift_ids_are_distinct_and_positive(self, app):
         """Every BusinessDayShiftEnum member resolves to its own positive ID.
 
-        ``none`` colliding with ``prior`` or ``next`` would move a bill's cash
-        date off the day the user chose.
+        ``none`` colliding with ``prior`` or ``next`` would move a payday off
+        the day its owner is paid on.
         """
         with app.app_context():
             ids = {

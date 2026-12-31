@@ -39,6 +39,7 @@ from tests._unplanned import set_aside
 
 _FEB_6 = date(2026, 2, 6)
 _FEB_8 = date(2026, 2, 8)
+_FEB_9 = date(2026, 2, 9)
 _FEB_10 = date(2026, 2, 10)
 _FEB_13 = date(2026, 2, 13)
 _FEB_20 = date(2026, 2, 20)
@@ -144,10 +145,10 @@ class TestTheLine:
         assert not answer.checking.is_short_sooner
 
     def test_short_in_the_middle_of_a_paycheck_alone(self, owner):
-        """$950.00 goes out on Feb 8 and $500.00 comes in on Feb 10, inside one paycheck.
+        """$950.00 due Feb 8 goes out Feb 9 and $500.00 comes in on Feb 10, inside one paycheck.
 
-        With $60.00 bought today: 940, -$10.00 from Feb 8, $490.00 from Feb 10.  No paycheck
-        ends short: $490.00 at each, and $550.00 without it.
+        Feb 8 is a Sunday.  With $60.00 bought today: 940, -$10.00 from Feb 9, $490.00 from
+        Feb 10.  No paycheck ends short: $490.00 at each, and $550.00 without it.
         """
         owner.adds(owner.checking, "950.00", _FEB_8)
         owner.adds(owner.checking, "500.00", _FEB_10, is_income=True)
@@ -155,8 +156,8 @@ class TestTheLine:
         answer = owner.asks("60.00")
 
         assert answer.verdict is Verdict.NO
-        assert answer.checking.with_it == _goes((_FEB_8, "-10.00"), (_FEB_8, "-10.00"))
-        assert answer.checking.without_it == _goes((_FEB_8, "50.00"))
+        assert answer.checking.with_it == _goes((_FEB_9, "-10.00"), (_FEB_9, "-10.00"))
+        assert answer.checking.without_it == _goes((_FEB_9, "50.00"))
         assert answer.checking.ends == tuple(
             PaycheckEnd(day, Decimal("490.00"), Decimal("550.00")) for day in _ENDS
         )

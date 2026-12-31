@@ -640,7 +640,8 @@ def dated_deltas(walk: LoanLedgerWalk) -> list[tuple[date, Decimal]]:
     (:mod:`._visible`) -- the same day each line carries in ``entry_date``
     -- so a late-settled payment's principal is shown from the day its cash
     moved, while its split stays fixed to the installment it paid.  A
-    PROJECTION's is its effective day (``max(due, as_of + 1d)``, ruling D1),
+    PROJECTION's is its effective day (the day its money moves, no earlier than
+    ``as_of + 1d``, ruling D1),
     carried on its event by the seam that built it, so a walk holding the
     loan's plan dates its future paydowns here by the same rule and one
     prefix-sum values the whole timeline (plan step recurrence:R16-c-1).

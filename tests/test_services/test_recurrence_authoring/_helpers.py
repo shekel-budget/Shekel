@@ -2,7 +2,7 @@
 ``tests/test_services/test_recurrence_authoring.py``, moved verbatim by ``tools/split``.
 """
 
-from app.enums import BusinessDayShiftEnum, PeriodPlacementEnum, RecurrenceUnitEnum
+from app.enums import PeriodPlacementEnum, RecurrenceUnitEnum
 from app.models.recurrence_rule import RecurrenceRule
 from app.services.pay_calendar import calendar_for
 from app.services.recurrence import (
@@ -101,7 +101,7 @@ _OWNING_ARC_COLUMNS = frozenset({
 #: ``unit_has_day_of_month`` ARRIVED at step#2302, off the same
 #: resolved unit.
 _DERIVED_COLUMNS = (
-    "interval_n", "unit_id", "unit_has_day_of_month", "placement_id", "shift_id",
+    "interval_n", "unit_id", "unit_has_day_of_month", "placement_id",
     "starts_on", "nominal_day", "weekday_reading", "max_per_month",
 )
 
@@ -270,5 +270,4 @@ def assert_resolves_completely(rule: RecurrenceRule) -> None:
     assert resolved.newest.starts_on is not None
     assert isinstance(resolved.newest.unit, RecurrenceUnitEnum)
     assert isinstance(resolved.newest.placement, PeriodPlacementEnum)
-    assert isinstance(resolved.newest.shift, BusinessDayShiftEnum)
     assert resolved.newest.interval_n >= 1

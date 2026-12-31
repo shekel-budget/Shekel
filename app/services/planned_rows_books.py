@@ -74,8 +74,8 @@ the regeneration re-dates every still-named row by the NEW rule, so funding a
 bill from the paycheck containing its date moves its cash day back onto its
 scheduled day, inside the books, while the stored day still read as outside
 them.  The day a refusal names is the walk's for the placement
-(:meth:`~app.services.recurrence.ResolvedRecurrence.books_day`: the due day
-for a bill, ruling **R-PC86**; the paycheck's last day for an envelope,
+(:meth:`~app.services.recurrence.ResolvedRecurrence.books_day`: the day its
+money moves for a bill, ruling **R-PC86**; the paycheck's last day for an envelope,
 ruling **R-PC89**) -- the row as the save would leave it, which is the
 wording the developer ruled for R-PC91's message.  The books are its
 DEFINITION's, since those are what its walk is bounded by.
@@ -133,6 +133,8 @@ from app.models.transfer_template import TransferTemplate
 from app.services.balance_at import (
     BalanceContext,
     CardRowMemo,
+    DefinitionFacts,
+    books_floor_from,
     definition_books,
     definition_card_days,
     definition_due_dates,
@@ -144,6 +146,7 @@ from app.services.definition_accounts import (
     moves_money_in,
     row_account_columns,
 )
+from app.services.definition_closed_days import definition_closed_days
 from app.services.definition_unarchive import (
     UnarchiveScope,
     books_named,
@@ -281,7 +284,7 @@ def first_row_below_the_books(
     Args:
         calendar: The owner's pay calendar, which every walk places on.
         walks: The definitions to ask about, each as the save would leave it.
-        books_memo: The ``account_id -> opened_on`` memo the second question
+        books_memo: The ``account_id -> BooksFloor`` memo the second question
             reads the books where a row sits through; a restatement's holds
             its candidate day.  ``None`` reads where every account's books
             start (``cash_ledger.books_start``).
@@ -605,7 +608,7 @@ def first_row_an_opening_strands(
     # archived definition's unarchive would restore.  A card's due dates do
     # not move with any books, and its rows are read by opening day, so one
     # memo of each serves both.
-    memo = {account_id: opened_on}
+    memo = {account_id: books_floor_from(account_id, opened_on)}
     standing_memo: dict = {}
     due_dates: dict = {}
     card_rows = CardRowMemo()
@@ -656,7 +659,7 @@ def _resolved_over(
     Args:
         definition: The transaction or transfer template, carrying a rule.
         calendar: The owner's pay calendar.
-        books_memo: The ``account_id -> opened_on`` memo the books are read
+        books_memo: The ``account_id -> BooksFloor`` memo the books are read
             through.
         due_dates: The ``card account id -> schedule`` memo the due dates
             are read through.
@@ -672,11 +675,12 @@ def _resolved_over(
     """
     line = authored_line(definition.recurrence_rule)
     books = definition_books(definition, books_memo)
-    return resolved_with_books(
-        line, calendar, books,
-        definition_due_dates(line, definition, due_dates),
-        definition_card_days(definition, books.opened, card_rows),
-    )
+    return resolved_with_books(line, calendar, DefinitionFacts(
+        books=books,
+        due_dates=definition_due_dates(line, definition, due_dates),
+        card_days=definition_card_days(definition, books.opened, card_rows),
+        closed_days=definition_closed_days(definition, card_rows.account),
+    ))
 
 
 def _recurring_definitions_bounding(account_id: int) -> list:

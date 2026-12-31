@@ -70,7 +70,8 @@ class LoanCashEvent:
             payment, a ``PlannedPayment`` for a projected one.
         visible_on: The day this cash COUNTS from in a balance read -- the ONE
             clock (:mod:`._visible`): a recorded payment's SETTLED day, a
-            projection's effective day (``max(due, as_of + 1d)``, ruling D1).
+            projection's effective day (the day its money moves, no earlier than
+            ``as_of + 1d``, ruling D1).
             The replay never reads it; it is computed once by the stream's
             builder and carried onto the outcome so the two consumers that
             re-key the walk by visibility (:func:`.._walk.dated_deltas`, the

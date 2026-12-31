@@ -27,7 +27,7 @@ from datetime import date, timedelta
 import pytest
 
 from app import ref_cache
-from app.enums import BusinessDayShiftEnum, RecurrenceUnitEnum
+from app.enums import RecurrenceUnitEnum
 from app.models.transaction_template import TransactionTemplate
 from app.services.pay_calendar import PayCalendar
 from app.services.recurrence import (
@@ -117,7 +117,6 @@ def _rule(cadence, starts_on=_A_FIRST_OCCURRENCE, *, owner_id=_USER_ID,
         "interval_n": 1,
         "unit_id": ref_cache.recurrence_unit_id(cadence.unit),
         "placement_id": ref_cache.period_placement_id(cadence.placement),
-        "shift_id": ref_cache.business_day_shift_id(BusinessDayShiftEnum.NONE),
         "starts_on": starts_on,
         "from_place": FIRST_PLACE_IN_LINE,
     }

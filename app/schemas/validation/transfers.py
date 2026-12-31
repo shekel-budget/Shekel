@@ -101,6 +101,10 @@ class TransferTemplateCreateSchema(RecurrenceFormFieldsMixin, BaseSchema):
     # "I pay this myself" (step#7066): a box left unticked posts nothing, which is no.
     paid_by_hand = fields.Boolean(load_default=False)
 
+    # Whether a bank closed on its due day takes it the business day before (step#1253); left
+    # out, it goes the business day after, where every item starts (ruling#7743).
+    business_day_before = fields.Boolean(load_default=False)
+
     # Every recurrence control this form submits is on
     # :class:`~app.schemas.validation._recurrence.RecurrenceFormFieldsMixin`.
 
@@ -146,6 +150,8 @@ class TransferTemplateUpdateSchema(NextDueFieldsMixin, TransferTemplateCreateSch
     from_account_id = RowId()
     to_account_id = RowId()
     category_id = RowId(allow_none=True)
+    # Left out where the form does not ask, for a payment into a card: the stored answer stays.
+    business_day_before = fields.Boolean()
 
     # The date this amount takes effect: STORED as a version of the
     # template's amount (plan step X-au-a) and, in the same value, the

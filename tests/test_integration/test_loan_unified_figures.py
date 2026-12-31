@@ -48,6 +48,7 @@ from app.routes.loan.calculators import _build_payoff_summary, _plan_trajectory
 from app.services import balance_at, transfer_recurrence
 from app.services.cash_ledger import amounts_by_key
 from app.services.transfer_legs import transfer_side_leg
+from app.utils.business_days import bank_day
 from app.utils.dates import add_months, months_between
 from app.utils.money import round_money
 from app.services.balance_at import BalanceContext
@@ -763,8 +764,12 @@ def test_standing_extra_folds_past_the_materialized_horizon(
         )
         for row in comparable:
             # What the fold OWES: the seam reports the loan held (see the
-            # docstring), and ``balance_after`` is what the contract owes.
-            folded = owed(balance_at.balance_at(account, ctx, row.due_date))
+            # docstring), and ``balance_after`` is what the contract owes.  Read
+            # once its bank can have taken the payment: one due on a closed day
+            # moves the business day after (step#1253).
+            folded = owed(balance_at.balance_at(
+                account, ctx, bank_day(row.due_date, before=False),
+            ))
             assert folded == row.balance_after, (
                 f"Fold {folded} != the contract's {row.balance_after} at "
                 f"{row.due_date}: the ESTIMATED tail dropped the standing "
@@ -786,7 +791,9 @@ def test_standing_extra_folds_past_the_materialized_horizon(
             probe_date.month - as_of.month
         )
         assert months_out > 24, "probe date is inside the materialized horizon"
-        folded_probe = owed(balance_at.balance_at(account, ctx, probe_date))
+        folded_probe = owed(balance_at.balance_at(
+            account, ctx, bank_day(probe_date, before=False),
+        ))
         assert folded_probe < contractual_by_date[probe_date], (
             f"Fold at {probe_date} ({folded_probe}) is not below the "
             f"contractual {contractual_by_date[probe_date]}; the standing extra "

@@ -46,10 +46,5 @@ that mattered (``test_the_parallel_run.py``'s
 90 days and neither moved.
 
 The rest of the package exercises the engine directly, at exact dates against
-hand-built schedules -- no database, no clock -- including the one thing
-``resolve`` cannot yet produce and only a hand-built
-:class:`~app.services.recurrence.ResolvedRecurrence` can reach: a business-day
-shift, since ``resolve`` answers ``BusinessDayShiftEnum.NONE``.  The ``WEEK``
-unit was a second until plan step R8-b made it authorable, and a COUNT bound a
-third until plan step R7b-3 gave it a form control.
+hand-built schedules -- no database, no clock.
 """

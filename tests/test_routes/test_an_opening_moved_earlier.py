@@ -251,19 +251,28 @@ def test_a_transfer_into_the_account_is_added(auth_client, seed_user):
     assert _held(seed_user, savings, _JAN_29) == Decimal("1200.00")
 
 
-def test_a_transfer_the_other_account_still_leaves_out_is_not(auth_client, seed_user):
-    """Checking's books open Jan 19, so Jan 18's transfer waits for that one too."""
+@pytest.mark.parametrize("checking_opened, first_due", [(_JAN_20, _FEB_18), (_JAN_19, _JAN_18)])
+def test_a_transfer_waits_for_the_other_account_too(
+    auth_client, seed_user, checking_opened, first_due,
+):
+    """Jan 18 is a Sunday and Jan 19 a bank holiday, so its transfer leaves checking on Jan 20.
+
+    A balance given for the end of Jan 20 holds it, and it stays out.  One given for Jan 19 does
+    not, and it is added.
+    """
     savings = _opened_jan_20(seed_user, "Savings", "Rainy Day")
-    restate_account_opening(db.session, seed_user["account"], _JAN_19)
+    restate_account_opening(db.session, seed_user["account"], checking_opened)
     db.session.commit()
     extra = _send(
         auth_client, seed_user, savings, _EVERY_MONTH, starts_on=_JAN_18.isoformat(),
     )
+    assert _due(extra)[0] == _FEB_18
 
     page = _restated_by_its_form(auth_client, savings, _JAN_10)
 
-    assert "had left out" not in page
-    assert _due(extra)[0] == _FEB_18
+    assert "Books restated" in page
+    assert ("had left out" in page) is (first_due == _JAN_18)
+    assert _due(extra)[0] == first_due
 
 
 def test_a_save_that_changes_only_the_figure_adds_nothing(

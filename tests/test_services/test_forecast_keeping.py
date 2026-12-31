@@ -143,11 +143,12 @@ class TestWhatIsWritten:
     def test_checking_and_its_card(self, monkeypatch, seed_user, seed_periods):
         """Written Jan 17, the opening $1,000.00 apart.
 
-        On checking: Streaming, $100.00 on the 10th of each month, January's paid; $200.00 to
-        savings on the 20th of each month, none gone yet; $25.00 to savings once, on Feb 10; and
-        $160.00 for groceries, of which $30.00 has left, $20.00 was bought today and has not,
-        and $60.00 was put on the card, so 160 - 30 - 20 - 60 = $50.00 is still to spend.  The
-        20.00 and the 50.00 both land tomorrow, so they are one amount of $70.00.
+        On checking: Streaming, $100.00 on the 10th of each month, January's paid, and May's on
+        the 11th, since the 10th is a Sunday (ruling#7743); $200.00 to savings on the 20th of
+        each month, none gone yet; $25.00 to savings once, on Feb 10; and $160.00 for groceries,
+        of which $30.00 has left, $20.00 was bought today and has not, and $60.00 was put on the
+        card, so 160 - 30 - 20 - 60 = $50.00 is still to spend.  The 20.00 and the 50.00 both
+        land tomorrow, so they are one amount of $70.00.
 
         On the card: the $60.00 of groceries, which counts from the day it was bought.
         """
@@ -171,7 +172,7 @@ class TestWhatIsWritten:
                 (2, None, _FEB_10): Decimal("-100.00"),
                 (3, None, date(2026, 3, 10)): Decimal("-100.00"),
                 (4, None, date(2026, 4, 10)): Decimal("-100.00"),
-                (5, None, date(2026, 5, 10)): Decimal("-100.00"),
+                (5, None, date(2026, 5, 11)): Decimal("-100.00"),
             }),
             "Extra to the card": ((None, saving.id, None), Decimal("0.00"), {
                 (1, None, _JAN_20): Decimal("-200.00"),

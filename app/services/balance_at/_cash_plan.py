@@ -60,6 +60,7 @@ from app.services.cash_ledger import (
 )
 from app.services.money_moved import Share, on_its_way, own_date_on_a_card
 from app.services.pay_calendar import DerivedPeriod, FiledRow, PayCalendar
+from app.services.saved_money_day import money_day_of
 from app.services.transfer_legs import PlanItem, PlanParent, TransferLeg, parent_of
 from app.services.tried_purchase import TriedPurchase
 from app.services.unpaid_item import UnpaidSide
@@ -389,10 +390,11 @@ def _cash_plan(
 
     **Where a planned row lands.**  Its nominal day is :func:`counted_day`'s, the
     day the analytics calendar draws it on too (task#2959): the shared
-    :meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day` -- its
-    ``due_date``, falling back to its pay period's ``start_date``, clamped into
-    that period's span -- or, on a card, the item's own date, which can fall
-    outside its paycheck (:func:`dated_on_a_card`).  Unless a card counts the
+    :meth:`~app.services.pay_calendar.DerivedPeriod.attribution_day` -- the day
+    its money moves (:mod:`app.utils.money_day`), falling back to its pay period's
+    ``start_date``, clamped into that period's span -- or, on a card, the item's
+    own date, which can fall outside its paycheck
+    (:func:`dated_on_a_card`).  Unless a card counts the
     item from that day whatever day is read (:func:`own_day_on_a_card`), the
     day is then clamped UP to ``as_of + 1``
     (:func:`app.utils.plan_landing.landing_day`, the one statement of the rule
@@ -839,7 +841,9 @@ def _paycheck_of(item: PlanItem | UnpaidSide, calendar: PayCalendar) -> DerivedP
 def _planned_day(item: _DatedItem, calendar: PayCalendar) -> date:
     """Return the day *item* is dated, before ruling R-G's clamp.
 
-    The attribution day of the paycheck it was planned for; a movement in
+    The day its money moves (:mod:`app.utils.money_day`), held inside the paycheck it was
+    planned for: a bill due on Saturday, May 1 comes out on Monday, May 3
+    (ruling#7743), and the balance falls that day.  A movement in
     flight, and a purchase being tried, has no due date and no attribution clamp, so it
     is dated the day it was bought (ruling **R-BAL77**).  **One statement**, for the
     clamp above and, on a card, for an item with no date of its own
@@ -860,8 +864,11 @@ def _planned_day(item: _DatedItem, calendar: PayCalendar) -> date:
     bought_on = _bought_on(item)
     if bought_on is not None:
         return bought_on
-    due_date = item.item.days.due_date if isinstance(item, UnpaidSide) else item.due_date
-    return _paycheck_of(item, calendar).attribution_day(due_date)
+    money_day = (
+        item.item.days.money_day if isinstance(item, UnpaidSide)
+        else money_day_of(parent_of(item))
+    )
+    return _paycheck_of(item, calendar).attribution_day(money_day)
 
 
 def _is_worked_out(item: _PlanItem) -> bool:

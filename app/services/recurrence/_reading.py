@@ -434,8 +434,7 @@ def rule_occurrences(
             answers as an empty tuple** -- see :func:`resolved_recurrence`,
             which holds that guard.
         RecurrenceGenerationError: When the resolved value names something the
-            occurrence engine cannot walk -- a business-day shift (plan step R8
-            is its first author) or a placement with no rule.  Unreachable from
+            occurrence engine cannot walk -- a placement with no rule.  Unreachable from
             any value ``resolve`` can produce today, and stated so a later step
             that makes it reachable finds the contract written down.
     """
@@ -619,11 +618,7 @@ def placed_occurrences(
     ]
 
 
-def placed_periods(
-    placements: Iterable[OccurrencePlacement],
-    *,
-    ending_on_or_after: date | None = None,
-) -> list[DerivedPeriod]:
+def placed_periods(placements: Iterable[OccurrencePlacement]) -> list[DerivedPeriod]:
     """Project *placements* onto the pay periods a caller can show or write.
 
     :func:`placed_occurrences`' filter, keeping the period alone -- what the
@@ -633,18 +628,12 @@ def placed_periods(
 
     Args:
         placements: The answer from :func:`rule_occurrences`.
-        ending_on_or_after: See :func:`placed_occurrences`.
 
     Returns:
         The placed periods, ascending by occurrence date, one entry per
         occurrence and therefore possibly repeating.
     """
-    return [
-        placement.period
-        for placement in placed_occurrences(
-            placements, ending_on_or_after=ending_on_or_after,
-        )
-    ]
+    return [placement.period for placement in placed_occurrences(placements)]
 
 
 __all__ = [
